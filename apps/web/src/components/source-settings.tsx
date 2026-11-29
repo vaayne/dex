@@ -8,7 +8,6 @@ import { Switch } from "./ui/switch";
 
 const sourceNames = new Map([
   ["github", "GitHub"],
-  ["webhook", "Webhook"],
   ["email", "Email"],
 ]);
 

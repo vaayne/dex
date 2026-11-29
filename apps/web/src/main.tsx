@@ -28,6 +28,7 @@ import { BotIntegrationsPage, BotSecretsPage, type IntegrationSection } from "./
 import { ArchivedPage } from "./routes/archived";
 import { GlobalIntegrationsPage, RunnersPage, SharedSecretsPage } from "./routes/runners";
 import { AboutPage } from "./routes/about";
+import { PluginsPage } from "./routes/plugins";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
@@ -173,6 +174,7 @@ const providers = page("/settings/providers", ProvidersPage);
 const runners = page("/settings/runners", RunnersPage);
 const sharedSecrets = page("/settings/secrets", SharedSecretsPage);
 const globalIntegrations = page("/settings/integrations", GlobalIntegrationsPage);
+const plugins = page("/settings/plugins", PluginsPage);
 const archived = page("/settings/archived", ArchivedPage);
 const about = page("/settings/about", AboutPage);
 
@@ -253,6 +255,7 @@ const router = createRouter({
     runners,
     sharedSecrets,
     globalIntegrations,
+    plugins,
     archived,
     about,
     defaultSettings,
