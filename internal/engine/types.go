@@ -128,6 +128,8 @@ type Config struct {
 	// SessionRunner returns the explicit execution environment of a session, or
 	// empty when the session follows its bot. Nil makes every session follow its bot.
 	SessionRunner func(ctx context.Context, ref Ref) (string, error)
+	// AgyTimeout overrides the local agy process deadline in tests.
+	AgyTimeout time.Duration
 	// AgyTurn claims and runs the placed request of an agy child. It returns only
 	// confirmed visible text or a safe failure to project, and never model context.
 	AgyTurn func(ctx context.Context, ref Ref, requestID string) (answer, failure string)

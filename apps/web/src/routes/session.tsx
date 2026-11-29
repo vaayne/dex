@@ -336,7 +336,7 @@ function Session({
     models.data?.models,
   );
 
-  const modelReady = model.ok || fallback.ok;
+  const needsModel = session.data?.runtime !== "agy" && !model.ok && !fallback.ok;
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
@@ -418,7 +418,7 @@ function Session({
 
   const runnerBlock = useRunnerSendBlock(sessionId);
 
-  const reason = !modelReady
+  const reason = needsModel
     ? "Choose an available model before you send."
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
@@ -656,7 +656,7 @@ function Session({
         }
         commands={commands}
         fix={
-          modelReady ? null : settings.providers.length ? (
+          !needsModel ? null : settings.providers.length ? (
             <ModelPicker
               trigger={
                 <button type="button" className="font-medium text-primary underline">

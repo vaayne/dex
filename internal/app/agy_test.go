@@ -3,6 +3,7 @@ package app_test
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -31,6 +32,7 @@ import (
 type agyFixture struct {
 	dir, home, bin, cwd string
 	loginPath           bool
+	timeout             time.Duration
 }
 
 func newAgyFixture(t *testing.T) agyFixture {
@@ -48,7 +50,7 @@ func newAgyFixture(t *testing.T) agyFixture {
 
 func (f agyFixture) config(token string) app.Config {
 	path := f.bin + string(os.PathListSeparator) + os.Getenv("PATH")
-	cfg := app.Config{DataDir: f.dir, Home: f.home, FakeModel: true, Token: token, ToolEnv: map[string]string{
+	cfg := app.Config{DataDir: f.dir, Home: f.home, FakeModel: true, AgyTimeout: f.timeout, Token: token, ToolEnv: map[string]string{
 		"HOME": f.home, "LANG": "C", "PATH": path, "DEX_TEST_AGY_SECRET": "fixture-secret",
 	}}
 	if f.loginPath {
@@ -268,6 +270,85 @@ func TestUserRecoversAgyWithoutReplayingAnInFlightPrompt(t *testing.T) {
 		t.Fatalf("calls after Stop: %q", got)
 	}
 	waitResults(t, conn, parent, 2)
+}
+
+func TestUserKeepsConfirmedAgyAnswerAcrossShutdown(t *testing.T) {
+	t.Parallel()
+	// Given a warm agy child, let the fake send end_turn and wait for Dex to close stdin.
+	f := newAgyFixture(t)
+	d := f.start(t, "")
+	d.must(t, http.MethodPut, "/api/settings/local-agy", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+	parent := newParent(t, d)
+	var child childRef
+	toolJSON(t, f.spawn(t, d, parent, "first"), &child)
+	id := child.conversation(t)
+	conn := taskResultDB(t, f.dir)
+	waitResults(t, conn, parent, 1)
+	request := d.send(t, id, "confirm-then-close")
+	waitTaskFile(t, filepath.Join(f.cwd, "confirm-then-close.eof"))
+
+	// When Dex closes during the EOF grace, the confirmed output remains on disk.
+	d.stop()
+	var answer, failure sql.NullString
+	if err := conn.QueryRowContext(t.Context(), `SELECT answer, failure FROM agy_attempts WHERE submission_id = ?`, request).Scan(&answer, &failure); err != nil {
+		t.Fatal(err)
+	}
+	const confirmed = "confirmed: confirm-then-close"
+	if !answer.Valid || answer.String != confirmed || failure.Valid {
+		t.Fatalf("Dex lost the confirmed agy answer after stdin EOF: answer=%+v failure=%+v", answer, failure)
+	}
+
+	// Then recovery projects the saved answer or reports the projection cutoff, without replay.
+	d = f.start(t, "")
+	eventually(t, "confirmed agy input settles after restart", func() (bool, any) {
+		got := resultSubmission(t, conn, request)
+		if got.status == "pending" {
+			return false, got
+		}
+		if (got.status != "done" || got.answer != confirmed) && (got.status != "unanswered" || !strings.Contains(got.reason, "could not project the confirmed agy answer")) {
+			t.Fatalf("recovery lost the confirmed outcome: %+v", got)
+		}
+		return true, got
+	})
+	next := d.send(t, id, "after confirmed shutdown")
+	waitResultSubmission(t, conn, next, "done")
+	if got := agyTranscript(t, f.cwd); got != "new\nfirst\nload\nconfirm-then-close\nload\nafter confirmed shutdown\n" {
+		t.Fatalf("agy calls after a confirmed shutdown: %q", got)
+	}
+	waitResults(t, conn, parent, 1)
+}
+
+func TestUserSeesAgyDeadlineWithoutPromptReplay(t *testing.T) {
+	t.Parallel()
+	// Given a warm agy child, hold the next prompt at the external ACP boundary.
+	f := newAgyFixture(t)
+	f.timeout = 2 * time.Second
+	d := f.start(t, "")
+	d.must(t, http.MethodPut, "/api/settings/local-agy", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+	parent := newParent(t, d)
+	var child childRef
+	toolJSON(t, f.spawn(t, d, parent, "first"), &child)
+	id := child.conversation(t)
+	conn := taskResultDB(t, f.dir)
+	waitResults(t, conn, parent, 1)
+	request := d.send(t, id, "hold-timeout")
+	waitTaskFile(t, filepath.Join(f.cwd, "hold-timeout.entered"))
+
+	// When the local deadline expires, history shows both the timeout and the unknown outcome.
+	if got := waitResultSubmission(t, conn, request, "unanswered"); !strings.Contains(got.reason, "local time limit") || !strings.Contains(got.reason, "outcome is unknown") {
+		t.Fatalf("agy deadline was not distinguished from a transport failure: %+v", got)
+	}
+	path := fmt.Sprintf("/api/bots/default/sessions/%d/history?before=9223372036854775807", id)
+	if status, history := d.call(t, http.MethodGet, path, nil); status != http.StatusOK || !strings.Contains(history, "local time limit") {
+		t.Fatalf("timeout not visible in history: %d %s", status, history)
+	}
+
+	// Then a new message loads the same session, without sending the timed out prompt again.
+	next := d.send(t, id, "after timeout")
+	waitResultSubmission(t, conn, next, "done")
+	if got := agyTranscript(t, f.cwd); got != "new\nfirst\nload\nhold-timeout\nload\nafter timeout\n" {
+		t.Fatalf("agy calls after the local timeout: %q", got)
+	}
 }
 
 func TestUserDoesNotOverlapAgyAfterHostCrash(t *testing.T) {
@@ -578,6 +659,18 @@ func fakeAgy() error {
 			agyUpdate(write, "agent_message_chunk", "confirmed: ")
 			agyUpdate(write, "agent_message_chunk", text)
 			result(map[string]string{"stopReason": "end_turn"})
+			if text == "confirm-then-close" {
+				// Before the test closes Dex, only a consumed end_turn can close stdin.
+				if in.Scan() || in.Err() != nil {
+					return fmt.Errorf("expected EOF after end_turn")
+				}
+				if err := os.WriteFile(text+".eof", []byte("received EOF"), 0o600); err != nil {
+					return err
+				}
+				// Stay alive in the grace period until Dex kills this fixture.
+				<-time.After(20 * time.Second)
+				return fmt.Errorf("Dex did not reap agy")
+			}
 			completed = text != "permission"
 		default:
 			return fmt.Errorf("unexpected ACP request")

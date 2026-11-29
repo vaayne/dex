@@ -56,6 +56,8 @@ type Config struct {
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
 	FakeModel bool
+	// AgyTimeout overrides the local agy process deadline in tests.
+	AgyTimeout time.Duration
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string
 	// SkillCatalogURL and McpRegistryURL set catalog origins for tests.
@@ -229,6 +231,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
+		AgyTimeout: cfg.AgyTimeout,
 		AgyTurn: func(ctx context.Context, ref engine.Ref, requestID string) (string, string) {
 			return sessions.RunAgyTurn(ctx, ref, requestID)
 		},

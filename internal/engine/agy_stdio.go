@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,6 +25,7 @@ import (
 var (
 	errAgyTransport  = errors.New("agy ACP connection ended")
 	errAgyPermission = errors.New("agy requested permission that Dex cannot grant")
+	errAgyDeadline   = errors.New("local agy deadline exceeded")
 )
 
 // AgyBinding is local to a specific host, OS user, home, and project path.
@@ -114,7 +116,7 @@ func (a *Bots) PromptAgy(ctx context.Context, binding AgyBinding, text string, s
 	if program == "" {
 		return "", "agy is not available on the Dex host PATH."
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	ctx, cancel := context.WithTimeoutCause(ctx, cmp.Or(a.config.AgyTimeout, 30*time.Minute), errAgyDeadline)
 	defer cancel()
 	// Do not capture CLI logs, stderr, or the environment used by Dex tools.
 	cmd := exec.CommandContext(ctx, program, "acp", "--disable-telemetry", "--cli_log_file", os.DevNull) //nolint:gosec // Only an absolute agy executable on the host PATH.
@@ -241,6 +243,9 @@ func (a *Bots) PromptAgy(ctx context.Context, binding AgyBinding, text string, s
 		}
 	})
 	if err != nil {
+		if errors.Is(err, errAgyTransport) && errors.Is(context.Cause(ctx), errAgyDeadline) {
+			return "", "agy reached the local time limit. The prompt outcome is unknown. Check the project before sending a new message."
+		}
 		return "", agySetupFailure(err, AgyUnknownOutcome)
 	}
 	if stop.Reason != "end_turn" {

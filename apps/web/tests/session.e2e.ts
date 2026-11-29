@@ -31,6 +31,93 @@ describe("Sessions", () => {
     await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
   });
 
+  test("sends to an agy child without a Dex model and keeps the native composer blocked", async ({
+    app,
+    screen,
+    browser,
+  }) => {
+    const host = new URL(await browser.url()).origin;
+    const botPath = `${host}/api/bots/default`;
+    const sessions = `${botPath}/sessions`;
+    const headers = { "content-type": "application/json" };
+    const dir = await mkdtemp(join(tmpdir(), "dex-agy-e2e-"));
+    const setting = `${host}/api/settings/local-agy`;
+    const bot = await (await fetch(botPath)).json();
+
+    try {
+      // Given a retained agy child and a native Session that uses the Bot's model.
+      expect(
+        (await fetch(setting, { method: "PUT", headers, body: JSON.stringify({ enabled: true }) })).status,
+      ).toBe(204);
+      const parent = await fetch(sessions, { method: "POST" });
+      expect(parent.status).toBe(201);
+      const { id: parentId } = await parent.json();
+
+      const override = await fetch(`${sessions}/${parentId}/settings`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ provider: "faux", modelId: "spawn", thinkingLevel: "off" }),
+      });
+
+      expect(override.ok).toBe(true);
+      const title = `agy fixture ${crypto.randomUUID()}`;
+
+      const dispatch = await fetch(`${sessions}/${parentId}/messages`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id: crypto.randomUUID(),
+          text: JSON.stringify({ runtime: "agy", title, cwd: dir, message: "First agy prompt" }),
+        }),
+      });
+
+      expect(dispatch.status).toBe(202);
+      let childId: number | undefined;
+      await expect
+        .poll(async () => {
+          const list = await (await fetch(sessions)).json();
+          childId = list.sessions.find(
+            (session: { title: string; runtime?: string }) =>
+              session.title === title && session.runtime === "agy",
+          )?.id;
+
+          return childId;
+        })
+        .toBeDefined();
+      const childRoute = `/b/default/s/${childId}`;
+      await app.open(childRoute);
+      const reply = screen.getByText("Answer from the ACP fixture", { exact: true });
+      await expect(reply).toBeVisible();
+
+      const native = await fetch(sessions, { method: "POST" });
+      expect(native.status).toBe(201);
+      const { id: nativeId } = await native.json();
+
+      // When the owner removes the Bot's Dex model, only the native composer needs a replacement.
+      const removed = await fetch(botPath, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ ...bot, provider: "", modelId: "" }),
+      });
+
+      expect(removed.ok).toBe(true);
+      await app.open(`/b/default/s/${nativeId}`);
+      await expect(screen.getByRole("link", "Add a provider", { exact: true })).toBeVisible();
+      const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+      await expect(composer).toBeDisabled();
+
+      await app.open(childRoute);
+      await expect(composer).toBeEnabled();
+      await composer.fill("Follow up without a Dex model");
+      await screen.getByRole("button", "Send message").tap();
+      await expect(reply).toHaveCount(2);
+    } finally {
+      await fetch(botPath, { method: "PUT", headers, body: JSON.stringify(bot) });
+      await fetch(setting, { method: "PUT", headers, body: JSON.stringify({ enabled: false }) });
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("shows the child conclusion as one notification in the originating Session", async ({
     app,
     screen,

@@ -206,8 +206,11 @@ client capabilities and an empty MCP list. Dex denies permission requests
 that it cannot present. It discards stdout that does not belong to the ACP
 result, stderr, and the CLI log. Only confirmed visible text from a completed
 prompt enters the transcript, up to 256 KiB. Dex does not import load history.
-After `end_turn`, Dex closes stdin and gives agy 250 ms to exit before group
-cleanup. Cancellation and protocol failures do not use this grace period.
+Dex gives the local agy process at most 30 minutes, including ACP setup.
+If the limit expires during a prompt, Dex reports the time limit and an
+unknown prompt outcome. Check the project before sending another message.
+After `end_turn`, Dex closes stdin and gives agy up to 250 ms to exit before
+group cleanup. Cancellation and protocol failures do not use this grace period.
 
 The first process creates a session and saves the external ID before it sends a
 prompt. Each later process loads that same ID. The binding keeps the original
@@ -220,12 +223,14 @@ native Inbox, where SSE shows it as queued. Additional accepted inputs wait in
 `control.sqlite` in receipt order. This prevents PiG from placing multiple
 inputs in one turn. A request hook reads the placed input ID and claims it in
 `control.sqlite` before it can reach agy. A deterministic in-process projector
-produces the native answer or error. The child never calls a Dex model. A
-restart after Dex saves the confirmed answer in `control.sqlite` and before
-PiG commits its projection can still report that Dex could not project that
-answer. Dex keeps the visible failure and does not add the saved answer to
-history separately. Dex never resends that prompt or creates a replacement
-session. An unconfirmed attempt fails as unknown and is never sent again.
+produces the native answer or error. The child never calls a Dex model. Dex
+has up to 3 seconds to save an answer confirmed by `end_turn`, even if
+shutdown cancels cleanup. This does not change a user Stop into a completed
+submission. If the receipt does not commit, recovery cannot know the prompt
+outcome. If the receipt commits but PiG cannot commit its projection, recovery
+can report that it could not project the confirmed answer. Dex keeps that
+failure visible. It does not add a separate history entry, resend the prompt,
+or create a replacement session.
 
 If the previous process group is still present after a Dex crash, new prompts
 fail until it exits. A reused group ID can also block continuation temporarily.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -115,12 +116,17 @@ func (s *Service) RunAgyTurn(ctx context.Context, ref engine.Ref, id string) (an
 			SessionID: conv.ID, ExternalID: sql.NullString{String: externalID, Valid: true},
 		}))
 	})
-	if ctx.Err() != nil {
-		// A stopped or closed host cannot confirm the prompt. Leave the claim as
-		// unknown, so even an interrupted projection will not rerun the call.
+	save := ctx
+	if failure == "" {
+		// end_turn confirmed the answer before cleanup. Stop still controls
+		// the submission and its projection, not this record of the CLI outcome.
+		var cancel context.CancelFunc
+		save, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+	} else if ctx.Err() != nil {
 		return "", engine.AgyUnknownOutcome
 	}
-	if err := requireAgyWrite(s.q.FinishAgyAttempt(ctx, sqlc.FinishAgyAttemptParams{
+	if err := requireAgyWrite(s.q.FinishAgyAttempt(save, sqlc.FinishAgyAttemptParams{
 		SubmissionID: id, Answer: sql.NullString{String: answer, Valid: failure == ""}, Failure: sql.NullString{String: failure, Valid: failure != ""},
 	})); err != nil {
 		return "", engine.AgyUnknownOutcome
