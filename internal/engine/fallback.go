@@ -32,7 +32,7 @@ type botModels struct {
 }
 
 func (m *botModels) GetModel(provider, id string) *ai.Model {
-	if resolved := m.Models.GetModel(provider, id); resolved != nil {
+	if resolved := m.Models.GetModel(provider, id); resolved != nil || m.catalog.IsACP(provider) {
 		return resolved
 	}
 	fb := m.fallback(context.Background())
@@ -47,6 +47,9 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
+	if model != nil && model.ProviderMeta.API == "acp" {
+		return acpProjection(model, request)
+	}
 	fbRef := m.fallback(ctx)
 	if model == nil || fbRef.ModelID == "" || (model.ProviderID() == fbRef.Provider && model.ID == fbRef.ModelID) {
 		return m.Models.StreamSimple(ctx, model, request, options...)

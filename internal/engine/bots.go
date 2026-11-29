@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -446,6 +447,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
+	app.Optional = append(slices.Clone(app.Optional), a.acpExtension(botID))
 	extensions, err := app.install(registry, builtins)
 	if err != nil {
 		return nil, err
@@ -465,6 +467,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return &harness.HarnessSettings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
+			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationId)
+			if err != nil || (agent != nil && agent.Model != nil && a.Catalog.IsACP(agent.Model.Provider)) {
+				return nil, err
+			}
 			s, err := envs.session(envCtx, int64(target.ConversationId))
 			if err != nil {
 				return nil, err
@@ -533,6 +539,9 @@ func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation,
 }
 
 func botChange(options Options) harness.AgentChange {
+	if options.ACP {
+		return acpChange(options.Model)
+	}
 	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string]()}
 	if options.Cwd != "" {
 		change.Cwd = harness.SetTo(options.Cwd)
@@ -546,6 +555,9 @@ func botChange(options Options) harness.AgentChange {
 // botChange adds the project AGENTS.md from the session's execution environment.
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
+	if options.ACP {
+		return botChange(options)
+	}
 	files := a.files(ref.BotID, nil)
 	if envs := a.environments(ref.BotID); envs != nil {
 		// An unavailable environment has no project AGENTS.md to read; its tools fail at the call.
