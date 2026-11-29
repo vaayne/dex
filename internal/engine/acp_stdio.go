@@ -37,6 +37,18 @@ type AcpBinding struct {
 	ProcessGroup                                  int
 }
 
+// PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
+func (a *Bots) PinAcpWorkspace(ctx context.Context, botID string) (AcpBinding, error) {
+	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, "workspace"))
+	if err != nil {
+		return AcpBinding{}, err
+	}
+	if err := os.MkdirAll(cwd, 0o700); err != nil {
+		return AcpBinding{}, err
+	}
+	return a.PinAcp(ctx, cwd)
+}
+
 // PinAcp identifies the host and canonical project path for a local CLI session.
 func (a *Bots) PinAcp(ctx context.Context, cwd string) (AcpBinding, error) {
 	if !filepath.IsAbs(cwd) {

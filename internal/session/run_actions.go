@@ -30,6 +30,9 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 		return err
 	}
 	defer unlock()
+	if err := requireAcpUnlocked(ctx, s.q, sessionID); err != nil {
+		return err
+	}
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
@@ -70,6 +73,9 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 		return err
 	}
 	defer unlock()
+	if err := requireAcpUnlocked(ctx, s.q, sessionID); err != nil {
+		return err
+	}
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}

@@ -84,9 +84,9 @@ SELECT count(*)
 FROM submissions s JOIN sessions c ON c.id = s.session_id
 WHERE c.bot_id = ? AND s.status = 'pending';
 
--- name: LastAutomationRunRunner :one
--- The Runner of the newest run in an Automation Session.
-SELECT r.runner_id FROM automation_runs r
+-- name: LastAutomationRunLocation :one
+-- The Runner and project of the newest run in an Automation Session.
+SELECT r.runner_id, r.cwd FROM automation_runs r
 JOIN submissions s ON s.id = r.id
 WHERE s.session_id = ?
 ORDER BY s.created_at DESC, s.id DESC

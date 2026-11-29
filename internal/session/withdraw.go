@@ -105,6 +105,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		return WithdrawnMessage{}, err
 	}
 	receiptTrace(sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", "withdrawn")
+	s.sessionGate(sessionID).acpBlocked.Store(false)
 	s.signal(sessionID)
 	return s.withdrawnMessage(ctx, sub)
 }

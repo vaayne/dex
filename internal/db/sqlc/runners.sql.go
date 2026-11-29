@@ -194,20 +194,25 @@ func (q *Queries) GetRunner(ctx context.Context, id string) (Runner, error) {
 	return i, err
 }
 
-const lastAutomationRunRunner = `-- name: LastAutomationRunRunner :one
-SELECT r.runner_id FROM automation_runs r
+const lastAutomationRunLocation = `-- name: LastAutomationRunLocation :one
+SELECT r.runner_id, r.cwd FROM automation_runs r
 JOIN submissions s ON s.id = r.id
 WHERE s.session_id = ?
 ORDER BY s.created_at DESC, s.id DESC
 LIMIT 1
 `
 
-// The Runner of the newest run in an Automation Session.
-func (q *Queries) LastAutomationRunRunner(ctx context.Context, sessionID int64) (string, error) {
-	row := q.db.QueryRowContext(ctx, lastAutomationRunRunner, sessionID)
-	var runner_id string
-	err := row.Scan(&runner_id)
-	return runner_id, err
+type LastAutomationRunLocationRow struct {
+	RunnerID string `json:"runner_id"`
+	Cwd      string `json:"cwd"`
+}
+
+// The Runner and project of the newest run in an Automation Session.
+func (q *Queries) LastAutomationRunLocation(ctx context.Context, sessionID int64) (LastAutomationRunLocationRow, error) {
+	row := q.db.QueryRowContext(ctx, lastAutomationRunLocation, sessionID)
+	var i LastAutomationRunLocationRow
+	err := row.Scan(&i.RunnerID, &i.Cwd)
+	return i, err
 }
 
 const listActiveBotsByRunner = `-- name: ListActiveBotsByRunner :many
