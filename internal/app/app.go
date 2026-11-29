@@ -101,6 +101,8 @@ type Config struct {
 	PluginHTTPClient *http.Client
 	// PluginPollCheck is the time between two checks for due plugin polls; zero means 15 seconds.
 	PluginPollCheck time.Duration
+	// PluginHookRetry is the first retry delay of a failed plugin Hook call; zero means 1 second.
+	PluginHookRetry time.Duration
 	// System operations hooks (optional overrides for tests and cmd/dex re-exec).
 	Executable         string
 	ReleaseBase        string
@@ -189,8 +191,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		jobs.Close()
 		return nil, errors.Join(err, conn.Close())
 	}
+	// The plugin Hook worker reads Task changes by its durable cursor. A commit only wakes it.
+	hookChanges := make(chan struct{}, 1)
 	tasks.SetOnEntry(func(int64) {
 		changes.Publish(change.TopicBoard)
+		select {
+		case hookChanges <- struct{}{}:
+		default:
+		}
 	})
 	plugins, available, pluginErrors, err := startPlugins(ctx, q, cfg.Plugins, plugin.Deps{DB: conn, Tasks: tasks, Events: events})
 	if err != nil {
@@ -623,6 +631,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			setWechat(bot.ID, wx)
 		}
 	}
+	a.pluginHost.SetHookRetry(cfg.PluginHookRetry)
+	a.wg.Go(func() { a.pluginHost.RunHooks(runCtx, hookChanges) })
 	jobs.Start(runCtx)
 	a.dataLock = lock
 	return a, nil

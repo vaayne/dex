@@ -22,6 +22,7 @@ import type {
   PluginEventRight,
   PluginPackageInput,
   PluginPackageView,
+  PluginHookState,
   PluginPermissions,
   PluginSource,
   PluginSourceSettings,
@@ -45,7 +46,7 @@ const rightLabels: Record<PluginEventRight, string> = {
 };
 
 export function PluginsPage() {
-  const query = useQuery(listPluginsOptions());
+  const query = useQuery({ ...listPluginsOptions(), refetchInterval: 10000 });
   const client = useQueryClient();
   const [candidate, setCandidate] = useState<Candidate>();
 
@@ -181,6 +182,7 @@ function Permissions({ permissions }: { permissions: PluginPermissions }) {
       <p>Secrets: {permissions.secrets.join(", ") || "None"}</p>
       <p>Network: {permissions.origins.join(", ") || "None"}</p>
       <p>Tools: {permissions.tools.join(", ") || "None"}</p>
+      <p>Hooks: {permissions.hooks.length ? "Task changes of all Bots" : "None"}</p>
       <p>
         Objects:{" "}
         {permissions.objects[0] === "*" ? "Any object type" : permissions.objects.join(", ") || "None"}
@@ -197,6 +199,22 @@ function Permissions({ permissions }: { permissions: PluginPermissions }) {
       ) : (
         <p>Events: None</p>
       )}
+    </div>
+  );
+}
+
+function HookState({ hook, enabled }: { hook: PluginHookState; enabled: boolean }) {
+  return (
+    <div className="space-y-1 text-sm break-words">
+      <p>Hook: last Task change {hook.entryId || "None"}</p>
+      {enabled ? null : (
+        <p>
+          Hook paused. When you enable the plugin, the Hook gets each Task change after its last change, in
+          order.
+        </p>
+      )}
+      {hook.failures ? <p>Failed attempts for the next change: {hook.failures}</p> : null}
+      {hook.lastError ? <p className="text-muted-foreground">Last error: {hook.lastError}</p> : null}
     </div>
   );
 }
@@ -255,6 +273,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
         <summary className="cursor-pointer text-muted-foreground">Granted permissions</summary>
         <Permissions permissions={plugin.permissions} />
       </details>
+      {plugin.hook ? <HookState hook={plugin.hook} enabled={plugin.enabled} /> : null}
       {toggle.isError ? <Failure title="Could not change the plugin" error={toggle.error} /> : null}
       <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
         <h4 className="font-medium">Sources</h4>

@@ -153,6 +153,39 @@ func (q *Queries) DeletePluginSource(ctx context.Context, arg DeletePluginSource
 	return result.RowsAffected()
 }
 
+const finishHook = `-- name: FinishHook :execrows
+UPDATE plugins SET hook_cursor = ?1, hook_failures = ?2, hook_error = ?3
+WHERE name = ?4 AND generation = ?5 AND enabled = 1
+  AND hook_cursor = ?6 AND hook_failures = ?7
+`
+
+type FinishHookParams struct {
+	Cursor       sql.NullInt64 `json:"cursor"`
+	Failures     int64         `json:"failures"`
+	Error        string        `json:"error"`
+	Name         string        `json:"name"`
+	Generation   int64         `json:"generation"`
+	PrevCursor   sql.NullInt64 `json:"prev_cursor"`
+	PrevFailures int64         `json:"prev_failures"`
+}
+
+// A change of the package, config, or enabled state after the call discards its result.
+func (q *Queries) FinishHook(ctx context.Context, arg FinishHookParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishHook,
+		arg.Cursor,
+		arg.Failures,
+		arg.Error,
+		arg.Name,
+		arg.Generation,
+		arg.PrevCursor,
+		arg.PrevFailures,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const finishPluginDelivery = `-- name: FinishPluginDelivery :execrows
 UPDATE plugin_sources SET last_run = ?, last_error = ?
 WHERE plugin_sources.id = ? AND plugin_sources.generation = ?4 AND plugin_sources.enabled = 1
@@ -212,16 +245,19 @@ func (q *Queries) FinishPluginPoll(ctx context.Context, arg FinishPluginPollPara
 }
 
 const getInstalledPlugin = `-- name: GetInstalledPlugin :one
-SELECT name, digest, manifest, enabled, config, generation FROM plugins WHERE name = ?
+SELECT name, digest, manifest, enabled, config, generation, hook_cursor, hook_failures, hook_error FROM plugins WHERE name = ?
 `
 
 type GetInstalledPluginRow struct {
-	Name       string `json:"name"`
-	Digest     string `json:"digest"`
-	Manifest   string `json:"manifest"`
-	Enabled    int64  `json:"enabled"`
-	Config     string `json:"config"`
-	Generation int64  `json:"generation"`
+	Name         string        `json:"name"`
+	Digest       string        `json:"digest"`
+	Manifest     string        `json:"manifest"`
+	Enabled      int64         `json:"enabled"`
+	Config       string        `json:"config"`
+	Generation   int64         `json:"generation"`
+	HookCursor   sql.NullInt64 `json:"hook_cursor"`
+	HookFailures int64         `json:"hook_failures"`
+	HookError    string        `json:"hook_error"`
 }
 
 func (q *Queries) GetInstalledPlugin(ctx context.Context, name string) (GetInstalledPluginRow, error) {
@@ -234,6 +270,9 @@ func (q *Queries) GetInstalledPlugin(ctx context.Context, name string) (GetInsta
 		&i.Enabled,
 		&i.Config,
 		&i.Generation,
+		&i.HookCursor,
+		&i.HookFailures,
+		&i.HookError,
 	)
 	return i, err
 }
@@ -406,17 +445,67 @@ func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListB
 	return items, nil
 }
 
+const listHookPlugins = `-- name: ListHookPlugins :many
+SELECT name, digest, config, generation, hook_cursor, hook_failures, hook_error FROM plugins
+WHERE enabled = 1 AND hook_cursor IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'task.changed')
+ORDER BY name
+`
+
+type ListHookPluginsRow struct {
+	Name         string        `json:"name"`
+	Digest       string        `json:"digest"`
+	Config       string        `json:"config"`
+	Generation   int64         `json:"generation"`
+	HookCursor   sql.NullInt64 `json:"hook_cursor"`
+	HookFailures int64         `json:"hook_failures"`
+	HookError    string        `json:"hook_error"`
+}
+
+func (q *Queries) ListHookPlugins(ctx context.Context) ([]ListHookPluginsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listHookPlugins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHookPluginsRow{}
+	for rows.Next() {
+		var i ListHookPluginsRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Digest,
+			&i.Config,
+			&i.Generation,
+			&i.HookCursor,
+			&i.HookFailures,
+			&i.HookError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstalledPlugins = `-- name: ListInstalledPlugins :many
-SELECT name, digest, manifest, enabled, config, generation FROM plugins ORDER BY name
+SELECT name, digest, manifest, enabled, config, generation, hook_cursor, hook_failures, hook_error FROM plugins ORDER BY name
 `
 
 type ListInstalledPluginsRow struct {
-	Name       string `json:"name"`
-	Digest     string `json:"digest"`
-	Manifest   string `json:"manifest"`
-	Enabled    int64  `json:"enabled"`
-	Config     string `json:"config"`
-	Generation int64  `json:"generation"`
+	Name         string        `json:"name"`
+	Digest       string        `json:"digest"`
+	Manifest     string        `json:"manifest"`
+	Enabled      int64         `json:"enabled"`
+	Config       string        `json:"config"`
+	Generation   int64         `json:"generation"`
+	HookCursor   sql.NullInt64 `json:"hook_cursor"`
+	HookFailures int64         `json:"hook_failures"`
+	HookError    string        `json:"hook_error"`
 }
 
 func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]ListInstalledPluginsRow, error) {
@@ -435,6 +524,9 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]ListInstalledPlug
 			&i.Enabled,
 			&i.Config,
 			&i.Generation,
+			&i.HookCursor,
+			&i.HookFailures,
+			&i.HookError,
 		); err != nil {
 			return nil, err
 		}
@@ -545,10 +637,56 @@ func (q *Queries) ListPollSources(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const nextHookEntry = `-- name: NextHookEntry :one
+SELECT task_entries.id, task_entries.task_id, task_entries.seq, task_entries.kind, task_entries.tag, task_entries.actor_kind, task_entries.actor_bot_id, task_entries.actor_execution_id, task_entries.trust, task_entries.event_id, task_entries.meta_json, task_entries.content, task_entries.created_at, tasks.number AS task_number, tasks.title AS task_title,
+  tasks.status AS task_status, tasks.assignee_bot_id AS task_assignee_bot_id
+FROM task_entries JOIN tasks ON tasks.id = task_entries.task_id
+WHERE task_entries.id > ? ORDER BY task_entries.id LIMIT 1
+`
+
+type NextHookEntryRow struct {
+	TaskEntry         TaskEntry `json:"task_entry"`
+	TaskNumber        int64     `json:"task_number"`
+	TaskTitle         string    `json:"task_title"`
+	TaskStatus        string    `json:"task_status"`
+	TaskAssigneeBotID string    `json:"task_assignee_bot_id"`
+}
+
+// task_entries is append-only and SQLite has one writer, so the ID order is the commit order.
+func (q *Queries) NextHookEntry(ctx context.Context, id int64) (NextHookEntryRow, error) {
+	row := q.db.QueryRowContext(ctx, nextHookEntry, id)
+	var i NextHookEntryRow
+	err := row.Scan(
+		&i.TaskEntry.ID,
+		&i.TaskEntry.TaskID,
+		&i.TaskEntry.Seq,
+		&i.TaskEntry.Kind,
+		&i.TaskEntry.Tag,
+		&i.TaskEntry.ActorKind,
+		&i.TaskEntry.ActorBotID,
+		&i.TaskEntry.ActorExecutionID,
+		&i.TaskEntry.Trust,
+		&i.TaskEntry.EventID,
+		&i.TaskEntry.MetaJson,
+		&i.TaskEntry.Content,
+		&i.TaskEntry.CreatedAt,
+		&i.TaskNumber,
+		&i.TaskTitle,
+		&i.TaskStatus,
+		&i.TaskAssigneeBotID,
+	)
+	return i, err
+}
+
 const savePluginPackage = `-- name: SavePluginPackage :exec
-INSERT INTO plugins (name, package, digest, manifest) VALUES (?, ?, ?, ?)
+INSERT INTO plugins (name, package, digest, manifest) VALUES (?1, ?2, ?3, ?4)
 ON CONFLICT (name) DO UPDATE SET package = excluded.package, digest = excluded.digest,
-  manifest = excluded.manifest, generation = plugins.generation + 1
+  manifest = excluded.manifest, generation = plugins.generation + 1, hook_failures = 0, hook_error = '',
+  hook_cursor = CASE
+    WHEN NOT EXISTS (SELECT 1 FROM json_each(excluded.manifest, '$.hooks') WHERE value = 'task.changed') THEN NULL
+    WHEN EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'task.changed') THEN plugins.hook_cursor
+    WHEN plugins.enabled = 1 THEN (SELECT coalesce(max(id), 0) FROM task_entries)
+  END
 `
 
 type SavePluginPackageParams struct {
@@ -558,6 +696,9 @@ type SavePluginPackageParams struct {
 	Manifest string `json:"manifest"`
 }
 
+// A new install is disabled, so its Hook has not started. An update gives the Hook new attempts and
+// keeps its place. An update without the Hook ends it. An update that adds the Hook starts a new
+// Hook after the newest Task change, or at the next enable of a disabled plugin.
 func (q *Queries) SavePluginPackage(ctx context.Context, arg SavePluginPackageParams) error {
 	_, err := q.db.ExecContext(ctx, savePluginPackage,
 		arg.Name,
@@ -586,7 +727,11 @@ func (q *Queries) SetPluginConfig(ctx context.Context, arg SetPluginConfigParams
 }
 
 const setPluginEnabled = `-- name: SetPluginEnabled :execrows
-UPDATE plugins SET enabled = ?, generation = generation + 1 WHERE name = ?
+UPDATE plugins SET enabled = ?1, generation = generation + 1,
+  hook_cursor = CASE WHEN ?1 = 1 AND hook_cursor IS NULL
+    AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'task.changed')
+    THEN (SELECT coalesce(max(id), 0) FROM task_entries) ELSE hook_cursor END
+WHERE name = ?2
 `
 
 type SetPluginEnabledParams struct {
@@ -594,6 +739,8 @@ type SetPluginEnabledParams struct {
 	Name    string `json:"name"`
 }
 
+// The first enable starts the Hook after the newest Task change. A disable pauses the Hook, and a
+// later enable continues from its place, so the Hook gets the changes from the pause.
 func (q *Queries) SetPluginEnabled(ctx context.Context, arg SetPluginEnabledParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setPluginEnabled, arg.Enabled, arg.Name)
 	if err != nil {

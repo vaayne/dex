@@ -37,6 +37,7 @@ test("shows the GitHub rights before the install and lets a Bot select its tools
   await expect(screen.getByText("review.submitted: Resolve waits")).toBeVisible();
   await expect(screen.getByText("check_suite.completed: Record only")).toBeVisible();
   await expect(screen.getByText("Tools: comment")).toBeVisible();
+  await expect(screen.getByRole("dialog", "Install github").getByText("Hooks: None")).toBeVisible();
   await screen.getByRole("button", "Confirm install", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeVisible();
 

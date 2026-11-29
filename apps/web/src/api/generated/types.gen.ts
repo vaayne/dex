@@ -57,6 +57,23 @@ export type PluginPermissions = {
      *
      */
     tools: Array<string>;
+    /**
+     * Hooks that observe Dex. task.changed gets each Task change of every Bot after commit.
+     *
+     */
+    hooks: Array<PluginHook>;
+};
+
+export type PluginHook = 'task.changed';
+
+/**
+ * The task.changed Hook state, present after the Hook starts at its first enable. entryId is the last Task change that the Hook got or skipped. failures counts the failed calls for the next change. A disabled plugin keeps this place, and an enable continues from it.
+ *
+ */
+export type PluginHookState = {
+    entryId: number;
+    failures: number;
+    lastError: string;
 };
 
 export type PluginTool = {
@@ -92,6 +109,7 @@ export type PluginManifest = {
         };
     };
     tools?: Array<PluginTool>;
+    hooks?: Array<PluginHook>;
 };
 
 export type PluginPackageView = {
@@ -121,6 +139,7 @@ export type PluginSource = PluginSourceSettings & {
 export type InstalledPlugin = PluginPackageView & {
     enabled: boolean;
     config: PluginConfig;
+    hook?: PluginHookState;
 };
 
 /**

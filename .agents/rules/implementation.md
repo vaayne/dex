@@ -41,7 +41,7 @@ The server and native app share the root `go.mod`. The root
 | `internal/bot`               | Bot settings, activity, paths, and archive storage                                  |
 | `internal/event`             | Event intake, deduplication, storage, and holds                                     |
 | `internal/task`              | Task state, routing, links, waits, Timeline, wakes, and the `task_*` tools          |
-| `internal/pluginhost`        | JS package install, settings, Sources, webhook and poll runtime, and `dex.fetch`    |
+| `internal/pluginhost`        | JS install, settings, Sources, webhook, poll, and Hook runtime, and `dex.fetch`     |
 | `internal/publichttp`        | Dialer that connects only to public addresses, for MCP OAuth and `dex.fetch`        |
 | `internal/vmbudget`          | Process-wide PiG compiler VM budget for plugins and model code mode                 |
 | `internal/plugin`            | Legacy Go adapter seam for GitHub and Email, to be removed                          |

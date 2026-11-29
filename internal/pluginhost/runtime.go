@@ -24,9 +24,9 @@ import (
 const (
 	// The package runs as a script. A top-level return must not replace the host's result.
 	loadPackageScript = `;(0, eval)(load("pluginScript"));` + "\n"
-	checkHandlers     = `const p = globalThis.dexPlugin; const t = p?.tools;
-return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function",
-  tools: t !== null && typeof t === "object" ? Object.keys(t).filter((k) => typeof t[k] === "function") : [] };`
+	checkHandlers     = `const p = globalThis.dexPlugin; const t = p?.tools; const h = p?.hooks;
+const names = (o) => o !== null && typeof o === "object" ? Object.keys(o).filter((k) => typeof o[k] === "function") : [];
+return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function", tools: names(t), hooks: names(h) };`
 	callWebhook = `return await globalThis.dexPlugin.webhook(load("request"));`
 	callPoll    = `return await globalThis.dexPlugin.poll(load("request"));`
 
