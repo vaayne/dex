@@ -238,7 +238,7 @@ func TestUserTaskReadKeepsExternalTextOutOfModelContext(t *testing.T) {
 		Namespace: "fixture", ReceiptKey: "delivery", ChangeKey: "change", Type: "created",
 		Content: externalText, AuthorAssociation: "SOURCE", SourceURL: "https://example.com/1", OccurredAt: 1,
 		Objects:   []event.Object{{Type: "item", Key: "1"}},
-		TaskBotID: "assignee", Title: externalText,
+		TaskBotID: "assignee", Title: externalText, CreateTask: true,
 	})
 	if err != nil || receipt.TaskID == "" {
 		t.Fatalf("add Source Task: %+v, %v", receipt, err)

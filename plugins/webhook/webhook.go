@@ -72,7 +72,7 @@ func Accept(ctx context.Context, store *event.Service, sourceID string, secret [
 		Namespace: Namespace(sourceID), ReceiptKey: "delivery:" + delivery, ChangeKey: p.ChangeKey, Type: p.Type,
 		Objects: p.Objects, Revision: p.Revision, Content: p.Content, SourceURL: p.SourceURL, OccurredAt: p.OccurredAt.UnixMilli(),
 		TaskBotID: rule.TaskBotID, Title: cmp.Or(title, p.Type),
-		AuthorAssociation: AuthorClass, HoldUnmatched: rule.HoldUnmatched,
+		AuthorAssociation: AuthorClass, CreateTask: true, ResolveWait: true, HoldUnmatched: rule.HoldUnmatched, HoldConflicts: true,
 	}
 	return store.Accept(ctx, entry)
 }

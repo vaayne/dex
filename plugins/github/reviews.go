@@ -174,7 +174,8 @@ func acceptReview(ctx context.Context, store *event.Service, repositoryID, pullN
 		Namespace: Namespace(repositoryID), ReceiptKey: receiptKey, ChangeKey: reviewKey(item.ID), Type: ReviewSubmitted,
 		Objects: []event.Object{event.Object(PullRequest(pullNumber))}, Revision: item.Commit,
 		Content: string(chars[:min(len(chars), 32000)]), SourceURL: item.URL, OccurredAt: item.SubmittedAt.UnixMilli(),
-		AuthorLogin: item.User.Login, AuthorAssociation: item.Association, RecordOnly: !item.trusted(), HoldUnmatched: hold,
+		AuthorLogin: item.User.Login, AuthorAssociation: item.Association,
+		ResolveWait: item.trusted(), HoldUnmatched: hold && item.trusted(), HoldConflicts: true,
 	})
 	if err != nil {
 		return nil, err

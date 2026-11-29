@@ -34,11 +34,10 @@ type Event struct {
 	AuthorLogin, AuthorAssociation         string
 	OccurredAt                             int64
 	// TaskBotID and Title request a Task for an unmatched Event with one object.
-	TaskBotID, Title string
-	// RecordOnly prevents Task creation, wait resolution, and unmatched holds.
-	RecordOnly bool
-	// HoldUnmatched keeps an unmatched event for the Owner. Dex always holds a conflict.
-	HoldUnmatched bool
+	TaskBotID, Title        string
+	CreateTask, ResolveWait bool
+	// Holds request an Owner decision. They never create a Task or resolve a wait.
+	HoldUnmatched, HoldConflicts bool
 }
 
 // Receipt identifies the committed Event and its routing result.
@@ -133,7 +132,7 @@ func prepare(event Event) (string, error) {
 		return "", ErrInvalid
 	}
 	// A multi-object Event cannot use the title. Keep accepting those deliveries without a title limit.
-	if event.TaskBotID != "" && len(event.Objects) == 1 && (event.Title == "" || utf8.RuneCountInString(event.Title) > 160) {
+	if event.CreateTask && event.TaskBotID != "" && len(event.Objects) == 1 && (event.Title == "" || utf8.RuneCountInString(event.Title) > 160) {
 		return "", ErrInvalid
 	}
 	for _, object := range event.Objects {
@@ -182,7 +181,7 @@ func accept(ctx context.Context, q *sqlc.Queries, ledger *task.Ledger, event Eve
 	}
 	route, err := ledger.RouteEvent(ctx, task.EventRoute{
 		ID: id, Namespace: event.Namespace, Content: event.Content, Objects: taskObjects(event.Objects),
-		Type: event.Type, Revision: event.Revision, BotID: event.TaskBotID, Title: event.Title, OccurredAt: event.OccurredAt, RecordOnly: event.RecordOnly,
+		Type: event.Type, Revision: event.Revision, BotID: event.TaskBotID, Title: event.Title, OccurredAt: event.OccurredAt, CreateTask: event.CreateTask, ResolveWait: event.ResolveWait,
 	}, now)
 	if err != nil {
 		return Receipt{}, err
@@ -203,7 +202,7 @@ func accept(ctx context.Context, q *sqlc.Queries, ledger *task.Ledger, event Eve
 			return Receipt{}, err
 		}
 	}
-	receipt.Held = route.Conflict || route.TaskID == "" && event.HoldUnmatched && !event.RecordOnly
+	receipt.Held = route.Conflict && event.HoldConflicts || receipt.Disposition == "unmatched" && event.HoldUnmatched
 	if receipt.Held {
 		if err := q.HoldEvent(ctx, sqlc.HoldEventParams{EventID: id, HeldAt: now}); err != nil {
 			return Receipt{}, err

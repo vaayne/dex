@@ -47,7 +47,8 @@ func acceptIssue(ctx context.Context, store *event.Service, repositoryID int64, 
 		Objects: []event.Object{{Type: "issue", Key: number}}, OccurredAt: issue.CreatedAt.UnixMilli(),
 		Content: string(content[:min(len(content), 32000)]), SourceURL: issue.URL,
 		TaskBotID: rule.IssueBotID, Title: "GitHub issue #" + number,
-		AuthorLogin: issue.User.Login, AuthorAssociation: issue.Association, RecordOnly: !issue.trusted(), HoldUnmatched: rule.HoldUnmatched,
+		AuthorLogin: issue.User.Login, AuthorAssociation: issue.Association,
+		CreateTask: issue.trusted(), ResolveWait: issue.trusted(), HoldUnmatched: rule.HoldUnmatched && issue.trusted(), HoldConflicts: true,
 	}
 	receipt, err := store.Accept(ctx, entry)
 	if err != nil {

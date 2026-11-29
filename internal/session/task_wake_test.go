@@ -163,7 +163,7 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 func wakeTestEvent(i int) event.Event {
 	key := fmt.Sprintf("issue-%d", i)
 	return event.Event{Namespace: "test", ReceiptKey: key, Type: "opened", Content: "secret body", OccurredAt: 1,
-		Objects: []event.Object{{Type: "issue", Key: key}}, TaskBotID: "bot", Title: fmt.Sprintf("Task %d", i)}
+		Objects: []event.Object{{Type: "issue", Key: key}}, TaskBotID: "bot", Title: fmt.Sprintf("Task %d", i), CreateTask: true}
 }
 
 func assertWakeCounts(t *testing.T, r *nativeTest, want int) {

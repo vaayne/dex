@@ -41,7 +41,7 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	old := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v2", Content: "Old review", OccurredAt: 100}
+	old := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v2", Content: "Old review", OccurredAt: 100, ResolveWait: true}
 	if result, err := s.Accept(ctx, old); err != nil || result.ResolvedWaits != 0 || result.TaskID != task.ID {
 		t.Fatalf("old event: %+v, %v", result, err)
 	}
@@ -118,7 +118,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	}
 	review := func(key string, object tasksvc.Object, recordOnly bool) event.Receipt {
 		t.Helper()
-		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Content: "Approve", OccurredAt: 10, RecordOnly: recordOnly})
+		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Content: "Approve", OccurredAt: 10, ResolveWait: !recordOnly})
 		if err != nil {
 			t.Fatal(err)
 		}

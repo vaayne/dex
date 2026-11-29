@@ -38,7 +38,7 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := func(key string, objects ...event.Object) event.Event {
-		return event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: objects, Content: "Text " + key, OccurredAt: 10}
+		return event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: objects, Content: "Text " + key, OccurredAt: 10, HoldConflicts: true}
 	}
 
 	cases := []struct {
@@ -48,7 +48,6 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	}{
 		{"an ignored unmatched event", func(*event.Event) {}, false},
 		{"a held unmatched event", func(e *event.Event) { e.HoldUnmatched = true }, true},
-		{"an unmatched event from an outsider", func(e *event.Event) { e.HoldUnmatched, e.RecordOnly = true, true }, false},
 	}
 	held := map[string]string{}
 	for _, c := range cases {
