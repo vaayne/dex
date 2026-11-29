@@ -348,6 +348,11 @@ func (p projection) render() []Item {
 				break
 			}
 			rendered = []Item{{Kind: "boundary", ID: key, Boundary: "compaction", Status: note.Outcome, Reason: note.Error}}
+		case agyDisplayInput:
+			entry, err := durable.FromJsonValue[agyDisplay](e.Data)
+			if err == nil {
+				rendered = []Item{inputItem(entry.Input, key, entry.At, entry.Input.Content)}
+			}
 		case "dex.withdrawn":
 			m.Kind = inputKindForEntry(e.Kind, m)
 			item := inputItem(m, key, 0, m.Content)

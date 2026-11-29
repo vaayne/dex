@@ -27,6 +27,12 @@ type AgyBinding struct {
 	ProcessGroup    int64          `json:"process_group"`
 }
 
+type AgyWebDispatch struct {
+	RequestID    string `json:"request_id"`
+	TurnID       string `json:"turn_id"`
+	RequestedCwd string `json:"requested_cwd"`
+}
+
 type AppliedPluginMigration struct {
 	Plugin    string `json:"plugin"`
 	Version   int64  `json:"version"`

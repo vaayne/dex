@@ -509,6 +509,15 @@ export type MessageInput = {
      *
      */
     mode?: 'followUp' | 'steer' | 'reject';
+    /**
+     * One-time local agy dispatch. Use plain text and omit mode or use followUp.
+     */
+    agyDispatch?: {
+        /**
+         * The parent's saved absolute local project directory.
+         */
+        cwd: string;
+    };
 };
 
 /**
@@ -567,6 +576,10 @@ export type Attachment = {
 
 export type SentMessage = {
     submissionId: string;
+    /**
+     * The child created by an explicit agy dispatch.
+     */
+    childSessionId?: number;
 };
 
 /**

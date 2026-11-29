@@ -11,7 +11,7 @@ import { refreshSessions } from "../lib/queries";
 import { SessionActivity } from "./session-activity";
 import { SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
-import { ModelPicker } from "./model-picker";
+import { ModelPicker, type AgyChoice } from "./model-picker";
 import { Button } from "./ui/button";
 
 // A change keeps the other field. null clears a field so that it follows the bot again.
@@ -41,10 +41,14 @@ export function SessionSettings({
   session,
   settings,
   started,
+  agy,
+  sending,
 }: {
   session: Session;
   settings: Settings;
   started: boolean;
+  agy?: AgyChoice;
+  sending?: boolean;
 }) {
   const botId = useBotId();
   const models = useQuery(listModelsOptions());
@@ -68,6 +72,17 @@ export function SessionSettings({
     }
   }
 
+  if (session.runtime === "agy") {
+    return (
+      <div role="region" aria-label="Task settings" className="flex min-w-0 items-center gap-0.5">
+        <SessionActivity sessionId={session.id} writable={!session.readOnly} />
+        <span aria-label="Current runtime" className="px-1.5 text-xs text-muted-foreground">
+          agy CLI
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div
       role="region"
@@ -79,6 +94,7 @@ export function SessionSettings({
       <SessionActivity sessionId={session.id} writable={!session.readOnly} />
       <ModelPicker
         side="top"
+        agy={agy}
         thinking={{
           value: own.thinkingLevel ?? null,
           defaultValue: settings.bot.thinkingLevel,
@@ -97,16 +113,18 @@ export function SessionSettings({
             size="sm"
             className="min-w-0 max-w-56 flex-initial gap-1 px-1.5 sm:max-w-80"
             aria-label="Set model"
-            disabled={pending}
+            disabled={pending || (agy !== undefined && sending)}
             title={
-              effective.model?.reasoning
-                ? `${effective.label} · ${thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel]}`
-                : effective.label
+              agy?.selected
+                ? "agy CLI"
+                : effective.model?.reasoning
+                  ? `${effective.label} · ${thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel]}`
+                  : effective.label
             }
           >
             <span className="truncate">
-              {effective.label}
-              {effective.model?.reasoning
+              {agy?.selected ? "agy CLI" : effective.label}
+              {!agy?.selected && effective.model?.reasoning
                 ? ` · ${thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel]}`
                 : ""}
             </span>

@@ -1616,7 +1616,10 @@ SELECT
     s.when_busy,
     s.session_id,
     c.bot_id,
-    c.channel_key
+    c.channel_key,
+    EXISTS(SELECT 1 FROM agy_web_dispatches d WHERE d.request_id = s.id) AS agy_dispatch,
+    s.kind = 'session_result' AND s.id LIKE 'result:%'
+        AND EXISTS(SELECT 1 FROM agy_web_dispatches d WHERE d.turn_id = substr(s.id, 8)) AS agy_dispatch_result
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
@@ -1624,20 +1627,22 @@ ORDER BY (s.kind = 'task_wake'), s.rowid
 `
 
 type ListPendingSubmissionsRow struct {
-	ID           string        `json:"id"`
-	Content      string        `json:"content"`
-	Attachments  string        `json:"attachments"`
-	Kind         string        `json:"kind"`
-	Origin       string        `json:"origin"`
-	Producer     string        `json:"producer"`
-	ReplyChannel string        `json:"reply_channel"`
-	ReplyPeer    string        `json:"reply_peer"`
-	CreatedAt    int64         `json:"created_at"`
-	AdmittedAt   sql.NullInt64 `json:"admitted_at"`
-	WhenBusy     string        `json:"when_busy"`
-	SessionID    int64         `json:"session_id"`
-	BotID        string        `json:"bot_id"`
-	ChannelKey   string        `json:"channel_key"`
+	ID                string        `json:"id"`
+	Content           string        `json:"content"`
+	Attachments       string        `json:"attachments"`
+	Kind              string        `json:"kind"`
+	Origin            string        `json:"origin"`
+	Producer          string        `json:"producer"`
+	ReplyChannel      string        `json:"reply_channel"`
+	ReplyPeer         string        `json:"reply_peer"`
+	CreatedAt         int64         `json:"created_at"`
+	AdmittedAt        sql.NullInt64 `json:"admitted_at"`
+	WhenBusy          string        `json:"when_busy"`
+	SessionID         int64         `json:"session_id"`
+	BotID             string        `json:"bot_id"`
+	ChannelKey        string        `json:"channel_key"`
+	AgyDispatch       bool          `json:"agy_dispatch"`
+	AgyDispatchResult sql.NullBool  `json:"agy_dispatch_result"`
 }
 
 // SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
@@ -1665,6 +1670,8 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 			&i.SessionID,
 			&i.BotID,
 			&i.ChannelKey,
+			&i.AgyDispatch,
+			&i.AgyDispatchResult,
 		); err != nil {
 			return nil, err
 		}

@@ -21,6 +21,16 @@ WHERE session_id = @session_id AND creation_started = 1 AND external_id IS NULL;
 UPDATE agy_bindings SET process_group = @next_group
 WHERE session_id = @session_id AND process_group = @prior_group;
 
+-- name: CreateAgyWebDispatch :exec
+INSERT INTO agy_web_dispatches (request_id, turn_id, requested_cwd) VALUES (?, ?, ?);
+
+-- name: GetAgyWebDispatch :one
+SELECT d.requested_cwd, p.session_id AS parent_id, p.content, c.session_id AS child_id
+FROM agy_web_dispatches d
+JOIN submissions p ON p.id = d.request_id
+JOIN submissions c ON c.id = d.turn_id
+WHERE d.request_id = ?;
+
 -- name: GetAgyAttempt :one
 SELECT * FROM agy_attempts WHERE submission_id = ?;
 

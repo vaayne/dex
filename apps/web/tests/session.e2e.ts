@@ -118,6 +118,94 @@ describe("Sessions", () => {
     }
   });
 
+  test("uses the model picker to send one message to a real agy child", async ({ app, screen, browser }) => {
+    const host = new URL(await browser.url()).origin;
+    const botPath = `${host}/api/bots/default`;
+    const headers = { "content-type": "application/json" };
+    const dir = await mkdtemp(join(tmpdir(), "dex-agy-picker-"));
+    const setting = `${host}/api/settings/local-agy`;
+    const bot = await (await fetch(botPath)).json();
+
+    try {
+      await fetch(setting, { method: "PUT", headers, body: JSON.stringify({ enabled: true }) });
+      await fetch(botPath, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ ...bot, provider: "", modelId: "" }),
+      });
+      const { id } = await (await fetch(`${botPath}/sessions`, { method: "POST" })).json();
+
+      const project = await fetch(`${botPath}/sessions/${id}/project`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ cwd: dir }),
+      });
+
+      expect(project.ok).toBe(true);
+      await app.open(`/b/default/s/${id}`);
+      const picker = screen.getByRole("button", "Set model", { exact: true });
+      await picker.tap();
+      await screen.getByRole("combobox", "Search models").fill("agy");
+      await expect(screen.getByText(/No models match/)).toHaveCount(0);
+      await expect(screen.getByText("Next message only", { exact: true })).toBeVisible();
+      await screen.getByRole("option", "agy CLI", { exact: true }).tap();
+      const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+      const prompt = "Send directly from the picker";
+      await composer.fill(prompt);
+      await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
+      await fetch(setting, { method: "PUT", headers, body: JSON.stringify({ enabled: false }) });
+      const send = screen.getByRole("button", "Send message", { exact: true });
+      await send.tap();
+      await expect(screen.getByText("local agy child sessions are disabled", { exact: true })).toBeVisible();
+      await expect(composer).toHaveValue(prompt);
+      await expect(picker).toContainText("agy CLI");
+      await fetch(setting, { method: "PUT", headers, body: JSON.stringify({ enabled: true }) });
+
+      // Let Dex accept the dispatch, but lose the HTTP reply to the browser.
+      const messagePath = `**/api/bots/default/sessions/${id}/messages`;
+      const posts: (string | null | undefined)[] = [];
+      let accepted = 0;
+      await browser.route(messagePath, async (route) => {
+        posts.push(route.request.postData);
+
+        if (posts.length === 1) {
+          accepted = (await route.fetch()).status;
+          await route.abort();
+        } else await route.continue();
+      });
+      await send.tap();
+      await expect.poll(() => accepted).toBe(202);
+      await expect(screen.getByText("Failed to fetch", { exact: true })).toBeVisible();
+      await screen.getByRole("button", "Try again", { exact: true }).tap();
+      await expect(composer).toHaveValue("");
+      expect(posts).toHaveLength(2);
+      expect(posts[0]).toBeTruthy();
+      expect(posts[1]).toBe(posts[0]);
+      await browser.unroute(messagePath);
+      await expect(composer).toBeDisabled();
+      await screen.getByRole("button", "View session", { exact: true }).tap();
+      const reply = screen.getByText("Answer from the ACP fixture", { exact: true });
+      await expect(reply).toBeVisible();
+      await screen.getByRole("link", "Open as a session page", { exact: true }).tap();
+      await expect(reply).toBeVisible();
+      await expect(picker).toHaveCount(0);
+      await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
+      await expect(screen.getByRole("button", "Set project directory")).toHaveCount(0);
+      await expect(screen.getByRole("button", "Session activity")).toBeVisible();
+      await composer.fill("Continue the same agy session");
+      await send.tap();
+      await expect(reply).toHaveCount(2);
+      await composer.fill("Lose the ACP connection");
+      await send.tap();
+      await expect(screen.getByText(/prompt outcome is unknown/)).toBeVisible();
+      await expect(screen.getByRole("button", "Retry", { exact: true })).toHaveCount(0);
+    } finally {
+      await fetch(botPath, { method: "PUT", headers, body: JSON.stringify(bot) });
+      await fetch(setting, { method: "PUT", headers, body: JSON.stringify({ enabled: false }) });
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("shows the child conclusion as one notification in the originating Session", async ({
     app,
     screen,

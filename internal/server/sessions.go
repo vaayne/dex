@@ -207,6 +207,13 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 	if err != nil {
 		return nil, err
 	}
+	if dispatch := req.Body.AgyDispatch; dispatch != nil {
+		child, err := h.Sessions.DispatchWebAgy(ctx, botID(ctx), c.ID, dispatch.Cwd, m)
+		if err != nil {
+			return nil, err
+		}
+		return api.SendMessage202JSONResponse{SubmissionId: m.ID, ChildSessionId: &child}, nil
+	}
 	if _, err := h.Sessions.Send(ctx, botID(ctx), c.ChannelKey, m); err != nil {
 		return nil, err
 	}

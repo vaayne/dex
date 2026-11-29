@@ -87,6 +87,7 @@ export function Composer({
   fix,
   files,
   running,
+  queueOnly,
   stoppable,
   disabledReason,
   pending,
@@ -105,6 +106,7 @@ export function Composer({
   /** The attachments for this input. */
   files?: Attachments;
   running: boolean;
+  queueOnly?: boolean;
   stoppable: boolean;
   disabledReason?: string;
   pending: boolean;
@@ -154,8 +156,9 @@ export function Composer({
   const canSend = (!!text.trim() || !!files?.ready.length) && !blocked && !disabledReason && !pending;
 
   const hasDraft = !!text.trim() || !!files?.files.length;
-  const sendMode: SendMode = running ? mode : "followUp";
-  const sendLabel = !running ? "Send message" : mode === "steer" ? "Steer this run" : "Queue message";
+  const sendMode: SendMode = running && !queueOnly ? mode : "followUp";
+  const sendLabel = !running ? "Send message" : sendMode === "steer" ? "Steer this run" : "Queue message";
+  const inputLabel = running ? (queueOnly ? "Queue a message…" : "Add to this run…") : placeholder;
 
   useEffect(() => {
     if (autoFocus) area.current?.focus();
@@ -207,7 +210,7 @@ export function Composer({
 
   const sendIcon = !running ? (
     <ArrowUp className="size-4" />
-  ) : mode === "steer" ? (
+  ) : sendMode === "steer" ? (
     <CornerDownLeft className="size-4" />
   ) : (
     <ListEnd className="size-4" />
@@ -281,8 +284,8 @@ export function Composer({
           rows={1}
           className="min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-[14px] leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-[16px]"
           maxLength={32000}
-          placeholder={running ? "Add to this run…" : placeholder}
-          aria-label={running ? "Add to this run…" : placeholder}
+          placeholder={inputLabel}
+          aria-label={inputLabel}
           aria-describedby={descriptionId}
           aria-controls={options.length ? menuId : undefined}
           aria-activedescendant={highlighted ? `${menuId}-${highlighted.name}` : undefined}
@@ -413,7 +416,7 @@ export function Composer({
                   <ChevronDown className="size-3.5" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" side="top" sideOffset={6} className={menuPopup}>
-                  {running ? (
+                  {running && !queueOnly ? (
                     <>
                       <DropdownMenuRadioGroup
                         value={mode}

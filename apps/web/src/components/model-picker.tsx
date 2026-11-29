@@ -79,6 +79,12 @@ export type ModelOverride = {
   save: (model: Model | null) => Promise<void>;
 };
 
+export type AgyChoice = {
+  available: boolean;
+  selected: boolean;
+  select: (selected: boolean) => void;
+};
+
 // An anchored, non-modal model list. A click on a model saves it at once; the list stays open
 // with the error when the save fails. Without override, the list sets the bot's model.
 export function ModelPicker({
@@ -86,11 +92,13 @@ export function ModelPicker({
   override,
   side,
   thinking,
+  agy,
 }: {
   trigger: ReactElement;
   override?: ModelOverride;
   side?: "top" | "bottom";
   thinking?: ThinkingOptions;
+  agy?: AgyChoice;
 }) {
   const botId = useBotId();
   const { notify } = useApp();
@@ -141,9 +149,17 @@ export function ModelPicker({
           thinking={thinking}
           pending={save.isPending ? save.variables : undefined}
           error={save.isError ? save.error : undefined}
+          agy={agy}
+          onPickAgy={() => {
+            agy?.select(true);
+            setOpen(false);
+          }}
           onPick={(model, current) => {
-            if (!current) save.mutate(model);
-            else if (!thinking) setOpen(false);
+            if (!current) save.mutate(model, { onSuccess: () => agy?.select(false) });
+            else if (agy?.selected) {
+              agy.select(false);
+              setOpen(false);
+            } else if (!thinking) setOpen(false);
           }}
           onLeave={() => setOpen(false)}
         />
@@ -159,6 +175,8 @@ function ModelList({
   onPick,
   onLeave,
   thinking,
+  agy,
+  onPickAgy,
 }: {
   override?: ModelOverride;
   thinking?: ThinkingOptions;
@@ -166,6 +184,8 @@ function ModelList({
   pending?: Model | null;
   error?: unknown;
   onPick: (model: Model | null, current: boolean) => void;
+  agy?: AgyChoice;
+  onPickAgy: () => void;
   onLeave: () => void;
 }) {
   const botId = useBotId();
@@ -205,7 +225,7 @@ function ModelList({
       </div>
     );
 
-  if (!settings.data.providers.length && !all.length)
+  if (!settings.data.providers.length && !all.length && !agy?.available && !agy?.selected)
     return (
       <p className="p-3 text-[12.5px] text-muted-foreground">
         No providers yet.{" "}
@@ -217,6 +237,7 @@ function ModelList({
     );
 
   const providers = groups(settings.data, all);
+  const showAgy = agy?.available && !provider && "agy cli".includes(query.trim().toLowerCase());
 
   const shown = search(
     providers.filter((group) => !provider || group.id === provider),
@@ -282,10 +303,25 @@ function ModelList({
             />
             {/* The popover limits the height; the stock max-h-72 would cut the list shorter. */}
             <CommandList className="max-h-none min-h-0 flex-1 overscroll-contain p-1">
+              {showAgy ? (
+                <CommandItem
+                  value="agy-cli"
+                  aria-label="agy CLI"
+                  aria-description="For the next message only"
+                  data-checked={agy?.selected}
+                  disabled={busy}
+                  onSelect={onPickAgy}
+                  className="mb-1 flex h-8 w-full items-center gap-2 rounded-control px-2 text-left data-[selected=true]:bg-accent"
+                >
+                  <span className="flex-1 text-[12.5px] font-medium">agy CLI</span>
+                  <span className="text-xs text-muted-foreground">Next message only</span>
+                  <Mark checked={!!agy?.selected} saving={false} />
+                </CommandItem>
+              ) : null}
               {override && override.allowDefault !== false && !query.trim() ? (
                 <CommandItem
                   value="default"
-                  data-checked={!current}
+                  data-checked={!current && !agy?.selected}
                   disabled={busy}
                   onSelect={() => onPick(null, !current)}
                   className="mb-1 flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
@@ -293,10 +329,10 @@ function ModelList({
                   <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
                     {override.clearLabel ?? `Use default (${override.defaultName})`}
                   </span>
-                  <Mark checked={!current} saving={pending === null} />
+                  <Mark checked={!current && !agy?.selected} saving={pending === null} />
                 </CommandItem>
               ) : null}
-              {!shown.length ? (
+              {!shown.length && !showAgy ? (
                 <p role="status" className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">
                   No models match “{query.trim()}”.
                 </p>
@@ -329,7 +365,7 @@ function ModelList({
                           <CommandItem
                             key={value}
                             value={value}
-                            data-checked={checked}
+                            data-checked={checked && !agy?.selected}
                             disabled={busy}
                             onSelect={() => onPick(m, checked)}
                             className="flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
@@ -340,7 +376,7 @@ function ModelList({
                             >
                               {m.name}
                             </span>
-                            <Mark checked={checked} saving={saving} />
+                            <Mark checked={checked && !agy?.selected} saving={saving} />
                           </CommandItem>
                         );
                       })

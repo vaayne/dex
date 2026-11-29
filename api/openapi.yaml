@@ -2011,6 +2011,9 @@ paths:
         the event stream. 409 when the bot has no model, or when the mode is
         reject and the bot is working in the session. Main and writable sessions
         take web messages. Automation and channel sessions return 403.
+        With agyDispatch, an opted-in owner sends plain text to a new local
+        child from a separate Web parent. The parent does not run a model for
+        the dispatch. An identical retry returns the same child.
       requestBody:
         required: true
         content:
@@ -3769,6 +3772,15 @@ components:
             is equal to followUp.
             When dex cannot admit a reject message at once, it answers 202 and
             admits it later; the message then runs only if the session is idle.
+        agyDispatch:
+          type: object
+          required: [cwd]
+          additionalProperties: false
+          description: One-time local agy dispatch. Use plain text and omit mode or use followUp.
+          properties:
+            cwd:
+              type: string
+              description: The parent's saved absolute local project directory.
 
     SessionQuestion:
       type: object
@@ -3838,6 +3850,10 @@ components:
       required: [submissionId]
       properties:
         submissionId: { type: string }
+        childSessionId:
+          type: integer
+          format: int64
+          description: The child created by an explicit agy dispatch.
 
     # Automations
 

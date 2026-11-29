@@ -1753,6 +1753,12 @@ type McpServerInput = engine.MCPServerInput
 
 // MessageInput defines model for MessageInput.
 type MessageInput struct {
+	// AgyDispatch One-time local agy dispatch. Use plain text and omit mode or use followUp.
+	AgyDispatch *struct {
+		// Cwd The parent's saved absolute local project directory.
+		Cwd string `json:"cwd"`
+	} `json:"agyDispatch,omitempty"`
+
 	// AnswersQuestionId The ID of the open question that this message answers. dex answers 409 when the question is closed. A message without this field never closes a question.
 	AnswersQuestionId *string `json:"answersQuestionId,omitempty"`
 
@@ -2101,7 +2107,9 @@ type SchedulePreview struct {
 
 // SentMessage defines model for SentMessage.
 type SentMessage struct {
-	SubmissionId string `json:"submissionId"`
+	// ChildSessionId The child created by an explicit agy dispatch.
+	ChildSessionId *int64 `json:"childSessionId,omitempty"`
+	SubmissionId   string `json:"submissionId"`
 }
 
 // Session defines model for Session.

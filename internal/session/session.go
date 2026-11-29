@@ -300,6 +300,9 @@ func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message)
 		model = cmp.Or(c.ModelID, model)
 	}
 	if model == "" {
+		if _, err := agyWebReplay(ctx, s.q, 0, "", m); err != nil {
+			return 0, err
+		}
 		return 0, ErrNoModel
 	}
 	return s.enqueue(ctx, botID, channelKey, "", origin, m, false)
@@ -479,6 +482,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			return 0, err
 		}
 		if created == 0 {
+			if _, err := agyWebReplay(ctx, q, 0, "", m); err != nil {
+				return 0, err
+			}
 			prior, priorErr := q.GetSubmission(ctx, m.ID)
 			if priorErr != nil && !errors.Is(priorErr, sql.ErrNoRows) {
 				return 0, priorErr
@@ -840,6 +846,18 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	input := engine.Input{RequestID: p.ID, Content: p.Content, Kind: p.Kind, Origin: p.Origin, Source: source(p), Attachments: attachments, Options: options, Child: conv.ParentID.Valid, Automation: strings.HasPrefix(p.ChannelKey, "automation:"), Main: p.ChannelKey == MainKey, WhenBusy: p.WhenBusy}
 	input.BeforeAdmission = func(ctx context.Context) error { return s.checkAdmission(ctx, p.ID) }
+	if p.AgyDispatch || p.AgyDispatchResult.Bool {
+		if err := s.engine.RecordAgyInput(ctx, ref, input, p.CreatedAt); err != nil {
+			if errors.Is(err, errInputSettled) {
+				return nil
+			}
+			return err
+		}
+		if err := s.markAdmitted(ctx, p.ID); err != nil {
+			return err
+		}
+		return s.settle(ctx, p.ID, engine.Outcome{Status: "done"})
+	}
 	taskWake := p.Kind == "task_wake"
 	if taskWake {
 		// Keep the mutable wake in control storage while Main is busy.

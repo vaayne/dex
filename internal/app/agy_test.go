@@ -82,6 +82,109 @@ func (f agyFixture) spawn(t *testing.T, d *dex, parent int64, text string) strin
 	return callSessionTool(t, d, parent, "session_new", map[string]any{"runtime": "agy", "title": "Local CLI", "message": text, "cwd": f.cwd})
 }
 
+func TestUserDispatchesAgyFromWebWithoutADexModel(t *testing.T) {
+	t.Parallel()
+	// Given an empty separate Web session and an explicit local project.
+	f := newAgyFixture(t)
+	const token = "fixture-owner-token-for-agy-012345"
+	d := f.start(t, token)
+	d.must(t, http.MethodPost, "/api/bots/default/sessions/1/messages", map[string]any{"id": uuid.NewV7().String(), "text": "forged", "agyDispatch": map[string]string{"cwd": f.cwd}}, nil, http.StatusUnauthorized)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.srv.Client().Jar = jar
+	d.must(t, http.MethodPost, "/api/session", map[string]string{"token": token}, nil, http.StatusNoContent)
+	parent := d.newSession(t).ID
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", parent)
+	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": f.cwd}, nil)
+	var project struct {
+		Cwd string `json:"cwd"`
+	}
+	d.must(t, http.MethodGet, path, nil, &project)
+	request := map[string]any{"id": uuid.NewV7().String(), "text": "hold", "agyDispatch": map[string]string{"cwd": project.Cwd}}
+
+	d.must(t, http.MethodPost, path+"/messages", request, nil, http.StatusForbidden)
+	// When the owner opts in and explicitly dispatches, the same request has one child.
+	d.must(t, http.MethodPut, "/api/settings/local-agy", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+	d.must(t, http.MethodPost, path+"/messages", map[string]any{"id": uuid.NewV7().String(), "text": "wrong project", "agyDispatch": map[string]string{"cwd": t.TempDir()}}, nil, http.StatusBadRequest)
+	var accepted struct {
+		ChildSessionID int64 `json:"childSessionId"`
+	}
+	d.must(t, http.MethodPost, path+"/messages", request, &accepted, http.StatusAccepted)
+	if accepted.ChildSessionID == 0 {
+		t.Fatal("the Web dispatch did not return its child")
+	}
+	child := accepted.ChildSessionID
+	waitTaskFile(t, filepath.Join(f.cwd, "hold.entered"))
+	d.must(t, http.MethodPost, path+"/messages", request, &accepted, http.StatusAccepted)
+	if accepted.ChildSessionID != child {
+		t.Fatal("a transport retry selected a different child")
+	}
+	request["text"] = "changed prompt"
+	d.must(t, http.MethodPost, path+"/messages", request, nil, http.StatusConflict)
+	request["text"] = "hold"
+	request["mode"] = "steer"
+	d.must(t, http.MethodPost, path+"/messages", request, nil, http.StatusConflict)
+	delete(request, "mode")
+	d.must(t, http.MethodPost, path+"/messages", map[string]any{"id": request["id"], "text": "hold"}, nil, http.StatusConflict)
+	other := d.newSession(t).ID
+	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", other), request, nil, http.StatusConflict)
+	for _, id := range []int64{d.mainSession(t), child} {
+		fresh := map[string]any{"id": uuid.NewV7().String(), "text": "denied", "agyDispatch": map[string]any{"cwd": project.Cwd, "parentId": parent, "sourceRequestId": request["id"]}}
+		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", id), fresh, nil, http.StatusForbidden)
+	}
+	otherPath := fmt.Sprintf("/api/bots/default/sessions/%d", other)
+	fresh := map[string]any{"id": uuid.NewV7().String(), "text": "denied", "agyDispatch": request["agyDispatch"]}
+	d.must(t, http.MethodPost, otherPath+"/messages", fresh, nil, http.StatusBadRequest)
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "not local", "kind": "ssh", "config": map[string]any{"host": "fixture.invalid", "user": "dev"},
+	}, &remote, http.StatusCreated)
+	d.must(t, http.MethodPut, otherPath+"/runner", map[string]string{"runnerId": remote.ID}, nil)
+	d.must(t, http.MethodPost, otherPath+"/messages", fresh, nil, http.StatusForbidden)
+	d.must(t, http.MethodPut, otherPath+"/runner", map[string]string{"runnerId": "local"}, nil)
+	d.archive(t, http.MethodPut, other, http.StatusOK)
+	d.must(t, http.MethodPost, otherPath+"/messages", fresh, nil, http.StatusForbidden)
+	follow := d.send(t, child, "queued Web follow-up")
+	if err := os.WriteFile(filepath.Join(f.cwd, "hold.release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then native history links to the child even though the parent has no model.
+	parentWatch := d.watch(t, parent)
+	parentWatch.until(t, "child result without a Dex model", func(tr *transcript) bool {
+		return slices.ContainsFunc(tr.items, func(it item) bool { return it.Kind == "session_result" && it.ChildSessionID == child })
+	})
+	conn := taskResultDB(t, f.dir)
+	waitResultSubmission(t, conn, follow, "done")
+	if got := agyTranscript(t, f.cwd); got != "new\nhold\nload\nqueued Web follow-up\n" {
+		t.Fatalf("Web dispatch ran more than once or lost the child binding: %q", got)
+	}
+	waitResults(t, conn, parent, 1)
+	if status, history := d.call(t, http.MethodGet, path+"/history?before=9223372036854775807", nil); status != http.StatusOK || !strings.Contains(history, `"kind":"session_result"`) || strings.Contains(history, `"kind":"assistant"`) {
+		t.Fatalf("parent should have a result and no model answer: %d %s", status, history)
+	}
+
+	// A native child or a Web fork cannot become the parent of a direct dispatch.
+	native := newParent(t, d)
+	var entry int64
+	d.watch(t, native).until(t, "finished native answer", func(tr *transcript) bool {
+		for _, item := range tr.items {
+			if item.Kind == "assistant" && !tr.running {
+				entry = item.EntryID
+				return entry > 0
+			}
+		}
+		return false
+	})
+	fork := d.fork(t, native, entry, false)
+	nativeChild := spawnChild(t, d, native, "Native child", "native answer", "echo")
+	for _, id := range []int64{fork.ID, nativeChild.conversation(t)} {
+		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", id), fresh, nil, http.StatusForbidden)
+	}
+}
+
 func TestUserRunsLocalAgyChild(t *testing.T) {
 	t.Parallel()
 	f := newAgyFixture(t)

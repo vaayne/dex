@@ -63,6 +63,21 @@ func (q *Queries) CreateAgyBinding(ctx context.Context, arg CreateAgyBindingPara
 	return err
 }
 
+const createAgyWebDispatch = `-- name: CreateAgyWebDispatch :exec
+INSERT INTO agy_web_dispatches (request_id, turn_id, requested_cwd) VALUES (?, ?, ?)
+`
+
+type CreateAgyWebDispatchParams struct {
+	RequestID    string `json:"request_id"`
+	TurnID       string `json:"turn_id"`
+	RequestedCwd string `json:"requested_cwd"`
+}
+
+func (q *Queries) CreateAgyWebDispatch(ctx context.Context, arg CreateAgyWebDispatchParams) error {
+	_, err := q.db.ExecContext(ctx, createAgyWebDispatch, arg.RequestID, arg.TurnID, arg.RequestedCwd)
+	return err
+}
+
 const finishAgyAttempt = `-- name: FinishAgyAttempt :execrows
 UPDATE agy_attempts SET answer = ?1, failure = ?2
 WHERE submission_id = ?3 AND answer IS NULL AND failure IS NULL
@@ -106,6 +121,33 @@ func (q *Queries) GetAgyBinding(ctx context.Context, sessionID int64) (AgyBindin
 		&i.CreationStarted,
 		&i.ExternalID,
 		&i.ProcessGroup,
+	)
+	return i, err
+}
+
+const getAgyWebDispatch = `-- name: GetAgyWebDispatch :one
+SELECT d.requested_cwd, p.session_id AS parent_id, p.content, c.session_id AS child_id
+FROM agy_web_dispatches d
+JOIN submissions p ON p.id = d.request_id
+JOIN submissions c ON c.id = d.turn_id
+WHERE d.request_id = ?
+`
+
+type GetAgyWebDispatchRow struct {
+	RequestedCwd string `json:"requested_cwd"`
+	ParentID     int64  `json:"parent_id"`
+	Content      string `json:"content"`
+	ChildID      int64  `json:"child_id"`
+}
+
+func (q *Queries) GetAgyWebDispatch(ctx context.Context, requestID string) (GetAgyWebDispatchRow, error) {
+	row := q.db.QueryRowContext(ctx, getAgyWebDispatch, requestID)
+	var i GetAgyWebDispatchRow
+	err := row.Scan(
+		&i.RequestedCwd,
+		&i.ParentID,
+		&i.Content,
+		&i.ChildID,
 	)
 	return i, err
 }

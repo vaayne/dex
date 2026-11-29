@@ -183,7 +183,23 @@ owner API access. Send `PUT /api/settings/local-agy` with `{"enabled":true}`.
 Dex checks the setting when it accepts an input and when it claims the turn.
 Disabling agy does not stop an active turn. Use Stop to end that turn.
 
-Start in a separate Web session that was not forked. Ask its bot to call
+In a separate Web session that was not forked or archived, select the Local
+Runner and set an absolute project directory with **Set project directory**.
+Open **Set model** and select **agy CLI** under **All providers**. This selects
+the destination for one message. It does not change the saved model. Send
+plain text to create a child. After acceptance, Web restores the parent model
+selection. If the request fails, Web keeps the choice and draft. An identical
+retry returns the existing child. A change to the request under the same ID
+returns a conflict.
+
+The direct Web dispatch is an owner action. It does not execute a Dex model
+in the parent. Control saves the accepted request, child binding, and first
+child turn in one transaction. PiG writes the sent request and its result to
+the parent transcript as display entries. These entries do not start a run
+or enter model context. **View session** opens the result even when the parent
+has no model. Send further text in the child to continue the same agy session.
+
+A bot in a separate Web session that was not forked can also call
 `session_new` with `runtime: "agy"`, an absolute local `cwd`, a `title`, and a
 plain-text `message`. An explicit `runnerId` must be `local`. Do not set `bot`,
 `provider`, `modelId`, or `thinkingLevel`. Main, channels and groups, Routine

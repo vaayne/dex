@@ -8,6 +8,7 @@ import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from 
 import {
   getSessionOptions,
   getHealthOptions,
+  getLocalAgyOptions,
   getMainSessionOptions,
   sendMessageMutation,
   abortSessionMutation,
@@ -278,6 +279,22 @@ function Session({
 
   // Main can stop only its own run. Other parents can also stop eligible children.
   const isMain = main || session.data?.main === true;
+  const isAgy = session.data?.runtime === "agy";
+  const localRunner = (session.data?.runnerId || settings.bot.runnerId || "local") === "local";
+
+  const canChooseAgy =
+    !isMain &&
+    !isAgy &&
+    !readOnly &&
+    localRunner &&
+    session.data?.channel === "web" &&
+    !session.data.parentId &&
+    !session.data.forkedFrom &&
+    !session.data.archivedAt;
+
+  const agySetting = useQuery({ ...getLocalAgyOptions(), enabled: canChooseAgy });
+  const agyAvailable = canChooseAgy && agySetting.data?.enabled === true;
+  const [dispatchAgy, setDispatchAgy] = useState(false);
 
   const activeChildren =
     !isMain &&
@@ -336,7 +353,7 @@ function Session({
     models.data?.models,
   );
 
-  const needsModel = session.data?.runtime !== "agy" && !model.ok && !fallback.ok;
+  const needsModel = !isAgy && !dispatchAgy && !model.ok && !fallback.ok;
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
@@ -418,11 +435,21 @@ function Session({
 
   const runnerBlock = useRunnerSendBlock(sessionId);
 
+  const agyBlock = !dispatchAgy
+    ? undefined
+    : !localRunner
+      ? "Choose the local Runner before you send to agy."
+      : !session.data?.cwd
+        ? "Choose a local project directory before you send to agy."
+        : files.files.length
+          ? "Switch to Dex and remove attachments before you send to agy."
+          : undefined;
+
   const reason = needsModel
     ? "Choose an available model before you send."
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
-      : runnerBlock;
+      : (runnerBlock ?? agyBlock);
 
   const continueRun = useMutation({
     ...continueSessionMutation(),
@@ -531,12 +558,18 @@ function Session({
     fork.reset();
     const ids = attachments.map((a) => a.id);
     const failed = failedMessage.current?.body;
+    const agyDispatch = dispatchAgy && !answersQuestionId ? { cwd: session.data?.cwd ?? "" } : undefined;
+    const sendMode = agyDispatch ? "followUp" : mode;
 
-    // A transport retry keeps its ID. A retry of a failed bot turn gets a new ID.
+    // A transport retry keeps its ID only for the same dispatch and input.
     const body: MessageInput =
-      failed?.text === text && failed.attachments?.join() === ids.join()
+      failed?.text === text &&
+      failed.attachments?.join() === ids.join() &&
+      failed.agyDispatch?.cwd === agyDispatch?.cwd &&
+      failed.mode === sendMode &&
+      failed.answersQuestionId === answersQuestionId
         ? failed
-        : { id: newId(), text, attachments: ids, answersQuestionId, mode };
+        : { id: newId(), text, attachments: ids, answersQuestionId, mode: sendMode, agyDispatch };
 
     failedMessage.current = { body, attachments };
 
@@ -549,11 +582,13 @@ function Session({
       steer: body.mode === "steer",
     };
 
-    setQueued((previous) => [...previous, local]);
+    if (!agyDispatch) setQueued((previous) => [...previous, local]);
 
     try {
       await send.mutateAsync({ path: { botId, sessionId }, body });
       failedMessage.current = null;
+
+      if (agyDispatch) setDispatchAgy(false);
       setDraft((current) => (current.trim() === text ? "" : current));
       files.sent(ids);
       await refreshSessions(botId);
@@ -571,6 +606,7 @@ function Session({
   }
 
   function retryText(index: number) {
+    if (dispatchAgy) return;
     const item = state.items[index];
 
     // The run already holds the message, so native continue answers it without a second copy.
@@ -590,6 +626,13 @@ function Session({
   }
 
   const running = state.running;
+  const failedBody = send.isError ? send.variables?.body : undefined;
+  const failedAbort = abort.isError ? abort.variables : undefined;
+
+  const retrySend =
+    failedBody &&
+    failedBody.agyDispatch?.cwd ===
+      (dispatchAgy && !failedBody.answersQuestionId ? session.data?.cwd : undefined);
 
   const composer = readOnly ? null : (
     <>
@@ -620,13 +663,20 @@ function Session({
           <Failure
             title="Could not complete this action"
             error={error}
-            retry={() => {
-              if (send.isError && failedMessage.current)
-                void sendText(failedMessage.current.body.text, failedMessage.current.attachments).catch(
-                  () => {},
-                );
-              else if (abort.isError && abort.variables) abort.mutate(abort.variables);
-            }}
+            retry={
+              retrySend || failedAbort
+                ? () => {
+                    if (retrySend && failedBody && failedMessage.current?.body.id === failedBody.id) {
+                      void sendText(
+                        failedBody.text,
+                        failedMessage.current.attachments,
+                        failedBody.answersQuestionId,
+                        failedBody.mode === "steer" ? "steer" : "followUp",
+                      ).catch(() => {});
+                    } else if (failedAbort) abort.mutate(failedAbort);
+                  }
+                : undefined
+            }
           />
         </div>
       ) : null}
@@ -650,11 +700,25 @@ function Session({
               (session.data.main ? (
                 <SessionActivity sessionId={session.data.id} writable={!session.data.readOnly} />
               ) : (
-                <SessionSettings session={session.data} settings={settings} started={!blank} />
+                <SessionSettings
+                  session={session.data}
+                  settings={settings}
+                  started={!blank}
+                  sending={send.isPending}
+                  agy={
+                    agyAvailable || dispatchAgy
+                      ? {
+                          available: agyAvailable,
+                          selected: dispatchAgy,
+                          select: setDispatchAgy,
+                        }
+                      : undefined
+                  }
+                />
               ))}
           </div>
         }
-        commands={commands}
+        commands={isAgy || dispatchAgy ? undefined : commands}
         fix={
           !needsModel ? null : settings.providers.length ? (
             <ModelPicker
@@ -670,8 +734,9 @@ function Session({
             </Link>
           )
         }
-        files={files}
-        running={running}
+        files={isAgy || dispatchAgy ? undefined : files}
+        running={running && !dispatchAgy}
+        queueOnly={isAgy}
         stoppable={
           isMain
             ? connection === "ready" && running && Boolean(state.runTarget)
@@ -760,12 +825,12 @@ function Session({
           notifications={state.notifications?.entries}
           running={running}
           retry={retryText}
-          canRetry={!readOnly && !reason && !pending}
+          canRetry={!isAgy && !dispatchAgy && !readOnly && !reason && !pending}
           memory={memory}
           queuedActions={readOnly ? undefined : queuedActions}
-          messageActions={readOnly ? undefined : messageActions}
+          messageActions={readOnly || isAgy ? undefined : messageActions}
         />
-        {state.retry ? <RetryNotice retry={state.retry} /> : null}
+        {state.retry && !isAgy ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&
         !items.some((item) => item.kind === "tool" && item.status === "running") &&

@@ -202,7 +202,10 @@ SELECT
     s.when_busy,
     s.session_id,
     c.bot_id,
-    c.channel_key
+    c.channel_key,
+    EXISTS(SELECT 1 FROM agy_web_dispatches d WHERE d.request_id = s.id) AS agy_dispatch,
+    s.kind = 'session_result' AND s.id LIKE 'result:%'
+        AND EXISTS(SELECT 1 FROM agy_web_dispatches d WHERE d.turn_id = substr(s.id, 8)) AS agy_dispatch_result
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)

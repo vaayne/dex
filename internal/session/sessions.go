@@ -231,20 +231,12 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	now := s.now().UnixMilli()
-	child, err := q.CreateChildSession(ctx, sqlc.CreateChildSessionParams{
+	child, err := createChildAndTurn(ctx, q, sqlc.CreateChildSessionParams{
 		BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 		ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
 		ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now, Runtime: a.Runtime,
-	})
+	}, pin.HostKey, turn, r.SourceRequestID, a.Message)
 	if err != nil {
-		return Ref{}, err
-	}
-	if a.Runtime == agyRuntime {
-		if err := q.CreateAgyBinding(ctx, sqlc.CreateAgyBindingParams{SessionID: child.ID, HostKey: pin.HostKey}); err != nil {
-			return Ref{}, err
-		}
-	}
-	if _, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: a.Message, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: now}); err != nil {
 		return Ref{}, err
 	}
 	ledger := tasksvc.NewLedger(q)
@@ -259,6 +251,23 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	s.signal(parent.ID)
 	s.Wake()
 	return sessionRef(child, target.Name, 1), nil
+}
+
+func createChildAndTurn(ctx context.Context, q *sqlc.Queries, args sqlc.CreateChildSessionParams, host, turn, source, text string) (sqlc.Session, error) {
+	child, err := q.CreateChildSession(ctx, args)
+	if err != nil {
+		return child, err
+	}
+	if args.Runtime == agyRuntime {
+		if err := q.CreateAgyBinding(ctx, sqlc.CreateAgyBindingParams{SessionID: child.ID, HostKey: host}); err != nil {
+			return child, err
+		}
+	}
+	n, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: text, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: source, Valid: true}, CreatedAt: args.CreatedAt})
+	if err == nil && n == 0 {
+		err = errRepeatedTurn
+	}
+	return child, err
 }
 
 // A native child inherits model settings and a project only within the same Runner.

@@ -1891,7 +1891,7 @@ export const setSessionSettings = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Stores a message in a web session and returns. An identical retry of an accepted message returns 202 with the same submissionId. A retry with the same ID and different text, attachments, mode, or session returns 409. The answer comes through the event stream. 409 when the bot has no model, or when the mode is reject and the bot is working in the session. Main and writable sessions take web messages. Automation and channel sessions return 403.
+ * Stores a message in a web session and returns. An identical retry of an accepted message returns 202 with the same submissionId. A retry with the same ID and different text, attachments, mode, or session returns 409. The answer comes through the event stream. 409 when the bot has no model, or when the mode is reject and the bot is working in the session. Main and writable sessions take web messages. Automation and channel sessions return 403. With agyDispatch, an opted-in owner sends plain text to a new local child from a separate Web parent. The parent does not run a model for the dispatch. An identical retry returns the same child.
  *
  */
 export const sendMessage = <ThrowOnError extends boolean = false>(options: Options<SendMessageData, ThrowOnError>): RequestResult<SendMessageResponses, SendMessageErrors, ThrowOnError> => (options.client ?? client).post<SendMessageResponses, SendMessageErrors, ThrowOnError>({
