@@ -336,7 +336,14 @@ function Session({
     models.data?.models,
   );
 
-  const modelReady = model.ok || fallback.ok;
+  const isAcpLocked = Boolean(session.data?.lockedProvider);
+  const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
+
+  const isAcp =
+    isAcpLocked || settings.providers.some((p) => p.id === effectiveModelProvider && p.api === "acp");
+
+  const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
+  const modelReady = model.ok || (!isAcp && fallback.ok);
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
@@ -422,7 +429,10 @@ function Session({
     ? "Choose an available model before you send."
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
-      : runnerBlock;
+      : (runnerBlock ??
+        (!isAcpLocked && isAcp && effectiveRunner !== "local"
+          ? "Select the local Runner to use a local ACP provider."
+          : undefined));
 
   const continueRun = useMutation({
     ...continueSessionMutation(),
@@ -647,16 +657,16 @@ function Session({
         controls={
           <div className="flex min-w-0 items-center gap-1">
             {session.data &&
-              (session.data.main ? (
+              (session.data.main && !isAcpLocked ? (
                 <SessionActivity sessionId={session.data.id} writable={!session.data.readOnly} />
               ) : (
                 <SessionSettings session={session.data} settings={settings} started={!blank} />
               ))}
           </div>
         }
-        commands={commands}
+        commands={isAcpLocked ? undefined : commands}
         fix={
-          modelReady ? null : settings.providers.length ? (
+          modelReady || isAcpLocked ? null : settings.providers.length ? (
             <ModelPicker
               trigger={
                 <button type="button" className="font-medium text-primary underline">
@@ -670,8 +680,9 @@ function Session({
             </Link>
           )
         }
-        files={files}
+        files={isAcp ? undefined : files}
         running={running}
+        queueOnly={isAcp}
         stoppable={
           isMain
             ? connection === "ready" && running && Boolean(state.runTarget)
@@ -684,7 +695,7 @@ function Session({
         disabledReason={reason}
         placeholder={`Message ${settings.bot.name}`}
         autoFocus
-        onSend={(text, mode) => sendText(text, files.ready, undefined, mode)}
+        onSend={(text, mode) => sendText(text, isAcp ? [] : files.ready, undefined, mode)}
         onStop={() => {
           if (!sessionId) return;
 
@@ -760,12 +771,12 @@ function Session({
           notifications={state.notifications?.entries}
           running={running}
           retry={retryText}
-          canRetry={!readOnly && !reason && !pending}
+          canRetry={!readOnly && !isAcpLocked && !reason && !pending}
           memory={memory}
           queuedActions={readOnly ? undefined : queuedActions}
-          messageActions={readOnly ? undefined : messageActions}
+          messageActions={readOnly || isAcpLocked ? undefined : messageActions}
         />
-        {state.retry ? <RetryNotice retry={state.retry} /> : null}
+        {state.retry && !isAcpLocked ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&
         !items.some((item) => item.kind === "tool" && item.status === "running") &&
@@ -791,7 +802,11 @@ function Session({
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
       {readOnly && session.data ? (
         <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
-          <SessionActivity sessionId={session.data.id} writable={false} />
+          {isAcpLocked ? (
+            <SessionSettings session={session.data} settings={settings} started />
+          ) : (
+            <SessionActivity sessionId={session.data.id} writable={false} />
+          )}
         </div>
       ) : null}
       <ThreadContext.Provider value={threads}>

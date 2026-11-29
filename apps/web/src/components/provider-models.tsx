@@ -9,12 +9,12 @@ import { IconButton } from "./icon-button";
 import { Input } from "./form";
 
 /**
- * Lists the models of a custom endpoint while the user types, and lets the user enable all of them
- * or some of them. `input` is null until the endpoint fields are valid. The caller keeps `input`
- * stable between renders, because a new object starts a new listing.
+ * Lists models from an HTTP endpoint while the user types. A local CLI runs only on request.
+ * The caller keeps `input` stable between renders and passes null for invalid fields.
  */
 export function ProviderModels({
   input,
+  isAcp,
   all,
   onAllChange,
   selected,
@@ -22,28 +22,35 @@ export function ProviderModels({
   error,
 }: {
   input: ProviderModelsInput | null;
+  isAcp: boolean;
   all: boolean;
   onAllChange: (all: boolean) => void;
   selected: string[];
   onSelectedChange: (selected: string[]) => void;
   error?: string;
 }) {
-  const [settled, setSettled] = useState(input);
+  const [settled, setSettled] = useState(isAcp ? null : input);
   useEffect(() => {
+    if (isAcp) return;
+
     const timer = setTimeout(() => setSettled(input), 500);
 
     return () => clearTimeout(timer);
-  }, [input]);
+  }, [isAcp, input]);
+
+  const requested = !!input && settled === input;
 
   const listing = useQuery({
-    queryKey: ["provider-models", settled],
+    queryKey: ["provider-models", input],
     queryFn: async ({ signal }) => {
-      // SAFETY: enabled is false while settled is null.
-      const { data } = await listProviderModels({ body: settled!, signal, throwOnError: true });
+      // SAFETY: a listing starts only when input is valid.
+      const { data } = await listProviderModels({ body: input!, signal, throwOnError: true });
 
       return data.models;
     },
-    enabled: !!settled && settled === input,
+    enabled: requested,
+    refetchOnWindowFocus: !isAcp,
+    refetchOnReconnect: !isAcp,
     retry: false,
     staleTime: 0,
     // The key holds the API key, so the cache must not keep it.
@@ -53,7 +60,8 @@ export function ProviderModels({
   const titleId = useId();
   const [text, setText] = useState("");
 
-  const listed = listing.data ?? [];
+  const listed = requested ? (listing.data ?? []) : [];
+  const failed = requested && listing.isError;
 
   // Enabled IDs that the endpoint does not list stay visible, so a save never drops them silently.
   const rows: ProviderModel[] = [
@@ -61,9 +69,9 @@ export function ProviderModels({
     ...selected.flatMap((id) => (listed.some((m) => m.id === id) ? [] : [{ id, name: id }])),
   ];
 
-  const pending = !!input && (settled !== input || listing.isFetching);
-  // A short list needs no filter. Without a list, the field is the only way to add a model.
-  const showField = rows.length > 8 || (!!input && !pending && !listed.length);
+  const pending = !!input && (requested ? listing.isFetching : !isAcp);
+  // An ACP probe lists only the default model. Keep manual entry available for custom IDs.
+  const showField = isAcp || rows.length > 8 || (!!input && !pending && !listed.length);
   const needle = text.trim();
 
   const shown = needle
@@ -108,27 +116,45 @@ export function ProviderModels({
         <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
           <span aria-live="polite">
             {!input
-              ? "Enter the base URL first"
+              ? isAcp
+                ? "Enter the CLI command first"
+                : "Enter the base URL first"
               : pending
                 ? "Listing…"
-                : listing.isError
-                  ? ""
-                  : `${listed.length} listed`}
+                : requested && !failed
+                  ? `${listed.length} listed`
+                  : ""}
           </span>
-          <IconButton
-            label="List models again"
-            className="size-7"
-            disabled={!input || pending}
-            onClick={() => void listing.refetch()}
-          >
-            <RefreshCw size={14} aria-hidden className={pending ? "animate-spin" : undefined} />
-          </IconButton>
+          {isAcp ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              disabled={!input || pending}
+              onClick={() => {
+                if (requested) void listing.refetch();
+                else setSettled(input);
+              }}
+            >
+              Load models
+            </Button>
+          ) : (
+            <IconButton
+              label="List models again"
+              className="size-7"
+              disabled={!input || pending}
+              onClick={() => void listing.refetch()}
+            >
+              <RefreshCw size={14} aria-hidden className={pending ? "animate-spin" : undefined} />
+            </IconButton>
+          )}
         </span>
       </div>
 
-      {listing.isError && !pending ? (
+      {failed && !pending ? (
         <p className="text-[12px] text-red">
-          {errorText(listing.error)}. Check the URL and the key, or add a model ID.
+          {errorText(listing.error)}.{" "}
+          {isAcp ? "Check the CLI command and login" : "Check the URL and the key"}, or add a model ID.
         </p>
       ) : null}
 

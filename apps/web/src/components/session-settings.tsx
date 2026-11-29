@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Lock } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { Session, SessionSettings, Model, ThinkingLevel } from "../api/generated/types.gen";
@@ -66,6 +66,25 @@ export function SessionSettings({
       saving.current = false;
       setPending(false);
     }
+  }
+
+  if (session.lockedProvider) {
+    const label = `${session.lockedProvider}/${own.modelId ?? "default"}`;
+
+    return (
+      <div className="flex min-w-0 items-center gap-0.5">
+        <SessionActivity sessionId={session.id} writable={!session.readOnly} />
+        <div
+          role="group"
+          aria-label="Locked ACP model"
+          title="Start a new session to switch models or settings"
+          className="flex min-w-0 items-center gap-1 px-1.5 text-[12.5px] text-muted-foreground"
+        >
+          <Lock size={14} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </div>
+      </div>
+    );
   }
 
   return (

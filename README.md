@@ -20,7 +20,8 @@ for a tag such as `v0.1.0`. Use a permanent directory: the service runs dex from
 
 The service starts now and at login. Open <http://127.0.0.1:8787>.
 In **Settings → Providers**, add a provider. In **Settings → General**, choose
-a model for the default Bot. To build from source, see [Development](docs/dev/development.md).
+a model for the default Bot. You can also add a [local ACP CLI provider](docs/dev/sessions.md#local-acp-cli-providers).
+To build from source, see [Development](docs/dev/development.md).
 
 ## Run and manage dex
 

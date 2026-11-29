@@ -56,7 +56,7 @@ export function ProvidersPage() {
       eyebrow="Settings for this computer"
       title="Providers"
       toolbar={<GlobalSettingsSwitcher page="/settings/providers" />}
-      description="A provider is a saved connection to a model service. Each bot chooses its model from one of them."
+      description="A provider connects Dex to a model service or a local CLI. Each bot chooses its model from one of them."
       actions={<Button onClick={() => setDialog("new")}>Add provider</Button>}
     >
       {data ? (
@@ -154,7 +154,7 @@ function Connections({
         </div>
       ) : (
         <Empty title="No providers yet">
-          Add a built-in service such as Anthropic, or a custom endpoint such as LM Studio on this computer.
+          Add a built-in service, a custom HTTP endpoint, or a local CLI that supports ACP.
         </Empty>
       )}
     </Section>
@@ -204,9 +204,12 @@ function ProviderCard({
     ["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"],
   ];
 
-  if (p.baseUrl) rows.push(["Base URL", <Mono key="u">{p.baseUrl}</Mono>]);
-  rows.push(
-    [
+  const isAcp = p.api === "acp";
+
+  if (isAcp) rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
+  else {
+    if (p.baseUrl) rows.push(["Base URL", <Mono key="u">{p.baseUrl}</Mono>]);
+    rows.push([
       "API key",
       p.keySet ? (
         <span key="k" className="text-muted-foreground">
@@ -217,20 +220,21 @@ function ProviderCard({
           {p.api ? "None · dex sends “none”" : "Missing"}
         </span>
       ),
-    ],
-    [
-      "Models",
-      p.error ? (
-        <span key="m" className="text-red">
-          Listing failed
-        </span>
-      ) : (
-        <span key="m" className="font-mono text-[12px] tabular-nums">
-          {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : "listed"}
-        </span>
-      ),
-    ],
-  );
+    ]);
+  }
+
+  rows.push([
+    "Models",
+    p.error ? (
+      <span key="m" className="text-red">
+        Listing failed
+      </span>
+    ) : (
+      <span key="m" className="font-mono text-[12px] tabular-nums">
+        {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : "listed"}
+      </span>
+    ),
+  ]);
 
   return (
     <Panel>
@@ -270,7 +274,12 @@ function ProviderCard({
                 onClick={() =>
                   retry.mutate({
                     path: { providerId: p.id },
-                    body: { api: p.api, name: p.name, baseUrl: p.baseUrl, apiKey: "", models: p.models },
+                    body: {
+                      api: p.api,
+                      name: p.name,
+                      models: p.models,
+                      ...(isAcp ? { command: p.command } : { baseUrl: p.baseUrl, apiKey: "" }),
+                    },
                   })
                 }
               >
@@ -278,7 +287,8 @@ function ProviderCard({
                 {retry.isPending ? "Listing…" : "Retry listing"}
               </Button>
               <span className="text-[12px] text-muted-foreground">
-                Or check the base URL and the key, or enter model IDs in Edit.
+                {isAcp ? "Check the CLI command and login" : "Check the base URL and the key"}, or enter model
+                IDs in Edit.
               </span>
             </div>
           </Failure>

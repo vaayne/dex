@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+reply() { printf '%s\n' "$1"; }
+session=
+while IFS= read -r request; do
+  case "$request" in
+    *'"method":"initialize"'*)
+      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}' ;;
+    *'"method":"session/new"'*)
+      session=new
+      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"browser-fixture"}}' ;;
+    *'"method":"session/load"'*'"sessionId":"browser-fixture"'*)
+      session=loaded
+      reply '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
+    *'"method":"session/prompt"'*)
+      case "$session:$request" in
+        new:*'"text":"ACP turn one"'*) answer='ACP created the session' ;;
+        loaded:*'"text":"ACP turn two"'*) answer='ACP loaded the same session' ;;
+        *) exit 1 ;;
+      esac
+      reply "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"browser-fixture\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$answer\"}}}}"
+      reply '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}' ;;
+    *) exit 1 ;;
+  esac
+done

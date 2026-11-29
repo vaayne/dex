@@ -13,6 +13,20 @@ import { ProviderModels } from "./provider-models";
 // The same rule as customID in internal/settings.
 const providerId = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
+// Use the same Unicode space and control categories as checkCommand in internal/settings.
+function cliCommand(command: string, id: string) {
+  return command.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") || (id === "agy" ? "agy" : "");
+}
+
+function commandError(command: string) {
+  if (!command) return "Enter a CLI command.";
+
+  if (/[\p{White_Space}\p{Cc}]/u.test(command) || (command.includes("/") && !command.startsWith("/")))
+    return "Enter a CLI command name or an absolute executable path without spaces or arguments.";
+
+  return "";
+}
+
 const examples = new Map([
   ["openai-completions", "http://127.0.0.1:1234/v1"],
   ["openai-responses", "https://api.openai.com/v1"],
@@ -73,8 +87,9 @@ export function ProviderDialog({
   const [name, setName] = useState(initial?.api ? initial.name : "");
   const [id, setId] = useState(initial?.api ? initial.id : "");
   const [idEdited, setIdEdited] = useState(!!initial);
-  const [api, setApi] = useState(initial?.api || apis[0] || "");
+  const [api, setApi] = useState(initial?.api || apis.find((value) => value !== "acp") || apis[0] || "");
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
+  const [command, setCommand] = useState(initial?.command ?? "");
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
@@ -83,6 +98,9 @@ export function ProviderDialog({
   const [tried, setTried] = useState(false);
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
+  const isAcp = kind === "custom" && api === "acp";
+  const cli = cliCommand(command, id);
+  const cliError = isAcp ? commandError(cli) : "";
 
   const save = useMutation({
     ...setProviderMutation(),
@@ -114,7 +132,7 @@ export function ProviderDialog({
     },
   });
 
-  const errors: Partial<Record<"id" | "name" | "url" | "key" | "models", string>> = {};
+  const errors: Partial<Record<"id" | "name" | "url" | "key" | "command" | "models", string>> = {};
 
   if (kind === "builtin") {
     if (!builtin) errors.id = "Every built-in provider is already added.";
@@ -132,9 +150,13 @@ export function ProviderDialog({
 
     if (!name.trim()) errors.name = "Enter a name.";
 
-    const problem = urlError(url.trim());
+    if (isAcp) {
+      if (cliError) errors.command = cliError;
+    } else {
+      const problem = urlError(url.trim());
 
-    if (problem) errors.url = problem;
+      if (problem) errors.url = problem;
+    }
 
     if (!allModels && !models.length) errors.models = "Choose at least one model, or enable all models.";
   }
@@ -142,13 +164,19 @@ export function ProviderDialog({
   const valid = Object.keys(errors).length === 0;
   const show = (field: keyof typeof errors) => (tried ? errors[field] : undefined);
 
-  const listInput = useMemo(
-    () =>
-      kind === "custom" && !urlError(url.trim())
-        ? { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined }
-        : null,
-    [kind, existing?.id, api, url, key],
-  );
+  const listInput = useMemo(() => {
+    if (kind !== "custom") return null;
+
+    if (api === "acp") {
+      const executable = cliCommand(command, id);
+
+      return commandError(executable) ? null : { api, command: executable };
+    }
+
+    return urlError(url.trim())
+      ? null
+      : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
+  }, [kind, existing?.id, api, url, key, command, id]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
@@ -165,8 +193,7 @@ export function ProviderDialog({
           : {
               api,
               name: name.trim(),
-              baseUrl: url.trim(),
-              apiKey: key.trim(),
+              ...(isAcp ? { command: cli } : { baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
     });
@@ -217,7 +244,7 @@ export function ProviderDialog({
             <p className="text-[12px] text-muted-foreground">
               {kind === "builtin"
                 ? "Anthropic, OpenAI, OpenRouter and others. Needs a key."
-                : "Any OpenAI- or Anthropic-compatible URL, such as LM Studio on this computer."}
+                : "An OpenAI- or Anthropic-compatible URL, or a local CLI that supports ACP."}
             </p>
           </div>
         ) : null}
@@ -302,24 +329,45 @@ export function ProviderDialog({
                 </Select>
               )}
             </Field>
-            <Field label="Base URL" error={show("url")}>
-              {({ id: field, describedBy, invalid }) => (
-                <Input
-                  id={field}
-                  type="url"
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  className="font-mono"
-                  placeholder={examples.get(api)}
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                />
-              )}
-            </Field>
+            {isAcp ? (
+              <Field
+                label="CLI command"
+                hint="Use an executable on the Dex host PATH or an absolute path. It runs with the Dex host user's permissions and CLI login."
+                error={show("command")}
+              >
+                {({ id: field, describedBy, invalid }) => (
+                  <Input
+                    id={field}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    className="font-mono"
+                    placeholder="agy"
+                    spellCheck={false}
+                    value={command}
+                    onChange={(e) => setCommand(e.target.value)}
+                  />
+                )}
+              </Field>
+            ) : (
+              <Field label="Base URL" error={show("url")}>
+                {({ id: field, describedBy, invalid }) => (
+                  <Input
+                    id={field}
+                    type="url"
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    className="font-mono"
+                    placeholder={examples.get(api)}
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                  />
+                )}
+              </Field>
+            )}
           </>
         )}
 
-        {existing?.keySet && !replace ? (
+        {isAcp ? null : existing?.keySet && !replace ? (
           <SavedSecret
             label="API key"
             text="Saved key ••••"
@@ -359,6 +407,7 @@ export function ProviderDialog({
         {kind === "custom" ? (
           <ProviderModels
             input={listInput}
+            isAcp={isAcp}
             all={allModels}
             onAllChange={setAllModels}
             selected={models}
@@ -371,7 +420,10 @@ export function ProviderDialog({
       {listingError ? (
         <Failure title="Saved. Model listing failed.">
           <p className="font-mono text-[11.5px]">{listingError}</p>
-          <p className="mt-1">The provider stays saved. Check the base URL and the key, or add model IDs.</p>
+          <p className="mt-1">
+            The provider stays saved.{" "}
+            {isAcp ? "Check the CLI command and login" : "Check the base URL and the key"}, or add model IDs.
+          </p>
         </Failure>
       ) : null}
       {failure ? (

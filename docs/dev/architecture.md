@@ -106,8 +106,9 @@ by request ID. It does not guarantee that external actions occur once.
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. For a local ACP
 provider with no static models, it checks ACP v1 and session loading before
-it lists the `default` model. The catalog can list ACP models, but Dex does
-not send turns to them yet. `GET /api/health` exposes
+it lists the `default` model. Dex runs ACP turns in a local CLI and projects
+the reply into the native transcript. See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
+`GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during
 discovery. A cold Bot cannot open during discovery, so its receipts can stay
 pending. History, reload, and model checks that need discovery return `503`.
@@ -122,8 +123,8 @@ closes its SSE stream. The browser reconnects for a new snapshot.
 
 ## Security
 
-The Local Runner, control-host stdio MCP servers, and local ACP discovery
-commands run as the Dex user. They can read files that user can read. A Machine Runner uses its own account's
+The Local Runner, control-host stdio MCP servers, and local ACP commands
+run as the Dex user. They can read files that user can read. A Machine Runner uses its own account's
 permissions. See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 
