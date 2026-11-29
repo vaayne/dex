@@ -1,0 +1,14 @@
+{
+  "apiVersion": 1,
+  "name": "webhook",
+  "version": "1.0.0",
+  "config": {
+    "schema": { "type": "object", "additionalProperties": false },
+    "secrets": ["webhookSecret"]
+  },
+  "trigger": {
+    "webhook": { "maxBody": 1048576 },
+    "objects": ["*"],
+    "events": { "*": { "may": ["createTask", "resolveWait"] } }
+  }
+}

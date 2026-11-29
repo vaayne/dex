@@ -263,7 +263,7 @@ func taskLinks(detail tasksvc.Detail) []api.TaskLink {
 	waits := make(map[key][]api.TaskWait)
 	for _, w := range detail.Waits {
 		k := key{w.Namespace, w.ObjectType, w.ObjectKey}
-		waits[k] = append(waits[k], api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: w.AfterAt, Resolved: w.ResolvedBy.Valid, Alert: w.Alert == 1})
+		waits[k] = append(waits[k], api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: w.AfterAt, Resolved: w.ResolvedBy.Valid, Closed: new(w.ClosedAt.Valid), Alert: w.Alert == 1})
 	}
 	links := make([]api.TaskLink, 0, len(detail.Objects))
 	for _, o := range detail.Objects {

@@ -41,9 +41,11 @@ The server and native app share the root `go.mod`. The root
 | `internal/bot`               | Bot settings, activity, paths, and archive storage                                  |
 | `internal/event`             | Event intake, deduplication, storage, and holds                                     |
 | `internal/task`              | Task state, routing, links, waits, Timeline, wakes, and the `task_*` tools          |
-| `internal/plugin`            | The seam that optional sources use: hooks, plugin API, jobs, and Task link tools    |
-| `plugins/<name>`             | One optional source, such as `plugins/github`. `internal/app` does not import it    |
-| `plugins/builtin`            | Plugin factories for the server and the local workspace                             |
+| `internal/pluginhost`        | JS package install, settings, Sources, webhook runtime, and Event intake boundary   |
+| `internal/vmbudget`          | Process-wide PiG compiler VM budget for plugins and model code mode                 |
+| `internal/plugin`            | Legacy Go adapter seam for GitHub and Email, to be removed                          |
+| `plugins/<name>`             | A built-in JS package or legacy Go adapter. `internal/app` does not import it       |
+| `plugins/builtin`            | Embedded JS packages and legacy factories for the server and local workspace        |
 | `apps/web`                   | React UI, built into `apps/web/dist` and embedded                                   |
 | `apps/native`                | Native app entry, theme, and workspace selection                                    |
 | `apps/native/internal/inapp` | Local workspace runtime with no HTTP listener                                       |
@@ -70,8 +72,9 @@ peer prefixes.
   `engine.Ref{BotID, ID}` for execution references. Do not add an internal
   serialized protocol or a backend subprocess.
 - Only the engine opens `<data dir>/agents/<id>/state.sqlite`. Business
-  services must not query execution SQLite. Run one dex process per data
-  directory. Keep PiG execution and storage calls inside `internal/engine`.
+  services must not query execution SQLite. Run one Dex process per data
+  directory. Only `internal/engine` calls PiG bot execution and storage.
+  `internal/pluginhost` uses PiG code mode for webhook scripts only.
 - Business packages define their own tools and prompt sections.
   `internal/app` registers the extensions and sets their session visibility.
   Use native extension descriptors and the engine's tool call context. Keep

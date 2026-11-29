@@ -193,14 +193,14 @@ Stop and session cancellation.
 keeps receipt keys separate from upstream change keys. The Task Ledger
 routes each new Event in the same transaction as intake. The receipt,
 routing result, Timeline entry, wait resolutions, and Task wake commit
-together. An Event can resolve a wait on an open Task when its object, type,
-timestamp, and any required revision match. An unmatched Event can create
-a Task only when the source requests creation and the Event has one object.
-The store does not call the model.
+together. With the resolve-wait right, an Event can resolve an open wait
+when its object, type, timestamp, and any required revision match. With the
+create-Task right, an unmatched Event with one object can create a Task if
+its Source has a Task Bot. The store does not call the model.
 
-Dex holds events whose object links point to different Tasks. It also holds
-unmatched events when `HoldUnmatched` is set and the author is not
-record-only. Other unmatched events are recorded and ignored. Holds commit
+The adapter requests a hold if object links point to different Tasks or if
+no Task matches. See [Source routing](plugins.md#sources-and-routing) for
+which JS Events can be held. Dex records and ignores other unmatched Events. Holds commit
 with the Event in `event_holds`. Replays do not add a second hold. A held
 Event has no Session or source input, so it is not a Question.
 

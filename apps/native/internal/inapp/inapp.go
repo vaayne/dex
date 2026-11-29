@@ -34,13 +34,14 @@ type Runtime struct {
 // The handler has no sign-in. Do not expose it to a network.
 func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	config := app.Config{
-		RequireToken: false,
-		Token:        "",
-		DataDir:      cfg.DataDir,
-		Version:      cfg.Version,
-		WebHandler:   web.Handler(),
-		Logs:         sysops.NewLogBuffer(0),
-		Plugins:      builtin.Factories(),
+		RequireToken:   false,
+		Token:          "",
+		DataDir:        cfg.DataDir,
+		Version:        cfg.Version,
+		WebHandler:     web.Handler(),
+		Logs:           sysops.NewLogBuffer(0),
+		Plugins:        builtin.Factories(),
+		BuiltinPlugins: builtin.Packages(),
 	}
 	if cfg.Mobile {
 		config.Home = cfg.DataDir

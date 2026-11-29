@@ -330,6 +330,29 @@ type OutboxMessage struct {
 	DeliverAfter       int64          `json:"deliver_after"`
 }
 
+type Plugin struct {
+	Name       string `json:"name"`
+	Package    []byte `json:"package"`
+	Digest     string `json:"digest"`
+	Manifest   string `json:"manifest"`
+	Enabled    int64  `json:"enabled"`
+	Config     string `json:"config"`
+	Generation int64  `json:"generation"`
+}
+
+type PluginSource struct {
+	ID            string        `json:"id"`
+	PluginName    string        `json:"plugin_name"`
+	Name          string        `json:"name"`
+	Enabled       int64         `json:"enabled"`
+	Config        string        `json:"config"`
+	Generation    int64         `json:"generation"`
+	TaskBotID     string        `json:"task_bot_id"`
+	HoldUnmatched int64         `json:"hold_unmatched"`
+	LastRun       sql.NullInt64 `json:"last_run"`
+	LastError     string        `json:"last_error"`
+}
+
 type Provider struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -558,6 +581,7 @@ type TaskWait struct {
 	AfterAt    int64          `json:"after_at"`
 	ResolvedBy sql.NullString `json:"resolved_by"`
 	Alert      int64          `json:"alert"`
+	ClosedAt   sql.NullInt64  `json:"closed_at"`
 }
 
 type TaskWakeAdmissionSnapshot struct {

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Bundle the built-in signed Webhook plugin"
+set -euo pipefail
+exec bun build plugins/webhook/src/index.ts --target=browser --format=iife --minify --outfile "${1:-plugins/webhook/dist/index.js}"

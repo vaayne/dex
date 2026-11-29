@@ -1,264 +1,240 @@
 # Plugins
 
-This document is for developers who change or add a plugin. A plugin is an
-optional source of Events, such as GitHub or a generic Webhook. It runs in
-the Dex process, but its code and its behavior stay out of the core path.
-The core works the same with every plugin off.
+JS plugins translate webhook deliveries into Events. Dex validates the result
+and commits it. The Owner installs, enables, and configures a plugin in
+**Settings → Plugins**. A built-in package is available to install. Dex does
+not install it automatically.
 
-![Plugin boundary and startup](../assets/plugins.png)
+![JS plugin host, legacy adapters, and Event intake](../assets/plugins.png)
 
 Source: [plugins.puml](../assets/src/plugins.puml).
 
-See [Tasks](tasks.md#sources-and-held-events) for routing, waits, and holds.
+## Packages
 
-## Boundary
+A plugin ZIP contains exactly two files at its root: `plugin.json` and one
+UTF-8 IIFE bundle, `index.js`. The two files together can use at most 5 MiB
+before compression. The script assigns a `webhook` function to
+`globalThis.dexPlugin`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
+the script contract. See the [built-in manifest](../../plugins/webhook/plugin.json)
+for a complete example.
 
-| Part              | Owns                                                                      |
-| ----------------- | ------------------------------------------------------------------------- |
-| `internal/plugin` | The seam: `Plugin`, `Factory`, `Deps`, `Job`, `ValidSignature`, `Migrate` |
-| `internal/app`    | Builds the plugins, reads `enabled_plugins`, and mounts the enabled ones  |
-| `plugins/<name>`  | One source: hooks, API, migrations, queries, jobs, tools, event parsing   |
-| `internal/event`  | Event validation, deduplication, storage, and holds                       |
-| `internal/task`   | Task routing, links, waits, Timeline, and wakes                           |
-| `plugins/builtin` | The list of factories for the server and the local workspace              |
+The manifest declares API version `1`, a lowercase name, a version, the
+config JSON Schema and secret names, and a webhook trigger. `github` and
+`email` are reserved for the Go adapters. The trigger declares `maxBody`,
+object types, and an event type map with a `may` array for each type. Dex
+rejects unknown manifest fields. Config schemas can reference definitions in
+the same schema, but Dex does not load files or remote schemas.
 
-`cmd/dex` and `apps/native/internal/inapp` pass this list to `internal/app`. The app
-package does not import plugin implementations. A plugin implementation can
-import the core, but not another plugin implementation. Shared code that two plugins need goes
-into `internal/plugin`. A plugin gets the control database, Event intake,
-and the Task service in `plugin.Deps`. A plugin sets the namespace of its
-Events on the server, for example `github.com/repository/<id>` or
-`webhook/<sourceId>`. A delivery cannot choose the namespace, so one source
-cannot reach the objects of another.
+The [settings API](../../api/openapi.yaml) inspects an uploaded ZIP or
+built-in name without running it. For install or update, the Owner submits
+the same package, its SHA-256 digest, and the permission set from inspection.
+A mismatch returns `409` and leaves the installed package unchanged. Dex
+runs the script once to check its export before it saves the ZIP, manifest,
+and digest in `control.sqlite`. A new install is disabled. An update keeps
+its enabled choice, config, Sources, and credentials.
 
-Plugins call `event.Service.Accept` to commit one Event. `AcceptBatch`
-accepts up to 100 Events and an optional callback that can save caller state
-in the same transaction. Intake validates the batch before any write. A
-batch of duplicates still commits caller state. Core intake owns `events`,
-`event_receipts`, and `event_holds`. It calls the Task Ledger in the same
-transaction so all plugins share the routing rules. Plugins use
-`internal/task` to link objects and add waits.
+Run `mise run build:plugin-webhook` after a change to the built-in Webhook
+source. Commit `plugins/webhook/dist/index.js` with the source. The
+`check:plugin-drift` task builds a fresh bundle and compares it to the
+committed file. The Go package embeds the manifest and bundle. The app receives
+the embedded packages from `plugins/builtin` without importing plugin
+implementations.
 
-## What a plugin adds
+## Sources and routing
 
-A `Factory` returns one `Plugin`. Each field is optional, and a zero field adds
-nothing.
+A Source is one feed with a display name, a random ID, and independent
+settings. Dex sets the namespace to `<plugin>/<sourceId>` and the path to
+`/hooks/<sourceId>`. A deleted Source ID is not reused. Use a new Source if
+the upstream feed changes identity. Dex does not take a namespace or author
+class from the handler result.
 
-- `Hooks`: routes under `/hooks/<name>/`, without the access token. The server
-  wraps them in `HookLimit`, the largest request body. A plugin that has hooks
-  must set a limit. A hook authenticates its own deliveries, for example with
-  `plugin.ValidSignature` for a `sha256=<hex HMAC>` header.
-- `API`: routes under `/api/plugins/<name>/`, behind the access token.
-- `Jobs`: scheduler jobs, named `<name>/<job>`. A job reads durable state, so
-  a missed run is safe.
-- `Tools`: Task link tools. The plugin parses the arguments into a
-  `task.Link`. The core adds the Task `id`, checks the caller, and writes
-  the link and an optional wait with the tool replay record. Each tool adds one
-  paragraph to the Task rules.
-- `Migrations`: the `migrations/*.sql` files of the plugin. A plugin without
-  tables leaves it nil. See [Plugin migrations](#plugin-migrations).
+Source config overrides plugin config by top-level key. Dex validates the
+merged config against the manifest. A plugin update can make stored config
+invalid. Dex keeps the config and refuses deliveries until the Owner fixes
+it. Secrets are write-only and stored in control-service vault credentials.
+Dex gives a handler only the secrets listed in the current manifest for its
+Source. Deleting a plugin also deletes its Sources and vault credentials.
+`control.sqlite` backups retain packages and config. After restoring without
+the vault, set the secrets again.
 
-## Lifecycle
+An exact event type key takes precedence over `"*"`. A `"*"` event rule
+applies when there is no exact match. A single `"*"` in `trigger.objects`
+permits any object type inside the Source namespace. Dex supports no other
+pattern syntax. These declarations are part of the permissions the Owner
+confirms.
 
-1. At start, `internal/app` calls every factory of the build. A factory only
-   builds handlers and starts no work.
-2. dex rejects a name that is not lowercase ASCII letters, a name used twice,
-   and hooks without a body limit.
-3. dex keeps the plugins that have a row in `enabled_plugins`. A plugin
-   without a row is off. Core migrations enable `github` by default. Dex warns about an enabled
-   name that is absent from the build.
-4. dex applies the migrations of each enabled plugin. If they fail, dex logs
-   the error and skips that plugin. The core and the other plugins run, and
-   `GET /api/settings/sources` shows the error. The owner can turn the plugin
-   off.
-5. dex mounts the hooks and API of the enabled plugins, registers their jobs,
-   and gives their tools to the engine.
+A webhook runs with the `source` author class. Each event type grants
+`createTask`, `resolveWait`, both, or neither. Task creation also requires a
+Source `taskBotId` and exactly one unmatched object. `resolveWait` permits
+the Event to resolve a matching wait. An event type with either permission
+can go to Board when `holdUnmatched` is on and no Task matches. For example,
+a create-only event can go to Board even when the Source has no Task Bot.
+Dex also holds an event with either permission when its objects match
+different Tasks. With `may: []`, Dex records the Event and can add a Timeline
+entry to an existing matching Task. It creates no Task, resolves no wait,
+and creates no hold. See [Task routing](tasks.md#sources-and-held-events).
 
-The owner turns a Source on or off with `PUT /api/settings/sources/{name}` or
-in **Settings → Integrations**. `GET /api/settings/sources` lists each Source in the
-build, with its stored choice and whether its plugin runs now. The choice applies after a
-restart. Deliberate limit: reload the plugin routes, jobs, and tools in place
-if restarts become a problem.
+## Runtime and delivery
 
-`GET /api/health` lists the running plugins in `plugins`. The web UI keeps the
-components of a plugin in `apps/web/src/plugins/<name>/` and renders them only when
-the plugin runs. A plugin that is off has no hooks or API (`404`), jobs, tools,
-or rules. Its tables, stored events, links, and waits stay. Task detail shows
-each link as namespace, type, and key, so the core needs no plugin code to show
-it.
+`internal/pluginhost` owns the JS runtime, package settings, and Source
+intake. `internal/vmbudget` gives it and the model code mode tool four VM
+slots in the process. Slot acquisition does not wait. PiG releases the slot
+when the worker exits. The host starts a fresh compiler VM per call and
+uses a disk cache under the data directory. Each VM has a 32 MiB QuickJS
+heap limit. Webhook execution has a 1,000 ms limit. Dex never uses the
+interpreter. The plugin host is unavailable on iOS, and its hooks return
+`404`. Native local workspaces have no public listener. A custom macOS build
+that enables the Hardened Runtime must sign with
+`com.apple.security.cs.allow-unsigned-executable-memory` to use the compiler.
+The Dex macOS release build uses an ad hoc signature without the Hardened
+Runtime.
 
-## API, store, and schema
+The public `POST /hooks/{sourceId}` route does not require the Dex access
+token. A plugin authenticates its own deliveries. The host returns `404` if
+the plugin or Source is missing or disabled. It returns `413` before VM
+admission if the body exceeds `maxBody`, at most 1 MiB. If all four slots are
+occupied, it returns `503`.
 
-- The plugin operations in `api/openapi.yaml` carry the plugin name as their
-  tag. The core server config excludes these tags. Each plugin generates its
-  own strict server into `plugins/<name>/api` from
-  `plugins/<name>/api/oapi-codegen.yaml`, which includes only its tag. The web
-  client is generated from the whole spec.
-- A plugin owns its queries in `plugins/<name>/queries` and generates
-  `plugins/<name>/store` with its own `sqlc.yaml` target.
-- A plugin owns its schema in `plugins/<name>/migrations`. Its `sqlc.yaml`
-  target reads the core migrations and its own, because a plugin table can
-  refer to a core table. The core target reads only the core migrations.
+The script receives the method, lowercase headers, body, merged config,
+and declared secrets. `bodyBase64` preserves the exact bytes. The `body`
+field contains the UTF-8 text, or `null` for invalid UTF-8. Only the four
+[`dex` functions](../../plugins/sdk/index.d.ts) are available: HMAC-SHA256,
+SHA-256, timing-safe comparison, and rate-limited logging. A plugin has no
+network, file, or database API. Install only plugins that you trust with the
+Source secrets. Dex does not log request bodies, script errors, or responses.
 
-## Plugin migrations
+A result contains a final HTTP status, an optional plain-text response, and
+zero or one Event. Only a `2xx` result can carry an Event. The Event gives a
+stable `id`, an optional `changeKey` to deduplicate upstream changes, and
+one to 16 declared object references. `occurredAt` uses RFC 3339. If present,
+`sourceUrl` uses HTTPS. An invalid result, timeout, or failed commit returns
+`500`. The Source's last error shows a diagnostic without script error text.
 
-Plugin migrations are goose SQL files, like core migrations, with these
-differences:
+The host validates each Event before passing it to `event.AcceptBatch`.
+Intake commits the Event, receipt, routing, and any Task changes together.
+A concurrent config, secret, enabled, or package change prevents an earlier
+call from committing after the change. Dex sends a success response only
+after commit. Duplicate deliveries succeed without adding Events. A handler
+rejection without Events needs no commit.
 
-| Rule          | Core migrations            | Plugin migrations                                    |
-| ------------- | -------------------------- | ---------------------------------------------------- |
-| Versions      | Timestamps on one timeline | `00001`, `00002`, ... for each plugin                |
-| Version table | `goose_db_version`         | Rows of the plugin in `applied_plugin_migrations`    |
-| When they run | Always, in `db.Open`       | At start, only for an enabled plugin, after the core |
-| Table names   | No `plugin_` prefix        | `plugin_<name>_<table>`                              |
-| References    | Never to a plugin table    | Can refer to core tables, but not to another plugin  |
+## Signed Webhook
 
-`plugin.Migrate` gives goose a version store that keeps the rows of one plugin
-in the shared table, so the versions of two plugins do not mix. Goose runs each
-file in a transaction, so a failed file leaves no table and no version. Turning
-a plugin off keeps its tables and rows. When it is on again, dex applies only
-the new versions. dex has no uninstall step.
+Install the built-in `webhook`, enable it, and create a Source. Set the
+write-only `webhookSecret`. Use the Source URL shown in Settings. Each
+request supplies `X-Dex-Delivery` and `X-Dex-Signature`. The signature is
+`sha256=<hex HMAC-SHA256 of the exact request body>`. The request body is
+JSON with `type`, `objects` (references with `type` and `key`), and
+`occurredAt`. Optional fields are `changeKey`, `revision`, `title`,
+`content`, and `sourceUrl`. The plugin permits any event and object type
+and declares both routing rights. The Source decides where the Events go.
+It returns `204` after commit. An invalid signature returns `401`.
 
-## Add a plugin
+The Go Webhook Source API and the former `/hooks/webhook/{sourceId}` route
+are removed. Dex drops both old Source tables and closes open waits in
+`webhook/` namespaces with a Timeline reason. Events, links, and wait history
+stay. The Owner must create a new Source and set its secret. Senders use the
+new URL and secret with the same payload and signature format. Reduce any
+body above the new 1 MiB limit before sending it.
 
-1. Add `plugins/<name>` with `New(plugin.Deps) plugin.Plugin`.
-2. Add its operations to `api/openapi.yaml` with tag `<name>`. Add the tag to
-   `exclude-tags` in `api/oapi-codegen.yaml`, and add
-   `plugins/<name>/api/oapi-codegen.yaml`.
-3. If it stores data, add `plugins/<name>/migrations/00001_<name>.sql` with
-   `plugin_<name>_` tables, embed it, and set `Migrations`. Add its queries in
-   `plugins/<name>/queries` and a `sqlc.yaml` target. Its package tests call
-   `plugin.Migrate` after `db.Open`.
-4. Add the factory to `plugins/builtin` and to the default list in the app
-   test helper. Do not add an `enabled_plugins` row, so the plugin starts off.
-5. Run `mise run generate:api` and `mise run generate:db`. The drift checks
-   cover every `plugins/*` directory.
-6. Add an E2E test that turns the plugin on, restarts dex, and uses its hook or
-   API.
+## Legacy Go plugins
 
-## Current plugins
+Dex is removing the `internal/plugin` seam. GitHub and Email still use it
+and run on the old routes. The Owner can turn either one on or off in
+**Settings → Integrations**. These changes take effect at restart. A disabled
+Go plugin does not mount routes, jobs, or tools. Its data stays. The legacy
+settings API at `/api/settings/sources` lists Go plugins only. `/api/health`
+lists the Go plugins that are running.
 
-| Plugin    | Default | Hook                                | API                                |
-| --------- | ------- | ----------------------------------- | ---------------------------------- |
-| `github`  | on      | `POST /hooks/github/{repositoryId}` | `/api/plugins/github/...`          |
-| `webhook` | off     | `POST /hooks/webhook/{sourceId}`    | `/api/plugins/webhook/sources/...` |
-| `email`   | off     | `POST /hooks/email/{sourceId}`      | `/api/plugins/email/sources/...`   |
+### Plugin migrations
 
-## GitHub
+Legacy Go adapters own `plugins/<name>/migrations` and
+`plugin_<name>_<table>` tables. Dex applies those migrations at start only
+for an enabled Go adapter. Each adapter has an independent version sequence
+in `applied_plugin_migrations`. A failed migration prevents that adapter
+from starting. The core and other plugins still run. The JS plugin host
+uses the core `plugins` and `plugin_sources` tables. JS plugins cannot add
+tables.
 
-The GitHub review adapter accepts a signed Webhook body or a page from the
+### GitHub
+
+The GitHub review adapter accepts a signed Webhook or a page from the
 GitHub REST API. Both use the repository ID as the namespace and the review
 ID as the change key. A submitted review identifies the PR, the commit, and
 the submission time. The adapter skips pending and dismissed reviews. Dex
-records the author login and association. GitHub events from an `OWNER`,
-`MEMBER`, or `COLLABORATOR` with a login can create a Task or resolve a wait.
-Other authors can add to a linked Task's timeline, but cannot change waits.
-External Timeline entries carry an Event ID.
+records the author login and association. Reviews from `OWNER`, `MEMBER`,
+and `COLLABORATOR` authors with a login can resolve a wait. Other reviews
+can add to a linked Task's Timeline. External Timeline entries carry an Event ID.
 
 A signed `check_suite` delivery with the `completed` action can add one
 Timeline entry to the Task linked to its PRs. If the PRs match different
 Tasks, Dex holds the Event as a conflict. The entry gives the app and the
-conclusion. The change key includes the suite ID and its update time, so a
-rerun adds a new entry and a redelivery does not. CI events are record-only.
+conclusion. The change key includes the suite ID and its update time. A
+rerun adds a new entry, and a redelivery adds nothing. CI events are record-only.
 They cannot create a Task, resolve a wait, send a Task alert, or be held as
 unmatched. GitHub lists no PR for a branch in a fork, and Pull does not read
 checks, so Dex does not record those suites.
 
-The controller accepts signed deliveries at `POST /hooks/github/{repositoryId}`.
-An administrator saves or rotates a write-only secret with
-`PUT /api/plugins/github/webhooks/{repositoryId}` and disables the hook with
-`DELETE` on the same path. Set `issueBotId` to an active bot on the same PUT
-to create Tasks for signed `issues.opened` deliveries. Omit it to disable Task
-creation. Set `holdUnmatched` to hold Webhook and Pull events that match no
-Task. The poller reads this flag from the Webhook configuration of the
-repository, so Pull holds nothing for a repository without one. Dex first checks for an existing Issue link, then stores any new
-Task, its link, and the opening event in one transaction. The issue title and
-body are timeline data.
+The adapter accepts signed deliveries at `POST /hooks/github/{repositoryId}`.
+Use `PUT /api/plugins/github/webhooks/{repositoryId}` to save or rotate the
+write-only secret. Use `DELETE` to disable that hook. Set `issueBotId` to
+create Tasks from `issues.opened` when the author has the required rights.
+Dex finds the existing Issue link or commits a new Task, link, and Event
+in one transaction. The issue title and body are Timeline data. Set
+`holdUnmatched` to hold qualifying events that match no Task. The poller
+reads that choice from the Webhook settings for the repository.
+
 The hook does not accept the management token as a signature. It accepts a
-request body of at most 2 MiB and returns `204` after the event commits or
-when a signed delivery needs no action. A failed write returns `503`. To
-receive deliveries from GitHub, expose only the hook path through a public
-HTTPS proxy. Keep the management routes private.
+body of at most 2 MiB and returns `204` after commit or when a signed delivery
+needs no action. A failed write returns `503`. Expose only the hook through a
+public HTTPS proxy. Keep the management routes private.
 
-The controller polls each PR configured through
-`PUT /api/plugins/github/review-pulls/{repositoryId}/{pullNumber}` once per
-minute. This API accepts a write-only GitHub token. `DELETE` on the same path
-removes the configuration. The poller resolves the repository ID, reads up to
-20 review pages, and uses the same event store as the hook. It saves an ETag
-only after all entries are accepted and the result fits on one non-full page.
-A failed pull leaves the checkpoint unchanged. A retry does not duplicate
-previously committed reviews.
+Use `PUT /api/plugins/github/review-pulls/{repositoryId}/{pullNumber}` to save a
+write-only GitHub token for a PR. Use `DELETE` to stop the poll. Dex polls
+once per minute, reads up to 20 pages, and saves the ETag only after all
+entries commit and the result fits in one non-full page. A failed pull
+preserves its checkpoint. A retry does not duplicate committed reviews.
 
-The owner can bind a PR to a Task with
-`PUT /api/plugins/github/bots/{botId}/tasks/{taskId}/pull`. Dex stores the
-PR link and optional review wait in one transaction. Reviews on the linked
-PR go to the Task timeline. Only a review of the specified revision, submitted
-after the wait boundary, resolves that wait. Binding does not start a run.
-Set `wait.alert` to `true` to send a Task alert when that review arrives.
+The Owner can link a PR and add a review wait through
+`PUT /api/plugins/github/bots/{botId}/tasks/{taskId}/pull`. A review must match
+the wait's revision and arrive after its boundary. Set `wait.alert` to `true`
+to send a Task alert when the review arrives. Binding does not start a run.
 
-## Webhook
+### Email
 
-The Webhook plugin accepts normalized events from a generic source, such
-as a calendar bridge. It is off by default. A source sends signed deliveries to
-`POST /hooks/webhook/{sourceId}`. An administrator saves the source with
-`PUT /api/plugins/webhook/sources/{sourceId}` and disables it with `DELETE` on
-the same path. The source ID uses lowercase letters, digits, and dashes. Each
-delivery has an `X-Dex-Delivery` ID, which is the receipt key, and an
-`X-Dex-Signature` header of the form `sha256=<hex HMAC of the body>`. The JSON
-body has `type`, `objects` (1 to 16 typed references), and `occurredAt` (RFC
-3339). Optional fields are `changeKey`, `revision`, `title`, `content`, and an
-HTTPS `sourceUrl`. The namespace is `webhook/<sourceId>`. Dex sets it on the
-server, so a source cannot reach the objects of GitHub or another source. The
-author class is `SOURCE`. Set `taskBotId` to create a Task for an unmatched
-event with exactly one object, with `title` as the Task title. Set
-`holdUnmatched` to hold other unmatched events. The hook accepts a body of at
-most 2 MiB. The source uses the same event store, routing, holds, and Task
-alerts as GitHub. It cannot add a wait, and it has no link tool.
+The Email adapter is off by default. A forwarding service posts a raw RFC
+5322 message at `POST /hooks/email/{sourceId}` using the same delivery and
+signature headers as the signed Webhook. The Owner saves a Source with
+`PUT /api/plugins/email/sources/{sourceId}` and disables it with `DELETE`.
+The namespace is `email/<sourceId>`, and the author class is `SOURCE`.
 
-## Email
+Dex deduplicates `email.received` by Message-ID. Message-ID, In-Reply-To,
+and References supply up to 16 `message` objects, newest first. A key above
+200 bytes becomes its SHA-256 hash. The Subject is the Task title. Dex reads
+the first `text/plain` part, decodes quoted-printable and Base64, and drops
+HTML parts, files, and bytes that are not UTF-8. The From header stays in
+text only, because the sender can forge it.
 
-The email plugin accepts forwarded mail of a selected address. It is off by
-default. A mail forwarding service posts one raw RFC 5322 message as the body
-of `POST /hooks/email/{sourceId}`, with the `X-Dex-Delivery` and
-`X-Dex-Signature` headers of the Webhook plugin. An administrator saves the
-source with `PUT /api/plugins/email/sources/{sourceId}` and disables it with
-`DELETE` on the same path. The namespace is `email/<sourceId>`, and the author
-class is `SOURCE`.
+Set `taskBotId` to create a Task for a new thread, which has one object.
+A reply finds the Task of a linked reference. References to different Tasks
+cause a conflict. A reply to an unknown thread has more than one object,
+so Dex holds it with `holdUnmatched` or ignores it. A message above 2 MiB
+gets `413`.
 
-The event type is
-`email.received`, and the change key is the Message-ID, so a retry does not add
-a second entry. `Message-ID`, `In-Reply-To`, and `References` become `message`
-objects, newest first, up to 16. A key longer than 200 bytes becomes its
-SHA-256 hash. The Subject is the Task title. The text is the first `text/plain`
-part. Dex decodes quoted-printable and base64, and drops HTML parts, files, and
-bytes that are not UTF-8. The From header stays in the text only, because
-anyone can forge it.
+#### IMAP Pull
 
-Set `taskBotId` to create a Task for a new thread, which has one object. A
-reply finds the Task of a linked reference. A message whose references link to
-different Tasks is a conflict. A reply to a thread that Dex never saw has more
-than one object, so Dex holds it with `holdUnmatched` or ignores it. A message
-above 2 MiB gets `413`, so the forwarder must remove large files first.
-
-### IMAP Pull
-
-IMAP Pull reads one folder of a mailbox for a source, so no forwarder is
-necessary. An administrator saves it with
-`PUT /api/plugins/email/sources/{sourceId}/imap`, with the address, the user
-name, the password, and the folder (default `INBOX`). `DELETE` on the same path
-stops it. Deleting the source also deletes its Pull. The password is
-write-only. Use an app password. The `email/imap-pull` job runs every minute.
+Use `PUT /api/plugins/email/sources/{sourceId}/imap` to add a read-only IMAP
+pull with the address, user name, write-only app password, and folder
+(default `INBOX`). Use `DELETE` to stop the pull. Deleting the Source also
+deletes its pull.
 
 - Address: `imaps://host[:port]` (default port 993, TLS 1.2 or later).
-  `imap://` without TLS is accepted only for a loopback host.
-- Read-only: Dex opens the folder with `EXAMINE` and reads bodies with
-  `BODY.PEEK`, so it does not set `\Seen` or change the mailbox.
-- Start: the first run, and every UIDVALIDITY change, start after the newest
+  Dex accepts `imap://` only on loopback.
+- Read-only: Dex uses `EXAMINE` and `BODY.PEEK`. It does not set `\Seen` or
+  change the mailbox.
+- Start: The first run and each UIDVALIDITY change start after the newest
   message. Dex does not import old mail.
-- Cursor: Dex stores the last UID that it handled. One run reads at most 50
-  messages. A network or store failure keeps the cursor, so the next run reads
-  the message again. A message above 2 MiB, or one that is not a valid email,
-  is skipped with a warning.
-- Dedupe: Pull and the hook share the change key, the Message-ID. A message that
-  arrives by both paths adds one entry.
-- Each save resets the cursor, so the next run starts after the newest message.
+- Cursor: Dex stores the last UID it handled and reads up to 50 messages per
+  minute. A network or store error preserves the cursor. Dex skips a message
+  above 2 MiB or an invalid message with a warning.
+- Dedupe: Pull and the hook share the Message-ID as their change key.
+- Saving the settings resets the cursor.

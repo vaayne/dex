@@ -104,7 +104,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 		link := TaskLinkInfo{Namespace: object.Namespace, Type: object.ObjectType, Key: object.ObjectKey}
 		for _, w := range waits {
 			if w.Namespace == object.Namespace && w.ObjectType == object.ObjectType && w.ObjectKey == object.ObjectKey {
-				link.Waits = append(link.Waits, TaskWaitInfo{Event: w.EventType, Revision: w.Revision, Resolved: w.ResolvedBy.Valid, AlertMain: w.Alert == 1})
+				link.Waits = append(link.Waits, TaskWaitInfo{Event: w.EventType, Revision: w.Revision, Resolved: w.ResolvedBy.Valid, Closed: w.ClosedAt.Valid, AlertMain: w.Alert == 1})
 			}
 		}
 		detail.Links = append(detail.Links, link)

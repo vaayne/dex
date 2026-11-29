@@ -49,8 +49,9 @@ Three hard boundaries keep the single process modular and recoverable:
 ## Data ownership
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, Events, Tasks, Questions, and plugin data. Core and plugin
-migrations own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
+pairings, Events, Tasks, and Questions. Core `plugins` and `plugin_sources`
+tables hold installed JS packages and their settings. The legacy Go adapters
+own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
 
 `internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
 the Task Ledger in the intake transaction. `internal/task` owns Task state,
@@ -131,9 +132,11 @@ and [Files](files.md) for detailed contracts and reload rules.
 ## Runtime modules
 
 `cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
-handler and the factories from `plugins/builtin` to `internal/app`. The app
-connects services without importing plugin implementations. The server
-mounts the supplied Web handler at `/`. See the
+handler, embedded JS packages, and Go factories from `plugins/builtin` to
+`internal/app`. The app connects services without importing plugin
+implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
+each JS webhook and shares four process-wide slots with model code mode.
+The server mounts the supplied Web handler at `/`. See the
 [package index](../../.agents/rules/implementation.md#modules).
 
 The root `go.mod` serves both hosts. Core packages under `internal/` do not
@@ -221,9 +224,9 @@ route without revoking input that Dex already accepted.
 
 Dex creates its data directory with mode `0700`. Restrict access to the
 complete directory and its backups. `control.sqlite` can contain plaintext
-provider and channel credentials, Source secrets, and message bodies. Managed
-Telegram credentials, vault entries, and MCP OAuth grants use private encrypted
-files. Treat shared memory as input data. A poisoned memory entry can reach
+provider and channel credentials, legacy Source secrets, and message bodies.
+JS Source secrets, managed Telegram credentials, vault entries, and MCP OAuth
+grants use private encrypted files. Treat shared memory as input data. A poisoned memory entry can reach
 later Sessions; Git history records the edits.
 
 ## Subsystems

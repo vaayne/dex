@@ -1,0 +1,145 @@
+package pluginhost
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	jsonv1 "encoding/json" // PiG uses the original RawMessage type at its VM boundary.
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/MichaelKinsy/PiG/codemode"
+	"github.com/recally-io/dex/internal/vmbudget"
+)
+
+const (
+	// The package runs as a script. A top-level return must not replace the host's result.
+	loadPackageScript = `;(0, eval)(load("pluginScript"));` + "\n"
+	checkWebhook      = `return typeof globalThis.dexPlugin?.webhook === "function";`
+	callWebhook       = `return await globalThis.dexPlugin.webhook(load("request"));`
+)
+
+func newSandbox(dataDir string) (*codemode.Sandbox, error) {
+	opts := vmbudget.Options(dataDir)
+	opts.TimeoutMs = 1000
+	opts.Globals = globals()
+	return codemode.NewSandbox(opts)
+}
+
+type logContextKey struct{}
+
+type logContext struct {
+	plugin  string
+	secrets []string
+}
+
+func globals() []codemode.Tool {
+	var mu sync.Mutex
+	var lastLog time.Time
+	allowLog := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if time.Since(lastLog) < 250*time.Millisecond {
+			return false
+		}
+		lastLog = time.Now()
+		return true
+	}
+	return []codemode.Tool{
+		global("dex.hmacSha256", func(_ context.Context, a struct {
+			Key    *string
+			Base64 string
+		}) (string, error) {
+			if a.Key == nil {
+				return "", errors.New("key is required")
+			}
+			data, err := decodeBase64(a.Base64, maxBody)
+			if err != nil {
+				return "", err
+			}
+			mac := hmac.New(sha256.New, []byte(*a.Key))
+			_, _ = mac.Write(data)
+			return hex.EncodeToString(mac.Sum(nil)), nil
+		}),
+		global("dex.sha256", func(_ context.Context, a struct{ Base64 string }) (string, error) {
+			data, err := decodeBase64(a.Base64, maxBody)
+			if err != nil {
+				return "", err
+			}
+			digest := sha256.Sum256(data)
+			return hex.EncodeToString(digest[:]), nil
+		}),
+		global("dex.timingSafeEqual", func(_ context.Context, a struct{ A, B *string }) (bool, error) {
+			if a.A == nil || a.B == nil {
+				return false, errors.New("a and b are required")
+			}
+			return subtle.ConstantTimeCompare([]byte(*a.A), []byte(*a.B)) == 1, nil
+		}),
+		global("dex.log", func(ctx context.Context, a struct{ Message string }) (bool, error) {
+			info, ok := ctx.Value(logContextKey{}).(logContext)
+			if !ok || len(a.Message) > 512 || !allowLog() {
+				return false, nil
+			}
+			for _, secret := range info.secrets {
+				if secret != "" {
+					a.Message = strings.ReplaceAll(a.Message, secret, "[secret]")
+				}
+			}
+			slog.InfoContext(ctx, "plugin log", "plugin", info.plugin, "message", a.Message)
+			return true, nil
+		}),
+	}
+}
+
+func global[A, R any](name string, f func(context.Context, A) (R, error)) codemode.Tool {
+	return codemode.Tool{Name: name, Execute: func(ctx context.Context, raw jsonv1.RawMessage) (jsonv1.RawMessage, error) {
+		var args *A
+		if err := json.Unmarshal(raw, &args, json.RejectUnknownMembers(true), json.MatchCaseInsensitiveNames(true)); err != nil || args == nil {
+			return nil, errors.New("expected one argument object")
+		}
+		value, err := f(ctx, *args)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(value)
+	}}
+}
+
+func (s *Service) execute(ctx context.Context, script []byte, invocation string, input []byte) (jsonv1.RawMessage, error) {
+	if !vmbudget.Available() {
+		return nil, vmbudget.ErrFull
+	}
+	program, err := json.Marshal(string(script))
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.sandbox.Execute(ctx, loadPackageScript+invocation, codemode.ExecuteOptions{
+		Store: map[string]jsonv1.RawMessage{"pluginScript": program, "request": input},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if result.OK {
+		return result.Value, nil
+	}
+	if result.Error.Kind == codemode.ErrorSandbox && result.Error.Message == vmbudget.ErrFull.Error() {
+		return nil, vmbudget.ErrFull
+	}
+	// A script error can contain a request or a secret. Keep only the runtime class.
+	return nil, fmt.Errorf("JavaScript execution failed (%s)", result.Error.Kind)
+}
+
+func callContext(ctx context.Context, name string, secrets map[string]string) context.Context {
+	values := slices.Collect(maps.Values(secrets))
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	return context.WithValue(ctx, logContextKey{}, logContext{plugin: name, secrets: values})
+}

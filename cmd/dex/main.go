@@ -81,8 +81,8 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 			default:
 			}
 		},
-		// The plugins of this build. The owner turns each one on or off in the settings.
-		Plugins: builtin.Factories(),
+		Plugins:        builtin.Factories(),
+		BuiltinPlugins: builtin.Packages(),
 	})
 	if err != nil {
 		return err

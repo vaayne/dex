@@ -146,9 +146,6 @@ var botRenamePlugins = map[string]struct {
 	"github": {"plugin_github_webhook_settings", "issue_agent_id", "issue_bot_id", func(column string) string {
 		return `INSERT INTO plugin_github_webhook_settings (repository_id, secret, ` + column + `) VALUES (1, hex(zeroblob(16)), 'fixture')`
 	}},
-	"webhook": {"plugin_webhook_sources", "task_agent_id", "task_bot_id", func(column string) string {
-		return `INSERT INTO plugin_webhook_sources (id, secret, ` + column + `) VALUES ('source', hex(zeroblob(16)), 'fixture')`
-	}},
 	"email": {"plugin_email_sources", "task_agent_id", "task_bot_id", func(column string) string {
 		return `INSERT INTO plugin_email_sources (id, secret, ` + column + `) VALUES ('source', hex(zeroblob(16)), 'fixture')`
 	}},

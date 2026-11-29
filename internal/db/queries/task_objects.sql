@@ -25,7 +25,7 @@ ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, 
 
 -- name: ResolveTaskWaits :many
 UPDATE task_waits SET resolved_by = @event_id
-WHERE task_id = @task_id AND resolved_by IS NULL AND namespace = @namespace
+WHERE task_id = @task_id AND resolved_by IS NULL AND closed_at IS NULL AND namespace = @namespace
 AND object_type = @object_type AND object_key = @object_key AND event_type = @event_type
 AND after_at < @occurred_at AND (revision = '' OR revision = sqlc.arg(event_revision))
 RETURNING alert;
@@ -34,4 +34,4 @@ RETURNING alert;
 SELECT * FROM task_waits WHERE task_id = ? ORDER BY id;
 
 -- name: ListUnresolvedTaskWaits :many
-SELECT * FROM task_waits WHERE task_id = ? AND resolved_by IS NULL ORDER BY id;
+SELECT * FROM task_waits WHERE task_id = ? AND resolved_by IS NULL AND closed_at IS NULL ORDER BY id;

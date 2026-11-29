@@ -33,7 +33,7 @@ func TestUserKeepsHTTPProvidersAcrossACPUpgradeAndRollback(t *testing.T) {
 	}
 
 	// When the database upgrades, existing providers gain an empty command.
-	if _, err := provider.UpByOne(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 20261129144040); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT command FROM providers ORDER BY created_at`, "", "")

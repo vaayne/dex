@@ -28,6 +28,7 @@ run = [
   "mise run check:testpolicy",
   "mise run check:db-drift",
   "mise run check:api-drift",
+  "mise run check:plugin-drift",
   "mise run check:web",
   "mise run check:go",
   "mise run check:native",

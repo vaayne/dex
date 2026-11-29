@@ -634,6 +634,8 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
 function waitState(wait: TaskWait, open: boolean) {
   if (wait.resolved) return "Received";
 
+  if (wait.closed) return "Closed";
+
   return open ? "Waiting" : "Paused";
 }
 

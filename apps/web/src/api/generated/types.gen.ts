@@ -15,6 +15,95 @@ export type TaskLink = {
     waits: Array<TaskWait>;
 };
 
+export type PluginConfig = {
+    [key: string]: unknown;
+};
+
+/**
+ * Select exactly one package source.
+ */
+export type PluginPackageInput = {
+    builtin?: string;
+    /**
+     * Base64-encoded ZIP data.
+     */
+    package?: string;
+};
+
+export type PluginEventRight = 'createTask' | 'resolveWait';
+
+export type PluginEventPermission = {
+    may: Array<PluginEventRight>;
+};
+
+export type PluginPermissions = {
+    secrets: Array<string>;
+    /**
+     * A single asterisk permits any object type in this Source namespace.
+     */
+    objects: Array<string>;
+    /**
+     * An asterisk key applies only to event types without an exact key.
+     */
+    events: {
+        [key: string]: PluginEventPermission;
+    };
+};
+
+export type PluginManifest = {
+    apiVersion: number;
+    name: string;
+    version: string;
+    config: {
+        schema: PluginConfig;
+        secrets: Array<string>;
+    };
+    trigger: {
+        webhook: {
+            maxBody: number;
+        };
+        objects: Array<string>;
+        events: {
+            [key: string]: PluginEventPermission;
+        };
+    };
+};
+
+export type PluginPackageView = {
+    manifest: PluginManifest;
+    digest: string;
+    permissions: PluginPermissions;
+};
+
+export type PluginSourceSettings = {
+    name: string;
+    enabled: boolean;
+    config: PluginConfig;
+    /**
+     * Empty disables Task creation.
+     */
+    taskBotId: string;
+    holdUnmatched: boolean;
+};
+
+export type PluginSource = PluginSourceSettings & {
+    id: string;
+    hookPath: string;
+    lastRun?: number;
+    lastError: string;
+};
+
+export type InstalledPlugin = PluginPackageView & {
+    enabled: boolean;
+    config: PluginConfig;
+};
+
+export type PluginList = {
+    available: boolean;
+    installed: Array<InstalledPlugin>;
+    builtins: Array<PluginPackageView>;
+};
+
 export type TaskWait = {
     id: number;
     /**
@@ -24,6 +113,10 @@ export type TaskWait = {
     revision: string;
     afterAt: number;
     resolved: boolean;
+    /**
+     * Dex closed the wait without an Event.
+     */
+    closed?: boolean;
     /**
      * Main gets a Task alert when the wait resolves.
      */
@@ -1950,6 +2043,10 @@ export type FeishuInputWritable = {
     webhook?: FeishuWebhookInput;
 };
 
+export type PluginName = string;
+
+export type PluginSourceId = string;
+
 /**
  * A Task key such as T-42, or the Task UUID.
  */
@@ -2196,70 +2293,6 @@ export type SaveEmailSourceResponses = {
 };
 
 export type SaveEmailSourceResponse = SaveEmailSourceResponses[keyof SaveEmailSourceResponses];
-
-export type DeleteWebhookSourceData = {
-    body?: never;
-    path: {
-        sourceId: string;
-    };
-    query?: never;
-    url: '/api/plugins/webhook/sources/{sourceId}';
-};
-
-export type DeleteWebhookSourceErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type DeleteWebhookSourceError = DeleteWebhookSourceErrors[keyof DeleteWebhookSourceErrors];
-
-export type DeleteWebhookSourceResponses = {
-    /**
-     * Source disabled.
-     */
-    204: void;
-};
-
-export type DeleteWebhookSourceResponse = DeleteWebhookSourceResponses[keyof DeleteWebhookSourceResponses];
-
-export type SaveWebhookSourceData = {
-    body: {
-        secret: string;
-        /**
-         * Create a Task under this bot for an unmatched event with exactly one object. Omit to disable creation.
-         */
-        taskBotId?: string;
-        /**
-         * Hold other unmatched events on Board. The default ignores them.
-         */
-        holdUnmatched?: boolean;
-    };
-    path: {
-        sourceId: string;
-    };
-    query?: never;
-    url: '/api/plugins/webhook/sources/{sourceId}';
-};
-
-export type SaveWebhookSourceErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type SaveWebhookSourceError = SaveWebhookSourceErrors[keyof SaveWebhookSourceErrors];
-
-export type SaveWebhookSourceResponses = {
-    /**
-     * Source saved.
-     */
-    204: void;
-};
-
-export type SaveWebhookSourceResponse = SaveWebhookSourceResponses[keyof SaveWebhookSourceResponses];
 
 export type DeleteGitHubWebhookData = {
     body?: never;
@@ -3496,6 +3529,336 @@ export type GetSystemLogsResponses = {
 };
 
 export type GetSystemLogsResponse = GetSystemLogsResponses[keyof GetSystemLogsResponses];
+
+export type ListPluginsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/plugins';
+};
+
+export type ListPluginsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListPluginsError = ListPluginsErrors[keyof ListPluginsErrors];
+
+export type ListPluginsResponses = {
+    /**
+     * Installed plugins and built-in packages.
+     */
+    200: PluginList;
+};
+
+export type ListPluginsResponse = ListPluginsResponses[keyof ListPluginsResponses];
+
+export type InstallPluginData = {
+    body: PluginPackageInput & {
+        digest: string;
+        permissions: PluginPermissions;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/plugins';
+};
+
+export type InstallPluginErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type InstallPluginError = InstallPluginErrors[keyof InstallPluginErrors];
+
+export type InstallPluginResponses = {
+    /**
+     * The installed plugin.
+     */
+    200: InstalledPlugin;
+};
+
+export type InstallPluginResponse = InstallPluginResponses[keyof InstallPluginResponses];
+
+export type InspectPluginData = {
+    body: PluginPackageInput;
+    path?: never;
+    query?: never;
+    url: '/api/settings/plugins/inspect';
+};
+
+export type InspectPluginErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type InspectPluginError = InspectPluginErrors[keyof InspectPluginErrors];
+
+export type InspectPluginResponses = {
+    /**
+     * The package to confirm.
+     */
+    200: PluginPackageView;
+};
+
+export type InspectPluginResponse = InspectPluginResponses[keyof InspectPluginResponses];
+
+export type DeletePluginData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}';
+};
+
+export type DeletePluginErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeletePluginError = DeletePluginErrors[keyof DeletePluginErrors];
+
+export type DeletePluginResponses = {
+    /**
+     * Plugin deleted.
+     */
+    204: void;
+};
+
+export type DeletePluginResponse = DeletePluginResponses[keyof DeletePluginResponses];
+
+export type SetPluginEnabledData = {
+    body: {
+        enabled: boolean;
+    };
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/enabled';
+};
+
+export type SetPluginEnabledErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetPluginEnabledError = SetPluginEnabledErrors[keyof SetPluginEnabledErrors];
+
+export type SetPluginEnabledResponses = {
+    /**
+     * Choice saved.
+     */
+    204: void;
+};
+
+export type SetPluginEnabledResponse = SetPluginEnabledResponses[keyof SetPluginEnabledResponses];
+
+export type SetPluginConfigData = {
+    body: PluginConfig;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/config';
+};
+
+export type SetPluginConfigErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetPluginConfigError = SetPluginConfigErrors[keyof SetPluginConfigErrors];
+
+export type SetPluginConfigResponses = {
+    /**
+     * Config saved.
+     */
+    204: void;
+};
+
+export type SetPluginConfigResponse = SetPluginConfigResponses[keyof SetPluginConfigResponses];
+
+export type ListPluginSourcesData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/sources';
+};
+
+export type ListPluginSourcesErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListPluginSourcesError = ListPluginSourcesErrors[keyof ListPluginSourcesErrors];
+
+export type ListPluginSourcesResponses = {
+    /**
+     * The plugin's Sources, without secrets.
+     */
+    200: Array<PluginSource>;
+};
+
+export type ListPluginSourcesResponse = ListPluginSourcesResponses[keyof ListPluginSourcesResponses];
+
+export type CreatePluginSourceData = {
+    body: PluginSourceSettings;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/sources';
+};
+
+export type CreatePluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type CreatePluginSourceError = CreatePluginSourceErrors[keyof CreatePluginSourceErrors];
+
+export type CreatePluginSourceResponses = {
+    /**
+     * The Source and its webhook path.
+     */
+    201: PluginSource;
+};
+
+export type CreatePluginSourceResponse = CreatePluginSourceResponses[keyof CreatePluginSourceResponses];
+
+export type DeletePluginSourceData = {
+    body?: never;
+    path: {
+        name: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/sources/{sourceId}';
+};
+
+export type DeletePluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type DeletePluginSourceError = DeletePluginSourceErrors[keyof DeletePluginSourceErrors];
+
+export type DeletePluginSourceResponses = {
+    /**
+     * Source deleted.
+     */
+    204: void;
+};
+
+export type DeletePluginSourceResponse = DeletePluginSourceResponses[keyof DeletePluginSourceResponses];
+
+export type GetPluginSourceData = {
+    body?: never;
+    path: {
+        name: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/sources/{sourceId}';
+};
+
+export type GetPluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetPluginSourceError = GetPluginSourceErrors[keyof GetPluginSourceErrors];
+
+export type GetPluginSourceResponses = {
+    /**
+     * The Source without secrets.
+     */
+    200: PluginSource;
+};
+
+export type GetPluginSourceResponse = GetPluginSourceResponses[keyof GetPluginSourceResponses];
+
+export type UpdatePluginSourceData = {
+    body: PluginSourceSettings;
+    path: {
+        name: string;
+        sourceId: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/sources/{sourceId}';
+};
+
+export type UpdatePluginSourceErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdatePluginSourceError = UpdatePluginSourceErrors[keyof UpdatePluginSourceErrors];
+
+export type UpdatePluginSourceResponses = {
+    /**
+     * The updated Source.
+     */
+    200: PluginSource;
+};
+
+export type UpdatePluginSourceResponse = UpdatePluginSourceResponses[keyof UpdatePluginSourceResponses];
+
+export type SetPluginSourceSecretData = {
+    body: {
+        value: string;
+    };
+    path: {
+        name: string;
+        sourceId: string;
+        secret: string;
+    };
+    query?: never;
+    url: '/api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}';
+};
+
+export type SetPluginSourceSecretErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetPluginSourceSecretError = SetPluginSourceSecretErrors[keyof SetPluginSourceSecretErrors];
+
+export type SetPluginSourceSecretResponses = {
+    /**
+     * Secret saved.
+     */
+    204: void;
+};
+
+export type SetPluginSourceSecretResponse = SetPluginSourceSecretResponses[keyof SetPluginSourceSecretResponses];
 
 export type ListSourcesData = {
     body?: never;

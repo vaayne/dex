@@ -34,6 +34,7 @@ import (
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
 	"github.com/recally-io/dex/internal/plugin"
+	"github.com/recally-io/dex/internal/pluginhost"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/scheduler"
 	"github.com/recally-io/dex/internal/server"
@@ -92,9 +93,10 @@ type Config struct {
 	// RequireToken is set, and no authentication otherwise.
 	Token        string
 	RequireToken bool
-	// Plugins are the optional sources of this build. cmd/dex lists them. The owner turns each
-	// one on or off in plugin_settings, and dex starts only the enabled ones.
+	// Plugins are the remaining Go Source adapters that start with Dex.
 	Plugins []plugin.Factory
+	// BuiltinPlugins are JS packages that the Owner can install without a restart.
+	BuiltinPlugins []pluginhost.Builtin
 	// System operations hooks (optional overrides for tests and cmd/dex re-exec).
 	Executable         string
 	ReleaseBase        string
@@ -110,6 +112,7 @@ type App struct {
 	dataLock   *os.File
 	db         *sql.DB
 	engine     *engine.Bots
+	pluginHost *pluginhost.Service
 	envs       *runner.Manager
 	sysops     *sysops.Manager
 	handler    http.Handler
@@ -353,6 +356,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			err = errors.Join(err, a.Close())
 		}
 	}()
+	credentials := vault.New(cfg.DataDir)
+	a.pluginHost, err = pluginhost.New(conn, events, credentials, cfg.DataDir, cfg.BuiltinPlugins)
+	if err != nil {
+		return nil, err
+	}
 	setTelegram := func(botID string, config *telegram.Config) {
 		channels := bots.Bot(botID)
 		uploads := upload.New(bot.Home(cfg.DataDir, botID))
@@ -380,7 +388,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	channelMu := new(sync.Mutex)
-	telegramSetup := telegram.NewSetup(q, conn, channelMu, cfg.TelegramAPIURL, vault.New(cfg.DataDir), setTelegram, func(id string) channel.Status {
+	telegramSetup := telegram.NewSetup(q, conn, channelMu, cfg.TelegramAPIURL, credentials, setTelegram, func(id string) channel.Status {
 		return bots.Status(id, "telegram")
 	})
 	if err := telegramSetup.LoadManager(ctx); err != nil {
@@ -524,6 +532,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Tasks:           tasks,
 		Events:          events,
 		Changes:         changes,
+		PluginHost:      a.pluginHost,
 		Plugins:         plugins, AvailablePlugins: available, PluginErrors: pluginErrors,
 		Engine: native,
 		Envs:   envs,
@@ -618,7 +627,7 @@ func (a *App) Close() error {
 	a.cancel()
 	a.wg.Wait()
 	a.background.Close()
-	err := errors.Join(a.engine.Close(context.Background()), a.envs.Close(context.Background()), a.db.Close())
+	err := errors.Join(a.pluginHost.Close(), a.engine.Close(context.Background()), a.envs.Close(context.Background()), a.db.Close())
 	if a.dataLock != nil {
 		err = errors.Join(err, releaseWorkspaceLock(a.dataLock))
 	}

@@ -90,11 +90,53 @@ func (s *Store) Credential(name string) (string, error) {
 	return entries[name].Value, err
 }
 
-// EditCredential changes a control-service credential outside the tool vault scopes.
-func (s *Store) EditCredential(name string, value *string) error {
+// Credentials reads the selected control-service credentials from one snapshot.
+func (s *Store) Credentials(names []string) (map[string]*string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.edit(filepath.Join(s.dir, "credentials.age"), name, value)
+	entries, err := s.read(filepath.Join(s.dir, "credentials.age"))
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]*string, len(names))
+	for _, name := range names {
+		if entry, ok := entries[name]; ok {
+			values[name] = new(entry.Value)
+		} else {
+			values[name] = nil
+		}
+	}
+	return values, nil
+}
+
+// EditCredential changes a control-service credential outside the tool vault scopes.
+func (s *Store) EditCredential(name string, value *string) error {
+	return s.EditCredentials(map[string]*string{name: value})
+}
+
+// EditCredentials changes a set of control-service credentials in one encrypted file write.
+func (s *Store) EditCredentials(changes map[string]*string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := filepath.Join(s.dir, "credentials.age")
+	entries, err := s.read(path)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for name, value := range changes {
+		if value != nil {
+			entries[name] = entry{Value: *value, UpdatedAt: time.Now().UTC()}
+			changed = true
+		} else if _, ok := entries[name]; ok {
+			delete(entries, name)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.write(path, entries)
 }
 
 func (s *Store) edit(path, name string, value *string) error {

@@ -164,7 +164,7 @@ func (q *Queries) ListTaskObjects(ctx context.Context, taskID string) ([]TaskObj
 }
 
 const listTaskWaits = `-- name: ListTaskWaits :many
-SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert FROM task_waits WHERE task_id = ? ORDER BY id
+SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at FROM task_waits WHERE task_id = ? ORDER BY id
 `
 
 func (q *Queries) ListTaskWaits(ctx context.Context, taskID string) ([]TaskWait, error) {
@@ -187,6 +187,7 @@ func (q *Queries) ListTaskWaits(ctx context.Context, taskID string) ([]TaskWait,
 			&i.AfterAt,
 			&i.ResolvedBy,
 			&i.Alert,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -202,7 +203,7 @@ func (q *Queries) ListTaskWaits(ctx context.Context, taskID string) ([]TaskWait,
 }
 
 const listUnresolvedTaskWaits = `-- name: ListUnresolvedTaskWaits :many
-SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert FROM task_waits WHERE task_id = ? AND resolved_by IS NULL ORDER BY id
+SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at FROM task_waits WHERE task_id = ? AND resolved_by IS NULL AND closed_at IS NULL ORDER BY id
 `
 
 func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([]TaskWait, error) {
@@ -225,6 +226,7 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 			&i.AfterAt,
 			&i.ResolvedBy,
 			&i.Alert,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -241,7 +243,7 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 
 const resolveTaskWaits = `-- name: ResolveTaskWaits :many
 UPDATE task_waits SET resolved_by = ?1
-WHERE task_id = ?2 AND resolved_by IS NULL AND namespace = ?3
+WHERE task_id = ?2 AND resolved_by IS NULL AND closed_at IS NULL AND namespace = ?3
 AND object_type = ?4 AND object_key = ?5 AND event_type = ?6
 AND after_at < ?7 AND (revision = '' OR revision = ?8)
 RETURNING alert
