@@ -1,52 +1,51 @@
-package task
+package event_test
 
 import (
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "control.sqlite")
-	s, conn, woken := openEventStore(t, path)
-	if _, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
+	s, tasks, conn, woken := openEventStore(t, path)
+	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
+	other, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	object := Object{Type: "proposal", Key: "1"}
-	unrelated := Object{Type: "proposal", Key: "2"}
+	object := tasksvc.Object{Type: "proposal", Key: "1"}
+	unrelated := tasksvc.Object{Type: "proposal", Key: "2"}
 	const namespace = "test/account"
-	if err := s.LinkObject(ctx, "default", task.ID, namespace, object); err != nil {
+	if err := tasks.LinkObject(ctx, "default", task.ID, namespace, object); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LinkObject(ctx, "default", other.ID, namespace, unrelated); err != nil {
+	if err := tasks.LinkObject(ctx, "default", other.ID, namespace, unrelated); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LinkObject(ctx, "default", other.ID, namespace, object); !errors.Is(err, ErrObjectConflict) {
-		t.Fatalf("expected object conflict, got %v", err)
-	}
-	if err := s.AddWait(ctx, "default", task.ID, Wait{Namespace: namespace, Type: "review", Object: object, Revision: "v2", AfterAt: 100, Alert: true}); err != nil {
+	if err := tasks.AddWait(ctx, "default", task.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, Revision: "v2", AfterAt: 100, Alert: true}); err != nil {
 		t.Fatal(err)
 	}
 
-	old := Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []Object{object}, Revision: "v2", Content: "Old review", OccurredAt: 100}
+	old := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v2", Content: "Old review", OccurredAt: 100}
 	if result, err := s.Accept(ctx, old); err != nil || result.ResolvedWaits != 0 || result.TaskID != task.ID {
 		t.Fatalf("old event: %+v, %v", result, err)
 	}
-	conflict := Event{Namespace: namespace, ReceiptKey: "push-conflict", Type: "review", Objects: []Object{object, unrelated}, Revision: "v2", Content: "Ambiguous review", OccurredAt: 102}
+	conflict := event.Event{Namespace: namespace, ReceiptKey: "push-conflict", Type: "review", Objects: []event.Object{event.Object(object), event.Object(unrelated)}, Revision: "v2", Content: "Ambiguous review", OccurredAt: 102}
 	if result, err := s.Accept(ctx, conflict); err != nil || result.Disposition != "conflict" || result.ResolvedWaits != 0 {
 		t.Fatalf("conflicting event: %+v, %v", result, err)
 	}
@@ -60,7 +59,7 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, _, woken = openEventStore(t, path)
+	s, tasks, conn, woken = openEventStore(t, path)
 	for _, key := range []string{"push-new", "pull-new", "pull-new"} {
 		match.ReceiptKey = key
 		replay, err := s.Accept(ctx, match)
@@ -72,18 +71,18 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 		t.Fatalf("a replay woke Main: %v", *woken)
 	}
 	var alertID, content string
-	err = s.db.QueryRowContext(ctx, `SELECT id, content FROM submissions WHERE kind = 'task_wake' AND status = 'pending'`).Scan(&alertID, &content)
+	err = conn.QueryRowContext(ctx, `SELECT id, content FROM submissions WHERE kind = 'task_wake' AND status = 'pending'`).Scan(&alertID, &content)
 	if err != nil || strings.Contains(content, "New review") || !strings.Contains(content, `"reason":"gate_unblocked"`) {
 		t.Fatalf("Main must have a pointer-only wake: %q, %v", content, err)
 	}
-	if linked, err := s.q.TaskForInput(ctx, alertID); err != nil || linked != task.ID {
+	if linked, err := sqlc.New(conn).TaskForInput(ctx, alertID); err != nil || linked != task.ID {
 		t.Fatalf("the wake must belong to the Task: %q, %v", linked, err)
 	}
 	var alerts int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM submissions").Scan(&alerts); err != nil || alerts != 1 {
+	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM submissions").Scan(&alerts); err != nil || alerts != 1 {
 		t.Fatalf("expected exactly one wake, got %d, %v", alerts, err)
 	}
-	detail, err := s.Detail(ctx, task.ID)
+	detail, err := tasks.Detail(ctx, task.ID)
 	if err != nil || len(detail.Entries) != 5 || detail.Entries[4].Content != "New review" {
 		t.Fatalf("timeline: %+v, %v", detail, err)
 	}
@@ -94,31 +93,32 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 }
 
 func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	s, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
-	if _, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
+	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
 	const namespace = "test/account"
-	quiet, loud, closed := Object{Type: "proposal", Key: "quiet"}, Object{Type: "proposal", Key: "loud"}, Object{Type: "proposal", Key: "closed"}
-	waits := map[Object]bool{quiet: false, loud: true, closed: true}
-	tasks := map[Object]string{}
+	quiet, loud, closed := tasksvc.Object{Type: "proposal", Key: "quiet"}, tasksvc.Object{Type: "proposal", Key: "loud"}, tasksvc.Object{Type: "proposal", Key: "closed"}
+	waits := map[tasksvc.Object]bool{quiet: false, loud: true, closed: true}
+	taskIDs := map[tasksvc.Object]string{}
 	for object, alert := range waits {
-		task, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: object.Key})
+		task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: object.Key})
 		if err != nil {
 			t.Fatal(err)
 		}
-		tasks[object] = task.ID
-		if err := s.BindObject(ctx, "default", task.ID, namespace, object, &Wait{Namespace: namespace, Type: "review", Object: object, AfterAt: 1, Alert: alert}); err != nil {
+		taskIDs[object] = task.ID
+		if err := tasks.BindObject(ctx, "default", task.ID, namespace, object, &tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, AfterAt: 1, Alert: alert}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.UpdateTask(ctx, tasks[closed], UpdateParams{Status: new(StatusCancelled)}); err != nil {
+	if _, err := tasks.UpdateTask(ctx, taskIDs[closed], tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)}); err != nil {
 		t.Fatal(err)
 	}
-	review := func(key string, object Object, recordOnly bool) Receipt {
+	review := func(key string, object tasksvc.Object, recordOnly bool) event.Receipt {
 		t.Helper()
-		got, err := s.Accept(ctx, Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []Object{object}, Content: "Approve", OccurredAt: 10, RecordOnly: recordOnly})
+		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Content: "Approve", OccurredAt: 10, RecordOnly: recordOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,7 +136,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 		t.Fatalf("an event on a closed Task alerted Main: %+v", got)
 	}
 	// An unmatched event has no Task and so no alert.
-	if got := review("stray", Object{Type: "proposal", Key: "unknown"}, false); got.Disposition != "unmatched" || got.Alerted {
+	if got := review("stray", tasksvc.Object{Type: "proposal", Key: "unknown"}, false); got.Disposition != "unmatched" || got.Alerted {
 		t.Fatalf("an unmatched event alerted Main: %+v", got)
 	}
 	if len(*woken) != 0 {
@@ -152,7 +152,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	}
 }
 
-func openEventStore(t *testing.T, path string) (*Service, *sql.DB, *[]int64) {
+func openEventStore(t *testing.T, path string) (*event.Service, *tasksvc.Service, *sql.DB, *[]int64) {
 	t.Helper()
 	conn, err := db.Open(t.Context(), path)
 	if err != nil {
@@ -160,5 +160,6 @@ func openEventStore(t *testing.T, path string) (*Service, *sql.DB, *[]int64) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	woken := new([]int64)
-	return New(conn, func(id int64) { *woken = append(*woken, id) }), conn, woken
+	tasks := tasksvc.New(conn, func(id int64) { *woken = append(*woken, id) })
+	return event.New(conn, tasks), tasks, conn, woken
 }

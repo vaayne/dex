@@ -1,4 +1,4 @@
-// Package webhook is the generic Webhook plugin. It converts signed deliveries of a source into Task events.
+// Package webhook converts signed deliveries from a generic source into Events.
 // A source can be any service that signs a normalized JSON event, for example a calendar bridge.
 package webhook
 
@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // MaxPayload is the maximum size of one delivery.
@@ -41,40 +41,38 @@ type Rule struct {
 func Namespace(sourceID string) string { return "webhook/" + sourceID }
 
 type payload struct {
-	Type       string           `json:"type"`
-	ChangeKey  string           `json:"changeKey"`
-	Objects    []tasksvc.Object `json:"objects"`
-	Revision   string           `json:"revision"`
-	Title      string           `json:"title"`
-	Content    string           `json:"content"`
-	SourceURL  string           `json:"sourceUrl"`
-	OccurredAt time.Time        `json:"occurredAt"`
+	Type       string         `json:"type"`
+	ChangeKey  string         `json:"changeKey"`
+	Objects    []event.Object `json:"objects"`
+	Revision   string         `json:"revision"`
+	Title      string         `json:"title"`
+	Content    string         `json:"content"`
+	SourceURL  string         `json:"sourceUrl"`
+	OccurredAt time.Time      `json:"occurredAt"`
 }
 
 // Accept verifies a delivery and commits its event before it returns the receipt.
 // The delivery ID is the receipt key, so a retry of the same delivery is a duplicate.
-func Accept(ctx context.Context, store *tasksvc.Service, sourceID string, secret []byte, delivery, signature string, body []byte, rule Rule) (tasksvc.Receipt, error) {
+func Accept(ctx context.Context, store *event.Service, sourceID string, secret []byte, delivery, signature string, body []byte, rule Rule) (event.Receipt, error) {
 	if len(body) > MaxPayload || delivery == "" {
-		return tasksvc.Receipt{}, ErrPayload
+		return event.Receipt{}, ErrPayload
 	}
 	if !plugin.ValidSignature(secret, signature, body) {
-		return tasksvc.Receipt{}, ErrSignature
+		return event.Receipt{}, ErrSignature
 	}
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return tasksvc.Receipt{}, errors.Join(ErrPayload, err)
+		return event.Receipt{}, errors.Join(ErrPayload, err)
 	}
 	title := strings.TrimSpace(p.Title)
 	if len(p.Objects) == 0 || utf8.RuneCountInString(title) > 160 || p.SourceURL != "" && !strings.HasPrefix(p.SourceURL, "https://") {
-		return tasksvc.Receipt{}, ErrPayload
+		return event.Receipt{}, ErrPayload
 	}
-	event := tasksvc.Event{
+	entry := event.Event{
 		Namespace: Namespace(sourceID), ReceiptKey: "delivery:" + delivery, ChangeKey: p.ChangeKey, Type: p.Type,
 		Objects: p.Objects, Revision: p.Revision, Content: p.Content, SourceURL: p.SourceURL, OccurredAt: p.OccurredAt.UnixMilli(),
+		TaskBotID: rule.TaskBotID, Title: cmp.Or(title, p.Type),
 		AuthorAssociation: AuthorClass, HoldUnmatched: rule.HoldUnmatched,
 	}
-	if rule.TaskBotID == "" || len(p.Objects) != 1 {
-		return store.Accept(ctx, event)
-	}
-	return store.AcceptCreating(ctx, event, rule.TaskBotID, cmp.Or(title, p.Type))
+	return store.Accept(ctx, entry)
 }

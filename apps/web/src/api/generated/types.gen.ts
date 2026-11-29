@@ -2957,7 +2957,7 @@ export type ListHeldEventsData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/sources/held-events';
+    url: '/api/events/held';
 };
 
 export type ListHeldEventsErrors = {
@@ -2993,7 +2993,7 @@ export type AttachHeldEventData = {
         eventId: string;
     };
     query?: never;
-    url: '/api/sources/held-events/{eventId}/attach';
+    url: '/api/events/held/{eventId}/attach';
 };
 
 export type AttachHeldEventErrors = {
@@ -3024,7 +3024,7 @@ export type DismissHeldEventData = {
         eventId: string;
     };
     query?: never;
-    url: '/api/sources/held-events/{eventId}/dismiss';
+    url: '/api/events/held/{eventId}/dismiss';
 };
 
 export type DismissHeldEventErrors = {

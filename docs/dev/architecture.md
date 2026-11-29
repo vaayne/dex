@@ -60,14 +60,21 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 ## Data ownership
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, queues, Tasks, and plugin data. Core and plugin migrations own
-separate tables. See [plugin migrations](plugins.md#plugin-migrations).
+pairings, Events, Tasks, Questions, and plugin data. Core and plugin
+migrations own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
+
+`internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
+the Task Ledger in the intake transaction. `internal/task` owns Task state,
+including links, waits, and the append-only `task_entries` Timeline. The
+Channel Webhook Queue is an internal intake buffer.
 
 Each `<data dir>/agents/<id>/` holds a workspace, artifacts, `.agents/`, and
 `state.sqlite`. Only the engine opens the execution store. It owns native
-admission, the native Inbox, runs, transcripts, and tool calls. Business
-services use typed engine calls. A file lock prevents two runtimes from
-opening the same data directory.
+admission, queued inputs, runs, transcripts, and tool calls. The Session
+Inbox spans both databases: `submissions` tracks business intent and
+receipts, and PiG `pi.inbox` documents track queued inputs after native
+admission. Business services use typed engine calls. A file lock prevents
+two runtimes from opening the same data directory.
 
 ## Message flow
 
@@ -135,9 +142,9 @@ later Sessions; Git history records the edits.
 - [Bots](bots.md): settings, memory, and archive.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board, Task access, and external runs.
-- [Plugins](plugins.md): optional Task Sources.
+- [Plugins](plugins.md): optional Event sources.
 - [Execution](execution.md): engine, transcript, Monitors, and Processes.
 - [Files](files.md): artifacts, uploads, and channel file delivery.
-- [Channels](channels.md): pairing, Webhook Queue, and Outbox.
+- [Channels](channels.md): pairing, intake, and Outbox.
 - [Skills and Integrations](skills-and-integrations.md): skills, MCP, vault, and reload.
 - [Automations](automations.md): schedules, runs, and results.

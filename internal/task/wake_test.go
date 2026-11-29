@@ -13,6 +13,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -20,10 +21,11 @@ func TestUserGetsOnePendingWakeForFiveConcurrentSourceEvents(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 
+	events := event.New(conn, svc)
 	// Given Main has no admission worker, when five source events create Tasks at once.
 	var wg sync.WaitGroup
 	for i := range 5 {
-		wg.Go(func() { createSourceWake(t, svc, fmt.Sprint(i)) })
+		wg.Go(func() { createSourceWake(t, events, fmt.Sprint(i)) })
 	}
 	wg.Wait()
 
@@ -55,8 +57,9 @@ func TestUserKeepsLatestWakeWhenAdmissionOverlapsWithAnAlert(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 
+	events := event.New(conn, svc)
 	// Given a single Task has a wake, and two later events resolve alert waits while admission is in flight.
-	taskID := createSourceWake(t, svc, "one")
+	taskID := createSourceWake(t, events, "one")
 	first := pendingWake(t, q, 1)
 	object := tasksvc.Object{Type: "issue", Key: "one"}
 	for i := range 2 {
@@ -65,7 +68,7 @@ func TestUserKeepsLatestWakeWhenAdmissionOverlapsWithAnAlert(t *testing.T) {
 		if err := svc.AddWait(ctx, "assignee", taskID, wait); err != nil {
 			t.Fatal(err)
 		}
-		r, err := svc.Accept(ctx, tasksvc.Event{Namespace: "source", ReceiptKey: fmt.Sprint(after), Type: wait.Type, Objects: []tasksvc.Object{object}, OccurredAt: after + 1})
+		r, err := events.Accept(ctx, event.Event{Namespace: "source", ReceiptKey: fmt.Sprint(after), Type: wait.Type, Objects: []event.Object{event.Object(object)}, OccurredAt: after + 1})
 		if err != nil || !r.Alerted || r.ResolvedWaits != 1 {
 			t.Fatalf("alert wait: %+v, %v", r, err)
 		}
@@ -106,7 +109,7 @@ func TestUserKeepsLatestWakeWhenAdmissionOverlapsWithAnAlert(t *testing.T) {
 
 	// An event after admission gets a new slot; a stopped unadmitted wake does not block it.
 	boardExec(t, conn, `UPDATE submissions SET status = 'unanswered' WHERE id = ?`, requeued.ID)
-	createSourceWake(t, svc, "two")
+	createSourceWake(t, events, "two")
 	next := pendingWake(t, q, 1)
 	if next.ID == requeued.ID || !slices.Equal(readWake(t, next).Items, []tasksvc.WakeItem{{TaskKey: "T-2", Reason: tasksvc.WakeAssigned}}) {
 		t.Fatalf("new event must occupy a fresh slot: %+v", next)
@@ -200,12 +203,13 @@ func TestUserGetsCrossBotReviewWakesOnlyAfterCommit(t *testing.T) {
 	assertWakeCount(t, reopened, 2)
 }
 
-func createSourceWake(t *testing.T, svc *tasksvc.Service, key string) string {
+func createSourceWake(t *testing.T, events *event.Service, key string) string {
 	t.Helper()
-	r, err := svc.AcceptCreating(t.Context(), tasksvc.Event{
-		Namespace: "source", ReceiptKey: key, Type: "opened", Objects: []tasksvc.Object{{Type: "issue", Key: key}},
+	r, err := events.Accept(t.Context(), event.Event{
+		Namespace: "source", ReceiptKey: key, Type: "opened", Objects: []event.Object{{Type: "issue", Key: key}},
 		Content: "Untrusted entry body", SourceURL: "https://example.invalid/source", OccurredAt: 1,
-	}, "assignee", "Source task title")
+		TaskBotID: "assignee", Title: "Source task title",
+	})
 	if err != nil || !r.Alerted || r.TaskID == "" {
 		t.Errorf("source event %s: %+v, %v", key, r, err)
 	}

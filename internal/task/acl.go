@@ -116,7 +116,7 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 }
 
 // CanWrite checks role and run origin. Call it inside the transaction that applies the action.
-// Source rules use AcceptCreating instead of the general creation path.
+// Event routing uses the configured Source rule instead of the general creation path.
 func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task, action Action) (bool, error) {
 	owner := actor.kind == ActorOwner
 	main := actor.isBot() && actor.scope == botMain

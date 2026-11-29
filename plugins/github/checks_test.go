@@ -6,6 +6,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -24,6 +25,7 @@ func TestUserCICannotResolveAWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := tasksvc.New(conn, nil)
+	events := event.New(conn, store)
 	task, err := store.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Ship"})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +38,7 @@ func TestUserCICannotResolveAWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := []byte(`{"action":"completed","repository":{"id":10},"check_suite":{"id":5,"head_sha":"abc","conclusion":"success","updated_at":"2026-11-21T03:00:00Z","pull_requests":[{"number":2,"base":{"repo":{"id":10}}}]}}`)
-	receipt, err := acceptCheckSuite(ctx, store, 10, "webhook:1", body)
+	receipt, err := acceptCheckSuite(ctx, events, 10, "webhook:1", body)
 	if err != nil || receipt == nil || receipt.TaskID != task.ID || receipt.ResolvedWaits != 0 || receipt.Alerted {
 		t.Fatalf("CI must only add a timeline entry: %+v, %v", receipt, err)
 	}

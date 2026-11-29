@@ -661,10 +661,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AutomationResultList" }
         default: { $ref: "#/components/responses/Error" }
-  /api/sources/held-events:
+  /api/events/held:
     get:
       operationId: listHeldEvents
-      description: The newest 100 source events that wait for the owner.
+      description: The newest 100 events that wait for the owner.
       responses:
         "200":
           description: Held events.
@@ -682,7 +682,7 @@ paths:
                     format: int64
                     description: The number of all open held events.
         default: { $ref: "#/components/responses/Error" }
-  /api/sources/held-events/{eventId}/attach:
+  /api/events/held/{eventId}/attach:
     parameters:
       - in: path
         name: eventId
@@ -705,7 +705,7 @@ paths:
         "204": { description: Event attached. }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
-  /api/sources/held-events/{eventId}/dismiss:
+  /api/events/held/{eventId}/dismiss:
     parameters:
       - in: path
         name: eventId

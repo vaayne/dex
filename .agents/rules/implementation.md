@@ -39,7 +39,8 @@ The server and native app share the root `go.mod`. The root
 | `internal/mcptest`           | Local MCP test servers; no production execution                                     |
 | `internal/settings`          | Global providers, model checks, 1Password credentials, access token                 |
 | `internal/bot`               | Bot settings, activity, paths, and archive storage                                  |
-| `internal/task`              | Tasks, the source event store, holds, waits, and the `task_*` tools                 |
+| `internal/event`             | Event intake, deduplication, storage, and holds                                     |
+| `internal/task`              | Task state, routing, links, waits, Timeline, wakes, and the `task_*` tools          |
 | `internal/plugin`            | The seam that optional sources use: hooks, plugin API, jobs, and Task link tools    |
 | `plugins/<name>`             | One optional source, such as `plugins/github`. `internal/app` does not import it    |
 | `plugins/builtin`            | Plugin factories for the server and the local workspace                             |

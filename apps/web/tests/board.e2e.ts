@@ -464,6 +464,15 @@ test("links a PR and sees its reviews and wait on the Issue Task", async ({ app,
   });
   await screen.getByRole("link", new RegExp(title)).tap();
   await expect(screen.getByRole("heading", title)).toBeVisible();
+  const taskPath = new URL(await browser.url()).pathname;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: detail } = await getTask({
+    client,
+    path: { taskKey: taskPath.slice("/board/".length) },
+    throwOnError: true,
+  });
+
   await expect(screen.getByText("External", { exact: true })).toBeVisible();
 
   await screen.getByRole("button", "Task actions", { exact: true }).tap();
@@ -509,9 +518,17 @@ test("links a PR and sees its reviews and wait on the Issue Task", async ({ app,
   await expect(received).toBeVisible();
   await expect(screen.getByText(/Review of the selected commit/)).toBeVisible();
 
-  await review(4, "commit-c", "Unlinked review for Board", "MEMBER", 43);
+  await review(4, "commit-c", "Review to dismiss from Board", "MEMBER", 43);
+  await review(5, "commit-d", "Review to attach from Board", "MEMBER", 44);
   await app.open("/board");
-  await expect(screen.getByText(/Unlinked review for Board/)).toBeVisible();
-  await screen.getByRole("button", "Dismiss", { exact: true }).tap();
-  await expect(screen.getByText(/Unlinked review for Board/)).toHaveCount(0);
+  const dismiss = screen.getByRole("listitem").filter({ hasText: "Review to dismiss from Board" });
+  const attach = screen.getByRole("listitem").filter({ hasText: "Review to attach from Board" });
+  await dismiss.getByRole("button", "Dismiss", { exact: true }).tap();
+  await expect(dismiss).toHaveCount(0);
+  await attach.getByRole("combobox", "Task", { exact: true }).selectOption({ value: detail.task.id });
+  await attach.getByRole("button", "Attach", { exact: true }).tap();
+  await expect(attach).toHaveCount(0);
+
+  await app.open(taskPath);
+  await expect(screen.getByText(/Review to attach from Board/)).toBeVisible();
 });

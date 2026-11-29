@@ -13,10 +13,20 @@ storage, and execution boundaries.
   by Web and Channels. The Owner can open a separate writable Web Session.
   A **child Session** has a parent, possibly in another Bot. A separate
   Automation Session is read-only.
-- **Task**: A work item with a stable key, status, and Timeline. The
+- **Event**: A fact from an external system. Dex deduplicates it at intake
+  and stores it once. See [Sources and held events](tasks.md#sources-and-held-events).
+- **Task**: Work state with a stable key, links, waits, and a Timeline. The
+  append-only `task_entries` log records changes. A Task is not a queue. The
   **Assignee** is the Bot responsible for it. A **Reviewer** can be the Owner
   or another Bot. Tasks can have subtasks, sibling dependencies, and linked
   Sessions across Bots. See [Tasks](tasks.md).
+- **Inbox**: Input that a Session must process. `control.sqlite` stores intent
+  and receipts in `submissions`. PiG stores queued input in `pi.inbox` documents
+  in the `documents` table of `agents/<id>/state.sqlite`. The two databases
+  separate business receipts from native admission. A Task wake is one kind
+  of Inbox item.
+- **Question**: A decision that a Session needs from the Owner. Dex records
+  the Session and the input that caused it in `questions`.
 - **Automation**: A schedule that sends a prompt to its own Session
   or a bound Session. A run requires an explicit outcome report.
 - **Project**: The selected working directory (`cwd`) for a Session or
@@ -28,7 +38,7 @@ storage, and execution boundaries.
   Bot **Settings**, with separate Integrations, Channels, and Secrets pages.
 - **Board** (`/board`): The single global workspace across Bots. It shows Tasks,
   **Needs you**, and grouped Automation **Updates**. **Board attention** covers
-  active questions, Owner reviews, Automations that need a model, held Source
+  active questions, Owner reviews, Automations that need a model, held
   events, and unhandled Automation results. Queued Task questions stay in Task
   detail until active. One-way notices stay in transcripts and Channels.
 - **Integrations** (`/integrations`): The hub for shared Skills and MCP
@@ -71,17 +81,15 @@ storage, and execution boundaries.
 - **MCP Registry**: The public directory of MCP servers. Dex lists current
   versions and can add compatible Streamable HTTP remotes from the directory.
 - **Source**: An inbound event feed, such as GitHub, Webhook, or Email. Its
-  **Plugin** implements routing to Tasks through the core event store. Source
-  switches apply at server restart.
+  **Plugin** sends normalized events to core intake. Source switches apply
+  at server restart.
 
 ## Internal terms
 
 | Term           | Meaning                                                                                                           |
 | -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Input Queue    | Durable input intents (submissions) in `control.sqlite`.                                                          |
-| Native Inbox   | PiG's durable queue inside `agents/<id>/state.sqlite`.                                                            |
 | Outbox         | Durable channel delivery queue (`outbox_messages`, `outbox_files`). Explicit Web notices use `web_notifications`. |
-| Webhook Queue  | Durable buffer for inbound Channel webhooks (`channel_webhook_queue`).                                            |
+| Webhook Queue  | Channel-internal buffer for inbound webhooks (`channel_webhook_queue`).                                           |
 | Native run     | One PiG execution pass. PiG calls it a task. It is separate from a Board Task and an Automation run.              |
 | Automation run | A business record in `automation_runs`. A skipped run need not start a native run.                                |
 | Scheduler      | The ticker loop that checks Automations, Monitors, and Dreams.                                                    |
@@ -98,7 +106,8 @@ storage, and execution boundaries.
 | Task wake                       | Task wake mark                                       | `task_wake` submission, `dex.task_wake` native entry                                                                    |
 | Automation                      | Automations; `automation_*`                          | `/api/bots/{id}/automations/*`, `automations`, `automation_runs`, `internal/automation`                                 |
 | Task                            | `/board/$taskKey`; `task_*`, `dex task`              | `/api/tasks/*`, `tasks` and related tables, `internal/task`                                                             |
-| Board attention                 | `/board`; Needs you and Updates                      | `/api/board/attention`, `/api/sources/held-events*`; `questions`, `task_source_holds`                                   |
+| Event                           | `/board`; held events                                | `/api/events/held`, `events`, `event_receipts`, `event_holds`, `internal/event`                                         |
+| Board attention                 | `/board`; Needs you and Updates                      | `/api/board/attention`, `/api/events/held`; `questions`, `event_holds`                                                  |
 | Automation result               | `/board/results/$runId`                              | `/api/automations/results*`                                                                                             |
 | Runner                          | Runners; `runner_list`                               | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner` |
 | Runner change in copied history | Runner boundary                                      | `dex.runner` entry; `boundary: "runner"` in the transcript                                                              |

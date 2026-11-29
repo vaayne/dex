@@ -15,6 +15,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/github/api"
@@ -25,7 +26,7 @@ var errInvalid = errors.New("invalid request")
 
 // New makes the GitHub plugin: the signed Webhook, review Pull, issue Tasks, check suites, and PR links.
 func New(deps plugin.Deps) plugin.Plugin {
-	s := &service{q: store.New(deps.DB), tasks: deps.Tasks}
+	s := &service{q: store.New(deps.DB), tasks: deps.Tasks, events: deps.Events}
 	hooks := http.NewServeMux()
 	// Users paste this URL into GitHub, so it must not change.
 	hooks.HandleFunc("POST /hooks/github/{repositoryId}", s.receive)
@@ -49,7 +50,7 @@ func New(deps plugin.Deps) plugin.Plugin {
 			writeError(w, status, err.Error())
 		},
 	}), api.StdHTTPServerOptions{BaseRouter: routes})
-	pull := NewPuller(s.q, s.tasks)
+	pull := NewPuller(s.q, s.events)
 	return plugin.Plugin{
 		Name: "github", Hooks: hooks, HookLimit: MaxPayload, API: routes, Migrations: Migrations,
 		Jobs:  []plugin.Job{{Name: "review-pull", Every: time.Minute, Run: pull.Check}},
@@ -58,8 +59,9 @@ func New(deps plugin.Deps) plugin.Plugin {
 }
 
 type service struct {
-	q     *store.Queries
-	tasks *tasksvc.Service
+	q      *store.Queries
+	tasks  *tasksvc.Service
+	events *event.Service
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
@@ -95,13 +97,13 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read delivery", status)
 		return
 	}
-	_, err = AcceptWebhook(r.Context(), s.tasks, id, []byte(config.Secret), r.Header.Get("X-GitHub-Delivery"), r.Header.Get("X-GitHub-Event"), r.Header.Get("X-Hub-Signature-256"), body, Rule{IssueBotID: config.IssueBotID.String, HoldUnmatched: config.HoldUnmatched == 1})
+	_, err = AcceptWebhook(r.Context(), s.events, id, []byte(config.Secret), r.Header.Get("X-GitHub-Delivery"), r.Header.Get("X-GitHub-Event"), r.Header.Get("X-Hub-Signature-256"), body, Rule{IssueBotID: config.IssueBotID.String, HoldUnmatched: config.HoldUnmatched == 1})
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, ErrSignature):
 		http.Error(w, "invalid signature", http.StatusUnauthorized)
-	case errors.Is(err, ErrPayload), errors.Is(err, tasksvc.ErrInvalid):
+	case errors.Is(err, ErrPayload), errors.Is(err, event.ErrInvalid):
 		http.Error(w, "invalid delivery", http.StatusBadRequest)
 	default:
 		slog.Error("store GitHub webhook delivery", "repository", id, "err", err)

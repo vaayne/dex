@@ -53,7 +53,7 @@ func TestUserSeesGitHubCIOnlyAsATimelineEntry(t *testing.T) {
 		t.Fatalf("CI alerted Main: %q", got)
 	}
 	var held api.ListHeldEvents200JSONResponse
-	d.must(t, http.MethodGet, "/api/sources/held-events", nil, &held)
+	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 0 {
 		t.Fatalf("CI on an unlinked PR must not be held: %+v", held.Events)
 	}

@@ -3021,6 +3021,12 @@ type ListDirectoriesParams struct {
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 
+// AttachHeldEventJSONBody defines parameters for AttachHeldEvent.
+type AttachHeldEventJSONBody struct {
+	BotId  string `json:"botId"`
+	TaskId string `json:"taskId"`
+}
+
 // SearchMcpCatalogParams defines parameters for SearchMcpCatalog.
 type SearchMcpCatalogParams struct {
 	Q      *string `form:"q,omitempty" json:"q,omitempty"`
@@ -3036,12 +3042,6 @@ type SearchSkillCatalogParams struct {
 // SetSourceEnabledJSONBody defines parameters for SetSourceEnabled.
 type SetSourceEnabledJSONBody struct {
 	Enabled bool `json:"enabled"`
-}
-
-// AttachHeldEventJSONBody defines parameters for AttachHeldEvent.
-type AttachHeldEventJSONBody struct {
-	BotId  string `json:"botId"`
-	TaskId string `json:"taskId"`
 }
 
 // GetSystemLogsParams defines parameters for GetSystemLogs.
@@ -3204,6 +3204,9 @@ type CreateUploadMultipartRequestBody CreateUploadMultipartBody
 // PutVaultJSONRequestBody defines body for PutVault for application/json ContentType.
 type PutVaultJSONRequestBody PutVaultJSONBody
 
+// AttachHeldEventJSONRequestBody defines body for AttachHeldEvent for application/json ContentType.
+type AttachHeldEventJSONRequestBody AttachHeldEventJSONBody
+
 // CreateSharedMcpServerJSONRequestBody defines body for CreateSharedMcpServer for application/json ContentType.
 type CreateSharedMcpServerJSONRequestBody = McpServerInput
 
@@ -3230,9 +3233,6 @@ type UpdateRunnerJSONRequestBody = RunnerInput
 
 // SetSourceEnabledJSONRequestBody defines body for SetSourceEnabled for application/json ContentType.
 type SetSourceEnabledJSONRequestBody SetSourceEnabledJSONBody
-
-// AttachHeldEventJSONRequestBody defines body for AttachHeldEvent for application/json ContentType.
-type AttachHeldEventJSONRequestBody AttachHeldEventJSONBody
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody
@@ -4105,6 +4105,15 @@ type ServerInterface interface {
 	// (GET /api/directories)
 	ListDirectories(w http.ResponseWriter, r *http.Request, params ListDirectoriesParams)
 
+	// (GET /api/events/held)
+	ListHeldEvents(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/events/held/{eventId}/attach)
+	AttachHeldEvent(w http.ResponseWriter, r *http.Request, eventId string)
+
+	// (POST /api/events/held/{eventId}/dismiss)
+	DismissHeldEvent(w http.ResponseWriter, r *http.Request, eventId string)
+
 	// (GET /api/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 
@@ -4188,15 +4197,6 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/sources/{name})
 	SetSourceEnabled(w http.ResponseWriter, r *http.Request, name string)
-
-	// (GET /api/sources/held-events)
-	ListHeldEvents(w http.ResponseWriter, r *http.Request)
-
-	// (POST /api/sources/held-events/{eventId}/attach)
-	AttachHeldEvent(w http.ResponseWriter, r *http.Request, eventId string)
-
-	// (POST /api/sources/held-events/{eventId}/dismiss)
-	DismissHeldEvent(w http.ResponseWriter, r *http.Request, eventId string)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(w http.ResponseWriter, r *http.Request)
@@ -6650,6 +6650,72 @@ func (siw *ServerInterfaceWrapper) ListDirectories(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListHeldEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListHeldEvents(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHeldEvents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AttachHeldEvent operation middleware
+func (siw *ServerInterfaceWrapper) AttachHeldEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "eventId" -------------
+	var eventId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "eventId", r.PathValue("eventId"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AttachHeldEvent(w, r, eventId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DismissHeldEvent operation middleware
+func (siw *ServerInterfaceWrapper) DismissHeldEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "eventId" -------------
+	var eventId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "eventId", r.PathValue("eventId"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DismissHeldEvent(w, r, eventId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -7217,72 +7283,6 @@ func (siw *ServerInterfaceWrapper) SetSourceEnabled(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetSourceEnabled(w, r, name)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListHeldEvents operation middleware
-func (siw *ServerInterfaceWrapper) ListHeldEvents(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListHeldEvents(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AttachHeldEvent operation middleware
-func (siw *ServerInterfaceWrapper) AttachHeldEvent(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "eventId" -------------
-	var eventId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "eventId", r.PathValue("eventId"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AttachHeldEvent(w, r, eventId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DismissHeldEvent operation middleware
-func (siw *ServerInterfaceWrapper) DismissHeldEvent(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "eventId" -------------
-	var eventId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "eventId", r.PathValue("eventId"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DismissHeldEvent(w, r, eventId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8265,9 +8265,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/events", wrapper.StreamTaskEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board/attention", wrapper.GetBoardAttention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/automations/results", wrapper.ListAutomationResults)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sources/held-events", wrapper.ListHeldEvents)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/sources/held-events/{eventId}/attach", wrapper.AttachHeldEvent)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/sources/held-events/{eventId}/dismiss", wrapper.DismissHeldEvent)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events/held", wrapper.ListHeldEvents)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/events/held/{eventId}/attach", wrapper.AttachHeldEvent)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/events/held/{eventId}/dismiss", wrapper.DismissHeldEvent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/read", wrapper.ReadAutomationResult)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/automations/results/{runId}/dismiss", wrapper.DismissAutomationResult)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.CreateSession)
@@ -12796,6 +12796,144 @@ func (response ListDirectoriesdefaultJSONResponse) VisitListDirectoriesResponse(
 	return err
 }
 
+type ListHeldEventsRequestObject struct {
+}
+
+type ListHeldEventsResponseObject interface {
+	VisitListHeldEventsResponse(w http.ResponseWriter) error
+}
+
+type ListHeldEvents200JSONResponse struct {
+	Events []HeldEvent `json:"events"`
+
+	// Total The number of all open held events.
+	Total int64 `json:"total"`
+}
+
+func (response ListHeldEvents200JSONResponse) VisitListHeldEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHeldEventsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListHeldEventsdefaultJSONResponse) VisitListHeldEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachHeldEventRequestObject struct {
+	EventId string `json:"eventId"`
+	Body    *AttachHeldEventJSONRequestBody
+}
+
+type AttachHeldEventResponseObject interface {
+	VisitAttachHeldEventResponse(w http.ResponseWriter) error
+}
+
+type AttachHeldEvent204Response struct {
+}
+
+func (response AttachHeldEvent204Response) VisitAttachHeldEventResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AttachHeldEvent404JSONResponse struct{ ErrorJSONResponse }
+
+func (response AttachHeldEvent404JSONResponse) VisitAttachHeldEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachHeldEventdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AttachHeldEventdefaultJSONResponse) VisitAttachHeldEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissHeldEventRequestObject struct {
+	EventId string `json:"eventId"`
+}
+
+type DismissHeldEventResponseObject interface {
+	VisitDismissHeldEventResponse(w http.ResponseWriter) error
+}
+
+type DismissHeldEvent204Response struct {
+}
+
+func (response DismissHeldEvent204Response) VisitDismissHeldEventResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DismissHeldEvent404JSONResponse struct{ ErrorJSONResponse }
+
+func (response DismissHeldEvent404JSONResponse) VisitDismissHeldEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissHeldEventdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DismissHeldEventdefaultJSONResponse) VisitDismissHeldEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -14187,144 +14325,6 @@ type SetSourceEnableddefaultJSONResponse struct {
 }
 
 func (response SetSourceEnableddefaultJSONResponse) VisitSetSourceEnabledResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListHeldEventsRequestObject struct {
-}
-
-type ListHeldEventsResponseObject interface {
-	VisitListHeldEventsResponse(w http.ResponseWriter) error
-}
-
-type ListHeldEvents200JSONResponse struct {
-	Events []HeldEvent `json:"events"`
-
-	// Total The number of all open held events.
-	Total int64 `json:"total"`
-}
-
-func (response ListHeldEvents200JSONResponse) VisitListHeldEventsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListHeldEventsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListHeldEventsdefaultJSONResponse) VisitListHeldEventsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AttachHeldEventRequestObject struct {
-	EventId string `json:"eventId"`
-	Body    *AttachHeldEventJSONRequestBody
-}
-
-type AttachHeldEventResponseObject interface {
-	VisitAttachHeldEventResponse(w http.ResponseWriter) error
-}
-
-type AttachHeldEvent204Response struct {
-}
-
-func (response AttachHeldEvent204Response) VisitAttachHeldEventResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type AttachHeldEvent404JSONResponse struct{ ErrorJSONResponse }
-
-func (response AttachHeldEvent404JSONResponse) VisitAttachHeldEventResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AttachHeldEventdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response AttachHeldEventdefaultJSONResponse) VisitAttachHeldEventResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DismissHeldEventRequestObject struct {
-	EventId string `json:"eventId"`
-}
-
-type DismissHeldEventResponseObject interface {
-	VisitDismissHeldEventResponse(w http.ResponseWriter) error
-}
-
-type DismissHeldEvent204Response struct {
-}
-
-func (response DismissHeldEvent204Response) VisitDismissHeldEventResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DismissHeldEvent404JSONResponse struct{ ErrorJSONResponse }
-
-func (response DismissHeldEvent404JSONResponse) VisitDismissHeldEventResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DismissHeldEventdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response DismissHeldEventdefaultJSONResponse) VisitDismissHeldEventResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -16029,6 +16029,15 @@ type StrictServerInterface interface {
 	// (GET /api/directories)
 	ListDirectories(ctx context.Context, request ListDirectoriesRequestObject) (ListDirectoriesResponseObject, error)
 
+	// (GET /api/events/held)
+	ListHeldEvents(ctx context.Context, request ListHeldEventsRequestObject) (ListHeldEventsResponseObject, error)
+
+	// (POST /api/events/held/{eventId}/attach)
+	AttachHeldEvent(ctx context.Context, request AttachHeldEventRequestObject) (AttachHeldEventResponseObject, error)
+
+	// (POST /api/events/held/{eventId}/dismiss)
+	DismissHeldEvent(ctx context.Context, request DismissHeldEventRequestObject) (DismissHeldEventResponseObject, error)
+
 	// (GET /api/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
 
@@ -16112,15 +16121,6 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/sources/{name})
 	SetSourceEnabled(ctx context.Context, request SetSourceEnabledRequestObject) (SetSourceEnabledResponseObject, error)
-
-	// (GET /api/sources/held-events)
-	ListHeldEvents(ctx context.Context, request ListHeldEventsRequestObject) (ListHeldEventsResponseObject, error)
-
-	// (POST /api/sources/held-events/{eventId}/attach)
-	AttachHeldEvent(ctx context.Context, request AttachHeldEventRequestObject) (AttachHeldEventResponseObject, error)
-
-	// (POST /api/sources/held-events/{eventId}/dismiss)
-	DismissHeldEvent(ctx context.Context, request DismissHeldEventRequestObject) (DismissHeldEventResponseObject, error)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(ctx context.Context, request BackupSystemDatabaseRequestObject) (BackupSystemDatabaseResponseObject, error)
@@ -18394,6 +18394,89 @@ func (sh *strictHandler) ListDirectories(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// ListHeldEvents operation middleware
+func (sh *strictHandler) ListHeldEvents(w http.ResponseWriter, r *http.Request) {
+	var request ListHeldEventsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListHeldEvents(ctx, request.(ListHeldEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHeldEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHeldEventsResponseObject); ok {
+		if err := validResponse.VisitListHeldEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AttachHeldEvent operation middleware
+func (sh *strictHandler) AttachHeldEvent(w http.ResponseWriter, r *http.Request, eventId string) {
+	var request AttachHeldEventRequestObject
+
+	request.EventId = eventId
+
+	var body AttachHeldEventJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AttachHeldEvent(ctx, request.(AttachHeldEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AttachHeldEvent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AttachHeldEventResponseObject); ok {
+		if err := validResponse.VisitAttachHeldEventResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DismissHeldEvent operation middleware
+func (sh *strictHandler) DismissHeldEvent(w http.ResponseWriter, r *http.Request, eventId string) {
+	var request DismissHeldEventRequestObject
+
+	request.EventId = eventId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DismissHeldEvent(ctx, request.(DismissHeldEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DismissHeldEvent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DismissHeldEventResponseObject); ok {
+		if err := validResponse.VisitDismissHeldEventResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -19146,89 +19229,6 @@ func (sh *strictHandler) SetSourceEnabled(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetSourceEnabledResponseObject); ok {
 		if err := validResponse.VisitSetSourceEnabledResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListHeldEvents operation middleware
-func (sh *strictHandler) ListHeldEvents(w http.ResponseWriter, r *http.Request) {
-	var request ListHeldEventsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListHeldEvents(ctx, request.(ListHeldEventsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListHeldEvents")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListHeldEventsResponseObject); ok {
-		if err := validResponse.VisitListHeldEventsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AttachHeldEvent operation middleware
-func (sh *strictHandler) AttachHeldEvent(w http.ResponseWriter, r *http.Request, eventId string) {
-	var request AttachHeldEventRequestObject
-
-	request.EventId = eventId
-
-	var body AttachHeldEventJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AttachHeldEvent(ctx, request.(AttachHeldEventRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AttachHeldEvent")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AttachHeldEventResponseObject); ok {
-		if err := validResponse.VisitAttachHeldEventResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DismissHeldEvent operation middleware
-func (sh *strictHandler) DismissHeldEvent(w http.ResponseWriter, r *http.Request, eventId string) {
-	var request DismissHeldEventRequestObject
-
-	request.EventId = eventId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DismissHeldEvent(ctx, request.(DismissHeldEventRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DismissHeldEvent")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DismissHeldEventResponseObject); ok {
-		if err := validResponse.VisitDismissHeldEventResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

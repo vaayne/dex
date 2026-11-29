@@ -375,7 +375,7 @@ func TestUserTaskBoardDerivesBlockersAndMainQueuePosition(t *testing.T) {
 	ctx := t.Context()
 	task := createBoardTestTask(t, svc, "Blocked Task", "in_progress", "")
 	other := createBoardTestTask(t, svc, "Other Task", "ready", "")
-	boardExec(t, conn, `INSERT INTO task_source_events (id, namespace, event_type, objects, revision, content, source_url,
+	boardExec(t, conn, `INSERT INTO events (id, namespace, event_type, objects, revision, content, source_url,
 		occurred_at, received_at, task_id, disposition) VALUES ('merged', 'github', 'merged', '[]', 'r1', '', '', 2, 2, ?, 'attached')`, task.ID)
 	boardExec(t, conn, `INSERT INTO task_waits (id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by)
 		VALUES (10, ?, 'github', 'pull', '10', 'merged', 'r1', 1, NULL),

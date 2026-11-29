@@ -59,7 +59,7 @@ package "cmd/dex: one Go process" as runtime {
   rectangle "HTTP API + embedded UI" as http
   rectangle "Channel adapters + delivery" as delivery
   rectangle "Business services
-Sessions, Tasks, Automations" as business
+Sessions, Events, Tasks, Automations" as business
   rectangle "Native engine
 One PiG Harness per bot
 Models + tools + MCP + memory" as engine
@@ -67,10 +67,10 @@ Models + tools + MCP + memory" as engine
 Typed watch events + heartbeat" as live
 }
 database "control.sqlite
-Settings, sessions, input receipts
-Tasks and platform delivery receipts" as cdb
+Settings, Sessions, Inbox receipts
+Events, Tasks, Questions, delivery receipts" as cdb
 database "agents/<id>/state.sqlite
-Native admission and native Inbox
+Native admission and Inbox queue
 Runs, transcripts, tool calls" as adb
 folder "Local bot files
 agents/<id>/workspace
@@ -81,7 +81,7 @@ browser --> http : HTTP
 http --> business : API calls
 channels <--> delivery : Intake + replies
 delivery --> business : Input intents
-delivery --> cdb : Webhook Queue + Outbox
+delivery --> cdb : Channel Webhook Queue + Outbox
 business --> cdb : Business facts
 business --> engine : Typed methods + stable request IDs
 engine --> adb : Execution authority

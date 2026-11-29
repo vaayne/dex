@@ -420,7 +420,7 @@ SELECT en.id, en.seq, en.kind, en.tag, en.actor_kind, en.actor_bot_id, en.actor_
   CAST(coalesce(ev.author_association, '') AS TEXT) AS author_association,
   CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 AND en.kind = 'note' AND en.tag IN ('brief', 'decision') THEN 0 ELSE 1 END AS INTEGER) AS priority,
   CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 THEN -en.seq ELSE en.seq END AS INTEGER) AS sort_seq
-FROM task_entries en LEFT JOIN task_source_events ev ON ev.id = en.event_id
+FROM task_entries en LEFT JOIN events ev ON ev.id = en.event_id
 WHERE en.task_id = ?2 AND en.seq > ?3 AND en.kind <> 'tombstone'
 AND (NOT CAST(?4 AS INTEGER) OR en.trust <> 'external')
 AND (json_array_length(CAST(?5 AS TEXT)) = 0 OR en.tag IN (SELECT value FROM json_each(?5)))

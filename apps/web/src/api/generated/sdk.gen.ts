@@ -540,7 +540,7 @@ export const listAutomationResults = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * The newest 100 source events that wait for the owner.
+ * The newest 100 events that wait for the owner.
  */
 export const listHeldEvents = <ThrowOnError extends boolean = false>(options?: Options<ListHeldEventsData, ThrowOnError>): RequestResult<ListHeldEventsResponses, ListHeldEventsErrors, ThrowOnError> => (options?.client ?? client).get<ListHeldEventsResponses, ListHeldEventsErrors, ThrowOnError>({
     security: [{
@@ -552,7 +552,7 @@ export const listHeldEvents = <ThrowOnError extends boolean = false>(options?: O
             name: 'dex_session',
             type: 'apiKey'
         }],
-    url: '/api/sources/held-events',
+    url: '/api/events/held',
     ...options
 });
 
@@ -569,7 +569,7 @@ export const attachHeldEvent = <ThrowOnError extends boolean = false>(options: O
             name: 'dex_session',
             type: 'apiKey'
         }],
-    url: '/api/sources/held-events/{eventId}/attach',
+    url: '/api/events/held/{eventId}/attach',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -590,7 +590,7 @@ export const dismissHeldEvent = <ThrowOnError extends boolean = false>(options: 
             name: 'dex_session',
             type: 'apiKey'
         }],
-    url: '/api/sources/held-events/{eventId}/dismiss',
+    url: '/api/events/held/{eventId}/dismiss',
     ...options
 });
 

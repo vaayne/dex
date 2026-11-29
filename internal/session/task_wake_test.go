@@ -12,6 +12,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -29,11 +30,11 @@ func TestUserTaskWakeCoalescesWhileMainIsBusy(t *testing.T) {
 	waitFile(t, started)
 
 	// Five real source mutations share the same pending slot while Main runs.
-	tasks := tasksvc.New(r.conn, nil)
+	events := event.New(r.conn, tasksvc.New(r.conn, nil))
 	var arrivals sync.WaitGroup
 	for i := range 5 {
 		arrivals.Go(func() {
-			if _, err := tasks.AcceptCreating(ctx, wakeTestEvent(i), "bot", fmt.Sprintf("Task %d", i)); err != nil {
+			if _, err := events.Accept(ctx, wakeTestEvent(i)); err != nil {
 				t.Errorf("source event %d: %v", i, err)
 			}
 		})
@@ -95,10 +96,10 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
-	tasks := tasksvc.New(r.conn, nil)
+	events := event.New(r.conn, tasksvc.New(r.conn, nil))
 	create := func(i int) {
 		t.Helper()
-		if _, err := tasks.AcceptCreating(t.Context(), wakeTestEvent(i), "bot", fmt.Sprintf("Task %d", i)); err != nil {
+		if _, err := events.Accept(ctx, wakeTestEvent(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,10 +160,10 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 	assertWakeCounts(t, reopened, 2)
 }
 
-func wakeTestEvent(i int) tasksvc.Event {
+func wakeTestEvent(i int) event.Event {
 	key := fmt.Sprintf("issue-%d", i)
-	return tasksvc.Event{Namespace: "test", ReceiptKey: key, Type: "opened", Content: "secret body", OccurredAt: 1,
-		Objects: []tasksvc.Object{{Type: "issue", Key: key}}}
+	return event.Event{Namespace: "test", ReceiptKey: key, Type: "opened", Content: "secret body", OccurredAt: 1,
+		Objects: []event.Object{{Type: "issue", Key: key}}, TaskBotID: "bot", Title: fmt.Sprintf("Task %d", i)}
 }
 
 func assertWakeCounts(t *testing.T, r *nativeTest, want int) {

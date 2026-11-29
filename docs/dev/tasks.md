@@ -15,7 +15,7 @@ Board (`/board`) is the global workspace across Bots. Use `/board?bot=<id>`
 to limit the view to one Bot. Quick add creates a Task without starting a Session.
 
 - **Needs you** shows active questions, Tasks awaiting Owner review, enabled
-  Automations without an available model, and held Source events. A bound
+  Automations without an available model, and held events. A bound
   Automation uses its target Session's model settings for this check.
 - **Blocked** shows Tasks with blockers. A blocker alone does not count as an
   Owner attention item.
@@ -26,7 +26,7 @@ to limit the view to one Bot. Quick add creates a Task without starting a Sessio
 
 `GET /api/board/attention` supplies active Sessions, questions, Automation
 setup flags, unhandled results, and Owner reviews. Held events come from
-`GET /api/sources/held-events`. The Web UI uses both responses for the Board
+`GET /api/events/held`. The Web UI uses both responses for the Board
 badge. It uses the same attention data for Bot status. See [Web UI](../../apps/web/AGENTS.md).
 
 Task detail (`/board/$taskKey`) shows status, Assignee, Reviewer, blockers,
@@ -136,7 +136,7 @@ Main and writable top-level Sessions have `task_list` and `task_my_workload`.
 `task_list` defaults to open Tasks and returns up to 50. `task_my_workload`
 puts pending reviews first. A writable linked child has only `task_read` and
 `task_post`. Tool writes save a replay receipt with the change. Replays do
-not repeat the write or wake. Source events and external run tokens cannot
+not repeat the write or wake. Events and external run tokens cannot
 change Task lifecycle.
 
 ## Task context and trust
@@ -191,21 +191,25 @@ Stop and session cancellation.
 
 ## Sources and held events
 
-[Sources](plugins.md) send normalized events. The store keeps receipt keys
-separate from upstream change keys. The receipt, routing result, Timeline
-entry, and wait resolutions commit together. An event can resolve a wait on
-an open Task when its object, event type, timestamp, and any required
-revision match. The store does not call the model.
+[Sources](plugins.md) send normalized Events to `internal/event`. The store
+keeps receipt keys separate from upstream change keys. The Task Ledger
+routes each new Event in the same transaction as intake. The receipt,
+routing result, Timeline entry, wait resolutions, and Task wake commit
+together. An Event can resolve a wait on an open Task when its object, type,
+timestamp, and any required revision match. An unmatched Event can create
+a Task only when the source requests creation and the Event has one object.
+The store does not call the model.
 
 Dex holds events whose object links point to different Tasks. It also holds
 unmatched events when `HoldUnmatched` is set and the author is not
 record-only. Other unmatched events are recorded and ignored. Holds commit
-with the event in `task_source_holds`. Replays do not add a second hold.
+with the Event in `event_holds`. Replays do not add a second hold. A held
+Event has no Session or source input, so it is not a Question.
 
-`GET /api/sources/held-events` returns the newest 100 open holds and the total
-open count. `POST /api/sources/held-events/{eventId}/attach` adds the event to
-an open Task and links its objects that have no Task yet. Existing links to
-other Tasks stay in place. `POST /api/sources/held-events/{eventId}/dismiss`
+`GET /api/events/held` returns the newest 100 open holds and the total open
+count. `POST /api/events/held/{eventId}/attach` adds the event to an open Task
+and links its objects that have no Task yet. Existing links to other Tasks
+stay in place. `POST /api/events/held/{eventId}/dismiss`
 hides the hold and keeps its record. Neither action resolves a wait or wakes
 Main.
 
@@ -218,7 +222,7 @@ A Task change can enqueue a `task_wake` for the Assignee or Reviewer. These
 changes include assignment, handoff, Bot review requests, changes requested,
 alerted waits, sibling dependency changes, and failed or stale external
 runs. An answer uses its own Main input. Notes, artifacts, heartbeats, quiet
-waits, and record-only or unmatched Source events do not wake Main.
+waits, and record-only or unmatched events do not wake Main.
 
 A partial unique index allows one unadmitted Task wake per Main. A write
 merges the highest ledger cursor and deduplicated `(taskKey, reason)` pairs

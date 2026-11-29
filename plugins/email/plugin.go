@@ -14,8 +14,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
-	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/email/api"
 	"github.com/recally-io/dex/plugins/email/store"
 )
@@ -28,7 +28,7 @@ var (
 
 // New makes the email plugin: signed sources that post raw messages of one address.
 func New(deps plugin.Deps) plugin.Plugin {
-	s := &service{q: store.New(deps.DB), tasks: deps.Tasks}
+	s := &service{q: store.New(deps.DB), events: deps.Events}
 	hooks := http.NewServeMux()
 	hooks.HandleFunc("POST /hooks/email/{sourceId}", s.receive)
 	routes := http.NewServeMux()
@@ -49,7 +49,7 @@ func New(deps plugin.Deps) plugin.Plugin {
 			writeError(w, status, err.Error())
 		},
 	}), api.StdHTTPServerOptions{BaseRouter: routes})
-	pull := &puller{q: s.q, tasks: s.tasks}
+	pull := &puller{q: s.q, events: s.events}
 	return plugin.Plugin{
 		Name: "email", Hooks: hooks, HookLimit: MaxPayload, API: routes, Migrations: Migrations,
 		Jobs: []plugin.Job{{Name: "imap-pull", Every: time.Minute, Run: pull.Check}},
@@ -57,8 +57,8 @@ func New(deps plugin.Deps) plugin.Plugin {
 }
 
 type service struct {
-	q     *store.Queries
-	tasks *tasksvc.Service
+	q      *store.Queries
+	events *event.Service
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
@@ -94,13 +94,13 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read delivery", status)
 		return
 	}
-	_, err = Accept(r.Context(), s.tasks, Source{ID: id, Secret: []byte(source.Secret), TaskBotID: source.TaskBotID.String, HoldUnmatched: source.HoldUnmatched == 1}, r.Header.Get("X-Dex-Delivery"), r.Header.Get("X-Dex-Signature"), body)
+	_, err = Accept(r.Context(), s.events, Source{ID: id, Secret: []byte(source.Secret), TaskBotID: source.TaskBotID.String, HoldUnmatched: source.HoldUnmatched == 1}, r.Header.Get("X-Dex-Delivery"), r.Header.Get("X-Dex-Signature"), body)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, ErrSignature):
 		http.Error(w, "invalid signature", http.StatusUnauthorized)
-	case errors.Is(err, ErrPayload), errors.Is(err, tasksvc.ErrInvalid):
+	case errors.Is(err, ErrPayload), errors.Is(err, event.ErrInvalid):
 		http.Error(w, "invalid delivery", http.StatusBadRequest)
 	default:
 		slog.Error("store email delivery", "source", id, "err", err)

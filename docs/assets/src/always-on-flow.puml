@@ -23,7 +23,7 @@ rectangle "Automation scheduler" as auto
 database "monitors\nPrompt or script; bounded runs and lifetime" as monitors
 rectangle "Scheduler\nCheck target and claim due work" as sched
 
-database "Input Queue (submissions)\nDurable receipts and deduplication" as queue
+database "Inbox intake (submissions)\nDurable receipts and deduplication" as queue
 
 package "Native PiG session run (QueueAll boundary batching)" as run {
   rectangle "User Turn\nAt least one user input in the answer\nLast user input selects the route" as user_turn

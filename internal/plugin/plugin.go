@@ -9,13 +9,15 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // Deps are the core services that a plugin can use.
 type Deps struct {
-	DB    *sql.DB
-	Tasks *tasksvc.Service
+	DB     *sql.DB
+	Tasks  *tasksvc.Service
+	Events *event.Service
 }
 
 // Factory builds a plugin when dex starts.

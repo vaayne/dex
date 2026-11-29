@@ -22,6 +22,7 @@ import (
 	"github.com/recally-io/dex/internal/channel/wechat"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
 	"github.com/recally-io/dex/internal/plugin"
@@ -36,6 +37,7 @@ import (
 type Config struct {
 	Sessions    *session.Service
 	Automations *automation.Service
+	Events      *event.Service
 	Tasks       *tasksvc.Service
 	TaskEvents  *tasksvc.Broker
 	Settings    *settings.Service

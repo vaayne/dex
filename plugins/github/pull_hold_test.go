@@ -12,6 +12,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/github/store"
@@ -28,7 +29,7 @@ func TestUserPullHoldsReviewsOnlyWithTheWebhookRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	gh := store.New(conn)
-	tasks := tasksvc.New(conn, nil)
+	events := event.New(conn, tasksvc.New(conn, nil))
 	if err := gh.SaveGitHubReviewPull(ctx, store.SaveGitHubReviewPullParams{RepositoryID: 10, PullNumber: 3, Token: "test-only", ConfigurationID: "config"}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,9 +46,9 @@ func TestUserPullHoldsReviewsOnlyWithTheWebhookRule(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	p := NewPuller(gh, tasks)
+	p := NewPuller(gh, events)
 	p.origin = srv.URL
-	pull := func() []sqlc.ListHeldTaskSourceEventsRow {
+	pull := func() []sqlc.ListHeldEventsRow {
 		t.Helper()
 		rows, err := gh.ListGitHubReviewPulls(ctx)
 		if err != nil || len(rows) != 1 {
@@ -56,7 +57,7 @@ func TestUserPullHoldsReviewsOnlyWithTheWebhookRule(t *testing.T) {
 		if err := p.pull(ctx, rows[0]); err != nil {
 			t.Fatal(err)
 		}
-		held, err := tasks.ListHeld(ctx)
+		held, err := events.ListHeld(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -5,11 +5,11 @@ import (
 	"encoding/json/v2"
 
 	"github.com/recally-io/dex/internal/api"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/recally-io/dex/internal/event"
 )
 
 func (h *handler) ListHeldEvents(ctx context.Context, _ api.ListHeldEventsRequestObject) (api.ListHeldEventsResponseObject, error) {
-	rows, err := h.Tasks.ListHeld(ctx)
+	rows, err := h.Events.ListHeld(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -18,7 +18,7 @@ func (h *handler) ListHeldEvents(ctx context.Context, _ api.ListHeldEventsReques
 		out.Total = rows[0].Total
 	}
 	for _, row := range rows {
-		var objects []tasksvc.Object
+		var objects []event.Object
 		if err := json.Unmarshal([]byte(row.Objects), &objects); err != nil {
 			return nil, err
 		}
@@ -39,14 +39,14 @@ func (h *handler) ListHeldEvents(ctx context.Context, _ api.ListHeldEventsReques
 }
 
 func (h *handler) AttachHeldEvent(ctx context.Context, req api.AttachHeldEventRequestObject) (api.AttachHeldEventResponseObject, error) {
-	if err := h.Tasks.AttachHeld(ctx, req.EventId, req.Body.BotId, req.Body.TaskId); err != nil {
+	if err := h.Events.AttachHeld(ctx, req.EventId, req.Body.BotId, req.Body.TaskId); err != nil {
 		return nil, taskError(err)
 	}
 	return api.AttachHeldEvent204Response{}, nil
 }
 
 func (h *handler) DismissHeldEvent(ctx context.Context, req api.DismissHeldEventRequestObject) (api.DismissHeldEventResponseObject, error) {
-	if err := h.Tasks.DismissHeld(ctx, req.EventId); err != nil {
+	if err := h.Events.DismissHeld(ctx, req.EventId); err != nil {
 		return nil, err
 	}
 	return api.DismissHeldEvent204Response{}, nil

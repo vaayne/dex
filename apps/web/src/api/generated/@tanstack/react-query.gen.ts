@@ -499,7 +499,7 @@ export const listAutomationResultsOptions = (options?: Options<ListAutomationRes
 export const listHeldEventsQueryKey = (options?: Options<ListHeldEventsData>) => createQueryKey('listHeldEvents', options);
 
 /**
- * The newest 100 source events that wait for the owner.
+ * The newest 100 events that wait for the owner.
  */
 export const listHeldEventsOptions = (options?: Options<ListHeldEventsData>) => queryOptions<ListHeldEventsResponse, ListHeldEventsError, ListHeldEventsResponse, ReturnType<typeof listHeldEventsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
