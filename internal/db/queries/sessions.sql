@@ -1,7 +1,7 @@
 -- name: CreateChildSession :one
 -- A child session is a Session with a parent. Its first turn is stored in the same transaction.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at, runtime)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: CreateParentTurn :execrows
@@ -21,6 +21,7 @@ SELECT
     c.title,
     c.model_provider,
     c.model_id,
+    c.runtime,
     c.parent_id,
     CAST(max(
         c.created_at,
@@ -111,6 +112,7 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND s.parent_request_id IS NOT NULL
     AND c.parent_id IS NOT NULL AND c.execution_id IS NOT NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
+    AND c.runtime = ''
 ORDER BY c.id;
 
 -- name: ListChannelChildren :many

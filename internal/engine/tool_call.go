@@ -68,6 +68,15 @@ func (c ToolCall) SetCwd(ctx context.Context, path string) error {
 
 // JSONTool binds a typed operation to its source input and encodes the result.
 func JSONTool[A, R any](botID, name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) *durable.ToolRegistration {
+	return jsonTool(botID, name, description, schema, present, false, invoke)
+}
+
+// JSONRunTool also supplies the placed input IDs for source authorization.
+func JSONRunTool[A, R any](botID, name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) *durable.ToolRegistration {
+	return jsonTool(botID, name, description, schema, present, true, invoke)
+}
+
+func jsonTool[A, R any](botID, name, description string, schema map[string]any, present, runInputs bool, invoke func(context.Context, TaskContext, A) (R, error)) *durable.ToolRegistration {
 	return &durable.ToolRegistration{
 		Name: name, Description: description, Parameters: schema, Replay: durable.ReplaySafe,
 		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
@@ -83,6 +92,12 @@ func JSONTool[A, R any](botID, name, description string, schema map[string]any, 
 				return durable.ToolExecutionResult{}, err
 			}
 			source := TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}
+			if runInputs {
+				source.RunInputIDs, err = runInputRequestIDs(ctx, api)
+				if err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
+			}
 			result, err := invoke(ctx, source, args)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err

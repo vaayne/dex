@@ -106,6 +106,9 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
+	if conv.Runtime == agyRuntime {
+		return sqlc.Session{}, ErrAgyControl
+	}
 	if !conv.ExecutionID.Valid {
 		return sqlc.Session{}, fmt.Errorf("%w: entry %d is not in this session", engine.ErrInvalidInput, entryID)
 	}

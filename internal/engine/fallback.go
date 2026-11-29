@@ -32,6 +32,12 @@ type botModels struct {
 }
 
 func (m *botModels) GetModel(provider, id string) *ai.Model {
+	if provider == agyProvider {
+		if id == agyModelID {
+			return &agyModel
+		}
+		return nil
+	}
 	if resolved := m.Models.GetModel(provider, id); resolved != nil {
 		return resolved
 	}
@@ -47,6 +53,9 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
+	if model == &agyModel {
+		return agyProjection(request)
+	}
 	fbRef := m.fallback(ctx)
 	if model == nil || fbRef.ModelID == "" || (model.ProviderID() == fbRef.Provider && model.ID == fbRef.ModelID) {
 		return m.Models.StreamSimple(ctx, model, request, options...)

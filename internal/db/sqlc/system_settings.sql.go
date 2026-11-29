@@ -13,9 +13,14 @@ const getSystemSettings = `-- name: GetSystemSettings :one
 SELECT id, update_channel FROM system_settings WHERE id = 1
 `
 
-func (q *Queries) GetSystemSettings(ctx context.Context) (SystemSetting, error) {
+type GetSystemSettingsRow struct {
+	ID            int64  `json:"id"`
+	UpdateChannel string `json:"update_channel"`
+}
+
+func (q *Queries) GetSystemSettings(ctx context.Context) (GetSystemSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getSystemSettings)
-	var i SystemSetting
+	var i GetSystemSettingsRow
 	err := row.Scan(&i.ID, &i.UpdateChannel)
 	return i, err
 }

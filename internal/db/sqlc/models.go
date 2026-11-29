@@ -13,6 +13,20 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
+type AgyAttempt struct {
+	SubmissionID string         `json:"submission_id"`
+	Answer       sql.NullString `json:"answer"`
+	Failure      sql.NullString `json:"failure"`
+}
+
+type AgyBinding struct {
+	SessionID       int64          `json:"session_id"`
+	HostKey         string         `json:"host_key"`
+	CreationStarted int64          `json:"creation_started"`
+	ExternalID      sql.NullString `json:"external_id"`
+	ProcessGroup    int64          `json:"process_group"`
+}
+
 type AppliedPluginMigration struct {
 	Plugin    string `json:"plugin"`
 	Version   int64  `json:"version"`
@@ -376,6 +390,7 @@ type Session struct {
 	ForkedFrom    sql.NullInt64 `json:"forked_from"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
+	Runtime       string        `json:"runtime"`
 }
 
 type Submission struct {
@@ -407,8 +422,9 @@ type Submission struct {
 }
 
 type SystemSetting struct {
-	ID            int64  `json:"id"`
-	UpdateChannel string `json:"update_channel"`
+	ID              int64  `json:"id"`
+	UpdateChannel   string `json:"update_channel"`
+	LocalAgyEnabled int64  `json:"local_agy_enabled"`
 }
 
 type Task struct {

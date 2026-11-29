@@ -418,6 +418,10 @@ export type Session = {
      */
     archivedAt?: number;
     settings: SessionSettings;
+    /**
+     * The local CLI that runs this child. Absent for native Dex sessions.
+     */
+    runtime?: 'agy';
     question?: SessionQuestion;
     forkedFrom?: SessionOrigin;
     /**
@@ -1096,6 +1100,10 @@ export type RunEvent = {
  * The exact foreground task of this session. Absent when no task can be stopped.
  */
 export type RunTarget = string;
+
+export type LocalAgySetting = {
+    enabled: boolean;
+};
 
 export type Settings = {
     /**
@@ -3511,6 +3519,56 @@ export type GetSettingsResponses = {
 };
 
 export type GetSettingsResponse = GetSettingsResponses[keyof GetSettingsResponses];
+
+export type GetLocalAgyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/settings/local-agy';
+};
+
+export type GetLocalAgyErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetLocalAgyError = GetLocalAgyErrors[keyof GetLocalAgyErrors];
+
+export type GetLocalAgyResponses = {
+    /**
+     * The owner choice for local agy child sessions.
+     */
+    200: LocalAgySetting;
+};
+
+export type GetLocalAgyResponse = GetLocalAgyResponses[keyof GetLocalAgyResponses];
+
+export type SetLocalAgyData = {
+    body: LocalAgySetting;
+    path?: never;
+    query?: never;
+    url: '/api/settings/local-agy';
+};
+
+export type SetLocalAgyErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetLocalAgyError = SetLocalAgyErrors[keyof SetLocalAgyErrors];
+
+export type SetLocalAgyResponses = {
+    /**
+     * Choice saved.
+     */
+    204: void;
+};
+
+export type SetLocalAgyResponse = SetLocalAgyResponses[keyof SetLocalAgyResponses];
 
 export type GetOnePasswordData = {
     body?: never;

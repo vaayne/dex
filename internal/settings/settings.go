@@ -79,6 +79,19 @@ func New(q *sqlc.Queries, catalog *engine.Catalog, bots *engine.Bots, envs *runn
 	return &Service{q: q, catalog: catalog, bots: bots, envs: envs}
 }
 
+func (s *Service) LocalAgy(ctx context.Context) (bool, error) {
+	enabled, err := s.q.LocalAgyEnabled(ctx)
+	return enabled == 1, err
+}
+
+func (s *Service) SetLocalAgy(ctx context.Context, enabled bool) error {
+	var value int64
+	if enabled {
+		value = 1
+	}
+	return s.q.SetLocalAgyEnabled(ctx, value)
+}
+
 // Get returns all settings. It asks the runtime which providers exist.
 func (s *Service) Get(ctx context.Context) (Settings, error) {
 	rows, err := s.q.ListProviders(ctx)

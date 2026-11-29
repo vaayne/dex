@@ -41,6 +41,12 @@ The host must be an IP address; `localhost` becomes `127.0.0.1`. A
 loopback host does not require a token by default. Do not expose that listener
 through a reverse proxy without [turning on authentication](#deploy-an-https-entry-point).
 
+### Local agy children
+
+On macOS and Linux, a Dex child can run an installed local agy CLI and keep
+its external session. The feature is off by default. See [setup, use, and
+limits](docs/dev/sessions.md#local-agy-children).
+
 ### Access from other devices
 
 Use a browser or the [native app](apps/native/README.md). A native local

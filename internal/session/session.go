@@ -27,7 +27,8 @@ import (
 
 // Session is one conversation on one channel.
 type Session struct {
-	Cwd string
+	Cwd     string
+	Runtime string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
 	RunnerID   string
 	ID         int64
@@ -293,6 +294,8 @@ func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message)
 		model = cmp.Or(m.Settings.ModelID, model)
 	case err != nil:
 		return 0, err
+	case c.Runtime == agyRuntime:
+		return s.enqueue(ctx, botID, channelKey, "", origin, m, false)
 	default:
 		model = cmp.Or(c.ModelID, model)
 	}
@@ -411,6 +414,15 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		// The writer is held now. Input first makes an archive fail as busy; archive first ends here.
 		if err := db.RequireActive(ctx, q, botID); err != nil {
 			return 0, err
+		}
+		if conv.Runtime == agyRuntime {
+			// Web uses steer as its busy default. ACP prompts cannot steer.
+			if m.WhenBusy == "steer" {
+				m.WhenBusy = "followUp"
+			}
+			if err := agyMessage(ctx, q, m, origin, channelInput, deferAdmission); err != nil {
+				return 0, err
+			}
 		}
 		if m.SpeechSource != "" || m.AlbumSource != "" {
 			if s.checkStagedInputIn == nil {
@@ -666,7 +678,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 	sessions := make([]Session, len(rows))
 	for i, r := range rows {
 		sessions[i] = Session{
-			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			Cwd: r.Cwd, Runtime: r.Runtime, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID], StoppedByParent: stoppedByParent[r.ID],
 		}
@@ -741,7 +753,7 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		return Session{}, err
 	}
 	c := Session{
-		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Cwd: r.Cwd, Runtime: r.Runtime, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom: forkOrigin(r),
@@ -810,6 +822,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if current.StopRequested != 0 {
 		return errStopPending
 	}
+	if options.Agy && !eligibleAgyInput(current) {
+		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: errAgyOwner.Error()})
+	}
 	if p.Kind == "context_reset" {
 		if err = s.engine.Reset(ctx, ref, p.ID, p.Content); err != nil {
 			return s.admissionError(ctx, p.ID, err)
@@ -868,7 +883,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if input.Child {
 		input.Changed = func() { s.signal(conv.ID) }
-		if Writable(conv.ChannelKey) {
+		if !options.Agy && Writable(conv.ChannelKey) {
 			input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{
 				SessionID: conv.ID, BotID: p.BotID,
 			})
@@ -917,6 +932,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	started := s.startWorker(func() {
 		outcome, err := sub.Wait(s.ctx)
+		if err == nil && input.Agy && (outcome.Reason == "model_error" || outcome.Reason == "interrupted") {
+			outcome.Reason, err = s.agyTurnFailure(s.ctx, p.ID)
+		}
 		if err == nil {
 			err = s.settleNative(p.SessionID, p.ID, outcome)
 		}
@@ -953,6 +971,9 @@ func (s *Service) checkAdmission(ctx context.Context, id string) error {
 
 // sessionOptions are the run settings of a session: its own model and thinking level, else the bot's.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
+	if conv.Runtime == agyRuntime {
+		return engine.Options{Agy: true}
+	}
 	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions}
 	if conv.ModelID != "" {
 		options.Model = engine.ModelRef{Provider: conv.ModelProvider, ModelID: conv.ModelID}

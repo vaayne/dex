@@ -988,6 +988,28 @@ paths:
               schema: { $ref: "#/components/schemas/Settings" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/local-agy:
+    get:
+      operationId: getLocalAgy
+      responses:
+        "200":
+          description: The owner choice for local agy child sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalAgySetting" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setLocalAgy
+      description: Enable or disable local agy child sessions. Disabled by default.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocalAgySetting" }
+      responses:
+        "204": { description: Choice saved. }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/onepassword:
     get:
       operationId: getOnePassword
@@ -3640,6 +3662,10 @@ components:
             When the user archived this session, in Unix milliseconds.
             Absent when the session is not archived.
         settings: { $ref: "#/components/schemas/SessionSettings" }
+        runtime:
+          type: string
+          description: The local CLI that runs this child. Absent for native Dex sessions.
+          enum: [agy]
         question: { $ref: "#/components/schemas/SessionQuestion" }
         forkedFrom: { $ref: "#/components/schemas/SessionOrigin" }
         parentId:
@@ -4451,6 +4477,12 @@ components:
       description: The exact foreground task of this session. Absent when no task can be stopped.
 
     # Settings
+
+    LocalAgySetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
 
     Settings:
       type: object

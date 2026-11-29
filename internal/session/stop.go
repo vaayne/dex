@@ -128,6 +128,15 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return withdrawal{}, err
 		}
+		if call.child.Runtime == agyRuntime {
+			parent, err := q.GetSession(ctx, call.parent)
+			if err != nil {
+				return withdrawal{}, err
+			}
+			if err := authorizeAgySource(ctx, q, parent, call.task); err != nil {
+				return withdrawal{}, err
+			}
+		}
 	}
 	sessions, err := q.ListSessionsForStop(ctx, sqlc.ListSessionsForStopParams{BotID: botID, SessionID: id})
 	if err != nil {

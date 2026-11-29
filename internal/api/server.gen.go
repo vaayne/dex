@@ -590,6 +590,21 @@ func (e SessionChannel) Valid() bool {
 	}
 }
 
+// Defines values for SessionRuntime.
+const (
+	Agy SessionRuntime = "agy"
+)
+
+// Valid indicates whether the value is a known member of the SessionRuntime enum.
+func (e SessionRuntime) Valid() bool {
+	switch e {
+	case Agy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionQuestionAction.
 const (
 	Archive SessionQuestionAction = "archive"
@@ -1653,6 +1668,11 @@ type ItemEvent struct {
 // ItemEventType defines model for ItemEvent.Type.
 type ItemEventType string
 
+// LocalAgySetting defines model for LocalAgySetting.
+type LocalAgySetting struct {
+	Enabled bool `json:"enabled"`
+}
+
 // McpCatalogEntry defines model for McpCatalogEntry.
 type McpCatalogEntry struct {
 	Addable     bool    `json:"addable"`
@@ -2136,6 +2156,9 @@ type Session struct {
 	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
 	RunnerId *string `json:"runnerId,omitempty"`
 
+	// Runtime The local CLI that runs this child. Absent for native Dex sessions.
+	Runtime *SessionRuntime `json:"runtime,omitempty"`
+
 	// Settings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
 	Settings SessionSettings `json:"settings"`
 
@@ -2152,6 +2175,9 @@ type Session struct {
 
 // SessionChannel External channel sessions are read-only in the web UI.
 type SessionChannel string
+
+// SessionRuntime The local CLI that runs this child. Absent for native Dex sessions.
+type SessionRuntime string
 
 // SessionEvent defines model for SessionEvent.
 type SessionEvent struct {
@@ -3213,6 +3239,9 @@ type CreateSharedMcpServerJSONRequestBody = McpServerInput
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = NewSession
 
+// SetLocalAgyJSONRequestBody defines body for SetLocalAgy for application/json ContentType.
+type SetLocalAgyJSONRequestBody = LocalAgySetting
+
 // SetOnePasswordJSONRequestBody defines body for SetOnePassword for application/json ContentType.
 type SetOnePasswordJSONRequestBody = OnePasswordInput
 
@@ -4146,6 +4175,12 @@ type ServerInterface interface {
 
 	// (GET /api/settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/settings/local-agy)
+	GetLocalAgy(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/settings/local-agy)
+	SetLocalAgy(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(w http.ResponseWriter, r *http.Request)
@@ -6946,6 +6981,34 @@ func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetLocalAgy operation middleware
+func (siw *ServerInterfaceWrapper) GetLocalAgy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLocalAgy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetLocalAgy operation middleware
+func (siw *ServerInterfaceWrapper) SetLocalAgy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetLocalAgy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOnePassword operation middleware
 func (siw *ServerInterfaceWrapper) GetOnePassword(w http.ResponseWriter, r *http.Request) {
 
@@ -8285,6 +8348,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources", wrapper.ListSources)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{name}", wrapper.SetSourceEnabled)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/local-agy", wrapper.GetLocalAgy)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/local-agy", wrapper.SetLocalAgy)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
@@ -13480,6 +13545,77 @@ func (response GetSettingsdefaultJSONResponse) VisitGetSettingsResponse(w http.R
 	return err
 }
 
+type GetLocalAgyRequestObject struct {
+}
+
+type GetLocalAgyResponseObject interface {
+	VisitGetLocalAgyResponse(w http.ResponseWriter) error
+}
+
+type GetLocalAgy200JSONResponse LocalAgySetting
+
+func (response GetLocalAgy200JSONResponse) VisitGetLocalAgyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLocalAgydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetLocalAgydefaultJSONResponse) VisitGetLocalAgyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetLocalAgyRequestObject struct {
+	Body *SetLocalAgyJSONRequestBody
+}
+
+type SetLocalAgyResponseObject interface {
+	VisitSetLocalAgyResponse(w http.ResponseWriter) error
+}
+
+type SetLocalAgy204Response struct {
+}
+
+func (response SetLocalAgy204Response) VisitSetLocalAgyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetLocalAgydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetLocalAgydefaultJSONResponse) VisitSetLocalAgyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOnePasswordRequestObject struct {
 }
 
@@ -16070,6 +16206,12 @@ type StrictServerInterface interface {
 
 	// (GET /api/settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
+
+	// (GET /api/settings/local-agy)
+	GetLocalAgy(ctx context.Context, request GetLocalAgyRequestObject) (GetLocalAgyResponseObject, error)
+
+	// (PUT /api/settings/local-agy)
+	SetLocalAgy(ctx context.Context, request SetLocalAgyRequestObject) (SetLocalAgyResponseObject, error)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(ctx context.Context, request GetOnePasswordRequestObject) (GetOnePasswordResponseObject, error)
@@ -18754,6 +18896,61 @@ func (sh *strictHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSettingsResponseObject); ok {
 		if err := validResponse.VisitGetSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLocalAgy operation middleware
+func (sh *strictHandler) GetLocalAgy(w http.ResponseWriter, r *http.Request) {
+	var request GetLocalAgyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetLocalAgy(ctx, request.(GetLocalAgyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLocalAgy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLocalAgyResponseObject); ok {
+		if err := validResponse.VisitGetLocalAgyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetLocalAgy operation middleware
+func (sh *strictHandler) SetLocalAgy(w http.ResponseWriter, r *http.Request) {
+	var request SetLocalAgyRequestObject
+
+	var body SetLocalAgyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetLocalAgy(ctx, request.(SetLocalAgyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetLocalAgy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetLocalAgyResponseObject); ok {
+		if err := validResponse.VisitSetLocalAgyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

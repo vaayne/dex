@@ -22,6 +22,9 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	if err != nil {
 		return err
 	}
+	if c.Runtime == agyRuntime {
+		return ErrAgyControl
+	}
 	if !c.Writable {
 		return ErrNotFound
 	}
@@ -61,6 +64,9 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 	c, err := s.Get(ctx, botID, sessionID)
 	if err != nil {
 		return err
+	}
+	if c.Runtime == agyRuntime {
+		return ErrAgyControl
 	}
 	if !c.Writable {
 		return ErrNotFound

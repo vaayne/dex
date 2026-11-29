@@ -77,6 +77,7 @@ agents/<id>/workspace
 agents/<id>/artifacts
 memory/ (shared Git repo)" as files
 rectangle "Model providers" as models
+rectangle "Local agy CLI" as agy
 browser --> http : HTTP
 http --> business : API calls
 channels <--> delivery : Intake + replies
@@ -86,7 +87,8 @@ business --> cdb : Business facts
 business --> engine : Typed methods + stable request IDs
 engine --> adb : Execution authority
 engine --> files : Explicit tool environment + memory commits
-engine --> models : Model requests
+engine --> models : Native model requests
+engine --> agy : ACP v1 over stdio\nOpted-in children only
 http --> live : Open SSE
 live --> engine : Watch + History (typed)
 live --> browser : Snapshot / item / append / run

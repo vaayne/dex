@@ -75,6 +75,9 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if err != nil {
 		return Session{}, err
 	}
+	if conv.Runtime == agyRuntime {
+		return Session{}, ErrAgyControl
+	}
 	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
 		return Session{}, ErrProjectForbidden
 	}

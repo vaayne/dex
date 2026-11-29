@@ -365,7 +365,7 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 const createFork = `-- name: CreateFork :one
 INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime
 `
 
 type CreateForkParams struct {
@@ -417,6 +417,7 @@ func (q *Queries) CreateFork(ctx context.Context, arg CreateForkParams) (Session
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.Runtime,
 	)
 	return i, err
 }
@@ -561,7 +562,7 @@ VALUES (
     '', ?3
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime
 `
 
 type EnsureEmptySessionParams struct {
@@ -590,6 +591,7 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.Runtime,
 	)
 	return i, err
 }
@@ -599,7 +601,7 @@ INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thin
 VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime
 `
 
 type EnsureSessionParams struct {
@@ -640,6 +642,7 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.Runtime,
 	)
 	return i, err
 }
@@ -869,7 +872,7 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions WHERE id = ? AND channel_key NOT LIKE 'retired-telegram:%'
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime FROM sessions WHERE id = ? AND channel_key NOT LIKE 'retired-telegram:%'
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -891,12 +894,13 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.Runtime,
 	)
 	return i, err
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%'
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%'
 `
 
 type GetSessionByKeyParams struct {
@@ -923,6 +927,7 @@ func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.Runtime,
 	)
 	return i, err
 }
@@ -939,6 +944,7 @@ SELECT
     c.thinking_level,
     c.cwd,
     c.runner_id,
+    c.runtime,
     c.created_at,
     c.archived_at,
     c.parent_id,
@@ -977,6 +983,7 @@ type GetSessionDetailsRow struct {
 	ThinkingLevel   string         `json:"thinking_level"`
 	Cwd             string         `json:"cwd"`
 	RunnerID        string         `json:"runner_id"`
+	Runtime         string         `json:"runtime"`
 	CreatedAt       int64          `json:"created_at"`
 	ArchivedAt      sql.NullInt64  `json:"archived_at"`
 	ParentID        sql.NullInt64  `json:"parent_id"`
@@ -1002,6 +1009,7 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 		&i.ThinkingLevel,
 		&i.Cwd,
 		&i.RunnerID,
+		&i.Runtime,
 		&i.CreatedAt,
 		&i.ArchivedAt,
 		&i.ParentID,
@@ -1016,7 +1024,7 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 }
 
 const getSessionForStop = `-- name: GetSessionForStop :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions WHERE id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime FROM sessions WHERE id = ?
 `
 
 // Startup also stops retired sessions that still have a native execution.
@@ -1039,6 +1047,7 @@ func (q *Queries) GetSessionForStop(ctx context.Context, id int64) (Session, err
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.Runtime,
 	)
 	return i, err
 }
@@ -1275,7 +1284,7 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, runtime FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
@@ -1303,6 +1312,7 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 			&i.ForkedFrom,
 			&i.ParentID,
 			&i.RunnerID,
+			&i.Runtime,
 		); err != nil {
 			return nil, err
 		}
@@ -1758,6 +1768,7 @@ SELECT
     c.thinking_level,
     c.cwd,
     c.runner_id,
+    c.runtime,
     c.created_at,
     c.archived_at,
     c.parent_id,
@@ -1794,6 +1805,7 @@ type ListSessionSummariesRow struct {
 	ThinkingLevel string         `json:"thinking_level"`
 	Cwd           string         `json:"cwd"`
 	RunnerID      string         `json:"runner_id"`
+	Runtime       string         `json:"runtime"`
 	CreatedAt     int64          `json:"created_at"`
 	ArchivedAt    sql.NullInt64  `json:"archived_at"`
 	ParentID      sql.NullInt64  `json:"parent_id"`
@@ -1824,6 +1836,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]Lis
 			&i.ThinkingLevel,
 			&i.Cwd,
 			&i.RunnerID,
+			&i.Runtime,
 			&i.CreatedAt,
 			&i.ArchivedAt,
 			&i.ParentID,

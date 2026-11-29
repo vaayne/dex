@@ -171,13 +171,76 @@ writing child separate files or directories. The tools are:
 
 Each session, list row and match names its bot (`bot` and `botId`).
 
-Only a parent can send to, stop or fork a child. A child has no parent session
+Only a parent can send to, stop or fork a native child with these tools. A child has no parent session
 tools, automation tools, or `ask_user`. The app selects the child extensions for
 each input, and the handlers also check the caller.
 
+### Local agy children
+
+On macOS and Linux, the owner can enable local agy children with the normal
+owner API access. Send `PUT /api/settings/local-agy` with `{"enabled":true}`.
+`GET /api/settings/local-agy` reads the saved choice. The default is off.
+Dex checks the setting when it accepts an input and when it claims the turn.
+Disabling agy does not stop an active turn. Use Stop to end that turn.
+
+Start in a separate Web session that was not forked. Ask its bot to call
+`session_new` with `runtime: "agy"`, an absolute local `cwd`, a `title`, and a
+plain-text `message`. An explicit `runnerId` must be `local`. Do not set `bot`,
+`provider`, `modelId`, or `thinkingLevel`. Main, channels and groups, Routine
+inputs, wakes, and child results cannot authorize agy delegation. All placed
+inputs in the author's current run must be direct Web messages. The parent
+uses `session_send` in queue mode. The owner can also open the child in Web
+and send plain text. If Web sends steer mode, Dex queues the message instead.
+Attachments, Clear, Continue, Compact, Fork, project changes, Runner changes,
+and session model overrides are not available for an agy child.
+
+Dex looks for `agy` on the cached host login `PATH` and then on the service
+`PATH`. Dex excludes relative entries and the project directory from both
+lookup and the child `PATH`. It passes the selected `PATH` and only the
+allowlisted host environment. It does not pass other login variables, Dex
+tool variables, secrets, or MCP servers. agy keeps the local user's privileges
+and home configuration. **This is not a sandbox.** Dex sends only the explicit
+input text. Keep private data out of the text that the parent delegates. Dex
+does not add its prompts or conversation context. ACP v1 uses stdio with empty
+client capabilities and an empty MCP list. Dex denies permission requests
+that it cannot present. It discards stdout that does not belong to the ACP
+result, stderr, and the CLI log. Only confirmed visible text from a completed
+prompt enters the transcript, up to 256 KiB. Dex does not import load history.
+After `end_turn`, Dex closes stdin and gives agy 250 ms to exit before group
+cleanup. Cancellation and protocol failures do not use this grace period.
+
+The first process creates a session and saves the external ID before it sends a
+prompt. Each later process loads that same ID. The binding keeps the original
+host, OS user, home, and canonical project path. A missing CLI, login, or
+original session fails visibly. Dex does not select another Runner or create a
+replacement. If creation was not confirmed, create a new child explicitly.
+
+The native Harness admits each input separately. One follow-up can wait in the
+native Inbox, where SSE shows it as queued. Additional accepted inputs wait in
+`control.sqlite` in receipt order. This prevents PiG from placing multiple
+inputs in one turn. A request hook reads the placed input ID and claims it in
+`control.sqlite` before it can reach agy. A deterministic in-process projector
+produces the native answer or error. The child never calls a Dex model. A
+restart after Dex saves the confirmed answer in `control.sqlite` and before
+PiG commits its projection can still report that Dex could not project that
+answer. Dex keeps the visible failure and does not add the saved answer to
+history separately. Dex never resends that prompt or creates a replacement
+session. An unconfirmed attempt fails as unknown and is never sent again.
+
+If the previous process group is still present after a Dex crash, new prompts
+fail until it exits. A reused group ID can also block continuation temporarily.
+Dex never kills a process group from a saved ID. Once the group is gone, send
+a new message to continue the original session. Stop terminates the current
+process group and withdraws queued inputs. Work that left the process group
+can survive Stop or a crash. Check the project before continuing.
+
+An eligible parent dispatch gets one result in its direct parent. Web input
+in the child gets no parent result. History and live updates use the same native
+transcript and SSE as other children.
+
 ### Child reports
 
-A child uses `session_report` from the `child-outbox` extension. Its only
+A native child uses `session_report` from the `child-outbox` extension. Its only
 arguments are `content` and `final`. The recipient is always the direct parent,
 which can be an Automation session. The tool cannot name another session. The
 native validator rejects `id`, `message`, `mode` and `follow_up`. The handler
@@ -395,7 +458,8 @@ start and Runner acknowledgement times are unknown.
 ### Child recovery
 
 At process start, control reads the native state of every pending input in a
-child with a pending parent input, including admission gaps. The engine reads
+native child with a pending parent input, including admission gaps. Local agy
+children use their [attempt receipts](#local-agy-children) instead. The engine reads
 committed records without opening or resuming a Harness. Control never opens
 `state.sqlite`. A saved completion or failure settles through the normal
 transaction. If a parent input is placed in an unfinished run, recovery

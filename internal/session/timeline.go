@@ -136,6 +136,9 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 	if !c.Writable {
 		return ErrNotFound
 	}
+	if c.Runtime == agyRuntime {
+		return ErrAgyControl
+	}
 	if sub, err := s.q.GetSubmission(ctx, requestID); err == nil {
 		if sub.SessionID != sessionID || sub.Kind != "context_reset" || sub.Content != handoff {
 			return ErrResetID
@@ -252,6 +255,9 @@ func (s *Service) SetSession(ctx context.Context, botID string, sessionID int64,
 	session, err := s.Get(ctx, botID, sessionID)
 	if err != nil {
 		return err
+	}
+	if session.Runtime == agyRuntime {
+		return ErrAgyControl
 	}
 	if !session.Writable && !strings.HasPrefix(session.ChannelKey, "automation:") {
 		return ErrSettingsForbidden

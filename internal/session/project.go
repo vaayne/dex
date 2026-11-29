@@ -61,6 +61,9 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 	if err != nil {
 		return "", err
 	}
+	if conv.Runtime == agyRuntime {
+		return "", ErrAgyControl
+	}
 	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
 		return "", ErrProjectForbidden
 	}

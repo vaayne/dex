@@ -60,7 +60,8 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 ## Data ownership
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, Events, Tasks, Questions, and plugin data. Core and plugin
+pairings, Events, Tasks, Questions, and plugin data. It also holds local agy
+bindings and attempt receipts. Core and plugin
 migrations own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
 
 `internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
@@ -91,8 +92,10 @@ Source: [message-flow.puml](../assets/src/message-flow.puml).
    business receipt alone does not prove native admission. Sessions have
    independent delivery gates and retry delays. Receipt insertion order sets
    the order within a Session. See [slow input diagnosis](sessions.md#diagnose-a-slow-session-input).
-4. The engine runs the model and tools. `live.Hub` streams the engine's typed
-   events. Queued input comes from the native Inbox.
+4. The engine runs the model and tools for native sessions. For an opted-in
+   [local agy child](sessions.md#local-agy-children), the engine runs one ACP
+   prompt and projects its confirmed result without a Dex model. `live.Hub`
+   streams the engine's typed events. Queued input comes from the native Inbox.
 5. The session service stores the native outcome. The same transaction adds
    any eligible channel reply to the Outbox. See [reply routing](sessions.md#input-and-replies)
    and [shared delivery](channels.md#shared-channels).
@@ -114,7 +117,8 @@ publishing a Harness. Each Session opens its Runner lease after that barrier.
 Shutdown cancels and joins discovery. The cleanup path also handles startup
 failure. It stops scheduler jobs and Channels before the session consumer,
 then closes execution resources and business storage. Recovery registers
-interrupted child work before Harness resume. Reload or an ended native watch
+interrupted native child work before Harness resume. Local agy children use
+their durable attempt receipts to prevent prompt replay. Reload or an ended native watch
 closes its SSE stream. The browser reconnects for a new snapshot.
 
 ## Security

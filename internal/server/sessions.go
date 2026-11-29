@@ -46,6 +46,9 @@ func sessionView(c session.Session) api.Session {
 	if c.ArchivedAt != 0 {
 		out.ArchivedAt = &c.ArchivedAt
 	}
+	if c.Runtime != "" {
+		out.Runtime = new(api.SessionRuntime(c.Runtime))
+	}
 	if c.ParentID != 0 {
 		out.ParentId = &c.ParentID
 	}

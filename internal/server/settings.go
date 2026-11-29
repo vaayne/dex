@@ -27,6 +27,18 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 	return out, nil
 }
 
+func (h *handler) GetLocalAgy(ctx context.Context, _ api.GetLocalAgyRequestObject) (api.GetLocalAgyResponseObject, error) {
+	enabled, err := h.Settings.LocalAgy(ctx)
+	return api.GetLocalAgy200JSONResponse{Enabled: enabled}, err
+}
+
+func (h *handler) SetLocalAgy(ctx context.Context, req api.SetLocalAgyRequestObject) (api.SetLocalAgyResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	return api.SetLocalAgy204Response{}, h.Settings.SetLocalAgy(ctx, req.Body.Enabled)
+}
+
 func (h *handler) GetOnePassword(ctx context.Context, _ api.GetOnePasswordRequestObject) (api.GetOnePasswordResponseObject, error) {
 	o, err := h.Settings.OnePassword(ctx)
 	return api.GetOnePassword200JSONResponse(onePasswordView(o)), err

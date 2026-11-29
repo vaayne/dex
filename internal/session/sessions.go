@@ -50,7 +50,7 @@ func sessionRef(c sqlc.Session, bot string, pending int64) Ref {
 	if pending > 0 {
 		state = "running"
 	}
-	return Ref{ID: strconv.FormatInt(c.ID, 10), Title: c.Title, State: state, Bot: bot, BotID: c.BotID}
+	return Ref{ID: strconv.FormatInt(c.ID, 10), Title: c.Title, State: state, Bot: bot, BotID: c.BotID, Runtime: c.Runtime}
 }
 
 func (s *Service) ref(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Ref, error) {
@@ -168,6 +168,23 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return s.ref(ctx, s.q, c)
 	}
+	var pin engine.AgyBinding
+	switch a.Runtime {
+	case "", "dex":
+		a.Runtime = ""
+	case agyRuntime:
+		if err := authorizeAgy(ctx, s.q, parent, r); err != nil {
+			return Ref{}, err
+		}
+		if a.Bot != "" || a.Provider != "" || a.ModelID != "" || a.ThinkingLevel != "" || (a.RunnerID != "" && a.RunnerID != "local") {
+			return Ref{}, fmt.Errorf("%w: agy requires the local Runner and does not accept bot or model overrides", errSessionInvalid)
+		}
+		if pin, err = s.engine.PinAgy(ctx, a.Cwd); err != nil {
+			return Ref{}, err
+		}
+	default:
+		return Ref{}, fmt.Errorf("%w: runtime is dex or agy", errSessionInvalid)
+	}
 	target, err := s.q.GetBot(ctx, r.BotID)
 	if err != nil {
 		return Ref{}, err
@@ -177,45 +194,11 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			return Ref{}, err
 		}
 	}
-	// A child in the same bot starts from the settings and the project of its parent. A child in
-	// another bot starts from the defaults and the workspace of that bot.
-	inherited := parent
-	if target.ID != r.BotID {
-		inherited = sqlc.Session{}
-	}
-	settings := Settings{Provider: cmp.Or(inherited.ModelProvider, target.ModelProvider), ModelID: cmp.Or(inherited.ModelID, target.ModelID), ThinkingLevel: cmp.Or(a.ThinkingLevel, inherited.ThinkingLevel, target.ThinkingLevel)}
-	if a.Provider != "" || a.ModelID != "" {
-		if a.Provider == "" || a.ModelID == "" {
-			return Ref{}, fmt.Errorf("%w: give provider and modelId together", errSessionInvalid)
-		}
-		settings.Provider, settings.ModelID = a.Provider, a.ModelID
-	}
-	if settings.ModelID == "" {
-		return Ref{}, ErrNoModel
-	}
-	if (a.Provider != "" || a.ThinkingLevel != "") && s.checkSettings != nil {
-		if err := s.checkSettings(ctx, settings); err != nil {
-			return Ref{}, err
-		}
-	}
-	// A child in the same bot runs in the environment of its parent unless it selects another one;
-	// a child in another bot runs in the environment of that bot. The cwd of the parent stays in
-	// the environment of the parent.
-	environment := inherited.RunnerID
-	if a.RunnerID != "" {
-		if err := checkRunner(ctx, s.q, a.RunnerID); err != nil {
-			return Ref{}, err
-		}
-		environment = a.RunnerID
-	}
-	cwd := inherited.Cwd
-	if source, err := s.q.GetBot(ctx, r.BotID); err != nil {
-		return Ref{}, err
-	} else if effectiveRunner(target, environment) != effectiveRunner(source, parent.RunnerID) {
-		cwd = ""
-	}
-	if a.Cwd != "" {
-		if cwd, err = s.resolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+	var settings Settings
+	cwd, environment := pin.Cwd, "local"
+	if a.Runtime != agyRuntime {
+		settings, cwd, environment, err = s.nativeChildSettings(ctx, parent, target, a)
+		if err != nil {
 			return Ref{}, err
 		}
 	}
@@ -242,14 +225,24 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	if err != nil {
 		return Ref{}, err
 	}
+	if a.Runtime == agyRuntime {
+		if err := authorizeAgy(ctx, q, parent, r); err != nil {
+			return Ref{}, err
+		}
+	}
 	now := s.now().UnixMilli()
 	child, err := q.CreateChildSession(ctx, sqlc.CreateChildSessionParams{
 		BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 		ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
-		ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
+		ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now, Runtime: a.Runtime,
 	})
 	if err != nil {
 		return Ref{}, err
+	}
+	if a.Runtime == agyRuntime {
+		if err := q.CreateAgyBinding(ctx, sqlc.CreateAgyBindingParams{SessionID: child.ID, HostKey: pin.HostKey}); err != nil {
+			return Ref{}, err
+		}
 	}
 	if _, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: a.Message, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: now}); err != nil {
 		return Ref{}, err
@@ -266,6 +259,43 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	s.signal(parent.ID)
 	s.Wake()
 	return sessionRef(child, target.Name, 1), nil
+}
+
+// A native child inherits model settings and a project only within the same Runner.
+func (s *Service) nativeChildSettings(ctx context.Context, parent sqlc.Session, target sqlc.Bot, a NewArgs) (settings Settings, cwd, environment string, err error) {
+	inherited := parent
+	if target.ID != parent.BotID {
+		inherited = sqlc.Session{}
+	}
+	settings = Settings{Provider: cmp.Or(inherited.ModelProvider, target.ModelProvider), ModelID: cmp.Or(inherited.ModelID, target.ModelID), ThinkingLevel: cmp.Or(a.ThinkingLevel, inherited.ThinkingLevel, target.ThinkingLevel)}
+	if a.Provider != "" || a.ModelID != "" {
+		if a.Provider == "" || a.ModelID == "" {
+			return settings, "", "", fmt.Errorf("%w: give provider and modelId together", errSessionInvalid)
+		}
+		settings.Provider, settings.ModelID = a.Provider, a.ModelID
+	}
+	if settings.ModelID == "" {
+		return settings, "", "", ErrNoModel
+	}
+	if (a.Provider != "" || a.ThinkingLevel != "") && s.checkSettings != nil {
+		if err := s.checkSettings(ctx, settings); err != nil {
+			return settings, "", "", err
+		}
+	}
+	environment = cmp.Or(a.RunnerID, inherited.RunnerID)
+	if a.RunnerID != "" {
+		if err := checkRunner(ctx, s.q, a.RunnerID); err != nil {
+			return settings, "", "", err
+		}
+	}
+	cwd = inherited.Cwd
+	if cwd != "" && effectiveRunner(target, environment) != effectiveRunner(target, inherited.RunnerID) {
+		cwd = ""
+	}
+	if a.Cwd != "" {
+		cwd, err = s.resolveProjectPath(ctx, target.ID, environment, a.Cwd)
+	}
+	return settings, cwd, environment, err
 }
 
 func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a SendArgs) (Ref, error) {
@@ -304,6 +334,14 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	}
 	if _, err := liveSource(ctx, q, r); err != nil {
 		return Ref{}, err
+	}
+	if child.Runtime == agyRuntime {
+		if err := authorizeAgy(ctx, q, parent, r); err != nil {
+			return Ref{}, err
+		}
+		if whenBusy == "steer" {
+			return Ref{}, fmt.Errorf("%w: agy accepts only queued follow-ups", errSessionInvalid)
+		}
 	}
 	if _, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: a.Message, WhenBusy: whenBusy, ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: s.now().UnixMilli()}); err != nil {
 		return Ref{}, err
@@ -432,7 +470,7 @@ func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a L
 	out := make([]Info, 0, len(rows))
 	for _, row := range rows {
 		info := Info{
-			Ref:      sessionRef(sqlc.Session{ID: row.ID, Title: row.Title, BotID: row.BotID}, row.BotName, row.Pending),
+			Ref:      sessionRef(sqlc.Session{ID: row.ID, Title: row.Title, BotID: row.BotID, Runtime: row.Runtime}, row.BotName, row.Pending),
 			Provider: row.ModelProvider, ModelID: row.ModelID,
 		}
 		if row.ParentID.Valid {

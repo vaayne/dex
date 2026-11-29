@@ -40,6 +40,7 @@ type NewArgs struct {
 	Title         string `json:"title"`
 	Message       string `json:"message"`
 	Cwd           string `json:"cwd,omitempty"`
+	Runtime       string `json:"runtime,omitempty"`
 	Provider      string `json:"provider,omitempty"`
 	ModelID       string `json:"modelId,omitempty"`
 	ThinkingLevel string `json:"thinkingLevel,omitempty"`
@@ -99,8 +100,9 @@ type Ref struct {
 	Title string `json:"title"`
 	State string `json:"state"`
 	// Bot is the name of the bot that owns the session.
-	Bot   string `json:"bot"`
-	BotID string `json:"botId"`
+	Bot     string `json:"bot"`
+	BotID   string `json:"botId"`
+	Runtime string `json:"runtime,omitempty"`
 }
 
 // Turn is one turn of a session: its input and its final answer, or the failure reason.
@@ -163,20 +165,21 @@ func Extension(botID string, handlers Handlers) *engine.Extension {
 	sessions := handlers.Sessions
 	idProperty := map[string]any{"type": "string", "minLength": 1, "description": "The ID of a child session of this conversation. The child can belong to another bot."}
 	tools := []*durable.ToolRegistration{
-		engine.JSONTool(botID, "session_new", "Create a child session and send it its first message. The child has its own context and runs at once. Its result arrives later as a separate input. There is no limit on the number of children. Children in one directory run at the same time: give each child that writes files its own files or directories. With bot, the child belongs to that bot and runs with its instructions, model, memory, skills, MCP servers, Runner, and workspace: use it to give work to the bot that has the right skills or credentials. Without bot, the child belongs to this bot, and an empty setting uses the value of this conversation. With bot, an empty setting uses the value of that bot.",
+		engine.JSONRunTool(botID, "session_new", "Start a child with its own context and send its first message. The result arrives later. Give concurrent children separate files to write. Dex uses the parent settings, or the selected bot's defaults. If the owner asks for agy in a separate Web session, give a local cwd and only the work text the owner authorizes.",
 			engine.ObjectSchema([]string{"title", "message"}, map[string]any{
-				"bot":           map[string]any{"type": "string", "description": "A bot ID or name. Choose the bot that has the right skills or credentials. Omit it for this bot."},
-				"title":         map[string]any{"type": "string", "minLength": 1, "description": "A short name for this work in the user's language."},
-				"message":       map[string]any{"type": "string", "minLength": 1, "description": "The goal, the constraints, and the completion criteria. The child cannot see this conversation."},
-				"cwd":           map[string]any{"type": "string", "description": "An absolute project directory."},
-				"provider":      map[string]any{"type": "string", "description": "Omit with modelId to use the model of this conversation. Supply both fields to change the model."},
-				"modelId":       map[string]any{"type": "string", "description": "Use an exact configured model ID. Never guess an ID."},
+				"bot":           map[string]any{"type": "string", "description": "A Dex bot ID or name. Omit for this bot."},
+				"title":         map[string]any{"type": "string", "minLength": 1, "description": "A short title in the user's language."},
+				"message":       map[string]any{"type": "string", "minLength": 1, "description": "The task, constraints, and completion criteria."},
+				"cwd":           map[string]any{"type": "string", "description": "An absolute project directory. Required for agy."},
+				"runtime":       map[string]any{"type": "string", "enum": []string{"dex", "agy"}, "description": "Default: dex."},
+				"provider":      map[string]any{"type": "string", "description": "Set with modelId to override the Dex model."},
+				"modelId":       map[string]any{"type": "string", "description": "An exact configured Dex model ID."},
 				"thinkingLevel": map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
-				"runnerId":      map[string]any{"type": "string", "description": "local or a registered ID from runner_list. Omit it to use the parent Runner for the same bot or the default Runner of another bot. The child does not inherit a cwd from another Runner."},
+				"runnerId":      map[string]any{"type": "string", "description": "local or an ID from runner_list. agy uses local."},
 			}), sessions.New != nil, func(ctx context.Context, source engine.TaskContext, args NewArgs) (Ref, error) {
 				return sessions.New(ctx, source, args)
 			}),
-		engine.JSONTool(botID, "session_send", "Send a message to a child session to continue its work: it keeps its context and does not read the repository again. The system does not retry a failed turn or the delivery of its result: inspect the answer and the files before you send again. An idle child starts a run. For a busy child, mode steer adds the message to the current run after its current tool step. Mode queue (the default) runs it after the current run.",
+		engine.JSONRunTool(botID, "session_send", "Continue a child in its own context. Queue is the default and is required for agy. Steer joins an active Dex run after its current tool step. Inspect failures before sending again. Dex does not retry the turn or its report.",
 			engine.ObjectSchema([]string{"id", "message"}, map[string]any{
 				"id":      idProperty,
 				"message": map[string]any{"type": "string", "minLength": 1},
@@ -184,7 +187,7 @@ func Extension(botID string, handlers Handlers) *engine.Extension {
 			}), sessions.Send != nil, func(ctx context.Context, source engine.TaskContext, args SendArgs) (Ref, error) {
 				return sessions.Send(ctx, source, args)
 			}),
-		engine.JSONTool(botID, "session_stop", "Stop a child session. This withdraws its queued input and stops its current run. It does not roll back files; check them before you continue. A stopped run sends no result.",
+		engine.JSONRunTool(botID, "session_stop", "Stop a child session. This withdraws its queued input and stops its current run. It does not roll back files; check them before you continue. A stopped run sends no result.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{"id": idProperty}), sessions.Stop != nil, func(ctx context.Context, source engine.TaskContext, args struct {
 				ID string `json:"id"`
 			}) (Ref, error) {

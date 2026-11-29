@@ -446,6 +446,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
+	app.Optional = append(app.Optional, a.agyExtension(botID))
 	extensions, err := app.install(registry, builtins)
 	if err != nil {
 		return nil, err
@@ -465,6 +466,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			return &harness.HarnessSettings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
+			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationId)
+			if err != nil || (agent != nil && agent.Model != nil && agent.Model.Provider == agyProvider) {
+				return nil, err
+			}
 			s, err := envs.session(envCtx, int64(target.ConversationId))
 			if err != nil {
 				return nil, err
@@ -533,6 +538,9 @@ func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation,
 }
 
 func botChange(options Options) harness.AgentChange {
+	if options.Agy {
+		return agyChange()
+	}
 	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string]()}
 	if options.Cwd != "" {
 		change.Cwd = harness.SetTo(options.Cwd)

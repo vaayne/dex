@@ -53,7 +53,7 @@ type AutomationInput struct {
 
 // AutomationTargetEligible applies the same rule to saves, admission, and the session picker.
 func AutomationTargetEligible(conv sqlc.Session, botID string) bool {
-	return conv.BotID == botID && !conv.ArchivedAt.Valid && acceptsInput(conv.ChannelKey, conv.ParentID)
+	return conv.BotID == botID && conv.Runtime == "" && !conv.ArchivedAt.Valid && acceptsInput(conv.ChannelKey, conv.ParentID)
 }
 
 // ErrAutomationTarget identifies a binding that cannot accept an Automation input.

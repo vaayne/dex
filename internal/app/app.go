@@ -229,6 +229,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
+		AgyTurn: func(ctx context.Context, ref engine.Ref, requestID string) (string, string) {
+			return sessions.RunAgyTurn(ctx, ref, requestID)
+		},
 		FakeModel:       cfg.FakeModel,
 		FakeInputSuffix: session.BoundRoutineCheckSuffix,
 		Extensions: func(rt engine.ExtensionRuntime) engine.ExtensionSet {
