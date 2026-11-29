@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -29,6 +31,7 @@ var APIs = map[string]string{
 	"openai-completions": "OpenAI Session Completions",
 	"openai-responses":   "OpenAI Responses",
 	"anthropic-messages": "Anthropic Messages",
+	"acp":                "Local CLI (ACP)",
 }
 
 // A custom provider ID becomes a pi-ai provider ID and the first part of a model reference.
@@ -56,6 +59,7 @@ type Provider struct {
 	API     string   `json:"api"`
 	BaseURL string   `json:"baseUrl"`
 	APIKey  string   `json:"apiKey,omitempty"`
+	Command string   `json:"command,omitempty"`
 	KeySet  bool     `json:"keySet"`
 	Models  []string `json:"models"`
 	// ModelCount is the number of models that the runtime has for the provider.
@@ -119,7 +123,7 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	}
 	return Provider{
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
-		ModelCount: count, Error: msg,
+		Command: r.Command, ModelCount: count, Error: msg,
 	}
 }
 
@@ -164,7 +168,7 @@ func (s *Service) CheckSession(ctx context.Context, c session.Settings) error {
 }
 
 // SetProvider adds provider p or changes it, gives all providers to the runtime, and returns the
-// saved provider. An empty APIKey keeps the saved key. When the runtime cannot list the models of
+// saved provider. An empty APIKey keeps the saved key for HTTP providers. When the runtime cannot list the models of
 // p, p stays saved and the returned provider has the reason in Error.
 func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error) {
 	s.mu.Lock()
@@ -179,6 +183,9 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 		return Provider{}, err
 	}
 	i := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == p.ID })
+	if p.API != "acp" {
+		p.Command = ""
+	}
 	if p.API == "" {
 		if i < 0 {
 			return Provider{}, fmt.Errorf("%w: unknown built-in provider %q", ErrInvalid, p.ID)
@@ -194,7 +201,12 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 		if i >= 0 {
 			return Provider{}, fmt.Errorf("%w: %q is a built-in provider; choose another ID", ErrInvalid, p.ID)
 		}
-		if err := checkBaseURL(p.BaseURL); err != nil {
+		if p.API == "acp" {
+			if err := checkCommand(&p); err != nil {
+				return Provider{}, err
+			}
+			p.BaseURL, p.APIKey = "", ""
+		} else if err := checkBaseURL(p.BaseURL); err != nil {
 			return Provider{}, err
 		}
 		p.Name = cmp.Or(p.Name, p.ID)
@@ -207,13 +219,15 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	case err != nil:
 		return Provider{}, err
 	}
-	p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
+	if p.API != "acp" {
+		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
+	}
 	if p.API == "" && p.APIKey == "" {
 		return Provider{}, fmt.Errorf("%w: enter an API key", ErrInvalid)
 	}
 	row := sqlc.UpsertProviderParams{
 		ID: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, ApiKey: p.APIKey,
-		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt,
+		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt, Command: p.Command,
 	}
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
@@ -239,17 +253,21 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	return result, nil
 }
 
-// ListProviderModels lists the models of the endpoint of custom provider p and saves nothing.
-// An empty APIKey uses the saved key of the custom provider p.ID. A failed listing wraps
+// ListProviderModels lists the models of a custom provider and saves nothing.
+// For HTTP providers, an empty APIKey uses the saved key. A failed listing wraps
 // ErrInvalid, because the user can fix it in the input.
 func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.ListedModel, error) {
 	if _, ok := APIs[p.API]; !ok {
 		return nil, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)
 	}
-	if err := checkBaseURL(p.BaseURL); err != nil {
+	if p.API == "acp" {
+		if err := checkCommand(&p); err != nil {
+			return nil, err
+		}
+	} else if err := checkBaseURL(p.BaseURL); err != nil {
 		return nil, err
 	}
-	if p.APIKey == "" && p.ID != "" {
+	if p.API != "acp" && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
 		switch {
 		// A built-in key must not go to a custom URL.
@@ -259,7 +277,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 			return nil, err
 		}
 	}
-	models, err := engine.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey})
+	models, err := engine.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -290,7 +308,7 @@ func (s *Service) RegisterProviders(ctx context.Context) (*engine.Discovery, err
 	}
 	providers := make([]engine.ProviderSettings, len(rows))
 	for i, r := range rows {
-		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Models: splitModels(r.Models)}
+		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, Models: splitModels(r.Models)}
 	}
 	return s.catalog.ConfigureAsync(ctx, providers)
 }
@@ -301,7 +319,7 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 	if err != nil {
 		return speech.Endpoint{}, errors.New("speech provider is not configured")
 	}
-	if row.BaseUrl == "" || row.Api == "anthropic-messages" {
+	if row.BaseUrl == "" || row.Api == "anthropic-messages" || row.Api == "acp" {
 		return speech.Endpoint{}, errors.New("speech needs an explicit OpenAI-compatible provider base URL")
 	}
 	key, err := s.catalog.ProviderAPIKey(ctx, id)
@@ -318,6 +336,21 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 		}
 	}
 	return speech.Endpoint{URL: row.BaseUrl, APIKey: key}, nil
+}
+
+func checkCommand(p *Provider) error {
+	p.Command = strings.TrimSpace(p.Command)
+	if p.Command == "" {
+		if p.ID != "agy" {
+			return fmt.Errorf("%w: enter a CLI command", ErrInvalid)
+		}
+		p.Command = p.ID
+	}
+	if strings.ContainsFunc(p.Command, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
+		strings.ContainsRune(p.Command, filepath.Separator) && !filepath.IsAbs(p.Command) {
+		return fmt.Errorf("%w: enter a CLI command name or an absolute executable path without spaces or arguments", ErrInvalid)
+	}
+	return nil
 }
 
 // checkBaseURL accepts an absolute http or https URL without user info, so the API key is the

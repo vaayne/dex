@@ -22,6 +22,7 @@ type ProviderSettings struct {
 	API     string   `json:"api"`
 	BaseURL string   `json:"baseUrl"`
 	APIKey  string   `json:"apiKey"`
+	Command string   `json:"command,omitempty"`
 	Models  []string `json:"models"`
 }
 type ProviderInfo struct {
@@ -98,7 +99,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		return nil, err
 	}
 	for _, p := range providers {
-		if p.API != "" && p.API != "openai-completions" && p.API != "openai-responses" && p.API != "anthropic-messages" {
+		if p.API != "" && p.API != "openai-completions" && p.API != "openai-responses" && p.API != "anthropic-messages" && p.API != "acp" {
 			return nil, fmt.Errorf("unsupported provider API")
 		}
 	}
@@ -198,7 +199,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && slices.Equal(a.Models, b.Models)
+	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && slices.Equal(a.Models, b.Models)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.
@@ -316,6 +317,9 @@ func customProvider(p ProviderSettings) *ai.ModelsProvider {
 	if p.API == "anthropic-messages" {
 		api = ai.AnthropicMessagesAPI()
 	}
+	if p.API == "acp" {
+		api = &ai.ProviderStreams{Stream: acpExecutionPending, StreamSimple: acpExecutionPending}
+	}
 	opts := ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
 		key := p.APIKey
 		if key == "" {
@@ -376,6 +380,9 @@ func customModel(p ProviderSettings, id string) *ai.Model {
 
 // fetchModels reads the model list of a custom provider endpoint.
 func fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
+	if p.API == "acp" {
+		return fetchACPModels(ctx, p)
+	}
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

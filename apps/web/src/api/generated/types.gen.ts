@@ -414,6 +414,10 @@ export type Session = {
      */
     busy: boolean;
     /**
+     * The ACP provider this session is pinned to after its first turn. Absent for unlocked sessions.
+     */
+    lockedProvider?: string;
+    /**
      * When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
      */
     archivedAt?: number;
@@ -1342,6 +1346,10 @@ export type Provider = {
      */
     api: string;
     baseUrl: string;
+    /**
+     * Local executable for an ACP provider.
+     */
+    command?: string;
     keySet: boolean;
     /**
      * The enabled model IDs; empty enables all models that the endpoint lists.
@@ -1362,6 +1370,10 @@ export type ProviderInput = {
     name?: string;
     baseUrl?: string;
     /**
+     * Local executable for an ACP provider.
+     */
+    command?: string;
+    /**
      * Write-only. Empty keeps the saved key.
      */
     apiKey?: string;
@@ -1378,7 +1390,14 @@ export type ProviderModelsInput = {
      */
     providerId?: string;
     api: string;
-    baseUrl: string;
+    /**
+     * Required for HTTP providers.
+     */
+    baseUrl?: string;
+    /**
+     * Local executable for an ACP provider.
+     */
+    command?: string;
     /**
      * Write-only.
      */

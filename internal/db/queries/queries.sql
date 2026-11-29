@@ -285,14 +285,15 @@ SELECT * FROM providers ORDER BY created_at;
 SELECT * FROM providers WHERE id = ?;
 
 -- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
     base_url = excluded.base_url,
     api_key = excluded.api_key,
-    models = excluded.models;
+    models = excluded.models,
+    command = excluded.command;
 
 -- name: DeleteProvider :exec
 DELETE FROM providers WHERE id = ?;

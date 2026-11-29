@@ -56,7 +56,7 @@ func onePasswordView(o settings.OnePassword) api.OnePassword {
 func providerView(p settings.Provider) api.Provider {
 	return api.Provider{
 		Id: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
-		ModelCount: &p.ModelCount, Error: optional(p.Error),
+		Command: optional(p.Command), ModelCount: &p.ModelCount, Error: optional(p.Error),
 	}
 }
 
@@ -67,7 +67,7 @@ func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObj
 	b := req.Body
 	p, err := h.Settings.SetProvider(ctx, settings.Provider{
 		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
-		APIKey: strings.TrimSpace(deref(b.ApiKey)), Models: derefSlice(b.Models),
+		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), Models: derefSlice(b.Models),
 	})
 	if err != nil {
 		return nil, err

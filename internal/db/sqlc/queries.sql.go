@@ -850,7 +850,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -864,6 +864,7 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.ApiKey,
 		&i.Models,
 		&i.CreatedAt,
+		&i.Command,
 	)
 	return i, err
 }
@@ -1670,7 +1671,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1690,6 +1691,7 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.ApiKey,
 			&i.Models,
 			&i.CreatedAt,
+			&i.Command,
 		); err != nil {
 			return nil, err
 		}
@@ -2257,14 +2259,15 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
     base_url = excluded.base_url,
     api_key = excluded.api_key,
-    models = excluded.models
+    models = excluded.models,
+    command = excluded.command
 `
 
 type UpsertProviderParams struct {
@@ -2275,6 +2278,7 @@ type UpsertProviderParams struct {
 	ApiKey    string `json:"api_key"`
 	Models    string `json:"models"`
 	CreatedAt int64  `json:"created_at"`
+	Command   string `json:"command"`
 }
 
 func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) error {
@@ -2286,6 +2290,7 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.ApiKey,
 		arg.Models,
 		arg.CreatedAt,
+		arg.Command,
 	)
 	return err
 }

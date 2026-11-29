@@ -1894,6 +1894,9 @@ type Provider struct {
 	Api     string `json:"api"`
 	BaseUrl string `json:"baseUrl"`
 
+	// Command Local executable for an ACP provider.
+	Command *string `json:"command,omitempty"`
+
 	// Error Why the engine could not list this provider's models.
 	Error  *string `json:"error,omitempty"`
 	Id     string  `json:"id"`
@@ -1922,6 +1925,9 @@ type ProviderInput struct {
 	ApiKey  *string `json:"apiKey,omitempty"`
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
+	// Command Local executable for an ACP provider.
+	Command *string `json:"command,omitempty"`
+
 	// Models The enabled model IDs. Empty enables all models that the endpoint lists.
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
@@ -1943,8 +1949,13 @@ type ProviderModelsInput struct {
 	Api string `json:"api"`
 
 	// ApiKey Write-only.
-	ApiKey  *string `json:"apiKey,omitempty"`
-	BaseUrl string  `json:"baseUrl"`
+	ApiKey *string `json:"apiKey,omitempty"`
+
+	// BaseUrl Required for HTTP providers.
+	BaseUrl *string `json:"baseUrl,omitempty"`
+
+	// Command Local executable for an ACP provider.
+	Command *string `json:"command,omitempty"`
 
 	// ProviderId A saved custom provider whose key to use when apiKey is empty.
 	ProviderId *string `json:"providerId,omitempty"`
@@ -2114,6 +2125,9 @@ type Session struct {
 
 	// LastActivityAt The latest engine observation of activity. Only the session list sets it, and only while the session is busy.
 	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
+
+	// LockedProvider The ACP provider this session is pinned to after its first turn. Absent for unlocked sessions.
+	LockedProvider *string `json:"lockedProvider,omitempty"`
 
 	// Main This is the bot's main timeline.
 	Main bool `json:"main"`

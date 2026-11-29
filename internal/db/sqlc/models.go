@@ -13,6 +13,21 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
+type AcpAttempt struct {
+	SubmissionID string         `json:"submission_id"`
+	Answer       sql.NullString `json:"answer"`
+	Failure      sql.NullString `json:"failure"`
+}
+
+type AcpBinding struct {
+	SessionID       int64          `json:"session_id"`
+	ProviderID      string         `json:"provider_id"`
+	HostKey         string         `json:"host_key"`
+	CreationStarted int64          `json:"creation_started"`
+	ExternalID      sql.NullString `json:"external_id"`
+	ProcessGroup    int64          `json:"process_group"`
+}
+
 type AppliedPluginMigration struct {
 	Plugin    string `json:"plugin"`
 	Version   int64  `json:"version"`
@@ -314,6 +329,7 @@ type Provider struct {
 	ApiKey    string `json:"api_key"`
 	Models    string `json:"models"`
 	CreatedAt int64  `json:"created_at"`
+	Command   string `json:"command"`
 }
 
 type Question struct {
