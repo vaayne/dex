@@ -2,14 +2,17 @@
 SELECT id FROM submissions WHERE source_key = @source_key;
 
 -- name: CreateChannelCommand :exec
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context)
-VALUES (@bot_id, @source_key, @peer, @channel_key, @command, coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'))
+-- Zero received_at means the command was received when this statement writes it.
+INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, received_at)
+VALUES (@bot_id, @source_key, @peer, @channel_key, @command, coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
+    coalesce(nullif(CAST(@received_at AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING;
 
 -- name: CreateFeedbackCommand :exec
 -- The existing command receipt is the outbox. Store the reply atomically with its source key.
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, completed, answer)
-VALUES (@bot_id, @source_key, @peer, 'main', '/feedback', @channel_context, 1, @answer)
+INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, completed, answer, received_at)
+VALUES (@bot_id, @source_key, @peer, 'main', '/feedback', @channel_context, 1, @answer,
+    coalesce(nullif(CAST(@received_at AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING;
 
 -- name: GetChannelCommand :one

@@ -42,8 +42,9 @@ func (q *Queries) CountChannelPending(ctx context.Context, arg CountChannelPendi
 }
 
 const createChannelCommand = `-- name: CreateChannelCommand :exec
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context)
-VALUES (?1, ?2, ?3, ?4, ?5, coalesce(nullif(CAST(?6 AS TEXT), ''), '{}'))
+INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, received_at)
+VALUES (?1, ?2, ?3, ?4, ?5, coalesce(nullif(CAST(?6 AS TEXT), ''), '{}'),
+    coalesce(nullif(CAST(?7 AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING
 `
 
@@ -54,8 +55,10 @@ type CreateChannelCommandParams struct {
 	ChannelKey     string `json:"channel_key"`
 	Command        string `json:"command"`
 	ChannelContext string `json:"channel_context"`
+	ReceivedAt     int64  `json:"received_at"`
 }
 
+// Zero received_at means the command was received when this statement writes it.
 func (q *Queries) CreateChannelCommand(ctx context.Context, arg CreateChannelCommandParams) error {
 	_, err := q.db.ExecContext(ctx, createChannelCommand,
 		arg.BotID,
@@ -64,13 +67,15 @@ func (q *Queries) CreateChannelCommand(ctx context.Context, arg CreateChannelCom
 		arg.ChannelKey,
 		arg.Command,
 		arg.ChannelContext,
+		arg.ReceivedAt,
 	)
 	return err
 }
 
 const createFeedbackCommand = `-- name: CreateFeedbackCommand :exec
-INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, completed, answer)
-VALUES (?1, ?2, ?3, 'main', '/feedback', ?4, 1, ?5)
+INSERT INTO channel_commands (bot_id, source_key, peer, channel_key, command, channel_context, completed, answer, received_at)
+VALUES (?1, ?2, ?3, 'main', '/feedback', ?4, 1, ?5,
+    coalesce(nullif(CAST(?6 AS INTEGER), 0), CAST(unixepoch('subsec') * 1000 AS INTEGER)))
 ON CONFLICT DO NOTHING
 `
 
@@ -80,6 +85,7 @@ type CreateFeedbackCommandParams struct {
 	Peer           string `json:"peer"`
 	ChannelContext string `json:"channel_context"`
 	Answer         string `json:"answer"`
+	ReceivedAt     int64  `json:"received_at"`
 }
 
 // The existing command receipt is the outbox. Store the reply atomically with its source key.
@@ -90,6 +96,7 @@ func (q *Queries) CreateFeedbackCommand(ctx context.Context, arg CreateFeedbackC
 		arg.Peer,
 		arg.ChannelContext,
 		arg.Answer,
+		arg.ReceivedAt,
 	)
 	return err
 }
@@ -111,7 +118,7 @@ func (q *Queries) FeishuCredentialOwner(ctx context.Context, appID string) (Feis
 }
 
 const getChannelCommand = `-- name: GetChannelCommand :one
-SELECT bot_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context FROM channel_commands WHERE source_key = ?
+SELECT bot_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context, received_at FROM channel_commands WHERE source_key = ?
 `
 
 func (q *Queries) GetChannelCommand(ctx context.Context, sourceKey string) (ChannelCommand, error) {
@@ -127,6 +134,7 @@ func (q *Queries) GetChannelCommand(ctx context.Context, sourceKey string) (Chan
 		&i.Completed,
 		&i.DeliveredAt,
 		&i.ChannelContext,
+		&i.ReceivedAt,
 	)
 	return i, err
 }
@@ -215,7 +223,7 @@ func (q *Queries) ListBotActivity(ctx context.Context) ([]ListBotActivityRow, er
 }
 
 const listChannelCommandReplies = `-- name: ListChannelCommandReplies :many
-SELECT c.bot_id, c.source_key, c.peer, c.channel_key, c.command, c.answer, c.completed, c.delivered_at, c.channel_context FROM channel_commands c
+SELECT c.bot_id, c.source_key, c.peer, c.channel_key, c.command, c.answer, c.completed, c.delivered_at, c.channel_context, c.received_at FROM channel_commands c
 WHERE c.completed = 1 AND c.delivered_at IS NULL
 AND c.bot_id = ?1 AND c.peer LIKE ?2 || '%'
 AND NOT EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = c.source_key)
@@ -246,6 +254,7 @@ func (q *Queries) ListChannelCommandReplies(ctx context.Context, arg ListChannel
 			&i.Completed,
 			&i.DeliveredAt,
 			&i.ChannelContext,
+			&i.ReceivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -261,7 +270,7 @@ func (q *Queries) ListChannelCommandReplies(ctx context.Context, arg ListChannel
 }
 
 const listChannelCommands = `-- name: ListChannelCommands :many
-SELECT bot_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context FROM channel_commands WHERE bot_id = ? AND completed = 0 AND delivered_at IS NULL
+SELECT bot_id, source_key, peer, channel_key, command, answer, completed, delivered_at, channel_context, received_at FROM channel_commands WHERE bot_id = ? AND completed = 0 AND delivered_at IS NULL
 `
 
 func (q *Queries) ListChannelCommands(ctx context.Context, botID string) ([]ChannelCommand, error) {
@@ -283,6 +292,7 @@ func (q *Queries) ListChannelCommands(ctx context.Context, botID string) ([]Chan
 			&i.Completed,
 			&i.DeliveredAt,
 			&i.ChannelContext,
+			&i.ReceivedAt,
 		); err != nil {
 			return nil, err
 		}

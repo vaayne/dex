@@ -30,10 +30,17 @@ func bindSessionChannels(sessions *session.Service) {
 			return nil
 		},
 		CheckInputIn: func(ctx context.Context, q *sqlc.Queries, botID, peer string, source session.ChannelContext) error {
+			var err error
 			if strings.HasPrefix(peer, "telegram:") {
-				return telegrampolicy.CheckInputActorIn(ctx, q, botID, peer, source)
+				err = telegrampolicy.CheckInputActorIn(ctx, q, botID, peer, source)
+			} else {
+				err = pairing.RequirePairedChannel(ctx, q, botID, peer, source.AccountID)
 			}
-			return pairing.RequirePairedChannel(ctx, q, botID, peer, source.AccountID)
+			// Keep the platform error and mark a lost binding, unlike a storage failure.
+			if errors.Is(err, telegrampolicy.ErrTelegramUnauthorized) || errors.Is(err, pairing.ErrNotPaired) {
+				return errors.Join(session.ErrChannelUnauthorized, err)
+			}
+			return err
 		},
 		CheckCommandIn: checkChannelCommandIn,
 		Route:          channelRoute,

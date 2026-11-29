@@ -422,7 +422,7 @@ func (q *Queries) CreateFork(ctx context.Context, arg CreateForkParams) (Session
 }
 
 const createSubmission = `-- name: CreateSubmission :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, when_busy, status, created_at, channel_context)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, when_busy, status, created_at, channel_context, received_at)
 VALUES (
     ?1,
     ?2,
@@ -437,7 +437,9 @@ VALUES (
     coalesce(nullif(CAST(?11 AS TEXT), ''), 'followUp'),
     'pending',
     ?12,
-    coalesce(nullif(CAST(?13 AS TEXT), ''), '{}')
+    coalesce(nullif(CAST(?13 AS TEXT), ''), '{}'),
+    -- Zero means the input was received when it was stored.
+    coalesce(nullif(CAST(?14 AS INTEGER), 0), ?12)
 )
 ON CONFLICT DO NOTHING
 `
@@ -456,6 +458,7 @@ type CreateSubmissionParams struct {
 	WhenBusy       string         `json:"when_busy"`
 	CreatedAt      int64          `json:"created_at"`
 	ChannelContext string         `json:"channel_context"`
+	ReceivedAt     int64          `json:"received_at"`
 }
 
 // A message whose ID or source key exists already is not stored again. An empty when_busy
@@ -475,6 +478,7 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 		arg.WhenBusy,
 		arg.CreatedAt,
 		arg.ChannelContext,
+		arg.ReceivedAt,
 	)
 	if err != nil {
 		return 0, err
@@ -1044,7 +1048,7 @@ func (q *Queries) GetSessionForStop(ctx context.Context, id int64) (Session, err
 }
 
 const getSubmission = `-- name: GetSubmission :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind FROM submissions WHERE id = ?
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at FROM submissions WHERE id = ?
 `
 
 func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, error) {
@@ -1076,6 +1080,7 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 		&i.ReplyPeer,
 		&i.ExitAction,
 		&i.Kind,
+		&i.ReceivedAt,
 	)
 	return i, err
 }

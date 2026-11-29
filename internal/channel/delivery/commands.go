@@ -70,13 +70,13 @@ func (m *Manager) Receive(ctx context.Context, peer, source string, msg session.
 	}
 	if isFeedback {
 		answer := feedbackReply(cmd)
-		if err := m.q.CreateFeedbackCommand(ctx, sqlc.CreateFeedbackCommandParams{BotID: m.botID, SourceKey: source, Peer: peer, ChannelContext: string(identity), Answer: answer}); err != nil {
+		if err := m.q.CreateFeedbackCommand(ctx, sqlc.CreateFeedbackCommandParams{BotID: m.botID, SourceKey: source, Peer: peer, ChannelContext: string(identity), Answer: answer, ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
 			return err
 		}
 		m.Notify(peer)
 		return nil
 	}
-	if err = m.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: m.botID, SourceKey: source, Peer: peer, ChannelKey: session.MainKey, Command: cmd, ChannelContext: string(identity)}); err != nil {
+	if err = m.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: m.botID, SourceKey: source, Peer: peer, ChannelKey: session.MainKey, Command: cmd, ChannelContext: string(identity), ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
 		return err
 	}
 	return m.CompleteCommand(ctx, source)

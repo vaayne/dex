@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/session"
 )
 
 // Webhook handles a callback for the currently active bot, if it accepts HTTP.
@@ -87,7 +88,8 @@ func (m *Manager) DrainWebhookInbox(ctx context.Context, platform, account strin
 		row, err := m.q.NextChannelWebhook(ctx, key)
 		m.intakeMu.Unlock()
 		if err == nil {
-			err = receive(ctx, row.Payload)
+			// A verified callback was received when its queue row committed, not when it drains.
+			err = receive(session.WithChannelReceipt(ctx, row.ReceivedAt), row.Payload)
 			if err == nil {
 				err = m.q.FinishChannelWebhook(ctx, row.ID)
 				if err == nil {

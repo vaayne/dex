@@ -4,7 +4,7 @@ VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (platform, account, event_id) DO NOTHING;
 
 -- name: NextChannelWebhook :one
-SELECT id, payload FROM channel_webhook_queue
+SELECT id, payload, received_at FROM channel_webhook_queue
 WHERE bot_id = ? AND platform = ? AND account = ? AND payload IS NOT NULL
 ORDER BY id LIMIT 1;
 
