@@ -41,7 +41,8 @@ The server and native app share the root `go.mod`. The root
 | `internal/bot`               | Bot settings, activity, paths, and archive storage                                  |
 | `internal/event`             | Event intake, deduplication, storage, and holds                                     |
 | `internal/task`              | Task state, routing, links, waits, Timeline, wakes, and the `task_*` tools          |
-| `internal/pluginhost`        | JS package install, settings, Sources, webhook runtime, and Event intake boundary   |
+| `internal/pluginhost`        | JS package install, settings, Sources, webhook and poll runtime, and `dex.fetch`    |
+| `internal/publichttp`        | Dialer that connects only to public addresses, for MCP OAuth and `dex.fetch`        |
 | `internal/vmbudget`          | Process-wide PiG compiler VM budget for plugins and model code mode                 |
 | `internal/plugin`            | Legacy Go adapter seam for GitHub and Email, to be removed                          |
 | `plugins/<name>`             | A built-in JS package or legacy Go adapter. `internal/app` does not import it       |
@@ -74,7 +75,7 @@ peer prefixes.
 - Only the engine opens `<data dir>/agents/<id>/state.sqlite`. Business
   services must not query execution SQLite. Run one Dex process per data
   directory. Only `internal/engine` calls PiG bot execution and storage.
-  `internal/pluginhost` uses PiG code mode for webhook scripts only.
+  `internal/pluginhost` uses PiG code mode for plugin scripts only.
 - Business packages define their own tools and prompt sections.
   `internal/app` registers the extensions and sets their session visibility.
   Use native extension descriptors and the engine's tool call context. Keep

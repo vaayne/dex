@@ -6,10 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/recally-io/dex/internal/publichttp"
 )
 
 func mcpOAuthURL(raw string) (*url.URL, error) {
@@ -55,50 +56,16 @@ func mcpOAuthTransport(publicOnly bool) *http.Transport {
 	dial := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport.DialContext = dial.DialContext
 	if publicOnly {
-		// Check the IP that the socket uses, not a separate DNS check before the dial.
+		public := publichttp.DialContext(dial)
 		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
+			conn, err := public(ctx, network, address)
+			if errors.Is(err, publichttp.ErrNotPublic) {
+				return nil, errors.New("MCP OAuth discovery cannot access a private endpoint on another origin")
 			}
-			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-			if err != nil {
-				return nil, err
-			}
-			for _, resolved := range ips {
-				ip := resolved.Unmap()
-				if !ip.IsGlobalUnicast() || ip.IsPrivate() || !mcpPublicIP(ip) {
-					continue
-				}
-				conn, dialErr := dial.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-				if dialErr == nil {
-					return conn, nil
-				}
-				err = dialErr
-			}
-			if err != nil {
-				return nil, err
-			}
-			return nil, errors.New("MCP OAuth discovery cannot access a private endpoint on another origin")
+			return conn, err
 		}
 	}
 	return transport
-}
-
-var mcpNonPublic = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
-}
-
-func mcpPublicIP(ip netip.Addr) bool {
-	for _, prefix := range mcpNonPublic {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
 }
 
 type mcpOAuthFetch struct{ resource *url.URL }

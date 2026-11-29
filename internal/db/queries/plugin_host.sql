@@ -27,7 +27,7 @@ SELECT * FROM plugin_sources WHERE plugin_name = ? ORDER BY name, id;
 -- name: GetPluginSource :one
 SELECT * FROM plugin_sources WHERE plugin_name = ? AND id = ?;
 
--- name: GetWebhookSourceState :one
+-- name: GetSourceState :one
 SELECT sqlc.embed(plugin_sources), plugins.manifest, plugins.config AS plugin_config,
   plugins.digest, plugins.generation AS plugin_generation
 FROM plugin_sources JOIN plugins ON plugins.name = plugin_sources.plugin_name
@@ -52,6 +52,21 @@ DELETE FROM plugin_sources WHERE plugin_name = ? AND id = ?;
 
 -- name: FinishPluginDelivery :execrows
 UPDATE plugin_sources SET last_run = ?, last_error = ?
+WHERE plugin_sources.id = ? AND plugin_sources.generation = sqlc.arg(source_generation) AND plugin_sources.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = plugin_sources.plugin_name
+    AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.enabled = 1);
+
+-- name: ListPollSources :many
+SELECT plugin_sources.id FROM plugin_sources JOIN plugins ON plugins.name = plugin_sources.plugin_name
+WHERE plugin_sources.enabled = 1 AND plugins.enabled = 1 AND json_type(plugins.manifest, '$.trigger.poll') IS NOT NULL
+ORDER BY plugin_sources.id;
+
+-- name: ClaimPluginPoll :execrows
+UPDATE plugin_sources SET polled_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND generation = sqlc.arg(generation) AND (polled_at IS NULL OR polled_at <= sqlc.arg(due_before));
+
+-- name: FinishPluginPoll :execrows
+UPDATE plugin_sources SET poll_cursor = ?, last_run = ?, last_error = ''
 WHERE plugin_sources.id = ? AND plugin_sources.generation = sqlc.arg(source_generation) AND plugin_sources.enabled = 1
   AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = plugin_sources.plugin_name
     AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.enabled = 1);

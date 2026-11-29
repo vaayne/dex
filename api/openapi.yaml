@@ -3252,10 +3252,14 @@ components:
           items: { $ref: "#/components/schemas/PluginEventRight" }
     PluginPermissions:
       type: object
-      required: [secrets, objects, events]
+      required: [secrets, origins, objects, events]
       properties:
         secrets:
           type: array
+          items: { type: string }
+        origins:
+          type: array
+          description: HTTPS origins that dex.fetch can reach. Empty means no network access.
           items: { type: string }
         objects:
           type: array
@@ -3282,15 +3286,28 @@ components:
             secrets:
               type: array
               items: { type: string }
+        fetch:
+          type: object
+          required: [origins]
+          properties:
+            origins:
+              type: array
+              items: { type: string }
         trigger:
           type: object
-          required: [webhook, objects, events]
+          description: Declare a webhook, a poll, or both.
+          required: [objects, events]
           properties:
             webhook:
               type: object
               required: [maxBody]
               properties:
                 maxBody: { type: integer, minimum: 1, maximum: 1048576 }
+            poll:
+              type: object
+              required: [intervalSeconds]
+              properties:
+                intervalSeconds: { type: integer, minimum: 60, maximum: 86400 }
             objects:
               type: array
               items: { type: string }

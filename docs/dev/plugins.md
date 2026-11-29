@@ -1,6 +1,6 @@
 # Plugins
 
-JS plugins translate webhook deliveries into Events. Dex validates the result
+JS plugins translate webhook deliveries and polled pages into Events. Dex validates the result
 and commits it. The Owner installs, enables, and configures a plugin in
 **Settings → Plugins**. A built-in package is available to install. Dex does
 not install it automatically.
@@ -13,15 +13,19 @@ Source: [plugins.puml](../assets/src/plugins.puml).
 
 A plugin ZIP contains exactly two files at its root: `plugin.json` and one
 UTF-8 IIFE bundle, `index.js`. The two files together can use at most 5 MiB
-before compression. The script assigns a `webhook` function to
-`globalThis.dexPlugin`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
+before compression. The script assigns a `webhook` function, a `poll`
+function, or both to `globalThis.dexPlugin`. Each trigger in the manifest
+needs its function. Use the [SDK types](../../plugins/sdk/index.d.ts) as
 the script contract. See the [built-in manifest](../../plugins/webhook/plugin.json)
 for a complete example.
 
 The manifest declares API version `1`, a lowercase name, a version, the
-config JSON Schema and secret names, and a webhook trigger. `github` and
-`email` are reserved for the Go adapters. The trigger declares `maxBody`,
-object types, and an event type map with a `may` array for each type. Dex
+config JSON Schema and secret names, optional network origins, and a
+trigger. The name `email` is reserved for the Go adapter. The trigger
+declares a webhook with `maxBody`, a poll with `intervalSeconds`, or both.
+It also declares object types and an event type map with a `may` array for
+each type. `fetch.origins` lists at most 16 HTTPS origins in the form
+`https://host[:port]`, with no path. Dex
 rejects unknown manifest fields. Config schemas can reference definitions in
 the same schema, but Dex does not load files or remote schemas.
 
@@ -33,10 +37,10 @@ runs the script once to check its export before it saves the ZIP, manifest,
 and digest in `control.sqlite`. A new install is disabled. An update keeps
 its enabled choice, config, Sources, and credentials.
 
-Run `mise run build:plugin-webhook` after a change to the built-in Webhook
-source. Commit `plugins/webhook/dist/index.js` with the source. The
-`check:plugin-drift` task builds a fresh bundle and compares it to the
-committed file. The Go package embeds the manifest and bundle. The app receives
+Run `mise run build:plugins` after a change to a built-in package source.
+Commit `plugins/<name>/dist/index.js` with the source. The
+`check:plugin-drift` task builds fresh bundles and compares them to the
+committed files. The Go package embeds the manifest and bundle. The app receives
 the embedded packages from `plugins/builtin` without importing plugin
 implementations.
 
@@ -44,7 +48,8 @@ implementations.
 
 A Source is one feed with a display name, a random ID, and independent
 settings. Dex sets the namespace to `<plugin>/<sourceId>` and the path to
-`/hooks/<sourceId>`. A deleted Source ID is not reused. Use a new Source if
+`/hooks/<sourceId>`. A Source of a plugin without a webhook trigger has no
+working hook path. A deleted Source ID is not reused. Use a new Source if
 the upstream feed changes identity. Dex does not take a namespace or author
 class from the handler result.
 
@@ -63,8 +68,11 @@ permits any object type inside the Source namespace. Dex supports no other
 pattern syntax. These declarations are part of the permissions the Owner
 confirms.
 
-A webhook runs with the `source` author class. Each event type grants
-`createTask`, `resolveWait`, both, or neither. Task creation also requires a
+A handler runs with the `source` author class. Each event type grants
+`createTask`, `resolveWait`, both, or neither. An Event can give its own
+`may` to narrow the rights of its type. It cannot add a right. An optional
+`author` (login and association) is upstream data for the Timeline and
+grants no right. Task creation also requires a
 Source `taskBotId` and exactly one unmatched object. `resolveWait` permits
 the Event to resolve a matching wait. An event type with either permission
 can go to Board when `holdUnmatched` is on and no Task matches. For example,
@@ -72,7 +80,8 @@ a create-only event can go to Board even when the Source has no Task Bot.
 Dex also holds an event with either permission when its objects match
 different Tasks. With `may: []`, Dex records the Event and can add a Timeline
 entry to an existing matching Task. It creates no Task, resolves no wait,
-and creates no hold. See [Task routing](tasks.md#sources-and-held-events).
+and creates no hold. This is also true for an Event that narrows its rights
+to `may: []`. See [Task routing](tasks.md#sources-and-held-events).
 
 ## Runtime and delivery
 
@@ -81,7 +90,8 @@ intake. `internal/vmbudget` gives it and the model code mode tool four VM
 slots in the process. Slot acquisition does not wait. PiG releases the slot
 when the worker exits. The host starts a fresh compiler VM per call and
 uses a disk cache under the data directory. Each VM has a 32 MiB QuickJS
-heap limit. Webhook execution has a 1,000 ms limit. Dex never uses the
+heap limit. Webhook execution has a 1,000 ms limit. Poll execution has a
+30 s limit, which includes the time in `dex.fetch`. Dex never uses the
 interpreter. The plugin host is unavailable on iOS, and its hooks return
 `404`. Native local workspaces have no public listener. A custom macOS build
 that enables the Hardened Runtime must sign with
@@ -97,25 +107,58 @@ occupied, it returns `503`.
 
 The script receives the method, lowercase headers, body, merged config,
 and declared secrets. `bodyBase64` preserves the exact bytes. The `body`
-field contains the UTF-8 text, or `null` for invalid UTF-8. Only the four
+field contains the UTF-8 text, or `null` for invalid UTF-8. Only the
 [`dex` functions](../../plugins/sdk/index.d.ts) are available: HMAC-SHA256,
-SHA-256, timing-safe comparison, and rate-limited logging. A plugin has no
-network, file, or database API. Install only plugins that you trust with the
+SHA-256, timing-safe comparison, rate-limited logging, and `dex.fetch`. A
+webhook call cannot use `dex.fetch`. A plugin has no file or database API. Install only plugins that you trust with the
 Source secrets. Dex does not log request bodies, script errors, or responses.
 
 A result contains a final HTTP status, an optional plain-text response, and
-zero or one Event. Only a `2xx` result can carry an Event. The Event gives a
+at most 100 Events. Only a `2xx` result can carry Events. The Event gives a
 stable `id`, an optional `changeKey` to deduplicate upstream changes, and
 one to 16 declared object references. `occurredAt` uses RFC 3339. If present,
 `sourceUrl` uses HTTPS. An invalid result, timeout, or failed commit returns
 `500`. The Source's last error shows a diagnostic without script error text.
 
-The host validates each Event before passing it to `event.AcceptBatch`.
+The host validates all Events of a result before it passes them to
+`event.AcceptBatch`. If one Event is invalid, Dex writes none of them.
 Intake commits the Event, receipt, routing, and any Task changes together.
 A concurrent config, secret, enabled, or package change prevents an earlier
 call from committing after the change. Dex sends a success response only
 after commit. Duplicate deliveries succeed without adding Events. A handler
 rejection without Events needs no commit.
+
+## Poll
+
+Dex checks for due polls every 15 seconds. A Source is due when its plugin
+and the Source are enabled and `intervalSeconds` (60 to 86,400) has passed
+since its last poll. Dex polls one Source at a time, so a Source never has
+two polls at once. A full VM budget leaves the Source due for the next check.
+
+The `poll` function receives the merged config, the declared secrets, and
+the saved cursor (`null` at first). It returns at most 100 Events, an
+optional cursor, and `again`. Dex commits the Events, the receipts, and the
+new cursor in one `AcceptBatch` transaction. If the page is invalid or the
+commit fails, Dex keeps the old cursor, writes nothing, and shows the error
+on the Source. A page of duplicates still moves the cursor. Omit `cursor` to
+keep the saved cursor, or return `null` to clear it. The cursor is at most
+64 KiB of JSON. Dex keeps it across config changes, so the plugin must check
+that it fits the config. With `again`, Dex runs the next page at once, at
+most 10 pages in one run. The next run continues from the last cursor.
+
+A config, secret, enabled, or package change during a poll discards the
+result. A stop during a poll writes nothing. Use a stable `changeKey` so
+that a webhook and a poll of the same upstream change make one Event.
+
+### Fetch
+
+`dex.fetch({url, method, headers, body})` is available only in a poll call.
+The URL must be on an origin in `fetch.origins`. The Owner confirms these
+origins with the other permissions. Dex connects only to public addresses,
+does not follow redirects, and ignores proxy settings. A request has at most
+64 headers and a 1 MiB body. A response body above 2 MiB fails the call.
+The result has the status, lowercase headers, and the body as UTF-8 text.
+The plugin puts its Source secret in a header. Dex does not add credentials.
 
 ## Signed Webhook
 
@@ -135,6 +178,36 @@ are removed. Dex drops both old Source tables and closes open waits in
 stay. The Owner must create a new Source and set its secret. Senders use the
 new URL and secret with the same payload and signature format. Reduce any
 body above the new 1 MiB limit before sending it.
+
+## GitHub plugin
+
+The built-in JS `github` plugin tracks pull request reviews and completed
+check suites for one repository per Source. Set `repository` to
+`owner/name` and `pulls` to the PR numbers to poll. Set the write-only
+`webhookSecret` and `token` secrets. The plugin can fetch only
+`https://api.github.com`.
+
+- Webhook: Dex verifies `X-Hub-Signature-256` and uses `X-GitHub-Delivery`
+  as the receipt key. Events of another repository get `400`. Other event
+  types, such as `ping`, get `204` and write nothing.
+- Poll: the plugin reads the review list of each PR, 100 reviews per page,
+  with the Source token. It skips pending reviews.
+- `review.submitted` uses the change key `review:<id>`, so a review from
+  the webhook and from the poll makes one Event. Only a review from an
+  `OWNER`, `MEMBER`, or `COLLABORATOR` with a login keeps `resolveWait`.
+  Other reviews are record-only, so they never go to Board.
+- `check_suite.completed` is record-only. Its change key includes the suite
+  ID and its update time. Dex does not hold a suite whose PRs match
+  different Tasks. The legacy Go adapter holds such a suite as a conflict.
+  The JS plugin gets no new right for this.
+
+The JS plugin and the legacy Go adapter can run side by side. They use
+different namespaces (`github/<sourceId>` and `github.com/repository/<id>`)
+and different hook paths, so they never write the same Source. Do not send
+the same repository to both, because each records its own Events. The JS
+plugin does not create Tasks from issues and has no PR link tool yet. Attach
+its held Events from Board. A later change moves the legacy adapter data to
+the JS plugin and removes the Go adapter.
 
 ## Legacy Go plugins
 

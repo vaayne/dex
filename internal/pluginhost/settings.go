@@ -59,15 +59,20 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	if pkg.view.Digest != req.Body.Digest || json.Unmarshal(req.Body.Permissions, &confirmed, json.RejectUnknownMembers(true)) != nil || !samePermissions(pkg.view.Permissions, confirmed) {
 		return nil, ErrConflict
 	}
-	got, err := s.execute(callContext(ctx, pkg.view.Manifest.Name, nil), pkg.script, checkWebhook, nil)
+	got, err := s.execute(callContext(ctx, pkg.view.Manifest.Name, nil, nil), pkg.script, checkHandlers, nil, webhookTimeout)
 	if err != nil {
 		if isBudgetError(err) {
 			return nil, err
 		}
 		return nil, invalid(err.Error())
 	}
-	if string(got) != "true" {
-		return nil, invalid("index.js must export dexPlugin.webhook")
+	var handlers struct {
+		Webhook bool `json:"webhook"`
+		Poll    bool `json:"poll"`
+	}
+	trigger := pkg.view.Manifest.Trigger
+	if json.Unmarshal(got, &handlers) != nil || trigger.Webhook != nil && !handlers.Webhook || trigger.Poll != nil && !handlers.Poll {
+		return nil, invalid("index.js must export a dexPlugin function for each declared trigger: webhook, poll, or both")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

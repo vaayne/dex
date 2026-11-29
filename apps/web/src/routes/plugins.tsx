@@ -86,7 +86,7 @@ export function PluginsPage() {
       eyebrow="Settings for this computer"
       title="Plugins"
       toolbar={<GlobalSettingsSwitcher page="/settings/plugins" />}
-      description="Install webhook plugins and manage the Sources that send Events to Dex."
+      description="Install plugins and manage the Sources that send Events to Dex."
     >
       {query.isPending ? <Loading /> : null}
       {query.isError ? <Failure title="Could not load plugins" error={query.error} /> : null}
@@ -179,6 +179,7 @@ function Permissions({ permissions }: { permissions: PluginPermissions }) {
   return (
     <div className="space-y-2 text-sm break-words">
       <p>Secrets: {permissions.secrets.join(", ") || "None"}</p>
+      <p>Network: {permissions.origins.join(", ") || "None"}</p>
       <p>
         Objects:{" "}
         {permissions.objects[0] === "*" ? "Any object type" : permissions.objects.join(", ") || "None"}
@@ -311,9 +312,16 @@ function SourceRow({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium break-words">{source.name}</p>
-          <code className="text-xs break-all" aria-label="Webhook URL">
-            {hookURL}
-          </code>
+          {plugin.manifest.trigger.webhook ? (
+            <code className="text-xs break-all" aria-label="Webhook URL">
+              {hookURL}
+            </code>
+          ) : null}
+          {plugin.manifest.trigger.poll ? (
+            <p className="text-sm text-muted-foreground">
+              Polls every {Math.round(plugin.manifest.trigger.poll.intervalSeconds / 60)} min
+            </p>
+          ) : null}
           {!source.enabled ? <p className="text-sm text-muted-foreground">Source disabled</p> : null}
         </div>
         <div className="flex flex-wrap gap-1.5">

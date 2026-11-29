@@ -39,6 +39,10 @@ export type PluginEventPermission = {
 export type PluginPermissions = {
     secrets: Array<string>;
     /**
+     * HTTPS origins that dex.fetch can reach. Empty means no network access.
+     */
+    origins: Array<string>;
+    /**
      * A single asterisk permits any object type in this Source namespace.
      */
     objects: Array<string>;
@@ -58,9 +62,18 @@ export type PluginManifest = {
         schema: PluginConfig;
         secrets: Array<string>;
     };
+    fetch?: {
+        origins: Array<string>;
+    };
+    /**
+     * Declare a webhook, a poll, or both.
+     */
     trigger: {
-        webhook: {
+        webhook?: {
             maxBody: number;
+        };
+        poll?: {
+            intervalSeconds: number;
         };
         objects: Array<string>;
         events: {

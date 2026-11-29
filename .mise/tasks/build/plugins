@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Bundle the built-in JS plugins into plugins/<name>/dist, or into the directory given as the first argument"
+set -euo pipefail
+for name in webhook github; do
+  out="plugins/$name/dist/index.js"
+  if [[ $# -gt 0 ]]; then out="$1/$name/index.js"; fi
+  bun build "plugins/$name/src/index.ts" --target=browser --format=iife --minify --outfile "$out"
+done

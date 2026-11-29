@@ -1956,13 +1956,21 @@ type PluginManifest struct {
 		Schema  PluginConfig `json:"schema"`
 		Secrets []string     `json:"secrets"`
 	} `json:"config"`
-	Name    string `json:"name"`
+	Fetch *struct {
+		Origins []string `json:"origins"`
+	} `json:"fetch,omitempty"`
+	Name string `json:"name"`
+
+	// Trigger Declare a webhook, a poll, or both.
 	Trigger struct {
 		Events  map[string]PluginEventPermission `json:"events"`
 		Objects []string                         `json:"objects"`
-		Webhook struct {
+		Poll    *struct {
+			IntervalSeconds int `json:"intervalSeconds"`
+		} `json:"poll,omitempty"`
+		Webhook *struct {
 			MaxBody int `json:"maxBody"`
-		} `json:"webhook"`
+		} `json:"webhook,omitempty"`
 	} `json:"trigger"`
 	Version string `json:"version"`
 }
@@ -1989,6 +1997,9 @@ type PluginPermissions struct {
 
 	// Objects A single asterisk permits any object type in this Source namespace.
 	Objects []string `json:"objects"`
+
+	// Origins HTTPS origins that dex.fetch can reach. Empty means no network access.
+	Origins []string `json:"origins"`
 	Secrets []string `json:"secrets"`
 }
 

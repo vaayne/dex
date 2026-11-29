@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,10 +39,11 @@ func TestUserTracksASignedSourceAndSharesTheModelVMBudget(t *testing.T) {
 	d.must(t, http.MethodGet, pluginSettings, nil, nil, http.StatusUnauthorized)
 	var list api.PluginList
 	admin(http.MethodGet, pluginSettings, nil, &list, http.StatusOK)
-	if !list.Available || len(list.Installed) != 0 || len(list.Builtins) != 1 || list.Builtins[0].Manifest.Name != "webhook" || len(list.Builtins[0].Permissions.Events["*"].May) != 2 {
+	i := slices.IndexFunc(list.Builtins, func(p api.PluginPackageView) bool { return p.Manifest.Name == "webhook" })
+	if !list.Available || len(list.Installed) != 0 || i < 0 || len(list.Builtins[i].Permissions.Events["*"].May) != 2 {
 		t.Fatalf("built-in is not offered with its wildcard permissions: %+v", list)
 	}
-	pkg := list.Builtins[0]
+	pkg := list.Builtins[i]
 	wrong := pkg.Permissions
 	wrong.Objects = []string{"event"}
 	request := api.InstallPluginJSONBody{Builtin: new("webhook"), Digest: pkg.Digest, Permissions: jsontext.Value(taskJSON(t, wrong))}
@@ -194,7 +196,7 @@ return {response:{status},events};
 		{routed.HookPath, `{"type":"opened","count":1}`, 204},
 		{unrouted.HookPath, `{"type":"other","count":1}`, 204},
 		{routed.HookPath, `{"type":"other","count":1,"objectType":"missing"}`, 500},
-		{routed.HookPath, `{"type":"other","count":2}`, 500},
+		{routed.HookPath, `{"type":"other","count":101}`, 500},
 		{routed.HookPath, `{"type":"other","count":1,"status":400}`, 500},
 	} {
 		signedPluginDelivery(t, d, step.path, "", "ignored", step.body, step.status)

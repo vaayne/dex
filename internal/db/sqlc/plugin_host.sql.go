@@ -33,9 +33,34 @@ func (q *Queries) BumpPluginSource(ctx context.Context, arg BumpPluginSourcePara
 	return err
 }
 
+const claimPluginPoll = `-- name: ClaimPluginPoll :execrows
+UPDATE plugin_sources SET polled_at = ?1
+WHERE id = ?2 AND generation = ?3 AND (polled_at IS NULL OR polled_at <= ?4)
+`
+
+type ClaimPluginPollParams struct {
+	Now        sql.NullInt64 `json:"now"`
+	ID         string        `json:"id"`
+	Generation int64         `json:"generation"`
+	DueBefore  sql.NullInt64 `json:"due_before"`
+}
+
+func (q *Queries) ClaimPluginPoll(ctx context.Context, arg ClaimPluginPollParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimPluginPoll,
+		arg.Now,
+		arg.ID,
+		arg.Generation,
+		arg.DueBefore,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createPluginSource = `-- name: CreatePluginSource :one
 INSERT INTO plugin_sources (id, plugin_name, name, enabled, config, task_bot_id, hold_unmatched)
-VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error
+VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error, poll_cursor, polled_at
 `
 
 type CreatePluginSourceParams struct {
@@ -70,6 +95,8 @@ func (q *Queries) CreatePluginSource(ctx context.Context, arg CreatePluginSource
 		&i.HoldUnmatched,
 		&i.LastRun,
 		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
 	)
 	return i, err
 }
@@ -132,6 +159,35 @@ func (q *Queries) FinishPluginDelivery(ctx context.Context, arg FinishPluginDeli
 	return result.RowsAffected()
 }
 
+const finishPluginPoll = `-- name: FinishPluginPoll :execrows
+UPDATE plugin_sources SET poll_cursor = ?, last_run = ?, last_error = ''
+WHERE plugin_sources.id = ? AND plugin_sources.generation = ?4 AND plugin_sources.enabled = 1
+  AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = plugin_sources.plugin_name
+    AND plugins.generation = ?5 AND plugins.enabled = 1)
+`
+
+type FinishPluginPollParams struct {
+	PollCursor       sql.NullString `json:"poll_cursor"`
+	LastRun          sql.NullInt64  `json:"last_run"`
+	ID               string         `json:"id"`
+	SourceGeneration int64          `json:"source_generation"`
+	PluginGeneration int64          `json:"plugin_generation"`
+}
+
+func (q *Queries) FinishPluginPoll(ctx context.Context, arg FinishPluginPollParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishPluginPoll,
+		arg.PollCursor,
+		arg.LastRun,
+		arg.ID,
+		arg.SourceGeneration,
+		arg.PluginGeneration,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getInstalledPlugin = `-- name: GetInstalledPlugin :one
 SELECT name, digest, manifest, enabled, config, generation FROM plugins WHERE name = ?
 `
@@ -176,7 +232,7 @@ func (q *Queries) GetPluginPackage(ctx context.Context, arg GetPluginPackagePara
 }
 
 const getPluginSource = `-- name: GetPluginSource :one
-SELECT id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error FROM plugin_sources WHERE plugin_name = ? AND id = ?
+SELECT id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error, poll_cursor, polled_at FROM plugin_sources WHERE plugin_name = ? AND id = ?
 `
 
 type GetPluginSourceParams struct {
@@ -198,18 +254,20 @@ func (q *Queries) GetPluginSource(ctx context.Context, arg GetPluginSourceParams
 		&i.HoldUnmatched,
 		&i.LastRun,
 		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
 	)
 	return i, err
 }
 
-const getWebhookSourceState = `-- name: GetWebhookSourceState :one
-SELECT plugin_sources.id, plugin_sources.plugin_name, plugin_sources.name, plugin_sources.enabled, plugin_sources.config, plugin_sources.generation, plugin_sources.task_bot_id, plugin_sources.hold_unmatched, plugin_sources.last_run, plugin_sources.last_error, plugins.manifest, plugins.config AS plugin_config,
+const getSourceState = `-- name: GetSourceState :one
+SELECT plugin_sources.id, plugin_sources.plugin_name, plugin_sources.name, plugin_sources.enabled, plugin_sources.config, plugin_sources.generation, plugin_sources.task_bot_id, plugin_sources.hold_unmatched, plugin_sources.last_run, plugin_sources.last_error, plugin_sources.poll_cursor, plugin_sources.polled_at, plugins.manifest, plugins.config AS plugin_config,
   plugins.digest, plugins.generation AS plugin_generation
 FROM plugin_sources JOIN plugins ON plugins.name = plugin_sources.plugin_name
 WHERE plugin_sources.id = ? AND plugin_sources.enabled = 1 AND plugins.enabled = 1
 `
 
-type GetWebhookSourceStateRow struct {
+type GetSourceStateRow struct {
 	PluginSource     PluginSource `json:"plugin_source"`
 	Manifest         string       `json:"manifest"`
 	PluginConfig     string       `json:"plugin_config"`
@@ -217,9 +275,9 @@ type GetWebhookSourceStateRow struct {
 	PluginGeneration int64        `json:"plugin_generation"`
 }
 
-func (q *Queries) GetWebhookSourceState(ctx context.Context, id string) (GetWebhookSourceStateRow, error) {
-	row := q.db.QueryRowContext(ctx, getWebhookSourceState, id)
-	var i GetWebhookSourceStateRow
+func (q *Queries) GetSourceState(ctx context.Context, id string) (GetSourceStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getSourceState, id)
+	var i GetSourceStateRow
 	err := row.Scan(
 		&i.PluginSource.ID,
 		&i.PluginSource.PluginName,
@@ -231,6 +289,8 @@ func (q *Queries) GetWebhookSourceState(ctx context.Context, id string) (GetWebh
 		&i.PluginSource.HoldUnmatched,
 		&i.PluginSource.LastRun,
 		&i.PluginSource.LastError,
+		&i.PluginSource.PollCursor,
+		&i.PluginSource.PolledAt,
 		&i.Manifest,
 		&i.PluginConfig,
 		&i.Digest,
@@ -283,7 +343,7 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]ListInstalledPlug
 }
 
 const listPluginSources = `-- name: ListPluginSources :many
-SELECT id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error FROM plugin_sources WHERE plugin_name = ? ORDER BY name, id
+SELECT id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error, poll_cursor, polled_at FROM plugin_sources WHERE plugin_name = ? ORDER BY name, id
 `
 
 func (q *Queries) ListPluginSources(ctx context.Context, pluginName string) ([]PluginSource, error) {
@@ -306,10 +366,41 @@ func (q *Queries) ListPluginSources(ctx context.Context, pluginName string) ([]P
 			&i.HoldUnmatched,
 			&i.LastRun,
 			&i.LastError,
+			&i.PollCursor,
+			&i.PolledAt,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPollSources = `-- name: ListPollSources :many
+SELECT plugin_sources.id FROM plugin_sources JOIN plugins ON plugins.name = plugin_sources.plugin_name
+WHERE plugin_sources.enabled = 1 AND plugins.enabled = 1 AND json_type(plugins.manifest, '$.trigger.poll') IS NOT NULL
+ORDER BY plugin_sources.id
+`
+
+func (q *Queries) ListPollSources(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPollSources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -379,7 +470,7 @@ func (q *Queries) SetPluginEnabled(ctx context.Context, arg SetPluginEnabledPara
 
 const updatePluginSource = `-- name: UpdatePluginSource :one
 UPDATE plugin_sources SET name = ?, enabled = ?, config = ?, task_bot_id = ?, hold_unmatched = ?,
-  generation = generation + 1 WHERE plugin_name = ? AND id = ? RETURNING id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error
+  generation = generation + 1 WHERE plugin_name = ? AND id = ? RETURNING id, plugin_name, name, enabled, config, generation, task_bot_id, hold_unmatched, last_run, last_error, poll_cursor, polled_at
 `
 
 type UpdatePluginSourceParams struct {
@@ -414,6 +505,8 @@ func (q *Queries) UpdatePluginSource(ctx context.Context, arg UpdatePluginSource
 		&i.HoldUnmatched,
 		&i.LastRun,
 		&i.LastError,
+		&i.PollCursor,
+		&i.PolledAt,
 	)
 	return i, err
 }

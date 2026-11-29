@@ -341,16 +341,18 @@ type Plugin struct {
 }
 
 type PluginSource struct {
-	ID            string        `json:"id"`
-	PluginName    string        `json:"plugin_name"`
-	Name          string        `json:"name"`
-	Enabled       int64         `json:"enabled"`
-	Config        string        `json:"config"`
-	Generation    int64         `json:"generation"`
-	TaskBotID     string        `json:"task_bot_id"`
-	HoldUnmatched int64         `json:"hold_unmatched"`
-	LastRun       sql.NullInt64 `json:"last_run"`
-	LastError     string        `json:"last_error"`
+	ID            string         `json:"id"`
+	PluginName    string         `json:"plugin_name"`
+	Name          string         `json:"name"`
+	Enabled       int64          `json:"enabled"`
+	Config        string         `json:"config"`
+	Generation    int64          `json:"generation"`
+	TaskBotID     string         `json:"task_bot_id"`
+	HoldUnmatched int64          `json:"hold_unmatched"`
+	LastRun       sql.NullInt64  `json:"last_run"`
+	LastError     string         `json:"last_error"`
+	PollCursor    sql.NullString `json:"poll_cursor"`
+	PolledAt      sql.NullInt64  `json:"polled_at"`
 }
 
 type Provider struct {

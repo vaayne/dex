@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,8 @@ const (
 	// PackageRequestLimit includes Base64 expansion and the confirmed permissions.
 	PackageRequestLimit = (maxZip*4+2)/3 + maxPackage + 64<<10
 	maxBody             = 1 << 20
+	minPollSeconds      = 60
+	maxPollSeconds      = 86400
 )
 
 var (
@@ -144,15 +147,23 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 	if err := json.Unmarshal(data, &m, json.RejectUnknownMembers(true)); err != nil {
 		return m, fmt.Errorf("plugin.json: %w", err)
 	}
-	if m.ApiVersion != 1 || !pluginName.MatchString(m.Name) || m.Name == "github" || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 {
+	// The legacy Email adapter uses email/<sourceId> namespaces, so a JS plugin cannot take its name.
+	if m.ApiVersion != 1 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 {
 		return m, errors.New("use apiVersion 1, an available lowercase name, and a version")
 	}
 	if m.Config.Schema == nil || !validSet(m.Config.Secrets, secretName.MatchString) {
 		return m, errors.New("config requires an object schema and a list of distinct secret names")
 	}
-	if m.Trigger.Webhook.MaxBody < 1 || m.Trigger.Webhook.MaxBody > maxBody || m.Trigger.Events == nil ||
-		!validSet(m.Trigger.Objects, validType) || slices.Contains(m.Trigger.Objects, "*") && len(m.Trigger.Objects) != 1 {
-		return m, errors.New("trigger requires maxBody from 1 byte to 1 MiB, distinct object types, and an events map")
+	webhook, poll := m.Trigger.Webhook, m.Trigger.Poll
+	if webhook == nil && poll == nil || webhook != nil && (webhook.MaxBody < 1 || webhook.MaxBody > maxBody) ||
+		poll != nil && (poll.IntervalSeconds < minPollSeconds || poll.IntervalSeconds > maxPollSeconds) {
+		return m, errors.New("trigger requires a webhook with maxBody from 1 byte to 1 MiB, a poll every 60 to 86400 seconds, or both")
+	}
+	if m.Trigger.Events == nil || !validSet(m.Trigger.Objects, validType) || slices.Contains(m.Trigger.Objects, "*") && len(m.Trigger.Objects) != 1 {
+		return m, errors.New("trigger requires distinct object types and an events map")
+	}
+	if m.Fetch != nil && (len(m.Fetch.Origins) > 16 || !validSet(m.Fetch.Origins, validOrigin)) {
+		return m, errors.New("fetch requires up to 16 distinct origins in the form https://host or https://host:port")
 	}
 	for name, rule := range m.Trigger.Events {
 		if !validType(name) || !validSet(rule.May, validRight) {
@@ -182,8 +193,25 @@ func validSet[T comparable](set []T, valid func(T) bool) bool {
 	return true
 }
 
+// validOrigin accepts only the canonical form, so the confirmed text is the text that the host compares.
+func validOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
+		!u.ForceQuery && u.Fragment == "" && origin(u) == s
+}
+
+// origin is the scheme and the lowercase host, with a port only when it is not 443.
+func origin(u *url.URL) string {
+	host, _ := strings.CutSuffix(strings.ToLower(u.Host), ":443")
+	return u.Scheme + "://" + host
+}
+
 func permissions(m api.PluginManifest) api.PluginPermissions {
-	return api.PluginPermissions{Secrets: m.Config.Secrets, Objects: m.Trigger.Objects, Events: m.Trigger.Events}
+	origins := []string{}
+	if m.Fetch != nil {
+		origins = m.Fetch.Origins
+	}
+	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events}
 }
 
 func sameSet[T comparable](a, b []T) bool {
@@ -198,7 +226,7 @@ func sameSet[T comparable](a, b []T) bool {
 }
 
 func samePermissions(a, b api.PluginPermissions) bool {
-	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && b.Events != nil &&
+	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && b.Events != nil &&
 		maps.EqualFunc(a.Events, b.Events, func(a, b api.PluginEventPermission) bool { return sameSet(a.May, b.May) })
 }
 

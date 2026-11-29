@@ -41,7 +41,8 @@ fi
 if touched '^(go\.(mod|sum)|api/|internal/api/|plugins/[^/]+/api/|apps/web/openapi-ts\.config\.ts|apps/web/package\.json|apps/web/bun\.lock|apps/web/src/api/generated/)'; then
   job api-drift mise run check:api-drift
 fi
-if touched '^(plugins/(sdk|webhook)/|\.mise/tasks/(build/plugin-webhook|check/plugin-drift)|mise\.toml$)'; then
+# The drift inputs are the SDK and the src and dist directories of each built-in JS package.
+if touched '^(plugins/(sdk/|[^/]+/(src|dist)/)|\.mise/tasks/(build/plugins|check/plugin-drift)|mise\.toml$)'; then
   job plugin-drift mise run check:plugin-drift
 fi
 if touched '^apps/web/'; then

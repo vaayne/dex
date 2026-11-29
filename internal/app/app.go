@@ -97,6 +97,10 @@ type Config struct {
 	Plugins []plugin.Factory
 	// BuiltinPlugins are JS packages that the Owner can install without a restart.
 	BuiltinPlugins []pluginhost.Builtin
+	// PluginHTTPClient replaces the public-address client of dex.fetch, for a local upstream in tests.
+	PluginHTTPClient *http.Client
+	// PluginPollCheck is the time between two checks for due plugin polls; zero means 15 seconds.
+	PluginPollCheck time.Duration
 	// System operations hooks (optional overrides for tests and cmd/dex re-exec).
 	Executable         string
 	ReleaseBase        string
@@ -357,8 +361,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}()
 	credentials := vault.New(cfg.DataDir)
-	a.pluginHost, err = pluginhost.New(conn, events, credentials, cfg.DataDir, cfg.BuiltinPlugins)
+	a.pluginHost, err = pluginhost.New(conn, events, credentials, cfg.DataDir, cfg.BuiltinPlugins, cfg.PluginHTTPClient)
 	if err != nil {
+		return nil, err
+	}
+	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), a.pluginHost.PollDue); err != nil {
 		return nil, err
 	}
 	setTelegram := func(botID string, config *telegram.Config) {

@@ -24,25 +24,34 @@ import (
 const (
 	// The package runs as a script. A top-level return must not replace the host's result.
 	loadPackageScript = `;(0, eval)(load("pluginScript"));` + "\n"
-	checkWebhook      = `return typeof globalThis.dexPlugin?.webhook === "function";`
+	checkHandlers     = `const p = globalThis.dexPlugin; return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function" };`
 	callWebhook       = `return await globalThis.dexPlugin.webhook(load("request"));`
+	callPoll          = `return await globalThis.dexPlugin.poll(load("request"));`
+
+	webhookTimeout = time.Second
+	// A poll page includes its upstream requests.
+	pollTimeout = 30 * time.Second
 )
 
-func newSandbox(dataDir string) (*codemode.Sandbox, error) {
+type fetchFunc func(ctx context.Context, origins []string, a fetchRequest) (fetchResponse, error)
+
+func newSandbox(dataDir string, fetch fetchFunc) (*codemode.Sandbox, error) {
 	opts := vmbudget.Options(dataDir)
-	opts.TimeoutMs = 1000
-	opts.Globals = globals()
+	opts.TimeoutMs = float64(webhookTimeout.Milliseconds())
+	opts.Globals = globals(fetch)
 	return codemode.NewSandbox(opts)
 }
 
-type logContextKey struct{}
+type callContextKey struct{}
 
-type logContext struct {
+// callInfo limits the host functions of one call. A nil origins list means no network access.
+type callInfo struct {
 	plugin  string
 	secrets []string
+	origins []string
 }
 
-func globals() []codemode.Tool {
+func globals(fetch fetchFunc) []codemode.Tool {
 	var mu sync.Mutex
 	var lastLog time.Time
 	allowLog := func() bool {
@@ -85,7 +94,7 @@ func globals() []codemode.Tool {
 			return subtle.ConstantTimeCompare([]byte(*a.A), []byte(*a.B)) == 1, nil
 		}),
 		global("dex.log", func(ctx context.Context, a struct{ Message string }) (bool, error) {
-			info, ok := ctx.Value(logContextKey{}).(logContext)
+			info, ok := ctx.Value(callContextKey{}).(callInfo)
 			if !ok || len(a.Message) > 512 || !allowLog() {
 				return false, nil
 			}
@@ -96,6 +105,10 @@ func globals() []codemode.Tool {
 			}
 			slog.InfoContext(ctx, "plugin log", "plugin", info.plugin, "message", a.Message)
 			return true, nil
+		}),
+		global("dex.fetch", func(ctx context.Context, a fetchRequest) (fetchResponse, error) {
+			info, _ := ctx.Value(callContextKey{}).(callInfo)
+			return fetch(ctx, info.origins, a)
 		}),
 	}
 }
@@ -114,7 +127,7 @@ func global[A, R any](name string, f func(context.Context, A) (R, error)) codemo
 	}}
 }
 
-func (s *Service) execute(ctx context.Context, script []byte, invocation string, input []byte) (jsonv1.RawMessage, error) {
+func (s *Service) execute(ctx context.Context, script []byte, invocation string, input []byte, timeout time.Duration) (jsonv1.RawMessage, error) {
 	if !vmbudget.Available() {
 		return nil, vmbudget.ErrFull
 	}
@@ -123,7 +136,8 @@ func (s *Service) execute(ctx context.Context, script []byte, invocation string,
 		return nil, err
 	}
 	result, err := s.sandbox.Execute(ctx, loadPackageScript+invocation, codemode.ExecuteOptions{
-		Store: map[string]jsonv1.RawMessage{"pluginScript": program, "request": input},
+		TimeoutMs: float64(timeout.Milliseconds()),
+		Store:     map[string]jsonv1.RawMessage{"pluginScript": program, "request": input},
 	})
 	if err != nil {
 		return nil, err
@@ -138,8 +152,8 @@ func (s *Service) execute(ctx context.Context, script []byte, invocation string,
 	return nil, fmt.Errorf("JavaScript execution failed (%s)", result.Error.Kind)
 }
 
-func callContext(ctx context.Context, name string, secrets map[string]string) context.Context {
+func callContext(ctx context.Context, name string, secrets map[string]string, origins []string) context.Context {
 	values := slices.Collect(maps.Values(secrets))
 	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	return context.WithValue(ctx, logContextKey{}, logContext{plugin: name, secrets: values})
+	return context.WithValue(ctx, callContextKey{}, callInfo{plugin: name, secrets: values, origins: origins})
 }
