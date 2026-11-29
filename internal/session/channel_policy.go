@@ -72,3 +72,17 @@ func (s *Service) ownerOrigin(origin string) bool {
 func isChannelOrigin(origin string) bool {
 	return strings.Contains(origin, ":")
 }
+
+type channelReceiptKey struct{}
+
+// WithChannelReceipt carries the Unix millisecond time of a durable platform receipt, such as
+// a verified webhook queue row, to the validated intake of that update.
+func WithChannelReceipt(ctx context.Context, receivedAt int64) context.Context {
+	return context.WithValue(ctx, channelReceiptKey{}, receivedAt)
+}
+
+// ChannelReceiptAt returns the durable receipt time from WithChannelReceipt, or zero.
+func ChannelReceiptAt(ctx context.Context) int64 {
+	at, _ := ctx.Value(channelReceiptKey{}).(int64)
+	return at
+}

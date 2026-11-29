@@ -101,6 +101,9 @@ type Message struct {
 	ReplyTo string
 	// WhenBusy is engine.Input.WhenBusy. Empty means followUp.
 	WhenBusy string
+	// ReceivedAt is the Unix millisecond time of the first durable platform receipt of staged
+	// input (an album or speech note). Session uses it only with AlbumSource or SpeechSource.
+	ReceivedAt int64
 }
 
 // ErrNoModel means that the bot has no model yet; the user chooses one in the settings.
@@ -448,7 +451,20 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			return 0, err
 		}
 		producer, replyChannel, replyPeer := inboxIdentity(origin)
+		// Receipt order: the time under the writer, or an earlier durable platform receipt of this
+		// validated channel input (a staged album or speech note, or a verified webhook row).
+		receivedAt := s.now().UnixMilli()
+		if channelInput {
+			earlier := ChannelReceiptAt(ctx)
+			if m.SpeechSource != "" || m.AlbumSource != "" {
+				earlier = cmp.Or(m.ReceivedAt, earlier)
+			}
+			if earlier > 0 && earlier < receivedAt {
+				receivedAt = earlier
+			}
+		}
 		created, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ReceivedAt:     receivedAt,
 			ChannelContext: string(channelContext),
 			ID:             m.ID,
 			SessionID:      conv.ID,

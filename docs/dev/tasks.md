@@ -178,8 +178,9 @@ returns `primarySession` when present.
 Sending a message to the Assignee's Main with `taskId` commits the Task link
 and Timeline entry with the message receipt. A question answer inherits the
 Task of the source message. A conflicting Task selection does not consume
-the question. A Task question or `notify_user` from Main uses the original
-channel peer or, if none, the Bot's primary notification target when set.
+the question. A Task question from Main uses the original channel peer. A
+`notify_user` from Main without a channel follows the Bot's latest channel
+message, as described in [Channels](channels.md#intake-and-recovery).
 Ordinary replies stay on the original route.
 
 Only one Main question is active at a time. The Owner can answer a queued

@@ -64,7 +64,7 @@ func (q *Queries) FinishChannelWebhook(ctx context.Context, id int64) error {
 }
 
 const nextChannelWebhook = `-- name: NextChannelWebhook :one
-SELECT id, payload FROM channel_webhook_queue
+SELECT id, payload, received_at FROM channel_webhook_queue
 WHERE bot_id = ? AND platform = ? AND account = ? AND payload IS NOT NULL
 ORDER BY id LIMIT 1
 `
@@ -76,14 +76,15 @@ type NextChannelWebhookParams struct {
 }
 
 type NextChannelWebhookRow struct {
-	ID      int64  `json:"id"`
-	Payload []byte `json:"payload"`
+	ID         int64  `json:"id"`
+	Payload    []byte `json:"payload"`
+	ReceivedAt int64  `json:"received_at"`
 }
 
 func (q *Queries) NextChannelWebhook(ctx context.Context, arg NextChannelWebhookParams) (NextChannelWebhookRow, error) {
 	row := q.db.QueryRowContext(ctx, nextChannelWebhook, arg.BotID, arg.Platform, arg.Account)
 	var i NextChannelWebhookRow
-	err := row.Scan(&i.ID, &i.Payload)
+	err := row.Scan(&i.ID, &i.Payload, &i.ReceivedAt)
 	return i, err
 }
 

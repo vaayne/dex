@@ -61,6 +61,12 @@ func (p *Policy) Transcribe(ctx context.Context, peer, source string, msg sessio
 	if row.BotID != p.botID || row.State == "discarded" {
 		return msg, errors.New("speech input is no longer authorized")
 	}
+	// The stored effect, or an earlier verified webhook row, is the durable receipt.
+	// Transcription can finish after newer input.
+	msg.ReceivedAt = row.CreatedAt
+	if at := session.ChannelReceiptAt(ctx); at > 0 && at < msg.ReceivedAt {
+		msg.ReceivedAt = at
+	}
 	if row.State == "processing" {
 		if err := p.q.MarkTelegramEffectUnknown(ctx, key); err != nil {
 			return msg, err

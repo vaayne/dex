@@ -279,7 +279,7 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 		return false, err
 	}
 	source := callbackSourcePrefix + id
-	if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: p.botID, SourceKey: source, Peer: peer, ChannelKey: conv.ChannelKey, Command: row.Action, ChannelContext: string(encoded)}); err != nil {
+	if err := q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{BotID: p.botID, SourceKey: source, Peer: peer, ChannelKey: conv.ChannelKey, Command: row.Action, ChannelContext: string(encoded), ReceivedAt: session.ChannelReceiptAt(ctx)}); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -58,11 +58,19 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	peer, identity, err := notificationRoute(ctx, q, conv, a.Channel)
+	writeWeb := a.Channel == "" && (source.Origin == "web" || source.Producer != ProducerUser)
+	peer, route, err := s.notificationRoute(ctx, q, conv, a.Channel)
+	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
+		// Never fall back to an older channel or the static default. Keep the Web notice only.
+		peer, err = "", nil
+	}
 	if err != nil {
 		return "", err
 	}
-	writeWeb := a.Channel == "" && (source.Origin == "web" || source.Producer != ProducerUser)
+	identity, err := json.Marshal(route)
+	if err != nil {
+		return "", err
+	}
 	if peer != "" {
 		if a.TopicKey != "" {
 			if _, err := q.SupersedeOutboxTopic(ctx, sqlc.SupersedeOutboxTopicParams{
@@ -74,7 +82,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 		if _, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
 			ID: outboxID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
 			SourceSubmissionID: sql.NullString{String: source.ID, Valid: true},
-			Kind:               "proactive", Peer: peer, ChannelContext: identity, TopicKey: a.TopicKey,
+			Kind:               "proactive", Peer: peer, ChannelContext: string(identity), TopicKey: a.TopicKey,
 			Body: a.Content, Status: "pending", CreatedAt: now,
 		}); err != nil {
 			return "", err
@@ -91,7 +99,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 		}
 	}
 	if final {
-		if peer == source.Origin && s.channelRoute(peer).Files {
+		if peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).Files {
 			if err := bindFileDeliveries(ctx, q, outboxID, source.ID); err != nil {
 				return "", err
 			}
@@ -430,33 +438,87 @@ func outboxInitialStatus(peer string, channelRevoked int64, now int64) (string, 
 	return "pending", sql.NullInt64{}
 }
 
-func notificationRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, channel string) (string, string, error) {
+var errLatestChannelUnauthorized = errors.New("the latest channel input is no longer authorized; specify a paired channel")
+
+// notificationRoute selects the destination of notify_user. An explicit channel must be paired.
+// With no channel, the Bot's latest direct channel input wins, whatever started this turn. Only a
+// Bot with no channel input uses the primary notification target. The route keeps the sender, so
+// a later revocation of that sender still cancels the pending delivery.
+func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, channel string) (string, ChannelContext, error) {
 	if channel == "" {
-		target, err := q.GetPrimaryNotificationTarget(ctx, conv.BotID)
+		latest, err := latestChannelIngress(ctx, q, conv.BotID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", "{}", nil
+			target, err := q.GetPrimaryNotificationTarget(ctx, conv.BotID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", ChannelContext{}, nil
+			}
+			if err != nil {
+				return "", ChannelContext{}, err
+			}
+			return target.Peer, ChannelContext{AccountID: target.AccountID}, nil
 		}
 		if err != nil {
-			return "", "", err
+			return "", ChannelContext{}, err
 		}
-		identity, err := json.Marshal(ChannelContext{AccountID: target.AccountID})
-		return target.Peer, string(identity), err
+		var input ChannelContext
+		if err := json.Unmarshal([]byte(latest.ChannelContext), &input); err != nil {
+			return "", ChannelContext{}, err
+		}
+		if latest.ChannelRevoked != 0 {
+			return "", ChannelContext{}, errLatestChannelUnauthorized
+		}
+		if err := s.checkChannelInput(ctx, q, conv.BotID, latest.Peer, input); errors.Is(err, ErrChannelUnauthorized) {
+			return "", ChannelContext{}, errLatestChannelUnauthorized
+		} else if err != nil {
+			return "", ChannelContext{}, err
+		}
+		return latest.Peer, ChannelContext{AccountID: input.AccountID, SenderID: input.SenderID}, nil
 	}
 	platform, _, explicitPeer := strings.Cut(channel, ":")
 	paired, err := q.ListPairedChannel(ctx, sqlc.ListPairedChannelParams{BotID: conv.BotID, Platform: platform})
 	if err != nil {
-		return "", "", err
+		return "", ChannelContext{}, err
 	}
 	if !explicitPeer && len(paired) > 1 {
-		return "", "", errors.New("multiple targets are paired; specify the channel and target")
+		return "", ChannelContext{}, errors.New("multiple targets are paired; specify the channel and target")
 	}
 	for _, p := range paired {
 		if !explicitPeer || p.Peer == channel {
-			identity, err := json.Marshal(ChannelContext{AccountID: p.AccountID})
-			return p.Peer, string(identity), err
+			return p.Peer, ChannelContext{AccountID: p.AccountID}, nil
 		}
 	}
-	return "", "", errors.New("notification channel is not paired")
+	return "", ChannelContext{}, errors.New("notification channel is not paired")
+}
+
+// latestChannelIngress returns the newer of the latest direct channel message and the latest
+// completed shared channel command. In the same millisecond, the message wins.
+func latestChannelIngress(ctx context.Context, q *sqlc.Queries, botID string) (sqlc.GetLatestChannelMessageRow, error) {
+	message, err := q.GetLatestChannelMessage(ctx, botID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return message, err
+	}
+	found := err == nil
+	command, err := q.GetLatestChannelCommand(ctx, botID)
+	if errors.Is(err, sql.ErrNoRows) {
+		if !found {
+			return message, sql.ErrNoRows
+		}
+		return message, nil
+	}
+	if err != nil {
+		return message, err
+	}
+	if found && message.ReceivedAt >= command.ReceivedAt {
+		return message, nil
+	}
+	return sqlc.GetLatestChannelMessageRow{ID: command.SourceKey, Peer: command.Peer, ChannelContext: command.ChannelContext, ReceivedAt: command.ReceivedAt}, nil
+}
+
+// sameChannelAccount reports whether the source input came through the account of the route.
+// Files staged for one account must not follow a notification through another account.
+func sameChannelAccount(source string, route ChannelContext) bool {
+	var input ChannelContext
+	return json.Unmarshal([]byte(source), &input) == nil && input.AccountID == route.AccountID
 }
 
 func bindFileDeliveries(ctx context.Context, q *sqlc.Queries, outboxID, sourceID string) error {

@@ -151,11 +151,19 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 				result, ok = args["task-result"]
 			}
 			if ok {
-				if result, ok := result.(map[string]any); m.ID == "spawn-notify" && ok && result["title"] == "Web notification fixture" {
-					if !fakeExposed(t, "notify_user") {
-						return fakeCall("tool_search", map[string]any{"query": "notify_user"}), nil
+				if result, ok := result.(map[string]any); m.ID == "spawn-notify" && ok {
+					// A child titled "Notify: <text>" makes Main post <text> with no explicit channel.
+					title, _ := result["title"].(string)
+					content, custom := strings.CutPrefix(title, "Notify: ")
+					if custom || title == "Web notification fixture" {
+						if !fakeExposed(t, "notify_user") {
+							return fakeCall("tool_search", map[string]any{"query": "notify_user"}), nil
+						}
+						if !custom {
+							content = "Reviewed child conclusion"
+						}
+						return fakeCall("notify_user", map[string]any{"content": content}), nil
 					}
-					return fakeCall("notify_user", map[string]any{"content": "Reviewed child conclusion"}), nil
 				}
 				data, err := json.Marshal(result, json.Deterministic(true))
 				return fakeText("session-result: " + string(data)), err

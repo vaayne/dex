@@ -68,7 +68,7 @@ func OutboxExtension(botID string, tools OutboxTools) *engine.Extension {
 					"type": "object", "additionalProperties": false, "required": []string{"content"},
 					"properties": map[string]any{
 						"content":  map[string]any{"type": "string", "minLength": 1, "description": "Message text to send to the user."},
-						"channel":  map[string]any{"type": "string", "description": "Paired channel or channel:target. If omitted, use the owner's default notification target."},
+						"channel":  map[string]any{"type": "string", "description": "Paired channel or channel:target. If omitted, use the channel and target of the latest direct channel message to this bot; with no channel message, use the primary notification target."},
 						"topicKey": map[string]any{"type": "string", "description": "Optional stable key to supersede an earlier pending undelivered update on the same topic."},
 						"final":    map[string]any{"type": "boolean", "description": "If true (default), ends this turn immediately after sending. Set false to send a progress update and keep working."},
 					},

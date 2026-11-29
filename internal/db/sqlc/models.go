@@ -124,6 +124,7 @@ type ChannelCommand struct {
 	Completed      int64         `json:"completed"`
 	DeliveredAt    sql.NullInt64 `json:"delivered_at"`
 	ChannelContext string        `json:"channel_context"`
+	ReceivedAt     int64         `json:"received_at"`
 }
 
 type ChannelWebhookQueue struct {
@@ -404,6 +405,7 @@ type Submission struct {
 	ReplyPeer       string         `json:"reply_peer"`
 	ExitAction      string         `json:"exit_action"`
 	Kind            string         `json:"kind"`
+	ReceivedAt      int64          `json:"received_at"`
 }
 
 type SystemSetting struct {

@@ -143,7 +143,7 @@ UPDATE sessions SET execution_id = ? WHERE id = ?;
 -- name: CreateSubmission :execrows
 -- A message whose ID or source key exists already is not stored again. An empty when_busy
 -- keeps the column default, so only callers that choose a mode name one.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, when_busy, status, created_at, channel_context)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, when_busy, status, created_at, channel_context, received_at)
 VALUES (
     @id,
     @session_id,
@@ -158,7 +158,9 @@ VALUES (
     coalesce(nullif(CAST(@when_busy AS TEXT), ''), 'followUp'),
     'pending',
     @created_at,
-    coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}')
+    coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
+    -- Zero means the input was received when it was stored.
+    coalesce(nullif(CAST(@received_at AS INTEGER), 0), @created_at)
 )
 ON CONFLICT DO NOTHING;
 

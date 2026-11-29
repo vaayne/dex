@@ -34,6 +34,10 @@ func (p *Policy) StoreTelegramAlbum(ctx context.Context, peer, source string, ms
 	if err != nil {
 		return err
 	}
+	// The member row time drives album collection. A verified webhook receipt can be earlier.
+	if at := session.ChannelReceiptAt(ctx); at > 0 && (msg.ReceivedAt == 0 || at < msg.ReceivedAt) {
+		msg.ReceivedAt = at
+	}
 	data, err := json.Marshal(msg)
 	if err != nil {
 		return err
@@ -153,6 +157,14 @@ func (p *Policy) ReadyTelegramAlbums(ctx context.Context) ([]telegram.Album, tim
 				msg.Attachments = nil
 			}
 			msg.Attachments = append(msg.Attachments, input.Attachments...)
+			// The album was received with its first stored member, not when it was sealed.
+			received := member.ReceivedAt
+			if input.ReceivedAt > 0 {
+				received = min(received, input.ReceivedAt) // A staged speech receipt is earlier.
+			}
+			if i == 0 || received < msg.ReceivedAt {
+				msg.ReceivedAt = received
+			}
 			if input.Content != "" {
 				texts = append(texts, input.Content)
 			}
