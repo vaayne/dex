@@ -145,4 +145,6 @@ type Config struct {
 	InputExtensions func(Input) ExtensionEdit
 	// HideToolArguments omits sensitive arguments from history and live events.
 	HideToolArguments func(string) bool
+	// ToolGate decides each tool call before it runs, in every conversation. Nil allows each call.
+	ToolGate ToolGate
 }

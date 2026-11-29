@@ -51,6 +51,9 @@ func (c ToolCall) Source(ctx context.Context) (string, error) { return taskSourc
 func (c ToolCall) Context(ctx context.Context) (TaskContext, error) {
 	return toolCall(ctx, c.api, c.botID)
 }
+
+// Pinned is what the tool gate pinned for this call, if it pinned anything.
+func (c ToolCall) Pinned(ctx context.Context) (string, bool, error) { return pinned(ctx, c.api) }
 func (c ToolCall) TurnEnding(ctx context.Context, name string) (TaskContext, error) {
 	return turnEndingCall(ctx, c.api, c.botID, name)
 }
@@ -118,8 +121,18 @@ func turnEndingCall(ctx context.Context, api durable.ToolExecutionApi, botID, to
 	return toolCall(ctx, api, botID)
 }
 
+// callAPI is the part of a tool call API that names the call. The execution API of a tool and the
+// runtime of a beforeTool hook both have it.
+type callAPI interface {
+	TaskId() durable.TaskId
+	ConversationId() durable.ConversationId
+	Memo(ctx context.Context, name string) (durable.JsonValue, bool, error)
+	MemoCandidate(ctx context.Context, name string, candidate durable.JsonValue) (durable.JsonValue, error)
+	Commit(ctx context.Context, change func(tx durable.Tx) (any, error), options ...durable.CommitOptions) (any, error)
+}
+
 // toolCall names the bot, the conversation, the source input, live run inputs, and the tool operation key of a call.
-func toolCall(ctx context.Context, api durable.ToolExecutionApi, botID string) (TaskContext, error) {
+func toolCall(ctx context.Context, api callAPI, botID string) (TaskContext, error) {
 	requestID, err := taskSource(ctx, api)
 	if err != nil {
 		return TaskContext{}, err
@@ -134,7 +147,7 @@ func toolCall(ctx context.Context, api durable.ToolExecutionApi, botID string) (
 	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, RunInputIDs: inputIDs, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, nil
 }
 
-func runInputRequestIDs(ctx context.Context, api durable.ToolExecutionApi) ([]string, error) {
+func runInputRequestIDs(ctx context.Context, api callAPI) ([]string, error) {
 	val, err := api.Commit(ctx, func(tx durable.Tx) (any, error) {
 		liveDoc, err := tx.Doc(harness.LiveDoc, api.ConversationId())
 		if err != nil {
@@ -206,7 +219,7 @@ func runInputRequestIDs(ctx context.Context, api durable.ToolExecutionApi) ([]st
 
 // taskSource returns the request ID of the input that started the run of this tool call. Steered
 // inputs join the run after its first input, so the first input is the source.
-func taskSource(ctx context.Context, api durable.ToolExecutionApi) (string, error) {
+func taskSource(ctx context.Context, api callAPI) (string, error) {
 	memo, present, err := api.Memo(ctx, "dex.sourceRequestId")
 	if err != nil {
 		return "", err

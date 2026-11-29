@@ -84,6 +84,9 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	if hasHook(pkg.view.Manifest) && !slices.Contains(handlers.Hooks, string(api.TaskChanged)) {
 		return nil, invalid(`index.js must export dexPlugin.hooks["task.changed"] for the declared Hook`)
 	}
+	if hasPolicy(pkg.view.Manifest) && !slices.Contains(handlers.Hooks, string(api.ToolBefore)) {
+		return nil, invalid("index.js must export dexPlugin.hooks.toolBefore for the declared Hook")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name := pkg.view.Manifest.Name

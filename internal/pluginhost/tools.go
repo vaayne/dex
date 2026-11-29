@@ -170,6 +170,8 @@ func (s *Service) runTool(ctx context.Context, call engine.ToolCall, plugin, dig
 	if ok {
 		return prior.Text, prior.IsError, nil
 	}
+	// The digest of the arguments that the gate saw, before Dex removes sourceId.
+	argsDigest, digestErr := engine.ArgumentsDigest(raw)
 	args, err := durable.FromJsonValue[map[string]any](raw)
 	sourceID, _ := args["sourceId"].(string)
 	if err != nil || args == nil {
@@ -196,6 +198,13 @@ func (s *Service) runTool(ctx context.Context, call engine.ToolCall, plugin, dig
 	}
 	if state.PluginSource.PluginName != plugin || state.Digest != digest || state.PluginGeneration != current.Generation {
 		return "Use the ID of an enabled Source of this plugin. " + toolNotRun, true, nil
+	}
+	refusal, err := s.checkPin(ctx, call, name, digestErr, argsDigest, state)
+	if err != nil {
+		return toolRefusal(ctx, err)
+	}
+	if refusal != "" {
+		return refusal + " " + toolNotRun, true, nil
 	}
 	manifest, err := parseManifest([]byte(state.Manifest))
 	if err != nil {
@@ -271,6 +280,36 @@ func (s *Service) runTool(ctx context.Context, call engine.ToolCall, plugin, dig
 		slog.ErrorContext(ctx, "record plugin tool", "plugin", plugin, "error", err)
 		return "Dex could not save the result. " + toolUncertain + "\n\nPlugin result: " + content, true, nil
 	}
+}
+
+// checkPin compares the state that the tool gate allowed the call for with the state that the call
+// runs with now. A call that a policy covers runs only for the state that the policies decided.
+func (s *Service) checkPin(ctx context.Context, call engine.ToolCall, name string, digestErr error, argsDigest string, state sqlc.GetSourceStateRow) (string, error) {
+	pin, ok, err := call.Pinned(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		covered, err := s.policyCovers(ctx, name)
+		if err != nil || !covered {
+			return "", err
+		}
+		return "A tool policy decides this tool now, but it did not decide this call.", nil
+	}
+	if digestErr != nil {
+		return "", digestErr
+	}
+	want, err := GatePin(argsDigest, ToolBinding{
+		Plugin: state.PluginSource.PluginName, Digest: state.Digest, Generation: state.PluginGeneration,
+		SourceID: state.PluginSource.ID, SourceGeneration: state.PluginSource.Generation,
+	})
+	if err != nil {
+		return "", err
+	}
+	if pin != want {
+		return "The plugin or its Source changed after the tool policies decided this call.", nil
+	}
+	return "", nil
 }
 
 // toolRefusal tells the model why Dex did not start the plugin.

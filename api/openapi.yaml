@@ -3290,7 +3290,7 @@ components:
           items: { $ref: "#/components/schemas/PluginEventRight" }
     PluginPermissions:
       type: object
-      required: [secrets, origins, objects, events, tools, hooks]
+      required: [secrets, origins, objects, events, tools, hooks, toolPolicies]
       properties:
         secrets:
           type: array
@@ -3318,12 +3318,19 @@ components:
         hooks:
           type: array
           description: >
-            Hooks that observe Dex. task.changed gets each Task change of
-            every Bot after commit.
+            Hooks of the plugin. task.changed gets each Task change of every
+            Bot after commit. toolBefore decides the calls of the tools in
+            toolPolicies for every Bot before they run.
           items: { $ref: "#/components/schemas/PluginHook" }
+        toolPolicies:
+          type: array
+          description: >
+            Model tool names that the toolBefore policy decides: allow, deny,
+            or ask the Owner. Empty without the policy.
+          items: { type: string }
     PluginHook:
       type: string
-      enum: [task.changed]
+      enum: [task.changed, toolBefore]
     PluginHookState:
       type: object
       description: >
@@ -3398,8 +3405,20 @@ components:
           items: { $ref: "#/components/schemas/PluginTool" }
         hooks:
           type: array
-          maxItems: 1
+          maxItems: 2
           items: { $ref: "#/components/schemas/PluginHook" }
+        toolBefore:
+          type: object
+          description: >
+            The tools that the toolBefore Hook decides. Required with the Hook.
+          required: [tools]
+          properties:
+            tools:
+              type: array
+              minItems: 1
+              maxItems: 32
+              description: Exact model tool names, such as bash or github_comment.
+              items: { type: string }
     PluginPackageView:
       type: object
       required: [manifest, digest, permissions]
@@ -4223,10 +4242,11 @@ components:
           description: The text of the answer. Present when the status is answered.
         action:
           type: string
-          enum: [archive]
+          enum: [archive, tool]
           description: >
             Present when control acts on the answer. The question asks the owner
-            to approve this action, and only the first option approves.
+            to approve this action, and only the first option approves. tool
+            approves one tool call that a toolBefore policy asked about.
         outcome:
           type: string
           description: What control decided for the answer. Present for an answered action question.

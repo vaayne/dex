@@ -93,19 +93,7 @@ func NormalizeText(s string) string { return strings.TrimSpace(s) }
 // askQuestion saves a question. An action question also needs a user input as its source, and the
 // action must be allowed now; control runs the action only when the owner approves it.
 func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUserArgs, action *questionAction) (QuestionInfo, error) {
-	// One line, so the answer wrapper "Answer to: <question>" has an unambiguous first line.
-	text := strings.Join(strings.Fields(a.Question), " ")
-	if text == "" || utf8.RuneCountInString(text) > maxQuestion || len(a.Options) < 2 || len(a.Options) > 4 {
-		return QuestionInfo{}, fmt.Errorf("%w: a question of 1 to %d characters and 2 to 4 options", ErrQuestionInvalid, maxQuestion)
-	}
-	options := make([]string, len(a.Options))
-	for i, option := range a.Options {
-		options[i] = NormalizeText(option)
-		if options[i] == "" || utf8.RuneCountInString(options[i]) > maxOption {
-			return QuestionInfo{}, fmt.Errorf("%w: each option has 1 to %d characters", ErrQuestionInvalid, maxOption)
-		}
-	}
-	encoded, err := json.Marshal(options)
+	text, options, encoded, err := questionText(a)
 	if err != nil {
 		return QuestionInfo{}, err
 	}
@@ -117,62 +105,95 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 		return QuestionInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	info, sessionID, err := s.askIn(ctx, q, r, text, options, encoded, action)
+	if err != nil || sessionID == 0 {
+		return info, err
+	}
+	if err := tx.Commit(); err != nil {
+		return QuestionInfo{}, err
+	}
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
+	s.signal(sessionID)
+	return info, nil
+}
+
+// questionText checks the limits and returns the one-line question, the options, and their JSON.
+func questionText(a AskUserArgs) (string, []string, string, error) {
+	// One line, so the answer wrapper "Answer to: <question>" has an unambiguous first line.
+	text := strings.Join(strings.Fields(a.Question), " ")
+	if text == "" || utf8.RuneCountInString(text) > maxQuestion || len(a.Options) < 2 || len(a.Options) > 4 {
+		return "", nil, "", fmt.Errorf("%w: a question of 1 to %d characters and 2 to 4 options", ErrQuestionInvalid, maxQuestion)
+	}
+	options := make([]string, len(a.Options))
+	for i, option := range a.Options {
+		options[i] = NormalizeText(option)
+		if options[i] == "" || utf8.RuneCountInString(options[i]) > maxOption {
+			return "", nil, "", fmt.Errorf("%w: each option has 1 to %d characters", ErrQuestionInvalid, maxOption)
+		}
+	}
+	encoded, err := json.Marshal(options)
+	return text, options, string(encoded), err
+}
+
+// askIn saves a question in the write transaction of q. It returns the session of a new question,
+// or 0 for a replay of the same tool call, which writes nothing.
+func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, text string, options []string, encoded string, action *questionAction) (QuestionInfo, int64, error) {
 	if prior, err := q.GetQuestionByOperation(ctx, r.Key); err == nil {
 		stored, err := questionOf(prior)
 		if err != nil {
-			return QuestionInfo{}, err
+			return QuestionInfo{}, 0, err
 		}
-		return QuestionInfo{ID: stored.ID, Text: stored.Text, Options: stored.Options}, nil
+		return QuestionInfo{ID: stored.ID, Text: stored.Text, Options: stored.Options}, 0, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return QuestionInfo{}, err
+		return QuestionInfo{}, 0, err
 	}
 	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
 	if err != nil {
-		return QuestionInfo{}, err
+		return QuestionInfo{}, 0, err
 	}
 	if !Writable(conv.ChannelKey) || conv.ParentID.Valid {
-		return QuestionInfo{}, fmt.Errorf("%w: only Main and top-level Web sessions ask the user", ErrQuestionInvalid)
+		return QuestionInfo{}, 0, fmt.Errorf("%w: only Main and top-level Web sessions ask the user", ErrQuestionInvalid)
 	}
 	if conv.ArchivedAt.Valid {
-		return QuestionInfo{}, fmt.Errorf("%w: the session is archived", ErrQuestionClosed)
+		return QuestionInfo{}, 0, fmt.Errorf("%w: the session is archived", ErrQuestionClosed)
 	}
 	source, err := liveSource(ctx, q, r)
 	if err != nil {
-		return QuestionInfo{}, err
+		return QuestionInfo{}, 0, err
 	}
 	if action != nil {
 		if err := action.allowed(ctx, q, r, source.Kind == "message" && s.ownerOrigin(source.Origin)); err != nil {
-			return QuestionInfo{}, err
+			return QuestionInfo{}, 0, err
 		}
 	}
 	var queued int64
 	switch current, err := q.GetCurrentQuestion(ctx, conv.ID); {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return QuestionInfo{}, err
+		return QuestionInfo{}, 0, err
 	case current.Status == "answered" && current.AnswerSubmissionID.String == source.ID:
-		// The turn that runs the answer may ask the next question.
+		// The turn that runs the answer may ask the next question. This also ends an unused tool approval.
 		if err := q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: source.ID, Valid: true}, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
-			return QuestionInfo{}, err
+			return QuestionInfo{}, 0, err
 		}
 	default:
 		if action != nil || conv.ChannelKey != MainKey {
-			return QuestionInfo{}, errQuestionOpen
+			return QuestionInfo{}, 0, errQuestionOpen
 		}
 		taskID, err := taskForInput(ctx, q, source.ID)
 		if err != nil {
-			return QuestionInfo{}, err
+			return QuestionInfo{}, 0, err
 		}
 		if taskID == "" {
-			return QuestionInfo{}, errQuestionOpen
+			return QuestionInfo{}, 0, errQuestionOpen
 		}
 		queued = 1
 	}
 	id := uuid.NewV7().String()
-	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: string(encoded), CreatedAt: s.now().UnixMilli(), Queued: queued}
+	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli(), Queued: queued}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
-		return QuestionInfo{}, err
+		return QuestionInfo{}, 0, err
 	}
 	inputIDs := r.RunInputIDs
 	if len(inputIDs) == 0 {
@@ -180,15 +201,10 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 	}
 	for _, inputID := range inputIDs {
 		if err := q.SetSubmissionExitAction(ctx, sqlc.SetSubmissionExitActionParams{ID: inputID, ExitAction: "ask_user"}); err != nil {
-			return QuestionInfo{}, err
+			return QuestionInfo{}, 0, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return QuestionInfo{}, err
-	}
-	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
-	s.signal(conv.ID)
-	return QuestionInfo{ID: id, Text: text, Options: options}, nil
+	return QuestionInfo{ID: id, Text: text, Options: options}, conv.ID, nil
 }
 
 // answerContent loads the open question for an answer inside the receipt transaction and returns

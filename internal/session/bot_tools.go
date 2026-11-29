@@ -23,11 +23,15 @@ var errBotCaller = errors.New("bot tool not allowed here")
 
 const maxArchiveReason = 500
 
-// archiveAction is the one action that a question can carry.
-const archiveAction = "archive"
+// The actions that a question can carry: archive a bot, or allow one tool call.
+const (
+	archiveAction = "archive"
+	toolAction    = "tool"
+)
 
-// questionAction is the action that control runs when the owner approves a question.
-type questionAction struct{ kind, botID, approve string }
+// questionAction is the action that control runs when the owner approves a question. approval is
+// the JSON of the tool call that a tool action allows.
+type questionAction struct{ kind, botID, approve, approval string }
 
 func (a *questionAction) store(p *sqlc.CreateQuestionParams) {
 	if a == nil {
@@ -36,11 +40,16 @@ func (a *questionAction) store(p *sqlc.CreateQuestionParams) {
 	p.Action = sql.NullString{String: a.kind, Valid: true}
 	p.ActionBotID = sql.NullString{String: a.botID, Valid: true}
 	p.ApproveText = sql.NullString{String: a.approve, Valid: true}
+	p.Approval = sql.NullString{String: a.approval, Valid: a.approval != ""}
 }
 
-// allowed refuses an action question that must not be asked: the source must be a person's input,
-// and the bot must be archivable now. The answer is checked again when it arrives.
+// allowed refuses an action question that must not be asked. For an archive, the source must be a
+// person's input, and the bot must be archivable now. A tool approval can come from any live run
+// of the Session, because only the Owner's answer approves. The answer is checked again when it arrives.
 func (a *questionAction) allowed(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, userInput bool) error {
+	if a.kind == toolAction {
+		return nil
+	}
 	if !userInput {
 		return fmt.Errorf("%w: this action needs a user input in this conversation", ErrQuestionInvalid)
 	}
@@ -77,7 +86,17 @@ type answerDecision struct {
 // answer. Only a person's answer that equals the stored approve text, after NormalizeText, approves. The rules for the bot
 // run again now, because the bot can be busy after the owner was asked.
 func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Question, answer string, owner bool) error {
-	if row.Action.String != archiveAction {
+	approved := owner && NormalizeText(answer) == NormalizeText(row.ApproveText.String)
+	switch row.Action.String {
+	case archiveAction:
+	case toolAction:
+		a, err := approvalOf(row)
+		if err != nil {
+			return err
+		}
+		d.setOutcome(toolOutcome(a.Tool, approved))
+		return nil
+	default:
 		return fmt.Errorf("unknown question action %q", row.Action.String)
 	}
 	bot, err := q.GetBot(ctx, row.ActionBotID.String)
@@ -85,7 +104,7 @@ func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Q
 		return err
 	}
 	var outcome string
-	if !owner || NormalizeText(answer) != NormalizeText(row.ApproveText.String) {
+	if !approved {
 		outcome = fmt.Sprintf("dex: Not approved. Bot %q is not archived.", bot.Name)
 	} else if err := db.CheckArchive(ctx, q, bot.ID); err == nil {
 		d.archive = bot.ID
@@ -95,9 +114,13 @@ func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Q
 	} else {
 		return err
 	}
+	d.setOutcome(outcome)
+	return nil
+}
+
+func (d *answerDecision) setOutcome(outcome string) {
 	d.Outcome = sql.NullString{String: outcome, Valid: true}
 	d.Content += outcomeSeparator + outcome
-	return nil
 }
 
 // apply archives the bot in the transaction that stores the answer.

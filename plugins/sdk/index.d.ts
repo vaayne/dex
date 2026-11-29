@@ -18,8 +18,13 @@ export interface Manifest {
   };
   /** At most 16 tools. A Bot that selects the plugin gets each tool as <plugin>_<name>. */
   tools?: ToolDeclaration[];
-  /** The Owner confirms a Hook at install. A Hook sees the Task changes of all Bots. */
-  hooks?: "task.changed"[];
+  /**
+   * The Owner confirms a Hook at install. A task.changed Hook sees the Task changes of all Bots. A
+   * toolBefore Hook is a tool policy: it decides the calls of the tools in toolBefore.
+   */
+  hooks?: ("task.changed" | "toolBefore")[];
+  /** Required with the toolBefore Hook. 1 to 32 tool names, such as "bash" or "notes_file". */
+  toolBefore?: { tools: string[] };
 }
 
 export interface ToolDeclaration {
@@ -150,12 +155,41 @@ export interface HookRequest {
   };
 }
 
+/**
+ * One tool call of a Bot after Dex validated its arguments and before it runs. The policy gets no
+ * Source config, no secrets, and no dex.fetch, and it cannot write. It must decide within 1 second.
+ */
+export interface ToolBeforeRequest {
+  type: "toolBefore";
+  tool: string;
+  /** The arguments that the tool gets. */
+  arguments: Record<string, unknown>;
+  botId: string;
+  /** code is a call from a code mode script. */
+  caller: "model" | "code";
+  config: Config;
+}
+
+/**
+ * allow lets the call run unless another policy denies or asks. deny stops it. ask stops it and asks
+ * the Owner to approve one same call. A reason is up to 500 characters, and the Owner or the model
+ * reads it.
+ */
+export interface ToolBeforeResult {
+  decision: "allow" | "deny" | "ask";
+  reason?: string;
+}
+
 export interface Plugin {
   webhook?(request: WebhookRequest): WebhookResult | Promise<WebhookResult>;
   poll?(request: PollRequest): PollResult | Promise<PollResult>;
   tools?: Record<string, (request: ToolRequest<any>) => ToolResult | Promise<ToolResult>>;
   /** A thrown error or a timeout is a failure. After 10 failures, Dex skips the change. */
-  hooks?: { "task.changed"?(request: HookRequest): void | Promise<void> };
+  hooks?: {
+    "task.changed"?(request: HookRequest): void | Promise<void>;
+    /** A thrown error, a timeout, or an invalid result denies the call. */
+    toolBefore?(request: ToolBeforeRequest): ToolBeforeResult | Promise<ToolBeforeResult>;
+  };
 }
 
 declare global {

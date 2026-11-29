@@ -29,7 +29,11 @@ export function QuestionCard({
       <div className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-orange">
         <CircleAlert className="size-3" aria-hidden />
         <span className="grow">
-          {action === "archive" ? "NEEDS YOU · ARCHIVE BOT" : "NEEDS YOU · QUESTION"}
+          {action === "archive"
+            ? "NEEDS YOU · ARCHIVE BOT"
+            : action === "tool"
+              ? "NEEDS YOU · APPROVE TOOL CALL"
+              : "NEEDS YOU · QUESTION"}
         </span>
         {answered ? (
           <span className="font-normal text-muted-foreground">Queued · runs after the current reply</span>

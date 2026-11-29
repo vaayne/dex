@@ -123,3 +123,10 @@ WHERE task_entries.id > ? ORDER BY task_entries.id LIMIT 1;
 UPDATE plugins SET hook_cursor = sqlc.arg(cursor), hook_failures = sqlc.arg(failures), hook_error = sqlc.arg(error)
 WHERE name = sqlc.arg(name) AND generation = sqlc.arg(generation) AND enabled = 1
   AND hook_cursor = sqlc.arg(prev_cursor) AND hook_failures = sqlc.arg(prev_failures);
+
+-- name: ListToolPolicies :many
+-- The enabled toolBefore policies that decide calls of the tool, in name order.
+SELECT name, package, digest, config FROM plugins
+WHERE enabled = 1 AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'toolBefore')
+  AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.toolBefore.tools') WHERE value = CAST(sqlc.arg(tool) AS TEXT))
+ORDER BY name;

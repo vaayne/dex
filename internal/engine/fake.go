@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 
 func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "think", "mixed", "files"} {
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "think", "mixed", "files", "tool-retry"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
 	}
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000})
@@ -104,6 +105,8 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 				}
 			}
 			return fakeCall(name, args), nil
+		case "tool-retry":
+			return fakeRetry(t, strings.TrimSuffix(text, inputSuffix), inputSuffix)
 		case "files":
 			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName == "deliver_file" {
 				return fakeText("files: done"), nil
@@ -210,6 +213,73 @@ func fakeText(text string) ai.AssistantMessage {
 func fakeCall(name string, args map[string]any) ai.AssistantMessage {
 	return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall(name, args, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"})
 }
+
+// fakeRetry is faux/tool for approvals. An answer to a Question repeats the call of the last
+// message that was not an answer. "twice <name> <JSON>" makes the same call twice in one message.
+// The reply joins the results of the turn in call order.
+func fakeRetry(t ai.TranscriptContext, text, inputSuffix string) (ai.AssistantMessage, error) {
+	messages := t.Messages()
+	start := len(messages)
+	for i, message := range slices.Backward(messages) {
+		if _, ok := message.(ai.UserMessage); ok {
+			start = i
+			break
+		}
+	}
+	for i := start - 1; strings.HasPrefix(text, answerTextPrefix) && i >= 0; i-- {
+		if user, ok := messages[i].(ai.UserMessage); ok {
+			if prior := strings.TrimSuffix(fakeUserText(user), inputSuffix); !strings.HasPrefix(prior, answerTextPrefix) {
+				text = prior
+			}
+		}
+	}
+	calls := 1
+	if rest, ok := strings.CutPrefix(text, "twice "); ok {
+		calls, text = 2, rest
+	}
+	name, argsText, hasArgs := strings.Cut(text, " ")
+	var results []string
+	for _, message := range messages[start:] {
+		if result, ok := message.(ai.ToolResultMessage); ok && result.ToolName == name {
+			prefix := "tool: "
+			if result.IsError {
+				prefix = "tool error: "
+			}
+			results = append(results, prefix+strings.TrimSpace(ai.ContentText(result.Content, "")))
+		}
+	}
+	if len(results) > 0 {
+		return fakeText(strings.Join(results, "\n")), nil
+	}
+	if !fakeExposed(t, name) && !slices.ContainsFunc(messages[start:], func(m ai.Message) bool { _, ok := m.(ai.ToolResultMessage); return ok }) {
+		return fakeCall("tool_search", map[string]any{"query": name}), nil
+	}
+	args := map[string]any{}
+	if hasArgs {
+		if err := json.Unmarshal([]byte(argsText), &args); err != nil {
+			return ai.AssistantMessage{}, fmt.Errorf("faux/tool-retry requires JSON arguments")
+		}
+	}
+	blocks := ai.FauxContentBlocks{}
+	for range calls {
+		blocks = append(blocks, ai.FauxToolCall(name, args, nil))
+	}
+	return ai.FauxAssistantMessage(blocks, ai.FauxAssistantMessageOptions{StopReason: "toolUse"}), nil
+}
+
+// answerTextPrefix starts the input of an answer to a Question.
+const answerTextPrefix = "Answer to: "
+
+func fakeUserText(m ai.UserMessage) string {
+	switch c := m.Content.(type) {
+	case ai.UserText:
+		return string(c)
+	case ai.UserContentBlocks:
+		return ai.ContentText(c, "")
+	}
+	return ""
+}
+
 func lastUserText(t ai.TranscriptContext) string {
 	for i := t.Len() - 1; i >= 0; i-- {
 		if m, ok := t.At(i).(ai.UserMessage); ok {

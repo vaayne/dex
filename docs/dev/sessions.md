@@ -182,6 +182,41 @@ The settle worker takes the Session delivery gate before it settles an aborted
 input. A withdraw holds the same lock, so a withdrawn channel message never gets
 a "no answer" reply.
 
+### Tool approval
+
+A [tool policy](plugins.md#tool-policies) that returns `ask` denies the call.
+In the same writer transaction, `ToolApprove` saves a Question with the
+action `tool` in the Session of the call, under the rules of `ask_user`: an
+active source input in Main or a top-level Web Session, and no other active
+Question. The tool key of the call is the Question key, so a rerun of the call
+after a restart gets the same Question. A child, Automation, or archived
+Session, or a Session with another Question, gets a tool error and no
+Question. **Nothing runs until the Owner approves.**
+
+`questions.approval` stores the tool name, the SHA-256 of the deterministic
+JSON of the effective arguments, and for a plugin tool the plugin name,
+package digest, plugin generation, Source ID, and Source generation. The
+options are `Allow <tool> once` and `Deny`. The answer is a normal Inbox
+answer. Its receipt transaction stores the outcome, as for an archive
+Question: only an answer from an Owner origin with the exact approve text
+approves. A Task, Automation, or other non-Owner origin does not approve.
+The model reads `dex: Approved once. Retry the same <tool> call with the same
+arguments now.`
+
+The gate allows one call when the policies ask again and all of these hold in
+one writer transaction: the current Question of the caller's Session is an
+approved `tool` Question of the same Bot, its answer is a run input of the
+call and is still `pending`, and the tool, the arguments digest, and the
+plugin state equal the saved approval. Dex then sets `usedBy` in
+`questions.approval` to the native operation key of the call. A rerun of the
+same call after a restart matches the key and runs. A second call, a call
+with other arguments, or a call after a plugin or Source change asks again
+and replaces the approval. Another Session or another run cannot use the
+approval, because the Question belongs to the Session and the answer must be
+an input of the run. A deny of any policy wins over an approval, because the
+gate asks for the approval only after every policy returns. The settlement of
+the answer consumes the Question, so an approval ends with its run.
+
 ## Internal delegation
 
 Main is a front desk. A person waits for each main reply. A channel receives

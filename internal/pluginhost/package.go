@@ -39,7 +39,12 @@ var (
 	secretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	// A plugin name has no underscore, so <plugin>_<tool> names cannot collide between plugins.
 	toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	// policyTool is an exact model tool name that a toolBefore policy decides.
+	policyTool = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
 )
+
+// maxPolicyTools bounds the tools of one toolBefore policy.
+const maxPolicyTools = 32
 
 // Builtin supplies one embedded package without an import from the host to the plugin.
 type Builtin struct {
@@ -180,8 +185,11 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 			return m, errors.New("each event type requires a list of distinct rights: createTask or resolveWait")
 		}
 	}
-	if !validSet(hooks(m), func(h api.PluginHook) bool { return h == api.TaskChanged }) {
-		return m, errors.New("hooks can list only task.changed")
+	if !validSet(hooks(m), func(h api.PluginHook) bool { return h == api.TaskChanged || h == api.ToolBefore }) {
+		return m, errors.New("hooks can list task.changed and toolBefore")
+	}
+	if hasPolicy(m) != (m.ToolBefore != nil) || m.ToolBefore != nil && (len(m.ToolBefore.Tools) == 0 || len(m.ToolBefore.Tools) > maxPolicyTools || !validSet(m.ToolBefore.Tools, policyTool.MatchString)) {
+		return m, errors.New("the toolBefore Hook requires toolBefore.tools: 1 to 32 distinct exact tool names, and toolBefore requires the Hook")
 	}
 	return m, checkTools(m)
 }
@@ -195,6 +203,17 @@ func hooks(m api.PluginManifest) []api.PluginHook {
 
 // hasHook reports whether the manifest declares the task.changed Hook.
 func hasHook(m api.PluginManifest) bool { return slices.Contains(hooks(m), api.TaskChanged) }
+
+// hasPolicy reports whether the manifest declares the toolBefore Hook.
+func hasPolicy(m api.PluginManifest) bool { return slices.Contains(hooks(m), api.ToolBefore) }
+
+// policyTools are the tool names that the toolBefore Hook decides.
+func policyTools(m api.PluginManifest) []string {
+	if m.ToolBefore == nil {
+		return []string{}
+	}
+	return m.ToolBefore.Tools
+}
 
 func tools(m api.PluginManifest) []api.PluginTool {
 	if m.Tools == nil {
@@ -269,7 +288,7 @@ func permissions(m api.PluginManifest) api.PluginPermissions {
 	for _, tool := range tools(m) {
 		names = append(names, tool.Name)
 	}
-	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events, Tools: names, Hooks: hooks(m)}
+	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events, Tools: names, Hooks: hooks(m), ToolPolicies: policyTools(m)}
 }
 
 func sameSet[T comparable](a, b []T) bool {
@@ -284,7 +303,7 @@ func sameSet[T comparable](a, b []T) bool {
 }
 
 func samePermissions(a, b api.PluginPermissions) bool {
-	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && sameSet(a.Tools, b.Tools) && sameSet(a.Hooks, b.Hooks) && b.Events != nil &&
+	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && sameSet(a.Tools, b.Tools) && sameSet(a.Hooks, b.Hooks) && sameSet(a.ToolPolicies, b.ToolPolicies) && b.Events != nil &&
 		maps.EqualFunc(a.Events, b.Events, func(a, b api.PluginEventPermission) bool { return sameSet(a.May, b.May) })
 }
 
