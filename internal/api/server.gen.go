@@ -1655,10 +1655,7 @@ type FeishuWebhookInput = feishu.WebhookConfig
 
 // Health defines model for Health.
 type Health struct {
-	DataDir string `json:"dataDir"`
-
-	// Plugins The names of the enabled plugins, for example github.
-	Plugins      []string     `json:"plugins"`
+	DataDir      string       `json:"dataDir"`
 	RuntimeReady bool         `json:"runtimeReady"`
 	StartedAt    int64        `json:"startedAt"`
 	Status       HealthStatus `json:"status"`
@@ -2551,19 +2548,6 @@ type SnapshotEvent struct {
 // SnapshotEventType defines model for SnapshotEvent.Type.
 type SnapshotEventType string
 
-// SourceSetting defines model for SourceSetting.
-type SourceSetting struct {
-	// Enabled The stored choice. dex reads it at start.
-	Enabled bool `json:"enabled"`
-
-	// Error Why an enabled plugin does not run
-	Error *string `json:"error,omitempty"`
-	Name  string  `json:"name"`
-
-	// Running The plugin runs in this process.
-	Running bool `json:"running"`
-}
-
 // SshConfigDiscovery defines model for SshConfigDiscovery.
 type SshConfigDiscovery struct {
 	Hosts         []SshHostEntry `json:"hosts"`
@@ -3320,11 +3304,6 @@ type SetPluginSourceSecretJSONBody struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// SetSourceEnabledJSONBody defines parameters for SetSourceEnabled.
-type SetSourceEnabledJSONBody struct {
-	Enabled bool `json:"enabled"`
-}
-
 // GetSystemLogsParams defines parameters for GetSystemLogs.
 type GetSystemLogsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -3535,9 +3514,6 @@ type ProbeRunnerJSONRequestBody = RunnerProbeInput
 
 // UpdateRunnerJSONRequestBody defines body for UpdateRunner for application/json ContentType.
 type UpdateRunnerJSONRequestBody = RunnerInput
-
-// SetSourceEnabledJSONRequestBody defines body for SetSourceEnabled for application/json ContentType.
-type SetSourceEnabledJSONRequestBody SetSourceEnabledJSONBody
 
 // RestartSystemJSONRequestBody defines body for RestartSystem for application/json ContentType.
 type RestartSystemJSONRequestBody RestartSystemJSONBody
@@ -4547,12 +4523,6 @@ type ServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
-
-	// (GET /api/settings/sources)
-	ListSources(w http.ResponseWriter, r *http.Request)
-
-	// (PUT /api/settings/sources/{name})
-	SetSourceEnabled(w http.ResponseWriter, r *http.Request, name string)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(w http.ResponseWriter, r *http.Request)
@@ -8041,46 +8011,6 @@ func (siw *ServerInterfaceWrapper) TestRunner(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// ListSources operation middleware
-func (siw *ServerInterfaceWrapper) ListSources(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSources(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetSourceEnabled operation middleware
-func (siw *ServerInterfaceWrapper) SetSourceEnabled(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "name" -------------
-	var name string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSourceEnabled(w, r, name)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // BackupSystemDatabase operation middleware
 func (siw *ServerInterfaceWrapper) BackupSystemDatabase(w http.ResponseWriter, r *http.Request) {
 
@@ -9029,8 +8959,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}", wrapper.GetPluginSource)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}", wrapper.UpdatePluginSource)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}", wrapper.SetPluginSourceSecret)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources", wrapper.ListSources)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{name}", wrapper.SetSourceEnabled)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
@@ -15781,80 +15709,6 @@ func (response TestRunnerdefaultJSONResponse) VisitTestRunnerResponse(w http.Res
 	return err
 }
 
-type ListSourcesRequestObject struct {
-}
-
-type ListSourcesResponseObject interface {
-	VisitListSourcesResponse(w http.ResponseWriter) error
-}
-
-type ListSources200JSONResponse struct {
-	Sources []SourceSetting `json:"sources"`
-}
-
-func (response ListSources200JSONResponse) VisitListSourcesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSourcesdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListSourcesdefaultJSONResponse) VisitListSourcesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSourceEnabledRequestObject struct {
-	Name string `json:"name"`
-	Body *SetSourceEnabledJSONRequestBody
-}
-
-type SetSourceEnabledResponseObject interface {
-	VisitSetSourceEnabledResponse(w http.ResponseWriter) error
-}
-
-type SetSourceEnabled204Response struct {
-}
-
-func (response SetSourceEnabled204Response) VisitSetSourceEnabledResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetSourceEnableddefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response SetSourceEnableddefaultJSONResponse) VisitSetSourceEnabledResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type BackupSystemDatabaseRequestObject struct {
 }
 
@@ -17606,12 +17460,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/settings/runners/{runnerId}/test)
 	TestRunner(ctx context.Context, request TestRunnerRequestObject) (TestRunnerResponseObject, error)
-
-	// (GET /api/settings/sources)
-	ListSources(ctx context.Context, request ListSourcesRequestObject) (ListSourcesResponseObject, error)
-
-	// (PUT /api/settings/sources/{name})
-	SetSourceEnabled(ctx context.Context, request SetSourceEnabledRequestObject) (SetSourceEnabledResponseObject, error)
 
 	// (POST /api/system/backup)
 	BackupSystemDatabase(ctx context.Context, request BackupSystemDatabaseRequestObject) (BackupSystemDatabaseResponseObject, error)
@@ -21168,63 +21016,6 @@ func (sh *strictHandler) TestRunner(w http.ResponseWriter, r *http.Request, runn
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TestRunnerResponseObject); ok {
 		if err := validResponse.VisitTestRunnerResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSources operation middleware
-func (sh *strictHandler) ListSources(w http.ResponseWriter, r *http.Request) {
-	var request ListSourcesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListSources(ctx, request.(ListSourcesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSources")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSourcesResponseObject); ok {
-		if err := validResponse.VisitListSourcesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetSourceEnabled operation middleware
-func (sh *strictHandler) SetSourceEnabled(w http.ResponseWriter, r *http.Request, name string) {
-	var request SetSourceEnabledRequestObject
-
-	request.Name = name
-
-	var body SetSourceEnabledJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetSourceEnabled(ctx, request.(SetSourceEnabledRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSourceEnabled")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSourceEnabledResponseObject); ok {
-		if err := validResponse.VisitSetSourceEnabledResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

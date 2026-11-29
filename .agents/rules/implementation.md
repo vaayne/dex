@@ -44,9 +44,8 @@ The server and native app share the root `go.mod`. The root
 | `internal/pluginhost`        | JS install, settings, Sources, webhook, poll, and Hook runtime, and `dex.fetch`     |
 | `internal/publichttp`        | Dialer that connects only to public addresses, for MCP OAuth and `dex.fetch`        |
 | `internal/vmbudget`          | Process-wide PiG compiler VM budget for plugins and model code mode                 |
-| `internal/plugin`            | Legacy Go adapter seam for GitHub and Email, to be removed                          |
-| `plugins/<name>`             | A built-in JS package or legacy Go adapter. `internal/app` does not import it       |
-| `plugins/builtin`            | Embedded JS packages and legacy factories for the server and local workspace        |
+| `plugins/<name>`             | A built-in JS package. `internal/app` does not import it                            |
+| `plugins/builtin`            | Embedded JS packages for the server and local workspace                             |
 | `apps/web`                   | React UI, built into `apps/web/dist` and embedded                                   |
 | `apps/native`                | Native app entry, theme, and workspace selection                                    |
 | `apps/native/internal/inapp` | Local workspace runtime with no HTTP listener                                       |
@@ -119,12 +118,11 @@ peer prefixes.
   receipt commits and maintenance confirmation.
 - Reload replaces only the selected bot's resources. Tools and stdio MCP
   receive an explicit environment. Do not change the dex process environment.
-- Do not edit generated code: `internal/db/sqlc/` and `plugins/*/store/`
-  (`mise run generate:db`), `internal/api/server.gen.go`,
-  `plugins/*/api/server.gen.go`, and `apps/web/src/api/generated/`
+- Do not edit generated code: `internal/db/sqlc/` (`mise run generate:db`),
+  `internal/api/server.gen.go`, and `apps/web/src/api/generated/`
   (`mise run generate:api`).
 - `api/openapi.yaml` owns the generated HTTP contract. Change it first, then
-  generate. Tag each plugin operation with the plugin name. When a schema uses
+  generate. When a schema uses
   `x-go-type`, keep its fields and the Go type's JSON tags in sync.
 - A fix covers every entry point with the same failure mechanism. Search for
   the pattern, and re-check the callers, the stored data, and the tests that

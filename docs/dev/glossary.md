@@ -45,7 +45,7 @@ storage, and execution boundaries.
   declarations and for finding new entries. Bot Integrations shows the
   effective Skills and MCP connections for that Bot, and the Owner selects
   the plugin tools of the Bot there. Settings lists Sources.
-- **Settings**: Global General, Providers, Runners, Secrets, Integrations,
+- **Settings**: Global General, Providers, Runners, Secrets, Plugins,
   Archived, and About pages.
 
 ## Session features
@@ -81,12 +81,11 @@ storage, and execution boundaries.
   method that the Add dialog fills in.
 - **MCP Registry**: The public directory of MCP servers. Dex lists current
   versions and can add compatible Streamable HTTP remotes from the directory.
-- **Plugin**: An optional adapter that translates webhook deliveries into
-  Events. The Owner installs JS packages in Settings. GitHub and Email still
-  use the legacy Go adapters.
+- **Plugin**: An optional JS package that translates webhook deliveries and
+  polled pages into Events. The Owner installs it in Settings → Plugins.
 - **Source**: An inbound event feed. A JS Source has its own webhook URL,
-  settings, credentials, and Event namespace. JS Source switches take effect
-  immediately. Legacy Go adapter switches apply at restart.
+  settings, credentials, and Event namespace. Source switches take effect
+  immediately.
 
 ## Internal terms
 
@@ -121,4 +120,3 @@ storage, and execution boundaries.
 | Plugin, Source                  | Settings → Plugins                                   | `/api/settings/plugins`, `/hooks/{sourceId}`, `plugins`, `plugin_sources`, `internal/pluginhost`                                |
 | Plugin Hook                     | Settings → Plugins, Hooks                            | `task.changed`, `plugins.hook_cursor`, `internal/pluginhost/hooks.go`; not the `/hooks/{sourceId}` webhook route                |
 | Tool policy, tool approval      | Settings → Plugins, Tool policies; Question card     | `toolBefore`, `tool-gate` extension, `questions.approval`, `internal/pluginhost/policy.go`, `internal/session/tool_approval.go` |
-| Legacy Go adapter               | Settings → Integrations                              | `/api/settings/sources`, `enabled_plugins`                                                                                      |

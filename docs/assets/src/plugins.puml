@@ -53,14 +53,12 @@ title Dex plugin Triggers: how a delivery or a poll reaches Event storage
 top to bottom direction
 rectangle "Signed webhook sender" as sender
 rectangle "Owner\nSettings → Plugins" as owner
-rectangle "GitHub / Email senders" as legacySender
 rectangle "Public HTTPS API\nOrigins the Owner confirmed" as upstream
 package "Dex: one Go process" as runtime {
   rectangle "internal/pluginhost\nPackage, settings, and Source validation" as host
   rectangle "Poll job\nOne due Source at a time" as poller
   rectangle "PiG compiler\nFresh plugin VM per call" as vm
   rectangle "internal/vmbudget\n4 slots shared with model code mode" as budget
-  rectangle "Legacy Go adapters\nGitHub / Email" as legacy
   rectangle "internal/event\nReceipts, Events, and holds" as eventstore
   rectangle "Task Ledger\nLinks, waits, Timeline, and wakes" as ledger
 }
@@ -68,7 +66,6 @@ database "control.sqlite\nPackages, Sources, and Events" as db
 folder "Encrypted vault\nSource credentials" as vault
 sender --> host : POST /hooks/<sourceId>
 owner --> host : /api/settings/plugins
-legacySender --> legacy : /hooks/<name>/...
 poller --> host : Due Source
 host --> vm : Body or cursor + scoped Source data
 vm --> upstream : dex.fetch (poll and Tool; no webhook fetch)
@@ -76,7 +73,6 @@ vm --> budget : Non-blocking admission
 host --> vault : Declared secrets only
 host --> db : Package and settings writes
 host --> eventstore : Validate the page; AcceptBatch with the cursor
-legacy --> eventstore : Accept
 eventstore --> ledger : Route in the same transaction
 eventstore --> db : Store Event and receipt
 ledger --> db : Store Task changes

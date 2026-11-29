@@ -11,6 +11,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
@@ -48,11 +49,11 @@ func TestUserMainRunsAPendingTaskAlertOnceWhenTheRunnerReturns(t *testing.T) {
 	bot.RunnerID = machine.ID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	secret := strings.Repeat("r", 40)
-	d.must(t, http.MethodPut, "/api/plugins/github/webhooks/10", map[string]string{"secret": secret, "issueBotId": "default"}, nil, http.StatusNoContent)
-	issue := `{"action":"opened","repository":{"id":10},"issue":{"id":17,"number":1,"user":{"login":"maintainer"},"author_association":"MEMBER","title":"Fix login","html_url":"https://github.com/o/r/issues/1","created_at":"2026-11-21T02:00:00Z"}}`
+	source := webhookSource(t, d, api.PluginSourceSettings{Name: "Issues", TaskBotId: "default"}, secret)
+	issue := webhookEvent{Type: "issue.opened", ChangeKey: "issue:17", Objects: []webhookObject{{Type: "issue", Key: "1"}}, Title: "Fix login"}
 
-	// When an Issue opens a Task while the runner is away, and the controller restarts.
-	deliverGitHub(t, d, secret, "issue-1", "issues", issue)
+	// When a Source opens a Task while the runner is away, and the controller restarts.
+	deliverWebhook(t, d, source, secret, "issue-1", issue)
 	if got := pendingTaskAlerts(t, dir); len(got) != 1 {
 		t.Fatalf("Main must keep one pending Task alert: %q", got)
 	}
@@ -101,7 +102,7 @@ func TestUserMainRunsAPendingTaskAlertOnceWhenTheRunnerReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitResultSubmission(t, conn, alertID, "done")
-	deliverGitHub(t, d, secret, "issue-1-again", "issues", issue)
+	deliverWebhook(t, d, source, secret, "issue-1-again", issue)
 	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake'`); got != 1 {
 		t.Fatalf("Main has %d Task alerts, want one", got)
 	}

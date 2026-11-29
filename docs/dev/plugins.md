@@ -7,7 +7,7 @@ Hook can decide tool calls before they run. The Owner installs, enables, and con
 **Settings → Plugins**. A built-in package is available to install. Dex does
 not install it automatically.
 
-![JS plugin Trigger data flow, legacy adapters, and Event intake](../assets/plugins.png)
+![JS plugin Trigger data flow and Event intake](../assets/plugins.png)
 
 Source: [plugins.puml](../assets/src/plugins.puml).
 
@@ -25,7 +25,7 @@ for a complete example.
 
 The manifest declares API version `1`, a lowercase name, a version, the
 config JSON Schema and secret names, optional network origins, and a
-trigger. The name `email` is reserved for the Go adapter. The trigger
+trigger. The name `email` is reserved. The trigger
 declares a webhook with `maxBody`, a poll with `intervalSeconds`, or both.
 It also declares object types and an event type map with a `may` array for
 each type. `fetch.origins` lists at most 16 HTTPS origins in the form
@@ -378,116 +378,37 @@ check suites for one repository per Source. Set `repository` to
   after a restart, so the model must check for the comment.
 - `check_suite.completed` is record-only. Its change key includes the suite
   ID and its update time. Dex does not hold a suite whose PRs match
-  different Tasks. The legacy Go adapter holds such a suite as a conflict.
-  The JS plugin gets no new right for this.
+  different Tasks. The JS plugin gets no new right for this.
 
-The JS plugin and the legacy Go adapter can run side by side. They use
-different namespaces (`github/<sourceId>` and `github.com/repository/<id>`)
-and different hook paths, so they never write the same Source. Do not send
-the same repository to both, because each records its own Events. The JS
-plugin does not create Tasks from issues. Attach its held Events from Board,
-or link a PR to a Task with `github_comment`. A later change moves the legacy adapter data to
-the JS plugin and removes the Go adapter.
+The JS plugin does not create Tasks from issues. Attach its held Events from
+Board, or link a PR to a Task with `github_comment`.
 
-## Legacy Go plugins
+## Removed Go plugins
 
-Dex is removing the `internal/plugin` seam. GitHub and Email still use it
-and run on the old routes. The Owner can turn either one on or off in
-**Settings → Integrations**. These changes take effect at restart. A disabled
-Go plugin does not mount routes, jobs, or tools. Its data stays. The legacy
-settings API at `/api/settings/sources` lists Go plugins only. `/api/health`
-lists the Go plugins that are running.
+Dex no longer has the Go GitHub and Email adapters or the `internal/plugin`
+seam. Their routes, polls, tools, settings API, and **Settings →
+Integrations** page are gone. The old page opens **Settings → Plugins**.
+`/api/health` no longer lists plugins. The name `email` stays reserved, so a
+JS plugin cannot use the old `email/<sourceId>` namespaces.
 
-### Plugin migrations
+Migration `20261129180000_retire_go_plugins` runs once at start:
 
-Legacy Go adapters own `plugins/<name>/migrations` and
-`plugin_<name>_<table>` tables. Dex applies those migrations at start only
-for an enabled Go adapter. Each adapter has an independent version sequence
-in `applied_plugin_migrations`. A failed migration prevents that adapter
-from starting. The core and other plugins still run. The JS plugin host
-uses the core `plugins` and `plugin_sources` tables. JS plugins cannot add
-tables.
+- It closes each open wait in a `github.com/repository/*` or `email/*`
+  namespace. Each affected Task gets one system note for each plugin, such
+  as "Closed waits because Dex removed the legacy GitHub plugin." Waits that
+  are resolved or already closed stay as they are. Waits of JS plugins, such
+  as `github/<sourceId>` and `webhook/<sourceId>`, stay open.
+- It drops the `plugin_github_*` and `plugin_email_*` tables, their older
+  names without the prefix, `enabled_plugins`, and `applied_plugin_migrations`.
+  This deletes the old Webhook secrets, review pull tokens, Email Sources,
+  and IMAP passwords. Back up `control.sqlite` before the upgrade if you need
+  them. A downgrade does not restore them.
+- It keeps the Events, receipts, holds, Task links, and Timeline entries of
+  the old namespaces. Task detail shows those links and their closed waits,
+  and Board still shows held old Events.
 
-### GitHub
-
-The GitHub review adapter accepts a signed Webhook or a page from the
-GitHub REST API. Both use the repository ID as the namespace and the review
-ID as the change key. A submitted review identifies the PR, the commit, and
-the submission time. The adapter skips pending and dismissed reviews. Dex
-records the author login and association. Reviews from `OWNER`, `MEMBER`,
-and `COLLABORATOR` authors with a login can resolve a wait. Other reviews
-can add to a linked Task's Timeline. External Timeline entries carry an Event ID.
-
-A signed `check_suite` delivery with the `completed` action can add one
-Timeline entry to the Task linked to its PRs. If the PRs match different
-Tasks, Dex holds the Event as a conflict. The entry gives the app and the
-conclusion. The change key includes the suite ID and its update time. A
-rerun adds a new entry, and a redelivery adds nothing. CI events are record-only.
-They cannot create a Task, resolve a wait, send a Task alert, or be held as
-unmatched. GitHub lists no PR for a branch in a fork, and Pull does not read
-checks, so Dex does not record those suites.
-
-The adapter accepts signed deliveries at `POST /hooks/github/{repositoryId}`.
-Use `PUT /api/plugins/github/webhooks/{repositoryId}` to save or rotate the
-write-only secret. Use `DELETE` to disable that hook. Set `issueBotId` to
-create Tasks from `issues.opened` when the author has the required rights.
-Dex finds the existing Issue link or commits a new Task, link, and Event
-in one transaction. The issue title and body are Timeline data. Set
-`holdUnmatched` to hold qualifying events that match no Task. The poller
-reads that choice from the Webhook settings for the repository.
-
-The hook does not accept the management token as a signature. It accepts a
-body of at most 2 MiB and returns `204` after commit or when a signed delivery
-needs no action. A failed write returns `503`. Expose only the hook through a
-public HTTPS proxy. Keep the management routes private.
-
-Use `PUT /api/plugins/github/review-pulls/{repositoryId}/{pullNumber}` to save a
-write-only GitHub token for a PR. Use `DELETE` to stop the poll. Dex polls
-once per minute, reads up to 20 pages, and saves the ETag only after all
-entries commit and the result fits in one non-full page. A failed pull
-preserves its checkpoint. A retry does not duplicate committed reviews.
-
-The Owner can link a PR and add a review wait through
-`PUT /api/plugins/github/bots/{botId}/tasks/{taskId}/pull`. A review must match
-the wait's revision and arrive after its boundary. Set `wait.alert` to `true`
-to send a Task alert when the review arrives. Binding does not start a run.
-
-### Email
-
-The Email adapter is off by default. A forwarding service posts a raw RFC
-5322 message at `POST /hooks/email/{sourceId}` using the same delivery and
-signature headers as the signed Webhook. The Owner saves a Source with
-`PUT /api/plugins/email/sources/{sourceId}` and disables it with `DELETE`.
-The namespace is `email/<sourceId>`, and the author class is `SOURCE`.
-
-Dex deduplicates `email.received` by Message-ID. Message-ID, In-Reply-To,
-and References supply up to 16 `message` objects, newest first. A key above
-200 bytes becomes its SHA-256 hash. The Subject is the Task title. Dex reads
-the first `text/plain` part, decodes quoted-printable and Base64, and drops
-HTML parts, files, and bytes that are not UTF-8. The From header stays in
-text only, because the sender can forge it.
-
-Set `taskBotId` to create a Task for a new thread, which has one object.
-A reply finds the Task of a linked reference. References to different Tasks
-cause a conflict. A reply to an unknown thread has more than one object,
-so Dex holds it with `holdUnmatched` or ignores it. A message above 2 MiB
-gets `413`.
-
-#### IMAP Pull
-
-Use `PUT /api/plugins/email/sources/{sourceId}/imap` to add a read-only IMAP
-pull with the address, user name, write-only app password, and folder
-(default `INBOX`). Use `DELETE` to stop the pull. Deleting the Source also
-deletes its pull.
-
-- Address: `imaps://host[:port]` (default port 993, TLS 1.2 or later).
-  Dex accepts `imap://` only on loopback.
-- Read-only: Dex uses `EXAMINE` and `BODY.PEEK`. It does not set `\Seen` or
-  change the mailbox.
-- Start: The first run and each UIDVALIDITY change start after the newest
-  message. Dex does not import old mail.
-- Cursor: Dex stores the last UID it handled and reads up to 50 messages per
-  minute. A network or store error preserves the cursor. Dex skips a message
-  above 2 MiB or an invalid message with a warning.
-- Dedupe: Pull and the hook share the Message-ID as their change key.
-- Saving the settings resets the cursor.
+Dex does not copy old settings or credentials to the JS `github` plugin and
+does not install it. To continue, the Owner installs the JS plugin, adds a
+Source, and enters a new secret and token. The JS plugin does not create
+Tasks from `issues.opened`, and no production path adds a Task wait. Dex has
+no Email plugin.

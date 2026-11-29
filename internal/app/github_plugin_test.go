@@ -182,13 +182,6 @@ func TestUserTracksAGitHubReviewOnceByWebhookAndPoll(t *testing.T) {
 	if len(held.Events) != 0 || held.Total != 0 {
 		t.Fatalf("a record-only GitHub Event must not go to Board: %+v", held.Events)
 	}
-
-	// And the legacy GitHub integration keeps its own settings.
-	var legacy api.ListSources200JSONResponse
-	admin(http.MethodGet, "/api/settings/sources", nil, &legacy, http.StatusOK)
-	if !slices.ContainsFunc(legacy.Sources, func(s api.SourceSetting) bool { return s.Name == "github" }) {
-		t.Fatalf("the legacy GitHub integration disappeared: %+v", legacy.Sources)
-	}
 }
 
 func githubPluginDelivery(t *testing.T, d *dex, path, secret, delivery, kind, body string, want int) {

@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
-
-	"github.com/recally-io/dex/internal/db"
 )
 
 func TestUserKeepsWebhookHistoryWhenLegacySourcesAreRemoved(t *testing.T) {
@@ -52,16 +50,13 @@ func TestUserKeepsWebhookHistoryWhenLegacySourcesAreRemoved(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
 
-	// When Dex opens the workspace, it removes credentials and closes only legacy open waits.
-	conn, err := db.Open(ctx, path)
-	if err != nil {
+	// When the plugin host migration runs, it removes credentials and closes only legacy open waits.
+	// A later migration removes the Go plugins; go_plugins_removal_upgrade_test.go checks it.
+	if _, err := provider.UpTo(ctx, 20261129053255); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := old
 	assertTaskBoardRows(t, conn, `SELECT name FROM sqlite_schema WHERE name IN ('webhook_sources','plugin_webhook_sources')`)
 	assertTaskBoardRows(t, conn, `SELECT name FROM enabled_plugins WHERE name='webhook'`)
 	assertTaskBoardRows(t, conn, `SELECT plugin FROM applied_plugin_migrations WHERE plugin='webhook'`)

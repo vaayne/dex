@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Keep the chat input at a readable size on iPhone in Safari and the app (#379, #381).
 
+### Removed
+
+- **Go GitHub and Email plugins**: Remove the old adapters, their routes, tools, and **Settings → Integrations** page. The upgrade drops their settings and credentials, so back up `control.sqlite` first if you need them. It keeps their Task history, links, and held Events, and closes their open waits with a Timeline note. Install the JS GitHub plugin from **Settings → Plugins** and enter new credentials. It does not create Tasks from new issues. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#411).
+
 ## [v0.20.0] - 2026-11-27
 
 This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0.20.0-rc.7`.

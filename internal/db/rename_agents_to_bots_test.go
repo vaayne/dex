@@ -6,11 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/plugin"
 )
 
 const beforeBotRename = 20261126095120
@@ -37,15 +34,31 @@ func TestUserKeepsBotDataAcrossRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	execBotSQL(t, conn, string(fixture))
-	for name, source := range botRenamePlugins {
-		const firstMigration = "migrations/00001_tables.sql"
-		content, err := os.ReadFile(filepath.Join("..", "..", "plugins", name, firstMigration))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := plugin.Migrate(ctx, conn, name, fstest.MapFS{firstMigration: {Data: content}}); err != nil {
-			t.Fatal(err)
-		}
+	// The legacy Go plugins made these tables with their first migration.
+	execBotSQL(t, conn, `
+CREATE TABLE plugin_github_webhook_settings (
+  repository_id INTEGER PRIMARY KEY CHECK (repository_id > 0),
+  secret TEXT NOT NULL CHECK (length(secret) BETWEEN 32 AND 256),
+  issue_agent_id TEXT REFERENCES agents(id),
+  hold_unmatched INTEGER NOT NULL DEFAULT 0 CHECK (hold_unmatched IN (0, 1))
+) STRICT;
+CREATE TABLE plugin_email_sources (
+  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 64 AND id NOT GLOB '*[^a-z0-9-]*' AND id NOT GLOB '-*'),
+  secret TEXT NOT NULL CHECK (length(secret) BETWEEN 32 AND 256),
+  task_agent_id TEXT REFERENCES agents(id),
+  hold_unmatched INTEGER NOT NULL DEFAULT 0 CHECK (hold_unmatched IN (0, 1))
+) STRICT;
+CREATE TABLE plugin_email_imap_pulls (
+  source_id TEXT PRIMARY KEY REFERENCES plugin_email_sources(id) ON DELETE CASCADE,
+  address TEXT NOT NULL CHECK (length(address) BETWEEN 1 AND 300),
+  username TEXT NOT NULL CHECK (length(username) BETWEEN 1 AND 320),
+  password TEXT NOT NULL CHECK (length(password) BETWEEN 1 AND 1024),
+  folder TEXT NOT NULL CHECK (length(folder) BETWEEN 1 AND 255),
+  configuration_id TEXT NOT NULL,
+  uid_validity INTEGER NOT NULL DEFAULT 0,
+  last_uid INTEGER NOT NULL DEFAULT 0
+) STRICT;`)
+	for _, source := range botRenamePlugins {
 		execBotSQL(t, conn, source.insert(source.oldColumn))
 	}
 	execBotSQL(t, conn, `INSERT INTO plugin_email_imap_pulls (source_id, address, username, password, folder, configuration_id, uid_validity, last_uid)
@@ -109,34 +122,12 @@ VALUES ('source', 'example.invalid:993', 'fixture', 'secret', 'INBOX', 'config',
 		})
 	}
 
-	for name, source := range botRenamePlugins {
-		if err := plugin.Migrate(ctx, conn, name, os.DirFS(filepath.Join("..", "..", "plugins", name))); err != nil {
-			t.Fatal(err)
-		}
-		checkBotSQL(t, conn, `SELECT `+source.newColumn+` FROM `+source.table, "fixture")
-	}
-	checkBotSQL(t, conn, `SELECT uid_validity || ':' || last_uid FROM plugin_email_imap_pulls`, "123:456")
-	checkBotRenameIntegrity(t, conn)
-}
-
-func TestUserCanEnableBotPluginsOnNewInstall(t *testing.T) {
-	t.Parallel()
-	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))
-	if err != nil {
+	// Then the later migrations drop the legacy plugin tables, and the references stay valid.
+	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	execBotSQL(t, conn, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('fixture', 'Fixture', '', '', 1)`)
-	for name, source := range botRenamePlugins {
-		t.Run(name, func(t *testing.T) {
-			if err := plugin.Migrate(t.Context(), conn, name, os.DirFS(filepath.Join("..", "..", "plugins", name))); err != nil {
-				t.Fatal(err)
-			}
-			execBotSQL(t, conn, source.insert(source.newColumn))
-			checkBotSQL(t, conn, `SELECT `+source.newColumn+` FROM `+source.table, "fixture")
-			checkBotRenameIntegrity(t, conn)
-		})
-	}
+	checkBotSQL(t, conn, `SELECT count(*) FROM sqlite_schema WHERE name GLOB 'plugin_github_*' OR name GLOB 'plugin_email_*'`, "0")
+	checkBotRenameIntegrity(t, conn)
 }
 
 var botRenamePlugins = map[string]struct {

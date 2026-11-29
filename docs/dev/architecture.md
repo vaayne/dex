@@ -53,8 +53,8 @@ pairings, Events, Tasks, and Questions. Core `plugins`, `plugin_sources`, and
 `bot_plugins` tables hold installed JS packages, their settings, and the
 plugins that each Bot selected for Tools. Each `plugins` row also keeps the
 Hook cursor, a `task_entries.id`. A `tool` Question keeps its one-call
-approval in `questions.approval`. The legacy Go adapters
-own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
+approval in `questions.approval`. Plugins cannot add tables. See
+[Removed Go plugins](plugins.md#removed-go-plugins) for the old adapter data.
 
 `internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
 the Task Ledger in the intake transaction. `internal/task` owns Task state,
@@ -135,7 +135,7 @@ and [Files](files.md) for detailed contracts and reload rules.
 ## Runtime modules
 
 `cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
-handler, embedded JS packages, and Go factories from `plugins/builtin` to
+handler and the embedded JS packages from `plugins/builtin` to
 `internal/app`. The app connects services without importing plugin
 implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
 each JS webhook, poll, Tool, or Hook call and shares four process-wide slots

@@ -211,8 +211,9 @@ stay in place. `POST /api/events/held/{eventId}/dismiss`
 hides the hold and keeps its record. Neither action resolves a wait or wakes
 Main.
 
-The GitHub Source tool `task_link_github_pull` can add a review wait that
-starts at call time. Set `alertMain: true` to wake Main when the review arrives.
+A JS Event can resolve an open wait. No production path adds a wait now. The
+upgrade that removed the Go plugins closed their open waits with a Timeline
+note. See [Removed Go plugins](plugins.md#removed-go-plugins).
 
 ## Coalesced Main wakes
 

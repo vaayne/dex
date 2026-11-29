@@ -30,7 +30,6 @@ func TestObjectSchemaWithoutRequiredEncodesEmptyArray(t *testing.T) {
 // Providers reject the whole request when one tool schema is invalid, so check every built-in tool.
 func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 	t.Parallel()
-	link := tasktools.TaskLinkTool{Name: "task_link_test", Properties: map[string]any{"n": map[string]any{"type": "integer"}}}
 	const id = "bot"
 	runtime := engine.ExtensionRuntime{BotID: id}
 	extensions := append(engine.BuiltInSchemaExtensions(),
@@ -39,7 +38,7 @@ func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 		session.WorkLoopExtension(), artifact.Extension(runtime, nil), session.FrontDeskExtension(),
 		session.OutboxExtension(id, session.OutboxTools{}), session.ChildOutboxExtension(id, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
 		session.AskUserExtension(id, nil), bot.ReadExtension(id, bot.Handlers{}), bot.ManageExtension(id, bot.Handlers{}),
-		tasktools.TaskExtension(id, tasktools.TaskTools{Links: []tasktools.TaskLinkTool{link}}),
+		tasktools.TaskExtension(id, tasktools.TaskTools{}),
 		session.ChildExtension(), session.DreamMessageExtension(id, nil), session.RoutineCheckInstructions(),
 	)
 	extensions = append(extensions, pairing.ChannelExtensions(id, pairing.ChannelTools{})...)

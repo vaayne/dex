@@ -76,13 +76,14 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(screen.getByRole("heading", name, { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "Secret vault", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "1Password", { exact: true })).toHaveCount(0);
-  await pages.getByRole("link", "Integrations", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings/integrations");
-  await expect(screen.getByRole("heading", "Sources", { exact: true })).toBeVisible();
+  // The legacy Source settings are gone. Their old address opens the plugin settings.
+  await expect(pages.getByRole("link", "Integrations", { exact: true })).toHaveCount(0);
   await pages.getByRole("link", "General", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Bot defaults", { exact: true })).toBeVisible();
   await expect(screen.getByRole("link", /^Switch workspace/)).toHaveCount(0);
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
+  await app.open("/settings/integrations");
+  await expect(browser).toHaveURL("/settings/plugins");
 });
 
 test("opens the four Bot settings pages", async ({ app, browser, screen }) => {

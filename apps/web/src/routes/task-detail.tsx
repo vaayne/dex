@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ExternalLink,
   GitBranch,
-  GitPullRequest,
   Link2,
   ListTree,
   MessageSquare,
@@ -17,7 +16,6 @@ import {
   UserCheck,
 } from "lucide-react";
 import {
-  getHealthOptions,
   getTaskOptions,
   listBotsOptions,
   listTaskExecutionsOptions,
@@ -65,7 +63,6 @@ import {
 import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
-import { GitHubPullForm } from "../plugins/github/pull-form";
 import { invalidateTasks } from "../lib/change-stream";
 import { isClosed, nextStatuses, statusLabel } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
@@ -73,7 +70,7 @@ import { newId } from "../lib/utils";
 
 class TaskConflict extends Error {}
 
-type ActiveDialog = "rename" | "reviewer" | "subtask" | "dependency" | "github" | null;
+type ActiveDialog = "rename" | "reviewer" | "subtask" | "dependency" | null;
 
 export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
@@ -118,7 +115,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   const { task } = detail;
   const open = !isClosed(task.status);
   const client = useQueryClient();
-  const health = useQuery(getHealthOptions());
   const [dialog, setDialog] = useState<ActiveDialog>(null);
 
   const botById = new Map<string | undefined, Bot>(bots.map((bot) => [bot.id, bot]));
@@ -157,8 +153,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     onSuccess: () => invalidateTasks(client),
   });
 
-  const canLinkGitHub = open && Boolean(health.data?.plugins.includes("github"));
-
   return (
     <FramedPage
       headerTitle="Board"
@@ -191,9 +185,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
             {detail.parentTask ? (
               <DropdownMenuItem onClick={() => setDialog("dependency")}>Add dependency</DropdownMenuItem>
             ) : null}
-            {canLinkGitHub ? (
-              <DropdownMenuItem onClick={() => setDialog("github")}>Link GitHub PR</DropdownMenuItem>
-            ) : null}
             <DropdownMenuSeparator />
             {open ? (
               <DropdownMenuItem
@@ -224,7 +215,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           pending={patchTask.isPending}
           canSplit={detail.canSplit}
           hasParent={Boolean(detail.parentTask)}
-          canLinkGitHub={canLinkGitHub}
           onPatch={(changes) => patchTask.mutate(changes)}
           onOpenDialog={setDialog}
         />
@@ -250,7 +240,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           externalRuns={externalRuns}
           open={open}
           canSplit={detail.canSplit}
-          canLinkGitHub={canLinkGitHub}
           onOpenDialog={setDialog}
         />
 
@@ -297,23 +286,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           onAdded={() => setDialog(null)}
         />
       ) : null}
-
-      {dialog === "github" ? (
-        <Modal
-          title="Link GitHub PR"
-          onClose={() => setDialog(null)}
-          footer={
-            <Button variant="ghost" onClick={() => setDialog(null)}>
-              Close
-            </Button>
-          }
-        >
-          <GitHubPullForm
-            path={{ botId: task.assigneeBotId, taskId: task.id }}
-            onLinked={() => setDialog(null)}
-          />
-        </Modal>
-      ) : null}
     </FramedPage>
   );
 }
@@ -336,7 +308,6 @@ function TaskPropertyStrip({
   pending,
   canSplit,
   hasParent,
-  canLinkGitHub,
   onPatch,
   onOpenDialog,
 }: {
@@ -347,7 +318,6 @@ function TaskPropertyStrip({
   pending: boolean;
   canSplit: boolean;
   hasParent: boolean;
-  canLinkGitHub: boolean;
   onPatch: (changes: TaskUpdate) => void;
   onOpenDialog: (dialog: ActiveDialog) => void;
 }) {
@@ -448,7 +418,7 @@ function TaskPropertyStrip({
         </span>
       </div>
 
-      {canSplit || hasParent || canLinkGitHub ? (
+      {canSplit || hasParent ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2">
           {canSplit ? (
             <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("subtask")}>
@@ -460,12 +430,6 @@ function TaskPropertyStrip({
             <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("dependency")}>
               <Plus className="size-3.5" />
               Dependency
-            </Button>
-          ) : null}
-          {canLinkGitHub ? (
-            <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("github")}>
-              <GitPullRequest className="size-3.5" />
-              Link PR
             </Button>
           ) : null}
         </div>
@@ -644,14 +608,12 @@ function TaskContextCards({
   externalRuns,
   open,
   canSplit,
-  canLinkGitHub,
   onOpenDialog,
 }: {
   detail: TaskDetail;
   externalRuns: TaskExecution[];
   open: boolean;
   canSplit: boolean;
-  canLinkGitHub: boolean;
   onOpenDialog: (dialog: ActiveDialog) => void;
 }) {
   const client = useQueryClient();
@@ -866,12 +828,6 @@ function TaskContextCards({
               <span>Links</span>
               <span className="font-mono">{detail.links.length}</span>
             </div>
-            {canLinkGitHub ? (
-              <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("github")}>
-                <Plus className="size-3" />
-                Link PR
-              </Button>
-            ) : null}
           </div>
           <ul className="divide-y divide-border/70">
             {detail.links.map((link) => (

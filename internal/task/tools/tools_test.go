@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -114,8 +115,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 			return err
 		}},
 		{"link from plugin alert", tasksvc.ErrForbidden, func() error {
-			_, err := s.Link(ctx, main("alert", "link-alert"), "link-fixture", task.Key, link)
-			return err
+			return pluginLink(ctx, s, main("alert", "link-alert"), task.Key, link)
 		}},
 		{"read by another Main", ErrInvalid, func() error {
 			_, err := s.Read(ctx, toolCall("other", 3, "other-user", "read"), TaskReadArgs{ID: task.Key})
@@ -143,7 +143,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if replay, err := s.Post(ctx, main("result", "post"), TaskPostArgs{ID: task.Key, Content: "Retry"}); err != nil || replay != entry {
 		t.Fatalf("replay: %+v, %v; want %+v", replay, err, entry)
 	}
-	if _, err := s.Link(ctx, main("result", "link-result"), "link-fixture", task.Key, link); err != nil {
+	if err := pluginLink(ctx, s, main("result", "link-result"), task.Key, link); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List(ctx, child, TaskListArgs{Status: "in_progress"})
@@ -325,4 +325,10 @@ func TestUserTaskReviewerWakesAssigneeAndRejectsStaleApproval(t *testing.T) {
 	if approved, err := s.Review(ctx, reviewer, approve); err != nil || approved.Status != "done" {
 		t.Fatalf("approve: %+v, %v", approved, err)
 	}
+}
+
+// pluginLink links an object to a Task as a plugin tool call does.
+func pluginLink(ctx context.Context, s *Service, c engine.TaskContext, taskID string, l tasksvc.Link) error {
+	_, err := s.RecordPlugin(ctx, c, "link-fixture", PluginResult{}, []PluginLink{{TaskID: taskID, Link: l}}, func(context.Context, *sqlc.Queries) error { return nil })
+	return err
 }

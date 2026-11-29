@@ -2,7 +2,6 @@ import { Vault } from "../components/vault";
 import { Runners } from "../components/runners";
 import { OnePasswordSettings } from "../components/one-password";
 import { FramedPage } from "../components/page";
-import { SourceSettings } from "../components/source-settings";
 import { GlobalSettingsSwitcher } from "../components/settings-switcher";
 
 export function RunnersPage() {
@@ -28,19 +27,6 @@ export function SharedSecretsPage() {
     >
       <Vault target={{ scope: "dex" }} />
       <OnePasswordSettings />
-    </FramedPage>
-  );
-}
-
-export function GlobalIntegrationsPage() {
-  return (
-    <FramedPage
-      eyebrow="Settings for this computer"
-      title="Integrations"
-      toolbar={<GlobalSettingsSwitcher page="/settings/integrations" />}
-      description="Manage the external sources that send events to Dex. Configure channels and MCP servers in each bot's settings."
-    >
-      <SourceSettings />
     </FramedPage>
   );
 }

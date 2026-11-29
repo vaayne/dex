@@ -81,7 +81,6 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 			default:
 			}
 		},
-		Plugins:        builtin.Factories(),
 		BuiltinPlugins: builtin.Packages(),
 	})
 	if err != nil {

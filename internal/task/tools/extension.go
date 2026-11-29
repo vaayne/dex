@@ -2,9 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json/v2"
-	"maps"
-	"strings"
 
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -25,16 +22,6 @@ type TaskTools struct {
 	Workload func(context.Context, engine.TaskContext, struct{}) ([]WorkloadItem, error)
 	Review   func(context.Context, engine.TaskContext, TaskReviewArgs) (TaskInfo, error)
 	Dispatch func(context.Context, engine.TaskContext, DispatchArgs) (DispatchResult, error)
-	Links    []TaskLinkTool
-}
-
-// TaskLinkTool links an object of one source to a Task. The tool adds the Task id argument to
-// Properties, and Rules to the Task rules of the system prompt.
-type TaskLinkTool struct {
-	Name, Description, Rules string
-	Properties               map[string]any
-	Required                 []string
-	Invoke                   func(ctx context.Context, c engine.TaskContext, taskID string, args []byte) (TaskInfo, error)
 }
 
 type TaskListArgs struct {
@@ -242,23 +229,7 @@ func taskExtension(botID string, handlers TaskTools, child bool) *durable.Extens
 				"reviewSeq": map[string]any{"type": "integer", "minimum": 1}, "note": str,
 			}), handlers.Review != nil, handlers.Review),
 	)
-	rules := []string{taskRules}
-	for _, link := range handlers.Links {
-		properties := map[string]any{"id": id}
-		maps.Copy(properties, link.Properties)
-		tools = append(tools, engine.JSONTool(botID, link.Name, link.Description, engine.ObjectSchema(append([]string{"id"}, link.Required...), properties), true,
-			func(ctx context.Context, c engine.TaskContext, a map[string]any) (TaskInfo, error) {
-				taskID, _ := a["id"].(string)
-				delete(a, "id")
-				args, err := json.Marshal(a)
-				if err != nil {
-					return TaskInfo{}, err
-				}
-				return link.Invoke(ctx, c, taskID, args)
-			}))
-		rules = append(rules, link.Rules)
-	}
-	text := strings.Join(rules, "\n\n")
+	text := taskRules
 	return &durable.Extension{Name: "tasks", Tools: tools, Sections: []*durable.PromptSection{
 		harness.Section("work-task-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(text), nil }, harness.SectionOptions{Tag: new(false)}),
 	}}
