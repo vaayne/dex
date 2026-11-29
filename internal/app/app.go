@@ -29,6 +29,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
 	"github.com/recally-io/dex/internal/plugin"
@@ -170,6 +171,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	tasks := tasksvc.New(conn, func(id int64) { sessions.WakeSession(id) })
+	events := event.New(conn, tasks)
 	if err := tasks.ExtendActiveLeasesOnStartup(ctx, time.Now(), tasksvc.ExternalLeaseTTL); err != nil {
 		cancel()
 		jobs.Close()
@@ -177,7 +179,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	taskEvents := new(tasksvc.Broker)
 	tasks.SetOnEntry(taskEvents.Publish)
-	plugins, available, pluginErrors, err := startPlugins(ctx, q, cfg.Plugins, plugin.Deps{DB: conn, Tasks: tasks})
+	plugins, available, pluginErrors, err := startPlugins(ctx, q, cfg.Plugins, plugin.Deps{DB: conn, Tasks: tasks, Events: events})
 	if err != nil {
 		cancel()
 		jobs.Close()
@@ -497,6 +499,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		SkillCatalogURL: cfg.SkillCatalogURL,
 		McpRegistryURL:  cfg.McpRegistryURL,
 		Tasks:           tasks,
+		Events:          events,
 		TaskEvents:      taskEvents,
 		Plugins:         plugins, AvailablePlugins: available, PluginErrors: pluginErrors,
 		Engine: native,

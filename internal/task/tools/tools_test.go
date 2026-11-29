@@ -13,6 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -230,14 +231,15 @@ func TestUserTaskReadPaginatesWithoutChangingSharedState(t *testing.T) {
 }
 
 func TestUserTaskReadKeepsExternalTextOutOfModelContext(t *testing.T) {
-	s, _ := openTools(t)
+	s, conn := openTools(t)
 	ctx := t.Context()
 	const externalText = "Text from outside Dex"
-	receipt, err := s.tasks.AcceptCreating(ctx, tasksvc.Event{
+	receipt, err := event.New(conn, s.tasks).Accept(ctx, event.Event{
 		Namespace: "fixture", ReceiptKey: "delivery", ChangeKey: "change", Type: "created",
 		Content: externalText, AuthorAssociation: "SOURCE", SourceURL: "https://example.com/1", OccurredAt: 1,
-		Objects: []tasksvc.Object{{Type: "item", Key: "1"}},
-	}, "assignee", externalText)
+		Objects:   []event.Object{{Type: "item", Key: "1"}},
+		TaskBotID: "assignee", Title: externalText,
+	})
 	if err != nil || receipt.TaskID == "" {
 		t.Fatalf("add Source Task: %+v, %v", receipt, err)
 	}

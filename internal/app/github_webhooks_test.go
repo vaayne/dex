@@ -14,6 +14,7 @@ import (
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db"
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/github"
 )
@@ -151,9 +152,9 @@ func TestUserReceivesOnlySignedGitHubWebhookDeliveries(t *testing.T) {
 	if created.Id == "" {
 		t.Fatal("Issue did not create a Task")
 	}
-	result, err := store.Accept(t.Context(), tasksvc.Event{
+	result, err := event.New(conn, store).Accept(t.Context(), event.Event{
 		Namespace: github.Namespace(11), ReceiptKey: "follow-up", Type: "issue.follow_up",
-		Objects: []tasksvc.Object{{Type: "issue", Key: "3"}}, Content: "Follow-up", OccurredAt: 1,
+		Objects: []event.Object{{Type: "issue", Key: "3"}}, Content: "Follow-up", OccurredAt: 1,
 	})
 	if err != nil || result.TaskID != created.Id {
 		t.Fatalf("Issue link did not route the follow-up: %+v, %v", result, err)

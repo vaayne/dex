@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/recally-io/dex/internal/event"
 )
 
-func acceptIssue(ctx context.Context, store *tasksvc.Service, repositoryID int64, receiptKey string, body []byte, rule Rule) (*tasksvc.Receipt, error) {
+func acceptIssue(ctx context.Context, store *event.Service, repositoryID int64, receiptKey string, body []byte, rule Rule) (*event.Receipt, error) {
 	var payload struct {
 		Action     string `json:"action"`
 		Repository struct {
@@ -42,19 +42,14 @@ func acceptIssue(ctx context.Context, store *tasksvc.Service, repositoryID int64
 	}
 	number := strconv.FormatInt(issue.Number, 10)
 	content := []rune(strings.TrimSpace(issue.Title + "\n\n" + issue.Body))
-	event := tasksvc.Event{
+	entry := event.Event{
 		Namespace: Namespace(repositoryID), ReceiptKey: receiptKey, ChangeKey: "issue.opened:" + strconv.FormatInt(issue.ID, 10), Type: "issue.opened",
-		Objects: []tasksvc.Object{{Type: "issue", Key: number}}, OccurredAt: issue.CreatedAt.UnixMilli(),
+		Objects: []event.Object{{Type: "issue", Key: number}}, OccurredAt: issue.CreatedAt.UnixMilli(),
 		Content: string(content[:min(len(content), 32000)]), SourceURL: issue.URL,
+		TaskBotID: rule.IssueBotID, Title: "GitHub issue #" + number,
 		AuthorLogin: issue.User.Login, AuthorAssociation: issue.Association, RecordOnly: !issue.trusted(), HoldUnmatched: rule.HoldUnmatched,
 	}
-	var receipt tasksvc.Receipt
-	var err error
-	if rule.IssueBotID == "" {
-		receipt, err = store.Accept(ctx, event)
-	} else {
-		receipt, err = store.AcceptCreating(ctx, event, rule.IssueBotID, "GitHub issue #"+number)
-	}
+	receipt, err := store.Accept(ctx, entry)
 	if err != nil {
 		return nil, err
 	}

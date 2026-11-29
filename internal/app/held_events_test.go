@@ -27,7 +27,8 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 
 	// Then Board holds the two member events once each, and no Task exists yet.
 	var held api.ListHeldEvents200JSONResponse
-	d.must(t, http.MethodGet, "/api/sources/held-events", nil, &held)
+	d.must(t, http.MethodGet, "/api/sources/held-events", nil, nil, http.StatusNotFound)
+	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	t.Logf("artifact: held=%+v", held.Events)
 	types := map[string]api.HeldEvent{}
 	for _, e := range held.Events {
@@ -48,13 +49,13 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Ship PR 7"}, &task, http.StatusCreated)
 	attach := map[string]string{"botId": "default", "taskId": task.Id}
-	d.must(t, http.MethodPost, "/api/sources/held-events/"+pr.Id+"/attach", attach, nil, http.StatusNoContent)
-	d.must(t, http.MethodPost, "/api/sources/held-events/"+pr.Id+"/attach", attach, nil, http.StatusNotFound)
-	d.must(t, http.MethodPost, "/api/sources/held-events/"+issue.Id+"/dismiss", nil, nil, http.StatusNoContent)
-	d.must(t, http.MethodPost, "/api/sources/held-events/"+issue.Id+"/dismiss", nil, nil, http.StatusNotFound)
+	d.must(t, http.MethodPost, "/api/events/held/"+pr.Id+"/attach", attach, nil, http.StatusNoContent)
+	d.must(t, http.MethodPost, "/api/events/held/"+pr.Id+"/attach", attach, nil, http.StatusNotFound)
+	d.must(t, http.MethodPost, "/api/events/held/"+issue.Id+"/dismiss", nil, nil, http.StatusNoContent)
+	d.must(t, http.MethodPost, "/api/events/held/"+issue.Id+"/dismiss", nil, nil, http.StatusNotFound)
 
 	// Then no holds remain, the Task shows the review, and the PR now routes to the Task.
-	d.must(t, http.MethodGet, "/api/sources/held-events", nil, &held)
+	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 0 || held.Total != 0 {
 		t.Fatalf("decided events stay on Board: %+v", held)
 	}
@@ -68,7 +69,7 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 	if len(detail.Links) != 1 || detail.Links[0].Type != "pull_request" || detail.Links[0].Key != "7" {
 		t.Fatalf("the attach must link the PR: %+v", detail.Links)
 	}
-	d.must(t, http.MethodGet, "/api/sources/held-events", nil, &held)
+	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 0 {
 		t.Fatalf("a routed review must not be held: %+v", held.Events)
 	}
@@ -81,7 +82,7 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 	for id := 10; id < 111; id++ {
 		deliverGitHub(t, d, secret, fmt.Sprintf("review-%d", id), "pull_request_review", review(id, id, "MEMBER"))
 	}
-	d.must(t, http.MethodGet, "/api/sources/held-events", nil, &held)
+	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 100 || held.Total != 101 {
 		t.Fatalf("held event page: got %d rows of %d, want 100 rows of 101", len(held.Events), held.Total)
 	}

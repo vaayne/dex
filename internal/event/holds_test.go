@@ -1,4 +1,4 @@
-package task
+package event_test
 
 import (
 	"database/sql"
@@ -7,49 +7,52 @@ import (
 	"testing"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func TestUserDecidesHeldEventsInTheInbox(t *testing.T) {
+func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	s, _, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
-	if _, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
+	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	review, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
+	review, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
+	other, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const namespace = "test/account"
-	linked, elsewhere, free := Object{Type: "proposal", Key: "1"}, Object{Type: "proposal", Key: "2"}, Object{Type: "proposal", Key: "3"}
-	if err := s.LinkObject(ctx, "default", review.ID, namespace, linked); err != nil {
+	linked, elsewhere, free := event.Object{Type: "proposal", Key: "1"}, event.Object{Type: "proposal", Key: "2"}, event.Object{Type: "proposal", Key: "3"}
+	if err := tasks.LinkObject(ctx, "default", review.ID, namespace, tasksvc.Object(linked)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LinkObject(ctx, "default", other.ID, namespace, elsewhere); err != nil {
+	if err := tasks.LinkObject(ctx, "default", other.ID, namespace, tasksvc.Object(elsewhere)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddWait(ctx, "default", review.ID, Wait{Namespace: namespace, Type: "review", Object: linked, AfterAt: 1, Alert: true}); err != nil {
+	if err := tasks.AddWait(ctx, "default", review.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: tasksvc.Object(linked), AfterAt: 1, Alert: true}); err != nil {
 		t.Fatal(err)
 	}
-	event := func(key string, objects ...Object) Event {
-		return Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: objects, Content: "Text " + key, OccurredAt: 10}
+	entry := func(key string, objects ...event.Object) event.Event {
+		return event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: objects, Content: "Text " + key, OccurredAt: 10}
 	}
 
 	cases := []struct {
 		name string
-		edit func(*Event)
+		edit func(*event.Event)
 		held bool
 	}{
-		{"an ignored unmatched event", func(*Event) {}, false},
-		{"a held unmatched event", func(e *Event) { e.HoldUnmatched = true }, true},
-		{"an unmatched event from an outsider", func(e *Event) { e.HoldUnmatched, e.RecordOnly = true, true }, false},
+		{"an ignored unmatched event", func(*event.Event) {}, false},
+		{"a held unmatched event", func(e *event.Event) { e.HoldUnmatched = true }, true},
+		{"an unmatched event from an outsider", func(e *event.Event) { e.HoldUnmatched, e.RecordOnly = true, true }, false},
 	}
 	held := map[string]string{}
 	for _, c := range cases {
-		e := event(c.name, free)
+		e := entry(c.name, free)
 		c.edit(&e)
 		got, err := s.Accept(ctx, e)
 		if err != nil || got.Disposition != "unmatched" || got.Held != c.held {
@@ -59,11 +62,11 @@ func TestUserDecidesHeldEventsInTheInbox(t *testing.T) {
 			held[c.name] = got.EventID
 		}
 	}
-	conflict, err := s.Accept(ctx, event("conflict", linked, elsewhere))
+	conflict, err := s.Accept(ctx, entry("conflict", linked, elsewhere))
 	if err != nil || conflict.Disposition != "conflict" || !conflict.Held || conflict.ResolvedWaits != 0 {
 		t.Fatalf("Dex must hold a conflict: %+v, %v", conflict, err)
 	}
-	if replay, err := s.Accept(ctx, event("conflict", linked, elsewhere)); err != nil || !replay.Duplicate || replay.Held {
+	if replay, err := s.Accept(ctx, entry("conflict", linked, elsewhere)); err != nil || !replay.Duplicate || replay.Held {
 		t.Fatalf("a replay must not hold again: %+v, %v", replay, err)
 	}
 	listed, err := s.ListHeld(ctx)
@@ -71,15 +74,15 @@ func TestUserDecidesHeldEventsInTheInbox(t *testing.T) {
 		t.Fatalf("Board must list the two held events: %+v, %v", listed, err)
 	}
 
-	closed, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: "Done"})
+	closed, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Done"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateTask(ctx, closed.ID, UpdateParams{Status: new(StatusCancelled)}); err != nil {
+	if _, err := tasks.UpdateTask(ctx, closed.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)}); err != nil {
 		t.Fatal(err)
 	}
 	unmatched := held["a held unmatched event"]
-	if err := s.AttachHeld(ctx, unmatched, "default", closed.ID); !errors.Is(err, ErrInvalid) {
+	if err := s.AttachHeld(ctx, unmatched, "default", closed.ID); !errors.Is(err, tasksvc.ErrInvalid) {
 		t.Fatalf("a closed Task must refuse a held event: %v", err)
 	}
 	if err := s.AttachHeld(ctx, unmatched, "default", review.ID); err != nil {
@@ -91,7 +94,7 @@ func TestUserDecidesHeldEventsInTheInbox(t *testing.T) {
 	if err := s.AttachHeld(ctx, conflict.EventID, "default", review.ID); err != nil {
 		t.Fatal(err)
 	}
-	detail, err := s.Detail(ctx, review.ID)
+	detail, err := tasks.Detail(ctx, review.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,18 +106,18 @@ func TestUserDecidesHeldEventsInTheInbox(t *testing.T) {
 		t.Fatalf("the Task timeline must show both events: %+v", detail.Entries)
 	}
 	// The attach linked the free object, so its next event routes to the Task without the owner.
-	later, err := s.Accept(ctx, event("later", free))
+	later, err := s.Accept(ctx, entry("later", free))
 	if err != nil || later.Disposition != "attached" || later.TaskID != review.ID || later.Held {
 		t.Fatalf("a later event must route to the Task: %+v, %v", later, err)
 	}
-	if owner, err := s.q.FindTaskByObject(ctx, sqlc.FindTaskByObjectParams{Namespace: namespace, ObjectType: elsewhere.Type, ObjectKey: elsewhere.Key}); err != nil || owner.ID != other.ID {
+	if owner, err := sqlc.New(conn).FindTaskByObject(ctx, sqlc.FindTaskByObjectParams{Namespace: namespace, ObjectType: elsewhere.Type, ObjectKey: elsewhere.Key}); err != nil || owner.ID != other.ID {
 		t.Fatalf("an attach must keep the link of another Task: %+v, %v", owner, err)
 	}
 	if listed, err := s.ListHeld(ctx); err != nil || len(listed) != 0 {
 		t.Fatalf("decided events must leave Board: %+v, %v", listed, err)
 	}
 
-	dismissed, err := s.Accept(ctx, event("dismissed", linked, elsewhere))
+	dismissed, err := s.Accept(ctx, entry("dismissed", linked, elsewhere))
 	if err != nil || !dismissed.Held {
 		t.Fatalf("conflict: %+v, %v", dismissed, err)
 	}

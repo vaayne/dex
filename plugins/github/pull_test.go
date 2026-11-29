@@ -10,6 +10,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/github/store"
@@ -78,7 +79,7 @@ func TestUserPullsReviewsBeforeSavingCheckpoint(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	p := NewPuller(gh, tasks)
+	p := NewPuller(gh, event.New(conn, tasks))
 	p.origin = srv.URL
 	current := func() store.PluginGithubReviewPull {
 		t.Helper()

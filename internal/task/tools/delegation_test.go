@@ -10,6 +10,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -27,10 +28,11 @@ func TestUserDelegatesTaskFromMainAndKeepsSessionOwnership(t *testing.T) {
 	main := func(key string) engine.TaskContext { return toolCall("assignee", 1, "wake", key) }
 
 	// Given both a Source Task and a root Task the user explicitly created.
-	receipt, err := s.tasks.AcceptCreating(ctx, tasksvc.Event{
+	receipt, err := event.New(conn, s.tasks).Accept(ctx, event.Event{
 		Namespace: "fixture", ReceiptKey: "source", Type: "created", Content: "External work", OccurredAt: 1,
-		Objects: []tasksvc.Object{{Type: "item", Key: "1"}},
-	}, "assignee", "External root")
+		Objects:   []event.Object{{Type: "item", Key: "1"}},
+		TaskBotID: "assignee", Title: "External root",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +96,7 @@ func TestUserDelegatesTaskFromMainAndKeepsSessionOwnership(t *testing.T) {
 }
 
 func TestUserChildReadsOnlyBoundTaskAndTrustedUpstreamContext(t *testing.T) {
-	s, _ := openTools(t)
+	s, conn := openTools(t)
 	ctx := t.Context()
 	main := func(key string) engine.TaskContext { return toolCall("assignee", 1, "user", key) }
 	parent, err := s.New(ctx, main("root"), TaskNewArgs{Title: "Release", Note: "Owner requested a release."})
@@ -117,8 +119,8 @@ func TestUserChildReadsOnlyBoundTaskAndTrustedUpstreamContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	const external = "This external text must stay off the model"
-	if _, err := s.tasks.Accept(ctx, tasksvc.Event{
-		Namespace: "fixture", ReceiptKey: "update", Type: "updated", Content: external, Objects: []tasksvc.Object{object}, OccurredAt: 1,
+	if _, err := event.New(conn, s.tasks).Accept(ctx, event.Event{
+		Namespace: "fixture", ReceiptKey: "update", Type: "updated", Content: external, Objects: []event.Object{event.Object(object)}, OccurredAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}

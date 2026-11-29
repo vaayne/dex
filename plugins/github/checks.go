@@ -9,16 +9,16 @@ import (
 	"strings"
 	"time"
 
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/recally-io/dex/internal/event"
 )
 
 // CheckSuiteCompleted is the event type of a finished CI check suite.
 const CheckSuiteCompleted = "check_suite.completed"
 
-// acceptCheckSuite adds a finished check suite to the timeline of each linked PR. CI is record-only:
+// acceptCheckSuite records a finished check suite for the Task linked to its PRs. CI is record-only:
 // it cannot create a Task, resolve a wait, alert Main, or be held as unmatched.
 // GitHub sends no PR for a branch in a fork, so Dex cannot route those suites.
-func acceptCheckSuite(ctx context.Context, store *tasksvc.Service, repositoryID int64, receiptKey string, body []byte) (*tasksvc.Receipt, error) {
+func acceptCheckSuite(ctx context.Context, store *event.Service, repositoryID int64, receiptKey string, body []byte) (*event.Receipt, error) {
 	var payload struct {
 		Action     string `json:"action"`
 		Repository struct {
@@ -56,11 +56,11 @@ func acceptCheckSuite(ctx context.Context, store *tasksvc.Service, repositoryID 
 	if suite.ID <= 0 || suite.UpdatedAt.UnixMilli() <= 0 {
 		return nil, ErrPayload
 	}
-	var objects []tasksvc.Object
+	var objects []event.Object
 	for _, pull := range suite.PullRequests {
 		// A suite can list a PR in another repository that uses the same commit.
 		if pull.Number > 0 && pull.Base.Repo.ID == repositoryID && len(objects) < 16 {
-			objects = append(objects, PullRequest(pull.Number))
+			objects = append(objects, event.Object(PullRequest(pull.Number)))
 		}
 	}
 	if len(objects) == 0 {
@@ -72,7 +72,7 @@ func acceptCheckSuite(ctx context.Context, store *tasksvc.Service, repositoryID 
 	}
 	// A rerun completes the same suite again, so the completion time is part of the change key.
 	change := "check_suite:" + strconv.FormatInt(suite.ID, 10) + ":" + strconv.FormatInt(suite.UpdatedAt.UnixMilli(), 10)
-	receipt, err := store.Accept(ctx, tasksvc.Event{
+	receipt, err := store.Accept(ctx, event.Event{
 		Namespace: Namespace(repositoryID), ReceiptKey: receiptKey, ChangeKey: change, Type: CheckSuiteCompleted,
 		Objects: objects, Revision: suite.HeadSHA, Content: "GitHub checks: " + cmp.Or(suite.App.Slug, "unknown app") + " " + cmp.Or(suite.Conclusion, "no conclusion"),
 		SourceURL: url, OccurredAt: suite.UpdatedAt.UnixMilli(), AuthorLogin: suite.App.Slug, RecordOnly: true,

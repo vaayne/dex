@@ -63,19 +63,22 @@ package "dex: one Go process" as runtime {
     rectangle "Jobs + link tools" as extras
     rectangle "store + migrations\nplugin_<name>_ tables" as pstore
   }
-  rectangle "internal/task\nEvent store, routing,\nholds, waits, links" as taskstore
+  rectangle "internal/event\nEvent intake and holds" as eventstore
+  rectangle "internal/task\nRouting, waits, links, wakes" as taskstore
   rectangle "Engine + scheduler" as core
 }
-database "control.sqlite\nenabled_plugins\napplied_plugin_migrations" as cdb
+database "control.sqlite\nenabled_plugins\napplied_plugin_migrations\nevents, event_receipts, event_holds" as cdb
 host --> builtin : Select factories
 host --> app : Pass factories
 app --> cdb : Read enabled_plugins,\nmigrate enabled plugins
 app --> server : Mount enabled plugins
 app --> core : Jobs + tools
-sources --> server : Source events
+sources --> server : Deliveries
 browser --> server : Settings
 server --> handlers : Route by name
-handlers --> taskstore : Normalized events
+handlers --> eventstore : Normalized Events
+eventstore --> taskstore : Route in the same transaction
+eventstore --> cdb : Store Events, receipts, and holds
 extras --> taskstore : Links + waits
 pstore --> cdb : Plugin tables
 taskstore --> cdb : Task state

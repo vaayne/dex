@@ -161,6 +161,36 @@ type EnabledPlugin struct {
 	Name string `json:"name"`
 }
 
+type Event struct {
+	ID                string         `json:"id"`
+	Namespace         string         `json:"namespace"`
+	ChangeKey         sql.NullString `json:"change_key"`
+	EventType         string         `json:"event_type"`
+	Objects           string         `json:"objects"`
+	Revision          string         `json:"revision"`
+	Content           string         `json:"content"`
+	SourceUrl         string         `json:"source_url"`
+	OccurredAt        int64          `json:"occurred_at"`
+	ReceivedAt        int64          `json:"received_at"`
+	TaskID            sql.NullString `json:"task_id"`
+	Disposition       string         `json:"disposition"`
+	AuthorLogin       string         `json:"author_login"`
+	AuthorAssociation string         `json:"author_association"`
+}
+
+type EventHold struct {
+	EventID   string         `json:"event_id"`
+	HeldAt    int64          `json:"held_at"`
+	Decision  sql.NullString `json:"decision"`
+	DecidedAt sql.NullInt64  `json:"decided_at"`
+}
+
+type EventReceipt struct {
+	Namespace  string `json:"namespace"`
+	ReceiptKey string `json:"receipt_key"`
+	EventID    string `json:"event_id"`
+}
+
 type FeishuSetting struct {
 	BotID             string        `json:"bot_id"`
 	AppID             string        `json:"app_id"`
@@ -479,36 +509,6 @@ type TaskSession struct {
 	State         string        `json:"state"`
 	StartedAt     int64         `json:"started_at"`
 	EndedAt       sql.NullInt64 `json:"ended_at"`
-}
-
-type TaskSourceEvent struct {
-	ID                string         `json:"id"`
-	Namespace         string         `json:"namespace"`
-	ChangeKey         sql.NullString `json:"change_key"`
-	EventType         string         `json:"event_type"`
-	Objects           string         `json:"objects"`
-	Revision          string         `json:"revision"`
-	Content           string         `json:"content"`
-	SourceUrl         string         `json:"source_url"`
-	OccurredAt        int64          `json:"occurred_at"`
-	ReceivedAt        int64          `json:"received_at"`
-	TaskID            sql.NullString `json:"task_id"`
-	Disposition       string         `json:"disposition"`
-	AuthorLogin       string         `json:"author_login"`
-	AuthorAssociation string         `json:"author_association"`
-}
-
-type TaskSourceHold struct {
-	EventID   string         `json:"event_id"`
-	HeldAt    int64          `json:"held_at"`
-	Decision  sql.NullString `json:"decision"`
-	DecidedAt sql.NullInt64  `json:"decided_at"`
-}
-
-type TaskSourceReceipt struct {
-	Namespace  string `json:"namespace"`
-	ReceiptKey string `json:"receipt_key"`
-	EventID    string `json:"event_id"`
 }
 
 type TaskToolOperation struct {

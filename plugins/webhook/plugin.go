@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
-	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/webhook/api"
 	"github.com/recally-io/dex/plugins/webhook/store"
 )
@@ -23,9 +23,9 @@ var (
 	validID    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )
 
-// New makes the Webhook plugin: signed sources that send normalized Task events.
+// New makes the Webhook plugin for signed sources that send normalized Events.
 func New(deps plugin.Deps) plugin.Plugin {
-	s := &service{q: store.New(deps.DB), tasks: deps.Tasks}
+	s := &service{q: store.New(deps.DB), events: deps.Events}
 	hooks := http.NewServeMux()
 	hooks.HandleFunc("POST /hooks/webhook/{sourceId}", s.receive)
 	routes := http.NewServeMux()
@@ -47,8 +47,8 @@ func New(deps plugin.Deps) plugin.Plugin {
 }
 
 type service struct {
-	q     *store.Queries
-	tasks *tasksvc.Service
+	q      *store.Queries
+	events *event.Service
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
@@ -84,13 +84,13 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read delivery", status)
 		return
 	}
-	_, err = Accept(r.Context(), s.tasks, id, []byte(source.Secret), r.Header.Get("X-Dex-Delivery"), r.Header.Get("X-Dex-Signature"), body, Rule{TaskBotID: source.TaskBotID.String, HoldUnmatched: source.HoldUnmatched == 1})
+	_, err = Accept(r.Context(), s.events, id, []byte(source.Secret), r.Header.Get("X-Dex-Delivery"), r.Header.Get("X-Dex-Signature"), body, Rule{TaskBotID: source.TaskBotID.String, HoldUnmatched: source.HoldUnmatched == 1})
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, ErrSignature):
 		http.Error(w, "invalid signature", http.StatusUnauthorized)
-	case errors.Is(err, ErrPayload), errors.Is(err, tasksvc.ErrInvalid):
+	case errors.Is(err, ErrPayload), errors.Is(err, event.ErrInvalid):
 		http.Error(w, "invalid delivery", http.StatusBadRequest)
 	default:
 		slog.Error("store Webhook delivery", "source", id, "err", err)

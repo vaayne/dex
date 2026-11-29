@@ -1,18 +1,18 @@
-package task
+package event
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
-	"errors"
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/task"
 )
 
 // ListHeld returns the newest 100 events that wait for the owner.
-func (s *Service) ListHeld(ctx context.Context) ([]sqlc.ListHeldTaskSourceEventsRow, error) {
-	return s.q.ListHeldTaskSourceEvents(ctx)
+func (s *Service) ListHeld(ctx context.Context) ([]sqlc.ListHeldEventsRow, error) {
+	return s.q.ListHeldEvents(ctx)
 }
 
 // AttachHeld adds a held event to the timeline of an open Task and links its free objects there,
@@ -25,42 +25,32 @@ func (s *Service) AttachHeld(ctx context.Context, eventID, botID, taskID string)
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	ledger := NewLedger(q)
+	ledger := task.NewLedger(q)
 	now := time.Now().UnixMilli()
 	// The decision is the first write, so the transaction takes the SQLite writer before it reads.
 	if err := decideHold(ctx, q, eventID, "attached", now); err != nil {
 		return err
 	}
-	event, err := q.GetTaskSourceEvent(ctx, eventID)
+	event, err := q.GetEvent(ctx, eventID)
 	if err != nil {
 		return err
-	}
-	task, err := q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{ID: taskID, BotID: botID})
-	if err != nil {
-		return err
-	}
-	if !IsOpenStatus(task.Status) {
-		return ErrInvalid
 	}
 	var objects []Object
 	if err := json.Unmarshal([]byte(event.Objects), &objects); err != nil {
 		return err
 	}
-	for _, object := range objects {
-		if err := linkObject(ctx, q, botID, taskID, event.Namespace, object); err != nil && !errors.Is(err, ErrObjectConflict) {
-			return err
-		}
-	}
-	if err := q.SetTaskSourceEventTask(ctx, sqlc.SetTaskSourceEventTaskParams{TaskID: sql.NullString{String: taskID, Valid: true}, ID: eventID}); err != nil {
+	if err := ledger.AttachEvent(ctx, botID, taskID, task.EventEntry{
+		ID: eventID, Namespace: event.Namespace, Content: event.Content, Objects: taskObjects(objects),
+	}, now); err != nil {
 		return err
 	}
-	if err := ledger.recordExternal(ctx, task, event.Content, eventID, now); err != nil {
+	if err := q.SetEventTask(ctx, sqlc.SetEventTaskParams{TaskID: sql.NullString{String: taskID, Valid: true}, ID: eventID}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.Notify(ledger)
+	s.tasks.Notify(ledger)
 	return nil
 }
 
@@ -70,7 +60,7 @@ func (s *Service) DismissHeld(ctx context.Context, eventID string) error {
 }
 
 func decideHold(ctx context.Context, q *sqlc.Queries, eventID, decision string, now int64) error {
-	n, err := q.DecideTaskSourceHold(ctx, sqlc.DecideTaskSourceHoldParams{
+	n, err := q.DecideEventHold(ctx, sqlc.DecideEventHoldParams{
 		EventID: eventID, Decision: sql.NullString{String: decision, Valid: true}, DecidedAt: sql.NullInt64{Int64: now, Valid: true},
 	})
 	if err == nil && n == 0 {

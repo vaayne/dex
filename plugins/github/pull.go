@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/plugins/github/store"
 )
 
@@ -24,14 +24,14 @@ var repositoryName = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$`)
 // Puller polls configured PRs and saves the last accepted single-page ETag.
 type Puller struct {
 	q      *store.Queries
-	tasks  *tasksvc.Service
+	events *event.Service
 	client *http.Client
 	origin string
 }
 
 // NewPuller configures a client that sends credentials only to the GitHub API.
-func NewPuller(q *store.Queries, tasks *tasksvc.Service) *Puller {
-	return &Puller{q: q, tasks: tasks, origin: "https://api.github.com", client: &http.Client{
+func NewPuller(q *store.Queries, events *event.Service) *Puller {
+	return &Puller{q: q, events: events, origin: "https://api.github.com", client: &http.Client{
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -85,7 +85,7 @@ func (p *Puller) pull(ctx context.Context, row store.PluginGithubReviewPull) err
 		if unchanged {
 			return nil
 		}
-		_, count, err := acceptReviewPage(ctx, p.tasks, row.RepositoryID, row.PullNumber, body, rule)
+		_, count, err := acceptReviewPage(ctx, p.events, row.RepositoryID, row.PullNumber, body, rule)
 		if err != nil {
 			return err
 		}

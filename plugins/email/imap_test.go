@@ -19,6 +19,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/plugins/email/store"
@@ -119,6 +120,7 @@ func TestUserPullsAnEmailThreadFromAnIMAPFolder(t *testing.T) {
 	}
 	q := store.New(conn)
 	tasks := tasksvc.New(conn, nil)
+	events := event.New(conn, tasks)
 	secret := strings.Repeat("m", 40)
 	if _, err := q.SaveEmailSource(ctx, store.SaveEmailSourceParams{ID: "mail", Secret: secret, TaskBotID: sqlNull("default"), HoldUnmatched: 1}); err != nil {
 		t.Fatal(err)
@@ -133,7 +135,7 @@ func TestUserPullsAnEmailThreadFromAnIMAPFolder(t *testing.T) {
 		return validity, last
 	}
 	// Each run uses a new puller, as after a restart. Only the stored cursor carries over.
-	check := func() { (&puller{q: q, tasks: tasks}).Check(ctx) }
+	check := func() { (&puller{q: q, events: events}).Check(ctx) }
 
 	// Given a folder with an old message when the owner saves the Pull.
 	folder.append(message("old@x", "", "Old thread", "Before Pull."))
@@ -155,7 +157,7 @@ func TestUserPullsAnEmailThreadFromAnIMAPFolder(t *testing.T) {
 	check()
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write([]byte(reply))
-	if _, err := Accept(ctx, tasks, Source{ID: "mail", Secret: []byte(secret), TaskBotID: "default", HoldUnmatched: true}, "fwd-1", "sha256="+hex.EncodeToString(mac.Sum(nil)), []byte(reply)); err != nil {
+	if _, err := Accept(ctx, events, Source{ID: "mail", Secret: []byte(secret), TaskBotID: "default", HoldUnmatched: true}, "fwd-1", "sha256="+hex.EncodeToString(mac.Sum(nil)), []byte(reply)); err != nil {
 		t.Fatal(err)
 	}
 	check()

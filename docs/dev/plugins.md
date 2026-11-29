@@ -1,8 +1,9 @@
 # Plugins
 
 This document is for developers who change or add a plugin. A plugin is an
-optional source of Task events, such as GitHub or a generic Webhook. It runs in the dex process, but its code and its behavior stay out of
-the core path. The core works the same with every plugin off.
+optional source of Events, such as GitHub or a generic Webhook. It runs in
+the Dex process, but its code and its behavior stay out of the core path.
+The core works the same with every plugin off.
 
 ![Plugin boundary and startup](../assets/plugins.png)
 
@@ -17,18 +18,26 @@ See [Tasks](tasks.md#sources-and-held-events) for routing, waits, and holds.
 | `internal/plugin` | The seam: `Plugin`, `Factory`, `Deps`, `Job`, `ValidSignature`, `Migrate` |
 | `internal/app`    | Builds the plugins, reads `enabled_plugins`, and mounts the enabled ones  |
 | `plugins/<name>`  | One source: hooks, API, migrations, queries, jobs, tools, event parsing   |
-| `internal/task`   | The event store, routing, holds, waits, links, and Task alerts            |
+| `internal/event`  | Event validation, deduplication, storage, and holds                       |
+| `internal/task`   | Task routing, links, waits, Timeline, and wakes                           |
 | `plugins/builtin` | The list of factories for the server and the local workspace              |
 
 `cmd/dex` and `apps/native/internal/inapp` pass this list to `internal/app`. The app
 package does not import plugin implementations. A plugin implementation can
 import the core, but not another plugin implementation. Shared code that two plugins need goes
-into `internal/plugin`. A plugin gets only `plugin.Deps`: the control database
-and the Task event store. It writes Task state only through
-`internal/task`, so every source shares one set of routing, hold, and
-replay rules. A plugin sets the namespace of its events on the server, for
-example `github.com/repository/<id>` or `webhook/<sourceId>`. A delivery cannot
-choose the namespace, so one source cannot reach the objects of another.
+into `internal/plugin`. A plugin gets the control database, Event intake,
+and the Task service in `plugin.Deps`. A plugin sets the namespace of its
+Events on the server, for example `github.com/repository/<id>` or
+`webhook/<sourceId>`. A delivery cannot choose the namespace, so one source
+cannot reach the objects of another.
+
+Plugins call `event.Service.Accept` to commit one Event. `AcceptBatch`
+accepts up to 100 Events and an optional callback that can save caller state
+in the same transaction. Intake validates the batch before any write. A
+batch of duplicates still commits caller state. Core intake owns `events`,
+`event_receipts`, and `event_holds`. It calls the Task Ledger in the same
+transaction so all plugins share the routing rules. Plugins use
+`internal/task` to link objects and add waits.
 
 ## What a plugin adds
 
@@ -144,10 +153,11 @@ the submission time. The adapter skips pending and dismissed reviews. Dex
 records the author login and association. GitHub events from an `OWNER`,
 `MEMBER`, or `COLLABORATOR` with a login can create a Task or resolve a wait.
 Other authors can add to a linked Task's timeline, but cannot change waits.
-External timeline entries carry a source event ID.
+External Timeline entries carry an Event ID.
 
-A signed `check_suite` delivery with the `completed` action adds one timeline
-entry to each linked PR of this repository. The entry gives the app and the
+A signed `check_suite` delivery with the `completed` action can add one
+Timeline entry to the Task linked to its PRs. If the PRs match different
+Tasks, Dex holds the Event as a conflict. The entry gives the app and the
 conclusion. The change key includes the suite ID and its update time, so a
 rerun adds a new entry and a redelivery does not. CI events are record-only.
 They cannot create a Task, resolve a wait, send a Task alert, or be held as
@@ -188,7 +198,7 @@ Set `wait.alert` to `true` to send a Task alert when that review arrives.
 
 ## Webhook
 
-The Webhook plugin accepts normalized Task events from a generic source, such
+The Webhook plugin accepts normalized events from a generic source, such
 as a calendar bridge. It is off by default. A source sends signed deliveries to
 `POST /hooks/webhook/{sourceId}`. An administrator saves the source with
 `PUT /api/plugins/webhook/sources/{sourceId}` and disables it with `DELETE` on

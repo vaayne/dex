@@ -51,7 +51,7 @@ See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
 
 ## Input and replies
 
-Every enqueue writes `submissions.origin` together with Input Queue metadata:
+Every enqueue writes `submissions.origin` with the Inbox intent metadata:
 `submissions.producer` (`user`, `sub_session`, `scheduler`, or `plugin`) and
 optional `reply_channel` / `reply_peer` (populated only for direct channel `user`
 inputs; Web and background inputs leave them empty). Web input in Main and other Web sessions uses `web`.

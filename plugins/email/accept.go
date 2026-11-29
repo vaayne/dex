@@ -8,8 +8,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/plugin"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // MaxPayload is the maximum size of one message. The forwarder removes large files first.
@@ -42,7 +42,7 @@ func Namespace(sourceID string) string { return "email/" + sourceID }
 type payload struct {
 	Type       string
 	ChangeKey  string
-	Objects    []tasksvc.Object
+	Objects    []event.Object
 	Title      string
 	Content    string
 	OccurredAt time.Time
@@ -50,31 +50,28 @@ type payload struct {
 
 // Accept verifies a delivery and commits its event before it returns the receipt.
 // The delivery ID is the receipt key, and the Message-ID is the change key, so a retry adds nothing.
-func Accept(ctx context.Context, store *tasksvc.Service, source Source, delivery, signature string, body []byte) (tasksvc.Receipt, error) {
+func Accept(ctx context.Context, store *event.Service, source Source, delivery, signature string, body []byte) (event.Receipt, error) {
 	if len(body) > MaxPayload || delivery == "" {
-		return tasksvc.Receipt{}, ErrPayload
+		return event.Receipt{}, ErrPayload
 	}
 	if !plugin.ValidSignature(source.Secret, signature, body) {
-		return tasksvc.Receipt{}, ErrSignature
+		return event.Receipt{}, ErrSignature
 	}
 	return accept(ctx, store, source, "delivery:"+delivery, body)
 }
 
 // accept stores one message from the hook or from IMAP Pull. Both use the namespace of the source,
 // so a forwarded and a pulled copy of one message share the change key and add one entry.
-func accept(ctx context.Context, store *tasksvc.Service, source Source, receiptKey string, body []byte) (tasksvc.Receipt, error) {
+func accept(ctx context.Context, store *event.Service, source Source, receiptKey string, body []byte) (event.Receipt, error) {
 	p, err := parseEmail(body, time.Now())
 	if err != nil {
-		return tasksvc.Receipt{}, errors.Join(ErrPayload, err)
+		return event.Receipt{}, errors.Join(ErrPayload, err)
 	}
-	event := tasksvc.Event{
+	entry := event.Event{
 		Namespace: Namespace(source.ID), ReceiptKey: receiptKey, ChangeKey: p.ChangeKey, Type: p.Type,
 		Objects: p.Objects, Content: p.Content, OccurredAt: p.OccurredAt.UnixMilli(),
+		TaskBotID: source.TaskBotID, Title: cmp.Or(p.Title, p.Type),
 		AuthorAssociation: AuthorClass, HoldUnmatched: source.HoldUnmatched,
 	}
-	// A new thread has one object. A reply to a thread that Dex never saw has more, so it is held or ignored.
-	if source.TaskBotID == "" || len(p.Objects) != 1 {
-		return store.Accept(ctx, event)
-	}
-	return store.AcceptCreating(ctx, event, source.TaskBotID, cmp.Or(p.Title, p.Type))
+	return store.Accept(ctx, entry)
 }
