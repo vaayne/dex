@@ -52,6 +52,17 @@ export type PluginPermissions = {
     events: {
         [key: string]: PluginEventPermission;
     };
+    /**
+     * Tool names. A Bot that selects the plugin gets each tool as <plugin>_<tool>.
+     *
+     */
+    tools: Array<string>;
+};
+
+export type PluginTool = {
+    name: string;
+    description: string;
+    parameters: PluginConfig;
 };
 
 export type PluginManifest = {
@@ -80,6 +91,7 @@ export type PluginManifest = {
             [key: string]: PluginEventPermission;
         };
     };
+    tools?: Array<PluginTool>;
 };
 
 export type PluginPackageView = {
@@ -109,6 +121,28 @@ export type PluginSource = PluginSourceSettings & {
 export type InstalledPlugin = PluginPackageView & {
     enabled: boolean;
     config: PluginConfig;
+};
+
+/**
+ * An installed plugin with tools, and the choice of one Bot.
+ */
+export type BotPlugin = {
+    name: string;
+    version: string;
+    enabled: boolean;
+    selected: boolean;
+    /**
+     * The tool names that the model sees, as <plugin>_<tool>.
+     */
+    tools: Array<string>;
+};
+
+export type BotPluginList = {
+    plugins: Array<BotPlugin>;
+};
+
+export type BotPluginSelection = {
+    plugins: Array<string>;
 };
 
 export type PluginList = {
@@ -6644,6 +6678,72 @@ export type GetBotIntegrationsResponses = {
 };
 
 export type GetBotIntegrationsResponse = GetBotIntegrationsResponses[keyof GetBotIntegrationsResponses];
+
+export type ListBotPluginsData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/plugins';
+};
+
+export type ListBotPluginsErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListBotPluginsError = ListBotPluginsErrors[keyof ListBotPluginsErrors];
+
+export type ListBotPluginsResponses = {
+    /**
+     * The plugins.
+     */
+    200: BotPluginList;
+};
+
+export type ListBotPluginsResponse = ListBotPluginsResponses[keyof ListBotPluginsResponses];
+
+export type SetBotPluginsData = {
+    body: BotPluginSelection;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/integrations/plugins';
+};
+
+export type SetBotPluginsErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetBotPluginsError = SetBotPluginsErrors[keyof SetBotPluginsErrors];
+
+export type SetBotPluginsResponses = {
+    /**
+     * The plugins after the change.
+     */
+    200: BotPluginList;
+};
+
+export type SetBotPluginsResponse = SetBotPluginsResponses[keyof SetBotPluginsResponses];
 
 export type CreateMcpServerData = {
     body: McpServerInput;

@@ -180,6 +180,7 @@ function Permissions({ permissions }: { permissions: PluginPermissions }) {
     <div className="space-y-2 text-sm break-words">
       <p>Secrets: {permissions.secrets.join(", ") || "None"}</p>
       <p>Network: {permissions.origins.join(", ") || "None"}</p>
+      <p>Tools: {permissions.tools.join(", ") || "None"}</p>
       <p>
         Objects:{" "}
         {permissions.objects[0] === "*" ? "Any object type" : permissions.objects.join(", ") || "None"}

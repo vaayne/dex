@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
@@ -29,12 +31,51 @@ type ToolEnvironment struct {
 
 // ExtensionSet installs default extensions before the named built-ins to keep
 // tool and prompt order stable. Optional extensions are available by name.
+// Plugins are the JS plugin extensions of the Bot. An input with ExtensionEdit.Plugins
+// selects them. Dex drops a plugin tool whose name another extension uses, because a later
+// extension replaces a tool of the same name.
 type ExtensionSet struct {
 	Before   map[string][]*Extension
 	Optional []*Extension
+	Plugins  []*Extension
 }
 
-func (set ExtensionSet) install(registry harness.Registry, builtins []*Extension) ([]*Extension, error) {
+// install returns the default extensions and the names of the installed plugin extensions.
+func (set ExtensionSet) install(registry harness.Registry, builtins []*Extension) ([]*Extension, []string, error) {
+	defaults, err := set.installCore(registry, builtins)
+	if err != nil {
+		return nil, nil, err
+	}
+	used := map[string]bool{}
+	for _, extension := range slices.Concat(defaults, set.Optional) {
+		for _, tool := range extension.Tools {
+			used[tool.Name] = true
+		}
+	}
+	var names []string
+	for _, plugin := range set.Plugins {
+		kept := *plugin
+		kept.Tools = nil
+		for _, tool := range plugin.Tools {
+			if used[tool.Name] {
+				slog.Warn("plugin tool not installed: another tool has its name", "extension", plugin.Name, "tool", tool.Name)
+				continue
+			}
+			used[tool.Name] = true
+			kept.Tools = append(kept.Tools, tool)
+		}
+		if len(kept.Tools) == 0 {
+			continue
+		}
+		if err := registry.Install(&kept); err != nil {
+			return nil, nil, err
+		}
+		names = append(names, kept.Name)
+	}
+	return defaults, names, nil
+}
+
+func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Extension) ([]*Extension, error) {
 	var defaults []*Extension
 	matches := 0
 	for _, builtin := range builtins {
@@ -57,9 +98,11 @@ func (set ExtensionSet) install(registry harness.Registry, builtins []*Extension
 	return defaults, nil
 }
 
-// ExtensionEdit selects installed extensions by their persisted names.
+// ExtensionEdit selects installed extensions by their persisted names. Plugins adds the
+// plugin extensions that the Bot has now.
 type ExtensionEdit struct {
 	Add, Remove []string
+	Plugins     bool
 }
 
 func (edit ExtensionEdit) native() *harness.ExtensionEdit {
@@ -74,4 +117,15 @@ func (edit ExtensionEdit) native() *harness.ExtensionEdit {
 		return out
 	}
 	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(edit.Remove)}
+}
+
+// pluginExtensions returns the plugin extension names of the open Bot. An input after a reload
+// gets the new names.
+func (a *Bots) pluginExtensions(botID string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if res := a.resources[botID]; res != nil {
+		return slices.Clone(res.plugins)
+	}
+	return nil
 }

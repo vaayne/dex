@@ -43,6 +43,11 @@ optional extensions by name before native input admission. Keep the existing
 extension names because PiG saves them with sessions. Default extensions keep
 their order in the model prompt.
 
+Each JS plugin that the Owner selects for a bot adds one optional extension,
+`plugin:<name>`. See [plugin tools](plugins.md#tools). A plugin tool cannot
+replace a tool of another extension. The engine leaves out a plugin tool with
+a name that is already in use and logs a warning.
+
 `engine.BindTool` gives a tool its execution session and operation key. The tool
 can resolve the initiating request and the other inputs in the run. The engine
 owns the PiG lookups. Business storage and authorization stay in each handler.

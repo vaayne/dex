@@ -124,6 +124,11 @@ type Bot struct {
 	FallbackModelID             string         `json:"fallback_model_id"`
 }
 
+type BotPlugin struct {
+	BotID      string `json:"bot_id"`
+	PluginName string `json:"plugin_name"`
+}
+
 type CancelUnpairedChannelWork struct {
 	BotID    string `json:"bot_id"`
 	Platform string `json:"platform"`

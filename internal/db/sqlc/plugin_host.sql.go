@@ -10,6 +10,20 @@ import (
 	"database/sql"
 )
 
+const addBotPlugin = `-- name: AddBotPlugin :exec
+INSERT INTO bot_plugins (bot_id, plugin_name) VALUES (?, ?)
+`
+
+type AddBotPluginParams struct {
+	BotID      string `json:"bot_id"`
+	PluginName string `json:"plugin_name"`
+}
+
+func (q *Queries) AddBotPlugin(ctx context.Context, arg AddBotPluginParams) error {
+	_, err := q.db.ExecContext(ctx, addBotPlugin, arg.BotID, arg.PluginName)
+	return err
+}
+
 const bumpAllPluginSources = `-- name: BumpAllPluginSources :exec
 UPDATE plugin_sources SET generation = generation + 1 WHERE plugin_name = ?
 `
@@ -56,6 +70,15 @@ func (q *Queries) ClaimPluginPoll(ctx context.Context, arg ClaimPluginPollParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const clearBotPlugins = `-- name: ClearBotPlugins :exec
+DELETE FROM bot_plugins WHERE bot_id = ?
+`
+
+func (q *Queries) ClearBotPlugins(ctx context.Context, botID string) error {
+	_, err := q.db.ExecContext(ctx, clearBotPlugins, botID)
+	return err
 }
 
 const createPluginSource = `-- name: CreatePluginSource :one
@@ -260,6 +283,29 @@ func (q *Queries) GetPluginSource(ctx context.Context, arg GetPluginSourceParams
 	return i, err
 }
 
+const getPluginToolState = `-- name: GetPluginToolState :one
+SELECT plugins.digest, plugins.generation FROM bot_plugins JOIN plugins ON plugins.name = bot_plugins.plugin_name
+WHERE bot_plugins.bot_id = ? AND bot_plugins.plugin_name = ? AND plugins.enabled = 1
+`
+
+type GetPluginToolStateParams struct {
+	BotID      string `json:"bot_id"`
+	PluginName string `json:"plugin_name"`
+}
+
+type GetPluginToolStateRow struct {
+	Digest     string `json:"digest"`
+	Generation int64  `json:"generation"`
+}
+
+// The current state of a plugin tool call. A missing row means the Bot did not select an enabled plugin.
+func (q *Queries) GetPluginToolState(ctx context.Context, arg GetPluginToolStateParams) (GetPluginToolStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getPluginToolState, arg.BotID, arg.PluginName)
+	var i GetPluginToolStateRow
+	err := row.Scan(&i.Digest, &i.Generation)
+	return i, err
+}
+
 const getSourceState = `-- name: GetSourceState :one
 SELECT plugin_sources.id, plugin_sources.plugin_name, plugin_sources.name, plugin_sources.enabled, plugin_sources.config, plugin_sources.generation, plugin_sources.task_bot_id, plugin_sources.hold_unmatched, plugin_sources.last_run, plugin_sources.last_error, plugin_sources.poll_cursor, plugin_sources.polled_at, plugins.manifest, plugins.config AS plugin_config,
   plugins.digest, plugins.generation AS plugin_generation
@@ -299,6 +345,67 @@ func (q *Queries) GetSourceState(ctx context.Context, id string) (GetSourceState
 	return i, err
 }
 
+const listBotPlugins = `-- name: ListBotPlugins :many
+SELECT plugin_name FROM bot_plugins WHERE bot_id = ? ORDER BY plugin_name
+`
+
+func (q *Queries) ListBotPlugins(ctx context.Context, botID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listBotPlugins, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var plugin_name string
+		if err := rows.Scan(&plugin_name); err != nil {
+			return nil, err
+		}
+		items = append(items, plugin_name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBotToolPlugins = `-- name: ListBotToolPlugins :many
+SELECT plugins.name, plugins.digest, plugins.manifest FROM bot_plugins JOIN plugins ON plugins.name = bot_plugins.plugin_name
+WHERE bot_plugins.bot_id = ? AND plugins.enabled = 1 ORDER BY plugins.name
+`
+
+type ListBotToolPluginsRow struct {
+	Name     string `json:"name"`
+	Digest   string `json:"digest"`
+	Manifest string `json:"manifest"`
+}
+
+func (q *Queries) ListBotToolPlugins(ctx context.Context, botID string) ([]ListBotToolPluginsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBotToolPlugins, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBotToolPluginsRow{}
+	for rows.Next() {
+		var i ListBotToolPluginsRow
+		if err := rows.Scan(&i.Name, &i.Digest, &i.Manifest); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstalledPlugins = `-- name: ListInstalledPlugins :many
 SELECT name, digest, manifest, enabled, config, generation FROM plugins ORDER BY name
 `
@@ -332,6 +439,33 @@ func (q *Queries) ListInstalledPlugins(ctx context.Context) ([]ListInstalledPlug
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPluginBots = `-- name: ListPluginBots :many
+SELECT bot_id FROM bot_plugins WHERE plugin_name = ? ORDER BY bot_id
+`
+
+func (q *Queries) ListPluginBots(ctx context.Context, pluginName string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPluginBots, pluginName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var bot_id string
+		if err := rows.Scan(&bot_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bot_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

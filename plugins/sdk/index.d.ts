@@ -16,6 +16,16 @@ export interface Manifest {
     objects: string[];
     events: Record<string, { may: EventRight[] }>;
   };
+  /** At most 16 tools. A Bot that selects the plugin gets each tool as <plugin>_<name>. */
+  tools?: ToolDeclaration[];
+}
+
+export interface ToolDeclaration {
+  /** Lowercase letters, digits, and underscores, up to 32 characters. */
+  name: string;
+  description: string;
+  /** A JSON Schema object. Dex adds the required sourceId argument. */
+  parameters: Config;
 }
 
 export interface WebhookRequest {
@@ -84,9 +94,38 @@ export interface FetchResponse {
   body: string;
 }
 
+export interface ToolRequest<Args = Record<string, unknown>> {
+  tool: string;
+  /** The model arguments without sourceId. Dex checked them against the declared schema. */
+  args: Args;
+  /** The enabled Source of this plugin that the model chose. */
+  sourceId: string;
+  config: Config;
+  secrets: Record<string, string | undefined>;
+  /** Stable for one native tool call. Use it as an upstream idempotency key if the upstream has one. */
+  operationKey: string;
+}
+
+export interface ToolLink {
+  taskId: string;
+  /** Must be the sourceId of the request. */
+  sourceId: string;
+  /** A declared object type in the Source namespace. */
+  object: { type: string; key: string };
+}
+
+export interface ToolResult {
+  /** Text for the model, up to 64 KiB. */
+  content: string;
+  isError?: boolean;
+  /** At most 16 links. Dex commits them with the tool receipt. An error result has no links. */
+  links?: ToolLink[];
+}
+
 export interface Plugin {
   webhook?(request: WebhookRequest): WebhookResult | Promise<WebhookResult>;
   poll?(request: PollRequest): PollResult | Promise<PollResult>;
+  tools?: Record<string, (request: ToolRequest<any>) => ToolResult | Promise<ToolResult>>;
 }
 
 declare global {
@@ -96,7 +135,7 @@ declare global {
     sha256(input: { base64: string }): Promise<string>;
     timingSafeEqual(input: { a: string; b: string }): Promise<boolean>;
     log(input: { message: string }): Promise<boolean>;
-    /** Only in a poll, and only for the origins in the manifest. It follows no redirect. */
+    /** Only in a poll or a tool, and only for the origins in the manifest. It follows no redirect. */
     fetch(input: FetchRequest): Promise<FetchResponse>;
   };
 }

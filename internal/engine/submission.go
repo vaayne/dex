@@ -231,6 +231,9 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	change := botChange(options)
 	if a.config.InputExtensions != nil {
 		edit := a.config.InputExtensions(input)
+		if edit.Plugins {
+			edit.Add = append(edit.Add, a.pluginExtensions(ref.BotID)...)
+		}
 		if len(edit.Add) != 0 || len(edit.Remove) != 0 {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 		}

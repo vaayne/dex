@@ -49,7 +49,7 @@ skinparam stereotypeEBorderColor #5b6b8c
 skinparam stereotypeIBackgroundColor #d9e3f4
 skinparam stereotypeIBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title Dex plugins: how a delivery or a poll reaches Event storage
+title Dex plugin Triggers: how a delivery or a poll reaches Event storage
 top to bottom direction
 rectangle "Signed webhook sender" as sender
 rectangle "Owner\nSettings → Plugins" as owner
@@ -71,7 +71,7 @@ owner --> host : /api/settings/plugins
 legacySender --> legacy : /hooks/<name>/...
 poller --> host : Due Source
 host --> vm : Body or cursor + scoped Source data
-vm --> upstream : dex.fetch (poll only)
+vm --> upstream : dex.fetch (poll and Tool; no webhook fetch)
 vm --> budget : Non-blocking admission
 host --> vault : Declared secrets only
 host --> db : Package and settings writes
@@ -83,5 +83,11 @@ ledger --> db : Store Task changes
 note bottom of host
   The VM cannot commit effects.
   Success follows the Event commit.
+end note
+note right of vm
+  This figure shows the Trigger data flow only.
+  A plugin Tool call uses the same VM, slots,
+  and fetch rules, but the model starts it.
+  See docs/dev/plugins.md#tools.
 end note
 @enduml

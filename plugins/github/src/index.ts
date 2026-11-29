@@ -1,7 +1,7 @@
-import type { PollRequest, PollResult, TriggerEvent, WebhookRequest, WebhookResult } from "../../sdk";
+import type { PollRequest, PollResult, ToolRequest, ToolResult, TriggerEvent, WebhookRequest, WebhookResult } from "../../sdk";
 
 // Reviews and check suites of one repository. The webhook and the poll give a review the same
-// change key, so Dex records it once.
+// change key, so Dex records it once. The comment tool writes to the same repository.
 
 type Config = { repository: string; pulls?: number[] };
 type Cursor = { pull: number; page: number };
@@ -135,4 +135,41 @@ async function poll(request: PollRequest<Cursor>): Promise<PollResult<Cursor>> {
   return { events, cursor: null };
 }
 
-globalThis.dexPlugin = { webhook, poll };
+type CommentArgs = { pull: number; body: string; taskId?: string };
+
+// The repository and the token come from the Source. The model chooses only the PR and the text.
+async function comment(request: ToolRequest<CommentArgs>): Promise<ToolResult> {
+  const config = request.config as Config;
+  const { pull, body, taskId } = request.args;
+  const token = request.secrets.token;
+  if (!Number.isSafeInteger(pull) || pull < 1 || typeof body !== "string" || !body) {
+    return { content: "Give a PR number and a comment body. Nothing ran.", isError: true };
+  }
+  if (!token) return { content: "The Source has no GitHub token. Nothing ran.", isError: true };
+  const res = await dex.fetch({
+    url: `https://api.github.com/repos/${config.repository}/issues/${pull}/comments`,
+    method: "POST",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "x-github-api-version": "2022-11-28",
+    },
+    body: JSON.stringify({ body }),
+  });
+  if (res.status !== 201) return { content: `GitHub API status ${res.status}. The comment was not created.`, isError: true };
+  let url: string | undefined;
+  try {
+    url = https(JSON.parse(res.body)?.html_url);
+  } catch {
+    // GitHub created the comment. A missing URL does not change that.
+  }
+  return {
+    content: `Commented on PR #${pull}` + (url ? `: ${url}` : "."),
+    links: taskId
+      ? [{ taskId, sourceId: request.sourceId, object: { type: "pull_request", key: String(pull) } }]
+      : [],
+  };
+}
+
+globalThis.dexPlugin = { webhook, poll, tools: { comment } };

@@ -33,5 +33,21 @@
       "review.submitted": { "may": ["resolveWait"] },
       "check_suite.completed": { "may": [] }
     }
-  }
+  },
+  "tools": [
+    {
+      "name": "comment",
+      "description": "Post a comment on a pull request of the Source repository with the Source token. Give taskId to link the PR to that Task.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pull", "body"],
+        "properties": {
+          "pull": { "type": "integer", "minimum": 1, "description": "The PR number." },
+          "body": { "type": "string", "minLength": 1, "maxLength": 65536, "description": "The comment in Markdown." },
+          "taskId": { "type": "string", "description": "A Task ID or key, such as T-12." }
+        }
+      }
+    }
+  ]
 }

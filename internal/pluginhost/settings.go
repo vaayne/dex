@@ -67,12 +67,18 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		return nil, invalid(err.Error())
 	}
 	var handlers struct {
-		Webhook bool `json:"webhook"`
-		Poll    bool `json:"poll"`
+		Webhook bool     `json:"webhook"`
+		Poll    bool     `json:"poll"`
+		Tools   []string `json:"tools"`
 	}
 	trigger := pkg.view.Manifest.Trigger
 	if json.Unmarshal(got, &handlers) != nil || trigger.Webhook != nil && !handlers.Webhook || trigger.Poll != nil && !handlers.Poll {
 		return nil, invalid("index.js must export a dexPlugin function for each declared trigger: webhook, poll, or both")
+	}
+	for _, tool := range tools(pkg.view.Manifest) {
+		if !slices.Contains(handlers.Tools, tool.Name) {
+			return nil, invalid("index.js must export a dexPlugin.tools function for each declared tool")
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,6 +90,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 	if err != nil {
 		return nil, err
 	}
+	s.notifyTools(ctx, name)
 	view, err := installed(row)
 	return api.InstallPlugin200JSONResponse(view), err
 }
@@ -97,7 +104,11 @@ func (s *Service) SetPluginEnabled(ctx context.Context, req api.SetPluginEnabled
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return api.SetPluginEnabled204Response{}, affected(s.q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: req.Name, Enabled: flag(req.Body.Enabled)}))
+	if err := affected(s.q.SetPluginEnabled(ctx, sqlc.SetPluginEnabledParams{Name: req.Name, Enabled: flag(req.Body.Enabled)})); err != nil {
+		return nil, err
+	}
+	s.notifyTools(ctx, req.Name)
+	return api.SetPluginEnabled204Response{}, nil
 }
 
 func (s *Service) SetPluginConfig(ctx context.Context, req api.SetPluginConfigRequestObject) (api.SetPluginConfigResponseObject, error) {
@@ -149,6 +160,11 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	if err != nil {
 		return nil, err
 	}
+	// The delete also removes the Bot choices, so read them first.
+	bots, err := s.q.ListPluginBots(ctx, req.Name)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -161,7 +177,11 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	for _, row := range rows {
 		changes[credentialName(row.ID)] = nil
 	}
-	return api.DeletePlugin204Response{}, s.commitCredentials(tx, changes)
+	if err := s.commitCredentials(tx, changes); err != nil {
+		return nil, err
+	}
+	s.notifyBots(bots)
+	return api.DeletePlugin204Response{}, nil
 }
 
 func (s *Service) ListPluginSources(ctx context.Context, req api.ListPluginSourcesRequestObject) (api.ListPluginSourcesResponseObject, error) {
@@ -236,7 +256,11 @@ func (s *Service) DeletePluginSource(ctx context.Context, req api.DeletePluginSo
 	if err := affected(s.q.WithTx(tx).DeletePluginSource(ctx, sqlc.DeletePluginSourceParams{PluginName: req.Name, ID: req.SourceId})); err != nil {
 		return nil, err
 	}
-	return api.DeletePluginSource204Response{}, s.commitCredentials(tx, map[string]*string{credentialName(req.SourceId): nil})
+	if err := s.commitCredentials(tx, map[string]*string{credentialName(req.SourceId): nil}); err != nil {
+		return nil, err
+	}
+	s.notifyTools(ctx, req.Name)
+	return api.DeletePluginSource204Response{}, nil
 }
 
 func (s *Service) SetPluginSourceSecret(ctx context.Context, req api.SetPluginSourceSecretRequestObject) (api.SetPluginSourceSecretResponseObject, error) {

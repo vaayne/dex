@@ -3,16 +3,25 @@ import type { ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import type { BotIntegrations, IntegrationScope, McpServer, Skill } from "../api/generated/types.gen";
+import type {
+  BotIntegrations,
+  BotPlugin,
+  IntegrationScope,
+  McpServer,
+  Skill,
+} from "../api/generated/types.gen";
 import {
   getBotIntegrationsOptions,
+  listBotPluginsOptions,
   reloadBotIntegrationsMutation,
+  setBotPluginsMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { startMcpOAuth, startSharedMcpOAuth } from "../api/generated/sdk.gen";
 import { Failure, Loading } from "../components/feedback";
 import { FramedPage, Mono, Note, Panel, Section } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button, buttonVariants } from "../components/ui/button";
+import { Switch } from "../components/ui/switch";
 import { BotSettingsSwitcher } from "../components/settings-switcher";
 import { Vault } from "../components/vault";
 
@@ -23,7 +32,7 @@ export function BotIntegrationsPage({ section }: { section?: IntegrationSection 
     <FramedPage
       title="Integrations"
       toolbar={<BotSettingsSwitcher segment="integrations" />}
-      description="Browse this Bot's effective skills and MCP servers. Bot entries can override shared entries."
+      description="Browse this Bot's effective skills, MCP servers, and plugin tools. Bot entries can override shared entries."
     >
       <BotCatalog section={section} />
     </FramedPage>
@@ -89,7 +98,74 @@ function BotCatalog({ section }: { section?: IntegrationSection }) {
       {reload.isError ? (
         <Failure title="Could not reload tools and MCP servers" error={reload.error} />
       ) : null}
+      <PluginTools botId={botId} onChange={() => void query.refetch()} />
     </>
+  );
+}
+
+// PluginTools selects the JS plugins whose tools this Bot gets. Installation is in Settings → Plugins.
+function PluginTools({ botId, onChange }: { botId: string; onChange: () => void }) {
+  const query = useQuery(listBotPluginsOptions({ path: { botId } }));
+
+  const save = useMutation({
+    ...setBotPluginsMutation(),
+    onSuccess: () => {
+      void query.refetch();
+      onChange();
+    },
+  });
+
+  if (query.isError) return <Failure error={query.error} retry={() => void query.refetch()} />;
+
+  if (!query.data) return <Loading />;
+
+  const plugins = query.data.plugins;
+
+  const toggle = (plugin: BotPlugin) => {
+    const selected = plugins.filter((p) => p.selected && p.name !== plugin.name).map((p) => p.name);
+    save.mutate({
+      path: { botId },
+      body: { plugins: plugin.selected ? selected : [...selected, plugin.name] },
+    });
+  };
+
+  return (
+    <Section
+      title="Plugin tools"
+      caption="A selected plugin can use each of its enabled Sources and their secrets. The Bot gets the change when it is idle."
+    >
+      <List
+        items={plugins.map((plugin) => (
+          <li key={plugin.name} className="px-4 py-3 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[12.5px] font-medium text-foreground">{plugin.name}</span>
+              <span className="text-[11.5px] text-muted-foreground">{plugin.version}</span>
+              {plugin.enabled ? null : <Badge variant="outline">Disabled</Badge>}
+              <span className="flex-1" />
+              <Switch
+                checked={plugin.selected}
+                disabled={save.isPending || (!plugin.enabled && !plugin.selected)}
+                aria-label={`Use ${plugin.name} tools`}
+                onCheckedChange={() => toggle(plugin)}
+              />
+            </div>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">
+              Tools: <Mono>{plugin.tools.join(", ")}</Mono>
+            </p>
+          </li>
+        ))}
+        empty={
+          <>
+            No installed plugin has tools. Install one in{" "}
+            <Link to="/settings/plugins" className="underline">
+              Settings → Plugins
+            </Link>
+            .
+          </>
+        }
+      />
+      {save.isError ? <Failure title="Could not save the plugin selection" error={save.error} /> : null}
+    </Section>
   );
 }
 

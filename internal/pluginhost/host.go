@@ -21,6 +21,7 @@ import (
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/event"
+	tasktools "github.com/recally-io/dex/internal/task/tools"
 	"github.com/recally-io/dex/internal/vault"
 )
 
@@ -41,6 +42,9 @@ type Service struct {
 	// fetchClient sends dex.fetch requests after the origin check.
 	fetchClient *http.Client
 	now         func() time.Time
+	// receipts commits tool results with the Task tool receipts. toolsChanged reloads Bot tools.
+	receipts     *tasktools.Service
+	toolsChanged func(botID string)
 	// Orders management writes and the short webhook snapshot that reads the vault.
 	// Never hold this lock while reading a request body or running a VM.
 	mu sync.RWMutex
@@ -208,6 +212,8 @@ func (s *Service) saveSource(ctx context.Context, name, id string, settings api.
 	if err != nil {
 		return api.PluginSource{}, err
 	}
+	// The tool arguments list the enabled Sources.
+	s.notifyTools(ctx, name)
 	return sourceView(source)
 }
 

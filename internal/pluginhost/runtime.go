@@ -24,14 +24,19 @@ import (
 const (
 	// The package runs as a script. A top-level return must not replace the host's result.
 	loadPackageScript = `;(0, eval)(load("pluginScript"));` + "\n"
-	checkHandlers     = `const p = globalThis.dexPlugin; return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function" };`
-	callWebhook       = `return await globalThis.dexPlugin.webhook(load("request"));`
-	callPoll          = `return await globalThis.dexPlugin.poll(load("request"));`
+	checkHandlers     = `const p = globalThis.dexPlugin; const t = p?.tools;
+return { webhook: typeof p?.webhook === "function", poll: typeof p?.poll === "function",
+  tools: t !== null && typeof t === "object" ? Object.keys(t).filter((k) => typeof t[k] === "function") : [] };`
+	callWebhook = `return await globalThis.dexPlugin.webhook(load("request"));`
+	callPoll    = `return await globalThis.dexPlugin.poll(load("request"));`
 
 	webhookTimeout = time.Second
 	// A poll page includes its upstream requests.
 	pollTimeout = 30 * time.Second
 )
+
+// errAborted means that the call context ended or the host stopped during the call.
+var errAborted = errors.New("JavaScript execution failed (aborted)")
 
 type fetchFunc func(ctx context.Context, origins []string, a fetchRequest) (fetchResponse, error)
 
@@ -147,6 +152,9 @@ func (s *Service) execute(ctx context.Context, script []byte, invocation string,
 	}
 	if result.Error.Kind == codemode.ErrorSandbox && result.Error.Message == vmbudget.ErrFull.Error() {
 		return nil, vmbudget.ErrFull
+	}
+	if result.Error.Kind == codemode.ErrorAborted {
+		return nil, errAborted
 	}
 	// A script error can contain a request or a secret. Keep only the runtime class.
 	return nil, fmt.Errorf("JavaScript execution failed (%s)", result.Error.Kind)
