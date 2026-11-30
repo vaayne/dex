@@ -10,7 +10,7 @@ Dex 给用户的体验是“始终在线”，但底层 **Bot 绝大部分时间
 
 ![Dex 的 Always-On 运行闭环](../assets/always-on-cycle.zh.png)
 
-源文件：[always-on-cycle.zh.md](../assets/src/always-on-cycle.zh.md)。
+源文件：[always-on-cycle.zh.html](../assets/src/always-on-cycle.zh.html)。
 
 | 核心原语           | Dex 对应实现                                           | 在闭环中的职责                                                        |
 | ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 ![Dex 核心架构：三条硬边界](../assets/architecture.zh.png)
 
-源文件：[architecture.zh.md](../assets/src/architecture.zh.md)。
+源文件：[architecture.zh.html](../assets/src/architecture.zh.html)。
 
 1. **控制面 vs 执行面（双 SQLite 分治）**：业务服务只读写 `control.sqlite`，绝不直接打开每个 Bot 的 `agents/<id>/state.sqlite`；跨边界只通过强类型 Go 接口 + 稳定 `request_id` 通信。
 2. **投递与执行解耦**：Web 实时流由 `live.Hub` 直连引擎投影推送；渠道回复经持久化 Outbox 按 peer 保序重试，慢客户端或平台抖动绝不阻塞模型运行。
@@ -38,7 +38,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 ![Trigger 到 Outbox 全链路流水线](../assets/trigger-inbox-outbox.zh.png)
 
-源文件：[trigger-inbox-outbox.zh.md](../assets/src/trigger-inbox-outbox.zh.md)。
+源文件：[trigger-inbox-outbox.zh.html](../assets/src/trigger-inbox-outbox.zh.html)。
 
 由于业务库与执行库不共享事务，可靠性依赖贯穿全程的稳定 `request_id`：先落业务收据返回 `202`，再幂等写入 PiG `pi.inbox` 并回写 `admitted_at`，执行结束后在单个 `control.sqlite` 事务内原子结算收据、Outbox、Question 与子会话结果：
 
@@ -52,7 +52,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 ![多 Bot 委派与 Board 全局协同](../assets/task-board.zh.png)
 
-源文件：[task-board.zh.md](../assets/src/task-board.zh.md)。
+源文件：[task-board.zh.html](../assets/src/task-board.zh.html)。
 
 - **Task ≠ Session**：Task 仅作为跨 Bot 共享账本关联会话，不接管执行；转派只改变后续唤醒目标。
 - **防抖合并 `task_wake`**：每个 Main 至多保留 1 条待准入的 `task_wake`（只带任务指针，Main 醒来按需 `task_read`），避免事件风暴刷屏。

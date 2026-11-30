@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-#MISE description="Render the architecture, pipeline, task-board, message-flow, always-on-flow, and plugins figures"
+#MISE description="Render the always-on-cycle, architecture, pipeline, task-board, message-flow, always-on-flow, and plugins figures"
 set -euo pipefail
 
-render_html_md() {
+render_html() {
   local src="$1"
   local dst="$2"
   local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
-  mise run documd "$src" --assets "$tmp" --format png
+  cp "$src" "$tmp/figure.md"
+  mise run documd "$tmp/figure.md" --assets "$tmp" --format png
   local out
   out="$(find "$tmp" -maxdepth 1 -name '*-html.png' | head -n 1)"
   if [[ -z "$out" ]]; then
@@ -20,14 +21,14 @@ render_html_md() {
   trap - RETURN
 }
 
-render_html_md docs/assets/src/always-on-cycle.md docs/assets/always-on-cycle.png
-render_html_md docs/assets/src/always-on-cycle.zh.md docs/assets/always-on-cycle.zh.png
-render_html_md docs/assets/src/architecture.md docs/assets/architecture.png
-render_html_md docs/assets/src/architecture.zh.md docs/assets/architecture.zh.png
-render_html_md docs/assets/src/trigger-inbox-outbox.md docs/assets/trigger-inbox-outbox.png
-render_html_md docs/assets/src/trigger-inbox-outbox.zh.md docs/assets/trigger-inbox-outbox.zh.png
-render_html_md docs/assets/src/task-board.md docs/assets/task-board.png
-render_html_md docs/assets/src/task-board.zh.md docs/assets/task-board.zh.png
+render_html docs/assets/src/always-on-cycle.html docs/assets/always-on-cycle.png
+render_html docs/assets/src/always-on-cycle.zh.html docs/assets/always-on-cycle.zh.png
+render_html docs/assets/src/architecture.html docs/assets/architecture.png
+render_html docs/assets/src/architecture.zh.html docs/assets/architecture.zh.png
+render_html docs/assets/src/trigger-inbox-outbox.html docs/assets/trigger-inbox-outbox.png
+render_html docs/assets/src/trigger-inbox-outbox.zh.html docs/assets/trigger-inbox-outbox.zh.png
+render_html docs/assets/src/task-board.html docs/assets/task-board.png
+render_html docs/assets/src/task-board.zh.html docs/assets/task-board.zh.png
 
 mise run documd docs/assets/src/message-flow.puml docs/assets/message-flow.png
 mise run documd docs/assets/src/message-flow.zh.puml docs/assets/message-flow.zh.png

@@ -7,7 +7,7 @@ It does not transfer control of Sessions or existing questions.
 
 ![Multi-Bot delegation and Board collaboration](../assets/task-board.png)
 
-Source: [task-board.md](../assets/src/task-board.md).
+Source: [task-board.html](../assets/src/task-board.html).
 
 ## Board
 

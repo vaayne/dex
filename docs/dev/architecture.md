@@ -10,7 +10,7 @@ settle outputs, and return the Bot to sleep.
 
 ![The always-on cycle in Dex](../assets/always-on-cycle.png)
 
-Source: [always-on-cycle.md](../assets/src/always-on-cycle.md).
+Source: [always-on-cycle.html](../assets/src/always-on-cycle.html).
 
 Five core primitives close this loop:
 
@@ -31,7 +31,7 @@ and MCP.
 
 ![Dex core architecture and three hard boundaries](../assets/architecture.png)
 
-Source: [architecture.md](../assets/src/architecture.md).
+Source: [architecture.html](../assets/src/architecture.html).
 
 Three hard boundaries keep the single process modular and recoverable:
 
@@ -72,7 +72,7 @@ according to input origin and explicit tools:
 
 ![Trigger to Inbox to Execution to Outbox pipeline](../assets/trigger-inbox-outbox.png)
 
-Source: [trigger-inbox-outbox.md](../assets/src/trigger-inbox-outbox.md).
+Source: [trigger-inbox-outbox.html](../assets/src/trigger-inbox-outbox.html).
 
 Because `control.sqlite` and `state.sqlite` do not share a transaction, every
 submission uses a stable `request_id` for idempotent admission and settlement:
@@ -109,7 +109,7 @@ execution, and coalesces changes into at most one pending `task_wake` per Main.
 
 ![Multi-Bot delegation and Board collaboration](../assets/task-board.png)
 
-Source: [task-board.md](../assets/src/task-board.md).
+Source: [task-board.html](../assets/src/task-board.html).
 
 See [Tasks](tasks.md) for Task access control and Event routing, and
 [Sessions](sessions.md#internal-delegation) for child delegation.
