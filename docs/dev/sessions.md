@@ -87,9 +87,10 @@ not use a shell, base URL, or API key.
 
 Select **Load models** to check the CLI. Dex sends ACP v1 `initialize` and
 requires support for `session/load`. With **All models** enabled, saving
-runs the same check and registers `<provider-id>/default`. You can also
-register explicit model IDs without discovery. The IDs are Dex catalog
-labels. Dex does not use them to change the CLI's model.
+runs the same check and opens a temporary CLI session to discover models,
+thinking levels, and modes. If the CLI reports no models, Dex registers
+`<provider-id>/default`. You can also register explicit model IDs without
+catalog discovery.
 
 Main, separate Web Sessions, channel input to Main, and child Sessions can
 use an ACP model. Automation Sessions can also use one. ACP requires the
@@ -97,12 +98,14 @@ Local Runner. If the Session has no project, Dex uses the Bot's workspace
 under `<data dir>/agents/<bot-id>/workspace`.
 
 The first ACP turn binds the Dex Session to one CLI Session and pins the
-provider, model, Local Runner, and canonical project path. Later turns start
+provider, Local Runner, and canonical project path. Later turns start
 a new CLI process and load the same CLI Session ID on the same host and user
-home. If loading fails, Dex does not create a replacement. Start a new
-Session to change the model or settings. The locked Session does not support
-Clear, Compact, Fork, or Retry. One follow-up can wait in the native queue
-while the CLI runs. ACP does not support steering an active turn.
+home. If loading fails, Dex does not create a replacement. The Session
+settings API can change the model, thinking level, or mode without changing
+providers. Before each prompt, Dex sends these choices if the CLI offers them
+as session configuration options. The locked Session does not support Clear,
+Compact, Fork, or Retry. One follow-up can wait in the native queue while the
+CLI runs. ACP does not support steering an active turn.
 
 Dex saves the CLI process group before it sends requests. After a crash,
 Dex blocks the next CLI launch if that process group still exists. Dex does

@@ -392,6 +392,7 @@ type Session struct {
 	ForkedFrom    sql.NullInt64 `json:"forked_from"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
+	AcpMode       string        `json:"acp_mode"`
 }
 
 type Submission struct {

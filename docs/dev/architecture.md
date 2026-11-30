@@ -105,8 +105,8 @@ by request ID. It does not guarantee that external actions occur once.
 
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. For a local ACP
-provider with no static models, it checks ACP v1 and session loading before
-it lists the `default` model. Dex runs ACP turns in a local CLI and projects
+provider with no static models, Dex checks ACP v1 and session loading, then
+reads the CLI session options. Dex runs ACP turns in a local CLI and projects
 the reply into the native transcript. See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during

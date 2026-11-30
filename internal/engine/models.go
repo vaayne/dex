@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -30,6 +31,14 @@ type ProviderInfo struct {
 	Name   string `json:"name"`
 	Source string `json:"source,omitempty"`
 }
+
+// ACPMode is an execution mode that a local ACP provider offers.
+type ACPMode struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
 type ModelInfo struct {
 	Provider       string                  `json:"provider"`
 	ID             string                  `json:"id"`
@@ -64,6 +73,7 @@ type providerRegistration struct {
 	settings  ProviderSettings
 	discovery *Discovery
 	cancel    context.CancelFunc
+	acpModes  atomic.Pointer[[]ACPMode]
 }
 
 // Discovery is the completion of one configuration operation.
@@ -157,8 +167,9 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		p.Models = slices.Clone(p.Models)
 		discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
 		refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		c.custom[p.ID] = &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
-		c.Models.SetProvider(customProvider(p)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
+		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
+		c.custom[p.ID] = registration
+		c.Models.SetProvider(registration.provider()) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
 		if len(p.Models) > 0 {
 			close(discovery.done)
 			cancel()
@@ -309,7 +320,8 @@ func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
 	}
 	return out, nil
 }
-func customProvider(p ProviderSettings) *ai.ModelsProvider {
+func (r *providerRegistration) provider() *ai.ModelsProvider {
+	p := r.settings
 	api := ai.OpenAICompletionsAPI()
 	if p.API == "openai-responses" {
 		api = ai.OpenAIResponsesAPI()
@@ -332,7 +344,10 @@ func customProvider(p ProviderSettings) *ai.ModelsProvider {
 	}
 	if len(p.Models) == 0 {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
-			models, err := fetchModels(refresh.Signal, p)
+			models, modes, err := fetchModels(refresh.Signal, p)
+			if len(modes) > 0 {
+				r.acpModes.Store(&modes)
+			}
 			out := make([]ai.AnyModel, len(models))
 			for i, m := range models {
 				out[i] = m
@@ -359,7 +374,7 @@ type ListedModel struct {
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
 func ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	models, err := fetchModels(ctx, p)
+	models, _, err := fetchModels(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -378,11 +393,16 @@ func customModel(p ProviderSettings, id string) *ai.Model {
 	return m
 }
 
-// fetchModels reads the model list of a custom provider endpoint.
-func fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
+// fetchModels reads the model list and, for ACP providers, the execution modes.
+func fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
 	if p.API == "acp" {
 		return fetchACPModels(ctx, p)
 	}
+	models, err := fetchHTTPModels(ctx, p)
+	return models, nil, err
+}
+
+func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

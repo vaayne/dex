@@ -39,6 +39,9 @@ func TestUserManagesLocalACPProvider(t *testing.T) {
 IFS= read -r line || exit 1
 case "$line" in *'"method":"initialize"'*'"protocolVersion":1'*) ;; *) exit 1 ;; esac
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+IFS= read -r line || exit 1
+case "$line" in *'"method":"session/new"'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"probe","configOptions":[{"id":"model","currentValue":"one","options":[{"value":"one","name":"Model One"}]},{"id":"mode","currentValue":"normal","options":[{"value":"normal","name":"Normal","description":"Ask before changes"}]}]}}'
 `,
 		bad: `#!/bin/sh
 [ "$*" = 'acp' ] || exit 1
@@ -56,7 +59,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapab
 
 	// Given a CLI that supports ACP v1 and session loading, listing models saves nothing.
 	listed, err := service.ListProviderModels(ctx, input(good))
-	if err != nil || len(listed) != 1 || listed[0] != (engine.ListedModel{ID: "default", Name: "local-cli CLI"}) {
+	if err != nil || len(listed) != 1 || listed[0] != (engine.ListedModel{ID: "one", Name: "Model One"}) {
 		t.Fatalf("list ACP models: %v, %v", listed, err)
 	}
 	if view, err := service.Get(ctx); err != nil || len(view.Providers) != 0 {
@@ -75,12 +78,17 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapab
 	if err != nil || saved.Error != "" || saved.ModelCount != 1 || saved.Name != p.ID || saved.Command != good || saved.KeySet || saved.BaseURL != "" {
 		t.Fatalf("save ACP provider: %+v, %v", saved, err)
 	}
+	wantModes := []engine.ACPMode{{ID: "normal", Name: "Normal", Description: "Ask before changes"}}
+	view, err := service.Get(ctx)
+	if err != nil || len(view.Providers) != 1 || !slices.Equal(view.Providers[0].ACPModes, wantModes) || !slices.Equal(saved.ACPModes, wantModes) {
+		t.Fatalf("discovered modes: saved=%+v, providers=%+v, err=%v", saved.ACPModes, view.Providers, err)
+	}
 	if !bots.Catalog.IsACP(p.ID) {
 		t.Fatal("saved provider is not registered as ACP")
 	}
 	models, err := bots.Catalog.Available(ctx)
 	if err != nil || !slices.ContainsFunc(models, func(m engine.ModelInfo) bool {
-		return m.Provider == p.ID && m.ID == "default" && m.Name == p.ID+" CLI"
+		return m.Provider == p.ID && m.ID == "one" && m.Name == "Model One"
 	}) {
 		t.Fatalf("ACP model not available: %v, %v", models, err)
 	}
@@ -95,7 +103,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapab
 			t.Fatalf("provider failure for %s: %+v, %v", test.command, saved, err)
 		}
 		view, err := service.Get(ctx)
-		if err != nil || len(view.Providers) != 1 || view.Providers[0].Error != saved.Error || view.Providers[0].Command != test.command {
+		if err != nil || len(view.Providers) != 1 || view.Providers[0].Error != saved.Error || view.Providers[0].Command != test.command || len(view.Providers[0].ACPModes) != 0 {
 			t.Fatalf("saved provider failure: %+v, %v", view.Providers, err)
 		}
 	}

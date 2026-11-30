@@ -8,10 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/MichaelKinsy/PiG/ai"
 )
 
 const acpFixture = `#!/bin/sh
@@ -29,7 +32,9 @@ while IFS= read -r request; do
       reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}' ;;
     *'"method":"session/new"'*)
       [ ! -e saved-session ]
-      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session"}}' ;;
+      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"id":"model","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
+    *'"method":"session/set_config_option"'*'"value":"two"'*)
+      reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"fixture rejected the selection"}}' ;;
     *'"method":"session/load"'*'"sessionId":"fixture-session"'*)
       [ -e saved-session ]
       reply '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
@@ -107,6 +112,104 @@ func runACPFixture(t *testing.T, a *Bots, binding *AcpBinding, text string) (ans
 		return nil
 	})
 	return answer, failure
+}
+
+func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, response string
+		ids, names     []string
+		levels         []ai.ModelThinkingLevel
+		modes          []ACPMode
+	}{
+		{
+			name:     "config options",
+			response: `{"sessionId":"discovery","configOptions":[{"id":"llm","category":"model","options":[{"group":"recommended","name":"Recommended","options":[{"value":"one","name":"Model One"},{"value":"two"}]}]},{"id":"thought_level","options":[{"value":"low"},{"value":"high"},{"value":"xhigh"},{"value":"unknown"}]},{"id":"mode","options":[{"value":"plan","name":"Plan","description":"Review changes"}]}],"models":{"availableModels":[{"modelId":"legacy"}]},"modes":{"availableModes":[{"id":"legacy","name":"Legacy"}]}}`,
+			ids:      []string{"one", "two"}, names: []string{"Model One", "two"},
+			levels: []ai.ModelThinkingLevel{ai.ThinkingLow, ai.ThinkingHigh, ai.ThinkingXHigh},
+			modes:  []ACPMode{{ID: "plan", Name: "Plan", Description: "Review changes"}},
+		},
+		{
+			name:     "legacy lists",
+			response: `{"sessionId":"discovery","models":{"availableModels":[{"modelId":"legacy","name":"Legacy Model"}]},"modes":{"availableModes":[{"id":"normal","name":"Normal"}]}}`,
+			ids:      []string{"legacy"}, names: []string{"Legacy Model"}, modes: []ACPMode{{ID: "normal", Name: "Normal"}},
+		},
+		{name: "no models", response: `{"sessionId":"discovery"}`, ids: []string{"default"}, names: []string{"Fixture CLI"}},
+		{name: "cannot open session", ids: []string{"default"}, names: []string{"Fixture CLI"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI with a specific discovery response.
+			program := filepath.Join(t.TempDir(), "fixture-cli")
+			script := `#!/bin/sh
+set -eu
+IFS= read -r request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+IFS= read -r request
+case "$request" in *'"method":"session/new"'*'dex-acp-probe-'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
+`
+			if tc.response != "" {
+				script += "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":" + tc.response + "}'\n"
+			}
+			if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			catalog := newCatalog(false, "")
+			t.Cleanup(func() { _ = catalog.Close() })
+			ctx := t.Context()
+			// When the provider is registered and discovery finishes.
+			op, err := catalog.ConfigureAsync(ctx, []ProviderSettings{{ID: "fixture", Name: "Fixture", API: "acp", Command: program}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failures, err := op.Wait(ctx); err != nil || len(failures) != 0 {
+				t.Fatalf("discovery: %v, %v", failures, err)
+			}
+			// Then the catalog shows the models, their exact thinking levels, and modes.
+			models, err := catalog.Available(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			models = slices.DeleteFunc(models, func(m ModelInfo) bool { return m.Provider != "fixture" })
+			if len(models) != len(tc.ids) {
+				t.Fatalf("models: %+v", models)
+			}
+			levels := tc.levels
+			if len(levels) == 0 {
+				levels = []ai.ModelThinkingLevel{ai.ThinkingOff}
+			}
+			for i, id := range tc.ids {
+				j := slices.IndexFunc(models, func(m ModelInfo) bool { return m.ID == id })
+				if j < 0 || models[j].Name != tc.names[i] || models[j].Reasoning != (len(tc.levels) > 0) || !slices.Equal(models[j].ThinkingLevels, levels) {
+					t.Fatalf("model %q: %+v", id, models)
+				}
+			}
+			if modes := catalog.ACPModes("fixture"); !slices.Equal(modes, tc.modes) {
+				t.Fatalf("modes: %+v; want %+v", modes, tc.modes)
+			}
+		})
+	}
+}
+
+func TestAcpPromptDoesNotRunAfterConfigRejection(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that lists a model but rejects selecting it.
+	a, binding := newACPFixture(t)
+	binding.ModelID = "two"
+	// When a prompt is requested for that model, no prompt reaches the CLI.
+	answer, failure := runACPFixture(t, a, &binding, "permission")
+	if answer != "" || failure != "ACP could not apply the selected model or mode." {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+	// Then the next prompt can load the saved session with valid settings.
+	binding.ModelID = "one"
+	answer, failure = runACPFixture(t, a, &binding, "retry")
+	if answer != "fixture answer" || failure != "" {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
 }
 
 func TestAcpPromptCreatesAndLoadsSession(t *testing.T) {

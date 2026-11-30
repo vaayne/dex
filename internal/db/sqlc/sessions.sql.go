@@ -13,7 +13,7 @@ import (
 const createChildSession = `-- name: CreateChildSession :one
 INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode
 `
 
 type CreateChildSessionParams struct {
@@ -60,6 +60,7 @@ func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSession
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
+		&i.AcpMode,
 	)
 	return i, err
 }
@@ -278,7 +279,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
     AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
@@ -315,6 +316,7 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.ForkedFrom,
 			&i.ParentID,
 			&i.RunnerID,
+			&i.AcpMode,
 		); err != nil {
 			return nil, err
 		}
@@ -476,6 +478,7 @@ SELECT
     c.title,
     c.model_provider,
     c.model_id,
+    c.acp_mode,
     c.parent_id,
     CAST(max(
         c.created_at,
@@ -509,6 +512,7 @@ type ListSessionsRow struct {
 	Title         string        `json:"title"`
 	ModelProvider string        `json:"model_provider"`
 	ModelID       string        `json:"model_id"`
+	AcpMode       string        `json:"acp_mode"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	UpdatedAt     int64         `json:"updated_at"`
 	Pending       int64         `json:"pending"`
@@ -538,6 +542,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.Title,
 			&i.ModelProvider,
 			&i.ModelID,
+			&i.AcpMode,
 			&i.ParentID,
 			&i.UpdatedAt,
 			&i.Pending,
