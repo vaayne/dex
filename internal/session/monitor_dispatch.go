@@ -238,6 +238,9 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if content != "" {
+		s.activityChanged()
+	}
 	s.signal(row.SessionID)
 	if content != "" {
 		s.Wake()

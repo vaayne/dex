@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -205,7 +206,11 @@ func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (
 	pin.ProviderID, pin.Command = model.Provider, provider.Command
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = model.ModelID, opts.ThinkingLevel, conv.AcpMode
 	turn.pin, turn.content = pin, p.Content
-	return turn, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return turn, err
+	}
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	return turn, nil
 }
 
 func acpWrite(rows int64, err error) error {

@@ -15,10 +15,8 @@ import type { BotRunners, AutomationResult, Ok } from "../api/generated/types.ge
 import { queryClient, refreshBoardAttention, refreshSessions } from "./queries";
 import { newId } from "./utils";
 
-export const automationResultsOptions = () => ({
-  ...listAutomationResultsOptions({ query: { includeDismissed: true } }),
-  refetchInterval: 10_000,
-});
+export const automationResultsOptions = () =>
+  listAutomationResultsOptions({ query: { includeDismissed: true } });
 
 export function refreshAutomationResults(client = queryClient) {
   return Promise.all([

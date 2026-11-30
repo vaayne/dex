@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -206,6 +207,8 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	if err := tx.Commit(); err != nil {
 		return withdrawal{}, err
 	}
+	s.activityChanged()
+	s.Changes.Publish(change.TopicAutomations)
 	return withdrawal{sessions: sessions}, nil
 }
 
@@ -276,7 +279,11 @@ func (s *Service) finishParentInputStop(ctx context.Context, childID int64, requ
 	if err := q.FinishParentInputStop(ctx, request); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.activityChanged()
+	return nil
 }
 
 func stopParentInput(ctx context.Context, q *sqlc.Queries, childID int64, request string, now int64) error {

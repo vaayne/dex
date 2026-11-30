@@ -1,8 +1,8 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { BotActivity, BoardAttention, HeldEvent } from "../api/generated/types.gen";
 
-export const boardAttentionOptions = () => ({ ...getBoardAttentionOptions(), refetchInterval: 10_000 });
-export const heldEventsOptions = () => ({ ...listHeldEventsOptions(), refetchInterval: 10_000 });
+export const boardAttentionOptions = getBoardAttentionOptions;
+export const heldEventsOptions = listHeldEventsOptions;
 
 export function attentionItems(
   attention: BoardAttention | undefined,

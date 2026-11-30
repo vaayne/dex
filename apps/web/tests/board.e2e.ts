@@ -217,7 +217,7 @@ test("unblocks a subtask by approving its dependency from Board", async ({ app, 
     throwOnError: true,
   });
   const needsYou = screen.getByRole("region", "Needs you", { exact: true });
-  // Review from another client appears before the 10-second polling interval.
+  // The stream refreshes Board after another client requests review.
   await expect(needsYou.getByRole("link", /Verify the build/)).toBeVisible({ timeout: 4000 });
   await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
   const reviewStatus = screen.getByRole("link", `${reviewerBot.name}, Needs attention`, { exact: true });
@@ -361,7 +361,7 @@ test("answers questions and resolves automation updates directly from Board", as
   await app.open(`/b/${bot.id}`);
   await expect(screen.getByRole("button", "A Blue", { exact: true })).toBeVisible();
 
-  // Allow one 10-second attention refresh if the initial read comes before the result.
+  // The stream refreshes Board if the initial response comes before settlement.
   await app.open("/board");
 
   const update = screen

@@ -661,6 +661,28 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AutomationResultList" }
         default: { $ref: "#/components/responses/Error" }
+  /api/events/stream:
+    get:
+      operationId: streamChanges
+      description: >
+        A ready event marks each connection. Invalidate events list the caches to refresh.
+        This stream has no event IDs or replay. A comment comes every 15 s.
+      responses:
+        "200":
+          description: Cache invalidation events.
+          content:
+            text/event-stream:
+              schema:
+                type: object
+                required: [topics]
+                properties:
+                  topics:
+                    type: array
+                    items: {
+                      type: string,
+                      enum: [bots, sessions, board, automations, artifacts],
+                    }
+        "401": { $ref: "#/components/responses/Error" }
   /api/events/held:
     get:
       operationId: listHeldEvents

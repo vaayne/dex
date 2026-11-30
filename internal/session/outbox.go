@@ -188,6 +188,7 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	s.activityChanged()
 	s.signal(conv.ParentID.Int64)
 	s.Wake()
 	return resultID, nil

@@ -19,7 +19,7 @@ import {
   useReadResults,
   useReadResultsOnOpen,
 } from "../lib/automation-results";
-import { invalidateTasks } from "../lib/task-stream";
+import { invalidateTasks } from "../lib/change-stream";
 import { newId } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";

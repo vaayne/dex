@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -35,6 +36,7 @@ type Service struct {
 	q                   *sqlc.Queries
 	checkModel          func(context.Context, string, string) error
 	db                  *sql.DB
+	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
 	OnRunnerChanged     func(ctx context.Context, botID, oldEnvID, oldSandboxID string)
 	// ChangeRunner runs commit, the change of the default Runner of botID to runnerID, with the
@@ -162,6 +164,9 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
 		Instructions: a.Instructions, RunnerID: a.RunnerID, CreatedAt: time.Now().UnixMilli(),
 	})
+	if err == nil {
+		s.Changes.Publish(change.TopicBots, change.TopicBoard)
+	}
 	return botView(row), err
 }
 

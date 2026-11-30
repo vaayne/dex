@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
@@ -89,7 +90,11 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID}); err != nil {
 		return "", err
 	}
-	return path, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	s.Changes.Publish(change.TopicSessions)
+	return path, nil
 }
 
 func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (string, error) {

@@ -21,6 +21,7 @@ func (s *Service) ConfigureBackground(m *background.Manager) { s.background = m 
 
 // WakeSession admits the inputs that a background command stored for a session.
 func (s *Service) WakeSession(sessionID int64) {
+	s.activityChanged()
 	s.signal(sessionID)
 	s.Wake()
 }

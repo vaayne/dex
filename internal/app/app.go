@@ -20,6 +20,7 @@ import (
 	"github.com/recally-io/dex/internal/automation"
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/bot"
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/channel/feishu"
 	"github.com/recally-io/dex/internal/channel/pairing"
@@ -172,15 +173,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		jobs.Close()
 		return nil, errors.Join(err, conn.Close())
 	}
+	changes := new(change.Broker)
 	tasks := tasksvc.New(conn, func(id int64) { sessions.WakeSession(id) })
 	events := event.New(conn, tasks)
+	events.Changes = changes
 	if err := tasks.ExtendActiveLeasesOnStartup(ctx, time.Now(), tasksvc.ExternalLeaseTTL); err != nil {
 		cancel()
 		jobs.Close()
 		return nil, errors.Join(err, conn.Close())
 	}
 	taskEvents := new(tasksvc.Broker)
-	tasks.SetOnEntry(taskEvents.Publish)
+	tasks.SetOnEntry(func(id int64) {
+		taskEvents.Publish(id)
+		changes.Publish(change.TopicBoard)
+	})
 	plugins, available, pluginErrors, err := startPlugins(ctx, q, cfg.Plugins, plugin.Deps{DB: conn, Tasks: tasks, Events: events})
 	if err != nil {
 		cancel()
@@ -235,8 +241,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		AcpTurn: func(ctx context.Context, ref engine.Ref, requestID string, stream engine.AcpStream) (string, string) {
 			return sessions.RunAcpTurn(ctx, ref, requestID, stream)
 		},
-		FakeModel:       cfg.FakeModel,
-		FakeInputSuffix: session.BoundRoutineCheckSuffix,
+		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard) },
+		FakeModel:          cfg.FakeModel,
+		FakeInputSuffix:    session.BoundRoutineCheckSuffix,
 		Extensions: func(rt engine.ExtensionRuntime) engine.ExtensionSet {
 			id := rt.BotID
 			sessionHandlers := session.Handlers{
@@ -304,22 +311,26 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
 	}
 	artifacts = artifact.New(cfg.DataDir, native.ReadWorkspaceFile)
+	artifacts.Changes = changes
 	bg.ConfigureEnvOpener(native.ExecEnv)
 	sessions = session.New(conn, native, time.Now, func(key string) { bots.Notify(key) }, func(id int64) {
 		hub.Changed(id)
-		if taskEvents.HasSubscribers() {
+		if taskEvents.HasSubscribers() || changes.HasSubscribers() {
 			linked, err := q.HasTaskSession(runCtx, id)
 			if err != nil && runCtx.Err() == nil {
 				slog.Error("check Task conversation", "err", err)
 			}
 			if linked {
 				taskEvents.Publish(0)
+				changes.Publish(change.TopicBoard)
 			}
 		}
 	})
+	sessions.Changes = changes
 	sessions.ConfigureTasks(tasks)
 	sessions.ConfigureBackground(bg)
 	automations := automation.New(q, sessions, time.Now)
+	automations.Changes = changes
 	automations.ConfigureRunnerStatus(envs.Status)
 	// Check admits due Automations one at a time. An offline SSH host can delay
 	// the others by this timeout. Probe in parallel if many Automations use SSH.
@@ -334,7 +345,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	routineTools = automation.NewToolService(conn, automations, sessions.WakeSession)
 	hub = live.New(sessions, native)
-	bots = &channelRegistry{ctx: runCtx, db: conn, sessions: sessions, managers: make(map[string]*botChannels)}
+	bots = &channelRegistry{ctx: runCtx, db: conn, sessions: sessions, changes: changes, managers: make(map[string]*botChannels)}
 	sessions.ConfigureChannelReceipts(bots.reactionIntake, bots.reactionAdmission)
 	bindSessionChannels(sessions)
 	taskToolService.ConfigureChannelOrigins(sessions.UserOrigin)
@@ -360,6 +371,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		channels.Set("telegram", telegram.New(*config, channels)) //nolint:contextcheck // Manager owns the app lifetime, not the settings request.
 	}
 	prefs = settings.New(q, native.Catalog, native, envs)
+	prefs.Changes = changes
 	if err := prefs.ApplyOnePassword(ctx); err != nil {
 		return nil, err
 	}
@@ -378,6 +390,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		slog.Warn("telegram: could not open the manager credential")
 	}
 	botsService = bot.New(q, conn, channelMu, prefs.CheckModel)
+	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
 	botsService.ChangeRunner = sessions.ChangeDefaultRunner
 	botsService.OnRunnerChanged = func(changeCtx context.Context, botID, oldEnvID, oldSandboxID string) {
@@ -514,6 +527,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Tasks:           tasks,
 		Events:          events,
 		TaskEvents:      taskEvents,
+		Changes:         changes,
 		Plugins:         plugins, AvailablePlugins: available, PluginErrors: pluginErrors,
 		Engine: native,
 		Envs:   envs,

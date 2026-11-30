@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/task"
 )
@@ -56,7 +57,11 @@ func (s *Service) AttachHeld(ctx context.Context, eventID, botID, taskID string)
 
 // DismissHeld removes a held event from Board. The event stays recorded.
 func (s *Service) DismissHeld(ctx context.Context, eventID string) error {
-	return decideHold(ctx, s.q, eventID, "dismissed", time.Now().UnixMilli())
+	if err := decideHold(ctx, s.q, eventID, "dismissed", time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicBoard)
+	return nil
 }
 
 func decideHold(ctx context.Context, q *sqlc.Queries, eventID, decision string, now int64) error {

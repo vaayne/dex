@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
@@ -73,6 +74,8 @@ type Provider struct {
 
 // Service reads and changes settings.
 type Service struct {
+	Changes *change.Broker // Set before use.
+
 	q       *sqlc.Queries
 	catalog *engine.Catalog
 	bots    *engine.Bots
@@ -314,7 +317,11 @@ func (s *Service) RegisterProviders(ctx context.Context) (*engine.Discovery, err
 	for i, r := range rows {
 		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, Models: splitModels(r.Models)}
 	}
-	return s.catalog.ConfigureAsync(ctx, providers)
+	discovery, err := s.catalog.ConfigureAsync(ctx, providers)
+	if err == nil {
+		s.Changes.Publish(change.TopicBoard)
+	}
+	return discovery, err
 }
 
 // SpeechEndpoint reuses a saved provider, but never assumes its model supports audio.

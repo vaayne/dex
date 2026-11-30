@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/session"
@@ -35,6 +36,8 @@ type PairingCheck func(ctx context.Context, q *sqlc.Queries, botID, peer, accoun
 
 // Manager runs bots and sends replies from durable storage.
 type Manager struct {
+	Changes *change.Broker // Set before use.
+
 	ctx      context.Context
 	q        *sqlc.Queries
 	db       *sql.DB
@@ -73,6 +76,7 @@ func (m *Manager) Set(name string, bot channel.Bot) {
 	m.mu.Unlock()
 	m.intakeMu.Unlock()
 	if old != nil {
+		m.Changes.Publish(change.TopicBots)
 		old.cancel()
 		<-old.done
 	}
@@ -87,6 +91,7 @@ func (m *Manager) Set(name string, bot channel.Bot) {
 	m.mu.Lock()
 	m.bots[name] = r
 	m.mu.Unlock()
+	m.Changes.Publish(change.TopicBots)
 	go func() {
 		defer close(r.done)
 		var wg sync.WaitGroup
@@ -121,8 +126,9 @@ func (m *Manager) Close() {
 func (m *Manager) Report(name string, status channel.Status) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if r := m.bots[name]; r != nil {
+	if r := m.bots[name]; r != nil && r.status != status {
 		r.status = status
+		m.Changes.Publish(change.TopicBots)
 	}
 }
 

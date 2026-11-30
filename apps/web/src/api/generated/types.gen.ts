@@ -3011,6 +3011,33 @@ export type ListAutomationResultsResponses = {
 
 export type ListAutomationResultsResponse = ListAutomationResultsResponses[keyof ListAutomationResultsResponses];
 
+export type StreamChangesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/events/stream';
+};
+
+export type StreamChangesErrors = {
+    /**
+     * The request failed.
+     */
+    401: Error;
+};
+
+export type StreamChangesError = StreamChangesErrors[keyof StreamChangesErrors];
+
+export type StreamChangesResponses = {
+    /**
+     * Cache invalidation events.
+     */
+    200: {
+        topics: Array<'bots' | 'sessions' | 'board' | 'automations' | 'artifacts'>;
+    };
+};
+
+export type StreamChangesResponse = StreamChangesResponses[keyof StreamChangesResponses];
+
 export type ListHeldEventsData = {
     body?: never;
     path?: never;

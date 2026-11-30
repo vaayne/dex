@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -92,6 +93,9 @@ type Run struct {
 
 // Service manages automations for all bots.
 type Service struct {
+	// Changes is set before use. A Service bound to a tool transaction leaves it nil.
+	Changes *change.Broker
+
 	q          *sqlc.Queries
 	enqueue    func(context.Context, session.AutomationInput) (session.AutomationInputResult, error)
 	now        func() time.Time
@@ -253,6 +257,7 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	if err != nil {
 		return Automation{}, err
 	}
+	s.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
 	return s.view(ctx, row)
 }
 
@@ -288,6 +293,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	if err != nil {
 		return Automation{}, err
 	}
+	s.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
 	return s.view(ctx, row)
 }
 
@@ -357,6 +363,8 @@ func (s *Service) Delete(ctx context.Context, botID string, id string) error {
 	if err := s.q.DeleteAutomationRuns(ctx, id); err != nil {
 		return err
 	}
+	// The run deletion is already committed even if the next write fails.
+	defer s.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
 	return s.q.DeleteAutomation(ctx, sqlc.DeleteAutomationParams{ID: id, BotID: botID})
 }
 
@@ -513,13 +521,16 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	}
 	next, ok := sched.next(now, anchor, loc)
 	// A concurrent schedule edit owns its new cursor.
-	_, err = s.q.SetAutomationNextDue(ctx, sqlc.SetAutomationNextDueParams{
+	updated, err := s.q.SetAutomationNextDue(ctx, sqlc.SetAutomationNextDueParams{
 		NextDueAt: sql.NullInt64{Int64: next.UnixMilli(), Valid: ok}, ID: row.ID,
 		ExpectedDueAt: row.NextDueAt, ExpectedUpdatedAt: row.UpdatedAt,
 		ExpectedSchedule: row.Schedule, ExpectedTimeZone: row.TimeZone,
 	})
 	if err != nil {
 		return err
+	}
+	if updated > 0 {
+		s.Changes.Publish(change.TopicAutomations)
 	}
 	return nil
 }

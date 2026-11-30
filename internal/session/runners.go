@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
@@ -103,5 +104,6 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if err := tx.Commit(); err != nil {
 		return Session{}, err
 	}
+	s.Changes.Publish(change.TopicSessions, change.TopicAutomations)
 	return s.Get(ctx, botID, id)
 }

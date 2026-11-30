@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
@@ -143,6 +144,7 @@ func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action s
 	if err = tx.Commit(); err != nil {
 		return err
 	}
+	s.service.Changes.Publish(change.TopicAutomations, change.TopicBots, change.TopicBoard)
 	if run, ok := result.(ToolRun); ok {
 		if run.SessionID != 0 {
 			s.wake(run.SessionID)

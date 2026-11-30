@@ -44,9 +44,9 @@ owns the event and history format. The Sessions list checks the clock every
 15 seconds. A busy Session is **Stalled** if a tool has run for more than
 30 minutes, or if no tool is running and activity is more than 5 minutes old.
 
-`src/lib/task-stream.ts` resumes Task events with `Last-Event-ID` and
-invalidates the Task list, detail, and Board attention. `src/lib/board-attention.ts`
-also polls every 10 seconds for changes outside the stream. Task edits keep
+Shell opens one control stream with `src/lib/change-stream.ts`. Topics
+invalidate Bot, Session, Board, Automation, and Artifact queries. Each
+connection refreshes all covered queries. Task edits keep
 the revision from edit start; a conflict asks the Owner to load current
 values. Approval uses the current review sequence.
 

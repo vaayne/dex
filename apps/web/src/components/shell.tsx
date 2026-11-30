@@ -1,6 +1,6 @@
 import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
-import { useTaskStream } from "../lib/task-stream";
+import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -44,8 +44,8 @@ function useSidebarOpen() {
 }
 
 export function Shell() {
-  useTaskStream();
-  const bots = useQuery({ ...listBotsOptions(), refetchInterval: 3000 });
+  useChangeStream();
+  const bots = useQuery(listBotsOptions());
   const summary = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
   const { count: attentionCount } = attentionItems(summary.data, held.data);

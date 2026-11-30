@@ -273,7 +273,6 @@ function Session({
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
     enabled: !readOnly,
-    refetchInterval: 3000,
   });
 
   // Main can stop only its own run. Other parents can also stop eligible children.

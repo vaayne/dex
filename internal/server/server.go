@@ -16,6 +16,7 @@ import (
 	"github.com/recally-io/dex/internal/artifact"
 	"github.com/recally-io/dex/internal/automation"
 	"github.com/recally-io/dex/internal/bot"
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/channel/feishu"
 	"github.com/recally-io/dex/internal/channel/pairing"
 	"github.com/recally-io/dex/internal/channel/telegram"
@@ -40,6 +41,7 @@ type Config struct {
 	Events      *event.Service
 	Tasks       *tasksvc.Service
 	TaskEvents  *tasksvc.Broker
+	Changes     *change.Broker
 	Settings    *settings.Service
 	Bots        *bot.Service
 	RestoreBot  func(context.Context, string) error
@@ -90,6 +92,9 @@ var errInvalid = errors.New("invalid request")
 // cfg.Token when it is set. It refuses cross-site writes, so a web page in the user's browser
 // cannot send messages or change settings, and cannot sign in.
 func New(cfg Config) http.Handler {
+	if cfg.Changes == nil {
+		cfg.Changes = new(change.Broker)
+	}
 	mux := http.NewServeMux()
 	h := &handler{Config: cfg}
 	strict := api.NewStrictHandlerWithOptions(h, nil, api.StrictHTTPServerOptions{

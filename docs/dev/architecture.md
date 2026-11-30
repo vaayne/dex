@@ -194,6 +194,18 @@ then closes execution resources and business storage. Recovery registers
 interrupted child work before Harness resume. Reload or an ended native watch
 closes its SSE stream. The browser reconnects for a new snapshot.
 
+## Web cache updates
+
+Shell opens `GET /api/events/stream` for Bot, Session, Board, Automation, and
+Artifact queries. Services publish topic hints after control database commits
+or after file and channel runtime changes. The in-memory broker combines hints
+for each client and does not wait for a client to read them.
+
+The stream has no event IDs or replay. On each `ready` event, Web refreshes all
+covered queries to recover changes made while disconnected. Native transcript
+streams and the legacy cursor-based `GET /api/tasks/events` stay separate.
+Changes made directly to artifact files appear on the next query fetch.
+
 ## Security
 
 The Local Runner, control-host stdio MCP servers, and local ACP commands

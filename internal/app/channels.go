@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/channel/delivery"
 	"github.com/recally-io/dex/internal/channel/feishu"
@@ -114,6 +115,7 @@ type channelRegistry struct {
 	ctx      context.Context
 	db       *sql.DB
 	sessions *session.Service
+	changes  *change.Broker
 	managers map[string]*botChannels
 }
 
@@ -121,7 +123,9 @@ func (r *channelRegistry) Bot(id string) *botChannels {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.managers[id] == nil {
-		r.managers[id] = newBotChannels(r.ctx, r.db, r.sessions, id)
+		manager := newBotChannels(r.ctx, r.db, r.sessions, id)
+		manager.Changes = r.changes
+		r.managers[id] = manager
 	}
 	return r.managers[id]
 }

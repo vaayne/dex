@@ -6,7 +6,7 @@ import { Failure } from "../../components/feedback";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
-import { invalidateTasks } from "../../lib/task-stream";
+import { invalidateTasks } from "../../lib/change-stream";
 
 function positiveId(value: string) {
   return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));

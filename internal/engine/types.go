@@ -130,7 +130,9 @@ type Config struct {
 	SessionRunner func(ctx context.Context, ref Ref) (string, error)
 	// FallbackModel returns the current fallback model for a bot, or an empty ModelRef.
 	FallbackModel func(ctx context.Context, botID string) ModelRef
-	FakeModel     bool
+	// OnModelsDiscovered runs when an asynchronous model catalog refresh ends.
+	OnModelsDiscovered func()
+	FakeModel          bool
 	// FakeInputSuffix is model guidance that the faux command fixtures omit from arguments.
 	FakeInputSuffix string
 	BashTimeout     time.Duration

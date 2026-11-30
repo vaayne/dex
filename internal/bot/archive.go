@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -38,5 +39,9 @@ func (s *Service) RestoreBotLocked(ctx context.Context, id string, beforeCommit 
 	if err := beforeCommit(ctx, q); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	return nil
 }

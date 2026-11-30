@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/recally-io/dex/internal/bot"
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/engine"
 )
 
@@ -38,6 +39,8 @@ type WorkspaceReader func(ctx context.Context, caller engine.TaskContext, relPat
 
 // Service has no artifact index. The mutex only orders concurrent file mutations.
 type Service struct {
+	Changes *change.Broker // Set before use.
+
 	dataDir       string
 	readWorkspace WorkspaceReader
 	mu            sync.Mutex
@@ -201,6 +204,7 @@ func (s *Service) Rename(botID, old, name string) (Info, error) {
 		if err := root.Rename(old, name); err != nil {
 			return Info{}, err
 		}
+		s.Changes.Publish(change.TopicArtifacts)
 	}
 	stat, err := source.Stat()
 	if err != nil {
@@ -222,7 +226,11 @@ func (s *Service) Delete(botID, name string) error {
 		return err
 	}
 	_ = f.Close()
-	return root.Remove(name)
+	if err := root.Remove(name); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicArtifacts)
+	return nil
 }
 
 // Deliver copies a workspace file under its actual name. Existing names are conflicts.
@@ -271,6 +279,7 @@ func (s *Service) storeDeliveredBytes(botID, name string, data []byte) (Delivery
 		_ = root.Remove(name)
 		return Delivery{}, err
 	}
+	s.Changes.Publish(change.TopicArtifacts)
 	return Delivery{
 		Name: name,
 		Size: int64(len(data)),

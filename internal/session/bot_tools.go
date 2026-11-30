@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -109,6 +110,9 @@ func (d *answerDecision) apply(ctx context.Context, q *sqlc.Queries, now time.Ti
 
 // botArchived tells the runtime that a bot is archived. Call it after the commit.
 func (s *Service) botArchived(botID string) {
+	if botID != "" {
+		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	}
 	if botID != "" && s.OnBotArchived != nil {
 		s.OnBotArchived(botID)
 	}

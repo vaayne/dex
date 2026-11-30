@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -40,6 +41,7 @@ func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext
 		return err
 	}
 	if changed > 0 {
+		s.Changes.Publish(change.TopicAutomations)
 		return nil
 	}
 	prior, err := s.q.GetAutomationRun(ctx, caller.SourceRequestID)
@@ -82,7 +84,11 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 	if err != nil || changed == 0 {
 		return 0, 0, "", err
 	}
-	return changed, parent, outboxPeer, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, 0, "", err
+	}
+	s.activityChanged()
+	return changed, parent, outboxPeer, nil
 }
 
 // settleIn writes the outcome of one input in the transaction of q.

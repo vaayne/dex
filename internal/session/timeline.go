@@ -9,8 +9,8 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
-
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -26,11 +26,15 @@ func Writable(key string) bool {
 
 // Create reuses an empty Session without opening an execution context or requiring a model.
 func (s *Service) Create(ctx context.Context, botID string) (Session, error) {
+	key := sessionPrefix + uuid.NewV7().String()
 	c, err := s.q.EnsureEmptySession(ctx, sqlc.EnsureEmptySessionParams{
-		BotID: botID, ChannelKey: sessionPrefix + uuid.NewV7().String(), CreatedAt: s.now().UnixMilli(),
+		BotID: botID, ChannelKey: key, CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return Session{}, err
+	}
+	if c.ChannelKey == key {
+		s.Changes.Publish(change.TopicSessions)
 	}
 	return s.Get(ctx, botID, c.ID)
 }
@@ -56,6 +60,7 @@ func (s *Service) SetArchived(ctx context.Context, botID string, id int64, archi
 	if err != nil {
 		return Session{}, err
 	}
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return s.Get(ctx, botID, id)
 }
 
@@ -227,6 +232,7 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		return err
 	}
 
+	s.activityChanged()
 	s.signal(sessionID)
 	if c.ChannelKey == MainKey && s.notify != nil {
 		s.notify(MainKey)
@@ -345,5 +351,9 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	return nil
 }
