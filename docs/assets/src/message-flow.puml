@@ -4,33 +4,39 @@ skinparam ArrowColor #5b6b8c
 skinparam ArrowFontColor #1f2937
 skinparam ParticipantBackgroundColor #eef2fb
 skinparam ParticipantBorderColor #5b6b8c
+skinparam ParticipantFontColor #1f2937
 skinparam NoteBackgroundColor #dfe5fb
 skinparam NoteBorderColor #5b6b8c
+skinparam NoteFontColor #1f2937
 skinparam SequenceLifeLineBorderColor #5b6b8c
-title Dex: admission and settlement
+skinparam BackgroundColor #ffffff
+title Dex: Dual-DB Admission, Execution, and Settlement
 
-participant Browser as web
+participant "Web / Channel" as caller
 participant "Session service" as session
-participant "control.sqlite" as cdb
+participant "control.sqlite\n(Business facts)" as cdb
 participant "PiG engine" as engine
-participant "Bot state.sqlite" as adb
+participant "state.sqlite\n(Execution store)" as adb
+participant "Outbox sender" as outbox
 
-web -> session : POST message with request ID
-session -> cdb : Commit input intent
-note over web,session
-  HTTP 202 confirms acceptance.
-  Native admission can still be pending.
+caller -> session : Submit input (stable request_id)
+session -> cdb : 1. Commit submissions receipt (status=pending)
+session --> caller : Return 202 / accept intake
+note over caller,cdb
+  Business intent is durable.
+  If a crash occurs before admission, reconciliation retries the same request_id.
 end note
-session -> engine : Submit with stable request ID
-engine -> adb : Commit or reacquire admission
-engine --> session : Submission handle
-session -> cdb : Mark receipt admitted
-note over session,adb
-  On first use, the service creates and links a conversation before Submit.
-  Reconciliation uses the same request ID after a failed write.
-end note
-engine --> web : Typed transcript events through live SSE
-engine -> adb : Save answer and outcome
-engine --> session : Submission.Wait returns outcome
-session -> cdb : Settle receipt and queue eligible channel reply
+
+session -> engine : 2. Bots.Submit(request_id)
+engine -> adb : Idempotent admit into pi.inbox
+engine --> session : Return Submission handle
+session -> cdb : 3. Mark submissions.admitted_at
+
+engine --> caller : Live SSE streams transcript (snapshot / item / append)
+engine -> adb : Persist final answer and outcome
+engine --> session : 4. Submission.Wait() returns outcome
+
+session -> cdb : 5. Atomic settle: receipt + Outbox / Question / child result
+cdb --> outbox : Wake channel sender
+outbox -> caller : 6. Ordered per-peer delivery (at-least-once retry)
 @enduml

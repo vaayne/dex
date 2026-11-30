@@ -1,15 +1,118 @@
 # Architecture
 
-## Runtime overview
+> Chinese visual guide: [架构图解（中文）](architecture.zh.md).
 
-![Server runtime boundaries and data owners](../assets/architecture.png)
+## The always-on cycle
 
-Source: [architecture.puml](../assets/src/architecture.puml).
+A Dex Bot feels always on, but it spends most of its time asleep at zero token
+cost. Durable inputs wake a Session for one bounded run, persist new state,
+settle outputs, and return the Bot to sleep.
+
+![The always-on cycle in Dex](../assets/always-on-cycle.png)
+
+Source: [always-on-cycle.html](../assets/src/always-on-cycle.html).
+
+Five core primitives close this loop:
+
+| Primitive          | Dex implementation                                     | Role in the cycle                                                                           |
+| ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox`        | Deduplicates and queues all inputs FIFO per Session.                                        |
+| **Timers**         | Automations, Monitors, Dreams, Background Processes    | Wakes Sessions without user input on schedules, script changes, or command exit.            |
+| **Memory & Board** | Shared/per-Bot `memory/` Git repo + `tasks` Ledger     | Carries long-term notes, 24h Dream curation, and structured cross-Bot work state.           |
+| **Permissions**    | Scoped Session tools, Task ACL, `ask_user` pauses      | Limits unattended runs and pauses for Owner confirmation via Board or Channels.             |
+| **Outbox**         | `outbox_messages`, `outbox_files`, `web_notifications` | Starts quiet: Channel turns auto-reply; System turns stay silent unless `notify_user` runs. |
+
+## Core boundaries
 
 Dex runs HTTP, channels, business services, and bot execution in one Go
-process. Business services call `internal/engine` directly. The engine uses
-[PiG](https://github.com/MichaelKinsy/PiG) for execution, models, and MCP.
-The browser receives typed transcript events through SSE.
+process (`cmd/dex`). Business services call `internal/engine` directly; the
+engine uses [PiG](https://github.com/MichaelKinsy/PiG) for execution, models,
+and MCP.
+
+![Dex core architecture and three hard boundaries](../assets/architecture.png)
+
+Source: [architecture.html](../assets/src/architecture.html).
+
+Three hard boundaries keep the single process modular and recoverable:
+
+1. **Control Plane vs Execution Plane (Dual-DB)**: Business services own
+   `control.sqlite` and never open a Bot's `state.sqlite`. Control calls Engine
+   through typed Go methods with a stable `request_id`.
+2. **Decoupled Delivery**: `live.Hub` streams typed transcript events directly
+   from Engine to Web over SSE. Channel replies go through a durable per-peer
+   Outbox so slow clients or platform retries never block model runs.
+3. **Control Host vs Session Runner**: Memory, Vault decryption, and MCP stay
+   on the control host. Shell commands and file tools run on each Session's
+   selected Runner (Local, SSH Machine, Outbound `dex-agent`, or E2B Sandbox)
+   without silent fallback.
+
+## Data ownership
+
+`control.sqlite` holds settings, Bots, Sessions, input receipts, channel
+pairings, Events, Tasks, Questions, and plugin data. Core and plugin
+migrations own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
+
+`internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
+the Task Ledger in the intake transaction. `internal/task` owns Task state,
+including links, waits, and the append-only `task_entries` Timeline. The
+Channel Webhook Queue is an internal intake buffer.
+
+Each `<data dir>/agents/<id>/` holds a workspace, artifacts, `.agents/`, and
+`state.sqlite`. Only the engine opens the execution store. It owns native
+admission, queued inputs, runs, transcripts, and tool calls. The Session
+Inbox spans both databases: `submissions` tracks business intent and
+receipts, and PiG `pi.inbox` documents track queued inputs after native
+admission. Business services use typed engine calls. A file lock prevents
+two runtimes from opening the same data directory.
+
+## Message flow
+
+All six trigger sources converge into `submissions` and fan out at settlement
+according to input origin and explicit tools:
+
+![Trigger to Inbox to Execution to Outbox pipeline](../assets/trigger-inbox-outbox.png)
+
+Source: [trigger-inbox-outbox.html](../assets/src/trigger-inbox-outbox.html).
+
+Because `control.sqlite` and `state.sqlite` do not share a transaction, every
+submission uses a stable `request_id` for idempotent admission and settlement:
+
+![Dual-DB admission, execution, and settlement](../assets/message-flow.png)
+
+Source: [message-flow.puml](../assets/src/message-flow.puml).
+
+1. The client sends a message with a request ID. The session service saves
+   its intent and origin. It rejects ordinary input without a selected model.
+2. The session service creates and links an execution conversation on first
+   use. It calls `Bots.Submit` with the stable request ID. PiG commits admission
+   before returning a handle. Only then does control write `admitted_at`.
+3. If either write fails, reconciliation submits the same ID. A pending
+   business receipt alone does not prove native admission. Sessions have
+   independent delivery gates and retry delays. Receipt insertion order sets
+   the order within a Session. See [slow input diagnosis](sessions.md#diagnose-a-slow-session-input).
+4. The engine runs the model and tools. `live.Hub` streams the engine's typed
+   events. Queued input comes from the native Inbox.
+5. The session service stores the native outcome. The same transaction adds
+   any eligible channel reply to the Outbox. See [reply routing](sessions.md#input-and-replies)
+   and [shared delivery](channels.md#shared-channels).
+
+The two stores do not share a transaction. An interrupted creation or fork can
+leave an unreferenced native conversation. A restart reacquires admitted work
+by request ID. It does not guarantee that external actions occur once.
+
+## Multi-Bot and Board
+
+Beyond a single always-on agent, Dex coordinates multiple Bots through one
+global **Board** (`/board`) and parent-child Session delegation (including
+cross-Bot children). A Task links Sessions across Bots without owning their
+execution, and coalesces changes into at most one pending `task_wake` per Main.
+
+![Multi-Bot delegation and Board collaboration](../assets/task-board.png)
+
+Source: [task-board.html](../assets/src/task-board.html).
+
+See [Tasks](tasks.md) for Task access control and Event routing, and
+[Sessions](sessions.md#internal-delegation) for child delegation.
 
 ## Runtime modules
 
@@ -56,50 +159,6 @@ and remain pending. Channel input can also retain a pending receipt. Clients
 retry with the same request ID. Lease release or expiry resumes admission.
 A restart clears the in-memory lease. The gate also blocks new transcript
 acquisitions that can open a Harness, without closing existing subscriptions.
-
-## Data ownership
-
-`control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, Events, Tasks, Questions, and plugin data. Core and plugin
-migrations own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
-
-`internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
-the Task Ledger in the intake transaction. `internal/task` owns Task state,
-including links, waits, and the append-only `task_entries` Timeline. The
-Channel Webhook Queue is an internal intake buffer.
-
-Each `<data dir>/agents/<id>/` holds a workspace, artifacts, `.agents/`, and
-`state.sqlite`. Only the engine opens the execution store. It owns native
-admission, queued inputs, runs, transcripts, and tool calls. The Session
-Inbox spans both databases: `submissions` tracks business intent and
-receipts, and PiG `pi.inbox` documents track queued inputs after native
-admission. Business services use typed engine calls. A file lock prevents
-two runtimes from opening the same data directory.
-
-## Message flow
-
-![Native admission and business receipt settlement](../assets/message-flow.png)
-
-Source: [message-flow.puml](../assets/src/message-flow.puml).
-
-1. The client sends a message with a request ID. The session service saves
-   its intent and origin. It rejects ordinary input without a selected model.
-2. The session service creates and links an execution conversation on first
-   use. It calls `Bots.Submit` with the stable request ID. PiG commits admission
-   before returning a handle. Only then does control write `admitted_at`.
-3. If either write fails, reconciliation submits the same ID. A pending
-   business receipt alone does not prove native admission. Sessions have
-   independent delivery gates and retry delays. Receipt insertion order sets
-   the order within a Session. See [slow input diagnosis](sessions.md#diagnose-a-slow-session-input).
-4. The engine runs the model and tools. `live.Hub` streams the engine's typed
-   events. Queued input comes from the native Inbox.
-5. The session service stores the native outcome. The same transaction adds
-   any eligible channel reply to the Outbox. See [reply routing](sessions.md#input-and-replies)
-   and [shared delivery](channels.md#shared-channels).
-
-The two stores do not share a transaction. An interrupted creation or fork can
-leave an unreferenced native conversation. A restart reacquires admitted work
-by request ID. It does not guarantee that external actions occur once.
 
 ## Startup and shutdown
 
