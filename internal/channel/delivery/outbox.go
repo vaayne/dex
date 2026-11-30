@@ -39,7 +39,9 @@ func (m *Manager) flush(ctx context.Context, name string, bot channel.Bot) error
 			return err
 		}
 	}
-	replies, err := m.q.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}})
+	replies, err := m.q.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
+		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
+	})
 	if err != nil {
 		return err
 	}
@@ -48,7 +50,7 @@ func (m *Manager) flush(ctx context.Context, name string, bot channel.Bot) error
 		if blocked[r.Peer] {
 			continue
 		}
-		if r.RetryAt > time.Now().UnixMilli() {
+		if r.RetryAt > m.now().UnixMilli() {
 			blocked[r.Peer] = true
 			continue
 		}
@@ -85,14 +87,14 @@ func (m *Manager) flush(ctx context.Context, name string, bot channel.Bot) error
 				err = errors.New("feedback reply delivery failed")
 			}
 		}
-		expired := r.Attempts+1 >= minOutboxAttemptsBeforeExpiry && time.Now().UnixMilli()-r.CreatedAt >= maxOutboxRetryAge.Milliseconds()
+		expired := r.Attempts+1 >= minOutboxAttemptsBeforeExpiry && m.now().UnixMilli()-r.CreatedAt >= maxOutboxRetryAge.Milliseconds()
 		if errors.Is(err, channel.ErrPermanent) || expired {
 			if err := m.q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: r.ID, Reason: err.Error()}); err != nil {
 				return err
 			}
 			continue
 		}
-		if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, RetryAt: time.Now().Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
+		if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, RetryAt: m.now().Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
 			return errors.Join(err, stored)
 		}
 		blocked[r.Peer] = true
@@ -207,7 +209,7 @@ func (m *Manager) confirmDelivery(ctx context.Context, r sqlc.OutboxMessage, par
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := m.q.WithTx(tx)
-	now := sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}
+	now := sql.NullInt64{Int64: m.now().UnixMilli(), Valid: true}
 	if err := q.MarkOutboxSent(ctx, sqlc.MarkOutboxSentParams{ID: r.ID, DeliveredAt: now, RemoteIds: string(encoded)}); err != nil {
 		return err
 	}

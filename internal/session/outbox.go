@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/notify"
 )
 
 func boolPtrOrTrue(v *bool) bool {
@@ -39,9 +41,8 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	if source.SessionID != conv.ID {
 		return "", errors.New("notify_user source belongs to another conversation")
 	}
-	now := s.now().UnixMilli()
+	now := s.now()
 	eventID := "notify:" + r.Key
-	outboxID := eventID
 	final := boolPtrOrTrue(a.Final)
 
 	tx, q, err := s.writeTransaction(ctx)
@@ -71,49 +72,49 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	if err != nil {
 		return "", err
 	}
-	if peer != "" {
-		if a.TopicKey != "" {
-			if _, err := q.SupersedeOutboxTopic(ctx, sqlc.SupersedeOutboxTopicParams{
-				SessionID: conv.ID, Peer: peer, TopicKey: a.TopicKey,
-			}); err != nil {
-				return "", err
-			}
-		}
-		if _, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
-			ID: outboxID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
-			SourceSubmissionID: sql.NullString{String: source.ID, Valid: true},
-			Kind:               "proactive", Peer: peer, ChannelContext: string(identity), TopicKey: a.TopicKey,
-			Body: a.Content, Status: "pending", CreatedAt: now,
-		}); err != nil {
-			return "", err
-		}
-	} else if !writeWeb {
+	if peer == "" && !writeWeb {
 		return "", errors.New("no default notification channel is configured")
 	}
-	if writeWeb {
-		if err := q.InsertWebNotification(ctx, sqlc.InsertWebNotificationParams{
-			ID: outboxID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
-			SourceSubmissionID: source.ID, Body: a.Content, CreatedAt: now,
-		}); err != nil {
-			return "", err
-		}
-	}
-	if final {
-		if peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).Files {
-			if err := bindFileDeliveries(ctx, q, outboxID, source.ID); err != nil {
+	sourceID := sql.NullString{String: source.ID, Valid: true}
+	bindFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).Files
+	deferrable := !a.Urgent
+	if final && peer != "" {
+		// Count the required replies before choosing the delivery time. The receipt
+		// ID is fixed, and these updates roll back if enqueue fails.
+		for _, id := range r.RunInputIDs {
+			n, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: id, OutboxID: eventID})
+			if err != nil {
 				return "", err
 			}
-		} else if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: source.ID, Valid: true}); err != nil {
+			deferrable = deferrable && n == 0
+		}
+		if deferrable && bindFiles {
+			hasFiles, err := q.HasUnboundOutboxFiles(ctx, sourceID)
+			if err != nil {
+				return "", err
+			}
+			deferrable = !hasFiles
+		}
+	}
+	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
+		ID: eventID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
+		SourceSubmissionID: sourceID, Kind: "proactive", Peer: peer, ChannelContext: string(identity),
+		TopicKey: a.TopicKey, Body: a.Content, Now: now, WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
+	})
+	if err != nil {
+		return "", err
+	}
+	if final {
+		if bindFiles {
+			if err := bindFileDeliveries(ctx, q, result.ID, source.ID); err != nil {
+				return "", err
+			}
+		} else if err := q.DeleteUnboundOutboxFiles(ctx, sourceID); err != nil {
 			return "", err
 		}
 		for _, id := range r.RunInputIDs {
 			if err := q.SetSubmissionExitAction(ctx, sqlc.SetSubmissionExitActionParams{ID: id, ExitAction: "notify_user"}); err != nil {
 				return "", err
-			}
-			if peer != "" {
-				if err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: id, OutboxID: outboxID}); err != nil {
-					return "", err
-				}
 			}
 		}
 	}
@@ -124,7 +125,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 		s.notify(peer)
 	}
 	s.signal(conv.ID)
-	return outboxID, nil
+	return result.ID, nil
 }
 
 // ToolReportParent writes a report wake for the direct parent session.
@@ -357,7 +358,7 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 			eventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, event.AnswerID)
 		}
 		status, deliveredAt := outboxInitialStatus(peer, sub.ChannelRevoked, now)
-		inserted, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
+		result, err := notify.EnqueueInTx(ctx, q, notify.Message{
 			ID:                 sub.ID,
 			EventID:            eventID,
 			BotID:              conv.BotID,
@@ -366,28 +367,18 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 			Kind:               kind,
 			Peer:               peer,
 			ChannelContext:     identity,
-			TopicKey:           "",
 			Body:               event.Answer,
-			Reason:             "",
 			Status:             status,
-			CreatedAt:          now,
+			Now:                time.UnixMilli(now),
 			DeliveredAt:        deliveredAt,
 		})
 		if err != nil {
 			return "", err
 		}
-		outboxID := sub.ID
-		if inserted == 0 {
-			existing, err := q.GetOutboxByEvent(ctx, sqlc.GetOutboxByEventParams{EventID: eventID, Peer: peer})
-			if err != nil {
-				return "", err
-			}
-			outboxID = existing.ID
-		}
-		if err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: outboxID}); err != nil {
+		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: result.ID}); err != nil {
 			return "", err
 		}
-		if err := bindFileDeliveries(ctx, q, outboxID, sub.ID); err != nil {
+		if err := bindFileDeliveries(ctx, q, result.ID, sub.ID); err != nil {
 			return "", err
 		}
 		if status == "pending" {
@@ -402,7 +393,7 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 		}
 		peer := sub.ReplyChannel + ":" + sub.ReplyPeer
 		status, deliveredAt := outboxInitialStatus(peer, sub.ChannelRevoked, now)
-		if _, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
+		if _, err := notify.EnqueueInTx(ctx, q, notify.Message{
 			ID:                 sub.ID,
 			EventID:            "reply:" + conv.BotID + ":" + sub.ID,
 			BotID:              conv.BotID,
@@ -411,11 +402,9 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 			Kind:               "reply",
 			Peer:               peer,
 			ChannelContext:     sub.ChannelContext,
-			TopicKey:           "",
-			Body:               "",
 			Reason:             event.Reason,
 			Status:             status,
-			CreatedAt:          now,
+			Now:                time.UnixMilli(now),
 			DeliveredAt:        deliveredAt,
 		}); err != nil {
 			return "", err
@@ -607,13 +596,6 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	var topicKey string
 	if !failure {
 		topicKey = "automation:" + run.AutomationID
-		if _, err := q.SupersedeOutboxTopic(ctx, sqlc.SupersedeOutboxTopicParams{
-			SessionID: convID,
-			Peer:      info.Peer,
-			TopicKey:  topicKey,
-		}); err != nil {
-			return err
-		}
 	}
 	chCtx, err := json.Marshal(struct {
 		AccountID string `json:"accountId"`
@@ -621,7 +603,7 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if err != nil {
 		return err
 	}
-	_, err = q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
+	_, err = notify.EnqueueInTx(ctx, q, notify.Message{
 		ID:                 "automation:" + runID,
 		EventID:            "remind:" + runID,
 		BotID:              info.BotID,
@@ -632,10 +614,9 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 		ChannelContext:     string(chCtx),
 		TopicKey:           topicKey,
 		Body:               body,
-		Reason:             "",
-		Status:             "pending",
-		CreatedAt:          now,
-		DeliveredAt:        sql.NullInt64{},
+		Now:                time.UnixMilli(now),
+		AllowSupersede:     !failure,
+		Deferrable:         true,
 	})
 	return err
 }

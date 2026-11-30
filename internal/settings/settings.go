@@ -1,4 +1,4 @@
-// Package settings owns global provider settings, model checks, 1Password, and the access token.
+// Package settings owns global providers, model checks, credentials, and Quiet Hours.
 package settings
 
 import (
@@ -19,6 +19,7 @@ import (
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/notify"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/session"
 	"github.com/recally-io/dex/internal/speech"
@@ -47,7 +48,8 @@ type Settings struct {
 	// APIs are the APIs of custom providers: ID → name.
 	APIs map[string]string `json:"apis"`
 	// LocalCLIs are the known ACP CLIs and their status on this host.
-	LocalCLIs []engine.DetectedCLI `json:"localClis"`
+	LocalCLIs  []engine.DetectedCLI `json:"localClis"`
+	QuietHours notify.QuietHours    `json:"quietHours"`
 }
 
 // thinkingLevels are pi-ai's ModelThinkingLevel values. pi-ai sends the nearest level that the
@@ -111,12 +113,27 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 			providers[i].Name = builtins[j].Name
 		}
 	}
+	quietHours, err := notify.ReadQuietHours(ctx, s.q)
+	if err != nil {
+		return Settings{}, err
+	}
 	return Settings{
-		Providers: providers,
-		Builtins:  builtins,
-		APIs:      APIs,
-		LocalCLIs: s.catalog.DetectLocalCLIs(),
+		QuietHours: quietHours,
+		Providers:  providers,
+		Builtins:   builtins,
+		APIs:       APIs,
+		LocalCLIs:  s.catalog.DetectLocalCLIs(),
 	}, nil
+}
+
+// SetQuietHours saves the daily Quiet Hours window for new notifications.
+func (s *Service) SetQuietHours(ctx context.Context, cfg notify.QuietHours) error {
+	if err := notify.ValidateQuietHours(cfg); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return s.q.SetQuietHours(ctx, sqlc.SetQuietHoursParams{
+		QuietHoursStart: cfg.Start, QuietHoursEnd: cfg.End, QuietHoursTimezone: cfg.Timezone,
+	})
 }
 
 // provider returns the view of a saved provider, with its model count and its last error.

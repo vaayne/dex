@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/notify"
 	"github.com/recally-io/dex/internal/settings"
 )
 
@@ -14,10 +15,11 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		return nil, err
 	}
 	out := api.GetSettings200JSONResponse{
-		Providers: make([]api.Provider, len(s.Providers)),
-		Builtins:  make([]api.ProviderInfo, len(s.Builtins)),
-		Apis:      s.APIs,
-		LocalClis: make([]api.LocalCLI, len(s.LocalCLIs)),
+		Providers:  make([]api.Provider, len(s.Providers)),
+		Builtins:   make([]api.ProviderInfo, len(s.Builtins)),
+		Apis:       s.APIs,
+		LocalClis:  make([]api.LocalCLI, len(s.LocalCLIs)),
+		QuietHours: api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
 	}
 	for i, p := range s.Providers {
 		out.Providers[i] = providerView(p)
@@ -29,6 +31,17 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		out.LocalClis[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Path: optional(cli.Path), Detected: cli.Detected}
 	}
 	return out, nil
+}
+
+func (h *handler) SetQuietHours(ctx context.Context, req api.SetQuietHoursRequestObject) (api.SetQuietHoursResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	b := *req.Body
+	if err := h.Settings.SetQuietHours(ctx, notify.QuietHours{Start: b.Start, End: b.End, Timezone: b.Timezone}); err != nil {
+		return nil, err
+	}
+	return api.SetQuietHours200JSONResponse(*req.Body), nil
 }
 
 func (h *handler) GetOnePassword(ctx context.Context, _ api.GetOnePasswordRequestObject) (api.GetOnePasswordResponseObject, error) {

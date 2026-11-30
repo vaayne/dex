@@ -68,13 +68,13 @@ func (q *Queries) FailOutboxMessage(ctx context.Context, arg FailOutboxMessagePa
 }
 
 const findNotificationReceipt = `-- name: FindNotificationReceipt :one
-SELECT o.id FROM outbox_messages o WHERE o.event_id = ?1 AND o.kind = 'proactive'
+SELECT o.id FROM outbox_messages o WHERE o.event_id = ?1
 UNION ALL
 SELECT n.id FROM web_notifications n WHERE n.event_id = ?1
 LIMIT 1
 `
 
-// A tool invocation chooses its destination once, even if settings change before replay.
+// A notification event keeps its first destination, even if settings change before replay.
 func (q *Queries) FindNotificationReceipt(ctx context.Context, eventID string) (string, error) {
 	row := q.db.QueryRowContext(ctx, findNotificationReceipt, eventID)
 	var id string
@@ -127,44 +127,6 @@ func (q *Queries) GetChannelReactionReceipt(ctx context.Context, id string) (Get
 	return i, err
 }
 
-const getOutboxByEvent = `-- name: GetOutboxByEvent :one
-SELECT id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel, target, channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at, attempts, error, created_at, delivered_at FROM outbox_messages WHERE event_id = ?1 AND peer = ?2
-`
-
-type GetOutboxByEventParams struct {
-	EventID string `json:"event_id"`
-	Peer    string `json:"peer"`
-}
-
-func (q *Queries) GetOutboxByEvent(ctx context.Context, arg GetOutboxByEventParams) (OutboxMessage, error) {
-	row := q.db.QueryRowContext(ctx, getOutboxByEvent, arg.EventID, arg.Peer)
-	var i OutboxMessage
-	err := row.Scan(
-		&i.ID,
-		&i.EventID,
-		&i.BotID,
-		&i.SessionID,
-		&i.SourceSubmissionID,
-		&i.Kind,
-		&i.Peer,
-		&i.Channel,
-		&i.Target,
-		&i.ChannelContext,
-		&i.TopicKey,
-		&i.Body,
-		&i.Reason,
-		&i.RenderedMessage,
-		&i.RemoteIds,
-		&i.Status,
-		&i.RetryAt,
-		&i.Attempts,
-		&i.Error,
-		&i.CreatedAt,
-		&i.DeliveredAt,
-	)
-	return i, err
-}
-
 const getOutboxFile = `-- name: GetOutboxFile :one
 SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_files WHERE outbox_id = ?
 `
@@ -207,7 +169,7 @@ func (q *Queries) GetOutboxFileBySubmission(ctx context.Context, arg GetOutboxFi
 }
 
 const getOutboxMessage = `-- name: GetOutboxMessage :one
-SELECT id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel, target, channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at, attempts, error, created_at, delivered_at FROM outbox_messages WHERE id = ?
+SELECT id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel, target, channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at, attempts, error, created_at, delivered_at, deliver_after FROM outbox_messages WHERE id = ?
 `
 
 func (q *Queries) GetOutboxMessage(ctx context.Context, id string) (OutboxMessage, error) {
@@ -235,6 +197,7 @@ func (q *Queries) GetOutboxMessage(ctx context.Context, id string) (OutboxMessag
 		&i.Error,
 		&i.CreatedAt,
 		&i.DeliveredAt,
+		&i.DeliverAfter,
 	)
 	return i, err
 }
@@ -251,14 +214,25 @@ func (q *Queries) GetPendingAutomationOutboxPeer(ctx context.Context, eventID st
 	return peer, err
 }
 
+const hasUnboundOutboxFiles = `-- name: HasUnboundOutboxFiles :one
+SELECT EXISTS (SELECT 1 FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL)
+`
+
+func (q *Queries) HasUnboundOutboxFiles(ctx context.Context, submissionID sql.NullString) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUnboundOutboxFiles, submissionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertOutboxMessage = `-- name: InsertOutboxMessage :execrows
 INSERT INTO outbox_messages (
     id, event_id, bot_id, session_id, source_submission_id,
-    kind, peer, channel_context, topic_key, body, reason, status, created_at, delivered_at, rendered_message
+    kind, peer, channel_context, topic_key, body, reason, status, created_at, delivered_at, rendered_message, deliver_after
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, coalesce(nullif(CAST(?8 AS TEXT), ''), '{}'),
-    ?9, ?10, ?11, ?12, ?13, ?14, ?15
+    ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
 )
 ON CONFLICT (event_id, channel, target) DO NOTHING
 `
@@ -279,6 +253,7 @@ type InsertOutboxMessageParams struct {
 	CreatedAt          int64          `json:"created_at"`
 	DeliveredAt        sql.NullInt64  `json:"delivered_at"`
 	RenderedMessage    string         `json:"rendered_message"`
+	DeliverAfter       int64          `json:"deliver_after"`
 }
 
 func (q *Queries) InsertOutboxMessage(ctx context.Context, arg InsertOutboxMessageParams) (int64, error) {
@@ -298,6 +273,7 @@ func (q *Queries) InsertOutboxMessage(ctx context.Context, arg InsertOutboxMessa
 		arg.CreatedAt,
 		arg.DeliveredAt,
 		arg.RenderedMessage,
+		arg.DeliverAfter,
 	)
 	if err != nil {
 		return 0, err
@@ -417,12 +393,12 @@ func (q *Queries) ListOutboxBySession(ctx context.Context, sessionID int64) ([]L
 }
 
 const listPendingOutboxMessages = `-- name: ListPendingOutboxMessages :many
-SELECT o.id, o.event_id, o.bot_id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel, o.target, o.channel_context, o.topic_key, o.body, o.reason, o.rendered_message, o.remote_ids, o.status, o.retry_at, o.attempts, o.error, o.created_at, o.delivered_at
+SELECT o.id, o.event_id, o.bot_id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel, o.target, o.channel_context, o.topic_key, o.body, o.reason, o.rendered_message, o.remote_ids, o.status, o.retry_at, o.attempts, o.error, o.created_at, o.delivered_at, o.deliver_after
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
-  AND o.bot_id = ?1 AND o.channel = ?2
+  AND o.bot_id = ?1 AND o.channel = ?2 AND o.deliver_after <= ?3
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
@@ -444,12 +420,14 @@ ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid),
 type ListPendingOutboxMessagesParams struct {
 	BotID   string         `json:"bot_id"`
 	Channel sql.NullString `json:"channel"`
+	Now     int64          `json:"now"`
 }
 
-// Pending Outbox rows are sent in input order. An earlier input without a terminal
-// reply can also hold the queue before it has an Outbox row.
+// Deferred messages do not hold the queue. Keep rows with retry_at so the sender
+// can hold later rows for the same peer. An earlier input without a terminal reply
+// can also hold the queue before it has an Outbox row.
 func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]OutboxMessage, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel)
+	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -479,6 +457,7 @@ func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPending
 			&i.Error,
 			&i.CreatedAt,
 			&i.DeliveredAt,
+			&i.DeliverAfter,
 		); err != nil {
 			return nil, err
 		}
@@ -686,7 +665,7 @@ func (q *Queries) SetOutboxError(ctx context.Context, arg SetOutboxErrorParams) 
 	return err
 }
 
-const setRequiredChannelReply = `-- name: SetRequiredChannelReply :exec
+const setRequiredChannelReply = `-- name: SetRequiredChannelReply :execrows
 UPDATE submissions SET required_reply_id = ?1
 WHERE id = ?2 AND kind = 'message'
   AND (origin LIKE 'telegram:%' OR origin LIKE 'feishu:%')
@@ -697,9 +676,12 @@ type SetRequiredChannelReplyParams struct {
 	SubmissionID string `json:"submission_id"`
 }
 
-func (q *Queries) SetRequiredChannelReply(ctx context.Context, arg SetRequiredChannelReplyParams) error {
-	_, err := q.db.ExecContext(ctx, setRequiredChannelReply, arg.OutboxID, arg.SubmissionID)
-	return err
+func (q *Queries) SetRequiredChannelReply(ctx context.Context, arg SetRequiredChannelReplyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRequiredChannelReply, arg.OutboxID, arg.SubmissionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setSubmissionExitAction = `-- name: SetSubmissionExitAction :exec

@@ -1133,6 +1133,25 @@ export type Settings = {
      * Known local ACP CLIs, with installed executables first.
      */
     localClis: Array<LocalCli>;
+    quietHours: QuietHours;
+};
+
+/**
+ * A daily window in local time. Set both times to an empty string to turn it off.
+ */
+export type QuietHours = {
+    /**
+     * Inclusive start time in HH:MM, or an empty string.
+     */
+    start: string;
+    /**
+     * Exclusive end time in HH:MM, or an empty string.
+     */
+    end: string;
+    /**
+     * IANA time zone name. It can be empty when Quiet Hours are off.
+     */
+    timezone: string;
 };
 
 export type LocalCli = {
@@ -3558,6 +3577,35 @@ export type GetSettingsResponses = {
 };
 
 export type GetSettingsResponse = GetSettingsResponses[keyof GetSettingsResponses];
+
+export type SetQuietHoursData = {
+    body: QuietHours;
+    path?: never;
+    query?: never;
+    url: '/api/settings/quiet-hours';
+};
+
+export type SetQuietHoursErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetQuietHoursError = SetQuietHoursErrors[keyof SetQuietHoursErrors];
+
+export type SetQuietHoursResponses = {
+    /**
+     * Saved.
+     */
+    200: QuietHours;
+};
+
+export type SetQuietHoursResponse = SetQuietHoursResponses[keyof SetQuietHoursResponses];
 
 export type GetOnePasswordData = {
     body?: never;

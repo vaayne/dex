@@ -43,6 +43,7 @@ type Manager struct {
 	db       *sql.DB
 	sessions *session.Service
 	botID    string
+	now      func() time.Time
 	setMu    sync.Mutex
 	intakeMu sync.Mutex // Orders callback commits with runtime removal.
 	mu       sync.Mutex
@@ -58,7 +59,7 @@ type Manager struct {
 // Close it before closing the database.
 func New(ctx context.Context, db *sql.DB, sessions *session.Service, botID string, pairingCheck PairingCheck, policies map[string]Policy, reactionAllowed map[string]ReactionAuthorizer) *Manager {
 	return &Manager{
-		ctx: ctx, db: db, q: sqlc.New(db), sessions: sessions, botID: botID,
+		ctx: ctx, db: db, q: sqlc.New(db), sessions: sessions, botID: botID, now: time.Now,
 		commands: make(map[string]chan struct{}), bots: make(map[string]*runtime),
 		pairingCheck: pairingCheck, policies: maps.Clone(policies), reactionAllowed: maps.Clone(reactionAllowed),
 	}

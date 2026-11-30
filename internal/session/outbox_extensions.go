@@ -20,6 +20,7 @@ type NotifyUserArgs struct {
 	Channel  string `json:"channel,omitempty"`
 	TopicKey string `json:"topicKey,omitempty"`
 	Final    *bool  `json:"final,omitempty"`
+	Urgent   bool   `json:"urgent,omitzero"`
 }
 
 // ReportParentArgs is the input of session_report, which reports to the direct parent.
@@ -70,6 +71,7 @@ func OutboxExtension(botID string, tools OutboxTools) *engine.Extension {
 						"content":  map[string]any{"type": "string", "minLength": 1, "description": "Message text to send to the user."},
 						"channel":  map[string]any{"type": "string", "description": "Paired channel or channel:target. If omitted, use the channel and target of the latest direct channel message to this bot; with no channel message, use the primary notification target."},
 						"topicKey": map[string]any{"type": "string", "description": "Optional stable key to supersede an earlier pending undelivered update on the same topic."},
+						"urgent":   map[string]any{"type": "boolean", "description": "Set true only if the notice must reach the channel during Quiet Hours."},
 						"final":    map[string]any{"type": "boolean", "description": "If true (default), ends this turn immediately after sending. Set false to send a progress update and keep working."},
 					},
 				},
