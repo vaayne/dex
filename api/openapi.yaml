@@ -3633,6 +3633,9 @@ components:
         busy:
           type: boolean
           description: True while a message of the session has no answer yet.
+        lockedProvider:
+          type: string
+          description: The ACP provider this session is pinned to after its first turn. Absent for unlocked sessions.
         archivedAt:
           type: integer
           format: int64
@@ -4770,6 +4773,10 @@ components:
         name: { type: string }
         api: { type: string, description: Empty for a built-in provider. }
         baseUrl: { type: string }
+        command: {
+          type: string,
+          description: Local executable for an ACP provider.,
+        }
         keySet: { type: boolean }
         models:
           type: array
@@ -4789,6 +4796,10 @@ components:
         api: { type: string }
         name: { type: string }
         baseUrl: { type: string }
+        command: {
+          type: string,
+          description: Local executable for an ACP provider.,
+        }
         apiKey:
           type: string
           description: Write-only. Empty keeps the saved key.
@@ -4801,13 +4812,17 @@ components:
 
     ProviderModelsInput:
       type: object
-      required: [api, baseUrl]
+      required: [api]
       properties:
         providerId:
           type: string
           description: A saved custom provider whose key to use when apiKey is empty.
         api: { type: string }
-        baseUrl: { type: string }
+        baseUrl: { type: string, description: Required for HTTP providers. }
+        command: {
+          type: string,
+          description: Local executable for an ACP provider.,
+        }
         apiKey:
           type: string
           description: Write-only.
