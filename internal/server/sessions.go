@@ -215,11 +215,7 @@ func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRe
 	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
 		return nil, err
 	}
-	withdraw := h.Sessions.Withdraw
-	if req.Params.BeforeAdmission != nil && *req.Params.BeforeAdmission {
-		withdraw = h.Sessions.WithdrawBeforeAdmission
-	}
-	m, err := withdraw(ctx, botID(ctx), req.SessionId, req.MessageId)
+	m, err := h.Sessions.Withdraw(ctx, botID(ctx), req.SessionId, req.MessageId)
 	if err != nil {
 		return nil, err
 	}

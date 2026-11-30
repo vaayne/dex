@@ -46,6 +46,21 @@ type monitorResult struct {
 }
 
 func (s *Service) fireMonitor(ctx context.Context, id string) error {
+	scheduled, err := s.q.GetMonitor(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The fence covers the claim, the check in the Session's environment, and its result, so a
+	// change of the default Runner waits for no shell. While the Runner changes, the Monitor
+	// stays scheduled and a later batch claims it.
+	release, err := s.enterNative(scheduled.BotID)
+	if err != nil {
+		return nil
+	}
+	defer release()
 	row, target, err := s.claimMonitor(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

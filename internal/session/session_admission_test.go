@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
 )
 
@@ -235,21 +236,17 @@ func TestUserSameBotSessionsAdmitWhileChildWaitsForEnvironment(t *testing.T) {
 	}
 }
 
-func TestUserRecoveryWithdrawalWaitsForAdmissionInProgress(t *testing.T) {
+func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
 	t.Parallel()
-	// Given an accepted channel receipt whose first attempt to open the environment is in flight.
+	// Given the first receipt of a cold bot is already trying to open its Runner.
 	gate := &gatedOpen{entered: make(chan struct{}), release: make(chan struct{})}
 	r := startNative(t, "echo", func(p runner.Provider) runner.Provider { gate.Provider = p; return gate })
 	release := sync.OnceFunc(func() { close(gate.release) })
 	defer release()
-	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", "during-admission", Message{Content: "one answer"}); err != nil {
+	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", "first-on-old-runner", Message{Content: "one answer"}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "during-admission", Valid: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	main, err := r.service.Main(t.Context(), "bot")
+	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "first-on-old-runner", Valid: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,22 +254,24 @@ func TestUserRecoveryWithdrawalWaitsForAdmissionInProgress(t *testing.T) {
 	select {
 	case <-gate.entered:
 	case <-time.After(10 * time.Second):
-		t.Fatal("the input did not begin admission")
+		t.Fatal("the first input did not reach Runner preparation")
 	}
 
-	// When a recovery withdrawal races admission, its deadline cannot withdraw the input.
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	// When the owner tries to switch, the settings transaction cannot run or wait for the old Runner.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := r.service.WithdrawBeforeAdmission(ctx, "bot", main.ID, id); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("withdrawal had an effect before admission could finish: %v", err)
-	}
-	if sub := receipt(t, r, id); sub.Status != "pending" || sub.AdmittedAt.Valid {
-		t.Fatalf("an overlapping withdrawal changed the receipt: %+v", sub)
+	called := false
+	err = r.service.ChangeDefaultRunner(ctx, "bot", runner.LocalID, func(map[string]bool) error {
+		called = true
+		return nil
+	})
+	if called || !errors.Is(err, engine.ErrBusy) {
+		t.Fatalf("the switch must refuse active preparation: called=%t, err=%v", called, err)
 	}
 
-	// Then only admission settles the input when Runner preparation can continue.
+	// Then the original receipt alone runs when Runner preparation can continue.
 	release()
 	if sub := awaitReceipt(t, r, id); sub.Status != "done" || sub.Answer.String != "echo: one answer" {
-		t.Fatalf("input outcome after admission: %+v", sub)
+		t.Fatalf("input outcome after the refused switch: %+v", sub)
 	}
 }

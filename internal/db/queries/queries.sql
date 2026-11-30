@@ -180,14 +180,6 @@ UPDATE submissions SET status = 'unanswered', answer = NULL, reason = 'withdrawn
 WHERE id = @id AND kind IN ('message', 'session_result', 'wake')
 AND (status = 'pending' OR (status = 'unanswered' AND reason = 'aborted'));
 
--- name: WithdrawSubmissionBeforeAdmission :execrows
--- A recovery withdraws one message that native execution has no record of. It keeps the receipt
--- and the source key as WithdrawSubmission does. It does not take an aborted input, and a Stop
--- request wins.
-UPDATE submissions SET status = 'unanswered', answer = NULL, reason = 'withdrawn',
-    settled_at = coalesce(settled_at, @now)
-WHERE id = @id AND kind = 'message' AND status = 'pending' AND stop_requested = 0;
-
 -- name: GetSubmissionReply :one
 SELECT
     s.origin,

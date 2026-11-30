@@ -2016,15 +2016,6 @@ type Runner struct {
 	UpdatedAt   int64         `json:"updatedAt"`
 }
 
-// RunnerBlocker defines model for RunnerBlocker.
-type RunnerBlocker = session.RunnerBlocker
-
-// RunnerBlockers The work that blocks a change of the bot's Runner, without content.
-type RunnerBlockers = session.RunnerBlockers
-
-// RunnerBusy The work that blocks a change of the bot's Runner. It names work by session and input ID only. It has no message text, title, origin, command, or path. Native state is read after the check, so the list is advice. getBotRunnerBlockers reads the list again without a save.
-type RunnerBusy = session.RunnerBusy
-
 // RunnerConfig defines model for RunnerConfig.
 type RunnerConfig struct {
 	ApiUrl       *string `json:"apiUrl,omitempty"`
@@ -3025,12 +3016,6 @@ type GetSessionHistoryParams struct {
 type GetSessionItemParams struct {
 	// Entry The entryId of the item.
 	Entry int64 `form:"entry" json:"entry"`
-}
-
-// WithdrawMessageParams defines parameters for WithdrawMessage.
-type WithdrawMessageParams struct {
-	// BeforeAdmission Recovery mode. Withdraw the message only when native execution has no record of it. The request never aborts native input. It returns 409 and changes nothing when native execution can have the message, when dex cannot check, or when a Stop holds the message.
-	BeforeAdmission *bool `form:"beforeAdmission,omitempty" json:"beforeAdmission,omitempty"`
 }
 
 // SetSessionProjectJSONBody defines parameters for SetSessionProject.
@@ -4069,9 +4054,6 @@ type ServerInterface interface {
 	// (GET /api/bots/{botId}/projects)
 	ListRecentProjects(w http.ResponseWriter, r *http.Request, botId string, params ListRecentProjectsParams)
 
-	// (GET /api/bots/{botId}/runner/blockers)
-	GetBotRunnerBlockers(w http.ResponseWriter, r *http.Request, botId string)
-
 	// (POST /api/bots/{botId}/runner/reset)
 	ResetBotRunner(w http.ResponseWriter, r *http.Request, botId string)
 
@@ -4124,7 +4106,7 @@ type ServerInterface interface {
 	SendMessage(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/messages/{messageId}/withdraw)
-	WithdrawMessage(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, messageId string, params WithdrawMessageParams)
+	WithdrawMessage(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, messageId string)
 
 	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors)
 	ListSessionMonitors(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -5587,32 +5569,6 @@ func (siw *ServerInterfaceWrapper) ListRecentProjects(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
-// GetBotRunnerBlockers operation middleware
-func (siw *ServerInterfaceWrapper) GetBotRunnerBlockers(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetBotRunnerBlockers(w, r, botId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ResetBotRunner operation middleware
 func (siw *ServerInterfaceWrapper) ResetBotRunner(w http.ResponseWriter, r *http.Request) {
 
@@ -6279,24 +6235,8 @@ func (siw *ServerInterfaceWrapper) WithdrawMessage(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params WithdrawMessageParams
-
-	// ------------- Optional query parameter "beforeAdmission" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "beforeAdmission", r.URL.Query(), &params.BeforeAdmission, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "beforeAdmission"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "beforeAdmission", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.WithdrawMessage(w, r, botId, sessionId, messageId, params)
+		siw.Handler.WithdrawMessage(w, r, botId, sessionId, messageId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8464,7 +8404,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/archived-bots", wrapper.ListArchivedBots)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/archive", wrapper.RestoreBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runner/blockers", wrapper.GetBotRunnerBlockers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.ListSessions)
@@ -8992,20 +8931,6 @@ func (response UpdateBot404JSONResponse) VisitUpdateBotResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateBot409JSONResponse RunnerBusy
-
-func (response UpdateBot409JSONResponse) VisitUpdateBotResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10786,59 +10711,6 @@ func (response ListRecentProjectsdefaultJSONResponse) VisitListRecentProjectsRes
 	return err
 }
 
-type GetBotRunnerBlockersRequestObject struct {
-	BotId string `json:"botId"`
-}
-
-type GetBotRunnerBlockersResponseObject interface {
-	VisitGetBotRunnerBlockersResponse(w http.ResponseWriter) error
-}
-
-type GetBotRunnerBlockers200JSONResponse RunnerBlockers
-
-func (response GetBotRunnerBlockers200JSONResponse) VisitGetBotRunnerBlockersResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetBotRunnerBlockers404JSONResponse struct{ ErrorJSONResponse }
-
-func (response GetBotRunnerBlockers404JSONResponse) VisitGetBotRunnerBlockersResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetBotRunnerBlockersdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetBotRunnerBlockersdefaultJSONResponse) VisitGetBotRunnerBlockersResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ResetBotRunnerRequestObject struct {
 	BotId string `json:"botId"`
 }
@@ -12100,7 +11972,6 @@ type WithdrawMessageRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
 	MessageId string    `json:"messageId"`
-	Params    WithdrawMessageParams
 }
 
 type WithdrawMessageResponseObject interface {
@@ -16229,9 +16100,6 @@ type StrictServerInterface interface {
 	// (GET /api/bots/{botId}/projects)
 	ListRecentProjects(ctx context.Context, request ListRecentProjectsRequestObject) (ListRecentProjectsResponseObject, error)
 
-	// (GET /api/bots/{botId}/runner/blockers)
-	GetBotRunnerBlockers(ctx context.Context, request GetBotRunnerBlockersRequestObject) (GetBotRunnerBlockersResponseObject, error)
-
 	// (POST /api/bots/{botId}/runner/reset)
 	ResetBotRunner(ctx context.Context, request ResetBotRunnerRequestObject) (ResetBotRunnerResponseObject, error)
 
@@ -17810,32 +17678,6 @@ func (sh *strictHandler) ListRecentProjects(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// GetBotRunnerBlockers operation middleware
-func (sh *strictHandler) GetBotRunnerBlockers(w http.ResponseWriter, r *http.Request, botId string) {
-	var request GetBotRunnerBlockersRequestObject
-
-	request.BotId = botId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetBotRunnerBlockers(ctx, request.(GetBotRunnerBlockersRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetBotRunnerBlockers")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetBotRunnerBlockersResponseObject); ok {
-		if err := validResponse.VisitGetBotRunnerBlockersResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ResetBotRunner operation middleware
 func (sh *strictHandler) ResetBotRunner(w http.ResponseWriter, r *http.Request, botId string) {
 	var request ResetBotRunnerRequestObject
@@ -18333,13 +18175,12 @@ func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, bot
 }
 
 // WithdrawMessage operation middleware
-func (sh *strictHandler) WithdrawMessage(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, messageId string, params WithdrawMessageParams) {
+func (sh *strictHandler) WithdrawMessage(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, messageId string) {
 	var request WithdrawMessageRequestObject
 
 	request.BotId = botId
 	request.SessionId = sessionId
 	request.MessageId = messageId
-	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.WithdrawMessage(ctx, request.(WithdrawMessageRequestObject))

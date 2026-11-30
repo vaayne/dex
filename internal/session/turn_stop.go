@@ -69,7 +69,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 			return err
 		}
 		s.retrySession(ctx, id)
-		if !errors.Is(err, engine.ErrModelsPending) && !errors.Is(err, engine.ErrMaintenance) {
+		if !errors.Is(err, engine.ErrModelsPending) && !errors.Is(err, engine.ErrMaintenance) && !errors.Is(err, errRunnerChanging) {
 			return err
 		}
 	}
@@ -90,6 +90,13 @@ func (s *Service) reconcileMainStops(ctx context.Context, id int64, ref engine.R
 }
 
 func (s *Service) applyMainStop(ctx context.Context, id int64, ref engine.Ref, target string) error {
+	// Completing a Main Stop can restart a queued native input. Keep that step
+	// on the same side of a Runner change as new native admission.
+	release, err := s.enterNative(ref.BotID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
 	defer cancel()
 	result := engine.ErrStaleRunTarget

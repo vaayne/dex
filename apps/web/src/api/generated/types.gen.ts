@@ -1341,65 +1341,6 @@ export type BotInput = {
     runnerId?: string;
 };
 
-/**
- * The work that blocks a change of the bot's Runner. It names work by session and input ID only. It has no message text, title, origin, command, or path. Native state is read after the check, so the list is advice. getBotRunnerBlockers reads the list again without a save.
- *
- */
-export type RunnerBusy = {
-    /**
-     * A message for the user.
-     */
-    error: string;
-    code: 'runner_busy';
-    /**
-     * The number of items that block the change.
-     */
-    count: number;
-    /**
-     * True when blockers shows fewer items than count.
-     */
-    truncated: boolean;
-    blockers: Array<RunnerBlocker>;
-};
-
-/**
- * The work that blocks a change of the bot's Runner, without content.
- */
-export type RunnerBlockers = {
-    /**
-     * The number of items that block the change.
-     */
-    count: number;
-    /**
-     * True when blockers shows fewer items than count.
-     */
-    truncated: boolean;
-    blockers: Array<RunnerBlocker>;
-};
-
-export type RunnerBlocker = {
-    /**
-     * pending_input: native execution has no record of the input. native_input: native execution has a record of the input, or dex could not check. stopping: a Stop has not ended. process: a Process starts or runs. Treat an unknown kind as not withdrawable.
-     *
-     */
-    kind: 'pending_input' | 'native_input' | 'stopping' | 'process';
-    sessionId: number;
-    /**
-     * The message ID of an input.
-     */
-    inputId?: string;
-    /**
-     * The Process ID of a process
-     */
-    processId?: string;
-    source?: 'web' | 'channel' | 'automation' | 'other';
-    /**
-     * True when withdrawMessage with beforeAdmission can take the input now. That request checks again.
-     *
-     */
-    withdrawable: boolean;
-};
-
 export type CreateBotInput = {
     /**
      * The bot name. Trim spaces before validation.
@@ -4745,10 +4686,6 @@ export type UpdateBotErrors = {
      */
     404: Error;
     /**
-     * Work in the sessions that follow the bot's Runner blocks the Runner change.
-     */
-    409: RunnerBusy;
-    /**
      * The request failed.
      */
     default: Error;
@@ -4853,37 +4790,6 @@ export type ListBotRunnersResponses = {
 };
 
 export type ListBotRunnersResponse = ListBotRunnersResponses[keyof ListBotRunnersResponses];
-
-export type GetBotRunnerBlockersData = {
-    body?: never;
-    path: {
-        botId: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/runner/blockers';
-};
-
-export type GetBotRunnerBlockersErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type GetBotRunnerBlockersError = GetBotRunnerBlockersErrors[keyof GetBotRunnerBlockersErrors];
-
-export type GetBotRunnerBlockersResponses = {
-    /**
-     * The current work.
-     */
-    200: RunnerBlockers;
-};
-
-export type GetBotRunnerBlockersResponse = GetBotRunnerBlockersResponses[keyof GetBotRunnerBlockersResponses];
 
 export type ResetBotRunnerData = {
     body?: never;
@@ -5424,13 +5330,7 @@ export type WithdrawMessageData = {
         sessionId: number;
         messageId: string;
     };
-    query?: {
-        /**
-         * Recovery mode. Withdraw the message only when native execution has no record of it. The request never aborts native input. It returns 409 and changes nothing when native execution can have the message, when dex cannot check, or when a Stop holds the message.
-         *
-         */
-        beforeAdmission?: boolean;
-    };
+    query?: never;
     url: '/api/bots/{botId}/sessions/{sessionId}/messages/{messageId}/withdraw';
 };
 

@@ -10,7 +10,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { errorText, refreshRunners } from "../lib/queries";
 
-import { RunnerChangeBlocked, findModel, saveBot, thinkingNames, useBotModel } from "../lib/bot";
+import { findModel, saveBot, thinkingNames, useBotModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { runnerBotHint, runnerOptionLabel } from "../lib/runners";
 import { ModelPicker } from "../components/model-picker";
@@ -20,7 +20,6 @@ import { FramedPage, Note, Panel, Section } from "../components/page";
 import { BotSettingsSwitcher } from "../components/settings-switcher";
 import { Input, Select } from "../components/form";
 import { InstructionsEditor } from "../components/instructions-editor";
-import { RunnerBlockers } from "../components/runner-blockers";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cn } from "../lib/utils";
@@ -380,9 +379,6 @@ function RunnerRow({ runnerId }: { runnerId: string }) {
   });
 
   const missingSelection = !!runnerId && !runners.isPending && !current;
-  const busy = save.error instanceof RunnerChangeBlocked ? save.error.details : undefined;
-  // Try again saves the Runner of the refused save, through the same serialized saveBot.
-  const retryTarget = save.variables;
 
   return (
     <div className="border-t border-border px-4 py-3.5">
@@ -441,17 +437,7 @@ function RunnerRow({ runnerId }: { runnerId: string }) {
       ) : null}
       {save.isError ? (
         <div className="mt-3">
-          {busy && retryTarget !== undefined ? (
-            <RunnerBlockers
-              key={save.submittedAt}
-              botId={botId}
-              busy={busy}
-              retrying={save.isPending}
-              onRetry={() => save.mutate(retryTarget)}
-            />
-          ) : (
-            <Failure title="Could not save Runner" error={save.error} />
-          )}
+          <Failure title="Could not save Runner" error={save.error} />
         </div>
       ) : null}
       {resetSandbox.isError ? (

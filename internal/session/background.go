@@ -33,6 +33,12 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	if err != nil {
 		return ProcessInfo{}, err
 	}
+	// Starting a Process can prepare remote output before the starting row exists.
+	release, err := s.enterNative(conv.BotID)
+	if err != nil {
+		return ProcessInfo{}, err
+	}
+	defer release()
 	s.monitorMu.Lock()
 	defer s.monitorMu.Unlock()
 	source, err := liveSource(ctx, s.q, r)

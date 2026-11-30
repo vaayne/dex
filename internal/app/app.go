@@ -379,11 +379,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	botsService = bot.New(q, conn, channelMu, prefs.CheckModel)
 	botsService.RunningChannelCount = bots.RunningCount
+	botsService.ChangeRunner = sessions.ChangeDefaultRunner
 	botsService.OnRunnerChanged = func(changeCtx context.Context, botID, oldEnvID, oldSandboxID string) {
-		_ = native.CloseBot(changeCtx, botID)
+		if err := native.CloseBot(changeCtx, botID); err != nil {
+			// Input that moved with the change can be admitted already. Reload when idle, so the
+			// earlier resources cannot stay open.
+			native.MarkStale(botID, "the default Runner changed")
+		}
 		if err := envs.ReleaseBot(changeCtx, botID, oldEnvID, oldSandboxID); err != nil {
 			slog.Warn("release the earlier Runner of a bot", "agent", botID, "err", err)
 		}
+		// Admission of the moved input waits for no retry delay.
+		sessions.RetryNow()
 	}
 	*botTools = bot.Tools{Bots: botsService, Sessions: sessions, Extensions: native.Extensions}
 	sessions.ConfigureSessions(prefs.CheckSession)

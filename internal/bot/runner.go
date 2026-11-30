@@ -2,7 +2,6 @@ package bot
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 
@@ -11,14 +10,26 @@ import (
 )
 
 // saveSettings stores the settings of the bot old. A change of its environment runs in one
-// write transaction with the work check and the cwd reset: input and background commands that
-// commit first block the change, and input that commits later runs in the new environment. The
-// sessions that select an environment explicitly keep it, because a session selects only local
-// or SSH, which keep no per-bot state.
-func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBotSettingsParams) (err error) {
+// write transaction with the work check and the cwd reset: work that commits first blocks the
+// change, and input that commits later runs in the new environment. Pending input that never
+// reached native execution can wait through the change and run in the new environment; see
+// session.Service.ChangeDefaultRunner. Sessions with an explicit Runner keep their selection.
+func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBotSettingsParams) error {
 	if old.RunnerID == p.RunnerID {
 		return s.q.UpdateBotSettings(ctx, p)
 	}
+	if s.ChangeRunner == nil {
+		return s.saveRunner(ctx, old, p, map[string]bool{})
+	}
+	return s.ChangeRunner(ctx, old.ID, p.RunnerID, func(movable map[string]bool) error {
+		return s.saveRunner(ctx, old, p, movable)
+	})
+}
+
+// saveRunner changes the environment of the bot old. Work in the sessions that follow the bot
+// blocks the change, unless it is exactly the pending input in movable and each item is still
+// movable.
+func (s *Service) saveRunner(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBotSettingsParams, movable map[string]bool) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -33,16 +44,35 @@ func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateB
 		return err
 	}
 	q := s.q.WithTx(tx)
+	unknown, err := q.CountDefaultSessionUnknownProcesses(ctx, old.ID)
+	if err != nil {
+		return err
+	}
+	if unknown != 0 {
+		return fmt.Errorf("%w: %d Process results are unknown; inspect the earlier Runner", ErrRunnerBusy, unknown)
+	}
 	n, err := q.CountDefaultSessionWork(ctx, old.ID)
 	if err != nil {
 		return err
 	}
+	if n == 0 && (movable == nil || len(movable) != 0) {
+		// Work can finish without the admission fence. An empty queue now does not
+		// turn a declined or different preflight into proof of native idleness.
+		return fmt.Errorf("%w: work changed during the Runner check; try again", ErrRunnerBusy)
+	}
 	if n > 0 {
-		work, err := defaultSessionWork(ctx, q, old.ID, n)
+		// The native proof used the saved model. A combined change could make an
+		// eligible input incompatible with the target Runner (for example ACP).
+		if old.ModelProvider != p.ModelProvider || old.ModelID != p.ModelID {
+			return fmt.Errorf("%w: change the Runner and model separately while input waits", ErrRunnerBusy)
+		}
+		moves, err := movesPending(ctx, q, old.ID, n, movable)
 		if err != nil {
 			return err
 		}
-		return &RunnerBusyError{Work: work}
+		if !moves {
+			return fmt.Errorf("%w: wait for %d items to end, or stop them", ErrRunnerBusy, n)
+		}
 	}
 	if err := q.UpdateBotSettings(ctx, p); err != nil {
 		return err
@@ -56,49 +86,20 @@ func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateB
 	return tx.Commit()
 }
 
-// RunnerBusyError is ErrRunnerBusy with the work that the guard counted.
-type RunnerBusyError struct {
-	Work session.RunnerWork
-}
-
-func (e *RunnerBusyError) Error() string {
-	return fmt.Sprintf("%v: wait for %d items to end, or stop them", ErrRunnerBusy, e.Work.Count)
-}
-
-func (e *RunnerBusyError) Unwrap() error { return ErrRunnerBusy }
-
-// RunnerWork reads the work that blocks a change of the default Runner of bot id now. It reads
-// the count and the lists in one read transaction, as the guard does, and writes nothing.
-func (s *Service) RunnerWork(ctx context.Context, id string) (work session.RunnerWork, err error) {
-	if _, err := s.q.GetBot(ctx, id); errors.Is(err, sql.ErrNoRows) {
-		return work, ErrNotFound
-	} else if err != nil {
-		return work, err
+// movesPending reports whether the n items of work are exactly the pending input in movable, and
+// each item is still movable. It reads in the caller's writer transaction.
+func movesPending(ctx context.Context, q *sqlc.Queries, botID string, n int64, movable map[string]bool) (bool, error) {
+	if len(movable) == 0 || n != int64(len(movable)) {
+		return false, nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return work, err
+	pending, err := q.ListDefaultSessionPending(ctx, botID)
+	if err != nil || len(pending) != len(movable) {
+		return false, err
 	}
-	defer func() { err = errors.Join(err, tx.Rollback()) }()
-	q := s.q.WithTx(tx)
-	n, err := q.CountDefaultSessionWork(ctx, id)
-	if err != nil || n == 0 {
-		return session.RunnerWork{}, err
+	for _, p := range pending {
+		if !movable[p.ID] || !session.MovableInput(p) {
+			return false, nil
+		}
 	}
-	return defaultSessionWork(ctx, q, id, n)
-}
-
-// defaultSessionWork lists the n items that CountDefaultSessionWork counted, in the same
-// transaction, up to session.MaxRunnerBlockers of each kind.
-func defaultSessionWork(ctx context.Context, q *sqlc.Queries, botID string, n int64) (session.RunnerWork, error) {
-	work := session.RunnerWork{Count: n}
-	var err error
-	if work.Inputs, err = q.ListDefaultSessionInputs(ctx, sqlc.ListDefaultSessionInputsParams{BotID: botID, RowLimit: session.MaxRunnerBlockers}); err != nil {
-		return work, err
-	}
-	if work.Processes, err = q.ListDefaultSessionProcesses(ctx, sqlc.ListDefaultSessionProcessesParams{BotID: botID, RowLimit: session.MaxRunnerBlockers}); err != nil {
-		return work, err
-	}
-	work.Stops, err = q.ListDefaultSessionStops(ctx, sqlc.ListDefaultSessionStopsParams{BotID: botID, RowLimit: session.MaxRunnerBlockers})
-	return work, err
+	return true, nil
 }

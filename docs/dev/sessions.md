@@ -628,33 +628,25 @@ and queued input stay on the source Runner. A fork with no copied history
 gets no notice. A retry with the same ID must request the same Runner. It returns the saved
 fork even if that Runner is unavailable.
 
-A change of the Bot's Runner fails with 409 while sessions that follow it
-have pending input, starting or running background commands, or a session
-Stop whose native cancellation has not ended (`abort_pending`). Session Stop
-settles its receipts before native execution stops, so `abort_pending` keeps
-the change blocked until the native stop ends. The guard counts this work and
-lists up to 50 items in its write transaction. The 409 body (`RunnerBusy`)
-names each item by session ID, input ID or Process ID, kind, and source,
-without content, title, origin, command, label, or path.
-`GET /api/bots/{botId}/runner/blockers` reads the same list from one read
-snapshot and changes nothing. dex reads native state for each input after the
-control snapshot ends and without a wait for a Runner, so the list is advice.
-An input is `pending_input` only when its stored admission marker is empty and
-native execution has no record of it. An input with a marker, a record, or a
-failed check is `native_input`.
+A change of the Bot's Runner keeps a person's queued text messages without
+attachments when native execution has no record of them. Each message keeps
+its Session, request ID, receipt, source key, and order. After the change,
+dex retries admission on the new Runner. It does not copy files or change
+explicit Runner selections. Following Sessions and Automations clear their
+cwd and use the new workspace. The backend releases the earlier Runner as
+before. A Session that pinned the earlier default E2B Runner uses a separate
+sandbox after the change.
 
-`withdrawable` marks a pending message of a writable session that no Stop or
-decided question holds. `POST .../messages/{messageId}/withdraw?beforeAdmission=true`
-takes only such a message. Under the delivery gate it checks again that
-native execution has no record, and it never aborts native input. In any other
-state it returns 409 and changes nothing. The receipt and its source key stay,
-so a channel redelivery does not run the message, and the channel gets no
-notice. Processes, Stops, and native input stay blockers. Use the session page,
-Stop, or a wait for them. Refresh reads the list again. Only a save changes the
-Runner.
+A per-Bot fence orders the change with native admission and operations that
+can start work with the current setting. The change fails fast with 409 if
+one of those operations holds the fence. It reads the open Harness locally,
+without opening a Runner or holding the control writer. If a following
+Session has a native conversation but the Harness is not open, dex cannot
+verify the state and refuses the change. The write transaction verifies the
+same pending receipts and checks for other work again before it commits.
 
-After the change, those
-sessions start in the new workspace with no cwd. The backend releases the bot's
-state in the earlier Runner. Explicit sessions keep their selection. An
-explicit E2B session that pinned the earlier default will use a new override
-sandbox, not the released default sandbox.
+Input that native execution accepted, an unsettled Stop, a starting or running
+Process, and a Process with an unknown outcome still block the change. A
+missing control admission marker does not prove that native execution did
+not accept the input. Messages with attachments and internal inputs must
+settle before the move.
