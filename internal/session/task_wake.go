@@ -67,6 +67,7 @@ func (s *Service) markTaskWakeAdmitted(ctx context.Context, id string) error {
 		return err
 	}
 	if changed {
+		s.activityChanged()
 		s.Wake()
 	}
 	return nil

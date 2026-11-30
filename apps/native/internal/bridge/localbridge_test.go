@@ -71,7 +71,7 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	chunks, ended := make(chan string, 8), make(chan error, 1)
-	if err := bridge.openSSE(ctx, "tasks", "/api/tasks/events", "0", func(chunk []byte) {
+	if err := bridge.openSSE(ctx, "changes", "/api/events/stream", "", func(chunk []byte) {
 		select {
 		case chunks <- string(chunk):
 		case <-ctx.Done():
@@ -79,7 +79,7 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 	}, func(err error) { ended <- err }); err != nil {
 		t.Fatal(err)
 	}
-	defer bridge.closeSSE("tasks")
+	defer bridge.closeSSE("changes")
 	wait := func(want string) {
 		t.Helper()
 		for {
@@ -95,9 +95,9 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 			}
 		}
 	}
-	wait("event: task_ready\n")
+	wait("event: ready\n")
 	task := fetchLocal(t, bridge, http.MethodPost, "/api/tasks", []byte(`{"title":"First title","assigneeBotId":"`+bot+`"}`), "application/json", http.StatusCreated)
-	wait("event: task_entry\n")
+	wait("event: invalidate\n")
 	var created struct {
 		Key string `json:"key"`
 	}
@@ -108,7 +108,7 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 	if !bytes.Contains(patch.Body, []byte(`"New title"`)) {
 		t.Fatalf("patch task: %s", patch.Body)
 	}
-	bridge.closeSSE("tasks")
+	bridge.closeSSE("changes")
 	select {
 	case err := <-ended:
 		if err != nil || ctx.Err() != nil {

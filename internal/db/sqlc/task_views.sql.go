@@ -70,38 +70,6 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 	return items, nil
 }
 
-const listTaskEvents = `-- name: ListTaskEvents :many
-SELECT id, task_id FROM task_entries WHERE id > ?1 ORDER BY id LIMIT 128
-`
-
-type ListTaskEventsRow struct {
-	ID     int64  `json:"id"`
-	TaskID string `json:"task_id"`
-}
-
-func (q *Queries) ListTaskEvents(ctx context.Context, afterID int64) ([]ListTaskEventsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskEvents, afterID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTaskEventsRow{}
-	for rows.Next() {
-		var i ListTaskEventsRow
-		if err := rows.Scan(&i.ID, &i.TaskID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTasks = `-- name: ListTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE a.archived_at IS NULL
@@ -168,17 +136,6 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		return nil, err
 	}
 	return items, nil
-}
-
-const taskEventHead = `-- name: TaskEventHead :one
-SELECT CAST(coalesce(max(id), 0) AS INTEGER) FROM task_entries
-`
-
-func (q *Queries) TaskEventHead(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, taskEventHead)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one

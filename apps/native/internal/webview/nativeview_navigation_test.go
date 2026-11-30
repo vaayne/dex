@@ -214,10 +214,10 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 			if (uploaded.status !== 201) throw new Error("upload status " + uploaded.status);
 			const downloaded = await fetch(path + "/" + (await uploaded.json()).id);
 			if (String(new Uint8Array(await downloaded.arrayBuffer())) !== "0,255,128") throw new Error("wrong file bytes");
-			const source = new EventSource("/api/tasks/events");
-			source.addEventListener("task_ready", event => {
+			const source = new EventSource("/api/events/stream");
+			source.addEventListener("ready", () => {
 				source.close();
-				window.localTestResult = "sse " + event.lastEventId;
+				window.localTestResult = "sse ready";
 			});
 			source.onerror = () => { window.localTestResult = "sse failed"; };
 		}).catch(error => { window.localTestResult = String(error); });
@@ -246,7 +246,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	defer tick.Stop()
 	for {
 		got := query()
-		if got == "sse 0|true" {
+		if got == "sse ready|true" {
 			return
 		}
 		select {

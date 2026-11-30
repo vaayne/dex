@@ -14,7 +14,7 @@ import { FramedPage } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
 import { useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
-import { invalidateTasks } from "../lib/task-stream";
+import { invalidateTasks } from "../lib/change-stream";
 import { isClosed, statusLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.

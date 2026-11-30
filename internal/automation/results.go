@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -47,6 +48,7 @@ func (s *Service) ReadResult(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.Changes.Publish(change.TopicAutomations, change.TopicBoard)
 	return nil
 }
 
@@ -59,5 +61,6 @@ func (s *Service) DismissResult(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.Changes.Publish(change.TopicAutomations, change.TopicBoard)
 	return nil
 }

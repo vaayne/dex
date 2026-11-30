@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/task"
 )
@@ -56,6 +57,8 @@ type Service struct {
 	db    *sql.DB
 	q     *sqlc.Queries
 	tasks *task.Service
+
+	Changes *change.Broker // Set before use.
 }
 
 func New(conn *sql.DB, tasks *task.Service) *Service {
@@ -113,6 +116,12 @@ func (s *Service) AcceptBatch(ctx context.Context, events []Event, save func(con
 		return nil, err
 	}
 	s.tasks.Notify(ledger)
+	for _, receipt := range receipts {
+		if receipt.Held {
+			s.Changes.Publish(change.TopicBoard)
+			break
+		}
+	}
 	return receipts, nil
 }
 

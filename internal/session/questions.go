@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -185,6 +186,7 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 	if err := tx.Commit(); err != nil {
 		return QuestionInfo{}, err
 	}
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	s.signal(conv.ID)
 	return QuestionInfo{ID: id, Text: text, Options: options}, nil
 }

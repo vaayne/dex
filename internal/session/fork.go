@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
@@ -173,7 +174,11 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 			return fork, err
 		}
 	}
-	return fork, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return fork, err
+	}
+	s.Changes.Publish(change.TopicSessions)
+	return fork, nil
 }
 
 // moveNotice tells the user and the bot that a fork runs in environment to instead of from. A

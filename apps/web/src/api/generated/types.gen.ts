@@ -233,10 +233,6 @@ export type TaskQuestion = {
     sessionId: number;
 };
 
-export type TaskEvent = {
-    taskId: string;
-};
-
 export type HeldEvent = {
     id: string;
     namespace: string;
@@ -2944,40 +2940,6 @@ export type FinishTaskExecutionResponses = {
 
 export type FinishTaskExecutionResponse = FinishTaskExecutionResponses[keyof FinishTaskExecutionResponses];
 
-export type StreamTaskEventsData = {
-    body?: never;
-    headers?: {
-        'Last-Event-ID'?: string;
-    };
-    path?: never;
-    query?: {
-        after?: number;
-    };
-    url: '/api/tasks/events';
-};
-
-export type StreamTaskEventsErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    401: Error;
-};
-
-export type StreamTaskEventsError = StreamTaskEventsErrors[keyof StreamTaskEventsErrors];
-
-export type StreamTaskEventsResponses = {
-    /**
-     * The Task event stream.
-     */
-    200: TaskEvent;
-};
-
-export type StreamTaskEventsResponse = StreamTaskEventsResponses[keyof StreamTaskEventsResponses];
-
 export type GetBoardAttentionData = {
     body?: never;
     path?: never;
@@ -3029,6 +2991,33 @@ export type ListAutomationResultsResponses = {
 };
 
 export type ListAutomationResultsResponse = ListAutomationResultsResponses[keyof ListAutomationResultsResponses];
+
+export type StreamChangesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/events/stream';
+};
+
+export type StreamChangesErrors = {
+    /**
+     * The request failed.
+     */
+    401: Error;
+};
+
+export type StreamChangesError = StreamChangesErrors[keyof StreamChangesErrors];
+
+export type StreamChangesResponses = {
+    /**
+     * Cache invalidation events.
+     */
+    200: {
+        topics: Array<'bots' | 'sessions' | 'board' | 'automations' | 'artifacts'>;
+    };
+};
+
+export type StreamChangesResponse = StreamChangesResponses[keyof StreamChangesResponses];
 
 export type ListHeldEventsData = {
     body?: never;

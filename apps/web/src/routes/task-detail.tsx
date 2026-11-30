@@ -66,7 +66,7 @@ import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
 import { GitHubPullForm } from "../plugins/github/pull-form";
-import { invalidateTasks } from "../lib/task-stream";
+import { invalidateTasks } from "../lib/change-stream";
 import { isClosed, nextStatuses, statusLabel } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
 import { newId } from "../lib/utils";

@@ -4,6 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createClient } from "../src/api/generated/client";
+import { createBot } from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
 
@@ -64,13 +66,22 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
   await expect(edit.getByLabel("CLI command", { exact: true })).toHaveValue(command);
   await edit.getByRole("button", "Cancel", { exact: true }).tap();
 
+  // Use a separate Bot so another test cannot reuse this empty Session.
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "ACP test Bot", provider: "", modelId: "", runnerId: "local" },
+    throwOnError: true,
+  });
+
   // When the owner sends the first turn with Model A, the session locks to the provider.
   const dir = await mkdtemp(join(tmpdir(), "dex-acp-e2e-"));
 
   try {
-    await app.open("/b/default/sessions");
+    await app.open(`/b/${bot.id}/sessions`);
     await screen.getByRole("button", "New session").tap();
-    await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+    await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const project = screen.getByRole("dialog", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");
     await directory.fill(dir);
@@ -87,7 +98,7 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
 
     const mode = screen.getByRole("button", "Set ACP mode");
     await expect(mode).toContainText("Default");
-    const composer = screen.getByRole("textbox", "Message Dex");
+    const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
     await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
     await composer.fill("ACP turn one");

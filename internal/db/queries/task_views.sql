@@ -22,12 +22,6 @@ AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.k
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
 ORDER BY e.seq;
 
--- name: TaskEventHead :one
-SELECT CAST(coalesce(max(id), 0) AS INTEGER) FROM task_entries;
-
--- name: ListTaskEvents :many
-SELECT id, task_id FROM task_entries WHERE id > @after_id ORDER BY id LIMIT 128;
-
 -- name: HasTaskSession :one
 SELECT EXISTS (
   SELECT 1 FROM task_sessions s WHERE s.session_id = sqlc.arg(session_id)

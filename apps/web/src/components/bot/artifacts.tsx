@@ -35,13 +35,12 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState(false);
-  // The directory is shared by this bot. Poll open panels for external file changes.
 
   const list = useQuery({
     ...listArtifactsOptions({ path: { botId } }),
     enabled: open,
-    refetchInterval: open ? 3000 : false,
-    refetchIntervalInBackground: true,
+    // Files changed outside Dex have no stream hint. Fetch when the panel opens.
+    staleTime: 0,
   });
 
   const selected = list.data?.artifacts.find((item) => item.name === selectedName);

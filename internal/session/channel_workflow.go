@@ -90,6 +90,7 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.activityChanged()
 	s.signal(child.ID)
 	s.signal(parent.ID)
 	s.Wake()

@@ -57,6 +57,10 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 - **Task ≠ Session**：Task 仅作为跨 Bot 共享账本关联会话，不接管执行；转派只改变后续唤醒目标。
 - **防抖合并 `task_wake`**：每个 Main 至多保留 1 条待准入的 `task_wake`（只带任务指针，Main 醒来按需 `task_read`），避免事件风暴刷屏。
 
+Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automation 和 Artifact 的缓存刷新提示。业务服务在控制库提交后发布；文件与渠道运行状态在变更完成后发布。内存 broker 为每个连接合并主题，不等待客户端读取。
+
+这条流没有事件 ID，也不重放。每次收到 `ready`，Web 都刷新所有受覆盖的查询，补上断线期间的变更。Session 转录流与支持游标的 `GET /api/tasks/events` 保持独立。直接修改产物目录的文件，要等下次查询才会显示。
+
 ## 5. Agent Loop 与核心扩展生态
 
 以中间的 PiG Agent Loop 为核心，左右两侧分别挂载 Dex 的能力扩展与文件/密钥管道：

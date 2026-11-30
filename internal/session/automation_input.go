@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -94,6 +95,7 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 	if err = tx.Commit(); err != nil {
 		return AutomationInputResult{}, err
 	}
+	s.Changes.Publish(change.TopicBots, change.TopicBoard, change.TopicAutomations)
 	if out.SessionID != 0 {
 		s.WakeSession(out.SessionID)
 	} else {

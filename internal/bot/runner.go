@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/session"
 )
@@ -16,7 +17,11 @@ import (
 // session.Service.ChangeDefaultRunner. Sessions with an explicit Runner keep their selection.
 func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBotSettingsParams) error {
 	if old.RunnerID == p.RunnerID {
-		return s.q.UpdateBotSettings(ctx, p)
+		if err := s.q.UpdateBotSettings(ctx, p); err != nil {
+			return err
+		}
+		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+		return nil
 	}
 	if s.ChangeRunner == nil {
 		return s.saveRunner(ctx, old, p, map[string]bool{})
@@ -83,7 +88,11 @@ func (s *Service) saveRunner(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBot
 	if err := q.ClearDefaultAutomationCwd(ctx, old.ID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	return nil
 }
 
 // movesPending reports whether the n items of work are exactly the pending input in movable, and

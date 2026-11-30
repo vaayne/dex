@@ -130,7 +130,12 @@ func New(config Config) (*Bots, error) {
 	}
 	bots := &Bots{vault: vault.New(config.DataDir), Catalog: newCatalog(config.FakeModel, config.FakeInputSuffix), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
-	bots.Catalog.onDiscoveryDone = bots.wakeReloads
+	bots.Catalog.onDiscoveryDone = func() {
+		bots.wakeReloads()
+		if config.OnModelsDiscovered != nil {
+			config.OnModelsDiscovered()
+		}
+	}
 	return bots, nil
 }
 

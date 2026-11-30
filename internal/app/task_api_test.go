@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -89,78 +88,6 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 	}
 }
 
-func TestUserResumesTaskEventsWithoutGaps(t *testing.T) {
-	t.Parallel()
-	// Given a Task with one committed entry.
-	d := startDex(t, t.TempDir(), "")
-	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Live Board", "assigneeBotId": "default"}, &task, http.StatusCreated)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	open := func(after string) (*bufio.Scanner, io.Closer) {
-		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.srv.URL+"/api/tasks/events?after=0", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if after != "" {
-			req.Header.Set("Last-Event-ID", after)
-		}
-		res, err := d.srv.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.StatusCode != http.StatusOK || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
-			_ = res.Body.Close()
-			t.Fatalf("stream status %d, Content-Type %q", res.StatusCode, res.Header.Get("Content-Type"))
-		}
-		return bufio.NewScanner(res.Body), res.Body
-	}
-	entry := func(scan *bufio.Scanner) int64 {
-		t.Helper()
-		var id int64
-		for scan.Scan() {
-			if raw, ok := strings.CutPrefix(scan.Text(), "id: "); ok {
-				var err error
-				id, err = strconv.ParseInt(raw, 10, 64)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if scan.Text() == "event: task_entry" && id > 0 {
-				return id
-			}
-		}
-		t.Fatalf("missing Board entry: %v", scan.Err())
-		return 0
-	}
-	scan, body := open("")
-	defer body.Close()
-	first := entry(scan)
-	_ = body.Close()
-
-	// When more than one catch-up page commits offline and the next note commits after reconnect.
-	post := func(content string) {
-		d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]string{"content": content}, nil, http.StatusCreated)
-	}
-	const offline = 130
-	for range offline {
-		post("Offline")
-	}
-	scan, body = open(strconv.FormatInt(first, 10))
-	defer body.Close()
-	// Then the header overrides the URL cursor and all entries arrive in order.
-	for want := first + 1; want <= first+offline; want++ {
-		if got := entry(scan); got != want {
-			t.Fatalf("catch-up ID = %d, want %d", got, want)
-		}
-	}
-	post("Online")
-	if got, want := entry(scan), first+offline+1; got != want {
-		t.Fatalf("live ID = %d, want %d", got, want)
-	}
-}
-
 func TestUserReassignsBlockedTaskAndAnswersInOriginalMain(t *testing.T) {
 	t.Parallel()
 	// Given an open question on the current Assignee's Main.
@@ -209,12 +136,12 @@ func TestUserReassignsBlockedTaskAndAnswersInOriginalMain(t *testing.T) {
 	}
 }
 
-func TestUserTaskEventsRequireTheAccessToken(t *testing.T) {
+func TestUserChangeEventsRequireTheAccessToken(t *testing.T) {
 	t.Parallel()
 	// Given a server with an access token.
 	const token = "board-test-token"
 	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Token: token})
-	const path = "/api/tasks/events"
+	const path = "/api/events/stream"
 
 	// An unsigned request cannot open the stream.
 	d.must(t, http.MethodGet, path, nil, nil, http.StatusUnauthorized)

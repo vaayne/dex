@@ -262,6 +262,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		return Ref{}, err
 	}
 	committed = ledger
+	s.activityChanged()
 	s.signal(child.ID)
 	s.signal(parent.ID)
 	s.Wake()
@@ -315,6 +316,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	if err := tx.Commit(); err != nil {
 		return Ref{}, err
 	}
+	s.activityChanged()
 	s.signal(child.ID)
 	s.signal(parent.ID)
 	s.Wake()

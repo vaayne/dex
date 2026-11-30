@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/background"
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -136,6 +137,7 @@ type Service struct {
 	changed              func(sessionID int64)
 	// OnBotArchived runs after a transaction that archived a bot has committed. Optional.
 	OnBotArchived func(botID string)
+	Changes       *change.Broker // Set before use.
 
 	// The database holds work. A wake can coalesce without losing a submission.
 	wake          chan struct{}
@@ -591,6 +593,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 	// Channel runtime changes run outside the receipt gate, so a busy bot cannot block the gate.
 	s.botArchived(archived)
 	if createdReceipt {
+		s.activityChanged()
 		receiptTrace(sessionID, m.ID).InfoContext(ctx, "session input", "phase", "enqueued", "agent", botID)
 	}
 	if err != nil || complete {
@@ -1097,6 +1100,9 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 	if err != nil {
 		return err
 	}
+	if reply.Origin == "automation" {
+		s.Changes.Publish(change.TopicAutomations)
+	}
 	receiptTrace(reply.SessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))
 	s.coordinationMu.Lock()
 	if gate := s.delivery[reply.SessionID]; gate != nil {
@@ -1117,6 +1123,11 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 	}
 	s.WakeAutomationOutbox(ctx, id)
 	return nil
+}
+
+// activityChanged refreshes projections of committed input and question state.
+func (s *Service) activityChanged() {
+	s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard)
 }
 
 func (s *Service) signal(sessionID int64) {

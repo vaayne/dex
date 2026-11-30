@@ -66,12 +66,9 @@ change. Approval uses `reviewSeq` instead. Bot tools check and apply writes
 in one SQLite write transaction and do not take a revision. Scoped
 `dex task` commands do not send `If-Match`.
 
-`GET /api/tasks/events` starts at the ledger head unless the client supplies
-`Last-Event-ID` or `after`. The handler reads SQLite in bounded batches and
-sends `task_entry` events in entry ID order, with Task IDs and no entry text.
-`task_ready` marks the catch-up cursor. `task_refresh` invalidates projections
-without advancing the cursor, for changes such as questions or execution
-state. The post-commit broker sends hints and keeps no replay history.
+Live Board updates stream through `GET /api/events/stream`, which emits
+`board` invalidation hints after Task ledger, question, held-event, or linked
+Session commits. Clients reload Board projections on `ready` and `invalidate`.
 
 ## Lifecycle and review
 

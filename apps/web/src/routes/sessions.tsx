@@ -33,7 +33,6 @@ export function SessionsPage() {
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
     placeholderData: (previous) => previous,
-    refetchInterval: 3000,
   });
 
   const main = useQuery(getMainSessionOptions({ path: { botId } }));

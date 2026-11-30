@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -106,6 +107,10 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	}
 	receiptTrace(sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", "withdrawn")
 	s.sessionGate(sessionID).acpBlocked.Store(false)
+	s.activityChanged()
+	if sub.Origin == "automation" {
+		s.Changes.Publish(change.TopicAutomations)
+	}
 	s.signal(sessionID)
 	return s.withdrawnMessage(ctx, sub)
 }

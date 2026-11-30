@@ -32,7 +32,9 @@ describe("Automation run history", () => {
     await dialog.getByRole("button", "Save automation", { exact: true }).tap();
     await screen.getByRole("link", new RegExp(name)).tap();
     await screen.getByRole("button", "Run now", { exact: true }).tap();
-    await screen.getByText(summary, { exact: true }).waitFor({ timeout: 15_000 });
+    const run = screen.getByRole("article").filter({ hasText: summary });
+
+    await expect(run.getByText("Changed", { exact: true })).toBeVisible({ timeout: 15_000 });
 
     const { data } = await listAutomationResults({ client, throwOnError: true });
     const result = data.results.find((item) => item.botId === bot.id && item.automationName === name);
