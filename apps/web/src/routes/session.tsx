@@ -657,7 +657,7 @@ function Session({
         controls={
           <div className="flex min-w-0 items-center gap-1">
             {session.data &&
-              (session.data.main && !isAcpLocked ? (
+              (session.data.main && !isAcp && !own?.modelId ? (
                 <SessionActivity sessionId={session.data.id} writable={!session.data.readOnly} />
               ) : (
                 <SessionSettings session={session.data} settings={settings} started={!blank} />

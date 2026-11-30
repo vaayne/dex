@@ -86,11 +86,13 @@ export function ModelPicker({
   override,
   side,
   thinking,
+  lockedProvider,
 }: {
   trigger: ReactElement;
   override?: ModelOverride;
   side?: "top" | "bottom";
   thinking?: ThinkingOptions;
+  lockedProvider?: string;
 }) {
   const botId = useBotId();
   const { notify } = useApp();
@@ -139,6 +141,7 @@ export function ModelPicker({
         <ModelList
           override={override}
           thinking={thinking}
+          lockedProvider={lockedProvider}
           pending={save.isPending ? save.variables : undefined}
           error={save.isError ? save.error : undefined}
           onPick={(model, current) => {
@@ -159,9 +162,11 @@ function ModelList({
   onPick,
   onLeave,
   thinking,
+  lockedProvider,
 }: {
   override?: ModelOverride;
   thinking?: ThinkingOptions;
+  lockedProvider?: string;
   // undefined: no save runs; null: the save of "Use default" runs.
   pending?: Model | null;
   error?: unknown;
@@ -170,7 +175,12 @@ function ModelList({
 }) {
   const botId = useBotId();
   const settings = useQuery(getSettingsOptions());
-  const botQuery = useQuery({ ...getBotOptions({ path: { botId } }), enabled: !override });
+
+  const botQuery = useQuery({
+    ...getBotOptions({ path: { botId } }),
+    enabled: !override || !!lockedProvider,
+  });
+
   const models = useQuery({ ...listModelsOptions(), refetchOnMount: "always" });
   const { draft } = useApp();
   const [query, setQuery] = useState("");
@@ -217,72 +227,83 @@ function ModelList({
     );
 
   const providers = groups(settings.data, all);
+  const selectedProvider = lockedProvider || provider;
+  const lockedGroup = lockedProvider ? providers.find((group) => group.id === lockedProvider) : undefined;
+
+  const allowDefault =
+    override &&
+    override.allowDefault !== false &&
+    (!lockedProvider || (botQuery.data?.provider === lockedProvider && !!botQuery.data.modelId));
 
   const shown = search(
-    providers.filter((group) => !provider || group.id === provider),
+    providers.filter((group) => !selectedProvider || group.id === selectedProvider),
     query,
   );
 
   return (
     <>
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <nav
-          aria-label="Model providers"
-          className="hidden w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-1.5 sm:flex"
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={!provider}
-            disabled={busy}
-            onClick={() => setProvider("")}
-            className="w-full justify-start truncate aria-pressed:bg-accent"
+        {!lockedProvider ? (
+          <nav
+            aria-label="Model providers"
+            className="hidden w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-1.5 sm:flex"
           >
-            All providers
-          </Button>
-          {providers.map((group) => (
             <Button
-              key={group.id}
               variant="ghost"
               size="sm"
-              aria-pressed={provider === group.id}
+              aria-pressed={!provider}
               disabled={busy}
-              onClick={() => setProvider(group.id)}
-              className="w-full min-w-0 justify-start aria-pressed:bg-accent"
-              title={group.name}
+              onClick={() => setProvider("")}
+              className="w-full justify-start truncate aria-pressed:bg-accent"
             >
-              <span className="truncate">{group.name}</span>
+              All providers
             </Button>
-          ))}
-        </nav>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <select
-            aria-label="Provider"
-            value={provider}
-            disabled={busy}
-            onChange={(event) => setProvider(event.target.value)}
-            className="h-9 w-full min-w-0 shrink-0 truncate border-b border-border bg-card px-2 text-xs sm:hidden"
-          >
-            <option value="">All providers</option>
             {providers.map((group) => (
-              <option key={group.id} value={group.id}>
-                {group.name}
-              </option>
+              <Button
+                key={group.id}
+                variant="ghost"
+                size="sm"
+                aria-pressed={provider === group.id}
+                disabled={busy}
+                onClick={() => setProvider(group.id)}
+                className="w-full min-w-0 justify-start aria-pressed:bg-accent"
+                title={group.name}
+              >
+                <span className="truncate">{group.name}</span>
+              </Button>
             ))}
-          </select>
+          </nav>
+        ) : null}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {!lockedProvider ? (
+            <select
+              aria-label="Provider"
+              value={provider}
+              disabled={busy}
+              onChange={(event) => setProvider(event.target.value)}
+              className="h-9 w-full min-w-0 shrink-0 truncate border-b border-border bg-card px-2 text-xs sm:hidden"
+            >
+              <option value="">All providers</option>
+              {providers.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           {/* The list is already filtered and sorted; cmdk only handles the keyboard. */}
           <Command shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
             <CommandInput
               autoFocus
               aria-label="Search models"
-              placeholder="Search providers and models"
+              placeholder={lockedProvider ? "Search models" : "Search providers and models"}
               value={query}
               onValueChange={setQuery}
               className="text-[13px] text-foreground placeholder:text-muted-foreground"
             />
             {/* The popover limits the height; the stock max-h-72 would cut the list shorter. */}
             <CommandList className="max-h-none min-h-0 flex-1 overscroll-contain p-1">
-              {override && override.allowDefault !== false && !query.trim() ? (
+              {allowDefault && !query.trim() ? (
                 <CommandItem
                   value="default"
                   data-checked={!current}
@@ -363,6 +384,11 @@ function ModelList({
         </div>
       </div>
       {thinking && thinking.levels.length ? <ThinkingControls thinking={thinking} busy={busy} /> : null}
+      {lockedProvider ? (
+        <p className="shrink-0 border-t border-border px-3 py-2 text-[11.5px] text-muted-foreground">
+          Locked to {lockedGroup?.name ?? lockedProvider}. Start a new session to switch providers.
+        </p>
+      ) : null}
     </>
   );
 }

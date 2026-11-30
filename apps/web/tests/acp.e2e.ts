@@ -4,60 +4,97 @@ import { fileURLToPath } from "node:url";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
 
-test("the owner adds a local CLI provider and continues its locked session", async ({
+test("the owner changes models, thinking, and mode in a locked CLI session", async ({
   app,
   browser,
   screen,
 }) => {
-  const name = "Browser ACP fixture";
+  const name = `Browser ACP fixture ${Date.now()}`;
 
-  // Given the owner adds a local CLI provider and sees its default model.
+  // Given the owner adds a Local CLI provider and discovers its models.
   await app.open("/settings");
   await screen.getByRole("navigation", "Settings pages").getByRole("link", "Providers").tap();
   await screen.getByRole("button", "Add provider", { exact: true }).tap();
   const dialog = screen.getByRole("dialog", "Add provider");
-  await dialog.getByRole("button", "Custom endpoint").tap();
+  await dialog.getByRole("button", "Custom endpoint", { exact: true }).tap();
+  await expect(dialog.getByRole("option", /Local CLI/)).toHaveCount(0);
+  await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+  const cli = dialog.getByLabel("CLI command", { exact: true });
+  await dialog.getByRole("button", "Antigravity (agy)").tap();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Antigravity");
+  await expect(dialog.getByLabel("Provider ID", { exact: true })).toHaveValue("agy");
+  await expect(cli).toHaveValue("agy");
+  await dialog.getByRole("button", "Custom CLI").tap();
+  await expect(cli).toHaveValue("");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
-  await dialog.getByLabel("API", { exact: true }).selectOption({ value: "acp" });
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("API key", { exact: true })).toHaveCount(0);
-  const cli = dialog.getByLabel("CLI command", { exact: true });
   await cli.fill("./acp-cli");
   const save = dialog.getByRole("button", "Save provider");
   await save.tap();
   await expect(cli).toHaveAttribute("aria-invalid", "true");
   await cli.fill(command);
   await dialog.getByRole("button", "Load models").tap();
-  await expect(dialog.getByText("1 listed", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("checkbox", /^default/)).toBeVisible();
+  await expect(dialog.getByText("2 listed", { exact: true })).toBeVisible();
   await save.tap();
+  await expect(screen.getByText("Local CLI", { exact: true })).toBeVisible();
   await expect(screen.getByText(command, { exact: true })).toBeVisible();
   const models = screen.getByRole("list", `${name} models`);
-  await expect(models.getByRole("listitem")).toHaveCount(1);
-  await expect(models.getByText(`${name} CLI`, { exact: true })).toBeVisible();
+  await expect(models.getByRole("listitem")).toHaveCount(2);
+  await expect(models.getByText("Model A", { exact: true })).toBeVisible();
+  await expect(models.getByText("Model B", { exact: true })).toBeVisible();
+  await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
+  const edit = screen.getByRole("dialog", `Edit ${name}`);
+  await expect(edit.getByLabel("CLI command", { exact: true })).toHaveValue(command);
+  await edit.getByRole("button", "Cancel", { exact: true }).tap();
 
-  // When the owner uses that model in a new Web session, the first turn locks it.
+  // When the owner sends the first turn with Model A, the session locks to the provider.
   await app.open("/b/default/sessions");
   await screen.getByRole("button", "New session").tap();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await screen.getByRole("dialog", "Project directory").getByRole("button", "Close").tap();
   const picker = screen.getByRole("button", "Set model");
   await picker.tap();
-  await screen.getByRole("option", `${name} CLI`, { exact: true }).tap();
-  await expect(picker).toContainText(`${name} CLI`);
-  await picker.press("Escape");
+  await screen.getByRole("option", "Model A", { exact: true }).tap();
+  await expect(picker).toContainText("Model A");
+  await screen.getByRole("combobox", "Search models").press("Escape");
 
+  const mode = screen.getByRole("button", "Set ACP mode");
+  await expect(mode).toContainText("Default");
   const composer = screen.getByRole("textbox", "Message Dex");
   const send = screen.getByRole("button", "Send message");
   await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
   await composer.fill("ACP turn one");
   await send.tap();
-  await expect(screen.getByText("ACP created the session", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("group", "Locked ACP model")).toBeVisible();
-  await expect(picker).toHaveCount(0);
+  await expect(
+    screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
+  ).toBeVisible();
 
-  // Then the next turn loads the original CLI session instead of creating another one.
+  // Then the owner can change options without changing the provider or losing the CLI session.
+  await picker.tap();
+  await expect(screen.getByText(`Locked to ${name}. Start a new session to switch providers.`)).toBeVisible();
+  await expect(screen.getByRole("navigation", "Model providers")).toHaveCount(0);
+  await expect(screen.getByRole("option", /^Use default/)).toHaveCount(0);
+  await expect(screen.getByRole("option")).toHaveCount(2);
+  await screen.getByRole("option", "Model B", { exact: true }).tap();
+  await expect(picker).toContainText("Model B");
+  const thinking = screen.getByRole("region", "Thinking level");
+  await expect(thinking.getByRole("button", "Low", { exact: true })).toBeVisible();
+  await expect(thinking.getByRole("button", "Medium", { exact: true })).toHaveCount(0);
+  await thinking.getByRole("button", "High", { exact: true }).tap();
+  await expect(picker).toContainText("High");
+  await screen.getByRole("combobox", "Search models").press("Escape");
+  await mode.tap();
+  await expect(screen.getByRole("menuitemradio", /^Default/)).toHaveAttribute("aria-checked", "true");
+  const auto = screen.getByRole("menuitemradio", /^Auto/);
+  await expect(auto).toContainText("Apply changes automatically");
+  await auto.tap();
+  await expect(auto).toHaveCount(0);
+  await expect(mode).toContainText("Auto");
+
   await composer.fill("ACP turn two");
   await send.tap();
-  await expect(screen.getByText("ACP loaded the same session", { exact: true })).toBeVisible();
+  await expect(
+    screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
+  ).toBeVisible();
 });

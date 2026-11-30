@@ -1,40 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { ChevronDown, Lock } from "lucide-react";
+import { ChevronDown, Lock, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
-import type { Session, SessionSettings, Model, ThinkingLevel } from "../api/generated/types.gen";
-import { setSessionSettings } from "../api/generated/sdk.gen";
+import type { Session, SessionSettingsInput } from "../api/generated/types.gen";
+import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
-import { refreshSessions } from "../lib/queries";
+import { errorText, refreshSessions } from "../lib/queries";
+import { useApp } from "../lib/app-state";
 import { SessionActivity } from "./session-activity";
 import { SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
-
-// A change keeps the other field. null clears a field so that it follows the bot again.
-function changed(
-  own: SessionSettings,
-  change: { model: Model | null } | { thinking: ThinkingLevel | null },
-): SessionSettings {
-  const next: SessionSettings = {};
-
-  const model =
-    "model" in change ? change.model : own.modelId ? { provider: own.provider ?? "", id: own.modelId } : null;
-
-  const thinking = "thinking" in change ? change.thinking : (own.thinkingLevel ?? null);
-
-  if (model) {
-    next.provider = model.provider;
-    next.modelId = model.id;
-  }
-
-  if (thinking) next.thinkingLevel = thinking;
-
-  return next;
-}
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
 // Task overrides apply from the next message. An unset field follows the bot.
 export function SessionSettings({
@@ -47,44 +33,37 @@ export function SessionSettings({
   started: boolean;
 }) {
   const botId = useBotId();
+  const { notify } = useApp();
   const models = useQuery(listModelsOptions());
   const saving = useRef(false);
   const [pending, setPending] = useState(false);
   const own = session.settings;
+  const lockedProvider = session.lockedProvider;
+  const provider = lockedProvider || own.provider || settings.bot.provider;
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
-  const effective = own.modelId ? findModel(own.provider ?? "", own.modelId, models.data?.models) : bot;
+  const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
+  const modes = settings.providers.find((p) => p.id === provider)?.acpModes ?? [];
+  const mode = modes.find(({ id }) => id === own.acpMode) ?? modes[0];
+  const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
+  const disabled = pending || session.readOnly;
 
-  async function change(next: SessionSettings) {
+  const saveMode = useMutation({
+    mutationFn: (acpMode: string) => change({ acpMode }),
+    onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
+  });
+
+  async function change(next: SessionSettingsInput) {
     if (saving.current) throw new Error("Session settings are saving. Try again.");
     saving.current = true;
     setPending(true);
 
     try {
-      await setSessionSettings({ path: { botId, sessionId: session.id }, body: next, throwOnError: true });
+      await patchSessionSettings({ path: { botId, sessionId: session.id }, body: next, throwOnError: true });
       await refreshSessions(botId);
     } finally {
       saving.current = false;
       setPending(false);
     }
-  }
-
-  if (session.lockedProvider) {
-    const label = `${session.lockedProvider}/${own.modelId ?? "default"}`;
-
-    return (
-      <div className="flex min-w-0 items-center gap-0.5">
-        <SessionActivity sessionId={session.id} writable={!session.readOnly} />
-        <div
-          role="group"
-          aria-label="Locked ACP model"
-          title="Start a new session to switch models or settings"
-          className="flex min-w-0 items-center gap-1 px-1.5 text-[12.5px] text-muted-foreground"
-        >
-          <Lock size={14} className="shrink-0" aria-hidden="true" />
-          <span className="truncate">{label}</span>
-        </div>
-      </div>
-    );
   }
 
   return (
@@ -93,22 +72,32 @@ export function SessionSettings({
       aria-label="Task settings"
       className="flex min-w-0 items-center gap-0.5 overflow-hidden"
     >
-      <SessionRunner session={session} started={started} />
-      <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
+      {!lockedProvider && !session.main ? (
+        <>
+          <SessionRunner session={session} started={started} />
+          <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
+        </>
+      ) : null}
       <SessionActivity sessionId={session.id} writable={!session.readOnly} />
       <ModelPicker
         side="top"
+        lockedProvider={lockedProvider}
         thinking={{
           value: own.thinkingLevel ?? null,
           defaultValue: settings.bot.thinkingLevel,
           levels: effective.model?.reasoning ? effective.model.thinkingLevels : [],
           pending,
-          save: (thinking) => change(changed(own, { thinking })),
+          save: (level) => change({ thinkingLevel: level ?? "" }),
         }}
         override={{
-          value: own.modelId ? { provider: own.provider ?? "", modelId: own.modelId } : null,
+          value: own.modelId ? { provider, modelId: own.modelId } : null,
           defaultName: bot.label,
-          save: (model: Model | null) => change(changed(own, { model })),
+          save: (model) =>
+            change({
+              provider: model?.provider ?? "",
+              modelId: model?.id ?? "",
+              acpMode: (model?.provider ?? settings.bot.provider) === provider ? undefined : "",
+            }),
         }}
         trigger={
           <Button
@@ -116,23 +105,47 @@ export function SessionSettings({
             size="sm"
             className="min-w-0 max-w-56 flex-initial gap-1 px-1.5 sm:max-w-80"
             aria-label="Set model"
-            disabled={pending}
-            title={
-              effective.model?.reasoning
-                ? `${effective.label} · ${thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel]}`
-                : effective.label
-            }
+            disabled={disabled}
+            title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
           >
+            {lockedProvider ? <Lock className="size-3 shrink-0 text-muted-foreground" aria-hidden /> : null}
             <span className="truncate">
               {effective.label}
-              {effective.model?.reasoning
-                ? ` · ${thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel]}`
-                : ""}
+              {effective.model?.reasoning ? ` · ${thinking}` : ""}
             </span>
             <ChevronDown aria-hidden="true" />
           </Button>
         }
       />
+      {mode ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="sm" />}
+            aria-label="Set ACP mode"
+            title={mode.name}
+            disabled={disabled}
+            className="min-w-0 max-w-40 flex-initial gap-1 px-1.5"
+          >
+            <Shield className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="truncate">{mode.name}</span>
+            <ChevronDown aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
+            <DropdownMenuRadioGroup value={mode.id} onValueChange={(value) => saveMode.mutate(value)}>
+              {modes.map(({ id, name, description }) => (
+                <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span>{name}</span>
+                    {description ? (
+                      <span className="text-xs text-muted-foreground">{description}</span>
+                    ) : null}
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </div>
   );
 }

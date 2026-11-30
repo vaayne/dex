@@ -42,7 +42,14 @@ const notes = new Map([
 const kinds = [
   { value: "builtin", label: "Built-in service" },
   { value: "custom", label: "Custom endpoint" },
+  { value: "acp", label: "Local CLI" },
 ] as const;
+
+const kindHints = {
+  builtin: "Anthropic, OpenAI, OpenRouter and others. Needs a key.",
+  custom: "An OpenAI- or Anthropic-compatible HTTP endpoint.",
+  acp: "A CLI on the Dex host that supports ACP.",
+};
 
 function slug(name: string) {
   return name
@@ -77,17 +84,22 @@ export function ProviderDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const apis = Object.keys(settings.apis);
+  const apis = Object.keys(settings.apis).filter((value) => value !== "acp");
   const free = settings.builtins.filter((b) => !settings.providers.some((p) => p.id === b.id));
   // After a save with a listing error, the dialog stays open and edits the saved provider.
   const [savedId, setSavedId] = useState(initial?.id ?? "");
   const existing = settings.providers.find((p) => p.id === savedId) ?? initial;
-  const [kind, setKind] = useState<"builtin" | "custom">(initial?.api ? "custom" : "builtin");
+
+  const [kind, setKind] = useState<(typeof kinds)[number]["value"]>(
+    initial?.api === "acp" ? "acp" : initial?.api ? "custom" : "builtin",
+  );
+
   const [builtin, setBuiltin] = useState(initial && !initial.api ? initial.id : (free[0]?.id ?? ""));
   const [name, setName] = useState(initial?.api ? initial.name : "");
   const [id, setId] = useState(initial?.api ? initial.id : "");
   const [idEdited, setIdEdited] = useState(!!initial);
-  const [api, setApi] = useState(initial?.api || apis.find((value) => value !== "acp") || apis[0] || "");
+  const [api, setApi] = useState(initial?.api && initial.api !== "acp" ? initial.api : (apis[0] ?? ""));
+
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
   const [key, setKey] = useState("");
@@ -98,9 +110,9 @@ export function ProviderDialog({
   const [tried, setTried] = useState(false);
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
-  const isAcp = kind === "custom" && api === "acp";
+  const isAcp = kind === "acp";
   const cli = cliCommand(command, id);
-  const cliError = isAcp ? commandError(cli) : "";
+  const cliError = commandError(cli);
 
   const save = useMutation({
     ...setProviderMutation(),
@@ -165,12 +177,12 @@ export function ProviderDialog({
   const show = (field: keyof typeof errors) => (tried ? errors[field] : undefined);
 
   const listInput = useMemo(() => {
-    if (kind !== "custom") return null;
+    if (kind === "builtin") return null;
 
-    if (api === "acp") {
+    if (kind === "acp") {
       const executable = cliCommand(command, id);
 
-      return commandError(executable) ? null : { api, command: executable };
+      return commandError(executable) ? null : { api: "acp", command: executable };
     }
 
     return urlError(url.trim())
@@ -179,6 +191,16 @@ export function ProviderDialog({
   }, [kind, existing?.id, api, url, key, command, id]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
+
+  function applyPreset(agy: boolean) {
+    setName(agy ? "Antigravity" : "");
+    setId(agy ? "agy" : "");
+    setCommand(agy ? "agy" : "");
+    setIdEdited(agy);
+    setAllModels(true);
+    setModels([]);
+    setTried(false);
+  }
 
   function submit() {
     setTried(true);
@@ -191,9 +213,8 @@ export function ProviderDialog({
         kind === "builtin"
           ? { api: "", apiKey: key.trim() }
           : {
-              api,
               name: name.trim(),
-              ...(isAcp ? { command: cli } : { baseUrl: url.trim(), apiKey: key.trim() }),
+              ...(isAcp ? { api: "acp", command: cli } : { api, baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
     });
@@ -238,14 +259,12 @@ export function ProviderDialog({
               onChange={(value) => {
                 setKind(value);
                 setKey("");
+                setAllModels(true);
+                setModels([]);
                 setTried(false);
               }}
             />
-            <p className="text-[12px] text-muted-foreground">
-              {kind === "builtin"
-                ? "Anthropic, OpenAI, OpenRouter and others. Needs a key."
-                : "An OpenAI- or Anthropic-compatible URL, or a local CLI that supports ACP."}
-            </p>
+            <p className="text-[12px] text-muted-foreground">{kindHints[kind]}</p>
           </div>
         ) : null}
 
@@ -277,6 +296,17 @@ export function ProviderDialog({
           )
         ) : (
           <>
+            {isAcp && !existing ? (
+              <div role="group" aria-label="Preset" className="flex flex-wrap items-center gap-2">
+                <span className="text-[12px] text-muted-foreground">Preset</span>
+                <Button type="button" variant="secondary" size="xs" onClick={() => applyPreset(true)}>
+                  Antigravity (agy)
+                </Button>
+                <Button type="button" variant="secondary" size="xs" onClick={() => applyPreset(false)}>
+                  Custom CLI
+                </Button>
+              </div>
+            ) : null}
             <div className={existing ? "flex flex-col" : "grid gap-4 sm:grid-cols-2"}>
               <Field label="Name" error={show("name")}>
                 {({ id: field, describedBy, invalid }) => (
@@ -285,7 +315,7 @@ export function ProviderDialog({
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
                     value={name}
-                    placeholder="LM Studio"
+                    placeholder={isAcp ? "Antigravity" : "LM Studio"}
                     onChange={(e) => {
                       setName(e.target.value);
 
@@ -313,22 +343,6 @@ export function ProviderDialog({
                 </Field>
               )}
             </div>
-            <Field label="API" hint={existing ? undefined : notes.get(api)}>
-              {({ id: field, describedBy }) => (
-                <Select
-                  id={field}
-                  aria-describedby={describedBy}
-                  value={api}
-                  onChange={(e) => setApi(e.target.value)}
-                >
-                  {apis.map((value) => (
-                    <option key={value} value={value}>
-                      {settings.apis[value]}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
             {isAcp ? (
               <Field
                 label="CLI command"
@@ -349,20 +363,38 @@ export function ProviderDialog({
                 )}
               </Field>
             ) : (
-              <Field label="Base URL" error={show("url")}>
-                {({ id: field, describedBy, invalid }) => (
-                  <Input
-                    id={field}
-                    type="url"
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    className="font-mono"
-                    placeholder={examples.get(api)}
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                  />
-                )}
-              </Field>
+              <>
+                <Field label="API" hint={existing ? undefined : notes.get(api)}>
+                  {({ id: field, describedBy }) => (
+                    <Select
+                      id={field}
+                      aria-describedby={describedBy}
+                      value={api}
+                      onChange={(e) => setApi(e.target.value)}
+                    >
+                      {apis.map((value) => (
+                        <option key={value} value={value}>
+                          {settings.apis[value]}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+                <Field label="Base URL" error={show("url")}>
+                  {({ id: field, describedBy, invalid }) => (
+                    <Input
+                      id={field}
+                      type="url"
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      className="font-mono"
+                      placeholder={examples.get(api)}
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                    />
+                  )}
+                </Field>
+              </>
             )}
           </>
         )}
@@ -404,8 +436,9 @@ export function ProviderDialog({
           </Field>
         )}
 
-        {kind === "custom" ? (
+        {kind !== "builtin" ? (
           <ProviderModels
+            key={kind}
             input={listInput}
             isAcp={isAcp}
             all={allModels}

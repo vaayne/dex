@@ -200,14 +200,13 @@ function ProviderCard({
     },
   });
 
-  const rows: [string, ReactNode][] = [
-    ["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"],
-  ];
-
   const isAcp = p.api === "acp";
+  const rows: [string, ReactNode][] = [];
 
   if (isAcp) rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
   else {
+    rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
+
     if (p.baseUrl) rows.push(["Base URL", <Mono key="u">{p.baseUrl}</Mono>]);
     rows.push([
       "API key",
@@ -231,7 +230,7 @@ function ProviderCard({
       </span>
     ) : (
       <span key="m" className="font-mono text-[12px] tabular-nums">
-        {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : "listed"}
+        {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : isAcp ? "discovered" : "listed"}
       </span>
     ),
   ]);
@@ -242,6 +241,7 @@ function ProviderCard({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <h3 className="text-[14px] font-medium text-foreground">{p.name}</h3>
           <Mono className="text-[11.5px] text-muted-foreground">{p.id}</Mono>
+          {isAcp ? <Badge variant="secondary">Local CLI</Badge> : null}
           {users.length ? (
             <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-[11px] text-primary">
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
