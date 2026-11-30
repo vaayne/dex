@@ -1,10 +1,12 @@
 # Architecture
 
+> Chinese visual guide: [架构图解（中文）](architecture.zh.md).
+
 ## Runtime overview
 
-![Server runtime boundaries and data owners](../assets/architecture.png)
+![Dex runtime architecture](../assets/architecture.png)
 
-Source: [architecture.puml](../assets/src/architecture.puml).
+Source: [architecture.md](../assets/src/architecture.md).
 
 Dex runs HTTP, channels, business services, and bot execution in one Go
 process. Business services call `internal/engine` directly. The engine uses
@@ -78,7 +80,11 @@ two runtimes from opening the same data directory.
 
 ## Message flow
 
-![Native admission and business receipt settlement](../assets/message-flow.png)
+![Trigger to Inbox to Execution to Outbox pipeline](../assets/trigger-inbox-outbox.png)
+
+Source: [trigger-inbox-outbox.md](../assets/src/trigger-inbox-outbox.md).
+
+![Dual-DB admission, execution, and settlement](../assets/message-flow.png)
 
 Source: [message-flow.puml](../assets/src/message-flow.puml).
 

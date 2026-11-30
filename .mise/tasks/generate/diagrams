@@ -1,9 +1,33 @@
 #!/usr/bin/env bash
-#MISE description="Render the architecture, message-flow, always-on-flow, plugins, and task-board figures from PlantUML"
+#MISE description="Render the architecture, pipeline, task-board, message-flow, always-on-flow, and plugins figures"
 set -euo pipefail
 
-mise run documd docs/assets/src/architecture.puml docs/assets/architecture.png
+render_html_md() {
+  local src="$1"
+  local dst="$2"
+  local tmp
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' RETURN
+  mise run documd "$src" --assets "$tmp" --format png
+  local out
+  out="$(find "$tmp" -maxdepth 1 -name '*-html.png' | head -n 1)"
+  if [[ -z "$out" ]]; then
+    echo "documd produced no HTML PNG for $src" >&2
+    exit 1
+  fi
+  mv "$out" "$dst"
+  rm -rf "$tmp"
+  trap - RETURN
+}
+
+render_html_md docs/assets/src/architecture.md docs/assets/architecture.png
+render_html_md docs/assets/src/architecture.zh.md docs/assets/architecture.zh.png
+render_html_md docs/assets/src/trigger-inbox-outbox.md docs/assets/trigger-inbox-outbox.png
+render_html_md docs/assets/src/trigger-inbox-outbox.zh.md docs/assets/trigger-inbox-outbox.zh.png
+render_html_md docs/assets/src/task-board.md docs/assets/task-board.png
+render_html_md docs/assets/src/task-board.zh.md docs/assets/task-board.zh.png
+
 mise run documd docs/assets/src/message-flow.puml docs/assets/message-flow.png
+mise run documd docs/assets/src/message-flow.zh.puml docs/assets/message-flow.zh.png
 mise run documd docs/assets/src/always-on-flow.puml docs/assets/always-on-flow.png
 mise run documd docs/assets/src/plugins.puml docs/assets/plugins.png
-mise run documd docs/assets/src/task-board.puml docs/assets/task-board.png

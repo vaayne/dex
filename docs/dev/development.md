@@ -102,7 +102,7 @@ credentials for that check.
 
 ## Diagrams
 
-Edit the PlantUML sources in `docs/assets/src/`, then run
+Edit the diagram sources in `docs/assets/src/`, then run
 `mise run generate:diagrams`. Inspect the PNGs in `docs/assets/`. Keep each
 source and its PNG in the same change.
 

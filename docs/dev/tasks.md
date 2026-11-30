@@ -5,9 +5,9 @@ Bot, its Assignee. A Task can link Sessions across Bots. It does not own their
 execution. Reassignment changes which Bot receives Task messages and wakes.
 It does not transfer control of Sessions or existing questions.
 
-![Task storage, access, and delivery](../assets/task-board.png)
+![Multi-Bot delegation and Board collaboration](../assets/task-board.png)
 
-Source: [task-board.puml](../assets/src/task-board.puml).
+Source: [task-board.md](../assets/src/task-board.md).
 
 ## Board
 

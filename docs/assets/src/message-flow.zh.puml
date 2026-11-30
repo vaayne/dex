@@ -1,0 +1,42 @@
+@startuml
+skinparam DefaultFontColor #1f2937
+skinparam ArrowColor #5b6b8c
+skinparam ArrowFontColor #1f2937
+skinparam ParticipantBackgroundColor #eef2fb
+skinparam ParticipantBorderColor #5b6b8c
+skinparam ParticipantFontColor #1f2937
+skinparam NoteBackgroundColor #dfe5fb
+skinparam NoteBorderColor #5b6b8c
+skinparam NoteFontColor #1f2937
+skinparam SequenceLifeLineBorderColor #5b6b8c
+skinparam BackgroundColor #ffffff
+title Dex：双库接力（业务准入 → 引擎执行 → 单事务结算）
+
+participant "Web / 渠道" as caller
+participant "Session 服务" as session
+participant "control.sqlite\n(业务事实)" as cdb
+participant "PiG 引擎" as engine
+participant "state.sqlite\n(执行真相)" as adb
+participant "Outbox 投递" as outbox
+
+caller -> session : 提交输入 (稳定 request_id)
+session -> cdb : 1. 写入 submissions 收据 (status=pending)
+session --> caller : 返回 202 / 确认接收
+note over caller,cdb
+  业务意图已持久化；
+  即使此时尚未进入引擎，崩溃后也会按 request_id 自动补发。
+end note
+
+session -> engine : 2. Bots.Submit(request_id)
+engine -> adb : 幂等写入 pi.inbox (按 request_id 去重)
+engine --> session : 返回 Submission Handle
+session -> cdb : 3. 回写 admitted_at (标记已准入)
+
+engine --> caller : Live SSE 实时推送 Transcript (snapshot / item / append)
+engine -> adb : 保存最终 Answer 与 Outcome
+engine --> session : 4. Submission.Wait() 返回结果
+
+session -> cdb : 5. 单事务结算：更新收据 + 写入 Outbox / 消费 Question / 写子结果
+cdb --> outbox : 唤醒渠道发送器
+outbox -> caller : 6. 按 peer 保序投递 (at-least-once 退避重试)
+@enduml
