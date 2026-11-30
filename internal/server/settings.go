@@ -17,12 +17,16 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		Providers: make([]api.Provider, len(s.Providers)),
 		Builtins:  make([]api.ProviderInfo, len(s.Builtins)),
 		Apis:      s.APIs,
+		LocalClis: make([]api.LocalCLI, len(s.LocalCLIs)),
 	}
 	for i, p := range s.Providers {
 		out.Providers[i] = providerView(p)
 	}
 	for i, b := range s.Builtins {
 		out.Builtins[i] = api.ProviderInfo{Id: b.ID, Name: b.Name, Source: optional(b.Source)}
+	}
+	for i, cli := range s.LocalCLIs {
+		out.LocalClis[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Path: optional(cli.Path), Detected: cli.Detected}
 	}
 	return out, nil
 }

@@ -16,6 +16,67 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 )
 
+// DetectedCLI describes a known local ACP CLI and its executable, if present.
+type DetectedCLI struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Command  string `json:"command"`
+	Path     string `json:"path,omitempty"`
+	Detected bool   `json:"detected"`
+}
+
+var localCLIs = []DetectedCLI{
+	{ID: "agy", Name: "Antigravity", Command: "agy"},
+	{ID: "claude-code", Name: "Claude Code", Command: "claude-code-acp"},
+	{ID: "codex", Name: "Codex", Command: "codex-acp"},
+	{ID: "gemini", Name: "Gemini CLI", Command: "gemini"},
+	// PiG reserves "opencode" for the OpenCode Zen HTTP provider.
+	{ID: "opencode-acp", Name: "OpenCode", Command: "opencode"},
+}
+
+// DetectLocalCLIs checks the host PATH without starting an executable.
+func (c *Catalog) DetectLocalCLIs() []DetectedCLI {
+	path := c.acpPath("")
+	clis := slices.Clone(localCLIs)
+	for i, cli := range clis {
+		program, err := findACPProgram(cli.Command, path)
+		if err != nil && cli.Command == "claude-code-acp" {
+			// The adapter is now also distributed under the Claude Agent SDK name.
+			if program, err = findACPProgram("claude-agent-acp", path); err == nil {
+				clis[i].Command = "claude-agent-acp"
+			}
+		}
+		if err == nil {
+			clis[i].Path, clis[i].Detected = program, true
+		}
+	}
+	slices.SortStableFunc(clis, func(a, b DetectedCLI) int {
+		if a.Detected == b.Detected {
+			return 0
+		}
+		if a.Detected {
+			return -1
+		}
+		return 1
+	})
+	return clis
+}
+
+func (c *Catalog) acpPath(cwd string) []string {
+	base := os.Getenv("PATH")
+	var login string
+	if c.hostEnv != nil {
+		base = cmp.Or(c.hostEnv.fallback["PATH"], base)
+		if path := c.hostEnv.loginPath.Load(); path != nil {
+			login = *path
+		}
+	}
+	if login == "" || login == base {
+		return acpExecutablePath(base, cwd)
+	}
+	return append(acpExecutablePath(login, cwd), acpExecutablePath(base, cwd)...)
+}
+
 // IsACP reports whether the catalog has a local ACP provider with this ID.
 func (c *Catalog) IsACP(providerID string) bool {
 	c.mu.Lock()
@@ -59,8 +120,8 @@ func streamACP(_ context.Context, model *ai.Model, request ai.TranscriptContext,
 	return acpProjection(model, request.FrozenContext()), nil
 }
 
-func fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
-	session, err := probeACP(ctx, p.Command)
+func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
+	session, err := probeACP(ctx, p.Command, c.acpPath(""))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,9 +173,8 @@ func fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACP
 	return models, modes, nil
 }
 
-func probeACP(ctx context.Context, command string) (acpSessionResult, error) {
+func probeACP(ctx context.Context, command string, path []string) (acpSessionResult, error) {
 	var session acpSessionResult
-	path := acpExecutablePath(os.Getenv("PATH"), "")
 	program, err := findACPProgram(command, path)
 	if err != nil {
 		return session, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}

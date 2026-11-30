@@ -1133,6 +1133,21 @@ export type Settings = {
     apis: {
         [key: string]: string;
     };
+    /**
+     * Known local ACP CLIs, with installed executables first.
+     */
+    localClis: Array<LocalCli>;
+};
+
+export type LocalCli = {
+    id: string;
+    name: string;
+    command: string;
+    /**
+     * Absolute executable path on the Dex host, if found.
+     */
+    path?: string;
+    detected: boolean;
 };
 
 export type OnePasswordMode = 'off' | 'connect' | 'service-account';

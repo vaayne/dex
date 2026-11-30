@@ -50,6 +50,7 @@ type ModelInfo struct {
 type Catalog struct {
 	Models          *ai.Models
 	credentials     *ai.InMemoryCredentialStore
+	hostEnv         *toolEnv
 	onDiscoveryDone func()
 	custom          map[string]*providerRegistration
 	closed          bool
@@ -169,7 +170,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
 		c.custom[p.ID] = registration
-		c.Models.SetProvider(registration.provider()) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
+		c.Models.SetProvider(c.configuredProvider(registration)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
 		if len(p.Models) > 0 {
 			close(discovery.done)
 			cancel()
@@ -320,7 +321,7 @@ func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
 	}
 	return out, nil
 }
-func (r *providerRegistration) provider() *ai.ModelsProvider {
+func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider {
 	p := r.settings
 	api := ai.OpenAICompletionsAPI()
 	if p.API == "openai-responses" {
@@ -344,7 +345,7 @@ func (r *providerRegistration) provider() *ai.ModelsProvider {
 	}
 	if len(p.Models) == 0 {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
-			models, modes, err := fetchModels(refresh.Signal, p)
+			models, modes, err := c.fetchModels(refresh.Signal, p)
 			if len(modes) > 0 {
 				r.acpModes.Store(&modes)
 			}
@@ -373,8 +374,8 @@ type ListedModel struct {
 }
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
-func ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	models, _, err := fetchModels(ctx, p)
+func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
+	models, _, err := c.fetchModels(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -394,9 +395,9 @@ func customModel(p ProviderSettings, id string) *ai.Model {
 }
 
 // fetchModels reads the model list and, for ACP providers, the execution modes.
-func fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
+func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
 	if p.API == "acp" {
-		return fetchACPModels(ctx, p)
+		return c.fetchACPModels(ctx, p)
 	}
 	models, err := fetchHTTPModels(ctx, p)
 	return models, nil, err
