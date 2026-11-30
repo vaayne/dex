@@ -29,6 +29,8 @@ render_html docs/assets/src/trigger-inbox-outbox.html docs/assets/trigger-inbox-
 render_html docs/assets/src/trigger-inbox-outbox.zh.html docs/assets/trigger-inbox-outbox.zh.png
 render_html docs/assets/src/task-board.html docs/assets/task-board.png
 render_html docs/assets/src/task-board.zh.html docs/assets/task-board.zh.png
+render_html docs/assets/src/extensions-and-files.html docs/assets/extensions-and-files.png
+render_html docs/assets/src/extensions-and-files.zh.html docs/assets/extensions-and-files.zh.png
 
 mise run documd docs/assets/src/message-flow.puml docs/assets/message-flow.png
 mise run documd docs/assets/src/message-flow.zh.puml docs/assets/message-flow.zh.png
