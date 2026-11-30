@@ -64,7 +64,7 @@ type acpTurn struct {
 
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
-func (s *Service) RunAcpTurn(ctx context.Context, ref engine.Ref, id string) (answer, failure string) {
+func (s *Service) RunAcpTurn(ctx context.Context, ref engine.Ref, id string, stream engine.AcpStream) (answer, failure string) {
 	turn, err := s.claimAcpTurn(ctx, ref, id)
 	if err != nil {
 		if errors.Is(err, ErrAcpLocked) || errors.Is(err, ErrAcpRunner) {
@@ -82,7 +82,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, ref engine.Ref, id string) (an
 		return "", cmp.Or(r.Failure.String, engine.AcpUnknownOutcome)
 	}
 	s.signal(turn.sessionID)
-	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.content,
+	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.content, stream,
 		func(ctx context.Context, prior, next int) error {
 			return acpWrite(s.q.SetAcpProcessGroup(ctx, sqlc.SetAcpProcessGroupParams{
 				SessionID: turn.sessionID, PriorGroup: int64(prior), NextGroup: int64(next),

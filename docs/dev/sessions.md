@@ -118,10 +118,14 @@ not signal a saved group because the system can reuse its ID. If the outcome
 of an earlier prompt is unknown, Dex does not replay it. Check the project
 before sending a new message.
 
-ACP messages accept plain text only. Dex displays the finished reply without
-streaming partial text. Dex does not pass its tools or MCP servers to the
-CLI. There is no permission approval UI. If the CLI requests approval, Dex
-denies it and ends the turn.
+ACP messages accept plain text only. Dex displays reply text and thinking as
+soon as the CLI sends them. Tool cards show the calls that the CLI reports,
+including their status and any output it supplies. The Session transcript
+keeps these steps after the turn. Dex limits reply text and thinking to
+256 KiB each per turn. It limits tool input and output to 32 KiB each.
+Dex does not run the reported calls. It does not pass its tools or MCP
+servers to the CLI. There is no permission approval UI. If the CLI requests
+approval, Dex denies it and ends the turn.
 
 ## Web notifications
 

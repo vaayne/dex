@@ -2,6 +2,7 @@
 set -eu
 
 reply() { printf '%s\n' "$1"; }
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"browser-fixture","update":%s}}\n' "$1"; }
 config() {
   printf '%s' '[{"id":"fixture-model","category":"model","type":"select","name":"Model","currentValue":"'"$model"'","options":[{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},'
   printf '%s' '{"id":"fixture-thinking","category":"thought_level","type":"select","name":"Thinking","currentValue":"'"$thinking"'","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},'
@@ -41,7 +42,20 @@ while IFS= read -r request; do
         loaded:*'"text":"ACP turn two"'*) answer='ACP loaded the same session' ;;
         *) exit 1 ;;
       esac
-      reply "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"browser-fixture\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$answer: $model, $thinking, $mode\"}}}}"
+      if [ "$session" = new ]; then
+        update '{"sessionUpdate":"tool_call","toolCallId":"check","kind":"read","title":"Check notes","status":"in_progress","rawInput":{"path":"notes.txt"}}'
+      fi
+      update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$answer\"}}"
+      if [ "$session" = new ]; then
+        waits=0
+        until [ -f release-acp ]; do
+          waits=$((waits + 1))
+          [ "$waits" -lt 600 ] || exit 1
+          sleep 0.05
+        done
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"check","status":"completed","rawOutput":"Notes checked"}'
+      fi
+      update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\": $model, $thinking, $mode\"}}"
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"end_turn\"}}" ;;
     *) exit 1 ;;
   esac

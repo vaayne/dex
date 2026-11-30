@@ -1,5 +1,8 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
@@ -50,8 +53,8 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
   await dialog.getByRole("button", "Load models").tap();
   await expect(dialog.getByText("2 listed", { exact: true })).toBeVisible();
   await save.tap();
-  await expect(screen.getByText("Local CLI", { exact: true })).toBeVisible();
-  await expect(screen.getByText(command, { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(screen.getByRole("heading", name, { exact: true })).toBeVisible();
   const models = screen.getByRole("list", `${name} models`);
   await expect(models.getByRole("listitem")).toHaveCount(2);
   await expect(models.getByText("Model A", { exact: true })).toBeVisible();
@@ -62,52 +65,74 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
   await edit.getByRole("button", "Cancel", { exact: true }).tap();
 
   // When the owner sends the first turn with Model A, the session locks to the provider.
-  await app.open("/b/default/sessions");
-  await screen.getByRole("button", "New session").tap();
-  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
-  await screen.getByRole("dialog", "Project directory").getByRole("button", "Close").tap();
-  const picker = screen.getByRole("button", "Set model");
-  await picker.tap();
-  await screen.getByRole("option", "Model A", { exact: true }).tap();
-  await expect(picker).toContainText("Model A");
-  await screen.getByRole("combobox", "Search models").press("Escape");
+  const dir = await mkdtemp(join(tmpdir(), "dex-acp-e2e-"));
 
-  const mode = screen.getByRole("button", "Set ACP mode");
-  await expect(mode).toContainText("Default");
-  const composer = screen.getByRole("textbox", "Message Dex");
-  const send = screen.getByRole("button", "Send message");
-  await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
-  await composer.fill("ACP turn one");
-  await send.tap();
-  await expect(
-    screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
-  ).toBeVisible();
+  try {
+    await app.open("/b/default/sessions");
+    await screen.getByRole("button", "New session").tap();
+    await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+    const project = screen.getByRole("dialog", "Project directory");
+    const directory = project.getByRole("textbox", "Directory path");
+    await directory.fill(dir);
+    await directory.press("Enter");
+    await expect(project.getByText("No subdirectories")).toBeVisible();
+    await project.getByRole("button", "Use this folder").tap();
+    await expect(project).toHaveCount(0);
+    const picker = screen.getByRole("button", "Set model");
+    await picker.tap();
+    await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
+    await screen.getByRole("option", "Model A", { exact: true }).tap();
+    await expect(picker).toContainText("Model A");
+    await screen.getByRole("combobox", "Search models").press("Escape");
 
-  // Then the owner can change options without changing the provider or losing the CLI session.
-  await picker.tap();
-  await expect(screen.getByText(`Locked to ${name}. Start a new session to switch providers.`)).toBeVisible();
-  await expect(screen.getByRole("navigation", "Model providers")).toHaveCount(0);
-  await expect(screen.getByRole("option", /^Use default/)).toHaveCount(0);
-  await expect(screen.getByRole("option")).toHaveCount(2);
-  await screen.getByRole("option", "Model B", { exact: true }).tap();
-  await expect(picker).toContainText("Model B");
-  const thinking = screen.getByRole("region", "Thinking level");
-  await expect(thinking.getByRole("button", "Low", { exact: true })).toBeVisible();
-  await expect(thinking.getByRole("button", "Medium", { exact: true })).toHaveCount(0);
-  await thinking.getByRole("button", "High", { exact: true }).tap();
-  await expect(picker).toContainText("High");
-  await screen.getByRole("combobox", "Search models").press("Escape");
-  await mode.tap();
-  await expect(screen.getByRole("menuitemradio", /^Default/)).toHaveAttribute("aria-checked", "true");
-  const auto = screen.getByRole("menuitemradio", /^Auto/);
-  await expect(auto).toContainText("Apply changes automatically");
-  await auto.tap();
-  await expect(auto).toHaveCount(0);
-  await expect(mode).toContainText("Auto");
+    const mode = screen.getByRole("button", "Set ACP mode");
+    await expect(mode).toContainText("Default");
+    const composer = screen.getByRole("textbox", "Message Dex");
+    const send = screen.getByRole("button", "Send message");
+    await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
+    await composer.fill("ACP turn one");
+    await send.tap();
+    await expect(screen.getByRole("button", /Running ACP: Check notes/)).toBeVisible();
+    await expect(screen.getByText("ACP created the session", { exact: true })).toBeVisible();
+    await writeFile(join(dir, "release-acp"), "");
+    await expect(
+      screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
+    ).toBeVisible();
+    await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
+    await screen.getByRole("button", "Used ACP: Check notes", { exact: true }).tap();
+    await screen.getByRole("button", "Done ACP: Check notes notes.txt", { exact: true }).tap();
+    await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
-  await composer.fill("ACP turn two");
-  await send.tap();
-  await expect(
-    screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
-  ).toBeVisible();
+    // Then the owner can change options without changing the provider or losing the CLI session.
+    await picker.tap();
+    await expect(
+      screen.getByText(`Locked to ${name}. Start a new session to switch providers.`),
+    ).toBeVisible();
+    await expect(screen.getByRole("navigation", "Model providers")).toHaveCount(0);
+    await expect(screen.getByRole("option", /^Use default/)).toHaveCount(0);
+    await expect(screen.getByRole("option")).toHaveCount(2);
+    await screen.getByRole("option", "Model B", { exact: true }).tap();
+    await expect(picker).toContainText("Model B");
+    const thinking = screen.getByRole("region", "Thinking level");
+    await expect(thinking.getByRole("button", "Low", { exact: true })).toBeVisible();
+    await expect(thinking.getByRole("button", "Medium", { exact: true })).toHaveCount(0);
+    await thinking.getByRole("button", "High", { exact: true }).tap();
+    await expect(picker).toContainText("High");
+    await screen.getByRole("combobox", "Search models").press("Escape");
+    await mode.tap();
+    await expect(screen.getByRole("menuitemradio", /^Default/)).toHaveAttribute("aria-checked", "true");
+    const auto = screen.getByRole("menuitemradio", /^Auto/);
+    await expect(auto).toContainText("Apply changes automatically");
+    await auto.tap();
+    await expect(auto).toHaveCount(0);
+    await expect(mode).toContainText("Auto");
+
+    await composer.fill("ACP turn two");
+    await send.tap();
+    await expect(
+      screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

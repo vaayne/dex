@@ -61,6 +61,17 @@ while IFS= read -r request; do
       text=${text%%'"'*}
       printf '%s\n' "$text" >> acp-prompts
       case "$text" in
+        stream)
+          update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
+          update '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Inspecting the project"}}'
+          update '{"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
+          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Found "}}'
+          read -r release < acp-release
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Project inspected"}}]}'
+          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a note."}}'
+          read -r release < acp-release
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next"
+          continue ;;
         hold-*)
           printf '%s\n' "$$" > "$text.pid"
           if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
@@ -90,6 +101,65 @@ func newAcpSession(t *testing.T, d *dex, project string) string {
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
 	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
 	return path
+}
+
+func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
+	t.Parallel()
+	// Given an ACP CLI that waits for the subscriber at two points in the turn.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	gate := filepath.Join(project, "acp-release")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release.Close()
+	advance := func() {
+		if _, err := fmt.Fprintln(release, "release"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := newAcpSession(t, d, project)
+	var session api.Session
+	d.must(t, http.MethodGet, path, nil, &session)
+	w := d.watch(t, session.Id)
+
+	// When the user sends a prompt, SSE shows the CLI's partial reply and running tool.
+	d.send(t, session.Id, "stream")
+	w.until(t, "live ACP reply and running tool", func(tr *transcript) bool {
+		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "assistant" && it.Text == "Found "
+		}) && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "tool" && it.Status == "running"
+		})
+	})
+	advance()
+	w.until(t, "live ACP reply and completed tool", func(tr *transcript) bool {
+		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "assistant" && it.Text == "Found a note."
+		}) && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "tool" && it.Status == "done" && it.Output == "Project inspected"
+		})
+	})
+	advance()
+
+	// Then the history page keeps the same answer, thought, and tool result.
+	w.until(t, "confirmed ACP answer", answered("Found a note."))
+	var page engine.History
+	d.must(t, http.MethodGet, path+"/history?before=9007199254740991", nil, &page)
+	if !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
+		return it.Kind == "thinking" && it.Text == "Inspecting the project"
+	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
+		return it.Kind == "tool" && it.Status == "done" && it.Output == "Project inspected" && it.Args["path"] == "note.txt"
+	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
+		return it.Kind == "assistant" && it.Text == "Found a note."
+	}) {
+		t.Fatalf("ACP history: %+v", page.Items)
+	}
 }
 
 func TestUserChatsWithAcpProviderAndSessionLocks(t *testing.T) {

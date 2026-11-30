@@ -116,8 +116,8 @@ func (c *Catalog) ACPModes(providerID string) []ACPMode {
 	return nil
 }
 
-func streamACP(_ context.Context, model *ai.Model, request ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
-	return acpProjection(model, request.FrozenContext()), nil
+func streamACP(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
+	return rejectAcpRequest(model), nil
 }
 
 func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {

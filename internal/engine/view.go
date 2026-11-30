@@ -479,6 +479,27 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 			item.Kind = "tool"
 			item.ID = b.ID
 			item.Name = b.Name
+			if m.API == "acp" && b.Namespace == acpToolNamespace {
+				item.Status = "error"
+				switch b.Arguments["status"] {
+				case "completed":
+					item.Status = "done"
+				case "failed":
+				default:
+					if !committed {
+						item.Status = "running"
+					}
+				}
+				item.Output, _ = b.Arguments["output"].(string)
+				switch input := b.Arguments["input"].(type) {
+				case map[string]any:
+					item.Args = input
+				case nil:
+				default:
+					item.Args = map[string]any{"input": input}
+				}
+				break
+			}
 			// The review page has validated data. Model-supplied settings arguments can contain secrets.
 			if p.hideToolArguments == nil || !p.hideToolArguments(b.Name) {
 				item.Args = b.Arguments

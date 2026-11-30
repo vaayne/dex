@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,7 +93,7 @@ func newACPFixture(t *testing.T) (*Bots, AcpBinding) {
 
 func runACPFixture(t *testing.T, a *Bots, binding *AcpBinding, text string) (answer, failure string) {
 	t.Helper()
-	answer, failure = a.PromptAcp(t.Context(), *binding, text, func(_ context.Context, old, next int) error {
+	answer, failure = a.PromptAcp(t.Context(), *binding, text, AcpStream{}, func(_ context.Context, old, next int) error {
 		if binding.ProcessGroup != old {
 			return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
 		}
@@ -301,17 +302,31 @@ func TestAcpProjectionThroughBots(t *testing.T) {
 	started, release := make(chan Ref, 1), make(chan struct{})
 	a := coreEngine(t, Config{
 		FallbackModel: func(context.Context, string) ModelRef { return coreOptions("echo").Model },
-		AcpTurn: func(ctx context.Context, ref Ref, requestID string) (string, string) {
-			switch requestID {
-			case "first":
-				select {
-				case started <- ref:
-				case <-ctx.Done():
-					return "", "Fixture cancelled."
-				}
+		AcpTurn: func(ctx context.Context, ref Ref, requestID string, stream AcpStream) (string, string) {
+			wait := func() bool {
 				select {
 				case <-release:
+					return ctx.Err() == nil
 				case <-ctx.Done():
+					return false
+				}
+			}
+			switch requestID {
+			case "first":
+				started <- ref
+				stream.OnThinking("Check ")
+				if !wait() {
+					return "", "Fixture cancelled."
+				}
+				stream.OnThinking("files")
+				stream.OnTool(AcpToolUpdate{ID: "call", Title: "Read notes", Kind: "read", Status: "in_progress", Input: map[string]any{"path": "notes"}})
+				stream.OnText("ACP: ")
+				if !wait() {
+					return "", "Fixture cancelled."
+				}
+				stream.OnTool(AcpToolUpdate{ID: "call", Status: "completed", Output: "notes found"})
+				stream.OnText("first")
+				if !wait() {
 					return "", "Fixture cancelled."
 				}
 			case "failure":
@@ -326,7 +341,54 @@ func TestAcpProjectionThroughBots(t *testing.T) {
 	}
 	options := Options{ACP: true, Model: ModelRef{Provider: "fixture", ModelID: "default"}}
 	ref := coreCreate(t, a, "alpha", options)
+	watch, err := a.Watch(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
 	defer close(release)
+	advance := func() {
+		select {
+		case release <- struct{}{}:
+		case <-ctx.Done():
+			t.Fatal("ACP turn did not reach the gate")
+		}
+	}
+	items := watch.Snapshot.Items
+	await := func(kind, value string) Item {
+		for {
+			for _, item := range items {
+				if item.Kind == kind && (item.Text == value || item.Status == value) {
+					if item.EntryID != 0 {
+						t.Fatalf("%s was committed before the gate opened: %+v", kind, item)
+					}
+					return item
+				}
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("no live %s %q: %+v", kind, value, items)
+			case event, ok := <-watch.Events:
+				if !ok {
+					t.Fatal("the ACP watch closed")
+				}
+				switch event.Type {
+				case "snapshot":
+					items = event.Items
+				case "item":
+					if i := slices.IndexFunc(items, func(it Item) bool { return it.ID == event.Item.ID }); i >= 0 {
+						items[i] = *event.Item
+					} else {
+						items = append(items, *event.Item)
+					}
+				case "append":
+					if i := slices.IndexFunc(items, func(it Item) bool { return it.ID == event.ID }); i >= 0 {
+						items[i].Text += event.Text
+					}
+				}
+			}
+		}
+	}
 	submit := func(id string) (*Submission, error) {
 		return a.Submit(ctx, ref, Input{Options: options, Kind: "message", RequestID: id, Content: "native transcript", Origin: "web"})
 	}
@@ -351,11 +413,19 @@ func TestAcpProjectionThroughBots(t *testing.T) {
 	if _, err := submit("third"); !errors.Is(err, ErrAcpQueueFull) {
 		t.Fatalf("second follow-up: %v", err)
 	}
-	select {
-	case release <- struct{}{}:
-	case <-ctx.Done():
-		t.Fatal("ACP turn did not finish admission")
+	// The watch sees each stage while the fixture still holds the turn open.
+	await("thinking", "Check ")
+	advance()
+	await("thinking", "Check files")
+	running := await("tool", "running")
+	await("assistant", "ACP: ")
+	advance()
+	done := await("tool", "done")
+	if done.ID != running.ID || done.Output != "notes found" || done.Args["path"] != "notes" {
+		t.Fatalf("the ACP update did not complete the same tool: %+v, %+v", running, done)
 	}
+	await("assistant", "ACP: first")
+	advance()
 	for _, want := range []struct {
 		s      *Submission
 		answer string
@@ -363,6 +433,19 @@ func TestAcpProjectionThroughBots(t *testing.T) {
 		if got := coreWait(t, want.s); got.Status != "done" || got.Answer != want.answer {
 			t.Fatalf("outcome: %+v; want %q", got, want.answer)
 		}
+	}
+	history, err := a.History(ctx, ref, math.MaxInt64, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(history.Items, func(item Item) bool {
+		return item.ID == done.ID && item.Kind == "tool" && item.Status == "done" && item.Output == done.Output
+	}) || !slices.ContainsFunc(history.Items, func(item Item) bool {
+		return item.Kind == "thinking" && item.Text == "Check files"
+	}) || !slices.ContainsFunc(history.Items, func(item Item) bool {
+		return item.Kind == "assistant" && item.Text == "ACP: first"
+	}) {
+		t.Fatalf("ACP history: %+v", history.Items)
 	}
 	failed, err := submit("failure")
 	if err != nil {

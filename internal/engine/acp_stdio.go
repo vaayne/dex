@@ -101,9 +101,23 @@ var acpMachineID = sync.OnceValue(func() string {
 	return ""
 })
 
+// AcpToolUpdate contains the tool fields supplied by one CLI notification.
+type AcpToolUpdate struct {
+	ID, Title, Kind, Status string
+	Input                   any
+	Output                  string
+}
+
+// AcpStream receives updates in wire order on the prompt goroutine. Each callback is optional.
+type AcpStream struct {
+	OnText     func(delta string)
+	OnThinking func(delta string)
+	OnTool     func(update AcpToolUpdate)
+}
+
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
 // calling PromptAcp. Creation and process records must be durable before use.
-func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, setGroup func(context.Context, int, int) error, claimCreation func(context.Context) error, confirmCreation func(context.Context, string) error) (answer, failure string) {
+func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, stream AcpStream, setGroup func(context.Context, int, int) error, claimCreation func(context.Context) error, confirmCreation func(context.Context, string) error) (answer, failure string) {
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", "ACP session creation was not confirmed. Start a new session."
 	}
@@ -225,7 +239,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	if ctx.Err() != nil {
 		return "", "The ACP request ended before Dex sent a prompt."
 	}
-	answer, failure = p.prompt(nextID, id, text)
+	answer, failure = p.prompt(nextID, id, text, stream)
 	confirmed = failure == ""
 	return answer, failure
 }
@@ -379,41 +393,160 @@ func (p acpRPC) initialize() error {
 	return nil
 }
 
-func (p acpRPC) prompt(requestID int, id, text string) (string, string) {
-	const answerLimit = 256 << 10
+const acpTextLimit = 256 << 10
+const acpToolFieldLimit = 32 << 10
+
+func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (string, string) {
 	var visible strings.Builder
+	textLeft, thinkingLeft := acpTextLimit, acpTextLimit
 	var stop struct {
 		Reason string `json:"stopReason"`
 	}
 	prompt := map[string]any{"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": text}}}
 	err := p.call(requestID, "session/prompt", prompt, &stop, func(update jsontext.Value) {
 		var notice struct {
-			ID     string `json:"sessionId"`
-			Update struct {
-				Kind    string `json:"sessionUpdate"`
-				Content struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"update"`
+			ID     string          `json:"sessionId"`
+			Update acpNotification `json:"update"`
 		}
-		if json.Unmarshal(update, &notice) == nil && notice.ID == id && notice.Update.Kind == "agent_message_chunk" && notice.Update.Content.Type == "text" {
-			chunk := notice.Update.Content.Text
-			visible.WriteString(chunk[:min(len(chunk), answerLimit+1-visible.Len())])
+		if json.Unmarshal(update, &notice) != nil || notice.ID != id {
+			return
+		}
+		u := notice.Update
+		switch u.Type {
+		case "agent_message_chunk", "agent_thought_chunk":
+			var content acpTextContent
+			if json.Unmarshal(u.Content, &content) != nil || content.Type != "text" || content.Text == "" {
+				return
+			}
+			if u.Type == "agent_thought_chunk" {
+				if stream.OnThinking != nil {
+					if delta := acpChunk(content.Text, &thinkingLeft, "\n[ACP thinking cut at 256 KiB.]"); delta != "" {
+						stream.OnThinking(delta)
+					}
+				}
+				return
+			}
+			if delta := acpChunk(content.Text, &textLeft, "\n[ACP answer cut at 256 KiB.]"); delta != "" {
+				visible.WriteString(delta)
+				if stream.OnText != nil {
+					stream.OnText(delta)
+				}
+			}
+		case "tool_call", "tool_call_update":
+			if stream.OnTool != nil && u.ID != "" && len(u.ID) <= 4096 {
+				stream.OnTool(u.toolUpdate())
+			}
 		}
 	})
 	if err != nil || stop.Reason != "end_turn" {
 		return "", acpFailure(err, AcpUnknownOutcome)
 	}
-	answer := visible.String()
-	if len(answer) > answerLimit {
-		end := answerLimit
-		for !utf8.RuneStart(answer[end]) {
-			end--
-		}
-		answer = answer[:end] + "\n[ACP answer cut at 256 KiB.]"
+	return visible.String(), ""
+}
+
+// Use the same boundary and truncation notice for live text and the receipt.
+func acpChunk(text string, left *int, notice string) string {
+	if *left < 0 {
+		return ""
 	}
-	return answer, ""
+	if len(text) > *left {
+		text = acpPrefix(text, *left) + notice
+		*left = -1
+		return text
+	}
+	*left -= len(text)
+	return text
+}
+
+func acpPrefix(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	for !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return strings.Clone(text[:n])
+}
+
+type acpTextContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type acpNotification struct {
+	Type      string         `json:"sessionUpdate"`
+	ID        string         `json:"toolCallId"`
+	Title     string         `json:"title"`
+	Kind      string         `json:"kind"`
+	Status    string         `json:"status"`
+	Content   jsontext.Value `json:"content"`
+	RawInput  jsontext.Value `json:"rawInput"`
+	RawOutput jsontext.Value `json:"rawOutput"`
+}
+
+func (u acpNotification) toolUpdate() AcpToolUpdate {
+	update := AcpToolUpdate{ID: u.ID, Title: acpPrefix(u.Title, 1024), Kind: acpPrefix(u.Kind, 64), Status: acpPrefix(u.Status, 64)}
+	if len(u.RawInput) > acpToolFieldLimit {
+		update.Input = "[ACP tool input cut at 32 KiB.]"
+	} else if len(u.RawInput) > 0 {
+		_ = json.Unmarshal(u.RawInput, &update.Input)
+	}
+	if raw := u.RawOutput; len(raw) > 0 && raw.Kind() != 'n' {
+		if raw.Kind() == '"' {
+			_ = json.Unmarshal(raw, &update.Output)
+		} else {
+			update.Output = acpPrefix(string(raw), acpToolFieldLimit)
+		}
+	}
+	if update.Output != "" {
+		update.Output = acpPrefix(update.Output, acpToolFieldLimit)
+		return update
+	}
+	var blocks []struct {
+		Type       string         `json:"type"`
+		Content    acpTextContent `json:"content"`
+		Text       string         `json:"text"`
+		Path       string         `json:"path"`
+		TerminalID string         `json:"terminalId"`
+		Output     string         `json:"output"`
+	}
+	if json.Unmarshal(u.Content, &blocks) != nil {
+		return update
+	}
+	var out strings.Builder
+	for _, block := range blocks {
+		var text string
+		switch block.Type {
+		case "content":
+			if block.Content.Type == "text" {
+				text = block.Content.Text
+			}
+		case "text":
+			text = block.Text
+		case "diff":
+			if block.Path != "" {
+				text = "Diff: " + acpPrefix(block.Path, acpToolFieldLimit)
+			}
+		case "terminal":
+			text = block.Output
+			if text == "" && block.TerminalID != "" {
+				text = "Terminal: " + acpPrefix(block.TerminalID, acpToolFieldLimit)
+			}
+		}
+		if text == "" {
+			continue
+		}
+		if out.Len() != 0 {
+			out.WriteByte('\n')
+		}
+		left := acpToolFieldLimit - out.Len()
+		out.WriteString(acpPrefix(text, left))
+		if len(text) >= left {
+			break
+		}
+	}
+	update.Output = out.String()
+	return update
 }
 
 func (p acpRPC) write(packet map[string]any) error {
