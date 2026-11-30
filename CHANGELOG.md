@@ -7,14 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.21.0-rc.2] - 2026-11-30
+
+This candidate covers changes since `v0.21.0-rc.1`.
+
 ### Added
 
-- Install the signed ARM64 Android APK to connect to an existing HTTPS Dex server. Chat, reopen the workspace, and switch servers from Settings.
-- Connect the Mac or iPhone app to an existing Dex server. Switch servers from Settings or the sign-in page. Mac releases include an ad hoc signed Apple silicon app; iPhone builds still require Xcode (#382, #383, #384).
+- **Local ACP CLI providers**: Add a local CLI that supports ACP v1 as a provider in **Settings → Providers → Local CLI**. A Session on an ACP model runs on the Local Runner and binds to one CLI Session. Locked Sessions accept plain text and do not support Clear, Compact, Fork, or Retry. See [Local ACP CLI providers](docs/dev/sessions.md#local-acp-cli-providers).
 
-### Fixed
+### Changed
 
-- Keep the chat input at a readable size on iPhone in Safari and the app (#379, #381).
+- **Runners**: A change of a Bot's default Runner no longer waits for text messages that never reached its old Runner, for example while that Runner is offline. They keep their Session, ID, and order, and run once on the new Runner. Messages with attachments, accepted or running work, Processes, and unfinished Stops still block the change. Files on the old Runner are not copied (#435).
 
 ## [v0.20.0] - 2026-11-27
 
@@ -139,7 +142,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.0-rc.2...HEAD
+[v0.21.0-rc.2]: https://github.com/vaayne/dex/compare/v0.21.0-rc.1...v0.21.0-rc.2
 [v0.20.0]: https://github.com/vaayne/dex/compare/v0.19.1...v0.20.0
 [v0.19.1]: https://github.com/vaayne/dex/compare/v0.19.0...v0.19.1
 [v0.19.0]: https://github.com/vaayne/dex/compare/v0.18.0...v0.19.0
