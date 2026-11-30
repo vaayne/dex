@@ -14,7 +14,7 @@ import (
 )
 
 // ErrAcpLocked rejects changes that can break the CLI session binding.
-var ErrAcpLocked = errors.New("this session is locked to its ACP provider; start a new session to switch models or settings")
+var ErrAcpLocked = errors.New("this session is locked to its ACP provider; start a new session to change the binding")
 
 // ErrAcpRunner rejects ACP input on a non-local Runner.
 var ErrAcpRunner = errors.New("local ACP providers require the local Runner")
@@ -167,7 +167,8 @@ func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (
 	if err := db.RequireActive(ctx, q, bot.ID); err != nil {
 		return turn, err
 	}
-	model := sessionOptions(bot, conv).Model
+	opts := sessionOptions(bot, conv)
+	model := opts.Model
 	provider, ok := s.engine.Catalog.ACPProvider(model.Provider)
 	if !ok {
 		return turn, errAcpNotRun
@@ -202,6 +203,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (
 		return turn, err
 	}
 	pin.ProviderID, pin.Command = model.Provider, provider.Command
+	pin.ModelID, pin.ThinkingLevel, pin.Mode = model.ModelID, opts.ThinkingLevel, conv.AcpMode
 	turn.pin, turn.content = pin, p.Content
 	return turn, tx.Commit()
 }

@@ -475,6 +475,23 @@ export type SessionSettings = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel;
+    /**
+     * Empty omits the ACP mode override.
+     */
+    acpMode?: string;
+};
+
+/**
+ * Omitted fields keep their saved values. An empty value clears the override.
+ */
+export type SessionSettingsInput = {
+    /**
+     * An empty provider also clears the model when modelId is omitted.
+     */
+    provider?: string;
+    modelId?: string;
+    thinkingLevel?: ThinkingLevel | '';
+    acpMode?: string;
 };
 
 export type SessionList = {
@@ -1338,6 +1355,12 @@ export type CreateBotInput = {
  */
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
+export type AcpMode = {
+    id: string;
+    name: string;
+    description?: string;
+};
+
 export type Provider = {
     id: string;
     name: string;
@@ -1359,6 +1382,7 @@ export type Provider = {
      * The number of models in the catalog for this provider.
      */
     modelCount?: number;
+    acpModes?: Array<AcpMode>;
     /**
      * Why the engine could not list this provider's models.
      */
@@ -5159,6 +5183,46 @@ export type SetSessionProjectResponses = {
 };
 
 export type SetSessionProjectResponse = SetSessionProjectResponses[keyof SetSessionProjectResponses];
+
+export type PatchSessionSettingsData = {
+    body: SessionSettingsInput;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/settings';
+};
+
+export type PatchSessionSettingsErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type PatchSessionSettingsError = PatchSessionSettingsErrors[keyof PatchSessionSettingsErrors];
+
+export type PatchSessionSettingsResponses = {
+    /**
+     * Saved.
+     */
+    200: Session;
+};
+
+export type PatchSessionSettingsResponse = PatchSessionSettingsResponses[keyof PatchSessionSettingsResponses];
 
 export type SetSessionSettingsData = {
     body: SessionSettings;

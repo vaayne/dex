@@ -54,10 +54,14 @@ func onePasswordView(o settings.OnePassword) api.OnePassword {
 }
 
 func providerView(p settings.Provider) api.Provider {
-	return api.Provider{
+	out := api.Provider{
 		Id: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
 		Command: optional(p.Command), ModelCount: &p.ModelCount, Error: optional(p.Error),
 	}
+	if len(p.ACPModes) > 0 {
+		out.AcpModes = &p.ACPModes
+	}
+	return out
 }
 
 func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObject) (api.SetProviderResponseObject, error) {

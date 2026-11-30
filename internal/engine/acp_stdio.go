@@ -33,6 +33,7 @@ var (
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
 	ProviderID, Command, HostKey, Cwd, ExternalID string
+	ModelID, ThinkingLevel, Mode                  string
 	CreationStarted                               bool
 	ProcessGroup                                  int
 }
@@ -203,32 +204,120 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": []any{}}
 	id := binding.ExternalID
+	var session acpSessionResult
 	if id == "" {
 		if err := claimCreation(ctx); err != nil {
 			return "", "Could not reserve the ACP session."
 		}
-		var created struct {
-			ID string `json:"sessionId"`
-		}
-		if err := p.call(2, "session/new", params, &created, nil); err != nil || created.ID == "" || len(created.ID) > 4096 {
+		if err := p.call(2, "session/new", params, &session, nil); err != nil || session.ID == "" || len(session.ID) > 4096 {
 			return "", acpFailure(err, "ACP session creation was not confirmed. Start a new session.")
 		}
-		if err := confirmCreation(ctx, created.ID); err != nil {
+		if err := confirmCreation(ctx, session.ID); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
 		}
-		id = created.ID
+		id = session.ID
 	} else {
 		params["sessionId"] = id
-		if err := p.call(2, "session/load", params, &struct{}{}, nil); err != nil {
+		if err := p.call(2, "session/load", params, &session, nil); err != nil {
 			return "", acpFailure(err, "The CLI could not load the original ACP session. No replacement was created.")
 		}
+	}
+	nextID := 3
+	if err := applyAcpConfigOptions(p, &nextID, id, session.ConfigOptions, binding); err != nil {
+		confirmed = true // Let the CLI save the session even though no prompt ran.
+		return "", "ACP could not apply the selected model or mode."
 	}
 	if ctx.Err() != nil {
 		return "", "The ACP request ended before Dex sent a prompt."
 	}
-	answer, failure = p.prompt(id, text)
+	answer, failure = p.prompt(nextID, id, text)
 	confirmed = failure == ""
 	return answer, failure
+}
+
+type acpSessionResult struct {
+	ID            string            `json:"sessionId"`
+	ConfigOptions []acpConfigOption `json:"configOptions"`
+	Models        struct {
+		Available []struct {
+			ID   string `json:"modelId"`
+			Name string `json:"name"`
+		} `json:"availableModels"`
+	} `json:"models"`
+	Modes struct {
+		Available []ACPMode `json:"availableModes"`
+	} `json:"modes"`
+}
+
+type acpConfigOption struct {
+	ID           string      `json:"id"`
+	Category     string      `json:"category"`
+	CurrentValue string      `json:"currentValue"`
+	Options      []acpChoice `json:"options"`
+}
+
+type acpChoice struct {
+	Value       string      `json:"value"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Options     []acpChoice `json:"options"`
+}
+
+func acpOption(options []acpConfigOption, category string) acpConfigOption {
+	for _, opt := range options {
+		if opt.ID != "" && (opt.Category == category || opt.ID == category) {
+			return opt
+		}
+	}
+	return acpConfigOption{}
+}
+
+func (opt acpConfigOption) choices(yield func(acpChoice) bool) {
+	for _, choice := range opt.Options {
+		if choice.Value != "" && !yield(choice) {
+			return
+		}
+		for _, grouped := range choice.Options {
+			if grouped.Value != "" && !yield(grouped) {
+				return
+			}
+		}
+	}
+}
+
+func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOptions []acpConfigOption, binding AcpBinding) error {
+	for _, selection := range []struct{ category, value string }{
+		{"model", binding.ModelID}, {"thought_level", binding.ThinkingLevel}, {"mode", binding.Mode},
+	} {
+		if selection.value == "" || selection.category == "model" && selection.value == "default" {
+			continue
+		}
+		opt := acpOption(configOptions, selection.category)
+		if opt.CurrentValue == selection.value {
+			continue
+		}
+		for choice := range opt.choices {
+			if choice.Value != selection.value {
+				continue
+			}
+			var result struct {
+				ConfigOptions []acpConfigOption `json:"configOptions"`
+			}
+			err := p.call(*nextID, "session/set_config_option", map[string]any{
+				"sessionId": sessionID, "configId": opt.ID, "value": selection.value,
+			}, &result, nil)
+			if err != nil {
+				return err
+			}
+			*nextID++
+			// A model change can change the available values for other options.
+			if result.ConfigOptions != nil {
+				configOptions = result.ConfigOptions
+			}
+			break
+		}
+	}
+	return nil
 }
 
 func acpGroupExists(group int) bool {
@@ -287,14 +376,14 @@ func (p acpRPC) initialize() error {
 	return nil
 }
 
-func (p acpRPC) prompt(id, text string) (string, string) {
+func (p acpRPC) prompt(requestID int, id, text string) (string, string) {
 	const answerLimit = 256 << 10
 	var visible strings.Builder
 	var stop struct {
 		Reason string `json:"stopReason"`
 	}
 	prompt := map[string]any{"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": text}}}
-	err := p.call(3, "session/prompt", prompt, &stop, func(update jsontext.Value) {
+	err := p.call(requestID, "session/prompt", prompt, &stop, func(update jsontext.Value) {
 		var notice struct {
 			ID     string `json:"sessionId"`
 			Update struct {

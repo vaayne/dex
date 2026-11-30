@@ -277,6 +277,20 @@ func (h *handler) SetSessionSettings(ctx context.Context, req api.SetSessionSett
 	return api.SetSessionSettings200JSONResponse(sessionView(c)), nil
 }
 
+func (h *handler) PatchSessionSettings(ctx context.Context, req api.PatchSessionSettingsRequestObject) (api.PatchSessionSettingsResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	if err := h.Sessions.PatchSession(ctx, botID(ctx), req.SessionId, *req.Body); err != nil {
+		return nil, err
+	}
+	c, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	return api.PatchSessionSettings200JSONResponse(sessionView(c)), nil
+}
+
 func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestObject) (api.AbortSessionResponseObject, error) {
 	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
 		return nil, err

@@ -37,29 +37,98 @@ func (c *Catalog) ACPProvider(providerID string) (ProviderSettings, bool) {
 	return settings, true
 }
 
+// ACPModes returns the modes from the current provider's completed discovery.
+func (c *Catalog) ACPModes(providerID string) []ACPMode {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.custom[providerID]
+	if p == nil || p.settings.API != "acp" {
+		return nil
+	}
+	select {
+	case <-p.discovery.done:
+		if modes := p.acpModes.Load(); modes != nil && p.discovery.err == nil && len(p.discovery.failures) == 0 {
+			return slices.Clone(*modes)
+		}
+	default:
+	}
+	return nil
+}
+
 func streamACP(_ context.Context, model *ai.Model, request ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
 	return acpProjection(model, request.FrozenContext()), nil
 }
 
-func fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
-	if err := probeACP(ctx, p.Command); err != nil {
-		return nil, err
+func fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
+	session, err := probeACP(ctx, p.Command)
+	if err != nil {
+		return nil, nil, err
 	}
-	m := customModel(p, "default")
-	m.DisplayName = cmp.Or(p.Name, p.ID) + " CLI"
-	return []*ai.Model{m}, nil
+	var models []*ai.Model
+	addModel := func(id, name string) {
+		if id == "" {
+			return
+		}
+		m := customModel(p, id)
+		m.DisplayName = cmp.Or(name, id)
+		models = append(models, m)
+	}
+	for opt := range acpOption(session.ConfigOptions, "model").choices {
+		addModel(opt.Value, opt.Name)
+	}
+	if len(models) == 0 {
+		for _, m := range session.Models.Available {
+			addModel(m.ID, m.Name)
+		}
+	}
+	if len(models) == 0 {
+		addModel("default", cmp.Or(p.Name, p.ID)+" CLI")
+	}
+	levels := ai.ThinkingLevelMap{
+		ai.ThinkingOff: nil, ai.ThinkingMinimal: nil, ai.ThinkingLow: nil, ai.ThinkingMedium: nil,
+		ai.ThinkingHigh: nil, ai.ThinkingXHigh: nil, ai.ThinkingMax: nil,
+	}
+	reasoning := false
+	for opt := range acpOption(session.ConfigOptions, "thought_level").choices {
+		level := ai.ModelThinkingLevel(opt.Value)
+		if _, valid := levels[level]; valid {
+			levels[level] = new(opt.Value)
+			reasoning = true
+		}
+	}
+	if reasoning {
+		for _, m := range models {
+			m.ProviderMeta.Reasoning = true
+			m.ThinkingLevelMap = levels
+		}
+	}
+	var modes []ACPMode
+	for opt := range acpOption(session.ConfigOptions, "mode").choices {
+		modes = append(modes, ACPMode{ID: opt.Value, Name: cmp.Or(opt.Name, opt.Value), Description: opt.Description})
+	}
+	if len(modes) == 0 {
+		modes = session.Modes.Available
+	}
+	return models, modes, nil
 }
 
-func probeACP(ctx context.Context, command string) error {
+func probeACP(ctx context.Context, command string) (acpSessionResult, error) {
+	var session acpSessionResult
 	path := acpExecutablePath(os.Getenv("PATH"), "")
 	program, err := findACPProgram(command, path)
 	if err != nil {
-		return &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
+		return session, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
 	}
+	cwd, err := os.MkdirTemp("", "dex-acp-probe-*")
+	if err != nil {
+		return session, &privateError{message: "cannot create an ACP probe directory", cause: err}
+	}
+	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, 5*time.Second, errors.New("ACP initialize timed out after 5 seconds; check the CLI and its login on the host"))
+	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP initialize timed out after 10 seconds; check the CLI and its login on the host"))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, acpArgs(program)...) //nolint:gosec // The Owner specifies a host executable; no shell is used.
+	cmd.Dir = cwd
 	cmd.Env = []string{"PATH=" + strings.Join(path, string(os.PathListSeparator))}
 	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "TMPDIR"} {
 		if value, ok := os.LookupEnv(key); ok {
@@ -72,19 +141,19 @@ func probeACP(ctx context.Context, command string) error {
 	cmd.Cancel = nil
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return &privateError{message: "cannot open ACP input", cause: err}
+		return session, &privateError{message: "cannot open ACP input", cause: err}
 	}
 	defer stdin.Close()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return &privateError{message: "cannot open ACP output", cause: err}
+		return session, &privateError{message: "cannot open ACP output", cause: err}
 	}
 	defer stdout.Close()
 	if err := cmd.Start(); err != nil {
 		if ctx.Err() != nil {
-			return context.Cause(ctx)
+			return session, context.Cause(ctx)
 		}
-		return &privateError{message: "cannot start the ACP executable; check that it runs on the host", cause: err}
+		return session, &privateError{message: "cannot start the ACP executable; check that it runs on the host", cause: err}
 	}
 	defer func() {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -99,15 +168,22 @@ func probeACP(ctx context.Context, command string) error {
 	p := acpRPC{out: stdin, in: bufio.NewReader(stdout), cancel: cancel}
 	err = p.initialize()
 	if errors.Is(err, errAcpPermission) {
-		return errors.New(acpFailure(err, ""))
+		return session, errors.New(acpFailure(err, ""))
 	}
 	if ctx.Err() != nil {
-		return context.Cause(ctx)
+		return session, context.Cause(ctx)
 	}
 	if errors.Is(err, errAcpTransport) {
-		return &privateError{message: "invalid ACP initialize response; check the CLI and its login on the host", cause: err}
+		return session, &privateError{message: "invalid ACP initialize response; check the CLI and its login on the host", cause: err}
 	}
-	return err
+	if err != nil {
+		return session, err
+	}
+	if err := p.call(2, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &session, nil); err != nil {
+		// Some CLIs can initialize but cannot open a probe session.
+		return acpSessionResult{}, nil
+	}
+	return session, nil
 }
 
 func findACPProgram(command string, path []string) (string, error) {

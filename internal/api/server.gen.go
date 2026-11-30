@@ -1283,6 +1283,9 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
+// ACPMode defines model for ACPMode.
+type ACPMode = engine.ACPMode
+
 // AppendEvent Appends text to the text of the item with this ID.
 type AppendEvent struct {
 	Id   string          `json:"id"`
@@ -1890,6 +1893,8 @@ type OutboxMessageList struct {
 
 // Provider defines model for Provider.
 type Provider struct {
+	AcpModes *[]ACPMode `json:"acpModes,omitempty"`
+
 	// Api Empty for a built-in provider.
 	Api     string `json:"api"`
 	BaseUrl string `json:"baseUrl"`
@@ -2236,6 +2241,9 @@ type SessionResultItemKind string
 
 // SessionSettings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
 type SessionSettings = session.Settings
+
+// SessionSettingsInput Omitted fields keep their saved values. An empty value clears the override.
+type SessionSettingsInput = session.SettingsInput
 
 // Settings defines model for Settings.
 type Settings struct {
@@ -3209,6 +3217,9 @@ type SetSessionProjectJSONRequestBody SetSessionProjectJSONBody
 // SetSessionRunnerJSONRequestBody defines body for SetSessionRunner for application/json ContentType.
 type SetSessionRunnerJSONRequestBody SetSessionRunnerJSONBody
 
+// PatchSessionSettingsJSONRequestBody defines body for PatchSessionSettings for application/json ContentType.
+type PatchSessionSettingsJSONRequestBody = SessionSettingsInput
+
 // SetSessionSettingsJSONRequestBody defines body for SetSessionSettings for application/json ContentType.
 type SetSessionSettingsJSONRequestBody = SessionSettings
 
@@ -4097,6 +4108,9 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/runner)
 	SetSessionRunner(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (PATCH /api/bots/{botId}/sessions/{sessionId}/settings)
+	PatchSessionSettings(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/settings)
 	SetSessionSettings(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -6402,6 +6416,41 @@ func (siw *ServerInterfaceWrapper) SetSessionRunner(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// PatchSessionSettings operation middleware
+func (siw *ServerInterfaceWrapper) PatchSessionSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchSessionSettings(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetSessionSettings operation middleware
 func (siw *ServerInterfaceWrapper) SetSessionSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -8352,6 +8401,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/projects", wrapper.ListRecentProjects)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/runner", wrapper.SetSessionRunner)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/project", wrapper.SetSessionProject)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/settings", wrapper.PatchSessionSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/settings", wrapper.SetSessionSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/messages", wrapper.SendMessage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/messages/{messageId}/withdraw", wrapper.WithdrawMessage)
@@ -12344,6 +12394,89 @@ func (response SetSessionRunnerdefaultJSONResponse) VisitSetSessionRunnerRespons
 	return err
 }
 
+type PatchSessionSettingsRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	Body      *PatchSessionSettingsJSONRequestBody
+}
+
+type PatchSessionSettingsResponseObject interface {
+	VisitPatchSessionSettingsResponse(w http.ResponseWriter) error
+}
+
+type PatchSessionSettings200JSONResponse Session
+
+func (response PatchSessionSettings200JSONResponse) VisitPatchSessionSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSessionSettings400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PatchSessionSettings400JSONResponse) VisitPatchSessionSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSessionSettings403JSONResponse Error
+
+func (response PatchSessionSettings403JSONResponse) VisitPatchSessionSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSessionSettings404JSONResponse Error
+
+func (response PatchSessionSettings404JSONResponse) VisitPatchSessionSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSessionSettingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PatchSessionSettingsdefaultJSONResponse) VisitPatchSessionSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetSessionSettingsRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
@@ -16022,6 +16155,9 @@ type StrictServerInterface interface {
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/runner)
 	SetSessionRunner(ctx context.Context, request SetSessionRunnerRequestObject) (SetSessionRunnerResponseObject, error)
 
+	// (PATCH /api/bots/{botId}/sessions/{sessionId}/settings)
+	PatchSessionSettings(ctx context.Context, request PatchSessionSettingsRequestObject) (PatchSessionSettingsResponseObject, error)
+
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/settings)
 	SetSessionSettings(ctx context.Context, request SetSessionSettingsRequestObject) (SetSessionSettingsResponseObject, error)
 
@@ -18195,6 +18331,40 @@ func (sh *strictHandler) SetSessionRunner(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetSessionRunnerResponseObject); ok {
 		if err := validResponse.VisitSetSessionRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchSessionSettings operation middleware
+func (sh *strictHandler) PatchSessionSettings(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request PatchSessionSettingsRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	var body PatchSessionSettingsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PatchSessionSettings(ctx, request.(PatchSessionSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchSessionSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchSessionSettingsResponseObject); ok {
+		if err := validResponse.VisitPatchSessionSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

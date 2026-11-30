@@ -134,7 +134,7 @@ SELECT * FROM sessions WHERE id = ?;
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
+UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
 WHERE id = ? AND bot_id = ?;
 
 -- name: SetExecution :exec
@@ -223,6 +223,7 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
+    c.acp_mode,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -257,6 +258,7 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
+    c.acp_mode,
     c.cwd,
     c.runner_id,
     c.created_at,

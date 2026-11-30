@@ -25,22 +25,38 @@ const acpSessionCLI = `#!/bin/sh
 set -eu
 [ "$*" = acp ]
 reply() { printf '%s\n' "$1"; }
+options='[{"id":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"id":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"id":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
+model=default thinking=low mode=default next=3
 while IFS= read -r request; do
   case "$request" in
     *'"method":"initialize"'*)
       reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}' ;;
     *'"method":"session/new"'*)
+      cwd=${request#*'"cwd":"'}
+      cd "${cwd%%'"'*}"
       [ ! -f acp-session ]
       session=fixture-$$
       printf '%s\n' "$session" > acp-session
       phase=new
-      printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s"}}\n' "$session" ;;
+      printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s","configOptions":%s}}\n' "$session" "$options" ;;
     *'"method":"session/load"'*)
       read -r session < acp-session
       case "$request" in *'"sessionId":"'"$session"'"'*) ;; *) exit 1 ;; esac
       phase=loaded
-      reply '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
+      printf '{"jsonrpc":"2.0","id":2,"result":{"configOptions":%s}}\n' "$options" ;;
+    *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
+      case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
+      case "$request" in
+        *'"configId":"model"'*'"value":"model-a"'*) model=model-a ;;
+        *'"configId":"model"'*'"value":"model-b"'*) model=model-b ;;
+        *'"configId":"reasoning"'*'"value":"high"'*) thinking=high ;;
+        *'"configId":"execution"'*'"value":"auto"'*) mode=auto ;;
+        *) exit 1 ;;
+      esac
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$next"
+      next=$((next + 1)) ;;
     *'"method":"session/prompt"'*'"sessionId":"'"$session"'"'*)
+      case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
       text=${request#*'"text":"'}
       text=${text%%'"'*}
       printf '%s\n' "$text" >> acp-prompts
@@ -49,20 +65,23 @@ while IFS= read -r request; do
           printf '%s\n' "$$" > "$text.pid"
           if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
       esac
+      if [ "$text" = choices ]; then text="$model $thinking $mode"; fi
       printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s: %s"}}}}\n' "$session" "$phase" "$text"
-      reply '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}' ;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next" ;;
     *) exit 1 ;;
   esac
 done
 `
 
-func registerAcpProvider(t *testing.T, d *dex) {
+func registerAcpProvider(t *testing.T, d *dex) api.Provider {
 	t.Helper()
 	program := filepath.Join(t.TempDir(), "fixture-cli")
 	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program}, nil)
+	var provider api.Provider
+	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program}, &provider)
+	return provider
 }
 
 func newAcpSession(t *testing.T, d *dex, project string) string {
@@ -141,6 +160,46 @@ func TestUserChatsWithAcpProviderAndSessionLocks(t *testing.T) {
 	remotePath := newAcpSession(t, d, t.TempDir())
 	d.must(t, http.MethodPut, remotePath+"/runner", map[string]string{"runnerId": remote.ID}, nil)
 	d.must(t, http.MethodPost, remotePath+"/messages", map[string]string{"id": uuid.NewV7().String(), "text": "remote"}, nil, http.StatusForbidden)
+}
+
+func TestUserSwitchesModelAndModeWithinLockedAcpSession(t *testing.T) {
+	t.Parallel()
+	// Given a session that ran its first turn with Model A and the default mode.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	provider := registerAcpProvider(t, d)
+	if provider.AcpModes == nil || !slices.ContainsFunc(*provider.AcpModes, func(m api.ACPMode) bool { return m.ID == "auto" }) {
+		t.Fatalf("provider modes: %v", provider.AcpModes)
+	}
+	id := d.newSession(t).ID
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "model-a", "acpMode": "default"}, nil)
+	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": t.TempDir()}, nil)
+	d.send(t, id, "choices")
+	w := d.watch(t, id)
+	w.until(t, "first ACP choices", answered("new: model-a low default"))
+
+	// When the user changes the model, thinking level, and mode without changing providers.
+	var got api.Session
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "model-b", "thinkingLevel": "high", "acpMode": "auto"}, &got)
+	if got.LockedProvider == nil || *got.LockedProvider != acpProviderID {
+		t.Fatalf("session lock: %v", got.LockedProvider)
+	}
+	d.must(t, http.MethodGet, path, nil, &got)
+	if got.Settings.Provider != acpProviderID || got.Settings.ModelID != "model-b" || got.Settings.ThinkingLevel != "high" || got.Settings.AcpMode != "auto" {
+		t.Fatalf("saved settings: %+v", got.Settings)
+	}
+
+	// Then the next turn uses all three changes in the original CLI session.
+	d.send(t, id, "choices")
+	w.until(t, "updated ACP choices", answered("loaded: model-b high auto"))
+	var list api.SessionList
+	d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
+	if !slices.ContainsFunc(list.Sessions, func(c api.Session) bool { return c.Id == id && c.Settings.AcpMode == "auto" }) {
+		t.Fatal("session list does not show the saved ACP mode")
+	}
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": "faux", "modelId": "echo"}, nil, http.StatusForbidden)
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": "", "modelId": ""}, nil, http.StatusForbidden)
 }
 
 func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
