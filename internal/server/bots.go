@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/bot"
@@ -54,6 +55,9 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 		return nil, errInvalid
 	}
 	if err := h.Bots.SaveBot(ctx, req.BotId, *req.Body); err != nil {
+		if busy, ok := errors.AsType[*bot.RunnerBusyError](err); ok {
+			return api.UpdateBot409JSONResponse(h.Sessions.RunnerBusy(ctx, req.BotId, busy.Error(), busy.Work)), nil
+		}
 		return nil, err
 	}
 	bot, err := h.Bots.Bot(ctx, req.BotId)
@@ -61,6 +65,16 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 		return nil, err
 	}
 	return api.UpdateBot200JSONResponse(bot), nil
+}
+
+// GetBotRunnerBlockers lists the work that blocks a Runner change. It reads native state after the
+// control snapshot ends.
+func (h *handler) GetBotRunnerBlockers(ctx context.Context, req api.GetBotRunnerBlockersRequestObject) (api.GetBotRunnerBlockersResponseObject, error) {
+	work, err := h.Bots.RunnerWork(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetBotRunnerBlockers200JSONResponse(h.Sessions.RunnerBlockers(ctx, req.BotId, work)), nil
 }
 
 func (h *handler) GetChannels(ctx context.Context, _ api.GetChannelsRequestObject) (api.GetChannelsResponseObject, error) {

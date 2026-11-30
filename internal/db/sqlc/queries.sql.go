@@ -2337,3 +2337,25 @@ func (q *Queries) WithdrawSubmission(ctx context.Context, arg WithdrawSubmission
 	}
 	return result.RowsAffected()
 }
+
+const withdrawSubmissionBeforeAdmission = `-- name: WithdrawSubmissionBeforeAdmission :execrows
+UPDATE submissions SET status = 'unanswered', answer = NULL, reason = 'withdrawn',
+    settled_at = coalesce(settled_at, ?1)
+WHERE id = ?2 AND kind = 'message' AND status = 'pending' AND stop_requested = 0
+`
+
+type WithdrawSubmissionBeforeAdmissionParams struct {
+	Now sql.NullInt64 `json:"now"`
+	ID  string        `json:"id"`
+}
+
+// A recovery withdraws one message that native execution has no record of. It keeps the receipt
+// and the source key as WithdrawSubmission does. It does not take an aborted input, and a Stop
+// request wins.
+func (q *Queries) WithdrawSubmissionBeforeAdmission(ctx context.Context, arg WithdrawSubmissionBeforeAdmissionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, withdrawSubmissionBeforeAdmission, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

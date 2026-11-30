@@ -14,6 +14,11 @@ import (
 // ErrAlreadyStarted means the input entered native execution, or it finished. It keeps running.
 var ErrAlreadyStarted = errors.New("the message already started")
 
+// ErrNotBeforeAdmission means a withdrawal before admission did not take the message: native
+// execution can have a record of it, dex could not check, or a Stop or the session holds it.
+// Nothing changed.
+var ErrNotBeforeAdmission = errors.New("the message is not waiting before admission now; open the session to see it")
+
 // WithdrawnMessage is the content of an input that did not run. The caller can send it again.
 type WithdrawnMessage struct {
 	ID          string
@@ -25,6 +30,19 @@ type WithdrawnMessage struct {
 // input is still queued; the receipt then settles as withdrawn and keeps its request ID and
 // source key. A repeated call returns the same message.
 func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, id string) (WithdrawnMessage, error) {
+	return s.withdrawInput(ctx, botID, sessionID, id, false)
+}
+
+// WithdrawBeforeAdmission is Withdraw for recovery. It takes only a pending message that native
+// execution has no record of, and it never aborts native input. Under the delivery lock no
+// admission can start, so the native check stays true until the receipt write. Any other state,
+// or a failed check, returns ErrNotBeforeAdmission and changes nothing. A repeated call returns
+// the same message.
+func (s *Service) WithdrawBeforeAdmission(ctx context.Context, botID string, sessionID int64, id string) (WithdrawnMessage, error) {
+	return s.withdrawInput(ctx, botID, sessionID, id, true)
+}
+
+func (s *Service) withdrawInput(ctx context.Context, botID string, sessionID int64, id string, beforeAdmission bool) (WithdrawnMessage, error) {
 	c, err := s.Get(ctx, botID, sessionID)
 	if err != nil {
 		return WithdrawnMessage{}, err
@@ -55,6 +73,9 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		return s.withdrawnMessage(ctx, sub)
 	case sub.Status != "pending" && (sub.Status != "unanswered" || sub.Reason.String != "aborted"):
 		return WithdrawnMessage{}, ErrAlreadyStarted
+	case beforeAdmission && sub.Status != "pending":
+		// A native abort settled the receipt, so native execution has a record of it.
+		return WithdrawnMessage{}, ErrNotBeforeAdmission
 	}
 	// A decided action question already ran its action or refused it. Withdrawal cannot undo that.
 	switch decided, err := s.q.GetQuestionByAnswer(ctx, sql.NullString{String: id, Valid: true}); {
@@ -69,7 +90,23 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	if err != nil {
 		return WithdrawnMessage{}, err
 	}
-	if conv.ExecutionID.Valid {
+	if beforeAdmission {
+		ok, err := s.withdrawableBeforeAdmission(ctx, botID, sub, conv)
+		if err != nil {
+			return WithdrawnMessage{}, err
+		}
+		if !ok {
+			return WithdrawnMessage{}, ErrNotBeforeAdmission
+		}
+		if recorded, err := s.nativeRecord(ctx, conv, id); err != nil || recorded {
+			reason := "native_record"
+			if err != nil {
+				reason = admissionRetryReason(err)
+			}
+			receiptTrace(sessionID, id).InfoContext(ctx, "session input", "phase", "withdrawal_refused", "reason", reason)
+			return WithdrawnMessage{}, ErrNotBeforeAdmission
+		}
+	} else if conv.ExecutionID.Valid {
 		outcome, err := s.engine.Withdraw(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, id)
 		if err != nil {
 			return WithdrawnMessage{}, err
@@ -84,12 +121,21 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	now := s.now().UnixMilli()
-	changed, err := q.WithdrawSubmission(ctx, sqlc.WithdrawSubmissionParams{ID: id, Now: sql.NullInt64{Int64: now, Valid: true}})
+	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
+	var changed int64
+	if beforeAdmission {
+		changed, err = q.WithdrawSubmissionBeforeAdmission(ctx, sqlc.WithdrawSubmissionBeforeAdmissionParams{ID: id, Now: now})
+	} else {
+		changed, err = q.WithdrawSubmission(ctx, sqlc.WithdrawSubmissionParams{ID: id, Now: now})
+	}
 	if err != nil {
 		return WithdrawnMessage{}, err
 	}
-	if changed == 0 {
+	switch {
+	case changed == 0 && beforeAdmission:
+		// A Stop or a settlement took the input first.
+		return WithdrawnMessage{}, ErrNotBeforeAdmission
+	case changed == 0:
 		// A settlement that raced with the withdrawal ran the input.
 		return WithdrawnMessage{}, ErrAlreadyStarted
 	}

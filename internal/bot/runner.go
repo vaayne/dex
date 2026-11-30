@@ -2,10 +2,12 @@ package bot
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/session"
 )
 
 // saveSettings stores the settings of the bot old. A change of its environment runs in one
@@ -36,7 +38,11 @@ func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateB
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("%w: wait for %d items to end, or stop them", ErrRunnerBusy, n)
+		work, err := defaultSessionWork(ctx, q, old.ID, n)
+		if err != nil {
+			return err
+		}
+		return &RunnerBusyError{Work: work}
 	}
 	if err := q.UpdateBotSettings(ctx, p); err != nil {
 		return err
@@ -48,4 +54,51 @@ func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateB
 		return err
 	}
 	return tx.Commit()
+}
+
+// RunnerBusyError is ErrRunnerBusy with the work that the guard counted.
+type RunnerBusyError struct {
+	Work session.RunnerWork
+}
+
+func (e *RunnerBusyError) Error() string {
+	return fmt.Sprintf("%v: wait for %d items to end, or stop them", ErrRunnerBusy, e.Work.Count)
+}
+
+func (e *RunnerBusyError) Unwrap() error { return ErrRunnerBusy }
+
+// RunnerWork reads the work that blocks a change of the default Runner of bot id now. It reads
+// the count and the lists in one read transaction, as the guard does, and writes nothing.
+func (s *Service) RunnerWork(ctx context.Context, id string) (work session.RunnerWork, err error) {
+	if _, err := s.q.GetBot(ctx, id); errors.Is(err, sql.ErrNoRows) {
+		return work, ErrNotFound
+	} else if err != nil {
+		return work, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return work, err
+	}
+	defer func() { err = errors.Join(err, tx.Rollback()) }()
+	q := s.q.WithTx(tx)
+	n, err := q.CountDefaultSessionWork(ctx, id)
+	if err != nil || n == 0 {
+		return session.RunnerWork{}, err
+	}
+	return defaultSessionWork(ctx, q, id, n)
+}
+
+// defaultSessionWork lists the n items that CountDefaultSessionWork counted, in the same
+// transaction, up to session.MaxRunnerBlockers of each kind.
+func defaultSessionWork(ctx context.Context, q *sqlc.Queries, botID string, n int64) (session.RunnerWork, error) {
+	work := session.RunnerWork{Count: n}
+	var err error
+	if work.Inputs, err = q.ListDefaultSessionInputs(ctx, sqlc.ListDefaultSessionInputsParams{BotID: botID, RowLimit: session.MaxRunnerBlockers}); err != nil {
+		return work, err
+	}
+	if work.Processes, err = q.ListDefaultSessionProcesses(ctx, sqlc.ListDefaultSessionProcessesParams{BotID: botID, RowLimit: session.MaxRunnerBlockers}); err != nil {
+		return work, err
+	}
+	work.Stops, err = q.ListDefaultSessionStops(ctx, sqlc.ListDefaultSessionStopsParams{BotID: botID, RowLimit: session.MaxRunnerBlockers})
+	return work, err
 }

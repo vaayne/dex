@@ -1,6 +1,6 @@
 import type { BotSettings as Settings } from "./bot-scope";
 import { useQuery } from "@tanstack/react-query";
-import type { Bot, Model, ThinkingLevel } from "../api/generated/types.gen";
+import type { Bot, Model, RunnerBusy, ThinkingLevel } from "../api/generated/types.gen";
 import { updateBot } from "../api/generated/sdk.gen";
 import {
   getBotOptions,
@@ -12,6 +12,12 @@ import { queryClient } from "./queries";
 
 let queue: Promise<void> = Promise.resolve();
 
+export class RunnerChangeBlocked extends Error {
+  constructor(readonly details: RunnerBusy) {
+    super(details.error);
+  }
+}
+
 // PUT /api/bots/{botId} writes the name, model, thinking level and instructions together.
 // Saves run one at a time, and each reads the saved bot just before it writes, so a model change
 // keeps the saved instructions and an instructions save keeps the saved model.
@@ -20,7 +26,15 @@ export function saveBot(botId: string, change: (saved: Bot) => Bot): Promise<voi
     const bot = await queryClient.fetchQuery({ ...getBotOptions({ path: { botId } }), staleTime: 0 });
 
     try {
-      await updateBot({ path: { botId }, body: change(bot), throwOnError: true });
+      const { error } = await updateBot({ path: { botId }, body: change(bot), throwOnError: false });
+
+      if (error) {
+        if ("code" in error && error.code === "runner_busy" && Array.isArray(error.blockers)) {
+          throw new RunnerChangeBlocked(error);
+        }
+
+        throw error;
+      }
     } catch (cause) {
       void refreshBot(botId);
       throw cause;

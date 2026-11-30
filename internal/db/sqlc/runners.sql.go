@@ -52,10 +52,15 @@ SELECT
      WHERE c.bot_id = ?1 AND c.runner_id = '' AND s.status = 'pending')
     + (SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
        WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.state IN ('starting', 'running'))
+    + (SELECT count(*) FROM sessions c
+       WHERE c.bot_id = ?1 AND c.runner_id = '' AND c.abort_pending = 1)
 `
 
-// A change to the Bot's Runner waits for unsettled input and running Processes in
-// Sessions that follow it. This includes input that PiG accepted but has not run.
+// A change to the Bot's Runner waits for unsettled input, running Processes, and native
+// cancellation in Sessions that follow it. This includes input that PiG accepted but has not
+// run. Session Stop settles the receipts before native execution stops, so abort_pending
+// keeps the Session counted until the native stop ends. Keep the predicates equal to the
+// ListDefaultSession* queries.
 func (q *Queries) CountDefaultSessionWork(ctx context.Context, botID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countDefaultSessionWork, botID)
 	var column_1 int64
@@ -239,6 +244,124 @@ func (q *Queries) ListActiveBotsByRunner(ctx context.Context, runnerID string) (
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDefaultSessionInputs = `-- name: ListDefaultSessionInputs :many
+SELECT s.id, s.session_id FROM submissions s JOIN sessions c ON c.id = s.session_id
+WHERE c.bot_id = ?1 AND c.runner_id = '' AND s.status = 'pending'
+ORDER BY s.rowid
+LIMIT ?2
+`
+
+type ListDefaultSessionInputsParams struct {
+	BotID    string `json:"bot_id"`
+	RowLimit int64  `json:"row_limit"`
+}
+
+type ListDefaultSessionInputsRow struct {
+	ID        string `json:"id"`
+	SessionID int64  `json:"session_id"`
+}
+
+// The pending input that CountDefaultSessionWork counts, in receipt order.
+func (q *Queries) ListDefaultSessionInputs(ctx context.Context, arg ListDefaultSessionInputsParams) ([]ListDefaultSessionInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDefaultSessionInputs, arg.BotID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDefaultSessionInputsRow{}
+	for rows.Next() {
+		var i ListDefaultSessionInputsRow
+		if err := rows.Scan(&i.ID, &i.SessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDefaultSessionProcesses = `-- name: ListDefaultSessionProcesses :many
+SELECT b.id, b.session_id FROM background_commands b JOIN sessions c ON c.id = b.session_id
+WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.state IN ('starting', 'running')
+ORDER BY b.process_started_at, b.id
+LIMIT ?2
+`
+
+type ListDefaultSessionProcessesParams struct {
+	BotID    string `json:"bot_id"`
+	RowLimit int64  `json:"row_limit"`
+}
+
+type ListDefaultSessionProcessesRow struct {
+	ID        string `json:"id"`
+	SessionID int64  `json:"session_id"`
+}
+
+// The Sessions of the Processes that CountDefaultSessionWork counts, one row for each Process.
+func (q *Queries) ListDefaultSessionProcesses(ctx context.Context, arg ListDefaultSessionProcessesParams) ([]ListDefaultSessionProcessesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDefaultSessionProcesses, arg.BotID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDefaultSessionProcessesRow{}
+	for rows.Next() {
+		var i ListDefaultSessionProcessesRow
+		if err := rows.Scan(&i.ID, &i.SessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDefaultSessionStops = `-- name: ListDefaultSessionStops :many
+SELECT c.id FROM sessions c
+WHERE c.bot_id = ?1 AND c.runner_id = '' AND c.abort_pending = 1
+ORDER BY c.id
+LIMIT ?2
+`
+
+type ListDefaultSessionStopsParams struct {
+	BotID    string `json:"bot_id"`
+	RowLimit int64  `json:"row_limit"`
+}
+
+// The Sessions whose native cancellation CountDefaultSessionWork counts.
+func (q *Queries) ListDefaultSessionStops(ctx context.Context, arg ListDefaultSessionStopsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listDefaultSessionStops, arg.BotID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

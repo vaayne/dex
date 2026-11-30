@@ -629,7 +629,31 @@ gets no notice. A retry with the same ID must request the same Runner. It return
 fork even if that Runner is unavailable.
 
 A change of the Bot's Runner fails with 409 while sessions that follow it
-have queued input or running background commands. After the change, those
+have pending input, starting or running background commands, or a session
+Stop whose native cancellation has not ended (`abort_pending`). Session Stop
+settles its receipts before native execution stops, so `abort_pending` keeps
+the change blocked until the native stop ends. The guard counts this work and
+lists up to 50 items in its write transaction. The 409 body (`RunnerBusy`)
+names each item by session ID, input ID or Process ID, kind, and source,
+without content, title, origin, command, label, or path.
+`GET /api/bots/{botId}/runner/blockers` reads the same list from one read
+snapshot and changes nothing. dex reads native state for each input after the
+control snapshot ends and without a wait for a Runner, so the list is advice.
+An input is `pending_input` only when its stored admission marker is empty and
+native execution has no record of it. An input with a marker, a record, or a
+failed check is `native_input`.
+
+`withdrawable` marks a pending message of a writable session that no Stop or
+decided question holds. `POST .../messages/{messageId}/withdraw?beforeAdmission=true`
+takes only such a message. Under the delivery gate it checks again that
+native execution has no record, and it never aborts native input. In any other
+state it returns 409 and changes nothing. The receipt and its source key stay,
+so a channel redelivery does not run the message, and the channel gets no
+notice. Processes, Stops, and native input stay blockers. Use the session page,
+Stop, or a wait for them. Refresh reads the list again. Only a save changes the
+Runner.
+
+After the change, those
 sessions start in the new workspace with no cwd. The backend releases the bot's
 state in the earlier Runner. Explicit sessions keep their selection. An
 explicit E2B session that pinned the earlier default will use a new override

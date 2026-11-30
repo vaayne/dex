@@ -234,3 +234,45 @@ func TestUserSameBotSessionsAdmitWhileChildWaitsForEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUserRecoveryWithdrawalWaitsForAdmissionInProgress(t *testing.T) {
+	t.Parallel()
+	// Given an accepted channel receipt whose first attempt to open the environment is in flight.
+	gate := &gatedOpen{entered: make(chan struct{}), release: make(chan struct{})}
+	r := startNative(t, "echo", func(p runner.Provider) runner.Provider { gate.Provider = p; return gate })
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
+	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", "during-admission", Message{Content: "one answer"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "during-admission", Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, err := r.service.Main(t.Context(), "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runReconciler(t, r)
+	select {
+	case <-gate.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the input did not begin admission")
+	}
+
+	// When a recovery withdrawal races admission, its deadline cannot withdraw the input.
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := r.service.WithdrawBeforeAdmission(ctx, "bot", main.ID, id); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("withdrawal had an effect before admission could finish: %v", err)
+	}
+	if sub := receipt(t, r, id); sub.Status != "pending" || sub.AdmittedAt.Valid {
+		t.Fatalf("an overlapping withdrawal changed the receipt: %+v", sub)
+	}
+
+	// Then only admission settles the input when Runner preparation can continue.
+	release()
+	if sub := awaitReceipt(t, r, id); sub.Status != "done" || sub.Answer.String != "echo: one answer" {
+		t.Fatalf("input outcome after admission: %+v", sub)
+	}
+}

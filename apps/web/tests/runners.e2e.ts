@@ -75,6 +75,113 @@ for (const [action, desc] of [
   });
 }
 
+test("withdraws a message that waits for an offline Runner, then changes the bot's Runner", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/b/default");
+  const base = new URL(await browser.url()).origin;
+
+  const post = (path: string, body: Record<string, string>) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  // A Runner that never connected, a bot that uses it, and a Web message on its Main that waits for it.
+  const runner = await post("/api/settings/runners", {
+    name: `Offline laptop ${Date.now()}`,
+    kind: "runner",
+  });
+
+  if (!runner.ok) throw new Error(`Could not create the Runner fixture (${runner.status})`);
+  const { id: runnerId }: { id: string } = await runner.json();
+
+  const bot = await post("/api/bots", {
+    name: "Blocked move",
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+    runnerId,
+  });
+
+  if (!bot.ok) throw new Error(`Could not create the bot fixture (${bot.status})`);
+  const { id: botId }: { id: string } = await bot.json();
+
+  const main = await fetch(`${base}/api/bots/${botId}/sessions/main`);
+
+  if (!main.ok) throw new Error(`Could not open Main (${main.status})`);
+  const { id: sessionId }: { id: number } = await main.json();
+  const messageId = crypto.randomUUID();
+  const text = `private plan ${Date.now()}`;
+  const sent = await post(`/api/bots/${botId}/sessions/${sessionId}/messages`, { id: messageId, text });
+
+  if (sent.status !== 202) throw new Error(`Could not send the message fixture (${sent.status})`);
+
+  // When the owner selects Local, the save is refused with the blocker, without the message text.
+  await app.open(`/b/${botId}/bot`);
+  const picker = screen.getByLabel("Default Runner", { exact: true });
+  await picker.selectOption({ value: "" });
+  await expect(screen.getByRole("link", { name: `Session ${sessionId}`, exact: true })).toBeVisible();
+  await expect(screen.getByText(text)).not.toBeVisible();
+  await expect(picker).toHaveValue(runnerId);
+
+  const savedRunner = async () => {
+    const saved = await fetch(`${base}/api/bots/${botId}`);
+    const { runnerId: id }: { runnerId: string } = await saved.json();
+
+    return id;
+  };
+
+  // Refresh list reads the work again and does not save.
+  await screen.getByRole("button", { name: "Refresh list", exact: true }).tap();
+  await expect(screen.getByText("Refreshed. 1 item blocks the change.", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", { name: `Session ${sessionId}`, exact: true })).toBeVisible();
+
+  if ((await savedRunner()) !== runnerId) throw new Error("Refresh list changed the saved Runner");
+
+  // The owner withdraws the message after a confirmation that names it by ID only.
+  await screen.getByRole("button", { name: `Withdraw message ${messageId}`, exact: true }).tap();
+  const dialog = screen.getByRole("dialog");
+  await expect(dialog.getByText(new RegExp(`Message ${messageId} in session ${sessionId}`))).toBeVisible();
+  await expect(dialog.getByText(text)).not.toBeVisible();
+  await dialog.getByRole("button", { name: "Withdraw", exact: true }).tap();
+  await expect(dialog).not.toBeVisible();
+
+  // The list refreshes after the withdrawal, and the Runner is still not saved.
+  await expect(
+    screen.getByText("Refreshed. No blockers found. Select Try again to save.", { exact: true }),
+  ).toBeVisible();
+  await screen.getByRole("button", { name: "Refresh list", exact: true }).tap();
+  await expect(screen.getByRole("link", { name: `Session ${sessionId}`, exact: true })).not.toBeVisible();
+  await expect(picker).toHaveValue(runnerId);
+
+  if ((await savedRunner()) !== runnerId)
+    throw new Error("A refresh or a withdrawal changed the saved Runner");
+
+  // A new input can arrive after an empty refresh. The next refusal must show the new blocker.
+  const nextId = crypto.randomUUID();
+  const next = await post(`/api/bots/${botId}/sessions/${sessionId}/messages`, { id: nextId, text });
+
+  if (next.status !== 202) throw new Error(`Could not send the second message fixture (${next.status})`);
+  await screen.getByRole("button", { name: "Try again", exact: true }).tap();
+  await screen.getByRole("button", { name: `Withdraw message ${nextId}`, exact: true }).tap();
+  await dialog.getByRole("button", { name: "Withdraw", exact: true }).tap();
+  await expect(dialog).not.toBeVisible();
+  await expect(screen.getByText(/No blockers found/)).toBeVisible();
+
+  // Only Try again saves, and then the bot uses Local.
+  await screen.getByRole("button", { name: "Try again", exact: true }).tap();
+  await expect(picker).toHaveValue("");
+  await expect(screen.getByRole("link", { name: `Session ${sessionId}`, exact: true })).not.toBeVisible();
+
+  if ((await savedRunner()) !== "") throw new Error("Try again did not save Local");
+
+  await fetch(`${base}/api/settings/runners/${runnerId}`, { method: "DELETE" });
+});
+
 test("a new session can select a sandbox and shows a disconnected runner", async ({
   app,
   browser,

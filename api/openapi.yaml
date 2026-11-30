@@ -1592,7 +1592,12 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: updateBot
-      description: Save this bot's settings. Its next message uses them.
+      description: >
+        Save this bot's settings. Its next message uses them. A change of
+        runnerId waits for the work of the sessions that follow the bot's
+        Runner: pending input, starting or running Processes, and Stops that
+        have not ended. Sessions that select a Runner do not count. With such
+        work the request changes nothing and returns 409 with the work.
       requestBody:
         required: true
         content:
@@ -1606,6 +1611,11 @@ paths:
               schema: { $ref: "#/components/schemas/Bot" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Work in the sessions that follow the bot's Runner blocks the Runner change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerBusy" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/archived-bots:
@@ -1665,6 +1675,27 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BotRunners" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/runner/blockers:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getBotRunnerBlockers
+      description: >
+        Lists the work that blocks a change of the bot's Runner now, as the
+        409 of updateBot does. It reads one snapshot and changes nothing. An
+        empty list does not save the change; use updateBot.
+      responses:
+        "200":
+          description: The current work.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerBlockers" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -2045,6 +2076,15 @@ paths:
         409 when the message has started or finished. A withdrawn answer to a
         question opens the question again. Main and writable sessions take this
         request. Automation and channel sessions return 403.
+      parameters:
+        - in: query
+          name: beforeAdmission
+          description: >
+            Recovery mode. Withdraw the message only when native execution has
+            no record of it. The request never aborts native input. It returns
+            409 and changes nothing when native execution can have the message,
+            when dex cannot check, or when a Stop holds the message.
+          schema: { type: boolean }
       responses:
         "200":
           description: The message is withdrawn.
@@ -4786,6 +4826,85 @@ components:
           type: string,
           description: Empty or "local" selects the built-in Local Runner.,
         }
+
+    RunnerBusy:
+      x-go-type: session.RunnerBusy
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/session
+      type: object
+      description: >
+        The work that blocks a change of the bot's Runner. It names work by
+        session and input ID only. It has no message text, title, origin,
+        command, or path. Native state is read after the check, so the list
+        is advice. getBotRunnerBlockers reads the list again without a save.
+      required: [error, code, count, truncated, blockers]
+      properties:
+        error: { type: string, description: A message for the user. }
+        code: { type: string, enum: [runner_busy] }
+        count: {
+          type: integer,
+          format: int64,
+          description: The number of items that block the change.,
+        }
+        truncated: {
+          type: boolean,
+          description: True when blockers shows fewer items than count.,
+        }
+        blockers:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/RunnerBlocker" }
+
+    RunnerBlockers:
+      x-go-type: session.RunnerBlockers
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/session
+      type: object
+      description: The work that blocks a change of the bot's Runner, without content.
+      required: [count, truncated, blockers]
+      properties:
+        count: {
+          type: integer,
+          format: int64,
+          description: The number of items that block the change.,
+        }
+        truncated: {
+          type: boolean,
+          description: True when blockers shows fewer items than count.,
+        }
+        blockers:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/RunnerBlocker" }
+
+    RunnerBlocker:
+      x-go-type: session.RunnerBlocker
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/session
+      type: object
+      required: [kind, sessionId, withdrawable]
+      properties:
+        kind:
+          type: string
+          description: >
+            pending_input: native execution has no record of the input.
+            native_input: native execution has a record of the input, or dex
+            could not check. stopping: a Stop has not ended. process: a
+            Process starts or runs. Treat an unknown kind as not withdrawable.
+          enum: [pending_input, native_input, stopping, process]
+        sessionId: { type: integer, format: int64 }
+        inputId: { type: string, description: The message ID of an input. }
+        processId: {
+          type: string,
+          description: The Process ID of a process,
+          as the session lists it.,
+        }
+        source: { type: string, enum: [web, channel, automation, other] }
+        withdrawable:
+          type: boolean
+          description: >
+            True when withdrawMessage with beforeAdmission can take the input
+            now. That request checks again.
 
     CreateBotInput:
       type: object
