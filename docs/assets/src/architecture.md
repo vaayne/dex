@@ -1,174 +1,112 @@
-<div style="max-width: 1140px; box-sizing: border-box; position: relative;">
+<div style="max-width: 1120px; box-sizing: border-box; position: relative;">
   <style>
-    .dex-arch-en { background: #f8fafc; padding: 24px; color: #1f2937; }
-    .dex-arch-en-title { margin: 0 0 4px; text-align: center; font-size: 24px; font-weight: 700; }
-    .dex-arch-en-sub { margin: 0 0 18px; text-align: center; font-size: 13px; color: #676f7e; }
-    .dex-arch-en-body { display: grid; grid-template-columns: 205px 1fr 205px; gap: 12px; align-items: stretch; }
-    .dex-arch-en-wing { display: flex; flex-direction: column; padding: 12px; border-radius: 6px; background: #dfe5fb; border: 2px solid #334155; }
-    .dex-arch-en-wing-head { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; text-align: center; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid #5b6b8c; }
-    .dex-arch-en-wing-items { display: grid; gap: 8px; flex: 1; align-content: start; }
-    .dex-arch-en-wing-item { padding: 8px 9px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 1.3; text-align: center; }
-    .dex-arch-en-wing-item small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 2px; }
-    .dex-arch-en-wing-foot { margin-top: 10px; padding-top: 8px; border-top: 1px solid #5b6b8c; font-size: 10px; color: #676f7e; text-align: center; line-height: 1.35; }
-    .dex-arch-en-core { display: grid; gap: 8px; align-content: stretch; }
-    .dex-arch-en-layer { padding: 10px 12px; border-radius: 5px; border: 1px solid #5b6b8c; }
-    .dex-arch-en-layer.entry { background: #d9e3f4; }
-    .dex-arch-en-layer.ctrl { background: #d4eded; }
-    .dex-arch-en-layer.exec { background: #e5defb; }
-    .dex-arch-en-layer.data { background: #daeedd; }
-    .dex-arch-en-layer.run { background: #e7e1dc; }
-    .dex-arch-en-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-    .dex-arch-en-name { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
-    .dex-arch-en-note { font-size: 10px; color: #676f7e; }
-    .dex-arch-en-grid { display: grid; gap: 6px; }
-    .dex-arch-en-grid.c3 { grid-template-columns: repeat(3, 1fr); }
-    .dex-arch-en-grid.c4 { grid-template-columns: repeat(4, 1fr); }
-    .dex-arch-en-box { padding: 7px 8px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 1.3; text-align: center; }
-    .dex-arch-en-box small { display: block; font-size: 9.5px; font-weight: 400; color: #676f7e; margin-top: 2px; }
-    .dex-arch-en-box.hi { border: 2px solid #265aac; }
-    .dex-arch-en-foot { margin-top: 12px; display: flex; align-items: center; gap: 10px; justify-content: center; font-size: 11px; color: #676f7e; }
-    .dex-arch-en-foot i { display: block; flex: 0 0 70px; height: 0; border-top: 2px solid #334155; }
+    .dex-bnd-en { background: #f8fafc; padding: 24px; color: #1f2937; }
+    .dex-bnd-en-title { margin: 0 0 4px; text-align: center; font-size: 24px; font-weight: 700; }
+    .dex-bnd-en-sub { margin: 0 0 18px; text-align: center; font-size: 13px; color: #676f7e; }
+    .dex-bnd-en-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    .dex-bnd-en-panel { padding: 14px; border-radius: 6px; border: 2px solid #5b6b8c; display: flex; flex-direction: column; gap: 10px; }
+    .dex-bnd-en-panel.ctrl { background: #d4eded; border-color: #265aac; }
+    .dex-bnd-en-panel.exec { background: #e5defb; border-color: #5b6b8c; }
+    .dex-bnd-en-phead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .dex-bnd-en-pname { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    .dex-bnd-en-ptag { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: #ffffff; border: 1px solid #5b6b8c; color: #265aac; }
+    .dex-bnd-en-items { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .dex-bnd-en-box { padding: 9px 10px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11.5px; font-weight: 600; line-height: 1.3; }
+    .dex-bnd-en-box small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 2px; }
+    .dex-bnd-en-db { padding: 10px 12px; background: #daeedd; border: 2px solid #265aac; border-radius: 5px; font-size: 12px; font-weight: 700; text-align: center; margin-top: auto; }
+    .dex-bnd-en-db small { display: block; font-size: 10px; font-weight: 400; color: #1f2937; margin-top: 2px; }
+    .dex-bnd-en-bridge { padding: 8px 14px; margin-bottom: 14px; border-radius: 5px; background: #dfe5fb; border: 1px solid #265aac; text-align: center; font-size: 11.5px; font-weight: 600; }
+    .dex-bnd-en-bridge span { font-weight: 400; color: #676f7e; }
+    .dex-bnd-en-bottom { display: grid; grid-template-columns: 1fr 1.35fr; gap: 14px; }
+    .dex-bnd-en-strip { padding: 12px 14px; border-radius: 6px; border: 1px solid #5b6b8c; }
+    .dex-bnd-en-strip.deliv { background: #d9e3f4; }
+    .dex-bnd-en-strip.run { background: #e7e1dc; }
+    .dex-bnd-en-shead { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; }
+    .dex-bnd-en-sgrid { display: grid; gap: 7px; }
+    .dex-bnd-en-sgrid.c2 { grid-template-columns: repeat(2, 1fr); }
+    .dex-bnd-en-sgrid.c4 { grid-template-columns: repeat(4, 1fr); }
+    .dex-bnd-en-chip { padding: 7px 8px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.25; }
+    .dex-bnd-en-chip small { display: block; font-size: 9.5px; font-weight: 400; color: #676f7e; margin-top: 2px; }
   </style>
-  <section class="dex-arch-en">
-    <h1 class="dex-arch-en-title">Dex Runtime Architecture</h1>
-    <p class="dex-arch-en-sub">
-      One Go process (cmd/dex) with five stacked layers, dual-SQLite ownership, and two cross-cutting rails
+  <section class="dex-bnd-en">
+    <h1 class="dex-bnd-en-title">
+      Dex Core Architecture: Three Hard Boundaries
+    </h1>
+    <p class="dex-bnd-en-sub">
+      One Go process (cmd/dex), separated cleanly by data ownership, delivery decoupling, and execution host
     </p>
-    <div class="dex-arch-en-body">
-      <aside class="dex-arch-en-wing">
-        <div class="dex-arch-en-wing-head">Delivery &amp; Realtime</div>
-        <div class="dex-arch-en-wing-items">
-          <div class="dex-arch-en-wing-item">
-            Live SSE Hub<small>Engine transcript watch (snapshot / item / append / run)</small>
+    <div class="dex-bnd-en-grid">
+      <div class="dex-bnd-en-panel ctrl">
+        <div class="dex-bnd-en-phead">
+          <span class="dex-bnd-en-pname">Control Plane (Business)</span><span class="dex-bnd-en-ptag">Boundary 1A</span>
+        </div>
+        <div class="dex-bnd-en-items">
+          <div class="dex-bnd-en-box">
+            Bots &amp; Settings<small>Models, instructions, channels, vault</small>
           </div>
-          <div class="dex-arch-en-wing-item">
-            Channel Senders<small>Ordered per-peer Outbox delivery with retry backoff</small>
+          <div class="dex-bnd-en-box">
+            Session &amp; Inbox<small>submissions receipts, gates, settle</small>
           </div>
-          <div class="dex-arch-en-wing-item">
-            Webhook Queue<small>Inbound channel buffer &amp; dedupe</small>
+          <div class="dex-bnd-en-box">
+            Board &amp; Tasks<small>Task ledger, event_holds, task_wake</small>
           </div>
-          <div class="dex-arch-en-wing-item">
-            Web Notifications<small>Explicit notify_user stream in web_notifications</small>
+          <div class="dex-bnd-en-box">
+            Scheduler &amp; QA<small>Automations, Monitors, ask_user</small>
           </div>
         </div>
-        <div class="dex-arch-en-wing-foot">
-          Decoupled from model execution; slow clients never block a run.
+        <div class="dex-bnd-en-db">
+          control.sqlite<small>Single source of truth for all business state, receipts, Board, and Outbox</small>
         </div>
-      </aside>
-      <div class="dex-arch-en-core">
-        <div class="dex-arch-en-layer entry">
-          <div class="dex-arch-en-head">
-            <span class="dex-arch-en-name">1. Triggers &amp; Entry</span><span class="dex-arch-en-note">all inputs converge into durable Session submissions</span>
+      </div>
+      <div class="dex-bnd-en-panel exec">
+        <div class="dex-bnd-en-phead">
+          <span class="dex-bnd-en-pname">Execution Plane (internal/engine)</span><span class="dex-bnd-en-ptag">Boundary 1B</span>
+        </div>
+        <div class="dex-bnd-en-items">
+          <div class="dex-bnd-en-box">
+            PiG Harness (1 / Bot)<small>QueueAll turns, retries, transcripts</small>
           </div>
-          <div class="dex-arch-en-grid c4">
-            <div class="dex-arch-en-box">
-              Web / Native UI<small>HTTP API &amp; local bridge</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Chat Channels<small>Telegram / Feishu / WeChat</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Event Sources<small>GitHub / Webhook / Email</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Scheduler &amp; Internal<small>Automations / Monitors / Dreams</small>
-            </div>
+          <div class="dex-bnd-en-box">
+            Models &amp; ACP CLI<small>Built-in, custom, fallback, local ACP</small>
+          </div>
+          <div class="dex-bnd-en-box">
+            Tools, Skills &amp; MCP<small>Scoped per Main / Child / Automation</small>
+          </div>
+          <div class="dex-bnd-en-box">
+            memory/ Git Repo<small>Shared MEMORY.md + per-Bot memory</small>
           </div>
         </div>
-        <div class="dex-arch-en-layer ctrl">
-          <div class="dex-arch-en-head">
-            <span class="dex-arch-en-name">2. Control Plane</span><span class="dex-arch-en-note">business state, routing, authorization, and settlement</span>
-          </div>
-          <div class="dex-arch-en-grid c4">
-            <div class="dex-arch-en-box">
-              Bot &amp; Settings<small>models, instructions, channels</small>
-            </div>
-            <div class="dex-arch-en-box hi">
-              Session &amp; Inbox<small>submissions, admission, settle</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Board &amp; Tasks<small>Task ledger, event_holds, wakes</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Automations &amp; QA<small>runs, results, ask_user</small>
-            </div>
-          </div>
+        <div class="dex-bnd-en-db">
+          agents/&lt;id&gt;/state.sqlite<small>Engine-only store: pi.inbox, runs, transcripts, tool calls (business never opens it)</small>
         </div>
-        <div class="dex-arch-en-layer exec">
-          <div class="dex-arch-en-head">
-            <span class="dex-arch-en-name">3. Execution Plane (internal/engine)</span><span class="dex-arch-en-note">one PiG Harness per open Bot; typed Go calls only</span>
+      </div>
+    </div>
+    <div class="dex-bnd-en-bridge">
+      Contract Across Boundary 1: <span>Control calls Engine via typed Go APIs with stable request_id — two stores never share a transaction.</span>
+    </div>
+    <div class="dex-bnd-en-bottom">
+      <div class="dex-bnd-en-strip deliv">
+        <div class="dex-bnd-en-shead">Boundary 2 · Decoupled Delivery</div>
+        <div class="dex-bnd-en-sgrid c2">
+          <div class="dex-bnd-en-chip">
+            Live SSE Hub<small>Direct Engine watch → Web UI</small>
           </div>
-          <div class="dex-arch-en-grid c3">
-            <div class="dex-arch-en-box hi">
-              PiG Harness &amp; pi.inbox<small>QueueAll turns, transcripts, retries</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Model Catalog &amp; ACP<small>built-in, custom, fallback, local CLI</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Tools, Skills &amp; MCP<small>scoped per Main / Child / Automation</small>
-            </div>
-          </div>
-        </div>
-        <div class="dex-arch-en-layer data">
-          <div class="dex-arch-en-head">
-            <span class="dex-arch-en-name">4. Data &amp; Memory</span><span class="dex-arch-en-note">strict data ownership across two SQLite stores and Git memory</span>
-          </div>
-          <div class="dex-arch-en-grid c3">
-            <div class="dex-arch-en-box hi">
-              control.sqlite<small>Bots, Sessions, submissions, Tasks, Outbox</small>
-            </div>
-            <div class="dex-arch-en-box hi">
-              agents/&lt;id&gt;/state.sqlite<small>Engine-only: pi.inbox, runs, transcripts</small>
-            </div>
-            <div class="dex-arch-en-box">
-              memory/ Git Repo<small>Shared MEMORY.md + per-Bot memory</small>
-            </div>
-          </div>
-        </div>
-        <div class="dex-arch-en-layer run">
-          <div class="dex-arch-en-head">
-            <span class="dex-arch-en-name">5. Runners</span><span class="dex-arch-en-note">Session-level tool execution host; never falls back silently</span>
-          </div>
-          <div class="dex-arch-en-grid c4">
-            <div class="dex-arch-en-box">
-              Local Runner<small>control host, POSIX Setsid</small>
-            </div>
-            <div class="dex-arch-en-box">
-              SSH Machine<small>shared SSH, login PATH</small>
-            </div>
-            <div class="dex-arch-en-box">
-              Outbound Machine<small>dex-agent reverse WS RPC</small>
-            </div>
-            <div class="dex-arch-en-box">
-              E2B Sandbox<small>Cloud or local Docker/VM</small>
-            </div>
+          <div class="dex-bnd-en-chip">
+            Outbox Senders<small>Ordered per-peer Channel retry</small>
           </div>
         </div>
       </div>
-      <aside class="dex-arch-en-wing">
-        <div class="dex-arch-en-wing-head">Guarantees &amp; Trust</div>
-        <div class="dex-arch-en-wing-items">
-          <div class="dex-arch-en-wing-item">
-            Dual-DB Boundary<small>Business services never open state.sqlite</small>
-          </div>
-          <div class="dex-arch-en-wing-item">
-            Stable request_id<small>Crash recovery reconciles without duplicate runs</small>
-          </div>
-          <div class="dex-arch-en-wing-item">
-            Control-Host Secrets<small>Vault decryption, MCP &amp; memory stay on host</small>
-          </div>
-          <div class="dex-arch-en-wing-item">
-            Maintenance Gate<small>Quiesces admission for safe upgrades &amp; archive</small>
-          </div>
+      <div class="dex-bnd-en-strip run">
+        <div class="dex-bnd-en-shead">
+          Boundary 3 · Session Runner (Vault / Memory / MCP stay on Control Host)
         </div>
-        <div class="dex-arch-en-wing-foot">
-          Enforced at transaction and admission boundaries across all layers.
+        <div class="dex-bnd-en-sgrid c4">
+          <div class="dex-bnd-en-chip">Local<small>POSIX Setsid</small></div>
+          <div class="dex-bnd-en-chip">SSH<small>Shared tunnel</small></div>
+          <div class="dex-bnd-en-chip">dex-agent<small>Reverse WS</small></div>
+          <div class="dex-bnd-en-chip">E2B<small>Sandbox VM</small></div>
         </div>
-      </aside>
-    </div>
-    <div class="dex-arch-en-foot">
-      <i></i><span>Left and right rails span the full process lifecycle; blue-bordered boxes mark the core durable path</span><i></i>
+      </div>
     </div>
   </section>
 </div>

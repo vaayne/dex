@@ -1,174 +1,110 @@
-<div style="max-width: 1140px; box-sizing: border-box; position: relative;">
+<div style="max-width: 1120px; box-sizing: border-box; position: relative;">
   <style>
-    .dex-arch-zh { background: #f8fafc; padding: 24px; color: #1f2937; }
-    .dex-arch-zh-title { margin: 0 0 4px; text-align: center; font-size: 24px; font-weight: 700; }
-    .dex-arch-zh-sub { margin: 0 0 18px; text-align: center; font-size: 13px; color: #676f7e; }
-    .dex-arch-zh-body { display: grid; grid-template-columns: 205px 1fr 205px; gap: 12px; align-items: stretch; }
-    .dex-arch-zh-wing { display: flex; flex-direction: column; padding: 12px; border-radius: 6px; background: #dfe5fb; border: 2px solid #334155; }
-    .dex-arch-zh-wing-head { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-align: center; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid #5b6b8c; }
-    .dex-arch-zh-wing-items { display: grid; gap: 8px; flex: 1; align-content: start; }
-    .dex-arch-zh-wing-item { padding: 8px 9px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 1.35; text-align: center; }
-    .dex-arch-zh-wing-item small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 2px; }
-    .dex-arch-zh-wing-foot { margin-top: 10px; padding-top: 8px; border-top: 1px solid #5b6b8c; font-size: 10px; color: #676f7e; text-align: center; line-height: 1.4; }
-    .dex-arch-zh-core { display: grid; gap: 8px; align-content: stretch; }
-    .dex-arch-zh-layer { padding: 10px 12px; border-radius: 5px; border: 1px solid #5b6b8c; }
-    .dex-arch-zh-layer.entry { background: #d9e3f4; }
-    .dex-arch-zh-layer.ctrl { background: #d4eded; }
-    .dex-arch-zh-layer.exec { background: #e5defb; }
-    .dex-arch-zh-layer.data { background: #daeedd; }
-    .dex-arch-zh-layer.run { background: #e7e1dc; }
-    .dex-arch-zh-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-    .dex-arch-zh-name { font-size: 12px; font-weight: 700; }
-    .dex-arch-zh-note { font-size: 10.5px; color: #676f7e; }
-    .dex-arch-zh-grid { display: grid; gap: 6px; }
-    .dex-arch-zh-grid.c3 { grid-template-columns: repeat(3, 1fr); }
-    .dex-arch-zh-grid.c4 { grid-template-columns: repeat(4, 1fr); }
-    .dex-arch-zh-box { padding: 7px 8px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11.5px; font-weight: 600; line-height: 1.35; text-align: center; }
-    .dex-arch-zh-box small { display: block; font-size: 9.5px; font-weight: 400; color: #676f7e; margin-top: 2px; }
-    .dex-arch-zh-box.hi { border: 2px solid #265aac; }
-    .dex-arch-zh-foot { margin-top: 12px; display: flex; align-items: center; gap: 10px; justify-content: center; font-size: 11px; color: #676f7e; }
-    .dex-arch-zh-foot i { display: block; flex: 0 0 70px; height: 0; border-top: 2px solid #334155; }
+    .dex-bnd-zh { background: #f8fafc; padding: 24px; color: #1f2937; }
+    .dex-bnd-zh-title { margin: 0 0 4px; text-align: center; font-size: 24px; font-weight: 700; }
+    .dex-bnd-zh-sub { margin: 0 0 18px; text-align: center; font-size: 13px; color: #676f7e; }
+    .dex-bnd-zh-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    .dex-bnd-zh-panel { padding: 14px; border-radius: 6px; border: 2px solid #5b6b8c; display: flex; flex-direction: column; gap: 10px; }
+    .dex-bnd-zh-panel.ctrl { background: #d4eded; border-color: #265aac; }
+    .dex-bnd-zh-panel.exec { background: #e5defb; border-color: #5b6b8c; }
+    .dex-bnd-zh-phead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .dex-bnd-zh-pname { font-size: 13.5px; font-weight: 700; }
+    .dex-bnd-zh-ptag { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: #ffffff; border: 1px solid #5b6b8c; color: #265aac; }
+    .dex-bnd-zh-items { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .dex-bnd-zh-box { padding: 9px 10px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
+    .dex-bnd-zh-box small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 2px; }
+    .dex-bnd-zh-db { padding: 10px 12px; background: #daeedd; border: 2px solid #265aac; border-radius: 5px; font-size: 12px; font-weight: 700; text-align: center; margin-top: auto; }
+    .dex-bnd-zh-db small { display: block; font-size: 10px; font-weight: 400; color: #1f2937; margin-top: 2px; }
+    .dex-bnd-zh-bridge { padding: 8px 14px; margin-bottom: 14px; border-radius: 5px; background: #dfe5fb; border: 1px solid #265aac; text-align: center; font-size: 11.5px; font-weight: 600; }
+    .dex-bnd-zh-bridge span { font-weight: 400; color: #676f7e; }
+    .dex-bnd-zh-bottom { display: grid; grid-template-columns: 1fr 1.35fr; gap: 14px; }
+    .dex-bnd-zh-strip { padding: 12px 14px; border-radius: 6px; border: 1px solid #5b6b8c; }
+    .dex-bnd-zh-strip.deliv { background: #d9e3f4; }
+    .dex-bnd-zh-strip.run { background: #e7e1dc; }
+    .dex-bnd-zh-shead { font-size: 11.5px; font-weight: 700; margin-bottom: 8px; }
+    .dex-bnd-zh-sgrid { display: grid; gap: 7px; }
+    .dex-bnd-zh-sgrid.c2 { grid-template-columns: repeat(2, 1fr); }
+    .dex-bnd-zh-sgrid.c4 { grid-template-columns: repeat(4, 1fr); }
+    .dex-bnd-zh-chip { padding: 7px 8px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11px; font-weight: 600; text-align: center; line-height: 1.3; }
+    .dex-bnd-zh-chip small { display: block; font-size: 9.5px; font-weight: 400; color: #676f7e; margin-top: 2px; }
   </style>
-  <section class="dex-arch-zh">
-    <h1 class="dex-arch-zh-title">Dex 系统分层架构全景</h1>
-    <p class="dex-arch-zh-sub">
-      单 Go 进程 (cmd/dex) · 五层清晰解耦 · 双 SQLite 数据分治 · 左右两翼横切能力
+  <section class="dex-bnd-zh">
+    <h1 class="dex-bnd-zh-title">Dex 核心架构：三条不可妥协的硬边界</h1>
+    <p class="dex-bnd-zh-sub">
+      单 Go 进程 (cmd/dex) 内部按“双库数据归属 · 投递解耦 · 执行宿主隔离”清晰切分
     </p>
-    <div class="dex-arch-zh-body">
-      <aside class="dex-arch-zh-wing">
-        <div class="dex-arch-zh-wing-head">投递与实时流</div>
-        <div class="dex-arch-zh-wing-items">
-          <div class="dex-arch-zh-wing-item">
-            Live SSE 实时流<small>直连引擎投影 (snapshot / item / append / run)</small>
+    <div class="dex-bnd-zh-grid">
+      <div class="dex-bnd-zh-panel ctrl">
+        <div class="dex-bnd-zh-phead">
+          <span class="dex-bnd-zh-pname">控制面 (Control Plane · 业务层)</span><span class="dex-bnd-zh-ptag">边界 1A</span>
+        </div>
+        <div class="dex-bnd-zh-items">
+          <div class="dex-bnd-zh-box">
+            Bot 与配置<small>模型、指令、渠道绑定、Vault</small>
           </div>
-          <div class="dex-arch-zh-wing-item">
-            Channel Outbox 投递<small>按 peer 严格保序、失败指数退避重试</small>
+          <div class="dex-bnd-zh-box">
+            Session 与 Inbox<small>submissions 收据、准入闸门、结算</small>
           </div>
-          <div class="dex-arch-zh-wing-item">
-            Webhook 入站缓冲<small>渠道回调异步落盘与去重</small>
+          <div class="dex-bnd-zh-box">
+            Board 与任务账本<small>Tasks、event_holds、防抖唤醒</small>
           </div>
-          <div class="dex-arch-zh-wing-item">
-            Web 显式通知<small>notify_user 写入 web_notifications</small>
+          <div class="dex-bnd-zh-box">
+            调度器与人工决策<small>Automations、Monitors、ask_user</small>
           </div>
         </div>
-        <div class="dex-arch-zh-wing-foot">
-          与模型执行解耦，慢客户端或网络抖动绝不阻塞运行。
+        <div class="dex-bnd-zh-db">
+          control.sqlite<small>全部业务事实、收据、Board 状态与 Outbox 队列的唯一数据源</small>
         </div>
-      </aside>
-      <div class="dex-arch-zh-core">
-        <div class="dex-arch-zh-layer entry">
-          <div class="dex-arch-zh-head">
-            <span class="dex-arch-zh-name">1. 触发与入口层</span><span class="dex-arch-zh-note">所有外部与内部事件最终收敛为 Session 持久化输入</span>
+      </div>
+      <div class="dex-bnd-zh-panel exec">
+        <div class="dex-bnd-zh-phead">
+          <span class="dex-bnd-zh-pname">执行面 (Execution Plane · internal/engine)</span><span class="dex-bnd-zh-ptag">边界 1B</span>
+        </div>
+        <div class="dex-bnd-zh-items">
+          <div class="dex-bnd-zh-box">
+            PiG Harness (每 Bot 一个)<small>QueueAll 轮次、重试、Transcript</small>
           </div>
-          <div class="dex-arch-zh-grid c4">
-            <div class="dex-arch-zh-box">
-              Web / Native 客户端<small>HTTP API 与本地桥接</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              即时通讯渠道<small>Telegram / 飞书 / 微信</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              外部事件源 (Sources)<small>GitHub / Webhook / Email</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              调度器与内部唤醒<small>Automations / Monitors / Dreams</small>
-            </div>
+          <div class="dex-bnd-zh-box">
+            模型目录与本地 ACP<small>内置/自定义、自动回退、ACP CLI</small>
+          </div>
+          <div class="dex-bnd-zh-box">
+            工具、Skills 与 MCP<small>按 Main / Child / Automation 裁剪</small>
+          </div>
+          <div class="dex-bnd-zh-box">
+            memory/ Git 仓库<small>共享 MEMORY.md + Bot 私有目录</small>
           </div>
         </div>
-        <div class="dex-arch-zh-layer ctrl">
-          <div class="dex-arch-zh-head">
-            <span class="dex-arch-zh-name">2. 控制面业务层 (Control Plane)</span><span class="dex-arch-zh-note">负责配置、鉴权、路由与结算事务</span>
-          </div>
-          <div class="dex-arch-zh-grid c4">
-            <div class="dex-arch-zh-box">
-              Bot 与全局配置<small>模型、指令、渠道绑定</small>
-            </div>
-            <div class="dex-arch-zh-box hi">
-              Session 与 Inbox<small>submissions 收据、准入、结算</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              Board 与 Task 账本<small>任务状态、event_holds、防抖唤醒</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              Automation 与提问<small>定时结果、ask_user 阻塞决策</small>
-            </div>
-          </div>
+        <div class="dex-bnd-zh-db">
+          agents/&lt;id&gt;/state.sqlite<small>仅引擎可打开：pi.inbox、Runs、Transcript、工具调用（业务层绝不直读）</small>
         </div>
-        <div class="dex-arch-zh-layer exec">
-          <div class="dex-arch-zh-head">
-            <span class="dex-arch-zh-name">3. 执行引擎层 (internal/engine)</span><span class="dex-arch-zh-note">每个打开的 Bot 独立一个 PiG Harness</span>
+      </div>
+    </div>
+    <div class="dex-bnd-zh-bridge">
+      边界 1 契约：<span>控制面仅通过强类型 Go 接口 + 稳定 request_id 调用引擎，双库不共享事务，崩溃后按 request_id 自动对齐。</span>
+    </div>
+    <div class="dex-bnd-zh-bottom">
+      <div class="dex-bnd-zh-strip deliv">
+        <div class="dex-bnd-zh-shead">边界 2 · 投递与执行解耦</div>
+        <div class="dex-bnd-zh-sgrid c2">
+          <div class="dex-bnd-zh-chip">
+            Live SSE 实时流<small>直连引擎投影 → 浏览器</small>
           </div>
-          <div class="dex-arch-zh-grid c3">
-            <div class="dex-arch-zh-box hi">
-              PiG Harness 与 pi.inbox<small>QueueAll 轮次执行、Transcript、重试</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              模型目录与本地 ACP<small>内置/自定义 Provider、自动回退、ACP CLI</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              工具、Skills 与 MCP<small>按 Main / Child / Automation 裁剪权限</small>
-            </div>
-          </div>
-        </div>
-        <div class="dex-arch-zh-layer data">
-          <div class="dex-arch-zh-head">
-            <span class="dex-arch-zh-name">4. 存储与记忆层</span><span class="dex-arch-zh-note">双 SQLite 严格分治 + 全局 Git 记忆仓库</span>
-          </div>
-          <div class="dex-arch-zh-grid c3">
-            <div class="dex-arch-zh-box hi">
-              control.sqlite (业务库)<small>Bot / Session / submissions / Board / Outbox</small>
-            </div>
-            <div class="dex-arch-zh-box hi">
-              agents/&lt;id&gt;/state.sqlite<small>仅引擎可读写：pi.inbox / Runs / Transcript</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              memory/ Git 记忆库<small>全局共享 MEMORY.md + 各 Bot 独立记忆</small>
-            </div>
-          </div>
-        </div>
-        <div class="dex-arch-zh-layer run">
-          <div class="dex-arch-zh-head">
-            <span class="dex-arch-zh-name">5. Runner 执行宿主层</span><span class="dex-arch-zh-note">Session 级绑定命令与文件执行环境，绝不静默降级</span>
-          </div>
-          <div class="dex-arch-zh-grid c4">
-            <div class="dex-arch-zh-box">
-              Local Runner<small>本机执行，POSIX 进程组管控</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              SSH Machine<small>共享 SSH 连接、探测登录 PATH</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              Outbound Machine<small>dex-agent 反向 WebSocket RPC</small>
-            </div>
-            <div class="dex-arch-zh-box">
-              E2B Sandbox<small>云端或本地 Docker/VM 沙箱</small>
-            </div>
+          <div class="dex-bnd-zh-chip">
+            Outbox 渠道投递<small>按 peer 保序退避重试</small>
           </div>
         </div>
       </div>
-      <aside class="dex-arch-zh-wing">
-        <div class="dex-arch-zh-wing-head">可靠性与安全边界</div>
-        <div class="dex-arch-zh-wing-items">
-          <div class="dex-arch-zh-wing-item">
-            双库隔离原则<small>业务层绝不直接打开 state.sqlite</small>
-          </div>
-          <div class="dex-arch-zh-wing-item">
-            全局幂等 request_id<small>崩溃重启自动对齐，不丢不重</small>
-          </div>
-          <div class="dex-arch-zh-wing-item">
-            控制面密钥与记忆<small>Vault 解密、MCP、Memory 留在主机</small>
-          </div>
-          <div class="dex-arch-zh-wing-item">
-            维护租约与归档闸门<small>升级/归档前安全静默准入</small>
-          </div>
+      <div class="dex-bnd-zh-strip run">
+        <div class="dex-bnd-zh-shead">
+          边界 3 · Session 级 Runner 隔离（Vault / Memory / MCP 留在控制主机）
         </div>
-        <div class="dex-arch-zh-wing-foot">
-          在事务与准入边界强制执行，贯穿全部五层。
+        <div class="dex-bnd-zh-sgrid c4">
+          <div class="dex-bnd-zh-chip">Local<small>本机 Setsid</small></div>
+          <div class="dex-bnd-zh-chip">SSH<small>共享隧道</small></div>
+          <div class="dex-bnd-zh-chip">dex-agent<small>反向 WS</small></div>
+          <div class="dex-bnd-zh-chip">E2B<small>云/本地沙箱</small></div>
         </div>
-      </aside>
-    </div>
-    <div class="dex-arch-zh-foot">
-      <i></i><span>左右两翼横跨整个进程生命周期；蓝色粗框为核心持久化主链路</span><i></i>
+      </div>
     </div>
   </section>
 </div>

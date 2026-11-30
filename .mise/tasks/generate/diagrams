@@ -20,6 +20,8 @@ render_html_md() {
   trap - RETURN
 }
 
+render_html_md docs/assets/src/always-on-cycle.md docs/assets/always-on-cycle.png
+render_html_md docs/assets/src/always-on-cycle.zh.md docs/assets/always-on-cycle.zh.png
 render_html_md docs/assets/src/architecture.md docs/assets/architecture.png
 render_html_md docs/assets/src/architecture.zh.md docs/assets/architecture.zh.png
 render_html_md docs/assets/src/trigger-inbox-outbox.md docs/assets/trigger-inbox-outbox.png
