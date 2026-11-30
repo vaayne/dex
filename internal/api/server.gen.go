@@ -1977,6 +1977,18 @@ type ProviderModelsInput struct {
 	ProviderId *string `json:"providerId,omitempty"`
 }
 
+// QuietHours A daily window in local time. Set both times to an empty string to turn it off.
+type QuietHours struct {
+	// End Exclusive end time in HH:MM, or an empty string.
+	End string `json:"end"`
+
+	// Start Inclusive start time in HH:MM, or an empty string.
+	Start string `json:"start"`
+
+	// Timezone IANA time zone name. It can be empty when Quiet Hours are off.
+	Timezone string `json:"timezone"`
+}
+
 // Retry defines model for Retry.
 type Retry struct {
 	// At Time of the next attempt.
@@ -2269,6 +2281,9 @@ type Settings struct {
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`
+
+	// QuietHours A daily window in local time. Set both times to an empty string to turn it off.
+	QuietHours QuietHours `json:"quietHours"`
 }
 
 // SharedIntegrations defines model for SharedIntegrations.
@@ -3261,6 +3276,9 @@ type ListProviderModelsJSONRequestBody = ProviderModelsInput
 // SetProviderJSONRequestBody defines body for SetProvider for application/json ContentType.
 type SetProviderJSONRequestBody = ProviderInput
 
+// SetQuietHoursJSONRequestBody defines body for SetQuietHours for application/json ContentType.
+type SetQuietHoursJSONRequestBody = QuietHours
+
 // CreateRunnerJSONRequestBody defines body for CreateRunner for application/json ContentType.
 type CreateRunnerJSONRequestBody = RunnerInput
 
@@ -4203,6 +4221,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/providers/{providerId})
 	SetProvider(w http.ResponseWriter, r *http.Request, providerId string)
+
+	// (PUT /api/settings/quiet-hours)
+	SetQuietHours(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/settings/runners)
 	ListRunners(w http.ResponseWriter, r *http.Request)
@@ -7117,6 +7138,20 @@ func (siw *ServerInterfaceWrapper) SetProvider(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// SetQuietHours operation middleware
+func (siw *ServerInterfaceWrapper) SetQuietHours(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetQuietHours(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRunners operation middleware
 func (siw *ServerInterfaceWrapper) ListRunners(w http.ResponseWriter, r *http.Request) {
 
@@ -8362,6 +8397,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources", wrapper.ListSources)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{name}", wrapper.SetSourceEnabled)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
@@ -13878,6 +13914,59 @@ func (response SetProviderdefaultJSONResponse) VisitSetProviderResponse(w http.R
 	return err
 }
 
+type SetQuietHoursRequestObject struct {
+	Body *SetQuietHoursJSONRequestBody
+}
+
+type SetQuietHoursResponseObject interface {
+	VisitSetQuietHoursResponse(w http.ResponseWriter) error
+}
+
+type SetQuietHours200JSONResponse QuietHours
+
+func (response SetQuietHours200JSONResponse) VisitSetQuietHoursResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetQuietHours400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetQuietHours400JSONResponse) VisitSetQuietHoursResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetQuietHoursdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetQuietHoursdefaultJSONResponse) VisitSetQuietHoursResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRunnersRequestObject struct {
 }
 
@@ -16249,6 +16338,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/providers/{providerId})
 	SetProvider(ctx context.Context, request SetProviderRequestObject) (SetProviderResponseObject, error)
+
+	// (PUT /api/settings/quiet-hours)
+	SetQuietHours(ctx context.Context, request SetQuietHoursRequestObject) (SetQuietHoursResponseObject, error)
 
 	// (GET /api/settings/runners)
 	ListRunners(ctx context.Context, request ListRunnersRequestObject) (ListRunnersResponseObject, error)
@@ -19097,6 +19189,37 @@ func (sh *strictHandler) SetProvider(w http.ResponseWriter, r *http.Request, pro
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetProviderResponseObject); ok {
 		if err := validResponse.VisitSetProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetQuietHours operation middleware
+func (sh *strictHandler) SetQuietHours(w http.ResponseWriter, r *http.Request) {
+	var request SetQuietHoursRequestObject
+
+	var body SetQuietHoursJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetQuietHours(ctx, request.(SetQuietHoursRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetQuietHours")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetQuietHoursResponseObject); ok {
+		if err := validResponse.VisitSetQuietHoursResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

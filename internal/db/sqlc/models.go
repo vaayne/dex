@@ -271,6 +271,13 @@ type Monitor struct {
 	CheckEnv             string         `json:"check_env"`
 }
 
+type NotificationSetting struct {
+	ID                 int64  `json:"id"`
+	QuietHoursStart    string `json:"quiet_hours_start"`
+	QuietHoursEnd      string `json:"quiet_hours_end"`
+	QuietHoursTimezone string `json:"quiet_hours_timezone"`
+}
+
 type OnePassword struct {
 	ID                  int64  `json:"id"`
 	Mode                string `json:"mode"`
@@ -320,6 +327,7 @@ type OutboxMessage struct {
 	Error              string         `json:"error"`
 	CreatedAt          int64          `json:"created_at"`
 	DeliveredAt        sql.NullInt64  `json:"delivered_at"`
+	DeliverAfter       int64          `json:"deliver_after"`
 }
 
 type Provider struct {

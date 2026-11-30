@@ -132,7 +132,15 @@ approval, Dex denies it and ends the turn.
 Main and Web sessions display explicit `notify_user` output when the stored source
 submission has Web origin. The notice and source must belong to the requested
 session. An Automation does not get a Web timeline notification. A channel target
-on an eligible Web notification does not change its origin.
+on an eligible Web notification does not change its origin. Web notices appear
+at commit even when Quiet Hours delay the channel copy.
+
+Session selects the route, checks access, and decides which messages can wait.
+`notify_user` sends without delay if it sets a required channel reply, binds
+files for delivery, or has `urgent: true`. `internal/notify.EnqueueInTx` writes
+channel and Web receipts with the caller's transaction and checks for a replay
+before it replaces a pending notice on the same topic. It reads global Quiet
+Hours in that transaction.
 
 The Web stream reads a recent page from `web_notifications` when it connects.
 A committed notice wakes the stream. Older notices use a notification ID cursor

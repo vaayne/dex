@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/db"
@@ -28,6 +29,56 @@ func (b *orderTestTelegram) Send(_ context.Context, _, id string, _ channel.Part
 		return channel.Receipt{}, err
 	}
 	return channel.Receipt{MessageID: id}, nil
+}
+
+func TestUserChannelReplyPassesQuietHoursAlert(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	m := New(ctx, conn, nil, "bot", nil, nil, nil)
+	t.Cleanup(m.Close)
+	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	end := now.Add(8 * time.Hour)
+	bot := &orderTestTelegram{}
+	flush := func(want ...string) {
+		t.Helper()
+		bot.attempts = nil
+		if err := m.flush(ctx, "telegram", bot); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(bot.attempts, want) {
+			t.Fatalf("send attempts = %v, want %v", bot.attempts, want)
+		}
+	}
+
+	// Given an alert is deferred and two replies go to the same peer.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
+INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
+INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('bot', '123:fixture', '42');
+INSERT INTO outbox_messages (id, event_id, bot_id, session_id, kind, peer, channel_context, body, created_at, deliver_after)
+VALUES ('alert', 'remind:alert', 'bot', 1, 'automation', 'telegram:42', '{"accountId":"123"}', 'Alert', 1, ?),
+       ('first', 'reply:first', 'bot', 1, 'reply', 'telegram:42', '{"accountId":"123"}', 'First reply', 2, 0),
+       ('second', 'reply:second', 'bot', 1, 'reply', 'telegram:42', '{"accountId":"123"}', 'Second reply', 3, 0);`, end.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	// When delivery scans, the first reply can pass the alert. A retry still holds the second reply.
+	bot.fail = errors.New("temporary Telegram failure")
+	flush("first")
+	flush()
+	now = now.Add(5 * time.Second)
+	flush("first", "second")
+
+	// Then the alert sends when Quiet Hours end.
+	now = end.Add(-time.Millisecond)
+	flush()
+	now = end
+	flush("alert")
 }
 
 func TestUserChannelRepliesKeepInputOrderThroughStopAndRetry(t *testing.T) {

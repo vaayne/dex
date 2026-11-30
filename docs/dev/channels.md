@@ -405,6 +405,17 @@ The key `(event_id, channel, target)` identifies one message. An event can have 
 when the row is at least 24 hours old and has at least 20 attempts.
 No failure changes the destination. Feishu and WeChat use a stable key for retries. Telegram can duplicate a message if the platform accepts it before a crash and the receipt does not commit. The sender checks that the Outbox row is still pending immediately before each send. The Telegram policy binds callback buttons to the remote message in the same transaction that records confirmation.
 
+Global Quiet Hours are off by default. Read them in `GET /api/settings` and set
+an `HH:MM` window and IANA time zone with `PUT /api/settings/quiet-hours`. Empty
+start and end times turn the window off. The start is inclusive and the end is
+exclusive. A window can span midnight.
+
+For new Automation alerts and proactive notices that can wait, Dex saves the end
+of the current window as `deliver_after` in Unix milliseconds. A settings change
+does not change existing rows. Replies, questions, controls, feedback, and file
+deliveries do not wait. The sender skips deferred rows so they do not hold later
+replies to the same peer. Once a row can send, the existing retry order applies.
+
 Telegram and Feishu/Lark can show status on an authorized incoming message.
 `delivery` starts observing only after the input intent commits. The native
 submission must enter a run before processing appears. Success needs a settled
