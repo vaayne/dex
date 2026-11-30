@@ -13,6 +13,9 @@ func (a *Bots) modelsFor(botID string) durable.Models {
 	return &botModels{
 		Models:  a.Catalog.Models,
 		catalog: a.Catalog,
+		acp: func(ctx context.Context, model *ai.Model, ticket *acpTicket) *ai.AssistantMessageEventStream {
+			return a.streamAcp(ctx, botID, model, ticket)
+		},
 		fallback: func(ctx context.Context) ModelRef {
 			if a.config.FallbackModel == nil {
 				return ModelRef{}
@@ -28,6 +31,7 @@ func (a *Bots) modelsFor(botID string) durable.Models {
 type botModels struct {
 	*ai.Models
 	catalog  *Catalog
+	acp      func(context.Context, *ai.Model, *acpTicket) *ai.AssistantMessageEventStream
 	fallback func(context.Context) ModelRef
 }
 
@@ -47,8 +51,14 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 }
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
-	if model != nil && model.ProviderMeta.API == "acp" {
-		return acpProjection(model, request)
+	if len(request.Messages) == 1 {
+		if ticket, ok := request.Messages[0].(*acpTicket); ok {
+			// Even a model replaced mid-request must not see an ACP ticket.
+			return m.acp(ctx, model, ticket)
+		}
+	}
+	if isAcpModel(model) {
+		return rejectAcpRequest(model)
 	}
 	fbRef := m.fallback(ctx)
 	if model == nil || fbRef.ModelID == "" || (model.ProviderID() == fbRef.Provider && model.ID == fbRef.ModelID) {

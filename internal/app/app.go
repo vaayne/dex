@@ -232,8 +232,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
 		AcpTimeout: cfg.AcpTimeout,
-		AcpTurn: func(ctx context.Context, ref engine.Ref, requestID string) (string, string) {
-			return sessions.RunAcpTurn(ctx, ref, requestID)
+		AcpTurn: func(ctx context.Context, ref engine.Ref, requestID string, stream engine.AcpStream) (string, string) {
+			return sessions.RunAcpTurn(ctx, ref, requestID, stream)
 		},
 		FakeModel:       cfg.FakeModel,
 		FakeInputSuffix: session.BoundRoutineCheckSuffix,
