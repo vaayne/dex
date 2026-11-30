@@ -628,9 +628,25 @@ and queued input stay on the source Runner. A fork with no copied history
 gets no notice. A retry with the same ID must request the same Runner. It returns the saved
 fork even if that Runner is unavailable.
 
-A change of the Bot's Runner fails with 409 while sessions that follow it
-have queued input or running background commands. After the change, those
-sessions start in the new workspace with no cwd. The backend releases the bot's
-state in the earlier Runner. Explicit sessions keep their selection. An
-explicit E2B session that pinned the earlier default will use a new override
-sandbox, not the released default sandbox.
+A change of the Bot's Runner keeps a person's queued text messages without
+attachments when native execution has no record of them. Each message keeps
+its Session, request ID, receipt, source key, and order. After the change,
+dex retries admission on the new Runner. It does not copy files or change
+explicit Runner selections. Following Sessions and Automations clear their
+cwd and use the new workspace. The backend releases the earlier Runner as
+before. A Session that pinned the earlier default E2B Runner uses a separate
+sandbox after the change.
+
+A per-Bot fence orders the change with native admission and operations that
+can start work with the current setting. The change fails fast with 409 if
+one of those operations holds the fence. It reads the open Harness locally,
+without opening a Runner or holding the control writer. If a following
+Session has a native conversation but the Harness is not open, dex cannot
+verify the state and refuses the change. The write transaction verifies the
+same pending receipts and checks for other work again before it commits.
+
+Input that native execution accepted, an unsettled Stop, a starting or running
+Process, and a Process with an unknown outcome still block the change. A
+missing control admission marker does not prove that native execution did
+not accept the input. Messages with attachments and internal inputs must
+settle before the move.

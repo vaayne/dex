@@ -54,6 +54,11 @@ func (s *Service) resolveProjectPath(ctx context.Context, botID, runnerID, path 
 
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	conv, err := s.q.GetSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.BotID != botID) {
 		return "", ErrNotFound

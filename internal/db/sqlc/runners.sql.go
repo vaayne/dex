@@ -46,16 +46,36 @@ func (q *Queries) ClearDefaultSessionCwd(ctx context.Context, botID string) erro
 	return err
 }
 
+const countDefaultSessionUnknownProcesses = `-- name: CountDefaultSessionUnknownProcesses :one
+SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
+WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.state = 'unknown'
+`
+
+// Processes that a crash left without a known end can still run on the earlier Runner.
+func (q *Queries) CountDefaultSessionUnknownProcesses(ctx context.Context, botID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDefaultSessionUnknownProcesses, botID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countDefaultSessionWork = `-- name: CountDefaultSessionWork :one
 SELECT
     (SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
      WHERE c.bot_id = ?1 AND c.runner_id = '' AND s.status = 'pending')
     + (SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
        WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.state IN ('starting', 'running'))
+    + (SELECT count(*) FROM sessions c
+       WHERE c.bot_id = ?1 AND c.runner_id = '' AND c.abort_pending = 1)
+    + (SELECT count(*) FROM main_turn_stops m JOIN sessions c ON c.id = m.session_id
+       WHERE c.bot_id = ?1 AND c.runner_id = '')
 `
 
-// A change to the Bot's Runner waits for unsettled input and running Processes in
-// Sessions that follow it. This includes input that PiG accepted but has not run.
+// A change to the Bot's Runner waits for unsettled input, running Processes, and Stops in
+// Sessions that follow it. This includes input that PiG accepted but has not run. Session Stop
+// settles its receipts before the native stop ends, and a Main task Stop can resume the Inbox,
+// so abort_pending and main_turn_stops count until reconciliation ends them. Only pending
+// input can move with the change; see ListDefaultSessionPending.
 func (q *Queries) CountDefaultSessionWork(ctx context.Context, botID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countDefaultSessionWork, botID)
 	var column_1 int64
@@ -236,6 +256,94 @@ func (q *Queries) ListActiveBotsByRunner(ctx context.Context, runnerID string) (
 	for rows.Next() {
 		var i ListActiveBotsByRunnerRow
 		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBotExecutions = `-- name: ListBotExecutions :many
+SELECT execution_id, runner_id FROM sessions
+WHERE bot_id = ?1 AND execution_id IS NOT NULL
+`
+
+type ListBotExecutionsRow struct {
+	ExecutionID sql.NullInt64 `json:"execution_id"`
+	RunnerID    string        `json:"runner_id"`
+}
+
+// The native conversations of a Bot's Sessions, with their explicit Runner selection.
+func (q *Queries) ListBotExecutions(ctx context.Context, botID string) ([]ListBotExecutionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBotExecutions, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBotExecutionsRow{}
+	for rows.Next() {
+		var i ListBotExecutionsRow
+		if err := rows.Scan(&i.ExecutionID, &i.RunnerID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDefaultSessionPending = `-- name: ListDefaultSessionPending :many
+SELECT s.id, s.session_id, s.kind, s.producer, s.attachments, s.admitted_at, s.stop_requested,
+    s.parent_request_id, c.execution_id
+FROM submissions s JOIN sessions c ON c.id = s.session_id
+WHERE c.bot_id = ?1 AND c.runner_id = '' AND s.status = 'pending'
+ORDER BY s.rowid
+`
+
+type ListDefaultSessionPendingRow struct {
+	ID              string         `json:"id"`
+	SessionID       int64          `json:"session_id"`
+	Kind            string         `json:"kind"`
+	Producer        string         `json:"producer"`
+	Attachments     string         `json:"attachments"`
+	AdmittedAt      sql.NullInt64  `json:"admitted_at"`
+	StopRequested   int64          `json:"stop_requested"`
+	ParentRequestID sql.NullString `json:"parent_request_id"`
+	ExecutionID     sql.NullInt64  `json:"execution_id"`
+}
+
+// The pending input of the Sessions that follow the Bot's Runner, in receipt order.
+func (q *Queries) ListDefaultSessionPending(ctx context.Context, botID string) ([]ListDefaultSessionPendingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDefaultSessionPending, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDefaultSessionPendingRow{}
+	for rows.Next() {
+		var i ListDefaultSessionPendingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.Kind,
+			&i.Producer,
+			&i.Attachments,
+			&i.AdmittedAt,
+			&i.StopRequested,
+			&i.ParentRequestID,
+			&i.ExecutionID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

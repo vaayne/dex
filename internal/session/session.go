@@ -151,9 +151,10 @@ type Service struct {
 	background    *background.Manager
 	tasks         *tasksvc.Service
 
-	admissionMu    sync.RWMutex            // receipt changes, withdrawals and maintenance lease confirmation
-	delivery       map[int64]*deliveryGate // One entry per Session that used a gate since startup.
-	coordinationMu sync.Mutex              // delivery registry, worker registration, and Run shutdown
+	admissionMu    sync.RWMutex             // receipt changes, withdrawals and maintenance lease confirmation
+	delivery       map[int64]*deliveryGate  // One entry per Session that used a gate since startup.
+	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
+	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
 
 	retryMu    sync.Mutex
 	retryTimer *time.Timer
@@ -167,7 +168,7 @@ type Service struct {
 // New connects durable business receipts to native execution.
 func New(db *sql.DB, bots *engine.Bots, now func() time.Time, notify func(string), changed func(int64)) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate)}
+	return &Service{db: db, q: sqlc.New(db), engine: bots, now: now, notify: notify, changed: changed, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel, delivery: make(map[int64]*deliveryGate), rebind: make(map[string]*sync.RWMutex)}
 }
 
 // Run reconciles receipts at startup and after a failed cross-store write.
@@ -815,6 +816,14 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
+	// The fence covers the bot read, native creation, preparation, and the admission marker, so
+	// a change of the default Runner never sees this input half admitted. The retry after a
+	// change wakes it again.
+	release, err := s.enterNative(p.BotID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	bot, err := s.q.GetBot(ctx, p.BotID)
 	if err != nil {
 		return err

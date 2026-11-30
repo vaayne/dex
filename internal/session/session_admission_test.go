@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
 )
 
@@ -232,5 +233,45 @@ func TestUserSameBotSessionsAdmitWhileChildWaitsForEnvironment(t *testing.T) {
 	}
 	if _, err := r.q.GetSubmissionBySource(ctx, sql.NullString{String: "result:" + first, Valid: true}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
+	t.Parallel()
+	// Given the first receipt of a cold bot is already trying to open its Runner.
+	gate := &gatedOpen{entered: make(chan struct{}), release: make(chan struct{})}
+	r := startNative(t, "echo", func(p runner.Provider) runner.Provider { gate.Provider = p; return gate })
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
+	if err := r.service.AcceptMessage(t.Context(), "bot", "telegram:7", "first-on-old-runner", Message{Content: "one answer"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.q.GetSubmissionBySource(t.Context(), sql.NullString{String: "first-on-old-runner", Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runReconciler(t, r)
+	select {
+	case <-gate.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first input did not reach Runner preparation")
+	}
+
+	// When the owner tries to switch, the settings transaction cannot run or wait for the old Runner.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	called := false
+	err = r.service.ChangeDefaultRunner(ctx, "bot", runner.LocalID, func(map[string]bool) error {
+		called = true
+		return nil
+	})
+	if called || !errors.Is(err, engine.ErrBusy) {
+		t.Fatalf("the switch must refuse active preparation: called=%t, err=%v", called, err)
+	}
+
+	// Then the original receipt alone runs when Runner preparation can continue.
+	release()
+	if sub := awaitReceipt(t, r, id); sub.Status != "done" || sub.Answer.String != "echo: one answer" {
+		t.Fatalf("input outcome after the refused switch: %+v", sub)
 	}
 }

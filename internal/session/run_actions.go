@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -30,6 +31,11 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 		return err
 	}
 	defer unlock()
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	if err := requireAcpUnlocked(ctx, s.q, sessionID); err != nil {
 		return err
 	}
@@ -73,6 +79,11 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 		return err
 	}
 	defer unlock()
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	if err := requireAcpUnlocked(ctx, s.q, sessionID); err != nil {
 		return err
 	}

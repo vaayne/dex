@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -253,6 +254,11 @@ var ErrSettingsForbidden = errors.New("this session is read-only; its model cann
 
 // SetSession replaces the settings that the session overrides. The next message of the session uses them.
 func (s *Service) SetSession(ctx context.Context, botID string, sessionID int64, c Settings) error {
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	return s.setSession(ctx, botID, sessionID, func(Settings) Settings { return c })
 }
 
