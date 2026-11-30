@@ -70,7 +70,7 @@ export function ProviderModels({
   ];
 
   const pending = !!input && (requested ? listing.isFetching : !isAcp);
-  // An ACP probe lists only the default model. Keep manual entry available for custom IDs.
+  // Keep manual entry available if the CLI does not report a model ID.
   const showField = isAcp || rows.length > 8 || (!!input && !pending && !listed.length);
   const needle = text.trim();
 

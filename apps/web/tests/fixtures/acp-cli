@@ -2,25 +2,47 @@
 set -eu
 
 reply() { printf '%s\n' "$1"; }
+config() {
+  printf '%s' '[{"id":"fixture-model","category":"model","type":"select","name":"Model","currentValue":"'"$model"'","options":[{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},'
+  printf '%s' '{"id":"fixture-thinking","category":"thought_level","type":"select","name":"Thinking","currentValue":"'"$thinking"'","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},'
+  printf '%s' '{"id":"fixture-mode","category":"mode","type":"select","name":"Mode","currentValue":"'"$mode"'","options":[{"value":"default","name":"Default","description":"Ask before making changes"},{"value":"auto","name":"Auto","description":"Apply changes automatically"}]}]'
+}
 session=
+model=model-b
+thinking=low
+mode=default
 while IFS= read -r request; do
+  id=${request#*'"id":'}
+  id=${id%%,*}
   case "$request" in
     *'"method":"initialize"'*)
-      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}' ;;
+      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}}" ;;
     *'"method":"session/new"'*)
       session=new
-      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"browser-fixture"}}' ;;
+      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"browser-fixture\",\"configOptions\":$(config)}}" ;;
     *'"method":"session/load"'*'"sessionId":"browser-fixture"'*)
       session=loaded
-      reply '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
-    *'"method":"session/prompt"'*)
+      model=model-a
+      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":$(config)}}" ;;
+    *'"method":"session/set_config_option"'*'"sessionId":"browser-fixture"'*)
+      case "$request" in
+        *'"configId":"fixture-model"'*'"value":"model-a"'*) model=model-a ;;
+        *'"configId":"fixture-model"'*'"value":"model-b"'*) model=model-b ;;
+        *'"configId":"fixture-thinking"'*'"value":"low"'*) thinking=low ;;
+        *'"configId":"fixture-thinking"'*'"value":"high"'*) thinking=high ;;
+        *'"configId":"fixture-mode"'*'"value":"default"'*) mode=default ;;
+        *'"configId":"fixture-mode"'*'"value":"auto"'*) mode=auto ;;
+        *) exit 1 ;;
+      esac
+      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":$(config)}}" ;;
+    *'"method":"session/prompt"'*'"sessionId":"browser-fixture"'*)
       case "$session:$request" in
         new:*'"text":"ACP turn one"'*) answer='ACP created the session' ;;
         loaded:*'"text":"ACP turn two"'*) answer='ACP loaded the same session' ;;
         *) exit 1 ;;
       esac
-      reply "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"browser-fixture\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$answer\"}}}}"
-      reply '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}' ;;
+      reply "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"browser-fixture\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$answer: $model, $thinking, $mode\"}}}}"
+      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"end_turn\"}}" ;;
     *) exit 1 ;;
   esac
 done

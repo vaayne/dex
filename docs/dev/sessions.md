@@ -78,12 +78,12 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## Local ACP CLI providers
 
-In **Settings → Providers → Add provider**, select **Custom endpoint**. Set
-**API** to **Local CLI (ACP)**. Enter a trusted executable name from the Dex
-host PATH or an absolute path. Do not include spaces or arguments. For
-provider ID `agy`, an empty command uses `agy`. Dex starts the CLI with the
-`acp` subcommand under the Dex host user's permissions and CLI login. It does
-not use a shell, base URL, or API key.
+In **Settings → Providers → Add provider**, select **Local CLI**. Select
+**Antigravity (agy)** to fill in the provider name, ID, and command. For other
+providers, select **Custom CLI**. Enter a trusted executable name from the
+Dex host PATH or an absolute path. Do not include spaces or arguments.
+Dex starts the CLI with the `acp` subcommand under the Dex host user's
+permissions and CLI login. It does not use a shell, base URL, or API key.
 
 Select **Load models** to check the CLI. Dex sends ACP v1 `initialize` and
 requires support for `session/load`. With **All models** enabled, saving
@@ -100,10 +100,12 @@ under `<data dir>/agents/<bot-id>/workspace`.
 The first ACP turn binds the Dex Session to one CLI Session and pins the
 provider, Local Runner, and canonical project path. Later turns start
 a new CLI process and load the same CLI Session ID on the same host and user
-home. If loading fails, Dex does not create a replacement. The Session
-settings API can change the model, thinking level, or mode without changing
-providers. Before each prompt, Dex sends these choices if the CLI offers them
-as session configuration options. The locked Session does not support Clear,
+home. If loading fails, Dex does not create a replacement. In the Web composer,
+use the model picker to change the model or thinking level. If the provider
+reports modes, use the mode menu to select one. These controls stay available
+after the Session locks. Start a new Session to change providers. Before each
+prompt, Dex sends these choices if the CLI offers them as session configuration
+options. The locked Session does not support Clear,
 Compact, Fork, or Retry. One follow-up can wait in the native queue while the
 CLI runs. ACP does not support steering an active turn.
 
