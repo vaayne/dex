@@ -9,22 +9,24 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // toolEnv is the base environment of all bots: the login shell environment, else the
 // fallback keys, plus the 1Password variables of the settings. One capture serves all bots
 // until an edit of a shell rc file.
 type toolEnv struct {
-	home     string
-	fallback map[string]string
-	capture  func(ctx context.Context, base map[string]string) (map[string]string, error)
-	mu       sync.Mutex
-	env      map[string]string
-	captured bool // a capture ran, also when it failed
-	rc       string
-	warning  string
-	op       OnePassword
-	opSet    int
+	home      string
+	fallback  map[string]string
+	capture   func(ctx context.Context, base map[string]string) (map[string]string, error)
+	mu        sync.Mutex
+	env       map[string]string
+	loginPath atomic.Pointer[string] // Last successful PATH, readable during a shell capture.
+	captured  bool                   // a capture ran, also when it failed
+	rc        string
+	warning   string
+	op        OnePassword
+	opSet     int
 }
 
 func newToolEnv(home string, fallback map[string]string, capture func(ctx context.Context, base map[string]string) (map[string]string, error)) *toolEnv {
@@ -60,6 +62,7 @@ func (t *toolEnv) load(ctx context.Context) (map[string]string, OnePassword) {
 		switch {
 		case err == nil:
 			t.env, t.captured, t.rc, t.warning = env, true, rc, ""
+			t.loginPath.Store(new(env["PATH"]))
 		case ctx.Err() == nil:
 			t.captured, t.rc = true, rc
 			if t.env != nil {

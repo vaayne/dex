@@ -78,12 +78,15 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## Local ACP CLI providers
 
-In **Settings → Providers → Add provider**, select **Local CLI**. Select
-**Antigravity (agy)** to fill in the provider name, ID, and command. For other
-providers, select **Custom CLI**. Enter a trusted executable name from the
-Dex host PATH or an absolute path. Do not include spaces or arguments.
-Dex starts the CLI with the `acp` subcommand under the Dex host user's
-permissions and CLI login. It does not use a shell, base URL, or API key.
+In **Settings → Providers → Add provider**, select **Local CLI**. Dex lists
+known CLIs on the host PATH without starting them. Select **Add** next to an
+installed CLI to save it and list its models. For an unlisted CLI, open
+**Add custom CLI**. Enter a trusted executable name from the host PATH or an
+absolute path. Do not include spaces or arguments.
+
+Dex uses the CLI's ACP startup command. For an unlisted CLI it uses the
+`acp` subcommand. The CLI runs with the Dex host user's permissions and CLI
+login. Dex does not use a shell, base URL, or API key.
 
 Select **Load models** to check the CLI. Dex sends ACP v1 `initialize` and
 requires support for `session/load`. With **All models** enabled, saving

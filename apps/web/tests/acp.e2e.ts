@@ -11,7 +11,7 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
 }) => {
   const name = `Browser ACP fixture ${Date.now()}`;
 
-  // Given the owner adds a Local CLI provider and discovers its models.
+  // Given Antigravity is on the host PATH, the owner can add it without entering any fields.
   await app.open("/settings");
   await screen.getByRole("navigation", "Settings pages").getByRole("link", "Providers").tap();
   await screen.getByRole("button", "Add provider", { exact: true }).tap();
@@ -19,12 +19,25 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
   await dialog.getByRole("button", "Custom endpoint", { exact: true }).tap();
   await expect(dialog.getByRole("option", /Local CLI/)).toHaveCount(0);
   await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+
+  const detected = dialog.getByRole("list", "Detected CLIs").getByRole("listitem").filter({
+    hasText: "Antigravity",
+  });
+
+  await expect(detected.getByText("Detected", { exact: true })).toBeVisible();
+  await expect(detected.getByText(/agy · .*\/fixtures\/bin\/agy$/)).toBeVisible();
   const cli = dialog.getByLabel("CLI command", { exact: true });
-  await dialog.getByRole("button", "Antigravity (agy)").tap();
-  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Antigravity");
-  await expect(dialog.getByLabel("Provider ID", { exact: true })).toHaveValue("agy");
-  await expect(cli).toHaveValue("agy");
-  await dialog.getByRole("button", "Custom CLI").tap();
+  await expect(cli).toHaveCount(0);
+  await detected.getByRole("button", "Add Antigravity", { exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(screen.getByRole("list", "Antigravity models")).toBeVisible();
+  await screen.getByRole("button", "Remove Antigravity", { exact: true }).tap();
+  await screen.getByRole("dialog", "Remove Antigravity?").getByRole("button", "Remove provider").tap();
+
+  // Then the owner can still enter a custom CLI and select its models.
+  await screen.getByRole("button", "Add provider", { exact: true }).tap();
+  await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+  await dialog.getByRole("button", "Add custom CLI", { exact: true }).tap();
   await expect(cli).toHaveValue("");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);

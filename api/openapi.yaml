@@ -4497,7 +4497,7 @@ components:
 
     Settings:
       type: object
-      required: [providers, builtins, apis]
+      required: [providers, builtins, apis, localClis]
       properties:
         providers:
           type: array
@@ -4511,6 +4511,22 @@ components:
           type: object
           description: The APIs of custom providers, ID → name.
           additionalProperties: { type: string }
+        localClis:
+          type: array
+          description: Known local ACP CLIs, with installed executables first.
+          items: { $ref: "#/components/schemas/LocalCLI" }
+
+    LocalCLI:
+      type: object
+      required: [id, name, command, detected]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        command: { type: string }
+        path:
+          type: string
+          description: Absolute executable path on the Dex host, if found.
+        detected: { type: boolean }
 
     OnePasswordMode:
       type: string

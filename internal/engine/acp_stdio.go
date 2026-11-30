@@ -119,13 +119,8 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			return "", "Could not clear the previous ACP process record."
 		}
 	}
-	login, _, _ := a.env.snapshot()
-	path := acpExecutablePath(login["PATH"], binding.Cwd)
+	path := a.Catalog.acpPath(binding.Cwd)
 	program, err := findACPProgram(binding.Command, path)
-	if (err != nil || len(path) == 0) && login["PATH"] != a.config.BaseEnv["PATH"] {
-		path = acpExecutablePath(a.config.BaseEnv["PATH"], binding.Cwd)
-		program, err = findACPProgram(binding.Command, path)
-	}
 	if err != nil {
 		return "", "ACP executable not found. Check the CLI path on the Dex host."
 	}
@@ -332,8 +327,10 @@ func acpExecutablePath(path, cwd string) []string {
 			continue
 		}
 		dir = filepath.Clean(dir)
-		if resolved, _ := filepath.EvalSymlinks(dir); dir == cwd || resolved == cwd {
-			continue
+		if cwd != "" {
+			if resolved, _ := filepath.EvalSymlinks(dir); dir == cwd || resolved == cwd {
+				continue
+			}
 		}
 		dirs = append(dirs, dir)
 	}
@@ -341,10 +338,16 @@ func acpExecutablePath(path, cwd string) []string {
 }
 
 func acpArgs(program string) []string {
-	if filepath.Base(program) == "agy" {
+	switch filepath.Base(program) {
+	case "agy":
 		return []string{"acp", "--disable-telemetry", "--cli_log_file", os.DevNull}
+	case "claude-code-acp", "claude-agent-acp", "codex-acp":
+		return nil
+	case "gemini":
+		return []string{"--acp"}
+	default:
+		return []string{"acp"}
 	}
-	return []string{"acp"}
 }
 
 func acpFailure(err error, fallback string) string {

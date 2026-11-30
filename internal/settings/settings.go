@@ -45,6 +45,8 @@ type Settings struct {
 	Builtins []engine.ProviderInfo `json:"builtins"`
 	// APIs are the APIs of custom providers: ID → name.
 	APIs map[string]string `json:"apis"`
+	// LocalCLIs are the known ACP CLIs and their status on this host.
+	LocalCLIs []engine.DetectedCLI `json:"localClis"`
 }
 
 // thinkingLevels are pi-ai's ModelThinkingLevel values. pi-ai sends the nearest level that the
@@ -110,6 +112,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 		Providers: providers,
 		Builtins:  builtins,
 		APIs:      APIs,
+		LocalCLIs: s.catalog.DetectLocalCLIs(),
 	}, nil
 }
 
@@ -278,7 +281,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 			return nil, err
 		}
 	}
-	models, err := engine.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command})
+	models, err := s.catalog.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

@@ -1656,6 +1656,17 @@ type ItemEvent struct {
 // ItemEventType defines model for ItemEvent.Type.
 type ItemEventType string
 
+// LocalCLI defines model for LocalCLI.
+type LocalCLI struct {
+	Command  string `json:"command"`
+	Detected bool   `json:"detected"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+
+	// Path Absolute executable path on the Dex host, if found.
+	Path *string `json:"path,omitempty"`
+}
+
 // McpCatalogEntry defines model for McpCatalogEntry.
 type McpCatalogEntry struct {
 	Addable     bool    `json:"addable"`
@@ -2252,6 +2263,9 @@ type Settings struct {
 
 	// Builtins All pi-ai built-in providers that take an API key.
 	Builtins []ProviderInfo `json:"builtins"`
+
+	// LocalClis Known local ACP CLIs, with installed executables first.
+	LocalClis []LocalCLI `json:"localClis"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`

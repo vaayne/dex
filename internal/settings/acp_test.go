@@ -14,6 +14,60 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
+func TestUserFindsInstalledLocalCLIs(t *testing.T) {
+	// Given executable CLIs, a non-executable file, and an executable only in the current directory.
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("opencode", []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	agy := filepath.Join(bin, "agy")
+	codex := filepath.Join(bin, "codex-acp")
+	for _, path := range []string{agy, codex} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n: > \"$0-ran\"\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "gemini"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "."+string(os.PathListSeparator)+bin)
+	ctx := t.Context()
+	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	bots, err := engine.New(engine.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bots.Close(context.WithoutCancel(ctx)) })
+
+	// When the owner reads Settings without adding a provider.
+	view, err := New(sqlc.New(conn), bots.Catalog, bots, nil).Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Then runnable files come first in registry order. Detection does not require a successful launch.
+	want := []engine.DetectedCLI{
+		{ID: "agy", Name: "Antigravity", Command: "agy", Path: agy, Detected: true},
+		{ID: "codex", Name: "Codex", Command: "codex-acp", Path: codex, Detected: true},
+		{ID: "claude-code", Name: "Claude Code", Command: "claude-code-acp"},
+		{ID: "gemini", Name: "Gemini CLI", Command: "gemini"},
+		{ID: "opencode-acp", Name: "OpenCode", Command: "opencode"},
+	}
+	if !slices.Equal(view.LocalCLIs, want) {
+		t.Fatalf("local CLIs = %+v, want %+v", view.LocalCLIs, want)
+	}
+	for _, path := range []string{agy, codex} {
+		if _, err := os.Stat(path + "-ran"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("reading settings must not run %s: %v", path, err)
+		}
+	}
+}
+
 func TestUserManagesLocalACPProvider(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

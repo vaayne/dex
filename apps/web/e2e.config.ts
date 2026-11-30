@@ -1,3 +1,5 @@
+import { delimiter } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { E2EConfig } from "e2e";
 import { web } from "@e2e-dev/web";
 
@@ -25,6 +27,9 @@ export default {
           cwd: "../..",
           env: {
             DEX_FAKE_MODEL: "1",
+            PATH: [fileURLToPath(new URL("./tests/fixtures/bin", import.meta.url)), process.env.PATH].join(
+              delimiter,
+            ),
           },
           startupTimeout: 60000,
           log: ".e2e/logs/app.log",

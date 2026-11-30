@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import type { Provider, Settings } from "../api/generated/types.gen";
+import type { LocalCli, Provider, Settings } from "../api/generated/types.gen";
 import { getSettingsQueryKey, setProviderMutation } from "../api/generated/@tanstack/react-query.gen";
 import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Modal } from "./dialog";
 import { Failure, Spinner } from "./feedback";
@@ -111,8 +112,11 @@ export function ProviderDialog({
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
   const isAcp = kind === "acp";
-  const cli = cliCommand(command, id);
-  const cliError = commandError(cli);
+  const detected = settings.localClis.filter((cli) => cli.detected);
+  const [customOpen, setCustomOpen] = useState<boolean | undefined>();
+  const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
+  const submittedCommand = cliCommand(command, id);
+  const cliError = commandError(submittedCommand);
 
   const save = useMutation({
     ...setProviderMutation(),
@@ -192,21 +196,27 @@ export function ProviderDialog({
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
-  function applyPreset(agy: boolean) {
-    setName(agy ? "Antigravity" : "");
-    setId(agy ? "agy" : "");
-    setCommand(agy ? "agy" : "");
-    setIdEdited(agy);
+  function addDetected(cli: LocalCli) {
+    // Keep the saved provider editable if model listing fails.
+    setName(cli.name);
+    setId(cli.id);
+    setCommand(cli.command);
+    setIdEdited(true);
     setAllModels(true);
     setModels([]);
     setTried(false);
+    setListingError("");
+    save.mutate({
+      path: { providerId: cli.id },
+      body: { name: cli.name, api: "acp", command: cli.command, models: [] },
+    });
   }
 
   function submit() {
     setTried(true);
     setListingError("");
 
-    if (!valid || save.isPending) return;
+    if (!showForm || !valid || save.isPending) return;
     save.mutate({
       path: { providerId: targetId },
       body:
@@ -214,7 +224,9 @@ export function ProviderDialog({
           ? { api: "", apiKey: key.trim() }
           : {
               name: name.trim(),
-              ...(isAcp ? { api: "acp", command: cli } : { api, baseUrl: url.trim(), apiKey: key.trim() }),
+              ...(isAcp
+                ? { api: "acp", command: submittedCommand }
+                : { api, baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
     });
@@ -233,12 +245,14 @@ export function ProviderDialog({
           <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
             {listingError ? "Close" : "Cancel"}
           </Button>
-          <Button onClick={submit} disabled={save.isPending}>
-            {save.isPending ? (
-              <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
-            ) : null}
-            {save.isPending ? "Saving and listing models…" : existing ? "Save changes" : "Save provider"}
-          </Button>
+          {showForm ? (
+            <Button onClick={submit} disabled={save.isPending}>
+              {save.isPending ? (
+                <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
+              ) : null}
+              {save.isPending ? "Saving and listing models…" : existing ? "Save changes" : "Save provider"}
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -257,6 +271,7 @@ export function ProviderDialog({
               options={kinds}
               value={kind}
               onChange={(value) => {
+                if (save.isPending) return;
                 setKind(value);
                 setKey("");
                 setAllModels(true);
@@ -265,6 +280,64 @@ export function ProviderDialog({
               }}
             />
             <p className="text-[12px] text-muted-foreground">{kindHints[kind]}</p>
+          </div>
+        ) : null}
+
+        {isAcp && !existing ? (
+          <div className="flex flex-col items-start gap-2">
+            {detected.length ? (
+              <>
+                <h3 className="text-[13px] font-medium">Detected on this host</h3>
+                <ul
+                  aria-label="Detected CLIs"
+                  className="w-full divide-y divide-border rounded-md border border-border"
+                >
+                  {detected.map((cli) => {
+                    const added = settings.providers.some((p) => p.id === cli.id);
+                    const adding = save.isPending && save.variables?.path.providerId === cli.id;
+
+                    return (
+                      <li key={cli.id} className="flex items-center gap-3 px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-medium">{cli.name}</span>
+                            <Badge variant="secondary">Detected</Badge>
+                          </div>
+                          <p className="break-all font-mono text-[11.5px] text-muted-foreground">
+                            {cli.path ? `${cli.command} · ${cli.path}` : cli.command}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="xs"
+                          aria-label={`${added ? "Added" : "Add"} ${cli.name}`}
+                          disabled={added || save.isPending}
+                          onClick={() => addDetected(cli)}
+                        >
+                          {adding ? <Spinner /> : null}
+                          {added ? "Added" : adding ? "Adding…" : "Add"}
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            ) : (
+              <p className="text-[12px] text-muted-foreground">
+                No known ACP CLIs found on the host PATH. You can add a custom CLI below.
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={showForm}
+              disabled={save.isPending}
+              onClick={() => setCustomOpen(!showForm)}
+            >
+              {showForm ? "Hide custom CLI" : "Add custom CLI"}
+            </Button>
           </div>
         ) : null}
 
@@ -294,19 +367,8 @@ export function ProviderDialog({
               )}
             </Field>
           )
-        ) : (
+        ) : showForm ? (
           <>
-            {isAcp && !existing ? (
-              <div role="group" aria-label="Preset" className="flex flex-wrap items-center gap-2">
-                <span className="text-[12px] text-muted-foreground">Preset</span>
-                <Button type="button" variant="secondary" size="xs" onClick={() => applyPreset(true)}>
-                  Antigravity (agy)
-                </Button>
-                <Button type="button" variant="secondary" size="xs" onClick={() => applyPreset(false)}>
-                  Custom CLI
-                </Button>
-              </div>
-            ) : null}
             <div className={existing ? "flex flex-col" : "grid gap-4 sm:grid-cols-2"}>
               <Field label="Name" error={show("name")}>
                 {({ id: field, describedBy, invalid }) => (
@@ -397,7 +459,7 @@ export function ProviderDialog({
               </>
             )}
           </>
-        )}
+        ) : null}
 
         {isAcp ? null : existing?.keySet && !replace ? (
           <SavedSecret
@@ -436,7 +498,7 @@ export function ProviderDialog({
           </Field>
         )}
 
-        {kind !== "builtin" ? (
+        {kind !== "builtin" && showForm ? (
           <ProviderModels
             key={kind}
             input={listInput}
