@@ -28,6 +28,8 @@ import (
 // Session is one conversation on one channel.
 type Session struct {
 	Cwd string
+	// LockedProvider is the ACP provider fixed by the first turn, or empty before binding.
+	LockedProvider string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
 	RunnerID   string
 	ID         int64
@@ -249,6 +251,10 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 	if err := s.reconcileStop(ctx, id); err != nil {
 		return err
 	}
+	gate := s.sessionGate(id)
+	if gate.acpBlocked.Load() {
+		return nil
+	}
 	pending, err := s.q.ListPendingSubmissions(ctx, id)
 	if err != nil {
 		return err
@@ -259,7 +265,7 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 				return err
 			}
 		}
-		if p.ID == until {
+		if p.ID == until || gate.acpBlocked.Load() {
 			break
 		}
 	}
@@ -414,6 +420,22 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		// The writer is held now. Input first makes an archive fail as busy; archive first ends here.
 		if err := db.RequireActive(ctx, q, botID); err != nil {
 			return 0, err
+		}
+		bot, err := q.GetBot(ctx, botID)
+		if err != nil {
+			return 0, err
+		}
+		options, err := s.admissionOptions(ctx, q, bot, conv)
+		if err != nil {
+			return 0, err
+		}
+		if options.ACP {
+			if len(m.Attachments) != 0 {
+				return 0, fmt.Errorf("%w: ACP sessions currently accept plain text only", engine.ErrInvalidInput)
+			}
+			if m.WhenBusy == "steer" {
+				m.WhenBusy = "followUp"
+			}
 		}
 		if m.SpeechSource != "" || m.AlbumSource != "" {
 			if s.checkStagedInputIn == nil {
@@ -679,12 +701,21 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 		}
 		stoppedByParent[id] = reached
 	}
+	bindings, err := s.q.ListAcpBindingsByBot(ctx, botID)
+	if err != nil {
+		return nil, err
+	}
+	providers := make(map[int64]string, len(bindings))
+	for _, binding := range bindings {
+		providers[binding.SessionID] = binding.ProviderID
+	}
 	sessions := make([]Session, len(rows))
 	for i, r := range rows {
 		sessions[i] = Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID], StoppedByParent: stoppedByParent[r.ID],
+			LockedProvider: providers[r.ID],
 		}
 		if r.BotID != botID {
 			sessions[i].BotID, sessions[i].BotName = r.BotID, r.BotName
@@ -756,8 +787,13 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	if err != nil {
 		return Session{}, err
 	}
+	provider, err := lockedProvider(ctx, s.q, id)
+	if err != nil {
+		return Session{}, err
+	}
 	c := Session{
-		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		LockedProvider: provider,
+		Cwd:            r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom: forkOrigin(r),
@@ -808,7 +844,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if conv.AbortPending != 0 {
 		return errStopPending
 	}
-	options := sessionOptions(bot, conv)
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return s.admissionError(ctx, p.ID, err)
+	}
 	if strings.HasPrefix(p.ChannelKey, dream.Channel) {
 		options.Instructions = dream.Instructions(p.BotID, options.Instructions)
 	}
@@ -840,6 +879,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	input := engine.Input{RequestID: p.ID, Content: p.Content, Kind: p.Kind, Origin: p.Origin, Source: source(p), Attachments: attachments, Options: options, Child: conv.ParentID.Valid, Automation: strings.HasPrefix(p.ChannelKey, "automation:"), Main: p.ChannelKey == MainKey, WhenBusy: p.WhenBusy}
+	if input.ACP && input.WhenBusy == "steer" {
+		input.WhenBusy = "followUp"
+	}
 	input.BeforeAdmission = func(ctx context.Context) error { return s.checkAdmission(ctx, p.ID) }
 	taskWake := p.Kind == "task_wake"
 	if taskWake {
@@ -884,7 +926,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if input.Child {
 		input.Changed = func() { s.signal(conv.ID) }
-		if Writable(conv.ChannelKey) {
+		if !input.ACP && Writable(conv.ChannelKey) {
 			input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{
 				SessionID: conv.ID, BotID: p.BotID,
 			})
@@ -894,6 +936,11 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		}
 	}
 	sub, err := s.engine.Submit(ctx, ref, input)
+	if errors.Is(err, engine.ErrAcpQueueFull) {
+		admissionErr = err
+		s.sessionGate(p.SessionID).acpBlocked.Store(true)
+		return nil
+	}
 	if err != nil {
 		admissionErr = err
 		if errors.Is(err, errInputSettled) {
@@ -932,10 +979,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return nil
 	}
 	started := s.startWorker(func() {
-		outcome, err := sub.Wait(s.ctx)
-		if err == nil {
-			err = s.settleNative(p.SessionID, p.ID, outcome)
-		}
+		err := s.settleNative(p.SessionID, p.ID, sub, input.ACP)
 		s.waiting.Delete(p.ID)
 		if err != nil && s.ctx.Err() == nil {
 			receiptTrace(p.SessionID, p.ID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
@@ -985,7 +1029,7 @@ func (s *Service) recordAdmission(ctx context.Context, q *sqlc.Queries, id strin
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) || errors.Is(err, ErrAcpRunner) || errors.Is(err, ErrAcpLocked) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err
@@ -1004,14 +1048,28 @@ func source(p sqlc.ListPendingSubmissionsRow) string {
 // settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt
 // first). Withdraw holds the Session delivery lock from the abort to the receipt write, so waiting for
 // the lock lets it finish first. The settlement then finds a withdrawn receipt and changes nothing,
-// so no "No answer" reply goes to the channel.
-func (s *Service) settleNative(sessionID int64, id string, event engine.Outcome) error {
-	if event.Status == "unanswered" && event.Reason == "aborted" {
+// so no "No answer" reply goes to the channel. ACP settlement also holds the gate so it cannot
+// release the queue slot before admission marks it full.
+func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submission, acp bool) error {
+	event, err := sub.Wait(s.ctx)
+	if acp || (event.Status == "unanswered" && event.Reason == "aborted") {
 		unlock, err := s.lockSession(s.ctx, sessionID)
 		if err != nil {
 			return err
 		}
 		defer unlock()
+		if acp {
+			s.sessionGate(sessionID).acpBlocked.Store(false)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if acp && (event.Reason == "model_error" || event.Reason == "interrupted") {
+		event.Reason, err = s.acpTurnFailure(s.ctx, id)
+		if err != nil {
+			return err
+		}
 	}
 	return s.settle(s.ctx, id, event)
 }

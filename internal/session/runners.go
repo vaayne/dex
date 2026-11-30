@@ -68,7 +68,14 @@ func effectiveRunner(bot sqlc.Bot, id string) string {
 // runnerID makes the session follow its bot. The selection clears the project of the session,
 // because a path of one environment means nothing in another.
 func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerID string) (Session, error) {
-	conv, err := s.q.GetSession(ctx, id)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return Session{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	conv, err := q.GetSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.BotID != botID) {
 		return Session{}, ErrNotFound
 	}
@@ -78,17 +85,23 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
 		return Session{}, ErrProjectForbidden
 	}
+	if err := requireAcpUnlocked(ctx, q, id); err != nil {
+		return Session{}, err
+	}
 	if runnerID != "" {
-		if err := checkRunner(ctx, s.q, runnerID); err != nil {
+		if err := checkRunner(ctx, q, runnerID); err != nil {
 			return Session{}, err
 		}
 	}
-	n, err := s.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: id, BotID: botID})
+	n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: id, BotID: botID})
 	if err != nil {
 		return Session{}, err
 	}
 	if n == 0 && conv.RunnerID != runnerID {
 		return Session{}, ErrRunnerLocked
+	}
+	if err := tx.Commit(); err != nil {
+		return Session{}, err
 	}
 	return s.Get(ctx, botID, id)
 }

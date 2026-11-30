@@ -7,7 +7,13 @@ SELECT * FROM acp_bindings WHERE session_id = ?;
 -- name: ListAcpBindingsByBot :many
 SELECT b.session_id, b.provider_id
 FROM acp_bindings b JOIN sessions s ON s.id = b.session_id
-WHERE s.bot_id = ?;
+LEFT JOIN sessions p ON p.id = s.parent_id
+WHERE s.bot_id = @bot_id OR p.bot_id = @bot_id;
+
+-- name: PinAcpSession :exec
+-- Save explicit settings so a later edit of the bot defaults cannot move this session.
+UPDATE sessions SET model_provider = @provider_id, model_id = @model_id, runner_id = @runner_id, cwd = @cwd
+WHERE id = @session_id;
 
 -- name: ClaimAcpCreation :execrows
 UPDATE acp_bindings SET creation_started = 1 WHERE session_id = ? AND creation_started = 0;

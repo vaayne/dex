@@ -234,6 +234,7 @@ func (s *Service) reconcileStop(ctx context.Context, id int64) error {
 		if err := s.q.FinishExecutionAbort(callCtx, id); err != nil {
 			return err
 		}
+		s.sessionGate(id).acpBlocked.Store(false)
 	}
 	pending, err := s.q.ListParentInputStops(ctx, id)
 	if err != nil {
@@ -252,6 +253,7 @@ func (s *Service) reconcileStop(ctx context.Context, id int64) error {
 			return err
 		}
 		if outcome != engine.Placed {
+			s.sessionGate(id).acpBlocked.Store(false)
 			s.signal(id)
 		}
 	}

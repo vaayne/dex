@@ -56,6 +56,8 @@ type Config struct {
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
 	FakeModel bool
+	// AcpTimeout limits one local CLI turn. Zero uses the engine default.
+	AcpTimeout time.Duration
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string
 	// SkillCatalogURL and McpRegistryURL set catalog origins for tests.
@@ -228,6 +230,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ExecEnv:    execProvider,
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
+		},
+		AcpTimeout: cfg.AcpTimeout,
+		AcpTurn: func(ctx context.Context, ref engine.Ref, requestID string) (string, string) {
+			return sessions.RunAcpTurn(ctx, ref, requestID)
 		},
 		FakeModel:       cfg.FakeModel,
 		FakeInputSuffix: session.BoundRoutineCheckSuffix,

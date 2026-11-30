@@ -136,6 +136,9 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 	if !c.Writable {
 		return ErrNotFound
 	}
+	if c.LockedProvider != "" {
+		return ErrAcpLocked
+	}
 	if sub, err := s.q.GetSubmission(ctx, requestID); err == nil {
 		if sub.SessionID != sessionID || sub.Kind != "context_reset" || sub.Content != handoff {
 			return ErrResetID
@@ -179,6 +182,9 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		}
 		if archived, err := q.SessionBotArchived(ctx, sessionID); err != nil || archived != 0 {
 			return cmp.Or(err, db.ErrBotArchived)
+		}
+		if err := requireAcpUnlocked(ctx, q, sessionID); err != nil {
+			return err
 		}
 		pending, err := q.CountPendingSession(ctx, sessionID)
 		if err != nil {
@@ -256,12 +262,42 @@ func (s *Service) SetSession(ctx context.Context, botID string, sessionID int64,
 	if !session.Writable && !strings.HasPrefix(session.ChannelKey, "automation:") {
 		return ErrSettingsForbidden
 	}
+	if session.LockedProvider != "" && c.Provider != "" && c.Provider != session.LockedProvider {
+		return ErrAcpLocked
+	}
 	if s.checkSettings != nil {
 		if err := s.checkSettings(ctx, c); err != nil {
 			return err
 		}
 	}
-	return s.q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	provider, err := lockedProvider(ctx, q, sessionID)
+	if err != nil {
+		return err
+	}
+	if provider != "" {
+		if c.Provider == "" && c.ModelID == "" {
+			bot, err := q.GetBot(ctx, botID)
+			if err != nil {
+				return err
+			}
+			// A bound session must keep its explicit model even if the bot still uses it.
+			c.Provider, c.ModelID = bot.ModelProvider, bot.ModelID
+		}
+		if c.Provider != provider {
+			return ErrAcpLocked
+		}
+	}
+	if err := q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{
 		ModelProvider: c.Provider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel, ID: sessionID, BotID: botID,
-	})
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -115,7 +115,8 @@ func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBindin
 const listAcpBindingsByBot = `-- name: ListAcpBindingsByBot :many
 SELECT b.session_id, b.provider_id
 FROM acp_bindings b JOIN sessions s ON s.id = b.session_id
-WHERE s.bot_id = ?
+LEFT JOIN sessions p ON p.id = s.parent_id
+WHERE s.bot_id = ?1 OR p.bot_id = ?1
 `
 
 type ListAcpBindingsByBotRow struct {
@@ -144,6 +145,31 @@ func (q *Queries) ListAcpBindingsByBot(ctx context.Context, botID string) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const pinAcpSession = `-- name: PinAcpSession :exec
+UPDATE sessions SET model_provider = ?1, model_id = ?2, runner_id = ?3, cwd = ?4
+WHERE id = ?5
+`
+
+type PinAcpSessionParams struct {
+	ProviderID string `json:"provider_id"`
+	ModelID    string `json:"model_id"`
+	RunnerID   string `json:"runner_id"`
+	Cwd        string `json:"cwd"`
+	SessionID  int64  `json:"session_id"`
+}
+
+// Save explicit settings so a later edit of the bot defaults cannot move this session.
+func (q *Queries) PinAcpSession(ctx context.Context, arg PinAcpSessionParams) error {
+	_, err := q.db.ExecContext(ctx, pinAcpSession,
+		arg.ProviderID,
+		arg.ModelID,
+		arg.RunnerID,
+		arg.Cwd,
+		arg.SessionID,
+	)
+	return err
 }
 
 const setAcpProcessGroup = `-- name: SetAcpProcessGroup :execrows
