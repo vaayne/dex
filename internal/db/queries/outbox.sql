@@ -8,20 +8,17 @@ WHERE session_id = @session_id AND peer = @peer
 -- name: InsertOutboxMessage :execrows
 INSERT INTO outbox_messages (
     id, event_id, bot_id, session_id, source_submission_id,
-    kind, peer, channel_context, topic_key, body, reason, status, created_at, delivered_at, rendered_message
+    kind, peer, channel_context, topic_key, body, reason, status, created_at, delivered_at, rendered_message, deliver_after
 ) VALUES (
     @id, @event_id, @bot_id, @session_id, @source_submission_id,
     @kind, @peer, coalesce(nullif(CAST(@channel_context AS TEXT), ''), '{}'),
-    @topic_key, @body, @reason, @status, @created_at, @delivered_at, @rendered_message
+    @topic_key, @body, @reason, @status, @created_at, @delivered_at, @rendered_message, @deliver_after
 )
 ON CONFLICT (event_id, channel, target) DO NOTHING;
 
--- name: GetOutboxByEvent :one
-SELECT * FROM outbox_messages WHERE event_id = @event_id AND peer = @peer;
-
 -- name: FindNotificationReceipt :one
--- A tool invocation chooses its destination once, even if settings change before replay.
-SELECT o.id FROM outbox_messages o WHERE o.event_id = @event_id AND o.kind = 'proactive'
+-- A notification event keeps its first destination, even if settings change before replay.
+SELECT o.id FROM outbox_messages o WHERE o.event_id = @event_id
 UNION ALL
 SELECT n.id FROM web_notifications n WHERE n.event_id = @event_id
 LIMIT 1;
@@ -49,6 +46,9 @@ UPDATE outbox_files SET outbox_id = 'file:' || id
 WHERE submission_id = @submission_id AND outbox_id IS NULL
   AND EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = 'file:' || outbox_files.id AND o.status = 'pending');
 
+-- name: HasUnboundOutboxFiles :one
+SELECT EXISTS (SELECT 1 FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL);
+
 -- name: DeleteUnboundOutboxFiles :exec
 DELETE FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL;
 
@@ -72,14 +72,15 @@ SELECT body FROM outbox_files WHERE operation_key = ? AND submission_id = ?;
 SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_files WHERE outbox_id = ?;
 
 -- name: ListPendingOutboxMessages :many
--- Pending Outbox rows are sent in input order. An earlier input without a terminal
--- reply can also hold the queue before it has an Outbox row.
+-- Deferred messages do not hold the queue. Keep rows with retry_at so the sender
+-- can hold later rows for the same peer. An earlier input without a terminal reply
+-- can also hold the queue before it has an Outbox row.
 SELECT o.*
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
 WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
-  AND o.bot_id = @bot_id AND o.channel = @channel
+  AND o.bot_id = @bot_id AND o.channel = @channel AND o.deliver_after <= @now
   AND (
       o.kind != 'reply'
       OR NOT EXISTS (
@@ -166,7 +167,7 @@ WHERE o.session_id = @session_id AND o.bot_id = @bot_id
 ORDER BY o.rowid DESC
 LIMIT @page_size;
 
--- name: SetRequiredChannelReply :exec
+-- name: SetRequiredChannelReply :execrows
 UPDATE submissions SET required_reply_id = @outbox_id
 WHERE id = @submission_id AND kind = 'message'
   AND (origin LIKE 'telegram:%' OR origin LIKE 'feishu:%');

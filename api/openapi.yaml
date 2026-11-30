@@ -988,6 +988,24 @@ paths:
               schema: { $ref: "#/components/schemas/Settings" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/quiet-hours:
+    put:
+      operationId: setQuietHours
+      description: Saves Quiet Hours for new channel notifications that can wait.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuietHours" }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuietHours" }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/onepassword:
     get:
       operationId: getOnePassword
@@ -4497,7 +4515,7 @@ components:
 
     Settings:
       type: object
-      required: [providers, builtins, apis, localClis]
+      required: [providers, builtins, apis, localClis, quietHours]
       properties:
         providers:
           type: array
@@ -4515,6 +4533,22 @@ components:
           type: array
           description: Known local ACP CLIs, with installed executables first.
           items: { $ref: "#/components/schemas/LocalCLI" }
+        quietHours: { $ref: "#/components/schemas/QuietHours" }
+
+    QuietHours:
+      type: object
+      description: A daily window in local time. Set both times to an empty string to turn it off.
+      required: [start, end, timezone]
+      properties:
+        start:
+          type: string
+          description: Inclusive start time in HH:MM, or an empty string.
+        end:
+          type: string
+          description: Exclusive end time in HH:MM, or an empty string.
+        timezone:
+          type: string
+          description: IANA time zone name. It can be empty when Quiet Hours are off.
 
     LocalCLI:
       type: object
