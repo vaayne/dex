@@ -90,67 +90,14 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	} else {
-		var target sessionEnv
-		envs := a.environments(ref.BotID)
-		if envs == nil {
-			return nil, ErrClosed
-		}
-		var envErr error
-		target, envErr = envs.session(ctx, ref.ID)
-		// Preserve the default's admission order: wait for it before checking
-		// the model. This keeps pending Main alerts across restarts too.
-		// An explicit selection may report unavailability through its tools,
-		// but attachments must wait until they can be staged there.
-		// A lease stays valid while its machine is offline, so check the machine here
-		// without waiting: the input stays in business storage until the machine is back.
-		if waits := target.ID == "" || len(input.Attachments) > 0 || input.RequireRunner; waits {
-			if envErr == nil && envs.status(ctx, target.ID) == "offline" {
-				envErr = fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
-			}
-			if envErr != nil {
-				return nil, envErr
-			}
-		}
-		if input.Model.ModelID == "" {
-			return nil, ErrNoModel
-		}
-		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
-			return nil, err
-		}
-		options := input.Options
-		if target.Files != nil {
-			options.Instructions = target.Files.instructionsContext(ctx, options.Cwd, options.Instructions)
-		}
-		change := botChange(options)
-		if a.config.InputExtensions != nil {
-			edit := a.config.InputExtensions(input)
-			if len(edit.Add) != 0 || len(edit.Remove) != 0 {
-				change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
-			}
-		}
-		if err := conversation.Configure(ctx, change); err != nil {
+		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input)
+		if err != nil {
 			return nil, err
 		}
 		kind := inputEntryKind(input)
 		whenBusy := durable.WhenBusy(cmp.Or(input.WhenBusy, string(durable.WhenBusyFollowUp)))
 		var id durable.SubmissionId
-		inputDirectory := ""
-		if h := target.Handle; h != nil {
-			inputDirectory = h.Workspace()
-			if h.Kind() != runner.KindLocal && len(input.Attachments) > 0 {
-				remoteEnv, envErr := h.Env(ctx, inputDirectory, nil)
-				if envErr != nil {
-					return nil, envErr
-				}
-				localWorkspace := filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace")
-				for _, attachment := range input.Attachments {
-					if stageErr := runner.StageUpload(ctx, remoteEnv, localWorkspace, inputDirectory, attachment.Path); stageErr != nil {
-						return nil, stageErr
-					}
-				}
-			}
-		}
-		_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 			if input.BeforeAdmission != nil {
 				if err := input.BeforeAdmission(ctx); err != nil {
 					return nil, err
@@ -166,7 +113,13 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					return nil, err
 				}
 				for _, item := range queue.Items {
-					if item.Mode != harness.InboxFollowUp || item.Entry == nil {
+					if item.Mode != harness.InboxFollowUp {
+						continue
+					}
+					if input.ACP {
+						return nil, ErrAcpQueueFull
+					}
+					if item.Entry == nil {
 						continue
 					}
 					data, _ := item.Entry.Get("data")
@@ -233,6 +186,78 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
+func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) (string, error) {
+	if input.ACP {
+		if input.Kind != "message" || input.WhenBusy == "steer" || len(input.Attachments) != 0 {
+			return "", fmt.Errorf("%w: ACP accepts only text messages without steering", ErrInvalidInput)
+		}
+		if input.Model.ModelID == "" || !a.Catalog.IsACP(input.Model.Provider) {
+			return "", ErrNoModel
+		}
+		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+			return "", err
+		}
+		return "", conversation.Configure(ctx, acpChange(input.Model))
+	}
+	envs := a.environments(ref.BotID)
+	if envs == nil {
+		return "", ErrClosed
+	}
+	target, envErr := envs.session(ctx, ref.ID)
+	// Preserve the default's admission order: wait for it before checking
+	// the model. This keeps pending Main alerts across restarts too.
+	// An explicit selection may report unavailability through its tools,
+	// but attachments must wait until they can be staged there.
+	// A lease stays valid while its machine is offline, so check the machine here
+	// without waiting: the input stays in business storage until the machine is back.
+	if waits := target.ID == "" || len(input.Attachments) > 0 || input.RequireRunner; waits {
+		if envErr == nil && envs.status(ctx, target.ID) == "offline" {
+			envErr = fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
+		}
+		if envErr != nil {
+			return "", envErr
+		}
+	}
+	if input.Model.ModelID == "" {
+		return "", ErrNoModel
+	}
+	if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
+		return "", err
+	}
+	options := input.Options
+	if target.Files != nil {
+		options.Instructions = target.Files.instructionsContext(ctx, options.Cwd, options.Instructions)
+	}
+	change := botChange(options)
+	if a.config.InputExtensions != nil {
+		edit := a.config.InputExtensions(input)
+		if len(edit.Add) != 0 || len(edit.Remove) != 0 {
+			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
+		}
+	}
+	if err := conversation.Configure(ctx, change); err != nil {
+		return "", err
+	}
+	h := target.Handle
+	if h == nil {
+		return "", nil
+	}
+	inputDirectory := h.Workspace()
+	if h.Kind() != runner.KindLocal && len(input.Attachments) > 0 {
+		remoteEnv, err := h.Env(ctx, inputDirectory, nil)
+		if err != nil {
+			return "", err
+		}
+		localWorkspace := filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace")
+		for _, attachment := range input.Attachments {
+			if err := runner.StageUpload(ctx, remoteEnv, localWorkspace, inputDirectory, attachment.Path); err != nil {
+				return "", err
+			}
+		}
+	}
+	return inputDirectory, nil
+}
+
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
 	var err error
 	result := &Submission{ID: int64(native.Id()), native: native, done: make(chan struct{})}
@@ -287,6 +312,9 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 					result.outcome.RunInputIDs = runInputs
 				}
 			}
+		}
+		if input.ACP {
+			return
 		}
 		// A failed or aborted execution may have changed host files too.
 		if _, err := a.memory.Commit(settlementCtx, "Update memory from "+input.Source); err != nil {

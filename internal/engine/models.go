@@ -318,7 +318,7 @@ func customProvider(p ProviderSettings) *ai.ModelsProvider {
 		api = ai.AnthropicMessagesAPI()
 	}
 	if p.API == "acp" {
-		api = &ai.ProviderStreams{Stream: acpExecutionPending, StreamSimple: acpExecutionPending}
+		api = &ai.ProviderStreams{Stream: streamACP, StreamSimple: streamACP}
 	}
 	opts := ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
 		key := p.APIKey
