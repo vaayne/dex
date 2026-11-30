@@ -76,6 +76,45 @@ whose input order Dex cannot verify, produces no automatic channel reply.
 Use `notify_user` for explicit delivery. Web input and `session_send` can steer.
 Channel, Automation, and Dream inputs use `followUp`.
 
+## Local ACP CLI providers
+
+In **Settings → Providers → Add provider**, select **Custom endpoint**. Set
+**API** to **Local CLI (ACP)**. Enter a trusted executable name from the Dex
+host PATH or an absolute path. Do not include spaces or arguments. For
+provider ID `agy`, an empty command uses `agy`. Dex starts the CLI with the
+`acp` subcommand under the Dex host user's permissions and CLI login. It does
+not use a shell, base URL, or API key.
+
+Select **Load models** to check the CLI. Dex sends ACP v1 `initialize` and
+requires support for `session/load`. With **All models** enabled, saving
+runs the same check and registers `<provider-id>/default`. You can also
+register explicit model IDs without discovery. The IDs are Dex catalog
+labels. Dex does not use them to change the CLI's model.
+
+Main, separate Web Sessions, channel input to Main, and child Sessions can
+use an ACP model. Automation Sessions can also use one. ACP requires the
+Local Runner. If the Session has no project, Dex uses the Bot's workspace
+under `<data dir>/agents/<bot-id>/workspace`.
+
+The first ACP turn binds the Dex Session to one CLI Session and pins the
+provider, model, Local Runner, and canonical project path. Later turns start
+a new CLI process and load the same CLI Session ID on the same host and user
+home. If loading fails, Dex does not create a replacement. Start a new
+Session to change the model or settings. The locked Session does not support
+Clear, Compact, Fork, or Retry. One follow-up can wait in the native queue
+while the CLI runs. ACP does not support steering an active turn.
+
+Dex saves the CLI process group before it sends requests. After a crash,
+Dex blocks the next CLI launch if that process group still exists. Dex does
+not signal a saved group because the system can reuse its ID. If the outcome
+of an earlier prompt is unknown, Dex does not replay it. Check the project
+before sending a new message.
+
+ACP messages accept plain text only. Dex displays the finished reply without
+streaming partial text. Dex does not pass its tools or MCP servers to the
+CLI. There is no permission approval UI. If the CLI requests approval, Dex
+denies it and ends the turn.
+
 ## Web notifications
 
 Main and Web sessions display explicit `notify_user` output when the stored source
