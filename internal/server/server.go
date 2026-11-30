@@ -40,7 +40,6 @@ type Config struct {
 	Automations *automation.Service
 	Events      *event.Service
 	Tasks       *tasksvc.Service
-	TaskEvents  *tasksvc.Broker
 	Changes     *change.Broker
 	Settings    *settings.Service
 	Bots        *bot.Service

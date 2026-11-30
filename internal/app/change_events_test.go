@@ -20,15 +20,10 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
 	d := startDex(t, data, "")
-	// Given a connected UI and a legacy Task reader.
+	// Given a connected UI stream.
 	stream, disconnect := openTestSSE(t, d, "/api/events/stream")
 	if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
 		t.Fatalf("initial frame = %q", frame)
-	}
-	legacy, closeLegacy := openTestSSE(t, d, "/api/tasks/events")
-	defer closeLegacy()
-	if frame := readTestSSE(t, legacy); !strings.Contains(frame, "\nevent: task_ready\n") {
-		t.Fatalf("legacy initial frame = %q", frame)
 	}
 	want := func(topic string) {
 		t.Helper()
@@ -71,9 +66,6 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Check SSE"}, &task, http.StatusCreated)
 	want("board")
-	if frame := readTestSSE(t, legacy); !strings.Contains(frame, "\nevent: task_entry\n") || !strings.Contains(frame, task.Id) {
-		t.Fatalf("legacy Task entry = %q", frame)
-	}
 
 	source := filepath.Join(data, "agents", "default", "workspace", "report.md")
 	if err := os.MkdirAll(filepath.Dir(source), 0o700); err != nil {

@@ -182,9 +182,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		jobs.Close()
 		return nil, errors.Join(err, conn.Close())
 	}
-	taskEvents := new(tasksvc.Broker)
-	tasks.SetOnEntry(func(id int64) {
-		taskEvents.Publish(id)
+	tasks.SetOnEntry(func(int64) {
 		changes.Publish(change.TopicBoard)
 	})
 	plugins, available, pluginErrors, err := startPlugins(ctx, q, cfg.Plugins, plugin.Deps{DB: conn, Tasks: tasks, Events: events})
@@ -315,13 +313,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	bg.ConfigureEnvOpener(native.ExecEnv)
 	sessions = session.New(conn, native, time.Now, func(key string) { bots.Notify(key) }, func(id int64) {
 		hub.Changed(id)
-		if taskEvents.HasSubscribers() || changes.HasSubscribers() {
+		if changes.HasSubscribers() {
 			linked, err := q.HasTaskSession(runCtx, id)
 			if err != nil && runCtx.Err() == nil {
 				slog.Error("check Task conversation", "err", err)
 			}
 			if linked {
-				taskEvents.Publish(0)
 				changes.Publish(change.TopicBoard)
 			}
 		}
@@ -526,7 +523,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		McpRegistryURL:  cfg.McpRegistryURL,
 		Tasks:           tasks,
 		Events:          events,
-		TaskEvents:      taskEvents,
 		Changes:         changes,
 		Plugins:         plugins, AvailablePlugins: available, PluginErrors: pluginErrors,
 		Engine: native,

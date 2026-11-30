@@ -2511,11 +2511,6 @@ type TaskEntryCreateKind string
 // TaskEntryCreateTag defines model for TaskEntryCreate.Tag.
 type TaskEntryCreateTag string
 
-// TaskEvent defines model for TaskEvent.
-type TaskEvent struct {
-	TaskId string `json:"taskId"`
-}
-
 // TaskExecution defines model for TaskExecution.
 type TaskExecution struct {
 	BotId             string            `json:"botId"`
@@ -3111,12 +3106,6 @@ type ListTasksParams struct {
 	// Source A linked Source namespace or its prefix before a slash.
 	Source        *string `form:"source,omitempty" json:"source,omitempty"`
 	IncludeClosed *bool   `form:"includeClosed,omitempty" json:"includeClosed,omitempty"`
-}
-
-// StreamTaskEventsParams defines parameters for StreamTaskEvents.
-type StreamTaskEventsParams struct {
-	After       *int64  `form:"after,omitempty" json:"after,omitempty"`
-	LastEventID *string `json:"Last-Event-ID,omitempty"`
 }
 
 // ListTaskExecutionsParams defines parameters for ListTaskExecutions.
@@ -4272,9 +4261,6 @@ type ServerInterface interface {
 
 	// (POST /api/tasks)
 	CreateTask(w http.ResponseWriter, r *http.Request)
-
-	// (GET /api/tasks/events)
-	StreamTaskEvents(w http.ResponseWriter, r *http.Request, params StreamTaskEventsParams)
 
 	// (GET /api/tasks/executions)
 	ListTaskExecutions(w http.ResponseWriter, r *http.Request, params ListTaskExecutionsParams)
@@ -7629,60 +7615,6 @@ func (siw *ServerInterfaceWrapper) CreateTask(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// StreamTaskEvents operation middleware
-func (siw *ServerInterfaceWrapper) StreamTaskEvents(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params StreamTaskEventsParams
-
-	// ------------- Optional query parameter "after" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
-		}
-		return
-	}
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "Last-Event-ID" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Last-Event-ID")]; found {
-		var LastEventID string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Last-Event-ID", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Last-Event-ID", valueList[0], &LastEventID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Last-Event-ID", Err: err})
-			return
-		}
-
-		params.LastEventID = &LastEventID
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StreamTaskEvents(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ListTaskExecutions operation middleware
 func (siw *ServerInterfaceWrapper) ListTaskExecutions(w http.ResponseWriter, r *http.Request) {
 
@@ -8356,7 +8288,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/external/entries", wrapper.PostTaskExternalEntry)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/external/heartbeat", wrapper.HeartbeatTaskExecution)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/external/finish", wrapper.FinishTaskExecution)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/events", wrapper.StreamTaskEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board/attention", wrapper.GetBoardAttention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/automations/results", wrapper.ListAutomationResults)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events/stream", wrapper.StreamChanges)
@@ -15001,85 +14932,6 @@ func (response CreateTask404JSONResponse) VisitCreateTaskResponse(w http.Respons
 	return err
 }
 
-type StreamTaskEventsRequestObject struct {
-	Params StreamTaskEventsParams
-}
-
-type StreamTaskEventsResponseObject interface {
-	VisitStreamTaskEventsResponse(w http.ResponseWriter) error
-}
-
-type StreamTaskEvents200TexteventStreamResponse struct {
-	Body          io.Reader
-	ContentLength int64
-}
-
-func (response StreamTaskEvents200TexteventStreamResponse) VisitStreamTaskEventsResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		// If w doesn't support flushing, fall back to io.Copy.
-		_, err := io.Copy(w, response.Body)
-		return err
-	}
-	// text/event-stream messages are typically small; use a
-	// modest buffer and flush after each chunk so clients see
-	// events immediately instead of waiting on OS buffering.
-	buf := make([]byte, 4096)
-	for {
-		n, err := response.Body.Read(buf)
-		if n > 0 {
-			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-				return writeErr
-			}
-			flusher.Flush()
-		}
-		if err != nil {
-			if err == io.EOF {
-				return nil
-			}
-			return err
-		}
-	}
-}
-
-type StreamTaskEvents400JSONResponse struct{ ErrorJSONResponse }
-
-func (response StreamTaskEvents400JSONResponse) VisitStreamTaskEventsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type StreamTaskEvents401JSONResponse Error
-
-func (response StreamTaskEvents401JSONResponse) VisitStreamTaskEventsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListTaskExecutionsRequestObject struct {
 	Params ListTaskExecutionsParams
 }
@@ -16400,9 +16252,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/tasks)
 	CreateTask(ctx context.Context, request CreateTaskRequestObject) (CreateTaskResponseObject, error)
-
-	// (GET /api/tasks/events)
-	StreamTaskEvents(ctx context.Context, request StreamTaskEventsRequestObject) (StreamTaskEventsResponseObject, error)
 
 	// (GET /api/tasks/executions)
 	ListTaskExecutions(ctx context.Context, request ListTaskExecutionsRequestObject) (ListTaskExecutionsResponseObject, error)
@@ -19814,32 +19663,6 @@ func (sh *strictHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateTaskResponseObject); ok {
 		if err := validResponse.VisitCreateTaskResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// StreamTaskEvents operation middleware
-func (sh *strictHandler) StreamTaskEvents(w http.ResponseWriter, r *http.Request, params StreamTaskEventsParams) {
-	var request StreamTaskEventsRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.StreamTaskEvents(ctx, request.(StreamTaskEventsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "StreamTaskEvents")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(StreamTaskEventsResponseObject); ok {
-		if err := validResponse.VisitStreamTaskEventsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
