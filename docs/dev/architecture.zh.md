@@ -56,3 +56,14 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 - **Task ≠ Session**：Task 仅作为跨 Bot 共享账本关联会话，不接管执行；转派只改变后续唤醒目标。
 - **防抖合并 `task_wake`**：每个 Main 至多保留 1 条待准入的 `task_wake`（只带任务指针，Main 醒来按需 `task_read`），避免事件风暴刷屏。
+
+## 5. Agent Loop 与核心扩展生态
+
+以中间的 PiG Agent Loop 为核心，左右两侧分别挂载 Dex 的能力扩展与文件/密钥管道：
+
+![Agent Loop 与核心扩展生态](../assets/extensions-and-files.zh.png)
+
+源文件：[extensions-and-files.zh.html](../assets/src/extensions-and-files.zh.html)。
+
+- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → Project `cwd`，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及独立隔离的 **Event Source 插件**（GitHub / Webhook / Email）。
+- **右侧（密钥、媒体与产物）**：控制主机解密的 **Vault** + Runner 侧解析的 **1Password**、入站 **Uploads** 与可选 **Speech (STT)** 语音转写，以及经 `deliver_file` 落盘 `agents/<id>/artifacts/` 并为 Telegram 生成不可变 `outbox_files` 快照的 **Artifacts**。

@@ -1,0 +1,52 @@
+<div style="max-width: 1120px; box-sizing: border-box; position: relative;">
+  <style>
+    .dex-ext-en { background: #f8fafc; padding: 24px; color: #1f2937; }
+    .dex-ext-en-title { margin: 0 0 4px; text-align: center; font-size: 24px; font-weight: 700; }
+    .dex-ext-en-sub { margin: 0 0 18px; text-align: center; font-size: 13px; color: #676f7e; }
+    .dex-ext-en-grid { display: grid; grid-template-columns: 270px 1fr 270px; gap: 14px; align-items: stretch; }
+    .dex-ext-en-wing { display: flex; flex-direction: column; gap: 10px; padding: 13px; border-radius: 6px; border: 1px solid #5b6b8c; }
+    .dex-ext-en-wing.left { background: #d9e3f4; }
+    .dex-ext-en-wing.right { background: #d4eded; }
+    .dex-ext-en-whead { font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; text-align: center; padding-bottom: 8px; border-bottom: 1px solid #5b6b8c; }
+    .dex-ext-en-card { padding: 9px 10px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 4px; font-size: 11.5px; font-weight: 600; line-height: 1.3; }
+    .dex-ext-en-card small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 3px; line-height: 1.35; }
+    .dex-ext-en-tag { display: inline-block; font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 8px; background: #eef2fb; color: #265aac; border: 1px solid #5b6b8c; margin-left: 5px; vertical-align: middle; }
+    .dex-ext-en-core { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 6px; background: #e5defb; border: 2px solid #265aac; }
+    .dex-ext-en-chead { text-align: center; font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #265aac; padding-bottom: 8px; border-bottom: 1px solid #5b6b8c; }
+    .dex-ext-en-stage { padding: 10px 12px; background: #ffffff; border: 1px solid #5b6b8c; border-radius: 5px; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
+    .dex-ext-en-stage.main { border: 2px solid #265aac; background: #f8fafc; }
+    .dex-ext-en-stage small { display: block; font-size: 10px; font-weight: 400; color: #676f7e; margin-top: 3px; line-height: 1.35; }
+    .dex-ext-en-arrow { text-align: center; font-size: 14px; font-weight: 700; color: #265aac; line-height: 1; }
+    .dex-ext-en-runners { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+    .dex-ext-en-rchip { padding: 4px 5px; background: #e7e1dc; border: 1px solid #5b6b8c; border-radius: 3px; font-size: 9.5px; font-weight: 600; text-align: center; color: #1f2937; }
+    .dex-ext-en-foot { margin-top: 12px; padding: 8px 14px; border-radius: 5px; background: #daeedd; border: 1px solid #5b6b8c; text-align: center; font-size: 11px; color: #1f2937; }
+    .dex-ext-en-foot b { color: #1f7a33; }
+  </style>
+  <section class="dex-ext-en">
+    <h1 class="dex-ext-en-title">Agent Loop &amp; Extensions</h1>
+    <p class="dex-ext-en-sub">The PiG Agent Loop sits at the center; Skills, MCP, Plugins, Secrets, and File/Artifact pipelines plug in from both sides</p>
+    <div class="dex-ext-en-grid">
+      <aside class="dex-ext-en-wing left">
+        <div class="dex-ext-en-whead">Capabilities &amp; Integrations</div>
+        <div class="dex-ext-en-card">Skills <span class="dex-ext-en-tag">3-Tier</span><small>Global → Bot (Git on Control Host) → Project cwd; synced read-only to remote Runners via manifest diff + Skill Catalog</small></div>
+        <div class="dex-ext-en-card">MCP Servers <span class="dex-ext-en-tag">Outbound</span><small>stdio / Streamable HTTP / OAuth / Registry &amp; Presets; declared in control.sqlite, hosted on Control Host</small></div>
+        <div class="dex-ext-en-card">Event Source Plugins <span class="dex-ext-en-tag">Inbound</span><small>GitHub / Webhook / Email (plugins/builtin); isolated hooks, APIs, jobs, Task link tools &amp; migrations</small></div>
+      </aside>
+      <div class="dex-ext-en-core">
+        <div class="dex-ext-en-chead">Core · PiG Agent Loop (Per Session)</div>
+        <div class="dex-ext-en-stage">1. Assemble Context<small>Bot instructions + Project (cwd &amp; AGENTS.md) + shared/per-Bot memory/ Git + active Skills &amp; MCP tool schemas</small></div>
+        <div class="dex-ext-en-arrow">↓</div>
+        <div class="dex-ext-en-stage main">2. Model ↔ Tool Loop<small>Built-in / custom / fallback models or Local ACP CLI · Role-scoped tools (Main / Child / Automation) · Tool calls run on bound Runner:</small><div class="dex-ext-en-runners"><div class="dex-ext-en-rchip">Local</div><div class="dex-ext-en-rchip">SSH</div><div class="dex-ext-en-rchip">dex-agent</div><div class="dex-ext-en-rchip">E2B</div></div></div>
+        <div class="dex-ext-en-arrow">↓</div>
+        <div class="dex-ext-en-stage">3. Settle &amp; Reload<small>Commits memory/ &amp; skills/ Git changes at settlement; applies MCP / Vault / Skill edits on next idle Bot reload</small></div>
+      </div>
+      <aside class="dex-ext-en-wing right">
+        <div class="dex-ext-en-whead">Secrets, Media &amp; Artifacts</div>
+        <div class="dex-ext-en-card">Vault &amp; 1Password <span class="dex-ext-en-tag">Secrets</span><small>Shared &amp; Bot encrypted Vault decrypted on Control Host (vault:NAME); 1Password op:// resolved on Runner</small></div>
+        <div class="dex-ext-en-card">Uploads &amp; Speech <span class="dex-ext-en-tag">Inbound</span><small>Web &amp; Channel files via upload.Store (20 MiB × 10) into workspace/uploads/; optional STT audio transcription</small></div>
+        <div class="dex-ext-en-card">Artifacts <span class="dex-ext-en-tag">deliver_file</span><small>Copies outputs to agents/&lt;id&gt;/artifacts/ for Web preview &amp; download; queues immutable outbox_files snapshots for Telegram</small></div>
+      </aside>
+    </div>
+    <div class="dex-ext-en-foot"><b>Trust Boundary:</b> Vault decryption, MCP servers, Skills Git stores, and memory/ stay on the Control Host — only synced read-only Skills, workspace files, and explicit env reach remote Runners.</div>
+  </section>
+</div>

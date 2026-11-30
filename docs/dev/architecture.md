@@ -114,6 +114,20 @@ Source: [task-board.html](../assets/src/task-board.html).
 See [Tasks](tasks.md) for Task access control and Event routing, and
 [Sessions](sessions.md#internal-delegation) for child delegation.
 
+## Agent loop and extensions
+
+Around the core PiG Agent Loop sit Dex's extension and file pipelines:
+three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
+inbound Event Source plugins, Vault and 1Password secrets, inbound uploads and
+optional STT transcription, and `deliver_file` Artifacts.
+
+![Agent loop and extensions](../assets/extensions-and-files.png)
+
+Source: [extensions-and-files.html](../assets/src/extensions-and-files.html).
+
+See [Skills and Integrations](skills-and-integrations.md), [Plugins](plugins.md),
+and [Files](files.md) for detailed contracts and reload rules.
+
 ## Runtime modules
 
 `cmd/dex` and `apps/native/internal/inapp` supply the embedded `apps/web`
