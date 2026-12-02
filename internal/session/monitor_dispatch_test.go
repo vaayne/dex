@@ -102,7 +102,7 @@ func TestUserMonitorInjectsVaultValuesAddedAfterScheduling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.bots.VaultEdit("bot", "agent", "DEX_LATE_FIXTURE", new(secret)); err != nil {
+	if err := r.bots.VaultEdit(t.Context(), "bot", "agent", "DEX_LATE_FIXTURE", new(secret)); err != nil {
 		t.Fatal(err)
 	}
 
