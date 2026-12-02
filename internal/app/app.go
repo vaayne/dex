@@ -409,7 +409,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := sessions.RecoverSessions(ctx); err != nil {
 		return nil, err
 	}
-	discovery, err := prefs.RegisterProviders(runCtx)
+	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
 		return nil, err
 	}

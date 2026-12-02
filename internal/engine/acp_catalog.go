@@ -83,19 +83,6 @@ func (c *Catalog) IsACP(providerID string) bool {
 	return p != nil && p.settings.API == "acp"
 }
 
-// ACPProvider returns a copy of a registered ACP provider's settings.
-func (c *Catalog) ACPProvider(providerID string) (ProviderSettings, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := c.custom[providerID]
-	if p == nil || p.settings.API != "acp" {
-		return ProviderSettings{}, false
-	}
-	settings := p.settings
-	settings.Models = slices.Clone(settings.Models)
-	return settings, true
-}
-
 // ACPModes returns the modes from the current provider's completed discovery.
 func (c *Catalog) ACPModes(providerID string) []ACPMode {
 	c.mu.Lock()
@@ -166,12 +153,12 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 
 func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpSessionResult, error) {
 	if settings.remoteACP() {
-		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the Runner"))
-		defer cancel()
 		launcher, err := c.remoteAcpLauncher(ctx, settings.RunnerID)
 		if err != nil {
 			return acpSessionResult{}, err
 		}
+		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the Runner"))
+		defer cancel()
 		cwd, cleanup, err := acpProbeTempDir(ctx, launcher)
 		if err != nil {
 			return acpSessionResult{}, err

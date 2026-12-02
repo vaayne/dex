@@ -70,7 +70,11 @@ func (c *Catalog) remoteAcpLauncher(ctx context.Context, id string) (*remoteAcpL
 	if c.acpRunners == nil {
 		return nil, &privateError{message: acpRunnerOffline}
 	}
-	client, err := c.acpRunners.Connection(ctx, id)
+	connect := c.acpRunners.Connection
+	if ctx.Value(startupDiscoveryKey{}) == true {
+		connect = c.acpRunners.WaitConnection
+	}
+	client, err := connect(ctx, id)
 	if err != nil {
 		return nil, &privateError{message: acpRunnerOffline, cause: err}
 	}

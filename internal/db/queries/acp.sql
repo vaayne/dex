@@ -30,9 +30,6 @@ WHERE session_id = @session_id AND process_group = @prior_group;
 SELECT * FROM acp_attempts WHERE submission_id = ?;
 
 -- name: ClaimAcpAttempt :exec
-INSERT INTO acp_attempts (submission_id) VALUES (?);
-
--- name: RejectAcpAttempt :exec
 INSERT INTO acp_attempts (submission_id, failure) VALUES (?, ?);
 
 -- name: FinishAcpAttempt :execrows

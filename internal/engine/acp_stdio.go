@@ -38,11 +38,11 @@ var (
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
-	ProviderID, Command, HostKey, Cwd, ExternalID string
-	ModelID, ThinkingLevel, Mode, RunnerID        string
-	remote                                        *remoteAcpLauncher
-	CreationStarted                               bool
-	ProcessGroup                                  int
+	Command, HostKey, Cwd, ExternalID      string
+	ModelID, ThinkingLevel, Mode, RunnerID string
+	remote                                 *remoteAcpLauncher
+	CreationStarted                        bool
+	ProcessGroup                           int
 }
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.

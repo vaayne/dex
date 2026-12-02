@@ -257,7 +257,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
 	}
-	discovery, err := s.RegisterProviders(ctx)
+	discovery, err := s.registerProviders(ctx, false)
 	if err != nil {
 		return Provider{}, fmt.Errorf("saved, but the runtime did not apply it: %w", err)
 	}
@@ -316,7 +316,7 @@ func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 		s.mu.Unlock()
 		return err
 	}
-	discovery, err := s.RegisterProviders(ctx)
+	discovery, err := s.registerProviders(ctx, false)
 	s.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("saved, but the runtime did not apply it: %w", err)
@@ -325,8 +325,12 @@ func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 	return err
 }
 
-// RegisterProviders applies saved credentials and static models without waiting for network.
-func (s *Service) RegisterProviders(ctx context.Context) (*engine.Discovery, error) {
+// RegisterStartupProviders applies saved providers without waiting for discovery.
+func (s *Service) RegisterStartupProviders(ctx context.Context) (*engine.Discovery, error) {
+	return s.registerProviders(ctx, true)
+}
+
+func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.Discovery, error) {
 	rows, err := s.q.ListProviders(ctx)
 	if err != nil {
 		return nil, err
@@ -335,7 +339,11 @@ func (s *Service) RegisterProviders(ctx context.Context) (*engine.Discovery, err
 	for i, r := range rows {
 		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, RunnerID: r.RunnerID, Models: splitModels(r.Models)}
 	}
-	discovery, err := s.catalog.ConfigureAsync(ctx, providers)
+	configure := s.catalog.ConfigureAsync
+	if startup {
+		configure = s.catalog.ConfigureStartup
+	}
+	discovery, err := configure(ctx, providers)
 	if err == nil {
 		s.Changes.Publish(change.TopicBoard)
 	}

@@ -112,9 +112,9 @@ and modes. Dex registers `<provider-id>/default` only if the CLI opens the
 session and reports no model option. If the CLI requires login, log in on the
 Runner and try **Load models** again. On Local, you can register explicit model
 IDs without discovery. On a Machine, explicit IDs filter the discovered models.
-If the Machine is offline when Dex starts, wait until it connects. Then use
-**Load models** and save the provider to refresh the catalog. Dex does not
-refresh the provider automatically when the Machine connects.
+At startup, Dex gives the Machine up to 10 seconds to connect before it
+reports the Runner as offline. If the Machine connects after that, use
+**Load models** and save the provider to refresh the catalog.
 
 Main, separate Web Sessions, channel input to Main, and child Sessions can
 use an ACP model. Automation Sessions can also use one. The Session's effective

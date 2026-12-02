@@ -117,6 +117,36 @@ func TestUserListsAcpModelsOnAMachine(t *testing.T) {
 	}
 }
 
+func TestUserListsAcpModelsAfterMachineReconnectsAtStartup(t *testing.T) {
+	t.Parallel()
+	// Given a saved Machine provider and a stopped agent connection.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	saveMachineACP(t, d, m, machineACPInput(t, m))
+	m.disconnect()
+	d.stop()
+
+	// When Dex starts before the agent, startup discovery waits for the reconnect.
+	d = startDex(t, dir, "")
+	m.waitOnline(d, false)
+	m.connect(d)
+
+	// Then the saved provider lists its models without a new save.
+	eventually(t, "ACP models after reconnect", func() (bool, any) {
+		var settings api.Settings
+		d.must(t, http.MethodGet, "/api/settings", nil, &settings)
+		for _, p := range settings.Providers {
+			if p.Id == acpProviderID && p.Error != nil {
+				t.Fatalf("startup discovery: %s", *p.Error)
+			}
+		}
+		models := d.models(t)
+		return slices.Contains(models, acpProviderID+"/model-a"), models
+	})
+}
+
 func TestUserStreamsAcpTextFromAMachine(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that pauses after its first text update.
