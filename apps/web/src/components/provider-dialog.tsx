@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { LocalCli, Provider, Settings } from "../api/generated/types.gen";
-import { getSettingsQueryKey, setProviderMutation } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getSettingsQueryKey,
+  listRunnersOptions,
+  setProviderMutation,
+} from "../api/generated/@tanstack/react-query.gen";
 import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { Badge } from "./ui/badge";
@@ -49,7 +53,7 @@ const kinds = [
 const kindHints = {
   builtin: "Anthropic, OpenAI, OpenRouter and others. Needs a key.",
   custom: "An OpenAI- or Anthropic-compatible HTTP endpoint.",
-  acp: "A CLI on the Dex host that supports ACP.",
+  acp: "A CLI that supports ACP on the Dex host or an Outbound Machine.",
 };
 
 function slug(name: string) {
@@ -103,6 +107,7 @@ export function ProviderDialog({
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
+  const [runnerId, setRunnerId] = useState(initial?.runnerId ?? "");
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
@@ -112,9 +117,11 @@ export function ProviderDialog({
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
   const isAcp = kind === "acp";
+  const runners = useQuery({ ...listRunnersOptions(), enabled: isAcp });
+  const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
   const detected = settings.localClis.filter((cli) => cli.detected);
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
-  const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
+  const showForm = !isAcp || !!existing || !!runnerId || (customOpen ?? detected.length === 0);
   const submittedCommand = cliCommand(command, id);
   const cliError = commandError(submittedCommand);
 
@@ -186,13 +193,13 @@ export function ProviderDialog({
     if (kind === "acp") {
       const executable = cliCommand(command, id);
 
-      return commandError(executable) ? null : { api: "acp", command: executable };
+      return commandError(executable) ? null : { api: "acp", command: executable, runnerId };
     }
 
     return urlError(url.trim())
       ? null
       : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, command, id]);
+  }, [kind, existing?.id, api, url, key, command, id, runnerId]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
@@ -208,7 +215,7 @@ export function ProviderDialog({
     setListingError("");
     save.mutate({
       path: { providerId: cli.id },
-      body: { name: cli.name, api: "acp", command: cli.command, models: [] },
+      body: { name: cli.name, api: "acp", command: cli.command, runnerId: "", models: [] },
     });
   }
 
@@ -225,7 +232,7 @@ export function ProviderDialog({
           : {
               name: name.trim(),
               ...(isAcp
-                ? { api: "acp", command: submittedCommand }
+                ? { api: "acp", command: submittedCommand, runnerId }
                 : { api, baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
@@ -283,7 +290,28 @@ export function ProviderDialog({
           </div>
         ) : null}
 
-        {isAcp && !existing ? (
+        {isAcp ? (
+          <Field label="Runner">
+            {({ id: field }) => (
+              <Select
+                id={field}
+                value={runnerId}
+                disabled={save.isPending}
+                onChange={(e) => setRunnerId(e.target.value)}
+              >
+                <option value="">Local</option>
+                {machines.map((machine) => (
+                  <option key={machine.id} value={machine.id}>
+                    {machine.name}
+                    {machine.runner ? (machine.runner.online ? " (Online)" : " (Offline)") : ""}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
+
+        {isAcp && !existing && !runnerId ? (
           <div className="flex flex-col items-start gap-2">
             {detected.length ? (
               <>
@@ -408,7 +436,7 @@ export function ProviderDialog({
             {isAcp ? (
               <Field
                 label="CLI command"
-                hint="Use an executable on the Dex host PATH or an absolute path. It runs with the Dex host user's permissions and CLI login."
+                hint="Use an executable on the Runner PATH or an absolute path. The CLI uses the Runner account's permissions and login."
                 error={show("command")}
               >
                 {({ id: field, describedBy, invalid }) => (

@@ -5,9 +5,70 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
-import { createBot } from "../src/api/generated/sdk.gen";
+import type { ProviderInput, ProviderModelsInput } from "../src/api/generated/types.gen";
+import { createBot, createRunner, deleteProvider, deleteRunner } from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
+
+test("the owner selects a Machine for a CLI provider and sees it again when editing", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const providerId = `machine-cli-${Date.now()}`;
+  const name = "Machine CLI";
+  await app.open("/settings/providers");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  // Given a registered Machine without a connected agent.
+  const { data: machine } = await createRunner({
+    client,
+    body: { kind: "runner", name: "Build Machine" },
+    throwOnError: true,
+  });
+
+  try {
+    const previews: ProviderModelsInput[] = [];
+    const saves: ProviderInput[] = [];
+    await browser.route("**/api/settings/provider-models", async (route) => {
+      previews.push(JSON.parse(route.request.postData ?? "{}"));
+      await route.continue();
+    });
+    await browser.route(`**/api/settings/providers/${providerId}`, async (route) => {
+      if (route.request.method === "PUT") saves.push(JSON.parse(route.request.postData ?? "{}"));
+      await route.continue();
+    });
+
+    // When the owner selects the Machine, host detection is hidden and the command can be entered.
+    await screen.getByRole("button", "Add provider", { exact: true }).tap();
+    const dialog = screen.getByRole("dialog", "Add provider");
+    await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+    const runner = dialog.getByLabel("Runner", { exact: true });
+    await expect(runner).toHaveValue("");
+    await expect(dialog.getByRole("option", "Build Machine (Offline)", { exact: true })).toHaveCount(1);
+    const detected = dialog.getByRole("list", "Detected CLIs");
+    await expect(detected).toBeVisible();
+    await runner.selectOption({ value: machine.id });
+    await expect(detected).toHaveCount(0);
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
+    await dialog.getByLabel("CLI command", { exact: true }).fill(command);
+    await dialog.getByRole("button", "Load models").tap();
+    await dialog.getByRole("button", "Save provider").tap();
+
+    // Then both requests target the Machine. The server saves the provider even when listing fails.
+    await expect.poll(() => previews[0]?.runnerId).toBe(machine.id);
+    await expect.poll(() => saves[0]?.runnerId).toBe(machine.id);
+    const edit = screen.getByRole("dialog", `Edit ${name}`);
+    await expect(edit.getByText("Saved. Model listing failed.")).toBeVisible();
+    await edit.getByRole("button", "Close", { exact: true }).tap();
+    await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
+    await expect(edit.getByLabel("Runner", { exact: true })).toHaveValue(machine.id);
+  } finally {
+    await deleteProvider({ client, path: { providerId }, throwOnError: true });
+    await deleteRunner({ client, path: { runnerId: machine.id }, throwOnError: true });
+  }
+});
 
 test("the owner changes models, thinking, and mode in a locked CLI session", async ({
   app,

@@ -78,16 +78,20 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## Local ACP CLI providers
 
-In **Settings → Providers → Add provider**, select **Local CLI**. Dex lists
-known CLIs on the host PATH without starting them. Select **Add** next to an
-installed CLI to save it and list its models. For an unlisted CLI, open
-**Add custom CLI**. Enter a trusted executable name from the Runner's PATH or an
-absolute path on the Runner. Do not include spaces or arguments.
+In **Settings → Providers → Add provider**, select **Local CLI**. Set **Runner**
+to **Local** or an Outbound Machine. The Runner controls where Dex loads models
+and runs the CLI. An Outbound Machine needs a `dex-agent` with the `spawn`
+capability. SSH and E2B do not support ACP.
 
-The provider's Runner controls where its CLI runs. The settings API accepts
-`runnerId` for a custom ACP provider and for **Load models**. An empty ID selects
-Local. An Outbound Machine needs a `dex-agent` with the `spawn` capability.
-SSH and E2B do not support ACP. Dex detects known CLIs only on the Dex host.
+The settings API accepts `runnerId` for a custom ACP provider and for
+**Load models**. An empty ID selects Local.
+
+On **Local**, Dex lists known CLIs on the host PATH without starting them.
+Select **Add** next to an installed CLI to save it and list its models. For an
+unlisted CLI, open **Add custom CLI**. When you select an Outbound Machine, Dex
+shows the command field without the host suggestions. Enter a trusted
+executable name from the Runner's PATH or an absolute path on the Runner. Do not
+include spaces or arguments.
 
 Dex uses the CLI's ACP startup command. For an unlisted CLI it uses the
 `acp` subcommand. The CLI uses the Runner account's permissions and CLI login.
