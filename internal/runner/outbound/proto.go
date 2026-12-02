@@ -104,7 +104,7 @@ type SpawnedParams struct {
 
 type StdoutParams struct {
 	Identity
-	Data []byte `json:"data"`
+	Data []byte `json:"data"` // Empty data marks stdout EOF.
 }
 
 type InputParams struct {

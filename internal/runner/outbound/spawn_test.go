@@ -27,11 +27,11 @@ func TestUserStartsACPOnAnOutboundMachine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	proc := spawnCLI(ctx, t, client, "printf tail; exit 7")
+	if got, err := io.ReadAll(proc.Stdout); err != nil || string(got) != "tail" {
+		t.Fatalf("stdout = %q, %v", got, err)
+	}
 	if result, err := proc.Wait(); err != nil || !result.GroupGone || result.ExitCode != 7 {
 		t.Fatalf("spawn returned %+v, %v", result, err)
-	}
-	if got, err := io.ReadAll(proc.Stdout); err != nil || string(got) != "tail" {
-		t.Fatalf("stdout after Wait = %q, %v", got, err)
 	}
 	info := client.Info()
 	if !info.HasCapability(outbound.MethodSpawn) {
@@ -39,6 +39,20 @@ func TestUserStartsACPOnAnOutboundMachine(t *testing.T) {
 	}
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && info.AcpHostKey == "" {
 		t.Fatal("Ready does not report the ACP host key")
+	}
+}
+
+func TestUserClosingACPOutputLetsTheCLISeeInputEOF(t *testing.T) {
+	t.Parallel()
+	client, _ := connect(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	proc := spawnCLI(ctx, t, client, "printf tail; exec 1>&-; if ! read -r line; then exit 9; fi; exit 1")
+	if got, err := io.ReadAll(proc.Stdout); err != nil || string(got) != "tail" {
+		t.Fatalf("stdout = %q, %v", got, err)
+	}
+	if result, err := proc.Wait(); err != nil || !result.GroupGone || result.ExitCode != 9 {
+		t.Fatalf("Wait = %+v, %v; CLI did not see stdin EOF", result, err)
 	}
 }
 
