@@ -62,6 +62,7 @@ test("the owner selects a Machine for a CLI provider and sees it again when edit
     const edit = screen.getByRole("dialog", `Edit ${name}`);
     await expect(edit.getByText("Saved. Model listing failed.")).toBeVisible();
     await edit.getByRole("button", "Close", { exact: true }).tap();
+    await expect(screen.getByText("Build Machine", { exact: true })).toBeVisible();
     await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
     await expect(edit.getByLabel("Runner", { exact: true })).toHaveValue(machine.id);
   } finally {
