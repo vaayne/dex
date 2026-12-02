@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -97,9 +96,6 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 		if err := json.Unmarshal([]byte(question.OptionsJson), &options); err != nil {
 			return "", true, err
 		}
-		if cardOnly := session.CardOnlyOption(question); cardOnly != "" {
-			options = slices.DeleteFunc(options, func(o string) bool { return o == cardOnly })
-		}
 		return question.Text + "\n\n" + strings.Join(options, "\n"), true, nil
 	}
 	if rest, ok := strings.CutPrefix(c.Command, "/run "); ok {
@@ -140,9 +136,6 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 		err = p.sessions.SubmitMessage(ctx, p.botID, c.Peer, c.SourceKey, session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity})
 		if errors.Is(err, session.ErrQuestionClosed) {
 			return "This question is no longer open for this sender.", true, nil
-		}
-		if errors.Is(err, session.ErrApprovalNeedsReview) {
-			return "Telegram cannot show the full tool call. Review and approve it in its Session in the dex web app.", true, nil
 		}
 		return "Answer queued in the current conversation.", true, err
 	}
@@ -198,12 +191,7 @@ func questionActions(question sqlc.Question) ([]menuAction, error) {
 		return nil, err
 	}
 	out := make([]menuAction, 0, len(options))
-	// Telegram cannot show a full tool call, so it offers no button that approves one.
-	cardOnly := session.CardOnlyOption(question)
 	for i, option := range options {
-		if cardOnly != "" && option == cardOnly {
-			continue
-		}
 		out = append(out, menuAction{option, "/answer " + question.ID + " " + strconv.Itoa(i), question.ID})
 	}
 	return out, nil

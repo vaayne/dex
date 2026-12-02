@@ -1,10 +1,7 @@
 package session
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"errors"
 	"strings"
 	"testing"
 
@@ -16,7 +13,7 @@ const allowEdit = "Allow notes_file once"
 
 func notesCall(digest string, generation int64) ToolApproval {
 	return ToolApproval{
-		Tool: "notes_file", Digest: digest, Reason: "Check the ticket.", Preview: `{"tool":"notes_file","arguments":{"sourceId":"s1","title":"  Ship\tit  "}}`,
+		Tool: "notes_file", Digest: digest, Reason: "Check the ticket.", Arguments: `{"sourceId":"s1","title":"Ship"}`,
 		Plugin: &ToolPlugin{Name: "notes", Digest: "package-1", Generation: generation, SourceID: "s1", SourceGeneration: 1},
 	}
 }
@@ -39,22 +36,8 @@ func webSession(t *testing.T, r *nativeTest, source string) (int64, engine.TaskC
 }
 
 // ownerAnswer stores an answer with the receipt rules of enqueue, without a native run, so the
-// answer input stays pending. A Web answer comes from the Session card, which sends the digest of
-// the call that it shows. It returns the context of a tool call in the run of the answer.
+// answer input stays pending. It returns the context of a tool call in the run of the answer.
 func ownerAnswer(t *testing.T, r *nativeTest, sessionID int64, r0 engine.TaskContext, questionID, id, origin, text string) engine.TaskContext {
-	t.Helper()
-	reviewed := ""
-	if q := currentQuestion(t, r, sessionID); origin == "web" && q != nil {
-		reviewed = q.ToolCallDigest
-	}
-	c, err := answerReviewed(t, r, sessionID, r0, questionID, id, origin, text, reviewed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
-func answerReviewed(t *testing.T, r *nativeTest, sessionID int64, r0 engine.TaskContext, questionID, id, origin, text, reviewed string) (engine.TaskContext, error) {
 	t.Helper()
 	tx, err := r.conn.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -62,9 +45,9 @@ func answerReviewed(t *testing.T, r *nativeTest, sessionID int64, r0 engine.Task
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.q.WithTx(tx)
-	d, err := r.service.answerContent(t.Context(), q, "bot", sessionID, questionID, text, origin, reviewed)
+	d, err := r.service.answerContent(t.Context(), q, "bot", sessionID, questionID, text, origin)
 	if err != nil {
-		return engine.TaskContext{}, err
+		t.Fatal(err)
 	}
 	if _, err := q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: sessionID, Content: d.Content, Attachments: "null", Origin: origin, Producer: ProducerUser, Kind: "message", CreatedAt: 2}); err != nil {
 		t.Fatal(err)
@@ -75,7 +58,7 @@ func answerReviewed(t *testing.T, r *nativeTest, sessionID int64, r0 engine.Task
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	return engine.TaskContext{BotID: "bot", ConversationID: r0.ConversationID, SourceRequestID: id, RunInputIDs: []string{id}, Key: "bot/" + id + "-call"}, nil
+	return engine.TaskContext{BotID: "bot", ConversationID: r0.ConversationID, SourceRequestID: id, RunInputIDs: []string{id}, Key: "bot/" + id + "-call"}
 }
 
 func askTool(t *testing.T, r *nativeTest, c engine.TaskContext, call ToolApproval) (bool, string) {
@@ -106,9 +89,7 @@ func TestOwnerApprovalAllowsOneCallOfTheSameToolArgumentsAndPluginState(t *testi
 		t.Fatalf("an unapproved call: %v %q", ok, reason)
 	}
 	q := currentQuestion(t, r, sessionID)
-	sum := sha256.Sum256([]byte(call.Preview))
-	if q == nil || q.Action != toolAction || q.Options[0] != allowEdit || q.ToolCall != call.Preview || q.ToolCallDigest != hex.EncodeToString(sum[:]) ||
-		strings.Contains(q.Text, "Ship") || !strings.Contains(q.Text, "Check the ticket.") {
+	if q == nil || q.Action != toolAction || q.Options[0] != allowEdit || !strings.Contains(q.Text, `{"sourceId":"s1","title":"Ship"}`) || !strings.Contains(q.Text, "Check the ticket.") {
 		t.Fatalf("question: %+v", q)
 	}
 	// A rerun of the same call after a restart gets the same Question.
@@ -266,100 +247,4 @@ func TestToolApprovalDeniesWhereTheSessionCannotAsk(t *testing.T) {
 func withKey(c engine.TaskContext, key string) engine.TaskContext {
 	c.Key = key
 	return c
-}
-
-func TestToolApprovalNeedsTheFullCallInTheSessionCard(t *testing.T) {
-	t.Parallel()
-	// Given a Question about a call, and an Owner who also uses Telegram.
-	r := startNative(t, "echo")
-	bindTestChannelPolicy(r.service)
-	sessionID, first := webSession(t, r, "source")
-	call := notesCall("args-1", 1)
-	askTool(t, r, first, call)
-	q := currentQuestion(t, r, sessionID)
-
-	// When the Owner picks Allow without the shown call, with the digest of another call, or from a
-	// channel that cannot show the call, the answer is refused, and the Question stays open.
-	for i, c := range []struct{ origin, reviewed string }{
-		{"web", ""},
-		{"web", strings.Repeat("0", 64)},
-		{"telegram:owner", q.ToolCallDigest},
-		{"feishu:owner", q.ToolCallDigest},
-	} {
-		if _, err := answerReviewed(t, r, sessionID, first, q.ID, "refused-"+string(rune('a'+i)), c.origin, allowEdit, c.reviewed); !errors.Is(err, ErrApprovalNeedsReview) {
-			t.Fatalf("%+v: %v", c, err)
-		}
-	}
-	if now := currentQuestion(t, r, sessionID); now.ID != q.ID || now.Status != "open" {
-		t.Fatalf("a refused approval changed the Question: %+v", now)
-	}
-	// And the channel lists only the answers that it can take, and sends the Owner to the card.
-	rendered := renderQuestion(questionRow(t, r, q.ID), q.Options, "bot", false, true)
-	if strings.Contains(rendered, allowEdit) || !strings.Contains(rendered, "Deny") || !strings.Contains(rendered, "/b/bot/s/") {
-		t.Fatalf("channel question: %s", rendered)
-	}
-
-	// When the Owner denies from the channel, the call does not run.
-	retry := ownerAnswer(t, r, sessionID, first, q.ID, "deny", "telegram:owner", "Deny")
-	if ok, _ := askTool(t, r, retry, call); ok {
-		t.Fatal("a denied call ran")
-	}
-}
-
-func TestToolApprovalDeniesACallThatTheOwnerCannotSeeInFull(t *testing.T) {
-	t.Parallel()
-	// Given a Web Session that can ask the Owner.
-	r := startNative(t, "echo")
-	sessionID, first := webSession(t, r, "source")
-
-	// When the call has no full view, or its view does not fit a Question, it does not run, and no Question opens.
-	for name, preview := range map[string]string{"no view": "", "too large": `{"body":"` + strings.Repeat("x", maxToolCall) + `"}`} {
-		call := notesCall("args-1", 1)
-		call.Preview = preview
-		if ok, reason := askTool(t, r, first, call); ok || !strings.Contains(reason, "cannot show") || !strings.Contains(reason, "Nothing ran") {
-			t.Fatalf("%s: %v %q", name, ok, reason)
-		}
-	}
-	if q := currentQuestion(t, r, sessionID); q != nil {
-		t.Fatalf("a call without a full view asked the Owner: %+v", q)
-	}
-}
-
-func TestToolApprovalFromBeforeTheFullCallViewDoesNotApply(t *testing.T) {
-	t.Parallel()
-	// Given an open and an approved Question of an older Dex, which stored no view of the call.
-	r := startNative(t, "echo")
-	a, inA := webSession(t, r, "source-a")
-	b, inB := webSession(t, r, "source-b")
-	call := notesCall("args-1", 1)
-	askTool(t, r, inA, call)
-	qa := currentQuestion(t, r, a)
-	retryA := ownerAnswer(t, r, a, inA, qa.ID, "answer-a", "web", allowEdit)
-	askTool(t, r, inB, call)
-	qb := currentQuestion(t, r, b)
-	legacy := `{"tool":"notes_file","argsDigest":"args-1","plugin":{"name":"notes","digest":"package-1","generation":1,"sourceId":"s1","sourceGeneration":1},"usedBy":""}`
-	if _, err := r.conn.ExecContext(t.Context(), "UPDATE questions SET approval = ? WHERE id IN (?, ?)", legacy, qa.ID, qb.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	// When the run of the old approval makes the call, it does not run.
-	if ok, _ := askTool(t, r, retryA, call); ok {
-		t.Fatal("an approval without the full call allowed it")
-	}
-	// And the Owner cannot approve the old open Question, even with the old card.
-	if _, err := answerReviewed(t, r, b, inB, qb.ID, "answer-b", "web", allowEdit, ""); !errors.Is(err, ErrApprovalNeedsReview) {
-		t.Fatalf("an old Question was approved: %v", err)
-	}
-	if q := currentQuestion(t, r, b); q.ToolCall != "" || q.Status != "open" {
-		t.Fatalf("old question: %+v", q)
-	}
-}
-
-func questionRow(t *testing.T, r *nativeTest, id string) sqlc.Question {
-	t.Helper()
-	row, err := r.q.GetQuestion(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return row
 }

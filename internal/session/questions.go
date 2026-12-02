@@ -42,32 +42,12 @@ type Question struct {
 	Action string
 	// Outcome is the decision of control on an answered action question.
 	Outcome string
-	// ToolCall is the full call that a tool approval asks about, and ToolCallDigest its digest. An
-	// approval must name the digest, so only a view that shows the call can approve it.
-	ToolCall, ToolCallDigest string
-	// CardOnly is the option that only the Session card in the dex web app can answer: the approval
-	// of a tool call. Other views leave it out.
-	CardOnly string
-}
-
-// CardOnlyOption is the option of the Question that only the Session card can answer, or "".
-func CardOnlyOption(row sqlc.Question) string {
-	if row.Action.String != toolAction {
-		return ""
-	}
-	return row.ApproveText.String
 }
 
 const answerPrefix = "Answer to: "
 
 func questionOf(row sqlc.Question) (Question, error) {
-	q := Question{ID: row.ID, Text: row.Text, Status: row.Status, Action: row.Action.String, Outcome: row.Outcome.String, CardOnly: CardOnlyOption(row)}
-	if q.Action == toolAction {
-		// An unreadable approval shows no call, so it cannot be approved.
-		if a, err := approvalOf(row); err == nil {
-			q.ToolCall, q.ToolCallDigest = a.ToolCall, a.ToolCallDigest
-		}
-	}
+	q := Question{ID: row.ID, Text: row.Text, Status: row.Status, Action: row.Action.String, Outcome: row.Outcome.String}
 	return q, json.Unmarshal([]byte(row.OptionsJson), &q.Options)
 }
 
@@ -229,8 +209,8 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 
 // answerContent loads the open question for an answer inside the receipt transaction and returns
 // the content that the model reads. For an action question it also decides the action; see
-// decideAnswer. reviewed is the digest of the tool call that the Session card showed with the answer.
-func (s *Service) answerContent(ctx context.Context, q *sqlc.Queries, botID string, sessionID int64, questionID, answer, origin, reviewed string) (answerDecision, error) {
+// decideAnswer.
+func (s *Service) answerContent(ctx context.Context, q *sqlc.Queries, botID string, sessionID int64, questionID, answer, origin string) (answerDecision, error) {
 	row, err := q.GetQuestion(ctx, questionID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.BotID != botID || row.SessionID != sessionID)) {
 		return answerDecision{}, ErrQuestionClosed
@@ -243,11 +223,7 @@ func (s *Service) answerContent(ctx context.Context, q *sqlc.Queries, botID stri
 	}
 	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer}
 	if row.Action.Valid {
-		if origin != "web" {
-			// Only the Session card of the dex web app shows the full call.
-			reviewed = ""
-		}
-		return d, d.decide(ctx, q, row, answer, s.ownerOrigin(origin), reviewed)
+		return d, d.decide(ctx, q, row, answer, s.ownerOrigin(origin))
 	}
 	return d, nil
 }
@@ -263,29 +239,16 @@ func renderQuestion(q sqlc.Question, options []string, botID string, main, quota
 	var b strings.Builder
 	b.WriteString(q.Text)
 	b.WriteString("\n")
-	cardOnly := CardOnlyOption(q)
-	letter := 'A'
-	for _, option := range options {
-		if cardOnly != "" && option == cardOnly {
-			continue
-		}
-		fmt.Fprintf(&b, "\n%c. %s", letter, option)
-		letter++
+	for i, option := range options {
+		fmt.Fprintf(&b, "\n%c. %s", rune('A'+i), option)
 	}
 	path := fmt.Sprintf("/b/%s/s/%d", botID, q.SessionID)
 	if main {
 		path = "/b/" + botID
 	}
-	switch {
-	case cardOnly != "":
-		// A channel cannot show the full call, so it can only deny it.
-		b.WriteString("\n\nTo approve, review the full call in the dex web app: " + path)
-		if quotable {
-			b.WriteString("\nReply to this message to deny.")
-		}
-	case quotable:
+	if quotable {
 		b.WriteString("\n\nReply to this message to answer, or answer in the dex web app: " + path)
-	default:
+	} else {
 		b.WriteString("\n\nThis question is open. Answer it in the dex web app: " + path)
 	}
 	return b.String()

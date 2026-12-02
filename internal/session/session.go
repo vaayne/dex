@@ -96,9 +96,6 @@ type Message struct {
 	// AnswersQuestion is the ID of the open question that this message answers. A message with
 	// this ID is an answer to that question; any other message leaves a question open.
 	AnswersQuestion string
-	// ToolCallDigest is the digest of the full tool call that the Session card showed with the
-	// answer. Only an answer with it can approve a tool call.
-	ToolCallDigest string
 	// TaskID selects the Task context for a Main message.
 	TaskID string
 	// QuestionOnly prevents a stale button answer from becoming an ordinary message.
@@ -368,9 +365,8 @@ func (s *Service) submitMessage(ctx context.Context, botID, peer, sourceKey stri
 		addContext()
 	}
 	_, err := s.enqueue(ctx, botID, MainKey, sourceKey, peer, m, deferAdmission)
-	if (errors.Is(err, ErrQuestionClosed) || errors.Is(err, ErrApprovalNeedsReview)) && m.AnswersQuestion != "" && !m.QuestionOnly {
-		// The question closed while the user wrote, or the answer approves a tool call that the
-		// channel cannot show. The words still reach the bot as a plain message.
+	if errors.Is(err, ErrQuestionClosed) && m.AnswersQuestion != "" && !m.QuestionOnly {
+		// The question closed while the user wrote. The words still reach the bot as a plain message.
 		m.AnswersQuestion = ""
 		addContext()
 		_, err = s.enqueue(ctx, botID, MainKey, sourceKey, peer, m, deferAdmission)
@@ -467,7 +463,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			// A retry of an answer that is stored already must not bind or wrap it again.
 			switch _, err := q.GetSubmission(ctx, m.ID); {
 			case errors.Is(err, sql.ErrNoRows):
-				if decision, err = s.answerContent(ctx, q, botID, conv.ID, m.AnswersQuestion, m.Content, origin, m.ToolCallDigest); err != nil {
+				if decision, err = s.answerContent(ctx, q, botID, conv.ID, m.AnswersQuestion, m.Content, origin); err != nil {
 					return 0, err
 				}
 				content = decision.Content

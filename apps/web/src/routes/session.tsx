@@ -533,7 +533,6 @@ function Session({
     attachments: Attachment[],
     answersQuestionId?: string,
     mode: SendMode = "followUp",
-    toolCallDigest?: string,
   ) {
     abort.reset();
     continueRun.reset();
@@ -546,7 +545,7 @@ function Session({
     const body: MessageInput =
       failed?.text === text && failed.attachments?.join() === ids.join()
         ? failed
-        : { id: newId(), text, attachments: ids, answersQuestionId, mode, toolCallDigest };
+        : { id: newId(), text, attachments: ids, answersQuestionId, mode };
 
     failedMessage.current = { body, attachments };
 
@@ -617,9 +616,7 @@ function Session({
           key={session.data.question.id}
           question={session.data.question}
           pending={send.isPending}
-          answer={(text, toolCallDigest) =>
-            void sendText(text, [], session.data?.question?.id, "followUp", toolCallDigest).catch(() => {})
-          }
+          answer={(text) => void sendText(text, [], session.data?.question?.id).catch(() => {})}
         />
       ) : null}
       {abort.isSuccess ? (

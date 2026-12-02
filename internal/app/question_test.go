@@ -17,10 +17,6 @@ type questionView struct {
 	Options []string `json:"options"`
 	Status  string   `json:"status"`
 	Answer  string   `json:"answer"`
-	Action  string   `json:"action"`
-	// ToolCall is the full call that a tool approval Question asks about, and ToolCallDigest its digest.
-	ToolCall       string `json:"toolCall"`
-	ToolCallDigest string `json:"toolCallDigest"`
 }
 
 func (d *dex) question(t *testing.T, sessionID int64) *questionView {

@@ -71,9 +71,6 @@ func sessionView(c session.Session) api.Session {
 			action := api.SessionQuestionAction(q.Action)
 			out.Question.Action = &action
 		}
-		if q.ToolCall != "" {
-			out.Question.ToolCall, out.Question.ToolCallDigest = &q.ToolCall, &q.ToolCallDigest
-		}
 		if q.Outcome != "" {
 			out.Question.Outcome = &q.Outcome
 		}
@@ -162,9 +159,6 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 	}
 	if in.AnswersQuestionId != nil {
 		m.AnswersQuestion = *in.AnswersQuestionId
-	}
-	if in.ToolCallDigest != nil {
-		m.ToolCallDigest = *in.ToolCallDigest
 	}
 	if in.Mode != nil {
 		if !in.Mode.Valid() {

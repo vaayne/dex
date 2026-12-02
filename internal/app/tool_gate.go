@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json/v2"
 	"log/slog"
 
+	"github.com/recally-io/dex/internal/channel/pairing"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/pluginhost"
 	"github.com/recally-io/dex/internal/session"
@@ -29,22 +31,14 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 			if err != nil {
 				return gateFailure(ctx, call, err)
 			}
-			// The Owner approves only a call that the Session can show in full. Dex can show a plugin
-			// tool call with its Source, config and plugin. Other calls are denied.
-			b := decision.Binding
-			if b == nil {
-				return session.CannotShowCall(call.Tool), nil
+			approval := session.ToolApproval{Tool: call.Tool, Digest: call.Digest, Reason: decision.Reason, Arguments: "(hidden)"}
+			if b := decision.Binding; b != nil {
+				approval.Plugin = &session.ToolPlugin{Name: b.Plugin, Digest: b.Digest, Generation: b.Generation, SourceID: b.SourceID, SourceGeneration: b.SourceGeneration}
 			}
-			preview, ok, err := plugins().ToolPreview(ctx, call.Tool, call.Arguments, *b)
-			if err != nil {
-				return gateFailure(ctx, call, err)
-			}
-			if !ok {
-				return session.CannotShowCall(call.Tool), nil
-			}
-			approval := session.ToolApproval{
-				Tool: call.Tool, Digest: call.Digest, Reason: decision.Reason, Preview: preview,
-				Plugin: &session.ToolPlugin{Name: b.Plugin, Digest: b.Digest, Generation: b.Generation, SourceID: b.SourceID, SourceGeneration: b.SourceGeneration},
+			if !pairing.IsChannelTool(call.Tool) {
+				if data, err := json.Marshal(call.Arguments, json.Deterministic(true)); err == nil {
+					approval.Arguments = string(data)
+				}
 			}
 			approved, reason, err := sessions().ToolApprove(ctx, r, approval)
 			if err != nil {

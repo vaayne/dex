@@ -2,9 +2,7 @@ package session
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -34,31 +32,16 @@ type ToolApproval struct {
 	Digest string
 	// Plugin is set for a plugin tool.
 	Plugin *ToolPlugin
-	// Reason is why the policy asks.
-	Reason string
-	// Preview is the full call that the Owner approves, as JSON: the effective arguments, and the
-	// plugin, Source and config that choose the target, without secret values. It is empty when
-	// Dex cannot show the call in full; then the Owner cannot approve it.
-	Preview string
+	// Reason and Arguments tell the Owner what the call does. Arguments is JSON.
+	Reason, Arguments string
 }
 
-// maxToolCall is the largest Preview, in bytes, that a Question shows.
-const maxToolCall = 128 << 10
-
-// ErrApprovalNeedsReview means that the answer approves a tool call where the full call is not in
-// view. Only the Session card in the dex web app shows it. The answer is not stored.
-var ErrApprovalNeedsReview = errors.New("approve this tool call in its Session in the dex web app, which shows the full call")
-
 // storedApproval is questions.approval. UsedBy is the operation key of the call that used it.
-// ToolCall is the Preview that the Owner sees, and ToolCallDigest its SHA-256. An approval without
-// them comes from an older Dex that did not show the full call, and it approves nothing.
 type storedApproval struct {
-	Tool           string      `json:"tool"`
-	Digest         string      `json:"argsDigest"`
-	Plugin         *ToolPlugin `json:"plugin"`
-	UsedBy         string      `json:"usedBy"`
-	ToolCall       string      `json:"toolCall,omitempty"`
-	ToolCallDigest string      `json:"toolCallDigest,omitempty"`
+	Tool   string      `json:"tool"`
+	Digest string      `json:"argsDigest"`
+	Plugin *ToolPlugin `json:"plugin"`
+	UsedBy string      `json:"usedBy"`
 }
 
 func approvalOf(row sqlc.Question) (storedApproval, error) {
@@ -69,15 +52,9 @@ func approvalOf(row sqlc.Question) (storedApproval, error) {
 	return a, json.Unmarshal([]byte(row.Approval.String), &a)
 }
 
-// matches reports whether the approval is of this call, with the full call that the Owner saw.
 func (a storedApproval) matches(call ToolApproval) bool {
-	return a.ToolCallDigest != "" && a.ToolCallDigest == previewDigest(call.Preview) && a.Tool == call.Tool && a.Digest == call.Digest && (a.Plugin == nil) == (call.Plugin == nil) &&
+	return a.Tool == call.Tool && a.Digest == call.Digest && (a.Plugin == nil) == (call.Plugin == nil) &&
 		(a.Plugin == nil || *a.Plugin == *call.Plugin)
-}
-
-func previewDigest(preview string) string {
-	sum := sha256.Sum256([]byte(preview))
-	return hex.EncodeToString(sum[:])
 }
 
 func toolOutcome(tool string, approved bool) string {
@@ -95,10 +72,7 @@ func approveOption(tool string) string { return "Allow " + tool + " once" }
 // this call, so one approval allows one call. Otherwise it asks the Owner with a Question and
 // returns why the call does not run. A Session that cannot hold the Question denies the call.
 func (s *Service) ToolApprove(ctx context.Context, r engine.TaskContext, call ToolApproval) (bool, string, error) {
-	if call.Preview == "" || len(call.Preview) > maxToolCall || !utf8.ValidString(call.Preview) {
-		return false, CannotShowCall(call.Tool), nil
-	}
-	approval, err := json.Marshal(storedApproval{Tool: call.Tool, Digest: call.Digest, Plugin: call.Plugin, ToolCall: call.Preview, ToolCallDigest: previewDigest(call.Preview)})
+	approval, err := json.Marshal(storedApproval{Tool: call.Tool, Digest: call.Digest, Plugin: call.Plugin})
 	if err != nil {
 		return false, "", err
 	}
@@ -140,23 +114,21 @@ func (s *Service) ToolApprove(ctx context.Context, r engine.TaskContext, call To
 	return false, fmt.Sprintf("Dex asked the Owner to approve this %s call in this Session. Nothing ran. End your turn now. After the Owner approves, make the same call again.", call.Tool), nil
 }
 
-// CannotShowCall is the reason for a call that a policy asks about when Dex cannot show the Owner
-// the full call. The Owner cannot approve what they cannot see, so the call does not run.
-func CannotShowCall(tool string) string {
-	return fmt.Sprintf("A tool policy asks the Owner about this %s call, but Dex cannot show the Owner the full call and its target, so the Owner cannot approve it. Nothing ran.", tool)
-}
-
-// approvalQuestion fits the question limit. The Question does not hold the call: the Session card
-// shows the full call next to it.
+// approvalQuestion fits the question limit. The arguments are cut first.
 func approvalQuestion(call ToolApproval) string {
-	text := fmt.Sprintf("Allow one %s call? Review the full call in this Session in the dex web app before you approve.", call.Tool)
-	if reason := strings.Join(strings.Fields(call.Reason), " "); reason != "" {
-		text += " Policy: " + reason
+	reason := strings.Join(strings.Fields(call.Reason), " ")
+	head := fmt.Sprintf("Allow one %s call?", call.Tool)
+	if reason != "" {
+		head += " Policy: " + reason
 	}
-	if utf8.RuneCountInString(text) > maxQuestion {
-		text = string([]rune(text)[:maxQuestion-1]) + "…"
+	if utf8.RuneCountInString(head) > maxQuestion-40 {
+		head = string([]rune(head)[:maxQuestion-41]) + "…"
 	}
-	return text
+	args := strings.Join(strings.Fields(call.Arguments), " ")
+	if room := maxQuestion - utf8.RuneCountInString(head) - len(" Arguments: "); utf8.RuneCountInString(args) > room {
+		args = string([]rune(args)[:room-1]) + "…"
+	}
+	return head + " Arguments: " + args
 }
 
 // useApproval marks the Owner's approval of this call as used. The current Question of the caller's

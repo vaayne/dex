@@ -1441,9 +1441,7 @@ type BoardAttentionAutomation struct {
 
 // BoardAttentionQuestion An open question that waits for the Owner.
 type BoardAttentionQuestion struct {
-	Id string `json:"id"`
-
-	// Options The answers that this view can send. It leaves out the approval of a tool call, which only the Session card can send with the full call.
+	Id      string   `json:"id"`
 	Options []string `json:"options"`
 	Text    string   `json:"text"`
 }
@@ -1840,9 +1838,6 @@ type MessageInput struct {
 
 	// Text 1 to 32000 characters. It can be empty when the message has an attachment.
 	Text string `json:"text"`
-
-	// ToolCallDigest The toolCallDigest of the tool Question that the client showed in full with this answer. An answer that approves a tool call needs it: without it, or with another digest, dex answers 409 and the Question stays open. Other answers ignore it.
-	ToolCallDigest *string `json:"toolCallDigest,omitempty"`
 }
 
 // MessageInputMode What happens when the bot is already working in this session. followUp waits until the current run ends. steer joins the current run after its current tool step. reject answers 409 and the message does not run. A retry must use the same mode. An omitted mode is equal to followUp. When dex cannot admit a reject message at once, it answers 202 and admits it later; the message then runs only if the session is idle.
@@ -2439,12 +2434,6 @@ type SessionQuestion struct {
 	// Status open waits for an answer. answered means the answer is saved and runs after the current reply.
 	Status SessionQuestionStatus `json:"status"`
 	Text   string                `json:"text"`
-
-	// ToolCall Present for a tool action. The full call that the Owner approves, as JSON: the tool, its effective arguments, the plugin, the Source and its config, the names of the secrets that the call gets, and the origins that the plugin may reach. It holds no secret value. Characters that a person cannot see are JSON escapes. Show all of it, unchanged, before the Owner approves. Empty for a Question of an older dex, which cannot be approved.
-	ToolCall *string `json:"toolCall,omitempty"`
-
-	// ToolCallDigest Present for a tool action with toolCall. The SHA-256 of toolCall in hex. An approving answer sends it as MessageInput.toolCallDigest.
-	ToolCallDigest *string `json:"toolCallDigest,omitempty"`
 }
 
 // SessionQuestionAction Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves. tool approves one tool call that a toolBefore policy asked about.
@@ -2837,10 +2826,8 @@ type TaskList struct {
 
 // TaskQuestion defines model for TaskQuestion.
 type TaskQuestion struct {
-	BotId string `json:"botId"`
-	Id    string `json:"id"`
-
-	// Options The answers that this view can send. It leaves out the approval of a tool call, which only the Session card can send with the full call.
+	BotId     string   `json:"botId"`
+	Id        string   `json:"id"`
 	Options   []string `json:"options"`
 	Queued    bool     `json:"queued"`
 	SessionId int64    `json:"sessionId"`

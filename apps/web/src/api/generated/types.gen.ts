@@ -401,10 +401,6 @@ export type TaskBlocker = {
 export type TaskQuestion = {
     id: string;
     text: string;
-    /**
-     * The answers that this view can send. It leaves out the approval of a tool call, which only the Session card can send with the full call.
-     *
-     */
     options: Array<string>;
     queued: boolean;
     botId: string;
@@ -696,11 +692,6 @@ export type MessageInput = {
      */
     answersQuestionId?: string;
     /**
-     * The toolCallDigest of the tool Question that the client showed in full with this answer. An answer that approves a tool call needs it: without it, or with another digest, dex answers 409 and the Question stays open. Other answers ignore it.
-     *
-     */
-    toolCallDigest?: string;
-    /**
      * What happens when the bot is already working in this session. followUp waits until the current run ends. steer joins the current run after its current tool step. reject answers 409 and the message does not run. A retry must use the same mode. An omitted mode is equal to followUp. When dex cannot admit a reject message at once, it answers 202 and admits it later; the message then runs only if the session is idle.
      *
      */
@@ -733,16 +724,6 @@ export type SessionQuestion = {
      * What control decided for the answer. Present for an answered action question.
      */
     outcome?: string;
-    /**
-     * Present for a tool action. The full call that the Owner approves, as JSON: the tool, its effective arguments, the plugin, the Source and its config, the names of the secrets that the call gets, and the origins that the plugin may reach. It holds no secret value. Characters that a person cannot see are JSON escapes. Show all of it, unchanged, before the Owner approves. Empty for a Question of an older dex, which cannot be approved.
-     *
-     */
-    toolCall?: string;
-    /**
-     * Present for a tool action with toolCall. The SHA-256 of toolCall in hex. An approving answer sends it as MessageInput.toolCallDigest.
-     *
-     */
-    toolCallDigest?: string;
 };
 
 export type WithdrawnMessage = {
@@ -894,10 +875,6 @@ export type BoardAttentionSession = {
 export type BoardAttentionQuestion = {
     id: string;
     text: string;
-    /**
-     * The answers that this view can send. It leaves out the approval of a tool call, which only the Session card can send with the full call.
-     *
-     */
     options: Array<string>;
 };
 
