@@ -547,6 +547,21 @@ func (e PluginEventRight) Valid() bool {
 	}
 }
 
+// Defines values for PluginHook.
+const (
+	TaskChanged PluginHook = "task.changed"
+)
+
+// Valid indicates whether the value is a known member of the PluginHook enum.
+func (e PluginHook) Valid() bool {
+	switch e {
+	case TaskChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunEventType.
 const (
 	Run RunEventType = "run"
@@ -1682,9 +1697,12 @@ type HistoryPage struct {
 
 // InstalledPlugin defines model for InstalledPlugin.
 type InstalledPlugin struct {
-	Config      PluginConfig      `json:"config"`
-	Digest      string            `json:"digest"`
-	Enabled     bool              `json:"enabled"`
+	Config  PluginConfig `json:"config"`
+	Digest  string       `json:"digest"`
+	Enabled bool         `json:"enabled"`
+
+	// Hook The task.changed Hook state, present after the Hook starts at its first enable. entryId is the last Task change that the Hook got or skipped. failures counts the failed calls for the next change. A disabled plugin keeps this place, and an enable continues from it.
+	Hook        *PluginHookState  `json:"hook,omitempty"`
 	Manifest    PluginManifest    `json:"manifest"`
 	Permissions PluginPermissions `json:"permissions"`
 }
@@ -1963,6 +1981,16 @@ type PluginEventPermission struct {
 // PluginEventRight defines model for PluginEventRight.
 type PluginEventRight string
 
+// PluginHook defines model for PluginHook.
+type PluginHook string
+
+// PluginHookState The task.changed Hook state, present after the Hook starts at its first enable. entryId is the last Task change that the Hook got or skipped. failures counts the failed calls for the next change. A disabled plugin keeps this place, and an enable continues from it.
+type PluginHookState struct {
+	EntryId   int64  `json:"entryId"`
+	Failures  int    `json:"failures"`
+	LastError string `json:"lastError"`
+}
+
 // PluginList defines model for PluginList.
 type PluginList struct {
 	Available bool                `json:"available"`
@@ -1980,6 +2008,7 @@ type PluginManifest struct {
 	Fetch *struct {
 		Origins []string `json:"origins"`
 	} `json:"fetch,omitempty"`
+	Hooks *[]PluginHook `json:"hooks,omitempty"`
 	Name  string        `json:"name"`
 	Tools *[]PluginTool `json:"tools,omitempty"`
 
@@ -2016,6 +2045,9 @@ type PluginPackageView struct {
 type PluginPermissions struct {
 	// Events An asterisk key applies only to event types without an exact key.
 	Events map[string]PluginEventPermission `json:"events"`
+
+	// Hooks Hooks that observe Dex. task.changed gets each Task change of every Bot after commit.
+	Hooks []PluginHook `json:"hooks"`
 
 	// Objects A single asterisk permits any object type in this Source namespace.
 	Objects []string `json:"objects"`

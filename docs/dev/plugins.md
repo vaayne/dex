@@ -1,7 +1,8 @@
 # Plugins
 
 JS plugins translate webhook deliveries and polled pages into Events. Dex validates the result
-and commits it. A plugin can also give model tools to the Bots that select it. The Owner installs, enables, and configures a plugin in
+and commits it. A plugin can also give model tools to the Bots that select it,
+and a `task.changed` Hook can read each committed Task change. The Owner installs, enables, and configures a plugin in
 **Settings → Plugins**. A built-in package is available to install. Dex does
 not install it automatically.
 
@@ -16,7 +17,8 @@ UTF-8 IIFE bundle, `index.js`. The two files together can use at most 5 MiB
 before compression. The script assigns a `webhook` function, a `poll`
 function, or both to `globalThis.dexPlugin`. Each trigger in the manifest
 needs its function. Each declared tool needs a function in
-`globalThis.dexPlugin.tools`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
+`globalThis.dexPlugin.tools`. A declared Hook needs
+`globalThis.dexPlugin.hooks["task.changed"]`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
 the script contract. See the [built-in manifest](../../plugins/webhook/plugin.json)
 for a complete example.
 
@@ -27,7 +29,8 @@ declares a webhook with `maxBody`, a poll with `intervalSeconds`, or both.
 It also declares object types and an event type map with a `may` array for
 each type. `fetch.origins` lists at most 16 HTTPS origins in the form
 `https://host[:port]`, with no path. An optional `tools` array declares
-model tools. See [Tools](#tools). Dex rejects unknown manifest fields. Config schemas can reference definitions in
+model tools. See [Tools](#tools). An optional `hooks` array declares the
+`task.changed` Hook. See [Hooks](#hooks). Dex rejects unknown manifest fields. Config schemas can reference definitions in
 the same schema, but Dex does not load files or remote schemas.
 
 The [settings API](../../api/openapi.yaml) inspects an uploaded ZIP or
@@ -91,7 +94,7 @@ intake. `internal/vmbudget` gives it and the model code mode tool four VM
 slots in the process. Slot acquisition does not wait. PiG releases the slot
 when the worker exits. The host starts a fresh compiler VM per call and
 uses a disk cache under the data directory. Each VM has a 32 MiB QuickJS
-heap limit. Webhook execution has a 1,000 ms limit. Poll execution has a
+heap limit. Webhook and Hook execution have a 1,000 ms limit. Poll execution has a
 30 s limit, which includes the time in `dex.fetch`. Dex never uses the
 interpreter. The plugin host is unavailable on iOS, and its hooks return
 `404`. Native local workspaces have no public listener. A custom macOS build
@@ -228,6 +231,63 @@ reload, not a live change of a running turn. A Bot that is busy keeps its
 old tool list until then, but each call still uses the checks above. A
 plugin tool cannot replace a Dex tool. If its name is already in use, Dex
 leaves it out and logs a warning.
+
+## Hooks
+
+A manifest can declare `"hooks": ["task.changed"]`. The Hook is part of the
+permissions that the Owner confirms. A plugin with a Hook still needs a
+trigger. **A Hook gets each committed Task change of all Bots**, with the
+entry content and the current Task title, status, and Assignee. Install a
+Hook only from a plugin that you trust with all Task content.
+
+The Hook receives `type`, `entryId`, the plugin config, the Task, and the
+entry. See the [SDK types](../../plugins/sdk/index.d.ts). The Task is the
+Task when Dex calls the Hook, not when the change was committed. The Hook
+gets no Source config, no secrets, and no `dex.fetch`. It has no Dex write
+path. Dex ignores the result and does not write Events from it.
+
+The `plugins` row keeps the Hook cursor, the failure count, and the last
+error. The cursor is the last `task_entries.id` that the Hook got or
+skipped. Entry IDs increase in commit order, so the Hook gets the changes
+in order, one at a time. Dex calls the Hook after the commit and outside
+the Task transaction, so a Task write never waits for a Hook. A commit
+wakes the Hook worker. The worker also reads the cursors each minute.
+
+The Hook starts at its first enable, after the newest entry. It does not
+get the Task history from before the install or the first enable. Until
+then, the cursor is empty. The migration leaves the cursor empty for each
+installed plugin.
+
+**A disable pauses the Hook. It does not skip changes.** Dex makes no Hook
+calls while the plugin is disabled. When the Owner enables the plugin
+again, the Hook continues from its cursor and gets each change from the
+pause, in order. Settings shows this to the Owner when the plugin is
+disabled. An update that keeps the Hook keeps the cursor. An update without
+the Hook ends the Hook and empties the cursor. An update that adds the Hook
+again starts a new Hook: after the newest entry if the plugin is enabled,
+or at the next enable. A deleted and installed plugin is also a new Hook.
+
+Delivery is at least once. Dex moves the cursor only after the call
+returns. A stop or a restart during a call keeps the cursor, so the Hook
+gets the change again. A config, enabled, or package change during a call
+discards the result, and the next call uses the new state. Use `entryId` to
+find a change that the Hook already got.
+
+A thrown error or a timeout is a failure. Dex keeps the cursor, adds one to
+the failure count, and saves a diagnostic without the entry content or the
+script error text. It tries again after one second times the failure
+count. The delay is in memory, so a restart or an Owner change tries again
+at once. After 10 failures for the same change, Dex skips the change,
+saves the diagnostic `Skipped Task change <id> after 10 failed attempts`,
+and continues with the next change. A successful call clears a failure
+diagnostic and keeps a skip diagnostic. A package update resets the
+failure count and clears the last error.
+
+A full VM budget is not a failure. Dex tries again after one second. Dex
+gives each plugin at most one change at a time in turn, so a slow or
+failing Hook does not hold the Hooks of the other plugins. **Settings →
+Plugins** shows the last Task change, the failure count, and the last error
+of each Hook that started.
 
 ## Signed Webhook
 

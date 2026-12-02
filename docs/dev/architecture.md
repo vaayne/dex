@@ -51,7 +51,8 @@ Three hard boundaries keep the single process modular and recoverable:
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
 pairings, Events, Tasks, and Questions. Core `plugins`, `plugin_sources`, and
 `bot_plugins` tables hold installed JS packages, their settings, and the
-plugins that each Bot selected for Tools. The legacy Go adapters
+plugins that each Bot selected for Tools. Each `plugins` row also keeps the
+Hook cursor, a `task_entries.id`. The legacy Go adapters
 own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
 
 `internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
@@ -136,9 +137,10 @@ and [Files](files.md) for detailed contracts and reload rules.
 handler, embedded JS packages, and Go factories from `plugins/builtin` to
 `internal/app`. The app connects services without importing plugin
 implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
-each JS webhook, poll, or Tool call and shares four process-wide slots with
-model code mode. Webhooks and polls write Events. A Tool is a model tool of a
-Bot that selected the plugin.
+each JS webhook, poll, Tool, or Hook call and shares four process-wide slots
+with model code mode. Webhooks and polls write Events. A Tool is a model tool
+of a Bot that selected the plugin. A `task.changed` Hook reads committed Task
+entries after the commit and writes nothing to Dex.
 The server mounts the supplied Web handler at `/`. See the
 [package index](../../.agents/rules/implementation.md#modules).
 

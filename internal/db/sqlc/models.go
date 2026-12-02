@@ -336,13 +336,16 @@ type OutboxMessage struct {
 }
 
 type Plugin struct {
-	Name       string `json:"name"`
-	Package    []byte `json:"package"`
-	Digest     string `json:"digest"`
-	Manifest   string `json:"manifest"`
-	Enabled    int64  `json:"enabled"`
-	Config     string `json:"config"`
-	Generation int64  `json:"generation"`
+	Name         string        `json:"name"`
+	Package      []byte        `json:"package"`
+	Digest       string        `json:"digest"`
+	Manifest     string        `json:"manifest"`
+	Enabled      int64         `json:"enabled"`
+	Config       string        `json:"config"`
+	Generation   int64         `json:"generation"`
+	HookCursor   sql.NullInt64 `json:"hook_cursor"`
+	HookFailures int64         `json:"hook_failures"`
+	HookError    string        `json:"hook_error"`
 }
 
 type PluginSource struct {

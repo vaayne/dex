@@ -18,6 +18,8 @@ export interface Manifest {
   };
   /** At most 16 tools. A Bot that selects the plugin gets each tool as <plugin>_<name>. */
   tools?: ToolDeclaration[];
+  /** The Owner confirms a Hook at install. A Hook sees the Task changes of all Bots. */
+  hooks?: "task.changed"[];
 }
 
 export interface ToolDeclaration {
@@ -122,10 +124,38 @@ export interface ToolResult {
   links?: ToolLink[];
 }
 
+/**
+ * One committed Task change. From its first enable, Dex calls the Hook at least once for each
+ * change, in commit order. A disable pauses the calls, and an enable continues with the changes from
+ * the pause.
+ * The Hook gets no Source config, no secrets, and no dex.fetch. Dex ignores the result.
+ */
+export interface HookRequest {
+  type: "task.changed";
+  /** Increases in commit order. Use it to find a change that Dex gave again. */
+  entryId: number;
+  config: Config;
+  /** The Task when Dex calls the Hook, not when the change was committed. */
+  task: { id: string; key: string; title: string; status: string; assigneeBotId: string };
+  entry: {
+    seq: number;
+    kind: string;
+    tag: string;
+    actorKind: string;
+    actorBotId: string;
+    trust: string;
+    content: string;
+    /** Unix milliseconds. */
+    createdAt: number;
+  };
+}
+
 export interface Plugin {
   webhook?(request: WebhookRequest): WebhookResult | Promise<WebhookResult>;
   poll?(request: PollRequest): PollResult | Promise<PollResult>;
   tools?: Record<string, (request: ToolRequest<any>) => ToolResult | Promise<ToolResult>>;
+  /** A thrown error or a timeout is a failure. After 10 failures, Dex skips the change. */
+  hooks?: { "task.changed"?(request: HookRequest): void | Promise<void> };
 }
 
 declare global {

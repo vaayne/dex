@@ -180,8 +180,21 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 			return m, errors.New("each event type requires a list of distinct rights: createTask or resolveWait")
 		}
 	}
+	if !validSet(hooks(m), func(h api.PluginHook) bool { return h == api.TaskChanged }) {
+		return m, errors.New("hooks can list only task.changed")
+	}
 	return m, checkTools(m)
 }
+
+func hooks(m api.PluginManifest) []api.PluginHook {
+	if m.Hooks == nil {
+		return []api.PluginHook{}
+	}
+	return *m.Hooks
+}
+
+// hasHook reports whether the manifest declares the task.changed Hook.
+func hasHook(m api.PluginManifest) bool { return slices.Contains(hooks(m), api.TaskChanged) }
 
 func tools(m api.PluginManifest) []api.PluginTool {
 	if m.Tools == nil {
@@ -256,7 +269,7 @@ func permissions(m api.PluginManifest) api.PluginPermissions {
 	for _, tool := range tools(m) {
 		names = append(names, tool.Name)
 	}
-	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events, Tools: names}
+	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events, Tools: names, Hooks: hooks(m)}
 }
 
 func sameSet[T comparable](a, b []T) bool {
@@ -271,7 +284,7 @@ func sameSet[T comparable](a, b []T) bool {
 }
 
 func samePermissions(a, b api.PluginPermissions) bool {
-	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && sameSet(a.Tools, b.Tools) && b.Events != nil &&
+	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && sameSet(a.Tools, b.Tools) && sameSet(a.Hooks, b.Hooks) && b.Events != nil &&
 		maps.EqualFunc(a.Events, b.Events, func(a, b api.PluginEventPermission) bool { return sameSet(a.May, b.May) })
 }
 

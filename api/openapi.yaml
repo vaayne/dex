@@ -3290,7 +3290,7 @@ components:
           items: { $ref: "#/components/schemas/PluginEventRight" }
     PluginPermissions:
       type: object
-      required: [secrets, origins, objects, events, tools]
+      required: [secrets, origins, objects, events, tools, hooks]
       properties:
         secrets:
           type: array
@@ -3315,6 +3315,27 @@ components:
             Tool names. A Bot that selects the plugin gets each tool as
             <plugin>_<tool>.
           items: { type: string }
+        hooks:
+          type: array
+          description: >
+            Hooks that observe Dex. task.changed gets each Task change of
+            every Bot after commit.
+          items: { $ref: "#/components/schemas/PluginHook" }
+    PluginHook:
+      type: string
+      enum: [task.changed]
+    PluginHookState:
+      type: object
+      description: >
+        The task.changed Hook state, present after the Hook starts at its
+        first enable. entryId is the last Task change that the Hook got or
+        skipped. failures counts the failed calls for the next change. A
+        disabled plugin keeps this place, and an enable continues from it.
+      required: [entryId, failures, lastError]
+      properties:
+        entryId: { type: integer, format: int64 }
+        failures: { type: integer }
+        lastError: { type: string }
     PluginTool:
       type: object
       required: [name, description, parameters]
@@ -3375,6 +3396,10 @@ components:
           type: array
           maxItems: 16
           items: { $ref: "#/components/schemas/PluginTool" }
+        hooks:
+          type: array
+          maxItems: 1
+          items: { $ref: "#/components/schemas/PluginHook" }
     PluginPackageView:
       type: object
       required: [manifest, digest, permissions]
@@ -3409,6 +3434,7 @@ components:
           properties:
             enabled: { type: boolean }
             config: { $ref: "#/components/schemas/PluginConfig" }
+            hook: { $ref: "#/components/schemas/PluginHookState" }
     BotPlugin:
       type: object
       description: An installed plugin with tools, and the choice of one Bot.

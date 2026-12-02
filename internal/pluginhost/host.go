@@ -1,4 +1,5 @@
-// Package pluginhost installs and runs JS webhook plugins. Only the host commits effects.
+// Package pluginhost installs and runs JS plugins: Triggers, Tools, and the task.changed Hook.
+// Only the host commits effects.
 package pluginhost
 
 import (
@@ -45,6 +46,10 @@ type Service struct {
 	// receipts commits tool results with the Task tool receipts. toolsChanged reloads Bot tools.
 	receipts     *tasktools.Service
 	toolsChanged func(botID string)
+	// hookRetry is the first retry delay of a failed Hook call. Only the Hook worker uses hookDelays.
+	hookRetry  time.Duration
+	hookWake   chan struct{}
+	hookDelays map[string]hookDelay
 	// Orders management writes and the short webhook snapshot that reads the vault.
 	// Never hold this lock while reading a request body or running a VM.
 	mu sync.RWMutex
@@ -53,7 +58,10 @@ type Service struct {
 // New starts the host. A nil client gives dex.fetch a client that connects only to public
 // addresses. Tests pass a client for a local upstream server.
 func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
-	s := &Service{db: conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now}
+	s := &Service{
+		db: conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now,
+		hookRetry: HookRetry, hookWake: make(chan struct{}, 1), hookDelays: map[string]hookDelay{},
+	}
 	if s.fetchClient == nil {
 		s.fetchClient = newFetchClient()
 	}
@@ -90,6 +98,13 @@ func (s *Service) Close() error {
 		return s.sandbox.Close()
 	}
 	return nil
+}
+
+// SetHookRetry sets the first retry delay of a failed Hook call. Call it before RunHooks.
+func (s *Service) SetHookRetry(d time.Duration) {
+	if s != nil && d > 0 {
+		s.hookRetry = d
+	}
 }
 
 func (s *Service) available() bool { return s != nil && s.sandbox != nil }
@@ -129,7 +144,12 @@ func installed(row sqlc.GetInstalledPluginRow) (api.InstalledPlugin, error) {
 		return api.InstalledPlugin{}, err
 	}
 	config, err := decodeConfig(row.Config)
-	return api.InstalledPlugin{Digest: row.Digest, Manifest: m, Permissions: permissions(m), Enabled: row.Enabled != 0, Config: config}, err
+	out := api.InstalledPlugin{Digest: row.Digest, Manifest: m, Permissions: permissions(m), Enabled: row.Enabled != 0, Config: config}
+	// A Hook has state after its first enable.
+	if hasHook(m) && row.HookCursor.Valid {
+		out.Hook = &api.PluginHookState{EntryId: row.HookCursor.Int64, Failures: int(row.HookFailures), LastError: row.HookError}
+	}
+	return out, err
 }
 
 func sourceView(row sqlc.PluginSource) (api.PluginSource, error) {

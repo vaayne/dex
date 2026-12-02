@@ -70,6 +70,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		Webhook bool     `json:"webhook"`
 		Poll    bool     `json:"poll"`
 		Tools   []string `json:"tools"`
+		Hooks   []string `json:"hooks"`
 	}
 	trigger := pkg.view.Manifest.Trigger
 	if json.Unmarshal(got, &handlers) != nil || trigger.Webhook != nil && !handlers.Webhook || trigger.Poll != nil && !handlers.Poll {
@@ -79,6 +80,9 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		if !slices.Contains(handlers.Tools, tool.Name) {
 			return nil, invalid("index.js must export a dexPlugin.tools function for each declared tool")
 		}
+	}
+	if hasHook(pkg.view.Manifest) && !slices.Contains(handlers.Hooks, string(api.TaskChanged)) {
+		return nil, invalid(`index.js must export dexPlugin.hooks["task.changed"] for the declared Hook`)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,6 +95,7 @@ func (s *Service) InstallPlugin(ctx context.Context, req api.InstallPluginReques
 		return nil, err
 	}
 	s.notifyTools(ctx, name)
+	s.wakeHooks()
 	view, err := installed(row)
 	return api.InstallPlugin200JSONResponse(view), err
 }
@@ -108,6 +113,7 @@ func (s *Service) SetPluginEnabled(ctx context.Context, req api.SetPluginEnabled
 		return nil, err
 	}
 	s.notifyTools(ctx, req.Name)
+	s.wakeHooks()
 	return api.SetPluginEnabled204Response{}, nil
 }
 
@@ -147,7 +153,11 @@ func (s *Service) SetPluginConfig(ctx context.Context, req api.SetPluginConfigRe
 	if err := q.BumpAllPluginSources(ctx, req.Name); err != nil {
 		return nil, err
 	}
-	return api.SetPluginConfig204Response{}, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.wakeHooks()
+	return api.SetPluginConfig204Response{}, nil
 }
 
 func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestObject) (api.DeletePluginResponseObject, error) {

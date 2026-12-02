@@ -119,4 +119,5 @@ storage, and execution boundaries.
 | Skills                          | Bot Skills; `skill_*`                                | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                              |
 | Channel, MCP Server             | Integrations; `mcp_server_*` and Owner channel tools | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                             |
 | Plugin, Source                  | Settings → Plugins                                   | `/api/settings/plugins`, `/hooks/{sourceId}`, `plugins`, `plugin_sources`, `internal/pluginhost`                        |
+| Plugin Hook                     | Settings → Plugins, Hooks                            | `task.changed`, `plugins.hook_cursor`, `internal/pluginhost/hooks.go`; not the `/hooks/{sourceId}` webhook route        |
 | Legacy Go adapter               | Settings → Integrations                              | `/api/settings/sources`, `enabled_plugins`                                                                              |
