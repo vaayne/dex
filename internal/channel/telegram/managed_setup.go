@@ -91,17 +91,11 @@ func (s *SetupService) SetManager(ctx context.Context, token string) error {
 		return err
 	}
 	var ref string
-	var credential vault.CredentialChanges
 	if manager != nil {
 		if err := s.checkTelegramAccount(ctx, "", strconv.FormatInt(manager.id, 10)); err != nil {
 			return err
 		}
 		ref = "telegram-manager-" + uuid.NewV7().String()
-		// Encrypt before the transaction opens. The credential commits with the setting.
-		credential, err = s.vault.PrepareCredentials(ctx, map[string]*string{ref: &token})
-		if err != nil {
-			return err
-		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -121,7 +115,7 @@ func (s *SetupService) SetManager(ctx context.Context, token string) error {
 		return err
 	}
 	if manager != nil {
-		if err := credential.Apply(ctx, q); err != nil {
+		if err := s.vault.PutCredential(ctx, q, ref, token); err != nil {
 			return err
 		}
 	}
@@ -376,11 +370,6 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		return err
 	}
 	cfg.Webhook = WebhookConfig{URL: saved.WebhookUrl, SecretToken: saved.WebhookSecret}
-	// Encrypt before the transaction opens. The credential commits with the channel settings.
-	credential, err := s.vault.PrepareCredentials(ctx, map[string]*string{ref: &token})
-	if err != nil {
-		return s.failManagedSetup(ctx, row.ID)
-	}
 	committed := false
 	if saved.WebhookUrl != "" && !strings.HasPrefix(saved.Token, account+":") {
 		old, err := s.Config(ctx, row.BotID)
@@ -412,7 +401,7 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		if err != nil {
 			return err
 		}
-		if err := credential.Apply(ctx, q); err != nil {
+		if err := s.vault.PutCredential(ctx, q, ref, token); err != nil {
 			return err
 		}
 		if !strings.Contains(saved.Token, telegramVaultMarker) {

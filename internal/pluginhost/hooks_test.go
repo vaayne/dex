@@ -14,7 +14,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/task"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 	"github.com/recally-io/dex/internal/vmbudget"
 )
 
@@ -66,7 +66,7 @@ func newHookHost(t *testing.T) *hookHost {
 		t.Fatal(err)
 	}
 	tasks := task.New(conn, nil)
-	s, err := New(conn, event.New(conn, tasks), vault.New(conn, dir), dir, nil, nil)
+	s, err := New(conn, event.New(conn, tasks), vaulttest.Open(t, conn, dir), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/vault"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func openDB(t *testing.T, dir string) *sql.DB {
@@ -28,12 +29,29 @@ func openDB(t *testing.T, dir string) *sql.DB {
 	return conn
 }
 
+// putCredential writes one credential in its own committed transaction.
+func putCredential(t *testing.T, conn *sql.DB, store *vault.Store, name, value string) {
+	t.Helper()
+	tx, err := conn.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutCredential(t.Context(), sqlc.New(tx), name, value); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserCannotOpenCopiedVaultWithoutIdentity(t *testing.T) {
 	t.Parallel()
 	// Given a vault with one value and the files of its data directory.
 	ctx := t.Context()
 	data := t.TempDir()
-	store := vault.New(openDB(t, data), data)
+	conn := openDB(t, data)
+	store := vaulttest.Open(t, conn, data)
 	const secret = "test-vault-credential"
 	if err := store.Edit(ctx, "bot", "dex", "TOKEN", new(secret)); err != nil {
 		t.Fatal(err)
@@ -54,11 +72,10 @@ func TestUserCannotOpenCopiedVaultWithoutIdentity(t *testing.T) {
 
 	// When a user copies the database without the identity file.
 	copyDir := t.TempDir()
-	conn := openDB(t, data)
 	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", filepath.Join(copyDir, "control.sqlite")); err != nil {
 		t.Fatal(err)
 	}
-	copied := vault.New(openDB(t, copyDir), copyDir)
+	copied := vaulttest.Open(t, openDB(t, copyDir), copyDir)
 
 	// Then the copy cannot decrypt or replace the key.
 	if _, err := copied.Load(ctx, "bot"); err == nil || !strings.Contains(err.Error(), "identity is missing") {
@@ -67,11 +84,14 @@ func TestUserCannotOpenCopiedVaultWithoutIdentity(t *testing.T) {
 	if err := copied.Edit(ctx, "bot", "agent", "NEW", new("new-test-credential")); err == nil {
 		t.Fatal("an edit replaced the missing identity")
 	}
-	original, err := vault.New(conn, data).Load(ctx, "bot")
+	if _, err := os.Stat(filepath.Join(copyDir, "vault", "identity.txt")); !os.IsNotExist(err) {
+		t.Fatalf("identity exists: %v", err)
+	}
+	snapshot, err := store.Load(ctx, "bot")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := original.Resolve(map[string]string{"TOKEN": "vault:TOKEN"}, false)
+	got, err := snapshot.Resolve(map[string]string{"TOKEN": "vault:TOKEN"}, false)
 	if err != nil || got["TOKEN"] != secret {
 		t.Fatalf("original vault did not decrypt: %v", err)
 	}
@@ -79,37 +99,26 @@ func TestUserCannotOpenCopiedVaultWithoutIdentity(t *testing.T) {
 
 func TestUserCredentialsStayOutsideToolVault(t *testing.T) {
 	t.Parallel()
-	// Given a new data directory and two services that write their first entries concurrently.
+	// Given a tool secret and a control credential.
 	ctx := t.Context()
 	data := t.TempDir()
 	conn := openDB(t, data)
-	tools, control := vault.New(conn, data), vault.New(conn, data)
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		<-start
-		if err := tools.Edit(ctx, "bot", "dex", "TOOL_TOKEN", new("tool-value")); err != nil {
-			t.Error(err)
-		}
-	})
-	wg.Go(func() {
-		<-start
-		if err := control.EditCredential(ctx, "SERVICE_TOKEN", new("service-value")); err != nil {
-			t.Error(err)
-		}
-	})
-	close(start)
-	wg.Wait()
-
-	// When both services open their scopes again, they decrypt with the same identity.
-	value, err := vault.New(conn, data).Credential(ctx, "SERVICE_TOKEN")
-	if err != nil || value != "service-value" {
-		t.Fatalf("control credential did not decrypt: %v", err)
+	store := vaulttest.Open(t, conn, data)
+	if err := store.Edit(ctx, "bot", "dex", "TOOL_TOKEN", new("tool-value")); err != nil {
+		t.Fatal(err)
 	}
-	snapshot, err := vault.New(conn, data).Load(ctx, "bot")
+	putCredential(t, conn, store, "SERVICE_TOKEN", "service-value")
+
+	// When the control service reads its credential.
+	value, err := store.Credential(ctx, "SERVICE_TOKEN")
+	if err != nil || value != "service-value" {
+		t.Fatalf("control credential did not decrypt: %q %v", value, err)
+	}
+	snapshot, err := store.Load(ctx, "bot")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	// Then tools can list and resolve only the tool entry.
 	if list := snapshot.List(); len(list) != 1 || list[0].Name != "TOOL_TOKEN" {
 		t.Fatalf("tool vault metadata: %+v", list)
@@ -123,7 +132,7 @@ func TestUserConcurrentVaultEditsDoNotLoseEntries(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	data := t.TempDir()
-	store := vault.New(openDB(t, data), data)
+	store := vaulttest.New(t, data)
 	var wg sync.WaitGroup
 	for _, name := range []string{"FIRST", "SECOND"} {
 		wg.Go(func() {
@@ -144,7 +153,8 @@ func TestUserVaultStampChangesOnlyForToolSecrets(t *testing.T) {
 	// Given a vault with a stamp.
 	ctx := t.Context()
 	data := t.TempDir()
-	store := vault.New(openDB(t, data), data)
+	conn := openDB(t, data)
+	store := vaulttest.Open(t, conn, data)
 	stamp := store.Stamp(ctx)
 	changed := func(action string) {
 		t.Helper()
@@ -169,9 +179,7 @@ func TestUserVaultStampChangesOnlyForToolSecrets(t *testing.T) {
 	changed("delete")
 
 	// When a credential or an MCP grant changes, then the stamp stays.
-	if err := store.EditCredential(ctx, "SERVICE", new("service-value")); err != nil {
-		t.Fatal(err)
-	}
+	putCredential(t, conn, store, "SERVICE", "service-value")
 	if err := store.SaveMCPGrant(ctx, [32]byte{1}, "grant"); err != nil {
 		t.Fatal(err)
 	}
@@ -180,158 +188,55 @@ func TestUserVaultStampChangesOnlyForToolSecrets(t *testing.T) {
 	}
 }
 
-func TestUserLegacyVaultFilesMoveIntoControlDatabase(t *testing.T) {
+func TestUserStampKeepsStableValueWhenDatabaseFails(t *testing.T) {
 	t.Parallel()
-	// Given age files that an older build wrote for all four kinds.
+	// Given a vault whose database is closed.
+	data := t.TempDir()
+	conn := openDB(t, data)
+	store := vaulttest.Open(t, conn, data)
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the stamp is read twice, then both reads return the same error value.
+	if a, b := store.Stamp(t.Context()), store.Stamp(t.Context()); a != "vault-error" || a != b {
+		t.Fatalf("stamps: %q %q", a, b)
+	}
+}
+
+func TestUserCredentialsCommitWithCallerTransaction(t *testing.T) {
+	t.Parallel()
+	// Given a vault and a transaction that writes a credential.
 	ctx := t.Context()
 	data := t.TempDir()
-	dir := filepath.Join(data, "vault")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "identity.txt"), []byte(identity.String()+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
-	key := [32]byte{7}
-	files := map[string]string{
-		"dex.age":         `{"WIDE":{"value":"wide-value","updatedAt":"` + at + `"}}`,
-		"agent-bot.age":   `{"NARROW":{"value":"narrow-value","updatedAt":"` + at + `"}}`,
-		"credentials.age": `{"plugin-source/s1":{"value":"source-value","updatedAt":"` + at + `"}}`,
-		"mcp-" + hex.EncodeToString(key[:]) + ".age": `{"grant":{"value":"grant-value","updatedAt":"` + at + `"}}`,
-	}
-	for name, plain := range files {
-		var buf bytes.Buffer
-		w, err := age.Encrypt(&buf, identity.Recipient())
+	conn := openDB(t, data)
+	store := vaulttest.Open(t, conn, data)
+	write := func(finish func(*sql.Tx) error) {
+		t.Helper()
+		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.Write([]byte(plain)); err != nil {
+		if err := store.PutCredential(ctx, sqlc.New(tx), "SERVICE", "service-value"); err != nil {
 			t.Fatal(err)
 		}
-		if err := w.Close(); err != nil {
+		if err := finish(tx); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// When the app starts twice.
-	conn := openDB(t, data)
-	store := vault.New(conn, data)
-	for range 2 {
-		if err := store.ImportLegacy(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Then values, scopes, and times are in SQLite and the files moved away.
-	snapshot, err := store.Load(ctx, "bot")
-	if err != nil {
-		t.Fatal(err)
-	}
-	all := snapshot.All()
-	if len(all) != 2 || all[0].Name != "WIDE" || all[0].Scope != "dex" || all[1].Name != "NARROW" || all[1].Scope != "agent" || all[0].UpdatedAt.Format(time.RFC3339Nano) != at {
-		t.Fatalf("imported metadata: %+v", all)
-	}
-	got, err := snapshot.Resolve(map[string]string{"A": "vault:WIDE", "B": "vault:NARROW"}, false)
-	if err != nil || got["A"] != "wide-value" || got["B"] != "narrow-value" {
-		t.Fatalf("imported values: %v %v", got, err)
-	}
-	if value, err := store.Credential(ctx, "plugin-source/s1"); err != nil || value != "source-value" {
-		t.Fatalf("imported credential: %q %v", value, err)
-	}
-	if value, err := store.MCPGrant(ctx, key); err != nil || value != "grant-value" {
-		t.Fatalf("imported grant: %q %v", value, err)
-	}
-	for name := range files {
-		if moved, _ := filepath.Glob(filepath.Join(dir, "imported", "*", name)); len(moved) != 1 {
-			t.Fatalf("file %s did not move into one imported directory: %v", name, moved)
-		}
-		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
-			t.Fatalf("legacy file %s remains: %v", name, err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(dir, "identity.txt")); err != nil {
-		t.Fatalf("identity moved: %v", err)
-	}
-}
-
-func TestUserLegacyVaultWithoutIdentityFailsImport(t *testing.T) {
-	t.Parallel()
-	// Given an age file and no identity.
-	ctx := t.Context()
-	data := t.TempDir()
-	dir := filepath.Join(data, "vault")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "dex.age"), []byte("age-encryption.org/v1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	store := vault.New(openDB(t, data), data)
-
-	// When the import runs or a user writes a value, then neither creates a replacement key.
-	if err := store.ImportLegacy(ctx); err == nil || !strings.Contains(err.Error(), "identity is missing") {
-		t.Fatalf("import without identity: %v", err)
-	}
-	if err := store.Edit(ctx, "bot", "dex", "TOKEN", new("value")); err == nil {
-		t.Fatal("a write created a replacement identity")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "identity.txt")); !os.IsNotExist(err) {
-		t.Fatalf("identity exists: %v", err)
-	}
-}
-
-func TestUserPreparedCredentialsCommitWithCallerTransaction(t *testing.T) {
-	t.Parallel()
-	// Given prepared credential changes and a transaction that rolls back.
-	ctx := t.Context()
-	data := t.TempDir()
-	conn := openDB(t, data)
-	store := vault.New(conn, data)
-	prepared, err := store.PrepareCredentials(ctx, map[string]*string{"SERVICE": new("service-value")})
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	// When the caller rolls back, then no credential exists.
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := prepared.Apply(ctx, vaultQueries(tx)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Rollback(); err != nil {
-		t.Fatal(err)
-	}
+	write((*sql.Tx).Rollback)
 	if value, err := store.Credential(ctx, "SERVICE"); err != nil || value != "" {
 		t.Fatalf("rolled back credential: %q %v", value, err)
 	}
 
 	// When the caller commits, then the credential exists.
-	tx, err = conn.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := prepared.Apply(ctx, vaultQueries(tx)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	write((*sql.Tx).Commit)
 	if value, err := store.Credential(ctx, "SERVICE"); err != nil || value != "service-value" {
 		t.Fatalf("committed credential: %q %v", value, err)
 	}
 }
-
-func vaultQueries(tx *sql.Tx) *sqlc.Queries { return sqlc.New(tx) }
 
 // legacySetup writes an identity and age files with the given plain JSON into <data>/vault.
 func legacySetup(t *testing.T, data string, files map[string]string) string {
@@ -366,73 +271,113 @@ func legacySetup(t *testing.T, data string, files map[string]string) string {
 	return dir
 }
 
-func TestUserLegacyImportRecoversAfterCrashBeforeFileMove(t *testing.T) {
+func TestUserLegacyVaultFilesImportIntoControlDatabase(t *testing.T) {
 	t.Parallel()
-	// Given committed rows and legacy files that are still in vault/.
+	// Given age files that an older build wrote for all four kinds, and a file that Dex ignores.
 	ctx := t.Context()
 	data := t.TempDir()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
-	dir := legacySetup(t, data, map[string]string{"dex.age": `{"WIDE":{"value":"old-value","updatedAt":"` + at + `"}}`})
-	store := vault.New(openDB(t, data), data)
-	if err := store.ImportLegacy(ctx); err != nil {
-		t.Fatal(err)
+	key := [32]byte{7}
+	files := map[string]string{
+		"dex.age":         `{"WIDE":{"value":"wide-value","updatedAt":"` + at + `"}}`,
+		"agent-bot.age":   `{"NARROW":{"value":"narrow-value","updatedAt":"` + at + `"}}`,
+		"credentials.age": `{"plugin-source/s1":{"value":"source-value","updatedAt":"` + at + `"}}`,
+		"mcp-" + hex.EncodeToString(key[:]) + ".age": `{"grant":{"value":"grant-value","updatedAt":"` + at + `"}}`,
 	}
-	if err := store.Edit(ctx, "bot", "dex", "WIDE", new("new-value")); err != nil {
-		t.Fatal(err)
-	}
-	moved, _ := filepath.Glob(filepath.Join(dir, "imported", "*", "dex.age"))
-	if len(moved) != 1 {
-		t.Fatalf("first import files: %v", moved)
-	}
-	if err := os.Rename(moved[0], filepath.Join(dir, "dex.age")); err != nil {
+	dir := legacySetup(t, data, files)
+	if err := os.WriteFile(filepath.Join(dir, "backup.age"), []byte("not age data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// When the import runs again.
-	if err := store.ImportLegacy(ctx); err != nil {
-		t.Fatalf("second import: %v", err)
+	// When Dex starts twice.
+	conn := openDB(t, data)
+	for range 2 {
+		store := vaulttest.Open(t, conn, data)
+		if err := store.ImportLegacy(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	// Then the existing row wins and the file moves again without overwriting the first copy.
+	// Then values, scopes, and times are in SQLite and every file stays in place.
+	store := vaulttest.Open(t, conn, data)
 	snapshot, err := store.Load(ctx, "bot")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := snapshot.Resolve(map[string]string{"A": "vault:WIDE"}, false)
-	if err != nil || got["A"] != "new-value" {
-		t.Fatalf("value after second import: %v %v", got, err)
+	all := snapshot.All()
+	if len(all) != 2 || all[0].Name != "WIDE" || all[0].Scope != "dex" || all[1].Name != "NARROW" || all[1].Scope != "agent" || all[0].UpdatedAt.Format(time.RFC3339Nano) != at {
+		t.Fatalf("imported metadata: %+v", all)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "dex.age")); !os.IsNotExist(err) {
-		t.Fatalf("legacy file remains: %v", err)
+	got, err := snapshot.Resolve(map[string]string{"A": "vault:WIDE", "B": "vault:NARROW"}, false)
+	if err != nil || got["A"] != "wide-value" || got["B"] != "narrow-value" {
+		t.Fatalf("imported values: %v %v", got, err)
+	}
+	if value, err := store.Credential(ctx, "plugin-source/s1"); err != nil || value != "source-value" {
+		t.Fatalf("imported credential: %q %v", value, err)
+	}
+	if value, err := store.MCPGrant(ctx, key); err != nil || value != "grant-value" {
+		t.Fatalf("imported grant: %q %v", value, err)
+	}
+	for name := range files {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("legacy file %s: %v", name, err)
+		}
 	}
 }
 
-func TestUserLegacyImportLeavesUnknownAgeFileInPlace(t *testing.T) {
+func TestUserDeletedSecretIsNotImportedAgain(t *testing.T) {
 	t.Parallel()
-	// Given a known file and an unknown .age file.
+	// Given an imported legacy secret that the user then deletes.
 	ctx := t.Context()
 	data := t.TempDir()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
-	dir := legacySetup(t, data, map[string]string{
-		"dex.age":    `{"WIDE":{"value":"wide-value","updatedAt":"` + at + `"}}`,
-		"backup.age": `{"X":{"value":"x","updatedAt":"` + at + `"}}`,
-		"agent-.age": `{"X":{"value":"x","updatedAt":"` + at + `"}}`,
-	})
-
-	// When the startup import runs.
-	store := vault.New(openDB(t, data), data)
+	legacySetup(t, data, map[string]string{"dex.age": `{"WIDE":{"value":"old-value","updatedAt":"` + at + `"}}`})
+	conn := openDB(t, data)
+	store := vaulttest.Open(t, conn, data)
 	if err := store.ImportLegacy(ctx); err != nil {
-		t.Fatalf("import: %v", err)
+		t.Fatal(err)
+	}
+	if err := store.Edit(ctx, "bot", "dex", "WIDE", nil); err != nil {
+		t.Fatal(err)
 	}
 
-	// Then only the known file moves.
-	for _, name := range []string{"backup.age", "agent-.age"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Fatalf("unknown file %s moved: %v", name, err)
-		}
+	// When Dex opens and imports again.
+	store = vaulttest.Open(t, conn, data)
+	if err := store.ImportLegacy(ctx); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "dex.age")); !os.IsNotExist(err) {
-		t.Fatalf("known file remains: %v", err)
+
+	// Then the deleted secret does not return.
+	snapshot, err := store.Load(ctx, "bot")
+	if err != nil || len(snapshot.All()) != 0 {
+		t.Fatalf("secrets after second import: %+v %v", snapshot.All(), err)
+	}
+}
+
+func TestUserLegacyVaultWithoutIdentityFailsImport(t *testing.T) {
+	t.Parallel()
+	// Given an age file and no identity.
+	ctx := t.Context()
+	data := t.TempDir()
+	dir := filepath.Join(data, "vault")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dex.age"), []byte("age-encryption.org/v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := vaulttest.New(t, data)
+
+	// When the import runs or a user writes a value, then neither creates a replacement key.
+	err := store.ImportLegacy(ctx)
+	if err == nil || !strings.Contains(err.Error(), "dex.age") || !strings.Contains(err.Error(), "restore "+filepath.Join(dir, "identity.txt")) {
+		t.Fatalf("import without identity: %v", err)
+	}
+	if err := store.Edit(ctx, "bot", "dex", "TOKEN", new("value")); err == nil {
+		t.Fatal("a write created a replacement identity")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "identity.txt")); !os.IsNotExist(err) {
+		t.Fatalf("identity exists: %v", err)
 	}
 }
 
@@ -442,7 +387,7 @@ func TestUserVaultWriteWithoutIdentityShowsRestoreHint(t *testing.T) {
 	ctx := t.Context()
 	data := t.TempDir()
 	conn := openDB(t, data)
-	if err := vault.New(conn, data).Edit(ctx, "bot", "dex", "TOKEN", new("value")); err != nil {
+	if err := vaulttest.Open(t, conn, data).Edit(ctx, "bot", "dex", "TOKEN", new("value")); err != nil {
 		t.Fatal(err)
 	}
 	identity := filepath.Join(data, "vault", "identity.txt")
@@ -451,7 +396,7 @@ func TestUserVaultWriteWithoutIdentityShowsRestoreHint(t *testing.T) {
 	}
 
 	// When a new Store writes a value.
-	err := vault.New(conn, data).Edit(ctx, "bot", "dex", "OTHER", new("value"))
+	err := vaulttest.Open(t, conn, data).Edit(ctx, "bot", "dex", "OTHER", new("value"))
 
 	// Then the error tells the user to restore the identity, and no new identity exists.
 	if err == nil || !strings.Contains(err.Error(), "restore "+identity) {
@@ -459,30 +404,5 @@ func TestUserVaultWriteWithoutIdentityShowsRestoreHint(t *testing.T) {
 	}
 	if _, err := os.Stat(identity); !os.IsNotExist(err) {
 		t.Fatalf("identity exists: %v", err)
-	}
-}
-
-func TestUserLegacyImportCreatesPrivateDirectoryPerImport(t *testing.T) {
-	t.Parallel()
-	// Given a legacy file.
-	data := t.TempDir()
-	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
-	dir := legacySetup(t, data, map[string]string{"dex.age": `{"WIDE":{"value":"v","updatedAt":"` + at + `"}}`})
-
-	// When it is imported.
-	if err := vault.New(openDB(t, data), data).ImportLegacy(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	// Then the per-import directory has mode 0700 and the file keeps mode 0600.
-	dirs, _ := filepath.Glob(filepath.Join(dir, "imported", "*"))
-	if len(dirs) != 1 {
-		t.Fatalf("imported directories: %v", dirs)
-	}
-	if info, err := os.Stat(dirs[0]); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("imported directory: %v %v", info, err)
-	}
-	if info, err := os.Stat(filepath.Join(dirs[0], "dex.age")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("imported file: %v %v", info, err)
 	}
 }

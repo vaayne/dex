@@ -12,6 +12,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserRevokedAfterCommandPreflightCannotStopOrClear(t *testing.T) {
@@ -35,7 +36,7 @@ func TestUserRevokedAfterCommandPreflightCannotStopOrClear(t *testing.T) {
 		}
 	}
 	setOwner("42")
-	bots, err := engine.New(engine.Config{DataDir: dir, Vault: testVaultStoreInternal(t, dir), Home: t.TempDir(), FakeModel: true})
+	bots, err := engine.New(engine.Config{DataDir: dir, Vault: vaulttest.New(t, dir), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserUpgradeDoesNotResumeRetiredTelegramGroup(t *testing.T) {
@@ -85,7 +86,7 @@ func TestUserUpgradeDoesNotResumeRetiredTelegramGroup(t *testing.T) {
 	}
 
 	// Then the native group input is withdrawn without running. Its control receipt is sealed.
-	reader, err := engine.New(engine.Config{DataDir: data, Vault: testVaultStore(t, data), Home: t.TempDir()})
+	reader, err := engine.New(engine.Config{DataDir: data, Vault: vaulttest.New(t, data), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

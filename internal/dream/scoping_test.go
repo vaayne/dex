@@ -20,6 +20,7 @@ import (
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
@@ -34,7 +35,7 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 	var now atomic.Int64
 	now.Store(time.Unix(1_800_000_000, 0).UnixMilli())
 	clock := func() time.Time { return time.UnixMilli(now.Load()) }
-	bots, err := engine.New(engine.Config{DataDir: data, Vault: testVaultStore(t, data), Home: t.TempDir()})
+	bots, err := engine.New(engine.Config{DataDir: data, Vault: vaulttest.New(t, data), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

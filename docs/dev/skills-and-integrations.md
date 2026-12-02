@@ -175,16 +175,18 @@ that revision to decide whether its tool secrets are stale. Credential and MCP
 grant writes do not change it.
 
 Older builds stored one age file for each level in `<data dir>/vault/`. At
-start, dex imports `dex.age`, `agent-*.age`, `credentials.age`, and `mcp-*.age`
-in one transaction. Then it moves them to `<data dir>/vault/imported/<UTC timestamp>/`
-with mode `0700`. Each import uses a new directory, so a later import never
-overwrites an earlier one. Dex leaves any other `.age` file in `vault/` and logs
-a warning with its name. If a known file does not decrypt, the import fails, the
-files stay, and dex does not start. Restore the matching `identity.txt` to fix it.
+start, while `vault_revision` is 0, dex reads `dex.age`, `agent-<id>.age`,
+`credentials.age`, and `mcp-<hex>.age`. It inserts their rows and increases the
+revision in one transaction. A crash rolls back and the next start retries.
+Dex never moves, renames, or deletes these files, and it ignores other files.
+After the first import or any tool secret write, the revision is above 0, so
+dex never imports again and a deleted secret does not return. If a known file
+does not decrypt, the import fails and dex does not start. The error names the
+file. Restore the matching `identity.txt` to fix it.
 
-`vault/imported/<timestamp>/` keeps the pre-upgrade files for a downgrade. They
-decrypt with the live identity. After you rotate a leaked secret, delete
-`vault/imported/`, or the old value stays readable.
+The old files decrypt with the live identity. Delete the old `*.age` files after
+the upgrade. Always delete them after you rotate a leaked secret, or the old
+value stays readable.
 
 Store secrets in the vault. Put other values in shell rc files or in the
 `env` of a call or MCP server.

@@ -267,12 +267,8 @@ func (s *Service) sourceSecrets(ctx context.Context, id string) (map[string]stri
 }
 
 // commitWithCredentials writes the business rows and the credential changes in one transaction.
-// Encryption runs first, so no file IO happens while the SQLite writer is held.
+// A nil value deletes the credential.
 func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]*string, write func(*sqlc.Queries) error) error {
-	prepared, err := s.vault.PrepareCredentials(ctx, changes)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -282,8 +278,15 @@ func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]
 	if err := write(q); err != nil {
 		return err
 	}
-	if err := prepared.Apply(ctx, q); err != nil {
-		return err
+	for name, value := range changes {
+		if value == nil {
+			err = vault.DeleteCredentials(ctx, q, name)
+		} else {
+			err = s.vault.PutCredential(ctx, q, name, *value)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

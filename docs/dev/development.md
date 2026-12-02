@@ -120,10 +120,10 @@ source and its PNG in the same change.
 - Vault values are in `control.sqlite` as age ciphertext. Keep
   `<data dir>/vault/identity.txt` with any copy that must read them. If the
   identity is missing, restore it from the backup that matches the database.
-- `<data dir>/vault/imported/<timestamp>/` keeps the age files from before the
-  upgrade, for a downgrade. They decrypt with the live identity, so delete
-  `vault/imported/` after you rotate a leaked secret. A copy of the data
-  directory includes these files. Dex leaves unknown `.age` files in `vault/`.
+- Dex imports the old `<data dir>/vault/*.age` files once and leaves them in
+  place. They decrypt with the live identity, so delete them after the upgrade,
+  and always after you rotate a leaked secret. A copy of the data directory
+  includes these files.
 
 ## More guides
 

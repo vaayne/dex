@@ -161,7 +161,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	// One vault serves the engine, plugin host, and Telegram. Import the legacy age files first.
-	secrets := vault.New(conn, cfg.DataDir)
+	secrets, err := vault.Open(ctx, conn, cfg.DataDir)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
 	if err := secrets.ImportLegacy(ctx); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}

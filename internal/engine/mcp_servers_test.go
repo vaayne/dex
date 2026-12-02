@@ -8,6 +8,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/vault"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func testControlDB(t *testing.T, data string) *sql.DB {
@@ -31,7 +32,7 @@ func testSetMCP(t *testing.T, store *MCPStore, botID, name string, config server
 
 func testVault(t *testing.T, data string) *vault.Store {
 	t.Helper()
-	return vault.New(testControlDB(t, data), data)
+	return vaulttest.Open(t, testControlDB(t, data), data)
 }
 
 // testVaultAt creates the data directory first, for tests that build the engine before it exists.

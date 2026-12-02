@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -58,17 +57,42 @@ const (
 
 // Store keeps age-encrypted values in control.sqlite. The age identity stays in
 // <data dir>/vault/identity.txt, so a copy of the database alone grants nothing.
+// Dex runs one process per data directory, so the Store needs no cross-process locking.
 type Store struct {
-	conn *sql.DB
-	q    *sqlc.Queries
-	dir  string
-
-	mu       sync.Mutex // guards identity creation and the cached identity
-	identity *age.X25519Identity
+	q        *sqlc.Queries
+	conn     *sql.DB
+	dir      string
+	identity *age.X25519Identity // nil when encrypted data exists and identity.txt is missing
 }
 
-func New(conn *sql.DB, dataDir string) *Store {
-	return &Store{conn: conn, q: sqlc.New(conn), dir: filepath.Join(dataDir, "vault")}
+// Open loads identity.txt. When the file is missing and no encrypted data exists, it creates a new
+// identity. When the file is missing and encrypted data exists, Open still succeeds, and every
+// encrypt and decrypt returns the restore hint. A copy of the data never gets a replacement key.
+func Open(ctx context.Context, conn *sql.DB, dataDir string) (*Store, error) {
+	s := &Store{conn: conn, q: sqlc.New(conn), dir: filepath.Join(dataDir, "vault")}
+	identity, err := s.readIdentity()
+	if err == nil {
+		s.identity = identity
+		return s, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	count, err := s.q.VaultCountEntries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	files, err := s.legacyFiles()
+	if err != nil {
+		return nil, err
+	}
+	if count != 0 || len(files) != 0 {
+		return s, nil
+	}
+	if s.identity, err = s.createIdentity(); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // Stamp changes after every write to a dex or agent entry. Credential and MCP grant writes do not
@@ -110,7 +134,7 @@ func (s *Store) edit(ctx context.Context, kind, owner, name string, value *strin
 	var ciphertext []byte
 	if value != nil {
 		var err error
-		if ciphertext, err = s.encrypt(ctx, *value); err != nil {
+		if ciphertext, err = s.encrypt(*value); err != nil {
 			return err
 		}
 	}
@@ -149,66 +173,13 @@ func (s *Store) Credential(ctx context.Context, name string) (string, error) {
 	return s.get(ctx, kindCredential, "", name)
 }
 
-// Credentials reads the selected control-service credentials from one snapshot.
-func (s *Store) Credentials(ctx context.Context, names []string) (map[string]*string, error) {
-	entries, err := s.read(ctx, s.q, kindCredential, "")
+// PutCredential writes a control-service credential through q, inside the caller's transaction.
+func (s *Store) PutCredential(ctx context.Context, q *sqlc.Queries, name, value string) error {
+	ciphertext, err := s.encrypt(value)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	values := make(map[string]*string, len(names))
-	for _, name := range names {
-		if entry, ok := entries[name]; ok {
-			values[name] = new(entry.Value)
-		} else {
-			values[name] = nil
-		}
-	}
-	return values, nil
-}
-
-// EditCredential changes a control-service credential outside the tool vault scopes.
-func (s *Store) EditCredential(ctx context.Context, name string, value *string) error {
-	return s.edit(ctx, kindCredential, "", name, value, false)
-}
-
-// CredentialChanges holds encrypted credential writes. Prepare them before a transaction opens,
-// because encryption can create the identity file. Apply them with the transaction's queries.
-type CredentialChanges struct {
-	puts    map[string][]byte
-	deletes []string
-	at      int64
-}
-
-// PrepareCredentials encrypts the new values. A nil value deletes the credential.
-func (s *Store) PrepareCredentials(ctx context.Context, changes map[string]*string) (CredentialChanges, error) {
-	c := CredentialChanges{puts: map[string][]byte{}, at: time.Now().UnixMilli()}
-	for name, value := range changes {
-		if value == nil {
-			c.deletes = append(c.deletes, name)
-			continue
-		}
-		ciphertext, err := s.encrypt(ctx, *value)
-		if err != nil {
-			return CredentialChanges{}, err
-		}
-		c.puts[name] = ciphertext
-	}
-	return c, nil
-}
-
-// Apply writes the changes through q, usually inside the caller's transaction.
-func (c CredentialChanges) Apply(ctx context.Context, q *sqlc.Queries) error {
-	for name, ciphertext := range c.puts {
-		if err := q.VaultUpsertEntry(ctx, sqlc.VaultUpsertEntryParams{Kind: kindCredential, Name: name, Ciphertext: ciphertext, UpdatedAt: c.at}); err != nil {
-			return err
-		}
-	}
-	for _, name := range c.deletes {
-		if _, err := q.VaultDeleteEntry(ctx, sqlc.VaultDeleteEntryParams{Kind: kindCredential, Name: name}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return q.VaultUpsertEntry(ctx, sqlc.VaultUpsertEntryParams{Kind: kindCredential, Name: name, Ciphertext: ciphertext, UpdatedAt: time.Now().UnixMilli()})
 }
 
 // DeleteCredentials removes credentials through q, usually inside the caller's transaction.
@@ -223,15 +194,6 @@ func DeleteCredentials(ctx context.Context, q *sqlc.Queries, names ...string) er
 		}
 	}
 	return nil
-}
-
-// EditCredentials changes a set of control-service credentials in one transaction.
-func (s *Store) EditCredentials(ctx context.Context, changes map[string]*string) error {
-	prepared, err := s.PrepareCredentials(ctx, changes)
-	if err != nil {
-		return err
-	}
-	return s.inTx(ctx, func(q *sqlc.Queries) error { return prepared.Apply(ctx, q) })
 }
 
 // MCPGrant stores credentials apart from the user vault and its reference resolver.
@@ -268,7 +230,7 @@ func (s *Store) get(ctx context.Context, kind, owner, name string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	return s.decrypt(ctx, row.Ciphertext)
+	return s.decrypt(row.Ciphertext)
 }
 
 func (s *Store) read(ctx context.Context, q *sqlc.Queries, kind, owner string) (map[string]entry, error) {
@@ -278,7 +240,7 @@ func (s *Store) read(ctx context.Context, q *sqlc.Queries, kind, owner string) (
 	}
 	entries := make(map[string]entry, len(rows))
 	for _, row := range rows {
-		value, err := s.decrypt(ctx, row.Ciphertext)
+		value, err := s.decrypt(row.Ciphertext)
 		if err != nil {
 			return nil, err
 		}
@@ -287,13 +249,12 @@ func (s *Store) read(ctx context.Context, q *sqlc.Queries, kind, owner string) (
 	return entries, nil
 }
 
-func (s *Store) encrypt(ctx context.Context, value string) ([]byte, error) {
-	identity, err := s.loadIdentity(ctx, true)
-	if err != nil {
-		return nil, err
+func (s *Store) encrypt(value string) ([]byte, error) {
+	if s.identity == nil {
+		return nil, s.errIdentityMissing()
 	}
 	var buf bytes.Buffer
-	out, err := age.Encrypt(&buf, identity.Recipient())
+	out, err := age.Encrypt(&buf, s.identity.Recipient())
 	if err != nil {
 		return nil, err
 	}
@@ -306,12 +267,11 @@ func (s *Store) encrypt(ctx context.Context, value string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (s *Store) decrypt(ctx context.Context, ciphertext []byte) (string, error) {
-	identity, err := s.loadIdentity(ctx, false)
-	if err != nil {
-		return "", err
+func (s *Store) decrypt(ciphertext []byte) (string, error) {
+	if s.identity == nil {
+		return "", s.errIdentityMissing()
 	}
-	plain, err := age.Decrypt(bytes.NewReader(ciphertext), identity)
+	plain, err := age.Decrypt(bytes.NewReader(ciphertext), s.identity)
 	if err != nil {
 		return "", fmt.Errorf("decrypt vault: %w", err)
 	}
@@ -320,52 +280,6 @@ func (s *Store) decrypt(ctx context.Context, ciphertext []byte) (string, error) 
 		return "", fmt.Errorf("decrypt vault: %w", err)
 	}
 	return string(value), nil
-}
-
-// loadIdentity returns the cached identity. With create set, it generates a key only when no
-// encrypted value exists, so a copy of the data never gets a replacement key.
-func (s *Store) loadIdentity(ctx context.Context, create bool) (*age.X25519Identity, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.identity != nil {
-		return s.identity, nil
-	}
-	identity, err := s.readIdentity()
-	if err == nil {
-		s.identity = identity
-		return identity, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) || !create {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, s.errIdentityMissing()
-		}
-		return nil, err
-	}
-	if err := s.requireNoEncryptedValues(ctx); err != nil {
-		// Another Store may have created the key and a value after the first read.
-		if identity, rerr := s.readIdentity(); rerr == nil {
-			s.identity = identity
-			return identity, nil
-		}
-		return nil, err
-	}
-	identity, err = age.GenerateX25519Identity()
-	if err != nil {
-		return nil, err
-	}
-	err = writeTempFile(filepath.Join(s.dir, "identity.txt"), func(w io.Writer) error {
-		_, err := io.WriteString(w, identity.String()+"\n")
-		return err
-	}, os.Link)
-	if errors.Is(err, os.ErrExist) {
-		// Another process won the race. Use its key.
-		identity, err = s.readIdentity()
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.identity = identity
-	return identity, nil
 }
 
 // readIdentity wraps os.ErrNotExist when the file is missing.
@@ -381,39 +295,32 @@ func (s *Store) readIdentity() (*age.X25519Identity, error) {
 	return identity, nil
 }
 
-func (s *Store) requireNoEncryptedValues(ctx context.Context) error {
-	count, err := s.q.VaultCountEntries(ctx)
+// createIdentity writes through a temp file and a rename, so a crash never leaves a partial key.
+func (s *Store) createIdentity() (*age.X25519Identity, error) {
+	identity, err := age.GenerateX25519Identity()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	legacy, _, err := s.legacyFiles()
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(s.dir, ".vault-*") // CreateTemp makes mode 0600.
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if count != 0 || len(legacy) != 0 {
-		return s.errIdentityMissing()
+	defer os.Remove(file.Name())
+	_, err = io.WriteString(file, identity.String()+"\n")
+	if err := errors.Join(err, file.Close()); err != nil {
+		return nil, err
 	}
-	return nil
+	if err := os.Rename(file.Name(), filepath.Join(s.dir, "identity.txt")); err != nil {
+		return nil, err
+	}
+	return identity, nil
 }
 
 func (s *Store) errIdentityMissing() error {
 	return fmt.Errorf("vault identity is missing: restore %s from the backup that matches this database", filepath.Join(s.dir, "identity.txt"))
-}
-
-func writeTempFile(path string, write func(io.Writer) error, publish func(string, string) error) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".vault-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if err := errors.Join(write(file), file.Close()); err != nil {
-		return err
-	}
-	return publish(file.Name(), path)
 }
 
 type Snapshot struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserCannotReachMainThroughNonPrivateTelegramPeer(t *testing.T) {
@@ -32,7 +33,7 @@ func TestUserCannotReachMainThroughNonPrivateTelegramPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	bots, err := engine.New(engine.Config{DataDir: directory, Vault: testVaultStoreInternal(t, directory), Home: home, BaseEnv: map[string]string{"PATH": os.Getenv("PATH"), "HOME": home}, FakeModel: true})
+	bots, err := engine.New(engine.Config{DataDir: directory, Vault: vaulttest.New(t, directory), Home: home, BaseEnv: map[string]string{"PATH": os.Getenv("PATH"), "HOME": home}, FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}
