@@ -6,6 +6,7 @@ import {
   getSettingsOptions,
   listBotsOptions,
   listModelsOptions,
+  listRunnersOptions,
   setProviderMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { refreshSettings } from "../lib/queries";
@@ -177,6 +178,8 @@ function ProviderCard({
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
   const own = models.data?.models.filter((m) => m.provider === p.id);
+  const runners = useQuery({ ...listRunnersOptions(), enabled: !!p.runnerId });
+  const machine = runners.data?.runners.find((runner) => runner.id === p.runnerId);
 
   const used = new Set(
     users.flatMap((bot) =>
@@ -203,8 +206,10 @@ function ProviderCard({
   const isAcp = p.api === "acp";
   const rows: [string, ReactNode][] = [];
 
-  if (isAcp) rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
-  else {
+  if (isAcp) {
+    rows.push(["Runner", p.runnerId ? (machine?.name ?? p.runnerId) : "Local"]);
+    rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
+  } else {
     rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
 
     if (p.baseUrl) rows.push(["Base URL", <Mono key="u">{p.baseUrl}</Mono>]);
@@ -278,7 +283,9 @@ function ProviderCard({
                       api: p.api,
                       name: p.name,
                       models: p.models,
-                      ...(isAcp ? { command: p.command } : { baseUrl: p.baseUrl, apiKey: "" }),
+                      ...(isAcp
+                        ? { command: p.command, runnerId: p.runnerId ?? "" }
+                        : { baseUrl: p.baseUrl, apiKey: "" }),
                     },
                   })
                 }

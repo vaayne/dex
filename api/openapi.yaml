@@ -4713,7 +4713,7 @@ components:
         command: { type: string }
         path:
           type: string
-          description: Absolute executable path on the Dex host, if found.
+          description: Absolute executable path on the Runner, if found.
         detected: { type: boolean }
 
     OnePasswordMode:
@@ -4779,6 +4779,10 @@ components:
         version: { type: string }
         canSelfUpdate: { type: boolean }
         selfUpdateReason: { type: string }
+        acpClis:
+          type: array
+          description: Known ACP CLIs that the Outbound Machine detected when it connected.
+          items: { $ref: "#/components/schemas/LocalCLI" }
 
     Runner:
       type: object

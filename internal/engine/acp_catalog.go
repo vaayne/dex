@@ -15,49 +15,11 @@ import (
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
-// DetectedCLI describes a known local ACP CLI and its executable, if present.
-type DetectedCLI struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Command  string `json:"command"`
-	Path     string `json:"path,omitempty"`
-	Detected bool   `json:"detected"`
-}
-
-var localCLIs = []DetectedCLI{
-	{ID: "agy", Name: "Antigravity", Command: "agy"},
-	{ID: "claude-code", Name: "Claude Code", Command: "claude-agent-acp"},
-	{ID: "codex", Name: "Codex", Command: "codex-acp"},
-	{ID: "gemini", Name: "Gemini CLI", Command: "gemini"},
-	// PiG reserves "opencode" for the OpenCode Zen HTTP provider.
-	{ID: "opencode-acp", Name: "OpenCode", Command: "opencode"},
-}
+type DetectedCLI = acpproc.CLI
 
 // DetectLocalCLIs checks the host PATH without starting an executable.
 func (c *Catalog) DetectLocalCLIs() []DetectedCLI {
-	path := c.acpPath("")
-	clis := slices.Clone(localCLIs)
-	for i, cli := range clis {
-		program, err := acpproc.FindProgram(cli.Command, path)
-		if err != nil && cli.Command == "claude-agent-acp" {
-			if program, err = acpproc.FindProgram("claude-code-acp", path); err == nil {
-				clis[i].Command = "claude-code-acp"
-			}
-		}
-		if err == nil {
-			clis[i].Path, clis[i].Detected = program, true
-		}
-	}
-	slices.SortStableFunc(clis, func(a, b DetectedCLI) int {
-		if a.Detected == b.Detected {
-			return 0
-		}
-		if a.Detected {
-			return -1
-		}
-		return 1
-	})
-	return clis
+	return acpproc.DetectCLIs(c.acpPath(""))
 }
 
 func (c *Catalog) acpPath(cwd string) []string {

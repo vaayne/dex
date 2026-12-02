@@ -101,11 +101,30 @@ func TestUserListsAcpModelsOnAMachine(t *testing.T) {
 	// Given a CLI on a connected Machine.
 	d := startDex(t, t.TempDir(), "")
 	m := enrollMachine(t, d)
-	connectACPAgent(t, d, m, "fixture-host", m.state+string(os.PathListSeparator)+os.Getenv("PATH"))
-	input := machineACPInput(t, m)
-	input["command"] = filepath.Base(input["command"])
+	program := filepath.Join(m.state, "opencode")
+	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	connectACPAgent(t, d, m, "fixture-host", m.state)
 
-	// When the user loads the models and saves the provider, both list the CLI models.
+	// When the user lists Runners, the Machine reports the CLI on its login PATH.
+	var runners api.RunnerList
+	d.must(t, http.MethodGet, "/api/settings/runners", nil, &runners)
+	idx := slices.IndexFunc(runners.Runners, func(r api.Runner) bool { return r.Id == m.envID })
+	if idx < 0 {
+		t.Fatalf("Machine missing from Runner list: %+v", runners)
+	}
+	status := runners.Runners[idx].Runner
+	if status == nil || status.AcpClis == nil || len(*status.AcpClis) != 1 {
+		t.Fatalf("Machine status: %+v; want one detected CLI", status)
+	}
+	cli := (*status.AcpClis)[0]
+	if cli.Id != "opencode-acp" || cli.Command != "opencode" || !cli.Detected || cli.Path == nil || *cli.Path != program {
+		t.Fatalf("Machine CLI: %+v; want detected OpenCode at %s", cli, program)
+	}
+
+	// Then the reported command lists models in both preview and save.
+	input := map[string]string{"api": "acp", "command": cli.Command, "runnerId": m.envID}
 	var listed api.ProviderModelList
 	d.must(t, http.MethodPost, "/api/settings/provider-models", input, &listed)
 	if !slices.Contains(listed.Models, api.ProviderModel{Id: "model-a", Name: "Model A"}) {
