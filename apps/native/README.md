@@ -13,14 +13,22 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 - Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Switch Workspace**, and **Quit Dex**.
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
+- In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
+- In a build with self-managed updates, the menu also shows **Check for Updates…**. The ad hoc GitHub release does not use the updater.
 
-See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and planned OS services.
+See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 
 ## Download the Android app
 
 On a 64-bit ARM phone with Android 9 or later, download `Dex-<tag>-Android-arm64.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. Install later releases over the existing app to keep your workspace data and selection. Debug builds use another key and cannot update a release install.
 
 The app uses Android System WebView. Keep it up to date; older versions can lack the browser features your server uses. There is no Play Store release.
+
+## Notifications and mobile sharing
+
+Dex requests notification permission when it has its first new question or notice to show. A press opens that Session only in the same workspace. Dex does not use notifications to switch workspaces.
+
+On iPhone or Android, select Dex in the share sheet to add text, links, images, or PDFs to the Main composer. On iPhone, open Dex after sharing. The app imports up to 10 files and 10 MiB of file data per batch and lists the skipped files in the draft. The import waits until the selected workspace is ready, including sign-in. If you switch workspaces before delivery, Dex discards the share.
 
 ## Open a local workspace
 
@@ -92,10 +100,13 @@ Run `mise run build:web` before you call the NSGo tool directly. Run the remaini
 
 Use a valid Apple Development signing identity with its private key in an unlocked keychain. Obtain an iOS development provisioning profile from the same team. The profile must authorize the bundle ID from `nsgo.yaml`, the signing certificate, and each test iPhone's UDID. For an Ad Hoc distribution IPA, use the matching Ad Hoc profile and Apple Distribution identity instead. Set `IOS_PROFILE` to the absolute path of the applicable `.mobileprovision` file. Set `IOS_SIGN_ID` to the exact identity name or SHA-1 fingerprint.
 
+Enable App Group `group.io.recally.dex` for the app ID `io.recally.dex` and the share extension ID `io.recally.dex.share`. Use a profile for each ID that grants the same group. Set `IOS_SHARE_PROFILE` to the absolute path of the extension profile. The `-share-profile` flag supplies `sign.share_profile` without storing the path in `nsgo.yaml`.
+
 ```sh
 mise exec -- go tool nsgo build -target ios -channel none \
   -sign "${IOS_SIGN_ID:?Set the iOS signing identity}" \
   -profile "${IOS_PROFILE:?Set the iOS development or Ad Hoc profile path}" \
+  -share-profile "${IOS_SHARE_PROFILE:?Set the iOS share extension profile path}" \
   -output ../../.local/apple-v1/build/device
 ```
 
@@ -111,6 +122,12 @@ test -f "$DEVICE_APP/embedded.mobileprovision"
 Check for `iPhoneOS`, the expected signing authority, and the embedded profile. Keep the IPA and checksum as the distribution archive. Without `-profile` NSGo can produce an unsigned IPA. That IPA cannot be installed or uploaded. The NSGo output contains no Xcode `.xcarchive`.
 
 The command does not need a connected phone. It does not use `-run`. A future device test needs a provisioned iPhone. For a development-signed app, also enable Developer Mode. A build and signature check do not prove device install or launch.
+
+## Configure macOS updates
+
+For a direct release with automatic updates, run `mise exec -- go tool nsgo keygen` from `apps/native/`. This command prints a key pair. Set `updates.key` in `nsgo.yaml` to the public key. Keep the secret key out of Git. Set `NSGO_UPDATES_KEY` in the release environment from the password manager.
+
+Build and sign the release with `-channel direct`. Publish the generated `appcast-macos_arm64.xml` with its installer at the configured update feed. NSGo uses Sparkle to check for updates. Dex does not schedule a second check. Until a release configures these keys and publishes a feed, use the release download to update Dex.
 
 ## Developer ID for Mac (reference only)
 
@@ -138,12 +155,13 @@ xcrun stapler validate "${MAC_DMG:?Set the notarized DMG path}"
 
 ## iOS TestFlight (reference only)
 
-Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute profile path, `IOS_DISTRIBUTION_ID` to the signing identity, and `IOS_BUILD_NUMBER` to the next build number.
+Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute app profile path and `IOS_SHARE_PROFILE` to the App Store profile for the share extension. Both profiles must grant the app group. Set `IOS_DISTRIBUTION_ID` to the signing identity. Set `IOS_BUILD_NUMBER` to the next build number.
 
 ```sh
 mise exec -- go tool nsgo build -target ios -channel store \
   -sign "${IOS_DISTRIBUTION_ID:?Set the Apple Distribution identity}" \
   -profile "${IOS_STORE_PROFILE:?Set the App Store profile path}" \
+  -share-profile "${IOS_SHARE_PROFILE:?Set the App Store share extension profile path}" \
   -build-number "${IOS_BUILD_NUMBER:?Set the next build number}" \
   -output ../../.local/apple-v1/build/testflight
 ```

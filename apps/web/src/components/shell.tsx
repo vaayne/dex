@@ -1,13 +1,22 @@
 import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  type NativeShare,
+  documentInBackground,
+  isNativeWorkspace,
+  listenToNativeShell,
+  postNativeHost,
+  sessionRoute,
+} from "../lib/native-host";
+import { putMainSessionDraft } from "../lib/session-draft";
 import { ShellContext } from "./page";
 import { Sidebar } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
@@ -72,6 +81,60 @@ export function Shell() {
   const [menuPath, setMenuPath] = useState(path);
   const [lastBot, setLastBot] = useState("default");
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
+  const navigate = useNavigate();
+  const seenQuestions = useRef<Set<string> | null>(null);
+
+  const openNativeRoute = useEffectEvent((href: string) => void navigate({ href }));
+
+  const receiveShare = useEffectEvent((share: NativeShare) => {
+    if (!share.text && !share.files.length) return;
+    const botId = routeBot ?? "default";
+
+    putMainSessionDraft(botId, share.text, share.files);
+    void navigate({ to: "/b/$botId", params: { botId } });
+  });
+
+  const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
+
+  useEffect(
+    () =>
+      listenToNativeShell(bots.isSuccess, {
+        navigate: (href) => openNativeRoute(href),
+        share: (detail) => receiveShare(detail),
+        hostReady: () => resendBadge(),
+      }),
+    [bots.isSuccess],
+  );
+
+  useEffect(() => {
+    if (bots.isSuccess) postNativeHost({ op: "badge", count: attentionCount });
+  }, [bots.isSuccess, attentionCount]);
+
+  useEffect(() => {
+    if (!isNativeWorkspace() || !bots.isSuccess || !summary.data) return;
+    const seed = seenQuestions.current === null;
+    const seen = (seenQuestions.current ??= new Set());
+
+    for (const session of summary.data.sessions) {
+      const question = session.question;
+
+      if (!question || seen.has(question.id)) continue;
+      seen.add(question.id);
+      const sessionSeg = session.main ? "main" : String(session.id);
+
+      if (!seed && (documentInBackground() || path !== sessionRoute(session.botId, sessionSeg))) {
+        postNativeHost({
+          op: "notify",
+          kind: "ask",
+          botId: session.botId,
+          sessionSeg,
+          itemId: question.id,
+          title: "Dex: Question for you",
+          body: question.text,
+        });
+      }
+    }
+  }, [bots.isSuccess, summary.data, path]);
 
   const shell = useMemo(
     () => ({

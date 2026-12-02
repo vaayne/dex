@@ -20,11 +20,14 @@ licenses:
 
 android:
   classes: [.nsgo/android/WorkspaceView.jar]
+  permissions: [android.permission.POST_NOTIFICATIONS]
+  share_types: [text/plain, "image/*", application/pdf]
 
 i18n:
   source: en
 
 apple:
+  share_types: [public.url, public.plain-text, public.image, com.adobe.pdf]
   info:
     LSMinimumSystemVersion: "14.0"
     MinimumOSVersion: "17.0"

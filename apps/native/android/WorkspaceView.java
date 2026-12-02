@@ -1,6 +1,7 @@
 package io.recally.dex;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.util.Base64;
 import android.view.ViewGroup;
@@ -18,6 +19,7 @@ import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -29,7 +31,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** NSGo sets origin once per mounted workspace. Remote pages have no Java bridge. */
+/** NSGo sets origin once per mounted workspace. Only local pages have the Dex API bridge. */
 public final class WorkspaceView extends FrameLayout {
     public interface Listener {
         void settings();
@@ -38,12 +40,15 @@ public final class WorkspaceView extends FrameLayout {
         void external(String url);
         void localMessage(String json);
         void localStatic(String json);
+        void hostMessage(String json);
+        void hostReset();
     }
 
     private Uri origin;
     private boolean local;
     private Listener events;
     private volatile WebView page;
+    private String hostToken; // Only the UI thread reads or changes the token.
     private final AtomicLong requestID = new AtomicLong();
     private final Map<String, CompletableFuture<JSONObject>> requests = new ConcurrentHashMap<>();
 
@@ -73,18 +78,21 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);
         prefs.setSupportMultipleWindows(true); // No WebChromeClient can create a popup.
-        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1");
+        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android");
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
+        page.addJavascriptInterface(new HostInterface(page), "dexHost");
         if (local) page.addJavascriptInterface(new LocalInterface(page), "dexLocal");
         addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         page.loadUrl(origin.toString());
     }
 
     @Override protected void onDetachedFromWindow() {
+        resetHost();
         if (page != null) {
             WebView old = page;
             page = null;
+            old.removeJavascriptInterface("dexHost");
             if (local) {
                 old.removeJavascriptInterface("dexLocal");
                 for (CompletableFuture<JSONObject> request : requests.values()) request.cancel(false);
@@ -102,6 +110,24 @@ public final class WorkspaceView extends FrameLayout {
         if (local && page != null) page.evaluateJavascript(js, null);
     }
 
+    public void hostEvent(String json) {
+        if (page == null || hostToken == null) return;
+        String script = "const {name, detail} = JSON.parse(" + JSONObject.quote(json) + ");" +
+            "window.dispatchEvent(new CustomEvent(name, {detail}));";
+        evaluateHost(page, script);
+    }
+
+    private void evaluateHost(WebView view, String script) {
+        String expected = origin.getScheme() + "://" + origin.getEncodedAuthority();
+        view.evaluateJavascript("(() => {if (location.origin === " + JSONObject.quote(expected) +
+            ") {" + script + "}})()", null);
+    }
+
+    private void resetHost() {
+        hostToken = null;
+        if (events != null) events.hostReset();
+    }
+
     public void staticResult(String json) {
         if (!local) return;
         try {
@@ -110,6 +136,19 @@ public final class WorkspaceView extends FrameLayout {
             if (request != null) request.complete(result.getJSONObject("response"));
         } catch (JSONException ignored) {
             // The request deadline releases the interception thread on a bad response.
+        }
+    }
+
+    public final class HostInterface {
+        private final WebView owner;
+        HostInterface(WebView owner) { this.owner = owner; }
+
+        @JavascriptInterface public void postMessage(String token, String json) {
+            post(() -> {
+                if (owner == page && hostToken != null && hostToken.equals(token) && events != null) {
+                    events.hostMessage(json);
+                }
+            });
         }
     }
 
@@ -218,6 +257,17 @@ public final class WorkspaceView extends FrameLayout {
                 return null;
             }
             return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            if (view == page) resetHost();
+        }
+
+        @Override public void onPageFinished(WebView view, String url) {
+            if (view != page || !inside(Uri.parse(url))) return;
+            hostToken = UUID.randomUUID().toString();
+            evaluateHost(view, "window.__dexHostToken = " + JSONObject.quote(hostToken) + ";" +
+                "window.dispatchEvent(new Event('dex-host-ready'));");
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {

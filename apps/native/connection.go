@@ -20,6 +20,7 @@ const macDefaultOrigin = "http://127.0.0.1:8787"
 type localWorkspace struct {
 	mu      sync.Mutex
 	runtime *inapp.Runtime
+	dataDir string
 }
 
 func (w *localWorkspace) start(ctx context.Context, appDir, version string, mac bool) (*inapp.Runtime, error) {
@@ -35,11 +36,16 @@ func (w *localWorkspace) start(ctx context.Context, appDir, version string, mac 
 	if err != nil {
 		return nil, err
 	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	runtime, err := inapp.Start(ctx, inapp.Config{DataDir: dir, Version: version, Mobile: !mac})
 	if err != nil {
 		return nil, err
 	}
 	w.runtime = runtime
+	w.dataDir = dir
 	return runtime, nil
 }
 
@@ -63,6 +69,7 @@ func (w *localWorkspace) close() error {
 	}
 	runtime := w.runtime
 	w.runtime = nil
+	w.dataDir = ""
 	return runtime.Close()
 }
 

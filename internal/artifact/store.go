@@ -120,6 +120,39 @@ func openFile(root *os.Root, name string) (*os.File, error) {
 	return f, nil
 }
 
+// ResolveLocalFile checks an artifact before passing its path to a desktop service.
+func ResolveLocalFile(dataDir, botID, name string) (string, error) {
+	if err := checkName(botID); err != nil {
+		return "", err
+	}
+	base, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return "", err
+	}
+	defer base.Close()
+	agents, err := openDirectory(base, "agents")
+	if err != nil {
+		return "", err
+	}
+	defer agents.Close()
+	home, err := openDirectory(agents, botID)
+	if err != nil {
+		return "", err
+	}
+	defer home.Close()
+	root, err := openDirectory(home, "artifacts")
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	file, err := openFile(root, name)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	return filepath.Abs(filepath.Join(root.Name(), name))
+}
+
 func fileInfo(name string, stat os.FileInfo) Info {
 	return Info{Name: name, Size: stat.Size(), ModifiedAt: stat.ModTime().UTC().Format(time.RFC3339Nano)}
 }

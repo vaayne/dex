@@ -34,6 +34,38 @@ func localWorkspaceReader(dataDir string) artifact.WorkspaceReader {
 	}
 }
 
+func TestUserResolvesOnlyRegularLocalArtifacts(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	dir := filepath.Join(data, "agents", "default", "artifacts")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "report.md")
+	if err := os.WriteFile(want, []byte("report"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		filepath.Join(dir, "link.md"):          want,
+		filepath.Join(data, "agents", "alias"): filepath.Dir(dir),
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := artifact.ResolveLocalFile(data, "default", "report.md"); err != nil || got != want {
+		t.Fatalf("resolved %q, %v; want %q", got, err, want)
+	}
+	for _, input := range [][2]string{
+		{"default", "link.md"}, {"default", "../report.md"}, {"default", want},
+		{"alias", "report.md"}, {"../agents/default", "report.md"},
+	} {
+		if got, err := artifact.ResolveLocalFile(data, input[0], input[1]); err == nil {
+			t.Errorf("resolved %v as %q", input, got)
+		}
+	}
+}
+
 func TestUserKeepsEachBotsDirectorySeparate(t *testing.T) {
 	data := t.TempDir()
 	service := artifact.New(data, localWorkspaceReader(data))

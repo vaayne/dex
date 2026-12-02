@@ -66,6 +66,7 @@ const (
 	textSwitchWorkspace
 	textTrayShow
 	textTraySwitchWorkspace
+	textTrayCheckUpdates
 	textTrayQuit
 	textConnectionSubtitle
 	textLocalWorkspace
@@ -109,6 +110,7 @@ var keyOfText = [numTexts]string{
 	"switchWorkspace",
 	"trayShow",
 	"traySwitchWorkspace",
+	"trayCheckUpdates",
 	"trayQuit",
 	"connectionSubtitle",
 	"localWorkspace",
@@ -150,6 +152,7 @@ var textsEn = i18n.NewTexts(""+
 	"Switch Workspace"+
 	"Show Dex"+
 	"Switch Workspace"+
+	"Check for Updates…"+
 	"Quit Dex"+
 	"Use a workspace on this device or connect to a remote Dex server."+
 	"Local Workspace"+
@@ -188,6 +191,7 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		8,
 		16,
+		20,
 		8,
 		65,
 		15,
@@ -327,6 +331,13 @@ func TraySwitchWorkspace(cx *core.Scope) string { return For(cx).TraySwitchWorks
 
 // TraySwitchWorkspace is the package's TraySwitchWorkspace in the language of msgs.
 func (msgs Messages) TraySwitchWorkspace() string { return msgs.text(textTraySwitchWorkspace) }
+
+// TrayCheckUpdates says "Check for Updates…"
+// in the language the app shows under cx.
+func TrayCheckUpdates(cx *core.Scope) string { return For(cx).TrayCheckUpdates() }
+
+// TrayCheckUpdates is the package's TrayCheckUpdates in the language of msgs.
+func (msgs Messages) TrayCheckUpdates() string { return msgs.text(textTrayCheckUpdates) }
 
 // TrayQuit says "Quit Dex"
 // in the language the app shows under cx.

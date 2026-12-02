@@ -3,19 +3,23 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func startMacDesktop(t *testing.T, view func(*core.Scope) core.Node) *nsgotest.App {
+func startMacDesktop(t *testing.T, view func(*core.Scope) core.Node, opts ...nsgotest.Option) *nsgotest.App {
 	t.Helper()
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless menu bar and window model.")
 	}
-	return nsgotest.Start(t, view, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	return nsgotest.Start(t, view, append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))...)
 }
 
 func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
@@ -94,6 +98,104 @@ func TestUserQuitsDexFromMacTray(t *testing.T) {
 
 	if requests != 1 || app.Quits != 1 {
 		t.Fatalf("Quit Dex sent %d quit requests and quit %d times, want one of each", requests, app.Quits)
+	}
+}
+
+func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
+	t.Parallel()
+	for _, managed := range []core.UpdaterManaged{core.UpdaterSelf, core.UpdaterDevelopment, core.UpdaterStore} {
+		app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+			setupMacDesktop(cx, func() {})
+			return core.View{}
+		}, nsgotest.UpdaterState(core.UpdaterState{Managed: managed}))
+		app.ClickTrayTitle("Dex", core.MouseButtonRight)
+		const label = "Check for Updates…"
+		present := slices.ContainsFunc(app.PopupMenu, func(item nsgotest.MenuItem) bool { return item.Label == label })
+		if present != (managed == core.UpdaterSelf) {
+			t.Fatalf("updater %v: menu item present=%t", managed, present)
+		}
+		if present {
+			app.ChoosePopup(label)
+			if !slices.Equal(app.UpdateChecks, []bool{false}) {
+				t.Fatalf("update checks: %v, want one interactive check", app.UpdateChecks)
+			}
+		}
+	}
+}
+
+func desktopArtifactFixture(t *testing.T) (data, path string) {
+	t.Helper()
+	data = t.TempDir()
+	dir := filepath.Join(data, "agents", "default", "artifacts")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(dir, "report.pdf")
+	if err := os.WriteFile(path, []byte("report"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return data, path
+}
+
+func TestUserRevealsOnlyLocalMacArtifacts(t *testing.T) {
+	t.Parallel()
+	data, path := desktopArtifactFixture(t)
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		local := &localWorkspace{dataDir: data}
+		return ui.Button{Text: "Reveal", OnPress: func() {
+			msg := hostMessage{Op: "revealArtifact", BotID: "default", Name: "report.pdf"}
+			openDesktopArtifact(cx, "https://other.example", local, msg)
+			openDesktopArtifact(cx, localWorkspaceTarget, local, msg)
+			msg.Name = "../report.pdf"
+			openDesktopArtifact(cx, localWorkspaceTarget, local, msg)
+		}}
+	})
+	app.Press("role:button Reveal")
+	if !slices.Equal(app.RevealedFiles, []string{path}) {
+		t.Fatalf("revealed paths: %v, want only %s", app.RevealedFiles, path)
+	}
+}
+
+func TestUserPreviewsOnlyLocalMacArtifactsWhenQuickLookIsAvailable(t *testing.T) {
+	t.Parallel()
+	data, path := desktopArtifactFixture(t)
+	root := core.NewRoot(core.RootOptions{})
+	t.Cleanup(root.Dispose)
+	tree := core.NewTree(root, core.ApproxTextEngine{})
+	tree.Resize(core.Size{Width: 480, Height: 640}, core.Geometry{})
+	mac := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+	tree.SetEnvironment(mac)
+	var view *core.Scope
+	tree.Mount(func(cx *core.Scope) core.Node {
+		view = cx
+		return core.View{}
+	})
+	tree.Commit()
+	local := &localWorkspace{dataDir: data}
+	msg := hostMessage{Op: "quickLookArtifact", BotID: "default", Name: "report.pdf"}
+	openDesktopArtifact(view, localWorkspaceTarget, local, msg)
+	if batch := tree.Commit(); batch != nil {
+		for _, item := range batch.Items {
+			if item.QuickLook != nil {
+				t.Fatal("the workspace opened Quick Look without platform support")
+			}
+		}
+	}
+	mac.CanQuickLook = true
+	tree.SetEnvironment(mac)
+	tree.Commit()
+	openDesktopArtifact(view, "https://other.example", local, msg)
+	openDesktopArtifact(view, localWorkspaceTarget, local, msg)
+	var previews []string
+	if batch := tree.Commit(); batch != nil {
+		for _, item := range batch.Items {
+			if item.QuickLook != nil {
+				previews = append(previews, item.QuickLook.Paths...)
+			}
+		}
+	}
+	if !slices.Equal(previews, []string{path}) {
+		t.Fatalf("previewed paths: %v, want only %s", previews, path)
 	}
 }
 

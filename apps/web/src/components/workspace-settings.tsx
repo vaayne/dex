@@ -1,12 +1,9 @@
+import { isNativeWorkspace } from "../lib/native-host";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
 
 // The native WebView handles activation of this link.
 export const workspaceSettingsHref = "dex-workspace://settings";
-
-export function isNativeWorkspace(userAgent?: string): boolean {
-  return (userAgent ?? globalThis.navigator?.userAgent ?? "").split(" ").includes("DexWorkspace/1");
-}
 
 export function applyNativeShellClass(root?: HTMLElement, userAgent?: string): boolean {
   const native = isNativeWorkspace(userAgent);
@@ -18,9 +15,13 @@ export function applyNativeShellClass(root?: HTMLElement, userAgent?: string): b
 export function getWorkspaceInfo() {
   if (!isNativeWorkspace()) return null;
 
-  const { host, origin } = window.location;
+  const { host, origin, protocol } = window.location;
 
-  if (origin === "dex-local://workspace" || origin === "https://local.dex.internal") {
+  if (
+    origin === "dex-local://workspace" ||
+    (protocol === "dex-local:" && host === "workspace") ||
+    origin === "https://local.dex.internal"
+  ) {
     return { label: "Local Workspace", subtitle: "On this device", isLocal: true, origin };
   }
 
