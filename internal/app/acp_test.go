@@ -25,27 +25,40 @@ const acpSessionCLI = `#!/bin/sh
 set -eu
 [ "$*" = acp ]
 reply() { printf '%s\n' "$1"; }
-options='[{"id":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"id":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"id":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
+options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"configId":"fast","category":"speed","type":"boolean","currentValue":false},{"configId":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"configId":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
 model=default thinking=low mode=default next=3
 while IFS= read -r request; do
   case "$request" in
     *'"method":"initialize"'*)
-      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}' ;;
+      case "$request" in *'"capabilities":{}'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
+      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}' ;;
     *'"method":"session/new"'*)
       cwd=${request#*'"cwd":"'}
       cd "${cwd%%'"'*}"
+      printf '%s\n' new >> acp-creation
       [ ! -f acp-session ]
+      if [ -f acp-login-required ]; then
+        reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
+        continue
+      fi
       session=fixture-$$
       printf '%s\n' "$session" > acp-session
       phase=new
       printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s","configOptions":%s}}\n' "$session" "$options" ;;
-    *'"method":"session/load"'*)
+    *'"method":"session/resume"'*)
+      case "$request" in *'"replayFrom"'*) exit 1 ;; esac
       read -r session < acp-session
       case "$request" in *'"sessionId":"'"$session"'"'*) ;; *) exit 1 ;; esac
+      if [ -f acp-forgot-session ]; then
+        reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32002,"message":"private session detail"}}'
+        continue
+      fi
+      update '{"sessionUpdate":"state_update","state":"idle","background":[]}'
       phase=loaded
       printf '{"jsonrpc":"2.0","id":2,"result":{"configOptions":%s}}\n' "$options" ;;
     *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
-      case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
+      case "$request" in *'"id":'"$next"','*'"type":"id"'*) ;; *) exit 1 ;; esac
       case "$request" in
         *'"configId":"model"'*'"value":"model-a"'*) model=model-a ;;
         *'"configId":"model"'*'"value":"model-b"'*) model=model-b ;;
@@ -60,25 +73,35 @@ while IFS= read -r request; do
       text=${request#*'"text":"'}
       text=${text%%'"'*}
       printf '%s\n' "$text" >> acp-prompts
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"
+      update '{"sessionUpdate":"state_update","state":"running","background":[]}'
       case "$text" in
         stream)
-          update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
-          update '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Inspecting the project"}}'
-          update '{"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
-          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Found "}}'
+          update '{"sessionUpdate":"agent_thought_chunk","messageId":"answer","content":{"type":"text","text":"Inspecting the project"}}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","name":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":"Inspecting"}}}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":"Still working"}}}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","title":"Temporary output","status":"in_progress","content":[{"type":"content","content":{"type":"text","text":"temporary"}}]}'
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Found "}}'
           read -r release < acp-release
           update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Project inspected"}}]}'
-          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a note."}}'
+          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"Found a note."}]}'
           read -r release < acp-release
-          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next"
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","name":"temporary_tool","status":"completed","content":[]}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          continue ;;
+        rewrite)
+          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"Old answer"}]}'
+          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"New answer"}]}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
           continue ;;
         hold-*)
           printf '%s\n' "$$" > "$text.pid"
           if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
       esac
       if [ "$text" = choices ]; then text="$model $thinking $mode"; fi
-      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s: %s"}}}}\n' "$session" "$phase" "$text"
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next" ;;
+      update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"'"$phase: $text"'"}}'
+      update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
     *) exit 1 ;;
   esac
 done
@@ -134,7 +157,7 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
 			return it.Kind == "assistant" && it.Text == "Found "
 		}) && slices.ContainsFunc(tr.items, func(it item) bool {
-			return it.Kind == "tool" && it.Status == "running"
+			return it.Kind == "tool" && it.Status == "running" && it.Output == "Inspecting\nStill working"
 		})
 	})
 	advance()
@@ -154,7 +177,9 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 	if !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
 		return it.Kind == "thinking" && it.Text == "Inspecting the project"
 	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
-		return it.Kind == "tool" && it.Status == "done" && it.Output == "Project inspected" && it.Args["path"] == "note.txt"
+		return it.Kind == "tool" && it.Status == "done" && it.Output == "Project inspected" && it.Args["path"] == "note.txt" && it.Name == "ACP: Inspect project"
+	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
+		return it.Kind == "tool" && it.Status == "done" && it.Output == "" && it.Name == "ACP: Temporary output"
 	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
 		return it.Kind == "assistant" && it.Text == "Found a note."
 	}) {
@@ -372,6 +397,79 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(project, "acp-prompts"))
 	if err != nil || strings.TrimSpace(string(log)) != "hold-interrupted\nafter restart" {
 		t.Fatalf("fixture prompts: %q, %v", log, err)
+	}
+}
+
+func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, marker, prompt, failure string }{
+		{"first turn login", "acp-login-required", "first", "Log in to the CLI on the Dex host. Then start a new Dex Session."},
+		{"lost binding", "acp-forgot-session", "second", "The CLI could not find the original ACP session. Start a new session."},
+		{"revised message", "", "rewrite", "Dex cannot show a revised CLI message"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a local CLI and, for the lost session case, a prior completed turn.
+			d := startDex(t, t.TempDir(), "")
+			registerAcpProvider(t, d)
+			project := t.TempDir()
+			path := newAcpSession(t, d, project)
+			var session api.Session
+			d.must(t, http.MethodGet, path, nil, &session)
+			q := sqlc.New(sessionDB(t, d))
+			var originalID string
+			if tc.marker == "acp-forgot-session" {
+				d.send(t, session.Id, "first")
+				d.watch(t, session.Id).until(t, "first ACP reply", answered("new: first"))
+				originalID = strings.TrimSpace(waitTaskFile(t, filepath.Join(project, "acp-session")))
+			}
+			if tc.marker != "" {
+				if err := os.WriteFile(filepath.Join(project, tc.marker), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// When the owner sends input, Dex reports the failure without saving an answer.
+			id := d.send(t, session.Id, tc.prompt)
+			eventually(t, tc.failure, func() (bool, any) {
+				r, err := q.GetSubmission(t.Context(), id)
+				return err == nil && r.Status == "unanswered" && !r.Answer.Valid && r.Reason.String == tc.failure, r
+			})
+			if tc.prompt == "rewrite" {
+				var page engine.History
+				d.must(t, http.MethodGet, path+"/history?before=9007199254740991", nil, &page)
+				if slices.ContainsFunc(page.Items, func(it engine.Item) bool { return it.Kind == "assistant" && it.Text == "Old answer" }) {
+					t.Fatalf("saved a superseded CLI answer: %+v", page.Items)
+				}
+			}
+			// Then the session remains locked, and Dex does not replace a saved CLI session.
+			d.must(t, http.MethodGet, path, nil, &session)
+			if session.LockedProvider == nil || *session.LockedProvider != acpProviderID {
+				t.Fatalf("missing ACP lock: %+v", session.LockedProvider)
+			}
+			if tc.marker == "acp-login-required" {
+				binding, err := q.GetAcpBinding(t.Context(), session.Id)
+				if err != nil || binding.CreationStarted == 0 || binding.ExternalID.Valid {
+					t.Fatalf("first-turn ACP binding: %+v, %v", binding, err)
+				}
+				if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("unexpected ACP prompt: %v", err)
+				}
+			}
+			if originalID != "" {
+				binding, err := q.GetAcpBinding(t.Context(), session.Id)
+				if err != nil || binding.ExternalID.String != originalID {
+					t.Fatalf("ACP binding: %+v, %v", binding, err)
+				}
+				creation, err := os.ReadFile(filepath.Join(project, "acp-creation"))
+				if err != nil || string(creation) != "new\n" {
+					t.Fatalf("fixture creation requests: %q, %v", creation, err)
+				}
+				log, err := os.ReadFile(filepath.Join(project, "acp-prompts"))
+				if err != nil || string(log) != "first\n" {
+					t.Fatalf("fixture prompts: %q, %v", log, err)
+				}
+			}
+		})
 	}
 }
 

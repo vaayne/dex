@@ -27,7 +27,7 @@ type DetectedCLI struct {
 
 var localCLIs = []DetectedCLI{
 	{ID: "agy", Name: "Antigravity", Command: "agy"},
-	{ID: "claude-code", Name: "Claude Code", Command: "claude-code-acp"},
+	{ID: "claude-code", Name: "Claude Code", Command: "claude-agent-acp"},
 	{ID: "codex", Name: "Codex", Command: "codex-acp"},
 	{ID: "gemini", Name: "Gemini CLI", Command: "gemini"},
 	// PiG reserves "opencode" for the OpenCode Zen HTTP provider.
@@ -40,10 +40,9 @@ func (c *Catalog) DetectLocalCLIs() []DetectedCLI {
 	clis := slices.Clone(localCLIs)
 	for i, cli := range clis {
 		program, err := findACPProgram(cli.Command, path)
-		if err != nil && cli.Command == "claude-code-acp" {
-			// The adapter is now also distributed under the Claude Agent SDK name.
-			if program, err = findACPProgram("claude-agent-acp", path); err == nil {
-				clis[i].Command = "claude-agent-acp"
+		if err != nil && cli.Command == "claude-agent-acp" {
+			if program, err = findACPProgram("claude-code-acp", path); err == nil {
+				clis[i].Command = "claude-code-acp"
 			}
 		}
 		if err == nil {
@@ -134,16 +133,12 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 		m.DisplayName = cmp.Or(name, id)
 		models = append(models, m)
 	}
-	for opt := range acpOption(session.ConfigOptions, "model").choices {
-		addModel(opt.Value, opt.Name)
-	}
-	if len(models) == 0 {
-		for _, m := range session.Models.Available {
-			addModel(m.ID, m.Name)
-		}
-	}
-	if len(models) == 0 {
+	model := acpOption(session.ConfigOptions, "model")
+	if model.ID == "" {
 		addModel("default", cmp.Or(p.Name, p.ID)+" CLI")
+	}
+	for opt := range model.choices {
+		addModel(opt.Value, opt.Name)
 	}
 	levels := ai.ThinkingLevelMap{
 		ai.ThinkingOff: nil, ai.ThinkingMinimal: nil, ai.ThinkingLow: nil, ai.ThinkingMedium: nil,
@@ -167,9 +162,6 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 	for opt := range acpOption(session.ConfigOptions, "mode").choices {
 		modes = append(modes, ACPMode{ID: opt.Value, Name: cmp.Or(opt.Name, opt.Value), Description: opt.Description})
 	}
-	if len(modes) == 0 {
-		modes = session.Modes.Available
-	}
 	return models, modes, nil
 }
 
@@ -185,7 +177,7 @@ func probeACP(ctx context.Context, command string, path []string) (acpSessionRes
 	}
 	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP initialize timed out after 10 seconds; check the CLI and its login on the host"))
+	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the host"))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, acpArgs(program)...) //nolint:gosec // The Owner specifies a host executable; no shell is used.
 	cmd.Dir = cwd
@@ -233,17 +225,24 @@ func probeACP(ctx context.Context, command string, path []string) (acpSessionRes
 	if ctx.Err() != nil {
 		return session, context.Cause(ctx)
 	}
-	if errors.Is(err, errAcpTransport) {
-		return session, &privateError{message: "invalid ACP initialize response; check the CLI and its login on the host", cause: err}
-	}
 	if err != nil {
-		return session, err
+		return session, &privateError{message: acpFailure(err, "invalid ACP initialize response; check the CLI and its login on the host"), cause: err}
 	}
-	if err := p.call(2, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &session, nil); err != nil {
-		// Some CLIs can initialize but cannot open a probe session.
-		return acpSessionResult{}, nil
+	err = p.call(2, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &session, nil)
+	switch {
+	case errors.Is(err, errAcpPermission):
+		return session, &privateError{message: acpFailure(err, ""), cause: err}
+	case ctx.Err() != nil:
+		return session, context.Cause(ctx)
+	case acpErrorCode(err) == -32000:
+		return session, &privateError{message: acpLoginRequired, cause: err}
+	case err != nil:
+		return session, &privateError{message: "Could not open an ACP session for model discovery. Check the CLI on the Dex host.", cause: err}
+	case !session.validID():
+		return session, errors.New("invalid ACP session ID in model discovery response")
+	default:
+		return session, nil
 	}
-	return session, nil
 }
 
 func findACPProgram(command string, path []string) (string, error) {

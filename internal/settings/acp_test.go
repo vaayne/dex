@@ -24,7 +24,9 @@ func TestUserFindsInstalledLocalCLIs(t *testing.T) {
 	bin := t.TempDir()
 	agy := filepath.Join(bin, "agy")
 	codex := filepath.Join(bin, "codex-acp")
-	for _, path := range []string{agy, codex} {
+	claude := filepath.Join(bin, "claude-agent-acp")
+	oldClaude := filepath.Join(bin, "claude-code-acp")
+	for _, path := range []string{agy, claude, oldClaude, codex} {
 		if err := os.WriteFile(path, []byte("#!/bin/sh\n: > \"$0-ran\"\nexit 1\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -55,15 +57,15 @@ func TestUserFindsInstalledLocalCLIs(t *testing.T) {
 	// Then runnable files come first in registry order. Detection does not require a successful launch.
 	want := []engine.DetectedCLI{
 		{ID: "agy", Name: "Antigravity", Command: "agy", Path: agy, Detected: true},
+		{ID: "claude-code", Name: "Claude Code", Command: "claude-agent-acp", Path: claude, Detected: true},
 		{ID: "codex", Name: "Codex", Command: "codex-acp", Path: codex, Detected: true},
-		{ID: "claude-code", Name: "Claude Code", Command: "claude-code-acp"},
 		{ID: "gemini", Name: "Gemini CLI", Command: "gemini"},
 		{ID: "opencode-acp", Name: "OpenCode", Command: "opencode"},
 	}
 	if !slices.Equal(view.LocalCLIs, want) {
 		t.Fatalf("local CLIs = %+v, want %+v", view.LocalCLIs, want)
 	}
-	for _, path := range []string{agy, codex} {
+	for _, path := range []string{agy, claude, oldClaude, codex} {
 		if _, err := os.Stat(path + "-ran"); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("reading settings must not run %s: %v", path, err)
 		}
@@ -90,20 +92,32 @@ func TestUserManagesLocalACPProvider(t *testing.T) {
 	good := filepath.Join(fixture, "agy")
 	bad := filepath.Join(fixture, "bad-agent")
 	missing := filepath.Join(fixture, "missing-agent")
+	login := filepath.Join(fixture, "login-agent")
+	unsupported := filepath.Join(fixture, "unsupported-agent")
 	for path, script := range map[string]string{
 		good: `#!/bin/sh
 [ "$*" = 'acp --disable-telemetry --cli_log_file /dev/null' ] || exit 1
 IFS= read -r line || exit 1
-case "$line" in *'"method":"initialize"'*'"protocolVersion":1'*) ;; *) exit 1 ;; esac
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+case "$line" in *'"method":"initialize"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
 IFS= read -r line || exit 1
 case "$line" in *'"method":"session/new"'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
-printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"probe","configOptions":[{"id":"model","currentValue":"one","options":[{"value":"one","name":"Model One"}]},{"id":"mode","currentValue":"normal","options":[{"value":"normal","name":"Normal","description":"Ask before changes"}]}]}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"probe","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one","name":"Model One"}]},{"configId":"mode","type":"select","currentValue":"normal","options":[{"value":"normal","name":"Normal","description":"Ask before changes"}]}]}}'
 `,
 		bad: `#!/bin/sh
 [ "$*" = 'acp' ] || exit 1
 IFS= read -r line || exit 1
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false}}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+`,
+		unsupported: `#!/bin/sh
+IFS= read -r line || exit 1
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"private version detail"}}'
+`,
+		login: `#!/bin/sh
+IFS= read -r line || exit 1
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
+IFS= read -r line || exit 1
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
 `,
 	} {
 		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
@@ -114,7 +128,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapab
 		return Provider{ID: "local-cli", API: "acp", Command: command}
 	}
 
-	// Given a CLI that supports ACP v1 and session loading, listing models saves nothing.
+	// Given a CLI that supports ACP v2 sessions, listing models saves nothing.
 	listed, err := service.ListProviderModels(ctx, input(good))
 	if err != nil || len(listed) != 1 || listed[0] != (engine.ListedModel{ID: "one", Name: "Model One"}) {
 		t.Fatalf("list ACP models: %v, %v", listed, err)
@@ -154,7 +168,14 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapab
 	}
 
 	// Then replacing only the command runs discovery again and shows the cause of failures.
-	for _, test := range []struct{ command, want string }{{bad, "session loading"}, {missing, "executable"}} {
+	const upgrade = "The CLI must support ACP v2. Update the CLI or its ACP adapter."
+	for _, test := range []struct{ command, want string }{
+		{bad, upgrade}, {unsupported, upgrade}, {login, "Log in to the CLI on the Dex host."}, {missing, "executable"},
+	} {
+		listed, err := service.ListProviderModels(ctx, input(test.command))
+		if len(listed) != 0 || err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "private") {
+			t.Fatalf("list models for %s: %v, %v", test.command, listed, err)
+		}
 		saved, err := service.SetProvider(ctx, input(test.command))
 		if err != nil || !strings.Contains(saved.Error, test.want) || saved.ModelCount != 0 {
 			t.Fatalf("provider failure for %s: %+v, %v", test.command, saved, err)
