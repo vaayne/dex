@@ -4,24 +4,21 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/runner"
 )
 
 // AcpUnknownOutcome warns that a sent prompt may have changed the project.
@@ -41,10 +38,11 @@ var (
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
-	ProviderID, Command, HostKey, Cwd, ExternalID string
-	ModelID, ThinkingLevel, Mode                  string
-	CreationStarted                               bool
-	ProcessGroup                                  int
+	Command, HostKey, Cwd, ExternalID      string
+	ModelID, ThinkingLevel, Mode, RunnerID string
+	remote                                 *remoteAcpLauncher
+	CreationStarted                        bool
+	ProcessGroup                           int
 }
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
@@ -75,40 +73,15 @@ func (a *Bots) PinAcp(ctx context.Context, cwd string) (AcpBinding, error) {
 	if err := ctx.Err(); err != nil {
 		return AcpBinding{}, err
 	}
-	id := acpMachineID()
+	key, err := acpproc.HostKey(a.config.Home)
 	if err := ctx.Err(); err != nil {
 		return AcpBinding{}, err
 	}
-	home, err := filepath.EvalSymlinks(a.config.Home)
-	if id == "" || err != nil || !filepath.IsAbs(home) {
-		return AcpBinding{}, errors.Join(ErrInvalidInput, errors.New("cannot identify this local ACP host and home"), err)
+	if err != nil {
+		return AcpBinding{}, errors.Join(ErrInvalidInput, err)
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{runtime.GOOS, id, strconv.Itoa(os.Getuid()), home}, "\x00")))
-	return AcpBinding{HostKey: hex.EncodeToString(sum[:]), Cwd: cwd}, nil
+	return AcpBinding{HostKey: key, Cwd: cwd}, nil
 }
-
-// Use a process-wide timeout so a cancelled first caller cannot poison the cache.
-var acpMachineID = sync.OnceValue(func() string {
-	switch runtime.GOOS {
-	case "linux":
-		if raw, err := os.ReadFile("/etc/machine-id"); err == nil {
-			return strings.TrimSpace(string(raw))
-		}
-	case "darwin":
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
-		cmd.Env = []string{}
-		if raw, err := cmd.Output(); err == nil {
-			for line := range strings.SplitSeq(string(raw), "\n") {
-				if key, value, ok := strings.Cut(strings.TrimSpace(line), " = "); ok && key == `"IOPlatformUUID"` {
-					return strings.Trim(value, `"`)
-				}
-			}
-		}
-	}
-	return ""
-})
 
 // AcpToolUpdate contains the tool fields supplied by one CLI notification.
 type AcpToolUpdate struct {
@@ -131,93 +104,73 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", "ACP session creation was not confirmed. Start a new session."
 	}
-	pin, err := a.PinAcp(ctx, binding.Cwd)
-	if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
-		return "", "The original local ACP host, home, or project directory is unavailable."
-	}
-	if old := binding.ProcessGroup; old != 0 {
-		if acpGroupExists(old) {
-			return "", "The previous ACP process has not exited. Check the project and the original process before sending a new message."
+	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
+	var launcher acpLauncher
+	if remote {
+		verified, err := a.verifyRemoteAcpTurn(ctx, binding)
+		if err != nil {
+			return "", err.Error()
 		}
-		if err := setGroup(ctx, old, 0); err != nil {
-			return "", "Could not clear the previous ACP process record."
+		launcher = verified
+	} else {
+		pin, err := a.PinAcp(ctx, binding.Cwd)
+		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
+			return "", "The original local ACP host, home, or project directory is unavailable."
 		}
-	}
-	path := a.Catalog.acpPath(binding.Cwd)
-	program, err := findACPProgram(binding.Command, path)
-	if err != nil {
-		return "", "ACP executable not found. Check the CLI path on the Dex host."
+		if old := binding.ProcessGroup; old != 0 {
+			if acpproc.GroupExists(old) {
+				return "", acpPreviousProcess
+			}
+			if err := setGroup(ctx, old, 0); err != nil {
+				return "", "Could not clear the previous ACP process record."
+			}
+			binding.ProcessGroup = 0
+		}
+		local, err := a.localAcpLauncher(binding)
+		if err != nil {
+			return "", "ACP executable not found. Check the CLI path on the Dex host."
+		}
+		launcher = local
 	}
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.config.AcpTimeout, 30*time.Minute))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, acpArgs(program)...) //nolint:gosec // Only an absolute executable selected by the owner or resolved on the host PATH.
-	cmd.Dir = binding.Cwd
-	cmd.Env = []string{"HOME=" + a.config.Home, "PATH=" + strings.Join(path, string(os.PathListSeparator))}
-	for _, key := range []string{"TMPDIR", "USER", "LOGNAME", "LANG"} {
-		if value := a.config.BaseEnv[key]; value != "" {
-			cmd.Env = append(cmd.Env, key+"="+value)
-		}
-	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := cmd.StdinPipe()
+	proc, err := launcher.start(ctx, binding)
 	if err != nil {
-		return "", "Could not start the local ACP CLI."
-	}
-	defer stdin.Close()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", "Could not start the local ACP CLI."
-	}
-	defer stdout.Close()
-	cmd.Cancel = sync.OnceValue(func() error {
-		// Close the pipes even if a descendant still holds the other ends.
-		_ = stdin.Close()
-		_ = stdout.Close()
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
+		if remote {
+			return "", remoteAcpStartFailure(err)
 		}
-		return err
-	})
-	if err := cmd.Start(); err != nil {
 		return "", "Could not start the local ACP CLI."
 	}
-	group := cmd.Process.Pid
-	p := acpRPC{out: stdin, in: bufio.NewReader(stdout), cancel: cancel}
+	group := proc.pgid
+	// A crash before this write leaves no process that saw an ACP request.
+	if err := setGroup(ctx, binding.ProcessGroup, group); err != nil {
+		proc.stop(false)
+		if remote {
+			return "", "Could not save the ACP process record. No prompt was sent."
+		}
+		return "", "Could not save the local ACP process record. No prompt was sent."
+	}
+	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
 	saveOnEOF := false
 	defer func() {
 		var drained chan struct{}
 		if saveOnEOF && ctx.Err() == nil {
-			_ = stdin.Close()
 			drained = make(chan struct{})
 			go func() {
 				defer close(drained)
 				_, _ = io.Copy(io.Discard, p.in)
 			}()
-			// Give the CLI time to save on EOF. Keep the leader unreaped
-			// until cleanup so the kernel cannot reuse its PID.
-			grace := time.NewTimer(250 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-			case <-grace.C:
-			}
-			grace.Stop()
 		}
-		_ = cmd.Cancel()
+		groupGone := proc.stop(saveOnEOF)
 		if drained != nil {
 			<-drained
 		}
-		_ = cmd.Wait()
-		if acpWaitGroupExit(group) {
+		if groupGone {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 			_ = setGroup(cleanup, group, 0)
 		}
 	}()
-	// A crash before this write leaves no process that saw an ACP request.
-	if err := setGroup(ctx, 0, group); err != nil {
-		return "", "Could not save the local ACP process record. No prompt was sent."
-	}
 	if err := p.initialize(); err != nil {
 		return "", acpFailure(err, "The CLI did not initialize with ACP v2. Check the CLI and its login.")
 	}
@@ -232,7 +185,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
-				return "", acpLoginRequired + " Then start a new Dex Session."
+				return "", acpLoginMessage(remote) + " Then start a new Dex Session."
 			}
 			return "", acpFailure(err, "ACP session creation was not confirmed. Start a new session.")
 		}
@@ -377,63 +330,6 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 		}
 	}
 	return nil
-}
-
-// Killed descendants can stay in the group until their new parent reaps them.
-// Poll without sending another signal. Keep the record if the group stays.
-func acpWaitGroupExit(group int) bool {
-	if !acpGroupExists(group) {
-		return true
-	}
-	deadline := time.NewTimer(2 * time.Second)
-	defer deadline.Stop()
-	poll := time.NewTicker(20 * time.Millisecond)
-	defer poll.Stop()
-	for {
-		select {
-		case <-deadline.C:
-			return !acpGroupExists(group)
-		case <-poll.C:
-			if !acpGroupExists(group) {
-				return true
-			}
-		}
-	}
-}
-
-func acpGroupExists(group int) bool {
-	// A saved group may belong to another process after restart. Do not signal it.
-	return !errors.Is(syscall.Kill(-group, 0), syscall.ESRCH)
-}
-
-func acpExecutablePath(path, cwd string) []string {
-	var dirs []string
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		dir = filepath.Clean(dir)
-		if cwd != "" {
-			if resolved, _ := filepath.EvalSymlinks(dir); dir == cwd || resolved == cwd {
-				continue
-			}
-		}
-		dirs = append(dirs, dir)
-	}
-	return dirs
-}
-
-func acpArgs(program string) []string {
-	switch filepath.Base(program) {
-	case "agy":
-		return []string{"acp", "--disable-telemetry", "--cli_log_file", os.DevNull}
-	case "claude-code-acp", "claude-agent-acp", "codex-acp":
-		return nil
-	case "gemini":
-		return []string{"--acp"}
-	default:
-		return []string{"acp"}
-	}
 }
 
 func acpFailure(err error, fallback string) string {

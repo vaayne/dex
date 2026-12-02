@@ -1313,7 +1313,7 @@ export type LocalCli = {
     name: string;
     command: string;
     /**
-     * Absolute executable path on the Dex host, if found.
+     * Absolute executable path on the Runner, if found.
      */
     path?: string;
     detected: boolean;
@@ -1366,6 +1366,10 @@ export type RunnerStatus = {
     version?: string;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
+    /**
+     * Known ACP CLIs that the Outbound Machine detected when it connected.
+     */
+    acpClis?: Array<LocalCli>;
 };
 
 export type Runner = {
@@ -1554,9 +1558,13 @@ export type Provider = {
     api: string;
     baseUrl: string;
     /**
-     * Local executable for an ACP provider.
+     * Executable for an ACP provider.
      */
     command?: string;
+    /**
+     * Runner for an ACP provider. Empty selects Local.
+     */
+    runnerId?: string;
     keySet: boolean;
     /**
      * The enabled model IDs; empty enables all models that the endpoint lists.
@@ -1578,9 +1586,13 @@ export type ProviderInput = {
     name?: string;
     baseUrl?: string;
     /**
-     * Local executable for an ACP provider.
+     * Executable for an ACP provider.
      */
     command?: string;
+    /**
+     * Runner for an ACP provider. Empty selects Local.
+     */
+    runnerId?: string;
     /**
      * Write-only. Empty keeps the saved key.
      */
@@ -1603,9 +1615,13 @@ export type ProviderModelsInput = {
      */
     baseUrl?: string;
     /**
-     * Local executable for an ACP provider.
+     * Executable for an ACP provider.
      */
     command?: string;
+    /**
+     * Runner for an ACP probe. Empty selects Local.
+     */
+    runnerId?: string;
     /**
      * Write-only.
      */

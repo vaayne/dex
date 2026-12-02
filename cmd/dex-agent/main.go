@@ -25,6 +25,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/host/loginenv"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -250,7 +251,10 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 	selfVer := agentVersion()
 	exePath, _ := os.Executable()
 	capInfo := probeSelfUpdate(selfVer, exePath, noAutoUpdate)
+	home, _ := os.UserHomeDir()
+	acpHostKey, _ := acpproc.HostKey(home)
 	readyMeta := outbound.Ready{
+		AcpHostKey:       acpHostKey,
 		Version:          selfVer,
 		CanSelfUpdate:    capInfo.Supported,
 		SelfUpdateReason: capInfo.Reason,
@@ -303,7 +307,7 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 				backoff.clear()
 			}
 			log.Print("connected to Dex")
-			_ = outbound.ServeWithInfo(ctx, c, node.NewNodeExecutionEnv(execution), readyMeta)
+			_ = outbound.ServeWithInfo(ctx, c, node.NewNodeExecutionEnv(execution), readyMeta, execution.ShellEnv["PATH"])
 			delay = time.Second
 		}
 		timer := time.NewTimer(delay)

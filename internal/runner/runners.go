@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -195,6 +196,7 @@ type OutboundStatus struct {
 	Version          string
 	CanSelfUpdate    bool
 	SelfUpdateReason string
+	AcpClis          []acpproc.CLI
 }
 
 // Status reports whether id is currently online and the metadata reported by its live session.
@@ -213,6 +215,7 @@ func (rt *Runners) Status(id string) OutboundStatus {
 		Version:          info.Version,
 		CanSelfUpdate:    info.CanSelfUpdate,
 		SelfUpdateReason: info.SelfUpdateReason,
+		AcpClis:          info.AcpClis,
 	}
 }
 
@@ -220,6 +223,33 @@ func (rt *Runners) online(id string) *outbound.Client {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.sessions[id].client
+}
+
+// Connection returns the current live session for the enrolled Runner. It does not wait
+// for a reconnect. The client never reconnects for the caller.
+func (rt *Runners) Connection(ctx context.Context, runnerID string) (*outbound.Client, error) {
+	digest, err := rt.identity(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.sessionLocked(runnerID, digest)
+}
+
+// WaitConnection waits up to the reconnect grace for a live session on the current enrollment.
+func (rt *Runners) WaitConnection(ctx context.Context, runnerID string) (*outbound.Client, error) {
+	digest, err := rt.identity(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	return rt.wait(ctx, runnerID, digest)
+}
+
+// Name returns the saved name of an Outbound Machine.
+func (rt *Runners) Name(ctx context.Context, id string) (string, error) {
+	r, err := rt.q.GetRunner(ctx, id)
+	return r.Name, err
 }
 
 // identity is the credential digest of the enrollment of id, or empty when no machine is
@@ -242,7 +272,12 @@ func (rt *Runners) sessionLocked(id, digest string) (*outbound.Client, error) {
 	case s.digest != digest:
 		return nil, fmt.Errorf("%w: the machine enrollment changed; wait for reload", ErrUnavailable)
 	}
-	return s.client, nil
+	select {
+	case <-s.client.Done():
+		return nil, errRunnerOffline()
+	default:
+		return s.client, nil
+	}
 }
 
 // wait returns the live session like sessionLocked, but waits up to the grace period for an

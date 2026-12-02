@@ -92,15 +92,15 @@ func (c *Client) Info() Ready { return c.info }
 // Call runs one method and returns the machine answer. A canceled context stops the call on
 // the machine, and a lost session reports an unknown result.
 func (c *Client) Call(ctx context.Context, method string, params Tagger, result any) error {
-	return c.run(ctx, method, params, result, nil)
+	return c.run(ctx, method, params, result, nil, nil)
 }
 
-func (c *Client) run(ctx context.Context, method string, params Tagger, result any, onOutput func(string, env.ShellStream)) (callErr error) {
+func (c *Client) run(ctx context.Context, method string, params Tagger, result any, onOutput func(string, env.ShellStream), process *Process) (callErr error) {
 	trace, ok := ctx.Value(callTraceKey{}).(callTrace)
 	if !ok {
 		trace = newCallTrace(c.environment, method)
 	}
-	call := &clientCall{ctx: ctx, since: time.Now(), trace: trace}
+	call := &clientCall{ctx: ctx, since: time.Now(), trace: trace, process: process}
 	var tag uint64
 	var slotWait, sentAfter time.Duration
 	var sent bool
@@ -175,6 +175,9 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 		c.Close()
 		return errors.Join(ErrUnknown, err)
 	}
+	if process != nil && callCtx.Err() != nil {
+		return context.Cause(callCtx)
+	}
 	// The cancel and final reply can both be ready. Report a full output queue
 	// even if Wait got the reply first, since some output was not delivered.
 	if errors.Is(context.Cause(callCtx), errOutputBackpressure) {
@@ -215,6 +218,7 @@ type clientCall struct {
 	cancel  context.CancelCauseFunc // non-nil only for calls that consume output
 	chunks  chan OutputParams
 	bytes   atomic.Int64
+	process *Process
 }
 
 // trackCall keeps callbacks off the socket reader. A full buffer fails only
@@ -274,7 +278,7 @@ func (c *Client) Exec(ctx context.Context, command any, opts ExecParams, onOutpu
 		opts.Argv = value
 	}
 	var result ExecResult
-	if err := c.run(ctx, MethodExec, &opts, &result, onOutput); err != nil {
+	if err := c.run(ctx, MethodExec, &opts, &result, onOutput, nil); err != nil {
 		return 0, err
 	}
 	return result.ExitCode, nil
@@ -325,6 +329,8 @@ func (h *clientHandler) Handle(ctx context.Context, _ *jsonrpc2.Conn, req *jsonr
 		if call != nil && call.started.CompareAndSwap(nil, new(time.Now())) {
 			call.trace.log(ctx, slog.LevelDebug, "remote_started", "tag", id.Tag, "elapsed", time.Since(call.since))
 		}
+	case MethodSpawned, MethodStdout:
+		h.client.handleProcess(req)
 	case MethodOutput:
 		var output OutputParams
 		if req.Params == nil || decode(req.Params, &output) != nil {

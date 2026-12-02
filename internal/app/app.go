@@ -249,6 +249,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return sessions.SessionRunner(ctx, ref)
 		},
 		AcpTimeout: cfg.AcpTimeout,
+		AcpRunners: envs.Runners(),
 		AcpTurn: func(ctx context.Context, ref engine.Ref, requestID string, stream engine.AcpStream) (string, string) {
 			return sessions.RunAcpTurn(ctx, ref, requestID, stream)
 		},
@@ -408,7 +409,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := sessions.RecoverSessions(ctx); err != nil {
 		return nil, err
 	}
-	discovery, err := prefs.RegisterProviders(runCtx)
+	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { LocalCli, Provider, Settings } from "../api/generated/types.gen";
-import { getSettingsQueryKey, setProviderMutation } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getSettingsQueryKey,
+  listRunnersOptions,
+  setProviderMutation,
+} from "../api/generated/@tanstack/react-query.gen";
 import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { Badge } from "./ui/badge";
@@ -49,7 +53,7 @@ const kinds = [
 const kindHints = {
   builtin: "Anthropic, OpenAI, OpenRouter and others. Needs a key.",
   custom: "An OpenAI- or Anthropic-compatible HTTP endpoint.",
-  acp: "A CLI on the Dex host that supports ACP.",
+  acp: "A CLI that supports ACP on the Dex host or an Outbound Machine.",
 };
 
 function slug(name: string) {
@@ -103,6 +107,7 @@ export function ProviderDialog({
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
+  const [runnerId, setRunnerId] = useState(initial?.runnerId ?? "");
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
@@ -112,7 +117,15 @@ export function ProviderDialog({
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
   const isAcp = kind === "acp";
-  const detected = settings.localClis.filter((cli) => cli.detected);
+  // No change event covers Machine state, so read it fresh each time the form opens.
+  const runners = useQuery({ ...listRunnersOptions(), enabled: isAcp, staleTime: 0 });
+  const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
+  const selectedMachine = machines.find((item) => item.id === runnerId);
+
+  const detected = runnerId
+    ? (selectedMachine?.runner?.acpClis ?? [])
+    : settings.localClis.filter((cli) => cli.detected);
+
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
   const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
   const submittedCommand = cliCommand(command, id);
@@ -186,13 +199,13 @@ export function ProviderDialog({
     if (kind === "acp") {
       const executable = cliCommand(command, id);
 
-      return commandError(executable) ? null : { api: "acp", command: executable };
+      return commandError(executable) ? null : { api: "acp", command: executable, runnerId };
     }
 
     return urlError(url.trim())
       ? null
       : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, command, id]);
+  }, [kind, existing?.id, api, url, key, command, id, runnerId]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
@@ -208,7 +221,7 @@ export function ProviderDialog({
     setListingError("");
     save.mutate({
       path: { providerId: cli.id },
-      body: { name: cli.name, api: "acp", command: cli.command, models: [] },
+      body: { name: cli.name, api: "acp", command: cli.command, runnerId, models: [] },
     });
   }
 
@@ -225,7 +238,7 @@ export function ProviderDialog({
           : {
               name: name.trim(),
               ...(isAcp
-                ? { api: "acp", command: submittedCommand }
+                ? { api: "acp", command: submittedCommand, runnerId }
                 : { api, baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
@@ -283,17 +296,46 @@ export function ProviderDialog({
           </div>
         ) : null}
 
+        {isAcp ? (
+          <Field label="Runner">
+            {({ id: field }) => (
+              <Select
+                id={field}
+                value={runnerId}
+                disabled={save.isPending}
+                onChange={(e) => {
+                  setRunnerId(e.target.value);
+                  setCustomOpen(undefined);
+                }}
+              >
+                <option value="">Local</option>
+                {machines.map((machine) => (
+                  <option key={machine.id} value={machine.id}>
+                    {machine.name}
+                    {machine.runner ? (machine.runner.online ? " (Online)" : " (Offline)") : ""}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
+
         {isAcp && !existing ? (
           <div className="flex flex-col items-start gap-2">
             {detected.length ? (
               <>
-                <h3 className="text-[13px] font-medium">Detected on this host</h3>
+                <h3 className="text-[13px] font-medium">
+                  Detected on {selectedMachine?.name ?? "this host"}
+                </h3>
                 <ul
                   aria-label="Detected CLIs"
                   className="w-full divide-y divide-border rounded-md border border-border"
                 >
                   {detected.map((cli) => {
-                    const added = settings.providers.some((p) => p.id === cli.id);
+                    const taken = settings.providers.find((p) => p.id === cli.id);
+                    const added = !!taken && (taken.runnerId ?? "") === runnerId;
+                    // Quick add would move the saved provider to this Runner. Use the custom form with a new ID instead.
+                    const label = added ? "Added" : taken ? "ID in use" : "Add";
                     const adding = save.isPending && save.variables?.path.providerId === cli.id;
 
                     return (
@@ -311,12 +353,12 @@ export function ProviderDialog({
                           type="button"
                           variant="secondary"
                           size="xs"
-                          aria-label={`${added ? "Added" : "Add"} ${cli.name}`}
-                          disabled={added || save.isPending}
+                          aria-label={`${label} ${cli.name}`}
+                          disabled={!!taken || save.isPending}
                           onClick={() => addDetected(cli)}
                         >
                           {adding ? <Spinner /> : null}
-                          {added ? "Added" : adding ? "Adding…" : "Add"}
+                          {adding ? "Adding…" : label}
                         </Button>
                       </li>
                     );
@@ -325,7 +367,10 @@ export function ProviderDialog({
               </>
             ) : (
               <p className="text-[12px] text-muted-foreground">
-                No known ACP CLIs found on the host PATH. You can add a custom CLI below.
+                {runnerId
+                  ? "This Machine reported no ACP CLIs."
+                  : "No known ACP CLIs found on the host PATH."}{" "}
+                You can add a custom CLI below.
               </p>
             )}
             <Button
@@ -408,7 +453,7 @@ export function ProviderDialog({
             {isAcp ? (
               <Field
                 label="CLI command"
-                hint="Use an executable on the Dex host PATH or an absolute path. It runs with the Dex host user's permissions and CLI login."
+                hint="Use an executable on the Runner PATH or an absolute path. The CLI uses the Runner account's permissions and login."
                 error={show("command")}
               >
                 {({ id: field, describedBy, invalid }) => (

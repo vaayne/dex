@@ -46,12 +46,28 @@ func (b runnerBackend) open(ctx context.Context, botID string, spec Spec) (lease
 		return nil, err
 	}
 	info := session.Info()
-	base := path.Join(path.Dir(info.Workspace), "workspaces")
-	h := &runnerHandle{runners: b.runners, id: spec.ID, digest: digest, ready: info, workspace: remoteBotWorkspace(base, "/", botID)}
-	if err := createRemoteBotWorkspace(ctx, h); err != nil {
+	h := &runnerHandle{runners: b.runners, id: spec.ID, digest: digest, ready: info, workspace: machineBotWorkspace(info, botID)}
+	if err := h.do(ctx, outbound.MethodMakeDir, func(ctx context.Context, client *outbound.Client) error {
+		return createMachineBotWorkspace(ctx, client, h.workspace)
+	}); err != nil {
 		return nil, fmt.Errorf("create runner workspace: %w", err)
 	}
 	return h, nil
+}
+
+func machineBotWorkspace(info outbound.Ready, botID string) string {
+	base := path.Join(path.Dir(info.Workspace), "workspaces")
+	return remoteBotWorkspace(base, "/", botID)
+}
+
+func createMachineBotWorkspace(ctx context.Context, client *outbound.Client, cwd string) error {
+	return client.Call(ctx, outbound.MethodMakeDir, &outbound.MakeDirParams{Path: cwd, Recursive: new(true)}, nil)
+}
+
+// PrepareMachineBotWorkspace creates the bot workspace on the caller's verified connection.
+func PrepareMachineBotWorkspace(ctx context.Context, client *outbound.Client, botID string) (string, error) {
+	cwd := machineBotWorkspace(client.Info(), botID)
+	return cwd, createMachineBotWorkspace(ctx, client, cwd)
 }
 
 func (b runnerBackend) changed(ctx context.Context, old Spec, cur *Spec) error {
