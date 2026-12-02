@@ -349,6 +349,20 @@ func (s Snapshot) Mask(text string) string {
 	return s.mask.Replace(text)
 }
 
+// CommandEnv resolves explicit variables and gives them priority over bulk vault injection.
+func (s Snapshot) CommandEnv(env map[string]string, all bool) (map[string]string, error) {
+	resolved, err := s.Resolve(env, false)
+	if err != nil || !all || len(s.values) == 0 {
+		return resolved, err
+	}
+	vars := make(map[string]string, len(s.values)+len(resolved))
+	for name, e := range s.values {
+		vars[name] = e.Value
+	}
+	maps.Copy(vars, resolved)
+	return vars, nil
+}
+
 func (s Snapshot) Resolve(env map[string]string, interpolate bool) (map[string]string, error) {
 	lookup := func(name string) (string, error) {
 		e, ok := s.values[name]

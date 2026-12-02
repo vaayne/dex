@@ -217,8 +217,9 @@ func TestUserGetsBatchedWakeUpsForTheLinesOfAWatch(t *testing.T) {
 	saveVault(t, d, "default", "agent", "CI_TOKEN", value)
 	d.applied(t)
 	gate := filepath.Join(dir, "second.gate")
-	command := fmt.Sprintf("echo \"lint: $CI_TOKEN\"; echo 'test: pass'; echo 'ignored' >&2; until test -f %s; do sleep 0.05; done; echo \"deploy: $CI_TOKEN\"", gate)
-	info := bgStart(t, d, session, map[string]any{"command": command, "wake": "lines", "label": "ci", "env": map[string]string{"CI_TOKEN": "vault:CI_TOKEN"}})
+	// When the watch uses both an explicit alias and the name from vault injection.
+	command := fmt.Sprintf("echo \"lint: $CI_ALIAS\"; echo 'test: pass'; echo 'ignored' >&2; until test -f %s; do sleep 0.05; done; echo \"deploy: $CI_TOKEN\"", gate)
+	info := bgStart(t, d, session, map[string]any{"command": command, "wake": "lines", "label": "ci", "vault": true, "env": map[string]string{"CI_ALIAS": "vault:CI_TOKEN"}})
 	// Then the first two lines arrive as one wake-up, and the line of stderr is not an event.
 	first := waitWakes(t, conn, session, 1)[0]
 	if first.result.Event != "lines" || strings.Join(first.result.Lines, "|") != "lint: [vault:CI_TOKEN]|test: pass" {
@@ -669,6 +670,7 @@ func TestUserMonitorsAndProcessesShareSessionCapacity(t *testing.T) {
 
 func TestUserCannotPassCommandArgumentsToASchedule(t *testing.T) {
 	t.Parallel()
+	// Given a session that can set Monitors.
 	d := startDex(t, t.TempDir(), "")
 	session := bgSession(t, d)
 	for _, tc := range []struct {
@@ -678,7 +680,9 @@ func TestUserCannotPassCommandArgumentsToASchedule(t *testing.T) {
 	}{
 		{"command", "exit 10", "command"},
 		{"env", map[string]string{"FIXTURE": "vault:FIXTURE"}, "env requires checkCommand"},
+		{"vault", true, "vault requires checkCommand"},
 	} {
+		// When the bot sets a Monitor without checkCommand, then command options fail.
 		got := callSessionTool(t, d, session, "monitor_set", map[string]any{
 			"delaySeconds": 300, "prompt": "fixture", tc.key: tc.arg,
 		})

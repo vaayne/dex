@@ -31,6 +31,10 @@ func bashDefaultTimeout(timeoutSeconds float64) func(any) (any, error) {
 
 type bashEnvKey struct{}
 
+func CommandVaultSchema() map[string]any {
+	return map[string]any{"type": "boolean", "description": "Give the command, its child processes, and the Runner every effective vault secret. Explicit env takes priority. Default: false."}
+}
+
 // codingTools has the command and file tools. session returns the environment of the calling
 // session; the Harness Env hook resolves the same environment for the file tools.
 func codingTools(session func(context.Context, durable.ConversationId) (sessionEnv, error), bashTimeout time.Duration, secrets vault.Snapshot) *durable.Extension {
@@ -60,27 +64,34 @@ func codingTools(session func(context.Context, durable.ConversationId) (sessionE
 					timeout["description"] = "Timeout in seconds. The default is 600 seconds."
 				}
 				properties["env"] = CommandEnvSchema("Environment variables for this call only. Use vault:NAME for secrets.")
+				properties["vault"] = CommandVaultSchema()
 			}
 			bash.PrepareArguments = bashDefaultTimeout(timeoutSeconds)
 			execute := bash.Execute
 			bash.Execute = func(ctx context.Context, args any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-				// Pass only literal bash arguments to PiG. The saved arguments keep references.
+				// Keep the saved arguments intact. Send resolved values through the execution context only.
 				input, err := durable.FromJsonValue[map[string]any](args)
 				if err != nil {
 					return durable.ToolExecutionResult{}, err
 				}
-				if raw, ok := input["env"]; ok {
-					extra, err := durable.FromJsonValue[map[string]string](raw)
+				rawEnv, hasEnv := input["env"]
+				rawVault, hasVault := input["vault"]
+				if hasEnv || hasVault {
+					extra, err := durable.FromJsonValue[map[string]string](rawEnv)
 					if err != nil {
 						return durable.ToolExecutionResult{}, err
 					}
-					resolved, err := secrets.Resolve(extra, false)
+					all, _ := rawVault.(bool)
+					resolved, err := secrets.CommandEnv(extra, all)
 					if err != nil {
 						return durable.ToolExecutionResult{}, err
 					}
 					input = maps.Clone(input)
 					delete(input, "env")
-					ctx = context.WithValue(ctx, bashEnvKey{}, resolved)
+					delete(input, "vault")
+					if len(resolved) > 0 {
+						ctx = context.WithValue(ctx, bashEnvKey{}, resolved)
+					}
 				}
 				return execute(ctx, input, api)
 			}
