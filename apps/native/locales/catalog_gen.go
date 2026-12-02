@@ -64,6 +64,9 @@ const (
 	textAppName = iota
 	textConnection
 	textSwitchWorkspace
+	textTrayShow
+	textTraySwitchWorkspace
+	textTrayQuit
 	textConnectionSubtitle
 	textLocalWorkspace
 	textLocalHelp
@@ -104,6 +107,9 @@ var keyOfText = [numTexts]string{
 	"appName",
 	"connection",
 	"switchWorkspace",
+	"trayShow",
+	"traySwitchWorkspace",
+	"trayQuit",
 	"connectionSubtitle",
 	"localWorkspace",
 	"localHelp",
@@ -142,6 +148,9 @@ var textsEn = i18n.NewTexts(""+
 	"Dex"+
 	"Connect to Dex"+
 	"Switch Workspace"+
+	"Show Dex"+
+	"Switch Workspace"+
+	"Quit Dex"+
 	"Use a workspace on this device or connect to a remote Dex server."+
 	"Local Workspace"+
 	"Runs privately on this device. No server or token required."+
@@ -177,6 +186,9 @@ var textsEn = i18n.NewTexts(""+
 		3,
 		14,
 		16,
+		8,
+		16,
+		8,
 		65,
 		15,
 		59,
@@ -301,6 +313,27 @@ func SwitchWorkspace(cx *core.Scope) string { return For(cx).SwitchWorkspace() }
 
 // SwitchWorkspace is the package's SwitchWorkspace in the language of msgs.
 func (msgs Messages) SwitchWorkspace() string { return msgs.text(textSwitchWorkspace) }
+
+// TrayShow says "Show Dex"
+// in the language the app shows under cx.
+func TrayShow(cx *core.Scope) string { return For(cx).TrayShow() }
+
+// TrayShow is the package's TrayShow in the language of msgs.
+func (msgs Messages) TrayShow() string { return msgs.text(textTrayShow) }
+
+// TraySwitchWorkspace says "Switch Workspace"
+// in the language the app shows under cx.
+func TraySwitchWorkspace(cx *core.Scope) string { return For(cx).TraySwitchWorkspace() }
+
+// TraySwitchWorkspace is the package's TraySwitchWorkspace in the language of msgs.
+func (msgs Messages) TraySwitchWorkspace() string { return msgs.text(textTraySwitchWorkspace) }
+
+// TrayQuit says "Quit Dex"
+// in the language the app shows under cx.
+func TrayQuit(cx *core.Scope) string { return For(cx).TrayQuit() }
+
+// TrayQuit is the package's TrayQuit in the language of msgs.
+func (msgs Messages) TrayQuit() string { return msgs.text(textTrayQuit) }
 
 // ConnectionSubtitle says "Use a workspace on this device or connect to a remote Dex server."
 // in the language the app shows under cx.

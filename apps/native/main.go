@@ -220,11 +220,7 @@ func root(cx *core.Scope) core.Node {
 		connect(initial, false)
 	}
 
-	// A system link also opens settings when an older server has no settings link.
-	cx.OnOpenLinks(func(links []string) {
-		if !slices.Contains(links, webview.SettingsURL) {
-			return
-		}
+	openSettings := func() {
 		switch phase.Get() {
 		case checkingServer:
 			requestedSettings = true
@@ -232,7 +228,16 @@ func root(cx *core.Scope) core.Node {
 			phase.Set(switchWorkspace)
 		case editAddress, switchWorkspace, clearingSignIn, offline:
 		}
+	}
+	// A system link also opens settings when an older server has no settings link.
+	cx.OnOpenLinks(func(links []string) {
+		if slices.Contains(links, webview.SettingsURL) {
+			openSettings()
+		}
 	})
+	if mac {
+		setupMacDesktop(cx, openSettings)
+	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
 	colors := ui.ColorsOf(cx)
