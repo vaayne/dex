@@ -20,7 +20,7 @@ import {
   listBotsOptions,
   listBotRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { mergeHistory, retryMessage } from "../lib/session-state";
+import { mergeHistory, retryMessage, retryRequest } from "../lib/session-state";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
 import { botModel, findModel } from "../lib/bot";
@@ -31,7 +31,7 @@ import { SessionActivity } from "../components/session-activity";
 import { SessionSettings } from "../components/session-settings";
 import { useRunnerSendBlock } from "../components/session-runner";
 import { sessionDraftEvent, putSessionDraft, takeSessionDraft } from "../lib/session-draft";
-import { Composer, type SendMode } from "../components/composer";
+import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
 import { ThreadContext } from "../components/bot/thread";
@@ -532,20 +532,21 @@ function Session({
     text: string,
     attachments: Attachment[],
     answersQuestionId?: string,
-    mode: SendMode = "followUp",
+    mode: MessageInput["mode"] = "followUp",
   ) {
     abort.reset();
     continueRun.reset();
     compact.reset();
     fork.reset();
     const ids = attachments.map((a) => a.id);
-    const failed = failedMessage.current?.body;
 
-    // A transport retry keeps its ID. A retry of a failed bot turn gets a new ID.
-    const body: MessageInput =
-      failed?.text === text && failed.attachments?.join() === ids.join()
-        ? failed
-        : { id: newId(), text, attachments: ids, answersQuestionId, mode };
+    const body = retryRequest(failedMessage.current?.body, {
+      id: newId(),
+      text,
+      attachments: ids,
+      answersQuestionId,
+      mode,
+    });
 
     failedMessage.current = { body, attachments };
 
@@ -630,10 +631,15 @@ function Session({
             title="Could not complete this action"
             error={error}
             retry={() => {
-              if (send.isError && failedMessage.current)
-                void sendText(failedMessage.current.body.text, failedMessage.current.attachments).catch(
-                  () => {},
-                );
+              const failed = failedMessage.current;
+
+              if (send.isError && failed)
+                void sendText(
+                  failed.body.text,
+                  failed.attachments,
+                  failed.body.answersQuestionId,
+                  failed.body.mode,
+                ).catch(() => {});
               else if (abort.isError && abort.variables) abort.mutate(abort.variables);
             }}
           />

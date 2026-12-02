@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
-import { applySessionEvent, emptySessionState, mergeHistory, retryMessage } from "./session-state";
-import type { SessionEvent, Item } from "../api/generated/types.gen";
+import {
+  applySessionEvent,
+  emptySessionState,
+  mergeHistory,
+  retryMessage,
+  retryRequest,
+} from "./session-state";
+import type { SessionEvent, Item, MessageInput } from "../api/generated/types.gen";
 import controlOnlyHistory from "./testdata/control-only-history.json";
 
 test("keeps one notice per Outbox ID across live replay, reconnect and history overlap", () => {
@@ -78,6 +84,62 @@ describe("session retry", () => {
     expect(retryMessage(state.items, 1)).toEqual(message);
     expect(retryMessage(state.items, 0)).toBeUndefined();
   });
+
+  const failedSend: MessageInput = {
+    id: "failed-send",
+    text: "Yes",
+    attachments: ["upload-1", "upload-2"],
+    mode: "followUp",
+  };
+
+  test("user resends the same failed message with its ID", () => {
+    // Given a message that did not reach Dex.
+    const resend: MessageInput = { ...failedSend, id: "new-send", attachments: ["upload-1", "upload-2"] };
+
+    // When the user sends the same text, attachments, and mode again, then Dex gets the same input.
+    expect(retryRequest(failedSend, resend)).toBe(failedSend);
+  });
+
+  test("user answers the same failed question again with its ID", () => {
+    // Given an answer to a question that did not reach Dex.
+    const answer: MessageInput = {
+      id: "failed-answer",
+      text: "Yes",
+      attachments: [],
+      answersQuestionId: "q-1",
+      mode: "followUp",
+    };
+
+    // When the user picks the same answer again, then Dex gets the same answer.
+    expect(retryRequest(answer, { ...answer, id: "new-answer" })).toBe(answer);
+  });
+
+  test.each([
+    { change: "answers a question", request: { answersQuestionId: "q-1" } },
+    { change: "sends a plain message after a failed answer", failed: { answersQuestionId: "q-1" } },
+    {
+      change: "answers a new question",
+      failed: { answersQuestionId: "q-1" },
+      request: { answersQuestionId: "q-2" },
+    },
+    { change: "steers the run", request: { mode: "steer" } },
+    { change: "asks to reject a busy run", request: { mode: "reject" } },
+    { change: "reorders the attachments", request: { attachments: ["upload-2", "upload-1"] } },
+    { change: "sends one attachment with a comma", request: { attachments: ["upload-1,upload-2"] } },
+    { change: "drops an attachment", request: { attachments: ["upload-1"] } },
+    { change: "edits the text", request: { text: "No" } },
+  ] satisfies { change: string; failed?: Partial<MessageInput>; request?: Partial<MessageInput> }[])(
+    "user gets a new input ID after a failed send when the user $change",
+    ({ failed, request }) => {
+      // Given a send that did not reach Dex.
+      const previous: MessageInput = { ...failedSend, ...failed };
+
+      // When the next send is a different input with the same text, then it does not reuse the ID.
+      const next: MessageInput = { ...failedSend, ...request, id: "new-send" };
+
+      expect(retryRequest(previous, next)).toBe(next);
+    },
+  );
 });
 
 describe("earlier transcript pages", () => {

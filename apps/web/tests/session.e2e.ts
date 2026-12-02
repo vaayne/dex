@@ -1,8 +1,12 @@
 import { beforeEach, describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createClient } from "../src/api/generated/client";
+import { createBot, getMainSession, getSession, sendMessage, updateBot } from "../src/api/generated/sdk.gen";
+import type { MessageInput } from "../src/api/generated/types.gen";
 
 describe("Sessions", () => {
   beforeEach(async ({ app, browser }) => {
@@ -239,5 +243,88 @@ describe("Sessions", () => {
     await row.getByRole("link").tap();
     await expect(browser).toHaveURL(source);
     await expect(screen.getByText(`echo: ${handoff}`, { exact: true })).toBeVisible();
+  });
+
+  test("retries a failed answer as the same answer, not as a failed message", async ({
+    app,
+    screen,
+    browser,
+  }) => {
+    const origin = new URL(await browser.url()).origin;
+    const client = createClient({ baseUrl: origin });
+
+    // Given a Bot whose Main Session asks the user which color to use.
+    const name = `Retry fixture ${Date.now()}`;
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name, provider: "faux", modelId: "tool", runnerId: "local" },
+      throwOnError: true,
+    });
+
+    const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+
+    await sendMessage({
+      client,
+      path: { botId: bot.id, sessionId: main.id },
+      body: {
+        id: randomUUID(),
+        text: 'ask_user {"question":"Which color should the bot use?","options":["Blue","Green"]}',
+      },
+      throwOnError: true,
+    });
+    await app.open(`/b/${bot.id}`);
+
+    const blue = screen.getByRole("button", "A Blue", { exact: true });
+
+    await expect(blue).toBeVisible();
+    await updateBot({
+      client,
+      path: { botId: bot.id },
+      body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off", runnerId: "local" },
+      throwOnError: true,
+    });
+
+    const { data: asked } = await getSession({
+      client,
+      path: { botId: bot.id, sessionId: main.id },
+      throwOnError: true,
+    });
+
+    expect(asked.question?.id).toBeTruthy();
+
+    // The first two sends do not reach Dex.
+    const sends: MessageInput[] = [];
+    const messages = `**/api/bots/${bot.id}/sessions/*/messages`;
+
+    await browser.route(messages, async (route) => {
+      if (route.request.method !== "POST") return route.continue();
+
+      sends.push(JSON.parse(route.request.postData ?? "{}"));
+
+      if (sends.length <= 2) return route.abort();
+
+      return route.continue();
+    });
+
+    // When a plain message with the answer text fails, then picking the answer is a new input.
+    await screen.getByRole("textbox", `Message ${name}`).fill("Blue");
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
+    await blue.tap();
+    await expect.poll(() => sends.length).toBe(2);
+    expect(sends[0]?.answersQuestionId).toBeUndefined();
+    expect(sends[1]?.id).not.toBe(sends[0]?.id);
+    expect(sends[1]?.answersQuestionId).toBe(asked.question?.id);
+
+    // When the answer fails and the user tries again, then Dex gets the same answer once.
+    await screen.getByRole("button", "Try again", { exact: true }).tap();
+    await expect(
+      screen.getByText("echo: Answer to: Which color should the bot use? Blue", { exact: true }),
+    ).toBeVisible();
+    await expect(screen.getByRole("region", "Question from the bot", { exact: true })).toHaveCount(0);
+    expect(sends).toHaveLength(3);
+    expect(sends[2]).toEqual(sends[1]);
+    await browser.unroute(messages);
   });
 });
