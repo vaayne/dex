@@ -117,7 +117,8 @@ export function ProviderDialog({
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
   const isAcp = kind === "acp";
-  const runners = useQuery({ ...listRunnersOptions(), enabled: isAcp });
+  // No change event covers Machine state, so read it fresh each time the form opens.
+  const runners = useQuery({ ...listRunnersOptions(), enabled: isAcp, staleTime: 0 });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
   const selectedMachine = machines.find((item) => item.id === runnerId);
 
@@ -331,7 +332,10 @@ export function ProviderDialog({
                   className="w-full divide-y divide-border rounded-md border border-border"
                 >
                   {detected.map((cli) => {
-                    const added = settings.providers.some((p) => p.id === cli.id);
+                    const taken = settings.providers.find((p) => p.id === cli.id);
+                    const added = !!taken && (taken.runnerId ?? "") === runnerId;
+                    // Quick add would move the saved provider to this Runner. Use the custom form with a new ID instead.
+                    const label = added ? "Added" : taken ? "ID in use" : "Add";
                     const adding = save.isPending && save.variables?.path.providerId === cli.id;
 
                     return (
@@ -349,12 +353,12 @@ export function ProviderDialog({
                           type="button"
                           variant="secondary"
                           size="xs"
-                          aria-label={`${added ? "Added" : "Add"} ${cli.name}`}
-                          disabled={added || save.isPending}
+                          aria-label={`${label} ${cli.name}`}
+                          disabled={!!taken || save.isPending}
                           onClick={() => addDetected(cli)}
                         >
                           {adding ? <Spinner /> : null}
-                          {added ? "Added" : adding ? "Adding…" : "Add"}
+                          {adding ? "Adding…" : label}
                         </Button>
                       </li>
                     );
