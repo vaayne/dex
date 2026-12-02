@@ -14,6 +14,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserModelChecksDistinguishPendingDiscoveryFromInvalidModels(t *testing.T) {
@@ -45,7 +46,8 @@ func TestUserModelChecksDistinguishPendingDiscoveryFromInvalidModels(t *testing.
 			t.Fatal(err)
 		}
 	}
-	bots, err := engine.New(engine.Config{DataDir: t.TempDir(), Home: t.TempDir(), FakeModel: true})
+	dataDir := t.TempDir()
+	bots, err := engine.New(engine.Config{DataDir: dataDir, Vault: vaulttest.New(t, dataDir), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

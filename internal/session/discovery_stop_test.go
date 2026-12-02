@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
@@ -27,7 +28,7 @@ func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
 	if err = r.bots.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	next, err := engine.New(engine.Config{DataDir: r.dir, Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true})
+	next, err := engine.New(engine.Config{DataDir: r.dir, Vault: vaulttest.New(t, r.dir), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

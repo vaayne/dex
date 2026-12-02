@@ -11,7 +11,6 @@ import (
 	"maps"
 	"net/http"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -255,8 +254,8 @@ func affected(n int64, err error) error {
 
 func credentialName(id string) string { return "plugin-source/" + id }
 
-func (s *Service) sourceSecrets(id string) (map[string]string, error) {
-	value, err := s.vault.Credential(credentialName(id))
+func (s *Service) sourceSecrets(ctx context.Context, id string) (map[string]string, error) {
+	value, err := s.vault.Credential(ctx, credentialName(id))
 	values := map[string]string{}
 	if err != nil || value == "" {
 		return values, err
@@ -267,21 +266,27 @@ func (s *Service) sourceSecrets(id string) (map[string]string, error) {
 	return values, nil
 }
 
-// The SQLite write holds the delivery barrier while the vault changes. Restore
-// the old credential values if SQLite cannot commit.
-func (s *Service) commitCredentials(tx *sql.Tx, changes map[string]*string) error {
-	if len(changes) == 0 {
-		return tx.Commit()
-	}
-	old, err := s.vault.Credentials(slices.Collect(maps.Keys(changes)))
+// commitWithCredentials writes the business rows and the credential changes in one transaction.
+// A nil value deletes the credential.
+func (s *Service) commitWithCredentials(ctx context.Context, changes map[string]*string, write func(*sqlc.Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if err := s.vault.EditCredentials(changes); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	if err := write(q); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return errors.Join(err, s.vault.EditCredentials(old))
+	for name, value := range changes {
+		if value == nil {
+			err = vault.DeleteCredentials(ctx, q, name)
+		} else {
+			err = s.vault.PutCredential(ctx, q, name, *value)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return nil
+	return tx.Commit()
 }

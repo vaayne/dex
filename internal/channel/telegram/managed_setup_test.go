@@ -10,7 +10,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/channel/telegram"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {
@@ -18,7 +18,7 @@ func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {
 	// Given an active manager and a replacement that the provider accepts.
 	q, conn, _ := archiveRaceDB(t)
 	ctx := t.Context()
-	store := vault.New(t.TempDir())
+	store := vaulttest.Open(t, conn, t.TempDir())
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"ok":true,"result":{"id":456,"username":"DexManagerBot","is_bot":true,"can_manage_bots":true}}`)
 	}))
@@ -49,8 +49,8 @@ func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {
 
 	// Then only the previous manager credential remains available.
 	savedRef, dbErr := q.TelegramManagerCredential(ctx)
-	old, oldErr := store.Credential(oldRef)
-	unused, unusedErr := store.Credential(ref)
+	old, oldErr := store.Credential(ctx, oldRef)
+	unused, unusedErr := store.Credential(ctx, ref)
 	if dbErr != nil || oldErr != nil || unusedErr != nil || savedRef != oldRef || old != "456:old" || unused != "" {
 		t.Fatalf("after failed save: old ref kept=%t old credential kept=%t unused credential kept=%t, read errs: %v, %v, %v", savedRef == oldRef, old == "456:old", unused != "", dbErr, oldErr, unusedErr)
 	}

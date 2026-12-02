@@ -108,7 +108,9 @@ peer prefixes.
   Telegram settings. `internal/channel/feishu` owns Feishu and Lark settings.
   `internal/channel/wechat` owns WeChat settings.
   `internal/session` owns session overrides. Do not add an environment variable
-  or a file for a setting. Skills and the encrypted secret vault use files.
+  or a file for a setting. Skills use files. The secret vault stores age
+  ciphertext in `control.sqlite`; its identity stays in
+  `<data dir>/vault/identity.txt`.
   MCP declarations stay in `control.sqlite`. The settings service passes
   provider credentials directly to the engine catalog.
 - Keep slow resource work outside the engine's global state lock. Track opens

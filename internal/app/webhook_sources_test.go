@@ -18,7 +18,6 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/vault"
 	"github.com/recally-io/dex/internal/vmbudget"
 )
 
@@ -128,8 +127,8 @@ func TestUserTracksASignedSourceAndSharesTheModelVMBudget(t *testing.T) {
 	if n := count(t, conn, "SELECT count(*) FROM plugin_sources"); n != 0 {
 		t.Fatalf("deleted plugin left %d Sources", n)
 	}
-	if value, err := vault.New(dataDir).Credential("plugin-source/" + source.Id); value != "" || err != nil {
-		t.Fatalf("deleted plugin left a vault credential: present=%t, err=%v", value != "", err)
+	if n := count(t, conn, "SELECT count(*) FROM vault_entries WHERE kind = 'credential' AND name = 'plugin-source/"+source.Id+"'"); n != 0 {
+		t.Fatalf("deleted plugin left %d vault credentials", n)
 	}
 	t.Logf("artifact: webhook=%s, digest=%s, one Event and one Task", source.HookPath, pkg.Digest)
 }

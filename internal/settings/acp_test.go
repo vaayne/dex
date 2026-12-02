@@ -12,6 +12,7 @@ import (
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserFindsInstalledLocalCLIs(t *testing.T) {
@@ -38,7 +39,8 @@ func TestUserFindsInstalledLocalCLIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	bots, err := engine.New(engine.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	dataDir := t.TempDir()
+	bots, err := engine.New(engine.Config{DataDir: dataDir, Vault: vaulttest.New(t, dataDir), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,8 @@ func TestUserManagesLocalACPProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	bots, err := engine.New(engine.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	dataDir := t.TempDir()
+	bots, err := engine.New(engine.Config{DataDir: dataDir, Vault: vaulttest.New(t, dataDir), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

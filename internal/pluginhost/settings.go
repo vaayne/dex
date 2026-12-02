@@ -178,19 +178,13 @@ func (s *Service) DeletePlugin(ctx context.Context, req api.DeletePluginRequestO
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := affected(s.q.WithTx(tx).DeleteInstalledPlugin(ctx, req.Name)); err != nil {
-		return nil, err
-	}
 	changes := make(map[string]*string, len(rows))
 	for _, row := range rows {
 		changes[credentialName(row.ID)] = nil
 	}
-	if err := s.commitCredentials(tx, changes); err != nil {
+	if err := s.commitWithCredentials(ctx, changes, func(q *sqlc.Queries) error {
+		return affected(q.DeleteInstalledPlugin(ctx, req.Name))
+	}); err != nil {
 		return nil, err
 	}
 	s.notifyBots(bots)
@@ -261,15 +255,10 @@ func (s *Service) DeletePluginSource(ctx context.Context, req api.DeletePluginSo
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	err := s.commitWithCredentials(ctx, map[string]*string{credentialName(req.SourceId): nil}, func(q *sqlc.Queries) error {
+		return affected(q.DeletePluginSource(ctx, sqlc.DeletePluginSourceParams{PluginName: req.Name, ID: req.SourceId}))
+	})
 	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := affected(s.q.WithTx(tx).DeletePluginSource(ctx, sqlc.DeletePluginSourceParams{PluginName: req.Name, ID: req.SourceId})); err != nil {
-		return nil, err
-	}
-	if err := s.commitCredentials(tx, map[string]*string{credentialName(req.SourceId): nil}); err != nil {
 		return nil, err
 	}
 	s.notifyTools(ctx, req.Name)
@@ -299,7 +288,7 @@ func (s *Service) SetPluginSourceSecret(ctx context.Context, req api.SetPluginSo
 	if _, err := s.q.GetPluginSource(ctx, sqlc.GetPluginSourceParams{PluginName: req.Name, ID: req.SourceId}); err != nil {
 		return nil, err
 	}
-	values, err := s.sourceSecrets(req.SourceId)
+	values, err := s.sourceSecrets(ctx, req.SourceId)
 	if err != nil {
 		return nil, err
 	}
@@ -316,13 +305,8 @@ func (s *Service) SetPluginSourceSecret(ctx context.Context, req api.SetPluginSo
 		}
 		value = new(string(data))
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := s.q.WithTx(tx).BumpPluginSource(ctx, sqlc.BumpPluginSourceParams{PluginName: req.Name, ID: req.SourceId}); err != nil {
-		return nil, err
-	}
-	return api.SetPluginSourceSecret204Response{}, s.commitCredentials(tx, map[string]*string{credentialName(req.SourceId): value})
+	err = s.commitWithCredentials(ctx, map[string]*string{credentialName(req.SourceId): value}, func(q *sqlc.Queries) error {
+		return q.BumpPluginSource(ctx, sqlc.BumpPluginSourceParams{PluginName: req.Name, ID: req.SourceId})
+	})
+	return api.SetPluginSourceSecret204Response{}, err
 }

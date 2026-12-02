@@ -16,6 +16,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
@@ -34,7 +35,7 @@ func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
 	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:synthetic", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
-	bots, err := engine.New(engine.Config{DataDir: directory, Home: t.TempDir(), FakeModel: true})
+	bots, err := engine.New(engine.Config{DataDir: directory, Vault: vaulttest.New(t, directory), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

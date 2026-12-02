@@ -152,16 +152,41 @@ and a Process's output file stay as written on the execution host. Masking
 does not hide encoded values, or block another process of the same user from
 reading a process environment. The vault is not a sandbox on the control host.
 
-The vault uses an age file for each level in `<data dir>/vault/`. Writes are
-serialized and replace each file atomically. dex creates `identity.txt` with
-mode `0600` on the first write. A copy without that identity cannot decrypt
-the files. A process that can read the identity and the encrypted files can
-read the vault. Keep the identity separate from any copy that must not grant
-access to secrets.
+The vault stores each value as age ciphertext in the `vault_entries` table of
+`control.sqlite`. Names, levels, and change times stay plain text, as in
+`secret_list` and the vault API. A write commits in one SQLite transaction. dex
+creates `<data dir>/vault/identity.txt` with mode `0600` on the first write.
+A copy of `control.sqlite` without that identity cannot decrypt the values.
+dex refuses to create a new identity while encrypted values exist. A process
+that can read the identity and the database can read the vault. Keep the
+identity separate from any copy that must not grant access to secrets. A
+`control.sqlite` backup contains the encrypted values, so a restore needs the
+original `identity.txt`.
 
-`credentials.age` uses the same identity. It holds control-service credentials,
-including the Telegram manager and managed bot tokens. Tool resolution and
-vault API routes do not read this file.
+The `credential` kind uses the same identity. It holds control-service
+credentials, including plugin Source secrets and the Telegram manager and
+managed bot tokens. The `mcp` kind holds MCP OAuth grants. Tool resolution and
+vault API routes do not read these kinds. Services write a credential in the
+same transaction as the business rows that refer to it, so no restore step is
+needed.
+
+Every write to a `dex` or `agent` value increases `vault_revision`. A bot reads
+that revision to decide whether its tool secrets are stale. Credential and MCP
+grant writes do not change it.
+
+Older builds stored one age file for each level in `<data dir>/vault/`. At
+start, while `vault_revision` is 0, dex reads `dex.age`, `agent-<id>.age`,
+`credentials.age`, and `mcp-<hex>.age`. It inserts their rows and increases the
+revision in one transaction. A crash rolls back and the next start retries.
+Dex never moves, renames, or deletes these files, and it ignores other files.
+After the first import or any tool secret write, the revision is above 0, so
+dex never imports again and a deleted secret does not return. If a known file
+does not decrypt, the import fails and dex does not start. The error names the
+file. Restore the matching `identity.txt` to fix it.
+
+The old files decrypt with the live identity. Delete the old `*.age` files after
+the upgrade. Always delete them after you rotate a leaked secret, or the old
+value stays readable.
 
 Store secrets in the vault. Put other values in shell rc files or in the
 `env` of a call or MCP server.
@@ -295,12 +320,12 @@ the resource indicator during authorization, exchange, and refresh.
 
 The one dex owner has one grant per declaration level and name. A dex-level
 grant is shared across bots that use that declaration. A same-name bot
-connection uses a separate grant. Dex encrypts grants in private `vault/mcp-*.age`
-files with the vault identity. Vault listing and reference resolution do not
+connection uses a separate grant. Dex stores grants as `mcp` entries in the
+vault table of `control.sqlite`, encrypted with the vault identity. Vault listing and reference resolution do not
 read these files. A declaration replacement that changes the OAuth settings
 or URL cannot use the old grant. The server reads the current pre-registered
 secret from its vault entry at exchange and refresh. To preserve grants,
-back up the private vault files with the other vault files.
+back up `control.sqlite` together with `vault/identity.txt`.
 
 A declaration with an OAuth identity and no OAuth settings is incomplete. Dex does not connect it, does
 not treat it as plain HTTP, and does not infer settings or reuse a grant.

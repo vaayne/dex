@@ -40,7 +40,7 @@ func TestUserLegacyOAuthIdentityWithoutSettingsIsRefusedUntilReplaced(t *testing
 	testSetMCP(t, a.mcp, "", "plain", serverConfig{Type: "http", URL: plain.URL})
 	// And a synthetic encrypted grant that is bound to the legacy identity.
 	stale := serverEntry{info: McpServerInfo{Name: "legacy", Scope: "dex"}, config: serverConfig{Type: "http", URL: legacy.URL, OAuthID: legacyID}}
-	if err := stale.saveGrant(a.vault, &mcpGrant{Binding: stale.grantBinding(), Tokens: &oauth.OAuthTokens{AccessToken: "synthetic-access", TokenType: "Bearer"}}); err != nil {
+	if err := stale.saveGrant(t.Context(), a.vault, &mcpGrant{Binding: stale.grantBinding(), Tokens: &oauth.OAuthTokens{AccessToken: "synthetic-access", TokenType: "Bearer"}}); err != nil {
 		t.Fatal(err)
 	}
 	tools := (&Bots{config: Config{MCPServers: a.mcp}}).mcpServerTools("a", nil)

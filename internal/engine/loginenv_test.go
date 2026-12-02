@@ -18,7 +18,7 @@ func TestUserSeesAWarningWhenTheLoginShellFails(t *testing.T) {
 	env := newToolEnv(home, map[string]string{"PATH": "/usr/bin:/bin"}, func(context.Context, map[string]string) (map[string]string, error) {
 		return nil, errors.New("exit status 1")
 	})
-	a := newBotExtensions(home, data, "a", nil, env)
+	a := newBotExtensions(home, data, "a", nil, env, testVault(t, data))
 	loaded, err := a.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestUserLoginShellIsCapturedAgainAfterAnRcEdit(t *testing.T) {
 	env := newToolEnv(home, nil, func(context.Context, map[string]string) (map[string]string, error) {
 		return map[string]string{"FROM_RC": value}, nil
 	})
-	a := newBotExtensions(home, data, "a", nil, env)
+	a := newBotExtensions(home, data, "a", nil, env, testVault(t, data))
 	loaded, err := a.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestUserLoginShellIsCapturedAgainAfterAnRcEdit(t *testing.T) {
 	value = "second"
 	extensionFile(t, filepath.Join(home, ".zshrc"), "export FROM_RC=second\n")
 	// Then the bot is stale, and the next load sees the new value.
-	if a.stamp() == loaded.stamp {
+	if a.stamp(t.Context()) == loaded.stamp {
 		t.Fatal("rc edit did not make the bot stale")
 	}
 	next, err := a.Load(t.Context())
@@ -74,11 +74,11 @@ func TestUserBotUsesOnePasswordThroughTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := newToolEnv(home, map[string]string{"PATH": bin, "OP_CONNECT_HOST": "http://shell", "OP_CONNECT_TOKEN": "shell-token"}, nil)
-	a := newBotExtensions(home, data, "a", nil, env)
-	before := a.stamp()
+	a := newBotExtensions(home, data, "a", nil, env, testVault(t, data))
+	before := a.stamp(t.Context())
 	// When the user selects a service account.
 	env.setOnePassword(OnePassword{Mode: "service-account", ServiceAccountToken: "ops-token"})
-	if a.stamp() == before {
+	if a.stamp(t.Context()) == before {
 		t.Fatal("1Password change did not make the bot stale")
 	}
 	loaded, err := a.Load(t.Context())
@@ -97,7 +97,7 @@ func TestUserBotUsesOnePasswordThroughTheCLI(t *testing.T) {
 	// When op is not installed, then the prompt does not mention it and the page warns.
 	env = newToolEnv(home, map[string]string{"PATH": t.TempDir()}, nil)
 	env.setOnePassword(OnePassword{Mode: "connect", ConnectHost: "http://connect", ConnectToken: "c-token"})
-	a = newBotExtensions(home, data, "a", nil, env)
+	a = newBotExtensions(home, data, "a", nil, env, testVault(t, data))
 	missing, err := a.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)

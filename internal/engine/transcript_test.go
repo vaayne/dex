@@ -22,7 +22,7 @@ func TestUserNativeTranscriptSubscriptionsAndHistory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	bots, err := New(Config{DataDir: filepath.Join(dir, "data"), Home: filepath.Join(dir, "home"), FakeModel: true})
+	bots, err := New(Config{DataDir: filepath.Join(dir, "data"), Vault: testVaultAt(t, filepath.Join(dir, "data")), Home: filepath.Join(dir, "home"), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestUserNativeTranscriptSubscriptionsAndHistory(t *testing.T) {
 func transcriptBots(t *testing.T) (*Bots, Ref, harness.Conversation) {
 	t.Helper()
 	dir := t.TempDir()
-	bots, err := New(Config{DataDir: filepath.Join(dir, "data"), Home: filepath.Join(dir, "home"), FakeModel: true})
+	bots, err := New(Config{DataDir: filepath.Join(dir, "data"), Vault: testVaultAt(t, filepath.Join(dir, "data")), Home: filepath.Join(dir, "home"), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}
