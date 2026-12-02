@@ -122,6 +122,7 @@ type AcpStream struct {
 	OnText     func(delta string)
 	OnThinking func(delta string)
 	OnTool     func(update AcpToolUpdate)
+	OnRevision func() // The CLI changed text that Dex already showed.
 }
 
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
@@ -222,19 +223,14 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": []any{}}
 	id := binding.ExternalID
-	var state string
-	trackState := func(raw jsontext.Value) {
-		if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
-			state = u.State
-		}
-	}
+	creating := id == ""
+	nextID := 2
 	var session acpSessionResult
-	if id == "" {
+	if creating {
 		if err := claimCreation(ctx); err != nil {
 			return "", "Could not reserve the ACP session."
 		}
-		state = "idle"
-		if err := p.call(2, "session/new", params, &session, trackState); err != nil || !session.validID() {
+		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
 				return "", acpLoginRequired + " Then start a new Dex Session."
 			}
@@ -244,20 +240,36 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			return "", "Could not save the ACP session. No prompt was sent."
 		}
 		id = session.ID
-	} else {
-		params["sessionId"] = id
-		err := p.call(2, "session/resume", params, &session, trackState)
-		if err != nil {
-			if acpErrorCode(err) == -32002 {
-				return "", "The CLI could not find the original ACP session. Start a new session."
-			}
-			return "", acpFailure(err, "The CLI could not resume the original ACP session. No replacement was created.")
-		}
-		if state != "idle" {
-			return "", "The CLI session is not idle yet."
+		nextID++
+	}
+	// A new session can report startup work after the creation response.
+	// Resume supplies a state snapshot before its response, even without replay.
+	params["sessionId"] = id
+	var state string
+	trackState := func(raw jsontext.Value) {
+		if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
+			state = u.State
 		}
 	}
-	nextID := 3
+	var resumed acpSessionResult
+	if err := p.call(nextID, "session/resume", params, &resumed, trackState); err != nil {
+		if creating {
+			saveOnEOF = true
+			return "", acpFailure(err, "The CLI could not resume the new ACP session.") + " No prompt was sent."
+		}
+		if acpErrorCode(err) == -32002 {
+			return "", "The CLI could not find the original ACP session. Start a new session."
+		}
+		return "", acpFailure(err, "The CLI could not resume the original ACP session. No replacement was created.")
+	}
+	if state != "idle" {
+		saveOnEOF = creating
+		return "", "The CLI session is not idle yet."
+	}
+	if resumed.ConfigOptions != nil {
+		session.ConfigOptions = resumed.ConfigOptions
+	}
+	nextID++
 	if err := applyAcpConfigOptions(p, &nextID, id, session.ConfigOptions, binding, trackState); err != nil {
 		saveOnEOF = true // Let the CLI save the session even though no prompt ran.
 		return "", acpFailure(err, "ACP could not apply the selected model or mode.")
@@ -493,10 +505,14 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 		}
 		u := acpSessionUpdate(raw, id)
 		if u.Type == "state_update" {
-			if active && u.State == "idle" {
-				ended, reason = true, u.StopReason
+			switch u.State {
+			case "running", "requires_action":
+				active = true
+			case "idle":
+				if active {
+					ended, reason = true, u.StopReason
+				}
 			}
-			active = u.State == "running" || u.State == "requires_action"
 			return accepted && ended
 		}
 		if revised || denied {
@@ -505,6 +521,8 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 		var delta string
 		switch u.Type {
 		case "agent_message", "agent_message_chunk":
+			// Dex only appends answer text. An update to an earlier message ID appears after later messages.
+			// Use one block per message if a CLI sends interleaved updates.
 			delta, revised = messages.update(u, "\n[ACP answer cut at 256 KiB.]")
 			if delta != "" {
 				visible.WriteString(delta)
@@ -528,6 +546,9 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 				}
 				stream.OnTool(u.toolUpdate(out))
 			}
+		}
+		if revised && stream.OnRevision != nil {
+			stream.OnRevision()
 		}
 		return false
 	})
@@ -639,8 +660,7 @@ func acpSessionUpdate(raw jsontext.Value, id string) acpNotification {
 		ID     string          `json:"sessionId"`
 		Update acpNotification `json:"update"`
 	}
-	// Before session/new returns, the connection has only one session and its ID is not known.
-	if json.Unmarshal(raw, &notice) != nil || notice.ID == "" || id != "" && notice.ID != id {
+	if json.Unmarshal(raw, &notice) != nil || notice.ID != id {
 		return acpNotification{}
 	}
 	return notice.Update
@@ -656,46 +676,45 @@ func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
 	} else if len(u.RawInput) > 0 {
 		_ = json.Unmarshal(u.RawInput, &update.Input)
 	}
-	switch {
-	case u.Type == "tool_call_content_chunk":
-		if out.text.Len() == acpToolFieldLimit {
+	if u.Type == "tool_call_content_chunk" {
+		if out.content.Len() == acpToolFieldLimit {
 			return update
 		}
 		var block acpToolContent
 		if json.Unmarshal(u.Content, &block) == nil {
-			previousLen := out.text.Len()
+			previousLen := out.content.Len()
 			block.appendTo(out)
-			if out.text.Len() != previousLen {
-				update.Output = new(out.text.String())
+			if out.content.Len() != previousLen {
+				update.Output = new(out.display())
 			}
 		}
-	case u.Content.Kind() == '[' || u.Content.Kind() == 'n':
+		return update
+	}
+	patched := false
+	if u.Content.Kind() == '[' || u.Content.Kind() == 'n' {
 		var blocks []acpToolContent
-		if json.Unmarshal(u.Content, &blocks) != nil {
-			break
-		}
-		if len(blocks) != 0 || len(u.RawOutput) == 0 {
-			out.text.Reset()
+		if json.Unmarshal(u.Content, &blocks) == nil {
+			out.content.Reset()
 			for _, block := range blocks {
 				if !block.appendTo(out) {
 					break
 				}
 			}
-			update.Output = new(out.text.String())
-			break
+			patched = true
 		}
-		// Clearing content does not clear raw output supplied in the same update.
-		fallthrough
-	case len(u.RawOutput) != 0:
+	}
+	if len(u.RawOutput) != 0 {
 		var text string
 		if u.RawOutput.Kind() == '"' {
 			_ = json.Unmarshal(u.RawOutput, &text)
 		} else if u.RawOutput.Kind() != 'n' {
 			text = string(u.RawOutput)
 		}
-		out.text.Reset()
-		out.append(text, true)
-		update.Output = new(out.text.String())
+		out.raw = acpPrefix(text, acpToolFieldLimit)
+		patched = true
+	}
+	if patched {
+		update.Output = new(out.display())
 	}
 	return update
 }
@@ -730,25 +749,30 @@ func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 }
 
 type acpToolOutput struct {
-	text     strings.Builder
+	content  strings.Builder
+	raw      string
 	lastText bool
+}
+
+func (out *acpToolOutput) display() string {
+	return cmp.Or(out.content.String(), out.raw)
 }
 
 func (out *acpToolOutput) append(text string, isText bool) bool {
 	if text == "" {
 		return true
 	}
-	left := acpToolFieldLimit - out.text.Len()
-	newline := out.text.Len() > 0 && (!out.lastText || !isText)
+	left := acpToolFieldLimit - out.content.Len()
+	newline := out.content.Len() > 0 && (!out.lastText || !isText)
 	if newline {
 		left--
 	}
 	prefix := acpPrefix(text, max(0, left))
 	if prefix != "" {
 		if newline {
-			out.text.WriteByte('\n')
+			out.content.WriteByte('\n')
 		}
-		out.text.WriteString(prefix)
+		out.content.WriteString(prefix)
 		out.lastText = isText
 	}
 	return len(prefix) == len(text)

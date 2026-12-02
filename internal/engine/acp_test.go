@@ -25,7 +25,8 @@ set -eu
 [ "$PATH" = /usr/bin:/bin ]
 reply() { printf '%s\n' "$1"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":%s}}\n' "$1"; }
-ack() { printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$request_id"; }
+response() { printf '{"jsonrpc":"2.0","id":%s,%s}\n' "$request_id" "$1"; }
+ack() { response '"result":{"messageId":"user"}'; }
 permission() {
   reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{}}'
   IFS= read -r denial
@@ -34,7 +35,10 @@ permission() {
     *) exit 1 ;;
   esac
 }
+created=
 while IFS= read -r request; do
+  request_id=${request#*'"id":'}
+  request_id=${request_id%%,*}
   case "$request" in
     *'"method":"initialize"'*)
       reply 'CLI startup notice'
@@ -47,70 +51,90 @@ while IFS= read -r request; do
       fi ;;
     *'"method":"session/new"'*)
       [ ! -e saved-session ]
+      created=yes
+      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}'
       if [ -e new-busy ]; then
         update '{"sessionUpdate":"state_update","state":"running"}'
-      fi
-      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
+      fi ;;
     *'"method":"session/set_config_option"'*'"type":"id"'*'"value":"two"'*)
       if [ -e config-busy ]; then
         : > configured
         update '{"sessionUpdate":"state_update","state":"running"}'
-        reply '{"jsonrpc":"2.0","id":3,"result":{}}'
+        response '"result":{}'
       else
-        reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"fixture rejected the selection"}}'
+        response '"error":{"code":-32602,"message":"fixture rejected the selection"}'
       fi ;;
     *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
-      [ -e saved-session ]
-      if [ -e busy ]; then
-        update '{"sessionUpdate":"state_update","state":"requires_action"}'
+      case "$request" in *'"replayFrom"'*) exit 1 ;; esac
+      if [ -n "$created" ]; then
+        if [ -e new-resume-failure ]; then
+          response '"error":{"code":-32002,"message":"fixture rejected resume"}'
+          continue
+        fi
+        if [ -e new-busy ]; then
+          update '{"sessionUpdate":"state_update","state":"running"}'
+        else
+          update '{"sessionUpdate":"state_update","state":"idle"}'
+        fi
+        if [ -e resume-options ]; then
+          response '"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"two","options":[{"value":"one"},{"value":"two"}]}]}'
+        else
+          response '"result":{}'
+        fi
       else
-        update '{"sessionUpdate":"state_update","state":"idle"}'
-      fi
-      reply '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
+        [ -e saved-session ]
+        if [ -e busy ]; then
+          update '{"sessionUpdate":"state_update","state":"requires_action"}'
+        else
+          update '{"sessionUpdate":"state_update","state":"idle"}'
+        fi
+        response '"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}'
+      fi ;;
     *'"method":"session/prompt"'*)
-      request_id=${request#*'"id":'}
-      request_id=${request_id%%,*}
       : > prompted
       case "$request" in
         *'"text":"snapshot"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
         *'"text":"rejected"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"private rejection detail"}}'
+          response '"error":{"code":-32602,"message":"private rejection detail"}'
           continue ;;
         *'"text":"rejected-no-code"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"message":"private rejection detail"}}'
+          response '"error":{"message":"private rejection detail"}'
           continue ;;
         *'"text":"rejected-string-code"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":"bad","message":"private rejection detail"}}'
+          response '"error":{"code":"bad","message":"private rejection detail"}'
           continue ;;
         *'"text":"rejected-null"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":null}'
+          response '"error":null'
           continue ;;
         *'"text":"rejected-with-result"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"private rejection detail"},"result":null}'
+          response '"error":{"code":-32602,"message":"private rejection detail"},"result":null'
           continue ;;
         *'"text":"rejected-no-message"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602}}'
+          response '"error":{"code":-32602}'
           continue ;;
         *'"text":"rejected-null-message"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":null}}'
+          response '"error":{"code":-32602,"message":null}'
           continue ;;
         *'"text":"rejected-number-message"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":42}}'
+          response '"error":{"code":-32602,"message":42}'
           continue ;;
       esac
-      case "$request" in *'"text":"late"'*|*'"text":"late-permission"'*) ;; *'"text":"missing-id"'*) reply '{"jsonrpc":"2.0","id":3,"result":{}}' ;; *) ack ;; esac
+      case "$request" in *'"text":"late"'*|*'"text":"late-permission"'*) ;; *'"text":"missing-id"'*) response '"result":{}' ;; *) ack ;; esac
       update '{"sessionUpdate":"state_update","state":"running"}'
       case "$request" in
         *'"text":"duplicate-error"'*)
-          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"duplicate response"}}' ;;
+          response '"error":{"code":-32602,"message":"duplicate response"}' ;;
         *'"text":"tool-content-patch"'*)
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"working"}}]}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"working"}}],"rawOutput":"hidden"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","rawOutput":null}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","title":"Retitled"}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","status":"completed","content":null}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"again"}}]}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":null,"rawOutput":"exit status 1"}'
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[],"rawOutput":"exit status 2"}' ;;
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[],"rawOutput":"exit status 2"}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"patch","content":{"type":"content","content":{"type":"text","text":"chunk"}}}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}' ;;
         *'"text":"tool-diff"'*)
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"diff","path":"legacy.txt"},{"type":"diff","changes":[{"path":"new.txt","oldPath":"old.txt"},{"path":"other.txt"}]}]}' ;;
         *'"text":"tool-join"'*)
@@ -137,6 +161,10 @@ while IFS= read -r request; do
       case "$request" in
         *'"text":"no-end"'*)
           reply '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"other-session","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}}}' ;;
+        *'"text":"unknown-then-idle"'*)
+          update '{"sessionUpdate":"state_update","state":"unknown"}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          exit 0 ;;
         *'"text":"max-tokens"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"max_tokens"}' ;;
         *'"text":"null-stop"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":null}' ;;
         *) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
@@ -331,6 +359,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 		{"snapshot", "fixture answer", ""},
 		{"late", "fixture answer", ""},
 		{"duplicate-error", "fixture answer", ""},
+		{"unknown-then-idle", "fixture answer", ""},
 		{"max-tokens", "", "max_tokens"},
 		{"null-stop", "", "no stop reason"},
 		{"rejected", "", "not inserted"},
@@ -405,7 +434,7 @@ func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 
 func TestUserCannotPromptAcpWhenTheNewSessionIsBusy(t *testing.T) {
 	t.Parallel()
-	// Given a CLI that reports running before it answers session/new.
+	// Given a CLI that reports running after it answers session/new.
 	a, binding := newACPFixture(t)
 	if err := os.WriteFile(filepath.Join(binding.Cwd, "new-busy"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -414,6 +443,41 @@ func TestUserCannotPromptAcpWhenTheNewSessionIsBusy(t *testing.T) {
 	answer, failure := runACPFixture(t, a, &binding, "blocked")
 	if answer != "" || failure != "The CLI session is not idle yet." || binding.ExternalID != "fixture-session" {
 		t.Fatalf("answer=%q, failure=%q, session=%q", answer, failure, binding.ExternalID)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserGetsNewAcpSessionOptionsFromResume(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that switches to the selected model between creation and resume.
+	a, binding := newACPFixture(t)
+	binding.ModelID = "two"
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "resume-options"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Then Dex uses the current selection without asking the CLI to set it again.
+	answer, failure := runACPFixture(t, a, &binding, "first")
+	if answer != "fixture answer" || failure != "" {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+}
+
+func TestUserDoesNotPromptWhenTheNewAcpSessionCannotResume(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that creates a session but rejects resume.
+	a, binding := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "new-resume-failure"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Then Dex reports that no prompt was sent and gives the CLI time to save.
+	answer, failure := runACPFixture(t, a, &binding, "first")
+	if answer != "" || failure != "The CLI could not resume the new ACP session. No prompt was sent." || binding.ExternalID != "fixture-session" {
+		t.Fatalf("answer=%q, failure=%q, session=%q", answer, failure, binding.ExternalID)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-session")); err != nil {
+		t.Fatalf("CLI did not save on EOF: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected prompt: %v", err)
@@ -494,7 +558,7 @@ func TestUserKeepsAcpToolOutputUntilContentIsCleared(t *testing.T) {
 		},
 	})
 	// Then omission preserves output, and both explicit clears retain any raw output in the same update.
-	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "", "again", "", "exit status 1", "exit status 2"}) {
+	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "working", "", "again", "", "exit status 1", "exit status 2", "chunk", "exit status 2"}) {
 		t.Fatalf("answer=%q, failure=%q, tool output=%q", answer, failure, shown)
 	}
 }

@@ -22,8 +22,10 @@ while IFS= read -r request; do
       session=new
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"browser-fixture\",\"configOptions\":$(config)}}" ;;
     *'"method":"session/resume"'*'"sessionId":"browser-fixture"'*)
-      session=loaded
-      model=model-a
+      if [ -z "$session" ]; then
+        session=loaded
+        model=model-a
+      fi
       update '{"sessionUpdate":"state_update","state":"idle","background":[]}'
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":$(config)}}" ;;
     *'"method":"session/set_config_option"'*'"sessionId":"browser-fixture"'*'"type":"id"'*)

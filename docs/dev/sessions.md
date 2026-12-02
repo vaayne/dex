@@ -107,9 +107,10 @@ Local Runner. If the Session has no project, Dex uses the Bot's workspace
 under `<data dir>/agents/<bot-id>/workspace`.
 
 The first ACP turn binds the Dex Session to one CLI Session and pins the
-provider, Local Runner, and canonical project path. Later turns start
-a new CLI process and call `session/resume` with the saved ID on the same host
-and user home. Dex does not request history replay, including after a restart.
+provider, Local Runner, and canonical project path. Dex calls `session/resume`
+to check the state of the new session before sending a prompt. Later turns
+start a new CLI process and resume the saved ID on the same host and user home.
+Dex does not request history replay, including after a restart.
 If the CLI session is not idle, Dex does not send the prompt. If the CLI cannot
 find the original session, Dex keeps the binding. Start a new Dex Session in
 this case. If the CLI requires login on the first turn, log in on the Dex host

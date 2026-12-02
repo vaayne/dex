@@ -27,7 +27,7 @@ set -eu
 reply() { printf '%s\n' "$1"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
 options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"configId":"fast","category":"speed","type":"boolean","currentValue":false},{"configId":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"configId":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
-model=default thinking=low mode=default next=3
+model=default thinking=low mode=default phase=loaded next=2
 while IFS= read -r request; do
   case "$request" in
     *'"method":"initialize"'*)
@@ -45,6 +45,7 @@ while IFS= read -r request; do
       session=fixture-$$
       printf '%s\n' "$session" > acp-session
       phase=new
+      next=3
       printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s","configOptions":%s}}\n' "$session" "$options" ;;
     *'"method":"session/resume"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
@@ -55,8 +56,8 @@ while IFS= read -r request; do
         continue
       fi
       update '{"sessionUpdate":"state_update","state":"idle","background":[]}'
-      phase=loaded
-      printf '{"jsonrpc":"2.0","id":2,"result":{"configOptions":%s}}\n' "$options" ;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$next" "$options"
+      next=$((next + 1)) ;;
     *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
       case "$request" in *'"id":'"$next"','*'"type":"id"'*) ;; *) exit 1 ;; esac
       case "$request" in
@@ -90,9 +91,10 @@ while IFS= read -r request; do
           update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","name":"temporary_tool","status":"completed","content":[]}'
           update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
           continue ;;
-        rewrite)
+        rewrite|rewrite-eof)
           update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"Old answer"}]}'
           update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"New answer"}]}'
+          if [ "$text" = rewrite-eof ]; then exit 0; fi
           update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
           continue ;;
         hold-*)
@@ -406,6 +408,7 @@ func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 		{"first turn login", "acp-login-required", "first", "Log in to the CLI on the Dex host. Then start a new Dex Session."},
 		{"lost binding", "acp-forgot-session", "second", "The CLI could not find the original ACP session. Start a new session."},
 		{"revised message", "", "rewrite", "Dex cannot show a revised CLI message"},
+		{"revised message before EOF", "", "rewrite-eof", engine.AcpUnknownOutcome},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -434,7 +437,7 @@ func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 				r, err := q.GetSubmission(t.Context(), id)
 				return err == nil && r.Status == "unanswered" && !r.Answer.Valid && r.Reason.String == tc.failure, r
 			})
-			if tc.prompt == "rewrite" {
+			if strings.HasPrefix(tc.prompt, "rewrite") {
 				var page engine.History
 				d.must(t, http.MethodGet, path+"/history?before=9007199254740991", nil, &page)
 				if slices.ContainsFunc(page.Items, func(it engine.Item) bool { return it.Kind == "assistant" && it.Text == "Old answer" }) {
