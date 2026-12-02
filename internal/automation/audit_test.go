@@ -36,7 +36,7 @@ func newRoutineFixture(t *testing.T) *routineFixture {
 	if _, err = conn.ExecContext(t.Context(), `INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('a','a','faux','echo',0)`); err != nil {
 		t.Fatal(err)
 	}
-	native, err := engine.New(engine.Config{DataDir: dir, Home: t.TempDir(), BaseEnv: map[string]string{}, FakeModel: true})
+	native, err := engine.New(engine.Config{DataDir: dir, Vault: testVaultStore(t, dir), Home: t.TempDir(), BaseEnv: map[string]string{}, FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

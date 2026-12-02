@@ -35,7 +35,7 @@ func TestUserRevokedAfterCommandPreflightCannotStopOrClear(t *testing.T) {
 		}
 	}
 	setOwner("42")
-	bots, err := engine.New(engine.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true})
+	bots, err := engine.New(engine.Config{DataDir: dir, Vault: testVaultStoreInternal(t, dir), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

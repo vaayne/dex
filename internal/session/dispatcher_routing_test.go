@@ -719,7 +719,7 @@ func waitSubSettled(t *testing.T, r *nativeTest, id string) {
 
 func newColdEngine(t *testing.T, dataDir string) *engine.Bots {
 	t.Helper()
-	a, err := engine.New(engine.Config{DataDir: dataDir})
+	a, err := engine.New(engine.Config{DataDir: dataDir, Vault: testVaultStore(t, dataDir)})
 	if err != nil {
 		t.Fatal(err)
 	}

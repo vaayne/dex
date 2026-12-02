@@ -250,8 +250,8 @@ func TestUserLegacyVaultFilesMoveIntoControlDatabase(t *testing.T) {
 		t.Fatalf("imported grant: %q %v", value, err)
 	}
 	for name := range files {
-		if _, err := os.Stat(filepath.Join(dir, "imported", name)); err != nil {
-			t.Fatalf("file did not move: %v", err)
+		if moved, _ := filepath.Glob(filepath.Join(dir, "imported", "*", name)); len(moved) != 1 {
+			t.Fatalf("file %s did not move into one imported directory: %v", name, moved)
 		}
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("legacy file %s remains: %v", name, err)
@@ -332,3 +332,157 @@ func TestUserPreparedCredentialsCommitWithCallerTransaction(t *testing.T) {
 }
 
 func vaultQueries(tx *sql.Tx) *sqlc.Queries { return sqlc.New(tx) }
+
+// legacySetup writes an identity and age files with the given plain JSON into <data>/vault.
+func legacySetup(t *testing.T, data string, files map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(data, "vault")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "identity.txt"), []byte(identity.String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, plain := range files {
+		var buf bytes.Buffer
+		w, err := age.Encrypt(&buf, identity.Recipient())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(plain)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestUserLegacyImportRecoversAfterCrashBeforeFileMove(t *testing.T) {
+	t.Parallel()
+	// Given committed rows and legacy files that are still in vault/.
+	ctx := t.Context()
+	data := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
+	dir := legacySetup(t, data, map[string]string{"dex.age": `{"WIDE":{"value":"old-value","updatedAt":"` + at + `"}}`})
+	store := vault.New(openDB(t, data), data)
+	if err := store.ImportLegacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Edit(ctx, "bot", "dex", "WIDE", new("new-value")); err != nil {
+		t.Fatal(err)
+	}
+	moved, _ := filepath.Glob(filepath.Join(dir, "imported", "*", "dex.age"))
+	if len(moved) != 1 {
+		t.Fatalf("first import files: %v", moved)
+	}
+	if err := os.Rename(moved[0], filepath.Join(dir, "dex.age")); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the import runs again.
+	if err := store.ImportLegacy(ctx); err != nil {
+		t.Fatalf("second import: %v", err)
+	}
+
+	// Then the existing row wins and the file moves again without overwriting the first copy.
+	snapshot, err := store.Load(ctx, "bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := snapshot.Resolve(map[string]string{"A": "vault:WIDE"}, false)
+	if err != nil || got["A"] != "new-value" {
+		t.Fatalf("value after second import: %v %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dex.age")); !os.IsNotExist(err) {
+		t.Fatalf("legacy file remains: %v", err)
+	}
+}
+
+func TestUserLegacyImportLeavesUnknownAgeFileInPlace(t *testing.T) {
+	t.Parallel()
+	// Given a known file and an unknown .age file.
+	ctx := t.Context()
+	data := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
+	dir := legacySetup(t, data, map[string]string{
+		"dex.age":    `{"WIDE":{"value":"wide-value","updatedAt":"` + at + `"}}`,
+		"backup.age": `{"X":{"value":"x","updatedAt":"` + at + `"}}`,
+		"agent-.age": `{"X":{"value":"x","updatedAt":"` + at + `"}}`,
+	})
+
+	// When the startup import runs.
+	store := vault.New(openDB(t, data), data)
+	if err := store.ImportLegacy(ctx); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	// Then only the known file moves.
+	for _, name := range []string{"backup.age", "agent-.age"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("unknown file %s moved: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dex.age")); !os.IsNotExist(err) {
+		t.Fatalf("known file remains: %v", err)
+	}
+}
+
+func TestUserVaultWriteWithoutIdentityShowsRestoreHint(t *testing.T) {
+	t.Parallel()
+	// Given a database with rows and no identity.txt.
+	ctx := t.Context()
+	data := t.TempDir()
+	conn := openDB(t, data)
+	if err := vault.New(conn, data).Edit(ctx, "bot", "dex", "TOKEN", new("value")); err != nil {
+		t.Fatal(err)
+	}
+	identity := filepath.Join(data, "vault", "identity.txt")
+	if err := os.Remove(identity); err != nil {
+		t.Fatal(err)
+	}
+
+	// When a new Store writes a value.
+	err := vault.New(conn, data).Edit(ctx, "bot", "dex", "OTHER", new("value"))
+
+	// Then the error tells the user to restore the identity, and no new identity exists.
+	if err == nil || !strings.Contains(err.Error(), "restore "+identity) {
+		t.Fatalf("write error: %v", err)
+	}
+	if _, err := os.Stat(identity); !os.IsNotExist(err) {
+		t.Fatalf("identity exists: %v", err)
+	}
+}
+
+func TestUserLegacyImportCreatesPrivateDirectoryPerImport(t *testing.T) {
+	t.Parallel()
+	// Given a legacy file.
+	data := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339Nano)
+	dir := legacySetup(t, data, map[string]string{"dex.age": `{"WIDE":{"value":"v","updatedAt":"` + at + `"}}`})
+
+	// When it is imported.
+	if err := vault.New(openDB(t, data), data).ImportLegacy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then the per-import directory has mode 0700 and the file keeps mode 0600.
+	dirs, _ := filepath.Glob(filepath.Join(dir, "imported", "*"))
+	if len(dirs) != 1 {
+		t.Fatalf("imported directories: %v", dirs)
+	}
+	if info, err := os.Stat(dirs[0]); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("imported directory: %v %v", info, err)
+	}
+	if info, err := os.Stat(filepath.Join(dirs[0], "dex.age")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("imported file: %v %v", info, err)
+	}
+}

@@ -85,7 +85,7 @@ func TestUserUpgradeDoesNotResumeRetiredTelegramGroup(t *testing.T) {
 	}
 
 	// Then the native group input is withdrawn without running. Its control receipt is sealed.
-	reader, err := engine.New(engine.Config{DataDir: data, Home: t.TempDir()})
+	reader, err := engine.New(engine.Config{DataDir: data, Vault: testVaultStore(t, data), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

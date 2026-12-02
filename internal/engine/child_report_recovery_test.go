@@ -53,7 +53,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			report := func(ctx context.Context, call engine.TaskContext, args session.ReportParentArgs) (string, error) {
 				return service.ToolReportParent(ctx, call, args)
 			}
-			bots, err := engine.New(engine.Config{DataDir: dir, Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true, Extensions: func(_ context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
+			bots, err := engine.New(engine.Config{DataDir: dir, Vault: testVaultStore(t, dir), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true, Extensions: func(_ context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
 				return engine.ExtensionSet{Optional: []*engine.Extension{session.ChildOutboxExtension(rt.BotID, session.OutboxTools{ReportParent: report})}}
 			}})
 			if err != nil {

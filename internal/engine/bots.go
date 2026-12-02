@@ -122,6 +122,9 @@ func New(config Config) (*Bots, error) {
 			return nil, err
 		}
 	}
+	if config.Vault == nil {
+		return nil, fmt.Errorf("%w: vault is required", ErrInvalidInput)
+	}
 	config.BaseEnv = maps.Clone(config.BaseEnv)
 	if config.ExecEnv == nil {
 		config.ExecEnv = runner.NewLocalProvider(config.DataDir, "")

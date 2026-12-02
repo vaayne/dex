@@ -34,7 +34,7 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 	var now atomic.Int64
 	now.Store(time.Unix(1_800_000_000, 0).UnixMilli())
 	clock := func() time.Time { return time.UnixMilli(now.Load()) }
-	bots, err := engine.New(engine.Config{DataDir: data, Home: t.TempDir()})
+	bots, err := engine.New(engine.Config{DataDir: data, Vault: testVaultStore(t, data), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

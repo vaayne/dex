@@ -32,7 +32,7 @@ func TestUserCannotReachMainThroughNonPrivateTelegramPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	bots, err := engine.New(engine.Config{DataDir: directory, Home: home, BaseEnv: map[string]string{"PATH": os.Getenv("PATH"), "HOME": home}, FakeModel: true})
+	bots, err := engine.New(engine.Config{DataDir: directory, Vault: testVaultStoreInternal(t, directory), Home: home, BaseEnv: map[string]string{"PATH": os.Getenv("PATH"), "HOME": home}, FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

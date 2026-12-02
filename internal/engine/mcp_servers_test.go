@@ -2,6 +2,7 @@ package engine
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -31,4 +32,13 @@ func testSetMCP(t *testing.T, store *MCPStore, botID, name string, config server
 func testVault(t *testing.T, data string) *vault.Store {
 	t.Helper()
 	return vault.New(testControlDB(t, data), data)
+}
+
+// testVaultAt creates the data directory first, for tests that build the engine before it exists.
+func testVaultAt(t *testing.T, data string) *vault.Store {
+	t.Helper()
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return testVault(t, data)
 }

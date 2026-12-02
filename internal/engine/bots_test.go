@@ -27,6 +27,9 @@ func coreEngine(t *testing.T, config Config) *Bots {
 	if config.BaseEnv == nil {
 		config.BaseEnv = map[string]string{"PATH": "/usr/bin:/bin"}
 	}
+	if config.Vault == nil {
+		config.Vault = testVault(t, config.DataDir)
+	}
 	bots, err := New(config)
 	if err != nil {
 		t.Fatal(err)

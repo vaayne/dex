@@ -34,7 +34,7 @@ func TestUserTelegramButtonClaimAndDurableIntentAreAtomic(t *testing.T) {
 	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:synthetic", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
-	bots, err := engine.New(engine.Config{DataDir: directory, Home: t.TempDir(), FakeModel: true})
+	bots, err := engine.New(engine.Config{DataDir: directory, Vault: testVaultStoreInternal(t, directory), Home: t.TempDir(), FakeModel: true})
 	if err != nil {
 		t.Fatal(err)
 	}

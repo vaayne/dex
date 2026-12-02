@@ -38,7 +38,8 @@ func TestUserFindsInstalledLocalCLIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	bots, err := engine.New(engine.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	dataDir := t.TempDir()
+	bots, err := engine.New(engine.Config{DataDir: dataDir, Vault: testVaultStore(t, dataDir), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,8 @@ func TestUserManagesLocalACPProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	bots, err := engine.New(engine.Config{DataDir: t.TempDir(), Home: t.TempDir()})
+	dataDir := t.TempDir()
+	bots, err := engine.New(engine.Config{DataDir: dataDir, Vault: testVaultStore(t, dataDir), Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

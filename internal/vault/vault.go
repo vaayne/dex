@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -73,23 +72,18 @@ func New(conn *sql.DB, dataDir string) *Store {
 }
 
 // Stamp changes after every write to a dex or agent entry. Credential and MCP grant writes do not
-// change it. A read error returns a unique value, so the caller treats its resources as stale.
+// change it. A read error returns the stable value "vault-error", so a refused configuration is not
+// retried in a loop. The next successful read gives a different stamp.
 func (s *Store) Stamp(ctx context.Context) string {
-	if s == nil {
-		return ""
-	}
 	rev, err := s.q.VaultRevision(ctx)
 	if err != nil {
-		return "vault-error:" + rand.Text()
+		return "vault-error"
 	}
 	return "vault:" + strconv.FormatInt(rev, 10)
 }
 
-// Load reads the dex level and the bot level. A nil Store has no entries, like a nil MCP store.
+// Load reads the dex level and the bot level.
 func (s *Store) Load(ctx context.Context, botID string) (Snapshot, error) {
-	if s == nil {
-		return Snapshot{}, nil
-	}
 	wide, err := s.read(ctx, s.q, kindDex, "")
 	if err != nil {
 		return Snapshot{}, err
@@ -343,7 +337,7 @@ func (s *Store) loadIdentity(ctx context.Context, create bool) (*age.X25519Ident
 	}
 	if !errors.Is(err, os.ErrNotExist) || !create {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("vault identity is missing")
+			return nil, s.errIdentityMissing()
 		}
 		return nil, err
 	}
@@ -392,14 +386,18 @@ func (s *Store) requireNoEncryptedValues(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	legacy, err := s.legacyFiles()
+	legacy, _, err := s.legacyFiles()
 	if err != nil {
 		return err
 	}
 	if count != 0 || len(legacy) != 0 {
-		return errors.New("vault identity is missing")
+		return s.errIdentityMissing()
 	}
 	return nil
+}
+
+func (s *Store) errIdentityMissing() error {
+	return fmt.Errorf("vault identity is missing: restore %s from the backup that matches this database", filepath.Join(s.dir, "identity.txt"))
 }
 
 func writeTempFile(path string, write func(io.Writer) error, publish func(string, string) error) error {

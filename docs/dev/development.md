@@ -118,7 +118,12 @@ source and its PNG in the same change.
 - Each bot uses `<data dir>/agents/<id>/state.sqlite` and its own workspace.
   Stop dex before you copy a complete data directory for backup or inspection.
 - Vault values are in `control.sqlite` as age ciphertext. Keep
-  `<data dir>/vault/identity.txt` with any copy that must read them.
+  `<data dir>/vault/identity.txt` with any copy that must read them. If the
+  identity is missing, restore it from the backup that matches the database.
+- `<data dir>/vault/imported/<timestamp>/` keeps the age files from before the
+  upgrade, for a downgrade. They decrypt with the live identity, so delete
+  `vault/imported/` after you rotate a leaked secret. A copy of the data
+  directory includes these files. Dex leaves unknown `.age` files in `vault/`.
 
 ## More guides
 

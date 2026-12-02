@@ -176,8 +176,15 @@ grant writes do not change it.
 
 Older builds stored one age file for each level in `<data dir>/vault/`. At
 start, dex imports `dex.age`, `agent-*.age`, `credentials.age`, and `mcp-*.age`
-in one transaction. Then it moves the files to `<data dir>/vault/imported/`.
-If the import fails, the files stay and dex does not start.
+in one transaction. Then it moves them to `<data dir>/vault/imported/<UTC timestamp>/`
+with mode `0700`. Each import uses a new directory, so a later import never
+overwrites an earlier one. Dex leaves any other `.age` file in `vault/` and logs
+a warning with its name. If a known file does not decrypt, the import fails, the
+files stay, and dex does not start. Restore the matching `identity.txt` to fix it.
+
+`vault/imported/<timestamp>/` keeps the pre-upgrade files for a downgrade. They
+decrypt with the live identity. After you rotate a leaked secret, delete
+`vault/imported/`, or the old value stays readable.
 
 Store secrets in the vault. Put other values in shell rc files or in the
 `env` of a call or MCP server.
@@ -311,12 +318,12 @@ the resource indicator during authorization, exchange, and refresh.
 
 The one dex owner has one grant per declaration level and name. A dex-level
 grant is shared across bots that use that declaration. A same-name bot
-connection uses a separate grant. Dex encrypts grants in private `vault/mcp-*.age`
-files with the vault identity. Vault listing and reference resolution do not
+connection uses a separate grant. Dex stores grants as `mcp` entries in the
+vault table of `control.sqlite`, encrypted with the vault identity. Vault listing and reference resolution do not
 read these files. A declaration replacement that changes the OAuth settings
 or URL cannot use the old grant. The server reads the current pre-registered
 secret from its vault entry at exchange and refresh. To preserve grants,
-back up the private vault files with the other vault files.
+back up `control.sqlite` together with `vault/identity.txt`.
 
 A declaration with an OAuth identity and no OAuth settings is incomplete. Dex does not connect it, does
 not treat it as plain HTTP, and does not infer settings or reuse a grant.
