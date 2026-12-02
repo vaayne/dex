@@ -191,6 +191,27 @@ body {
   line-height: 1.5;
 }
 
+html.dex-native,
+html.dex-native body {
+  overscroll-behavior: none;
+}
+
+.dex-native button,
+.dex-native nav,
+.dex-native [role="button"],
+.dex-native [role="tab"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dex-native input,
+.dex-native textarea,
+.dex-native [contenteditable]:not([contenteditable="false"]),
+.dex-native pre {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 ::selection {
   background: color-mix(in oklch, var(--primary) 12%, transparent);
   color: var(--foreground);

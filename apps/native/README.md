@@ -8,6 +8,14 @@ Find `Dex-<tag>-macOS-arm64.zip` and `checksums.txt` on the same [GitHub Release
 
 The app has an ad hoc signature. Apple has not notarized it. macOS can block it on first launch because it cannot verify the developer. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445). The release does not include an installable iPhone app.
 
+## Use Dex on macOS
+
+- Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Switch Workspace**, and **Quit Dex**.
+- Use the window close button to hide Dex. The local workspace keeps running. Click the Dock icon or the menu bar item, or press `Cmd+Shift+D` from any app, to restore the window.
+- Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
+
+See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and planned OS services.
+
 ## Download the Android app
 
 On a 64-bit ARM phone with Android 9 or later, download `Dex-<tag>-Android-arm64.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. Install later releases over the existing app to keep your workspace data and selection. Debug builds use another key and cannot update a release install.
