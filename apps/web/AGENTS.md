@@ -33,7 +33,9 @@ Server settings and Automation result state stay on the server. `localStorage`
 keeps theme and sidebar choices. `src/lib/app-state.tsx` keeps unsaved Bot
 instructions in memory by Bot ID. A full reload discards them.
 `src/lib/session-draft.ts` uses `sessionStorage` for a one-time composer draft
-handoff. `src/lib/bot.ts` serializes saves and fetches the saved Bot before
+handoff. It also holds pending native shares for the matching Main composer
+in memory. Shared files do not go into session storage.
+`src/lib/bot.ts` serializes saves and fetches the saved Bot before
 each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
@@ -64,7 +66,17 @@ does not select a server or clear a login.
 
 Before React renders, `src/main.tsx` adds `dex-native` to the root element
 when `navigator.userAgent` contains the `DexWorkspace/1` token. Keep native
-shell styles under `.dex-native` in `src/styles.css`. See the
+shell styles under `.dex-native` in `src/styles.css`.
+
+`src/lib/native-host.ts` owns access to `dexHost`. Check `DexPlatform` tokens
+for platform UI. Gate Finder and Quick Look on macOS and a local workspace.
+Send haptics only on native iOS and Android. Do not use `dexLocal` for OS services.
+
+Shell sends native readiness after it installs event listeners and loads the
+Bot list. It sends readiness again when Android supplies a page token. It
+clears readiness on unmount. Shell uses Board attention for new open questions
+and the badge. `useSessionStream` uses new notices from mounted sessions for
+`notify_user`. Do not notify for initial data. See the
 [Native Client](../../docs/dev/native-client.md) for the full contract.
 
 ## Components and theme

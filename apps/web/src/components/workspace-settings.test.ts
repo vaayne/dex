@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { Sidebar } from "./sidebar";
-import { applyNativeShellClass, isNativeWorkspace, WorkspaceSettings } from "./workspace-settings";
+import { isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
+import { applyNativeShellClass, getWorkspaceInfo, WorkspaceSettings } from "./workspace-settings";
 
 const nativeUA = "Mozilla/5.0 DexWorkspace/1";
 const settingsHref = 'href="dex-workspace://settings"';
@@ -19,6 +20,24 @@ test.each([
   ["Mozilla/5.0 NotDexWorkspace/1", false],
 ])("detects the exact native token in %s", (userAgent, expected) => {
   expect(isNativeWorkspace(userAgent)).toBe(expected);
+});
+
+test.each([
+  ["DexWorkspace/1 DexPlatform/macOS", true, false],
+  ["DexWorkspace/1 DexPlatform/iOS", false, true],
+  ["DexWorkspace/1 DexPlatform/Android", false, true],
+  ["DexWorkspace/1 DexPlatform/macOS-extra", false, false],
+  ["DexPlatform/macOS", false, false],
+  ["DexPlatform/Android", false, false],
+])("recognizes exact native platform tokens in %s", (userAgent, mac, mobile) => {
+  expect(isNativeMac(userAgent)).toBe(mac);
+  expect(isNativeMobile(userAgent)).toBe(mobile);
+});
+
+test("recognizes a local Apple workspace even when the custom scheme has an opaque origin", () => {
+  vi.stubGlobal("navigator", { userAgent: `${nativeUA} DexPlatform/macOS` });
+  vi.stubGlobal("window", { location: new URL("dex-local://workspace/") });
+  expect(getWorkspaceInfo()?.isLocal).toBe(true);
 });
 
 test("applies native shell styles only when the user agent has the native token", () => {

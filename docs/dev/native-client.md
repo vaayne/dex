@@ -17,14 +17,21 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
    screen, the tray menu, and a future floating Quick Ask panel. Use only the
    WebView for the workspace UI. Do not put native controls on a workspace page.
 2. **Keep the Web and native contract small.** Use these signals and transports:
-   - The host adds the `DexWorkspace/1` user-agent token. Web reads it to apply
-     native shell styles and show **Switch Workspace**.
+   - The host adds `DexWorkspace/1` to the user agent, followed by
+     `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. Web uses
+     these tokens for native styles and platform actions.
    - Web opens `dex-workspace://settings`. The host opens the native workspace
      switcher. This does not select a workspace or clear sign-in data.
    - In local mode, the bridge sends HTTP requests to the in-process Dex server
      and returns HTTP responses, including SSE. Apple uses `dex-local://workspace`.
      Android uses `https://local.dex.internal`. Neither opens a TCP listener.
      Remote workspaces use the server origin and do not use the local bridge.
+   - Local and remote pages can use the separate `dexHost` OS service bridge.
+     WebKit accepts messages only from the main frame at the workspace origin.
+     Android puts a new token in the top document at that origin after each load.
+     Android accepts messages only with the live WebView and its current token.
+     The host uses named JSON events to return data. Only local workspaces can
+     use `dexLocal` or the native `eval` command.
 
 Do not copy React state into the native host. Keep active Session lists, draft
 input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
@@ -52,17 +59,42 @@ input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
 - **macOS global shortcut:** Press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) to
   restore and focus the main window.
 
-## Phase 2: Planned
+## Phase 2: OS services
 
-- Show system notifications for `notify_user` and `ask_user`. Open the Session
-  when the Owner clicks the notification.
-- Add macOS automatic updates with `nsgo/updater`.
-- Send shared text, links, and files into Dex with the mobile Share Extension
-  (`mobile.OnShared`).
-- Add **Reveal in Finder** and Quick Look for macOS artifacts.
-- Add mobile haptics with `mobile.PlayHaptic`.
-- Merge the macOS title bar with `desktop.SetTitleBar` after the design covers
-  the Web sidebar safe area and window dragging.
+- **Shell readiness:** The Shell signals readiness after it attaches its event
+  listeners and the Bot list request succeeds. Android signals when it installs
+  the page token, so the Shell can send readiness again. A page reload, a workspace
+  change, or removal of the Shell clears readiness.
+- **Notifications:** The first new notice or question requests OS permission.
+  Board attention covers open `ask_user` questions in active sessions. It excludes
+  archived sessions and automation runs. Dex does not notify for questions already
+  open at the first Board load. Dex notifies when the window is not in focus, the
+  document is hidden, or a different route is open. `notify_user` covers new notices
+  in mounted session streams while the WebView is live and the document is hidden
+  or out of focus. It does not replay the initial page of notices. The app icon
+  badge follows the Board attention count where the OS supports it.
+- **Notification actions:** The system ID contains a workspace tag and a Session
+  route. A press focuses the app. It opens the Session only when the tag matches
+  the current workspace and the Shell is ready. Dex does not switch workspaces.
+- **Share on mobile:** Dex accepts text, links, images, and PDF files. It reads at
+  most 10 files and 10 MiB of file data per batch. It adds a note for skipped files.
+  Dex holds the share for the selected workspace until its Shell is ready. A
+  workspace change drops the share. The Shell adds the share to the Main composer
+  for the current Bot, or for the default Bot outside Bot routes. On iOS, the share
+  extension uses an App Group, and an IPA needs `sign.share_profile`. See
+  [iPhone signing](../../apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone).
+- **Artifacts on macOS:** A local workspace can open **Quick Look** or **Reveal
+  in Finder**. The host checks the Bot artifact directory and the regular file
+  before it gives the OS a path. Remote workspaces cannot use these actions.
+- **Haptics on mobile:** Dex uses system feedback for connection controls,
+  message sends, answers, review approvals, run stops, and Bot navigation.
+- **Updates on macOS:** Only a self-managed build shows **Check for Updates…**.
+  Use `nsgo keygen` to create the signing keys. Set `updates.key` to the public key
+  and provide the secret key in `NSGO_UPDATES_KEY` for a `-channel direct` release.
+  See [macOS update setup](../../apps/native/README.md#configure-macos-updates).
+
+The macOS title bar stays separate. Before a merge, the design must keep the
+Web sidebar clear of the title bar controls and define a window drag area.
 
 ## Phase 3: Optional
 

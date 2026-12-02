@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { playHaptic } from "../lib/native-host";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -471,7 +472,8 @@ function ReviewActionCard({
 
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: async () => {
+    onSuccess: async (_, decision) => {
+      if (decision === "approve") playHaptic("success");
       setFeedback("");
       setRequesting(false);
       await invalidateTasks(client);
@@ -554,7 +556,11 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
         body: { id: newId(), text, answersQuestionId: question.id },
         throwOnError: true,
       }),
-    onSuccess: (_, { question }) => Promise.all([invalidateTasks(client), refreshSessions(question.botId)]),
+    onSuccess: (_, { question }) => {
+      playHaptic("success");
+
+      return Promise.all([invalidateTasks(client), refreshSessions(question.botId)]);
+    },
   });
 
   const waits = detail.blockers.filter((blocker) => blocker.kind === "wait");

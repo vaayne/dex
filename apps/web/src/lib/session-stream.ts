@@ -6,12 +6,14 @@ import type { SessionEvent, UserItem } from "../api/generated/types.gen";
 import { applySessionEvent, emptySessionState } from "./session-state";
 import { refreshSessions } from "./queries";
 import { checkSession } from "./session";
+import { documentInBackground, isNativeWorkspace, postNativeHost } from "./native-host";
 
 // A reconnect replaces live items with a snapshot and keeps the loaded history prefix.
 export function useSessionStream(sessionId: number) {
   const botId = useBotId();
   const queryClient = useQueryClient();
   const session = useQuery(getSessionOptions({ path: { botId, sessionId } }));
+  const isMain = session.data?.main;
   const [state, setState] = useState(emptySessionState);
   const [queued, setQueued] = useState<UserItem[]>([]);
   const [connection, setConnection] = useState<"connecting" | "ready" | "error">("connecting");
@@ -57,6 +59,26 @@ export function useSessionStream(sessionId: number) {
 
           if (event.type === "item")
             setQueued((previous) => previous.filter((item) => item.id !== event.item.id));
+
+          if (
+            event.type === "notifications" &&
+            !event.initial &&
+            isNativeWorkspace() &&
+            documentInBackground()
+          ) {
+            for (const notice of event.notifications) {
+              postNativeHost({
+                op: "notify",
+                kind: "notice",
+                botId,
+                sessionSeg: isMain ? "main" : String(sessionId),
+                itemId: notice.id,
+                title: "Dex",
+                body: notice.text,
+              });
+            }
+          }
+
           setConnection("ready");
           setStreamError("");
 
@@ -91,7 +113,7 @@ export function useSessionStream(sessionId: number) {
       reconnect.current = null;
       source.close();
     };
-  }, [botId, sessionId, session.isSuccess, queryClient]);
+  }, [botId, sessionId, isMain, session.isSuccess, queryClient]);
 
   return { session, state, setState, queued, setQueued, connection, streamError, reconnect };
 }

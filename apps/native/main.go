@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/apps/native/locales"
@@ -29,7 +30,9 @@ const (
 	online
 )
 
-func main() { nsgo.Run(root, webview.Options()...) }
+func main() {
+	nsgo.Run(root, append([]nsgo.Option{nsgo.WindowSize(1120, 760)}, webview.Options()...)...)
+}
 
 func root(cx *core.Scope) core.Node {
 	cx.SetTheme(dexTheme())
@@ -64,6 +67,16 @@ func root(cx *core.Scope) core.Node {
 	var mount uint64
 	var local localWorkspace
 	var localHandler http.Handler
+	host := workspaceHost{target: initial}
+	var notices nativeNotifications
+	setTarget := func(target string) {
+		if target != host.target {
+			host.switchTarget(target)
+			notices.badge = 0
+			cx.SetBadge(0)
+		}
+		storeOwner.Set(target)
+	}
 	appDir, version := cx.DataDir(), core.App().Version
 	closeLocal := func() {
 		if err := local.close(); err != nil {
@@ -149,7 +162,7 @@ func root(cx *core.Scope) core.Node {
 						}
 					}
 					finish := func() {
-						storeOwner.Set(target)
+						setTarget(target)
 						if target != localWorkspaceTarget {
 							draft.Set(target)
 						}
@@ -187,11 +200,13 @@ func root(cx *core.Scope) core.Node {
 			message.Set(locales.InvalidAddress)
 			return
 		}
+		mobile.PlayHaptic(cx, mobile.HapticLight)
 		draft.Set(target)
 		connect(target, true)
 	}
 	retry := func() {
 		if !busy() && attempt.Get() != "" {
+			mobile.PlayHaptic(cx, mobile.HapticLight)
 			if attempt.Get() != localWorkspaceTarget {
 				draft.Set(attempt.Get())
 			}
@@ -204,7 +219,7 @@ func root(cx *core.Scope) core.Node {
 		}
 		reset := func() {
 			store.RemoveItem(savedOriginKey)
-			storeOwner.Set("")
+			setTarget("")
 			attempt.Set("")
 			draft.Set("")
 			phase.Set(editAddress)
@@ -216,6 +231,23 @@ func root(cx *core.Scope) core.Node {
 			clearSignIn(reset)
 		}
 	}
+	cx.OnNotificationPress(func(id string) {
+		if window := cx.CurrentWindow(); window != nil {
+			window.Focus()
+		}
+		host.openNotification(id)
+	})
+	mobile.OnShared(cx, func(items []mobile.SharedItem) {
+		if host.target == "" {
+			return
+		}
+		generation := host.generation
+		items = slices.Clone(items)
+		go func() {
+			draft := readSharedDraft(items)
+			cx.Post(func() { host.queueShare(generation, draft) })
+		}()
+	})
 	if initial != "" {
 		connect(initial, false)
 	}
@@ -225,6 +257,7 @@ func root(cx *core.Scope) core.Node {
 		case checkingServer:
 			requestedSettings = true
 		case online:
+			host.setReady(false)
 			phase.Set(switchWorkspace)
 		case editAddress, switchWorkspace, clearingSignIn, offline:
 		}
@@ -320,12 +353,35 @@ func root(cx *core.Scope) core.Node {
 			When: func() bool { return phase.Get() == online },
 			Then: func(view *core.Scope) core.Node {
 				target, id := attempt.Get(), mount
+				active := func() bool { return phase.Get() == online && id == mount }
 				leave := func(next connectionPhase) {
-					if phase.Get() == online && id == mount {
+					if active() {
+						host.setReady(false)
 						phase.Set(next)
 					}
 				}
-				return webview.View(view, target, localHandler, func() { leave(offline) }, func() { leave(switchWorkspace) })
+				host.setReady(false)
+				view.Cleanup(func() {
+					if id == mount {
+						host.send = nil
+						host.setReady(false)
+					}
+				})
+				controller := &webview.HostController{
+					OnMessage: func(raw string) {
+						if active() {
+							host.receive(cx, &local, &notices, raw)
+						}
+					},
+					OnReset: func() {
+						if active() {
+							host.setReady(false)
+						}
+					},
+				}
+				node := webview.View(view, target, localHandler, func() { leave(offline) }, func() { leave(switchWorkspace) }, controller)
+				host.send = controller.Send
+				return node
 			},
 			Else: func(*core.Scope) core.Node {
 				return core.Scroll{
@@ -339,6 +395,7 @@ func root(cx *core.Scope) core.Node {
 										TextFunc: label(locales.BackToWorkspace), Variant: ui.ButtonGhost,
 										Style: ghostStyle, TextStyle: buttonText,
 										OnPress: func() {
+											mobile.PlayHaptic(cx, mobile.HapticLight)
 											if attempt.Get() != localWorkspaceTarget {
 												draft.Set(attempt.Get())
 											}
@@ -359,6 +416,7 @@ func root(cx *core.Scope) core.Node {
 							section(locales.LocalWorkspace, locales.LocalHelp, func() bool { return storeOwner.Get() == localWorkspaceTarget },
 								ui.Button{TextFunc: label(locales.OpenLocal), OnPress: func() {
 									if !busy() {
+										mobile.PlayHaptic(cx, mobile.HapticLight)
 										connect(localWorkspaceTarget, true)
 									}
 								}, Disabled: busy, Style: buttonStyle, TextStyle: buttonText}),

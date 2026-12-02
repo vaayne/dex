@@ -3,6 +3,7 @@ connection: Connect to Dex
 switchWorkspace: Switch Workspace
 trayShow: "Show Dex"
 traySwitchWorkspace: "Switch Workspace"
+trayCheckUpdates: Check for Updates…
 trayQuit: "Quit Dex"
 connectionSubtitle: Use a workspace on this device or connect to a remote Dex server.
 localWorkspace: Local Workspace

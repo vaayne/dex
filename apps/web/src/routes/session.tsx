@@ -1,6 +1,6 @@
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
@@ -30,7 +30,13 @@ import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionActivity } from "../components/session-activity";
 import { SessionSettings } from "../components/session-settings";
 import { useRunnerSendBlock } from "../components/session-runner";
-import { sessionDraftEvent, putSessionDraft, takeSessionDraft } from "../lib/session-draft";
+import {
+  sessionDraftEvent,
+  putSessionDraft,
+  takeSessionDraft,
+  takeMainSessionDraft,
+} from "../lib/session-draft";
+import { playHaptic } from "../lib/native-host";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
@@ -292,19 +298,6 @@ function Session({
   const draft = main ? app.composer.text : localDraft;
   const setDraft = main ? app.setComposerText : setLocalDraft;
 
-  useEffect(() => {
-    function receiveDraft() {
-      const text = takeSessionDraft(botId, sessionId);
-
-      if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
-    }
-
-    receiveDraft();
-    window.addEventListener(sessionDraftEvent, receiveDraft);
-
-    return () => window.removeEventListener(sessionDraftEvent, receiveDraft);
-  }, [botId, sessionId, setDraft]);
-
   const [jump, setJump] = useState(false);
   const [thread, setThread] = useState<ThreadRef | null>(null);
 
@@ -322,6 +315,27 @@ function Session({
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
   const files = useAttachments(main);
+
+  const applyDraft = useEffectEvent((text: string, sharedFiles: File[]) => {
+    if (text) setDraft((prior) => (prior ? `${prior}\n\n${text}` : text));
+
+    if (sharedFiles.length) files.add(sharedFiles);
+  });
+
+  useEffect(() => {
+    function receive() {
+      const shared = main && !readOnly ? takeMainSessionDraft(botId) : undefined;
+      const text = [takeSessionDraft(botId, sessionId), shared?.text].filter(Boolean).join("\n\n");
+
+      applyDraft(text, shared?.files ?? []);
+    }
+
+    receive();
+    window.addEventListener(sessionDraftEvent, receive);
+
+    return () => window.removeEventListener(sessionDraftEvent, receive);
+  }, [botId, sessionId, main, readOnly]);
+
   // A session with its own model sends with that model, not the bot's.
   const own = session.data?.settings;
 
@@ -367,6 +381,7 @@ function Session({
 
   const abort = useMutation({
     ...abortSessionMutation(),
+    onMutate: () => playHaptic("warning"),
     onSuccess: async () => {
       if (!isMain) setQueued([]);
       await Promise.all([refreshSessions(botId), refetchSession()]);
@@ -562,7 +577,11 @@ function Session({
     setQueued((previous) => [...previous, local]);
 
     try {
+      if (!answersQuestionId) playHaptic("light");
       await send.mutateAsync({ path: { botId, sessionId }, body });
+
+      if (answersQuestionId) playHaptic("success");
+
       failedMessage.current = null;
       setDraft((current) => (current.trim() === text ? "" : current));
       files.sent(ids);

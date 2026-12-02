@@ -2,6 +2,7 @@
 package webview
 
 import (
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 
@@ -18,11 +19,30 @@ const LocalTarget = "local"
 // SettingsURL opens the app's workspace settings.
 const SettingsURL = "dex-workspace://settings"
 
+// HostController connects the mounted workspace to native OS services.
+type HostController struct {
+	Send      func(name string, detail any)
+	OnMessage func(string)
+	OnReset   func()
+}
+
 // View opens a workspace. Only LocalTarget uses the local handler.
-func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSettings func()) core.Node {
+func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSettings func(), host *HostController) core.Node {
 	active, alert := true, false
 	cx.Cleanup(func() { active = false })
 	ref := new(core.Ref)
+	host.Send = func(name string, detail any) {
+		if !active {
+			return
+		}
+		raw, err := json.Marshal(struct {
+			Name   string `json:"name"`
+			Detail any    `json:"detail"`
+		}{name, detail})
+		if err == nil {
+			ref.Command("hostEvent", string(raw))
+		}
+	}
 	var local *bridge.Bridge
 	if origin == LocalTarget {
 		local = bridge.New(handler)
@@ -46,6 +66,14 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 				if raw, ok := data.(string); ok && local != nil {
 					local.HandleMessage(ctx, raw, event == "localStatic", send)
 				}
+				return
+			case "hostMessage":
+				if raw, ok := data.(string); ok {
+					host.OnMessage(raw)
+				}
+				return
+			case "hostReset":
+				host.OnReset()
 				return
 			case "failure":
 				onFailure()

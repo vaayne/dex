@@ -4,6 +4,7 @@ package webview
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -75,7 +76,11 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 	events := make(chan string, 8)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(inside.URL)
-		page, hostErr = newDexAppleWebView(origin, uuid.Nil(), func(event string, _ any) { events <- event })
+		page, hostErr = newDexAppleWebView(origin, uuid.Nil(), func(event string, _ any) {
+			if event != "hostReset" {
+				events <- event
+			}
+		})
 		events <- "created"
 	}); err != nil {
 		t.Fatal(err)
@@ -129,6 +134,92 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 	}
 }
 
+func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() == "" {
+		t.Skip("A native Apple run is required")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/frame" {
+			fmt.Fprint(w, `<script>webkit.messageHandlers.dexHost.postMessage('iframe')</script>`)
+			return
+		}
+		fmt.Fprint(w, `<iframe src="/frame"></iframe><script>
+			const post = (value) => webkit.messageHandlers.dexHost.postMessage(value);
+			window.addEventListener('dex-native-share', (event) => post(JSON.stringify([event.detail, window.remoteEvalRan])));
+			window.addEventListener('load', () => post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge'));
+		</script>`)
+	}))
+	t.Cleanup(server.Close)
+	nsgotest.Start(t, func(*core.Scope) core.Node { return core.Text{Content: "Host bridge fixture"} })
+
+	var page *dexAppleWebView
+	onMain := func(fn func()) {
+		t.Helper()
+		if err := dexOnAppleMain(fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := make(chan string, 16)
+	onMain(func() {
+		origin, _ := dexParseOrigin(server.URL)
+		var err error
+		page, err = newDexAppleWebView(origin, uuid.Nil(), func(name string, value any) {
+			if name == "hostMessage" {
+				events <- value.(string)
+			} else if name != "finished" {
+				events <- name
+			}
+		})
+		if err != nil {
+			events <- err.Error()
+			return
+		}
+		page.load(server.URL, http.MethodGet)
+	})
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		onMain(func() {
+			if page != nil {
+				page.close()
+			}
+			close(done)
+		})
+		<-done
+	})
+	wait := func(want string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("host event = %q, want %q", got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("did not get host event %q", want)
+		}
+	}
+	wait("hostReset")
+	wait("ready")
+	const text = `"}); window.remoteEvalRan = true; //`
+	raw, err := json.Marshal(map[string]string{"name": "dex-native-share", "detail": text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onMain(func() {
+		page.command("eval", "window.remoteEvalRan = true")
+		page.command("hostEvent", string(raw))
+	})
+	want, err := json.Marshal([]any{text, nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(string(want))
+	onMain(func() { page.view.Send(dexSel("reload")) })
+	wait("hostReset")
+	wait("ready")
+}
+
 func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() == "" {
@@ -168,13 +259,13 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 				local.HandleMessage(ctx, data.(string), event == "localStatic", func(command string, value any) {
 					if err := dexOnAppleMain(func() {
 						if ctx.Err() == nil {
-							page.localCommand(command, value.(string))
+							page.command(command, value.(string))
 						}
 					}); err != nil {
 						t.Error(err)
 					}
 				})
-			default:
+			case "finished", "failure", "blocked":
 				loaded <- event
 			}
 		})
@@ -222,7 +313,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 			source.onerror = () => { window.localTestResult = "sse failed"; };
 		}).catch(error => { window.localTestResult = String(error); });
 	})()`
-	if err := dexOnAppleMain(func() { page.localCommand("eval", script) }); err != nil {
+	if err := dexOnAppleMain(func() { page.command("eval", script) }); err != nil {
 		t.Fatal(err)
 	}
 	query := func() string {
@@ -324,7 +415,11 @@ func TestUserSignInIsIsolatedAndForgotten(t *testing.T) {
 				view.close()
 			}
 			origin, _ := dexParseOrigin(originURL)
-			view, err = newDexAppleWebView(origin, dexStoreID(originURL), func(event string, _ any) { events <- event })
+			view, err = newDexAppleWebView(origin, dexStoreID(originURL), func(event string, _ any) {
+				if event != "hostReset" {
+					events <- event
+				}
+			})
 			if err == nil {
 				view.load(originURL+path, http.MethodGet)
 			}

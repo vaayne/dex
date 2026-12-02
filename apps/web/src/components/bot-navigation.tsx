@@ -8,6 +8,7 @@ import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
+import { playHaptic } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
 import { SessionProject } from "./session-project";
@@ -66,6 +67,7 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
     "text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground",
   );
 
+  const selectTab = () => playHaptic("selection");
   const settingsLabel = dirty ? "Bot settings, unsaved instructions draft" : "Bot settings";
 
   // The trigger name replaces the names of its marks, so it states both of them.
@@ -82,11 +84,12 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
       <DropdownMenuItem disabled={newSession.isPending} onClick={() => newSession.mutate()}>
         <Plus size={15} /> New session
       </DropdownMenuItem>
-      <DropdownMenuItem render={<Link to="/b/$botId/sessions" params={{ botId }} />}>
+      <DropdownMenuItem render={<Link to="/b/$botId/sessions" params={{ botId }} />} onClick={selectTab}>
         <List size={15} /> Sessions
       </DropdownMenuItem>
       <DropdownMenuItem
         render={<Link to="/b/$botId/automations" params={{ botId }} />}
+        onClick={selectTab}
         aria-label={automationLabel}
       >
         <CalendarClock size={15} /> Automations
@@ -99,7 +102,11 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
           />
         ) : null}
       </DropdownMenuItem>
-      <DropdownMenuItem render={<Link to="/b/$botId/bot" params={{ botId }} />} aria-label={settingsLabel}>
+      <DropdownMenuItem
+        render={<Link to="/b/$botId/bot" params={{ botId }} />}
+        onClick={selectTab}
+        aria-label={settingsLabel}
+      >
         <Settings size={15} /> Bot settings
         {dirty ? (
           <span aria-label="Unsaved instructions draft" className="text-orange">
@@ -127,6 +134,7 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
         <Link
           to="/b/$botId/sessions"
           params={{ botId }}
+          onClick={selectTab}
           aria-current={segment === "sessions" ? "page" : undefined}
           aria-label="Sessions"
           title="Sessions"
@@ -137,6 +145,7 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
         <Link
           to="/b/$botId/automations"
           params={{ botId }}
+          onClick={selectTab}
           aria-current={segment === "automations" ? "page" : undefined}
           aria-label={automationLabel}
           title={automationLabel}
@@ -154,6 +163,7 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
         <Link
           to="/b/$botId/bot"
           params={{ botId }}
+          onClick={selectTab}
           aria-current={settingsSegments.includes(segment) ? "page" : undefined}
           aria-label={settingsLabel}
           title={settingsLabel}

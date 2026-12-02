@@ -263,7 +263,7 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 
 func (h *dexWorkspaceHost) Command(name string, value any) {
 	if raw, ok := value.(string); ok && h.page != nil {
-		h.page.localCommand(name, raw)
+		h.page.command(name, raw)
 	}
 }
 
@@ -275,18 +275,18 @@ func (h *dexWorkspaceHost) Close() {
 }
 
 type dexAppleWebView struct {
-	view     objc.ID
-	delegate objc.ID
-	origin   dexOrigin
-	storeID  uuid.UUID
-	emit     func(string, any)
-	local    *dexAppleLocal
+	view       objc.ID
+	delegate   objc.ID
+	controller objc.ID
+	origin     dexOrigin
+	storeID    uuid.UUID
+	emit       func(string, any)
+	local      *dexAppleLocal
 }
 
 type dexAppleLocal struct {
-	controller objc.ID
-	sequence   uint64
-	tasks      map[string]objc.ID
+	sequence uint64
+	tasks    map[string]objc.ID
 }
 
 // Only the Apple main thread accesses the delegates and their views.
@@ -301,6 +301,11 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		{Cmd: dexSel("webView:decidePolicyForNavigationResponse:decisionHandler:"), Fn: dexNavigationResponse},
 		{Cmd: dexSel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _, _, _, _ objc.ID) objc.ID { return 0 }},
+		{Cmd: dexSel("webView:didStartProvisionalNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
+			if w := dexWebViews[self]; w != nil {
+				w.emit("hostReset", nil)
+			}
+		}},
 		{Cmd: dexSel("webView:didFinishNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
 				w.emit("finished", nil)
@@ -331,12 +336,17 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 	config := dexClass("WKWebViewConfiguration").Send(dexSel("new"))
 	defer config.Send(dexSel("release"))
 	config.Send(dexSel("setWebsiteDataStore:"), store)
-	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString("DexWorkspace/1"))
+	platform := "macOS"
+	if runtime.GOOS == "ios" {
+		platform = "iOS"
+	}
+	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString("DexWorkspace/1 DexPlatform/"+platform))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
-	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), origin: origin, storeID: id, emit: emit}
+	controller := config.Send(dexSel("userContentController"))
+	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit}
+	controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexHost"))
 	if origin.scheme == "dex-local" {
-		controller := config.Send(dexSel("userContentController"))
-		w.local = &dexAppleLocal{controller: controller, tasks: make(map[string]objc.ID)}
+		w.local = &dexAppleLocal{tasks: make(map[string]objc.ID)}
 		config.Send(dexSel("setURLSchemeHandler:forURLScheme:"), w.delegate, dexNSString(origin.scheme))
 		controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexLocal"))
 		script := dexClass("WKUserScript").Send(dexSel("alloc")).Send(dexSel("initWithSource:injectionTime:forMainFrameOnly:"), dexNSString(bridge.Script()), 0, true)
@@ -416,8 +426,9 @@ func (w *dexAppleWebView) load(raw, method string) {
 
 func (w *dexAppleWebView) close() {
 	delete(dexWebViews, w.delegate)
+	w.controller.Send(dexSel("removeScriptMessageHandlerForName:"), dexNSString("dexHost"))
 	if w.local != nil {
-		w.local.controller.Send(dexSel("removeScriptMessageHandlerForName:"), dexNSString("dexLocal"))
+		w.controller.Send(dexSel("removeScriptMessageHandlerForName:"), dexNSString("dexLocal"))
 		clear(w.local.tasks)
 	}
 	w.view.Send(dexSel("stopLoading"))
@@ -474,7 +485,7 @@ func dexFailSchemeTask(task objc.ID) {
 
 func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 	w := dexWebViews[self]
-	if w == nil || w.local == nil {
+	if w == nil {
 		return
 	}
 	frame := message.Send(dexSel("frameInfo"))
@@ -483,12 +494,32 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 	}
 	origin, _ := dexParseOrigin(dexGoString(frame.Send(dexSel("request")).Send(dexSel("URL")).Send(dexSel("absoluteString"))))
 	body := message.Send(dexSel("body"))
-	if origin == w.origin && objc.Send[bool](body, dexSel("isKindOfClass:"), dexClass("NSString")) {
-		w.emit("localMessage", dexGoString(body))
+	if origin != w.origin || !objc.Send[bool](body, dexSel("isKindOfClass:"), dexClass("NSString")) {
+		return
+	}
+	switch dexGoString(message.Send(dexSel("name"))) {
+	case "dexLocal":
+		if w.local != nil {
+			w.emit("localMessage", dexGoString(body))
+		}
+	case "dexHost":
+		w.emit("hostMessage", dexGoString(body))
 	}
 }
 
-func (w *dexAppleWebView) localCommand(name, raw string) {
+func (w *dexAppleWebView) command(name, raw string) {
+	if name == "hostEvent" {
+		origin, _ := dexParseOrigin(dexGoString(w.view.Send(dexSel("URL")).Send(dexSel("absoluteString"))))
+		if origin != w.origin {
+			return
+		}
+		data, err := json.Marshal(raw)
+		if err == nil {
+			script := `(() => {const {name, detail} = JSON.parse(` + string(data) + `); window.dispatchEvent(new CustomEvent(name, {detail}));})()`
+			w.view.Send(dexSel("evaluateJavaScript:completionHandler:"), dexNSString(script), objc.ID(0))
+		}
+		return
+	}
 	if w.local == nil {
 		return
 	}

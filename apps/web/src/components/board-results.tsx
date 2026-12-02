@@ -11,6 +11,7 @@ import type {
   TaskSummary,
 } from "../api/generated/types.gen";
 import { getTask, reviewTask, sendMessage } from "../api/generated/sdk.gen";
+import { playHaptic } from "../lib/native-host";
 import { errorText, refreshBoardAttention, refreshSessions } from "../lib/queries";
 import {
   automationResultsOptions,
@@ -103,7 +104,11 @@ export function QuestionRow({
         body: { id: newId(), text: choice, answersQuestionId: questionId },
         throwOnError: true,
       }),
-    onSuccess: () => Promise.all([refreshBoardAttention(), refreshSessions(bot.id)]),
+    onSuccess: () => {
+      playHaptic("success");
+
+      return Promise.all([refreshBoardAttention(), refreshSessions(bot.id)]);
+    },
   });
 
   const uniqueOptions = Array.from(new Set(options));
@@ -183,7 +188,11 @@ export function TaskReviewRow({
 
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: () => invalidateTasks(client),
+    onSuccess: () => {
+      playHaptic("success");
+
+      return invalidateTasks(client);
+    },
   });
 
   return (

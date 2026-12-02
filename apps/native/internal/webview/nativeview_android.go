@@ -23,9 +23,9 @@ func (androidWorkspace) Close()              {}
 
 func (w androidWorkspace) ViewEvent(name string, args []any) {
 	switch name {
-	case "settings", "failure", "blocked":
+	case "settings", "failure", "blocked", "hostReset":
 		w.emit(name, nil)
-	case "external", "localMessage", "localStatic":
+	case "external", "localMessage", "localStatic", "hostMessage":
 		if len(args) == 1 {
 			w.emit(name, args[0])
 		}

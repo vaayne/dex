@@ -13,6 +13,8 @@ import { listArtifactsOptions } from "../../api/generated/@tanstack/react-query.
 import type { Artifact } from "../../api/generated/types.gen";
 import { useBotId } from "../../lib/bot-scope";
 import { putSessionDraft } from "../../lib/session-draft";
+import { isNativeMac, postNativeHost } from "../../lib/native-host";
+import { getWorkspaceInfo } from "../workspace-settings";
 import { Markdown } from "./transcript";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -72,6 +74,7 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
     ? `/api/bots/${encodeURIComponent(botId)}/artifacts/${encodeURIComponent(selected.name)}`
     : "";
 
+  const localMac = isNativeMac() && getWorkspaceInfo()?.isLocal;
   const markdown = !!selected && /\.(md|mdown|markdown)$/i.test(selected.name);
   const image = !!selected && /\.(png|jpe?g|gif|webp)$/i.test(selected.name);
 
@@ -176,6 +179,24 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
                 <a className="text-sm text-primary underline" href={url} download={selected.name}>
                   Download
                 </a>
+                {localMac ? (
+                  <>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => postNativeHost({ op: "quickLookArtifact", botId, name: selected.name })}
+                    >
+                      Quick Look
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => postNativeHost({ op: "revealArtifact", botId, name: selected.name })}
+                    >
+                      Reveal in Finder
+                    </Button>
+                  </>
+                ) : null}
                 <Button
                   size="xs"
                   variant="secondary"
