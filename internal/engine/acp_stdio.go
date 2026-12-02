@@ -233,7 +233,8 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		if err := claimCreation(ctx); err != nil {
 			return "", "Could not reserve the ACP session."
 		}
-		if err := p.call(2, "session/new", params, &session, nil); err != nil || !session.validID() {
+		state = "idle"
+		if err := p.call(2, "session/new", params, &session, trackState); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
 				return "", acpLoginRequired + " Then start a new Dex Session."
 			}
@@ -242,7 +243,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		if err := confirmCreation(ctx, session.ID); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
 		}
-		id, state = session.ID, "idle"
+		id = session.ID
 	} else {
 		params["sessionId"] = id
 		err := p.call(2, "session/resume", params, &session, trackState)
@@ -262,6 +263,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		return "", acpFailure(err, "ACP could not apply the selected model or mode.")
 	}
 	if state != "idle" {
+		saveOnEOF = true
 		return "", "The CLI session is not idle yet."
 	}
 	if ctx.Err() != nil {
@@ -637,7 +639,8 @@ func acpSessionUpdate(raw jsontext.Value, id string) acpNotification {
 		ID     string          `json:"sessionId"`
 		Update acpNotification `json:"update"`
 	}
-	if json.Unmarshal(raw, &notice) != nil || notice.ID != id {
+	// Before session/new returns, the connection has only one session and its ID is not known.
+	if json.Unmarshal(raw, &notice) != nil || notice.ID == "" || id != "" && notice.ID != id {
 		return acpNotification{}
 	}
 	return notice.Update
@@ -668,7 +671,10 @@ func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
 		}
 	case u.Content.Kind() == '[' || u.Content.Kind() == 'n':
 		var blocks []acpToolContent
-		if json.Unmarshal(u.Content, &blocks) == nil {
+		if json.Unmarshal(u.Content, &blocks) != nil {
+			break
+		}
+		if len(blocks) != 0 || len(u.RawOutput) == 0 {
 			out.text.Reset()
 			for _, block := range blocks {
 				if !block.appendTo(out) {
@@ -676,7 +682,10 @@ func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
 				}
 			}
 			update.Output = new(out.text.String())
+			break
 		}
+		// Clearing content does not clear raw output supplied in the same update.
+		fallthrough
 	case len(u.RawOutput) != 0:
 		var text string
 		if u.RawOutput.Kind() == '"' {
@@ -787,6 +796,7 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, turnEnded
 	if err := p.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
 		return errors.Join(errAcpTransport, err)
 	}
+	var responded bool
 	var denied *time.Timer
 	defer func() {
 		if denied != nil {
@@ -813,14 +823,16 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, turnEnded
 			continue
 		}
 		if packet.Method == "" {
-			if string(packet.ID) != strconv.Itoa(id) {
-				continue // Only the response to this call can end it.
+			if responded || string(packet.ID) != strconv.Itoa(id) {
+				continue // Only the first response to this call can end it.
 			}
+			responded = len(packet.Result) != 0 || len(packet.Error) != 0
 			if len(packet.Error) != 0 {
 				var rpc struct {
-					Code *int `json:"code"`
+					Code    *int    `json:"code"`
+					Message *string `json:"message"`
 				}
-				if len(packet.Result) != 0 || packet.Error.Kind() != '{' || json.Unmarshal(packet.Error, &rpc) != nil || rpc.Code == nil {
+				if len(packet.Result) != 0 || packet.Error.Kind() != '{' || json.Unmarshal(packet.Error, &rpc) != nil || rpc.Code == nil || rpc.Message == nil {
 					return errAcpTransport
 				}
 				if denied != nil {

@@ -47,6 +47,9 @@ while IFS= read -r request; do
       fi ;;
     *'"method":"session/new"'*)
       [ ! -e saved-session ]
+      if [ -e new-busy ]; then
+        update '{"sessionUpdate":"state_update","state":"running"}'
+      fi
       reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
     *'"method":"session/set_config_option"'*'"type":"id"'*'"value":"two"'*)
       if [ -e config-busy ]; then
@@ -85,16 +88,29 @@ while IFS= read -r request; do
         *'"text":"rejected-with-result"'*)
           reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"private rejection detail"},"result":null}'
           continue ;;
+        *'"text":"rejected-no-message"'*)
+          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602}}'
+          continue ;;
+        *'"text":"rejected-null-message"'*)
+          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":null}}'
+          continue ;;
+        *'"text":"rejected-number-message"'*)
+          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":42}}'
+          continue ;;
       esac
       case "$request" in *'"text":"late"'*|*'"text":"late-permission"'*) ;; *'"text":"missing-id"'*) reply '{"jsonrpc":"2.0","id":3,"result":{}}' ;; *) ack ;; esac
       update '{"sessionUpdate":"state_update","state":"running"}'
       case "$request" in
+        *'"text":"duplicate-error"'*)
+          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"duplicate response"}}' ;;
         *'"text":"tool-content-patch"'*)
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"working"}}]}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","title":"Retitled"}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","status":"completed","content":null}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"again"}}]}'
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}' ;;
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":null,"rawOutput":"exit status 1"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[],"rawOutput":"exit status 2"}' ;;
         *'"text":"tool-diff"'*)
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"diff","path":"legacy.txt"},{"type":"diff","changes":[{"path":"new.txt","oldPath":"old.txt"},{"path":"other.txt"}]}]}' ;;
         *'"text":"tool-join"'*)
@@ -132,6 +148,11 @@ while IFS= read -r request; do
     *) exit 1 ;;
   esac
 done
+if [ -e config-busy ]; then
+  # Model a CLI that takes time to save after stdin reaches EOF.
+  /bin/sleep 0.05
+  : > saved-on-eof
+fi
 : > saved-session
 `
 
@@ -309,6 +330,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 	for _, tc := range []struct{ prompt, answer, failure string }{
 		{"snapshot", "fixture answer", ""},
 		{"late", "fixture answer", ""},
+		{"duplicate-error", "fixture answer", ""},
 		{"max-tokens", "", "max_tokens"},
 		{"null-stop", "", "no stop reason"},
 		{"rejected", "", "not inserted"},
@@ -316,6 +338,9 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 		{"rejected-string-code", "", AcpUnknownOutcome},
 		{"rejected-null", "", AcpUnknownOutcome},
 		{"rejected-with-result", "", AcpUnknownOutcome},
+		{"rejected-no-message", "", AcpUnknownOutcome},
+		{"rejected-null-message", "", AcpUnknownOutcome},
+		{"rejected-number-message", "", AcpUnknownOutcome},
 		{"no-end", "", AcpUnknownOutcome},
 		{"missing-id", "", AcpUnknownOutcome},
 	} {
@@ -378,6 +403,23 @@ func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 	}
 }
 
+func TestUserCannotPromptAcpWhenTheNewSessionIsBusy(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that reports running before it answers session/new.
+	a, binding := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "new-busy"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// When the owner sends the first input, Dex binds the CLI session without prompting it.
+	answer, failure := runACPFixture(t, a, &binding, "blocked")
+	if answer != "" || failure != "The CLI session is not idle yet." || binding.ExternalID != "fixture-session" {
+		t.Fatalf("answer=%q, failure=%q, session=%q", answer, failure, binding.ExternalID)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
 func TestUserCannotPromptAcpWhenConfigUpdateMakesTheSessionBusy(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that resumes idle and starts work while changing its model.
@@ -396,6 +438,10 @@ func TestUserCannotPromptAcpWhenConfigUpdateMakesTheSessionBusy(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "configured")); err != nil {
 		t.Fatal(err)
+	}
+	// Then Dex gives the CLI time to save after closing stdin.
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-on-eof")); err != nil {
+		t.Fatalf("CLI did not save on EOF: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected prompt: %v", err)
@@ -447,8 +493,8 @@ func TestUserKeepsAcpToolOutputUntilContentIsCleared(t *testing.T) {
 			shown = append(shown, output)
 		},
 	})
-	// Then omission preserves output, and both explicit clears remove it.
-	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "", "again", ""}) {
+	// Then omission preserves output, and both explicit clears retain any raw output in the same update.
+	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "", "again", "", "exit status 1", "exit status 2"}) {
 		t.Fatalf("answer=%q, failure=%q, tool output=%q", answer, failure, shown)
 	}
 }
