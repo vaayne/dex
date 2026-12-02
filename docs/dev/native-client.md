@@ -123,6 +123,9 @@ Web sidebar clear of the title bar controls and define a window drag area.
 - **Live Activity:** Dex adopts a running Dex activity at startup. It waits
   for the first status before it decides whether work is complete. A workspace
   switch or forget clears the widget and dismisses the running activity at once.
+  On Android 13 or later, Live Updates require notification permission. Dex asks
+  for permission on the first `ask_user` or `notify_user` alert. The user can also
+  enable notifications for Dex in Android app notification settings.
 - **Status links:** On iOS, a widget or Live Activity tap can open a Session.
   Android home-screen widgets also open Sessions. Dex opens the route only
   when the link's workspace tag matches the selected workspace. A tap does

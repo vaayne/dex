@@ -35,6 +35,8 @@ On iPhone or Android, select Dex in the share sheet to add text, links, images, 
 
 Add **Dex Status** where your OS supports widgets. It shows working Sessions and items that need attention. On iPhone, a widget or Live Activity can open the Session in the selected workspace. Android home-screen widgets also support this. On Android, a Live Update tap opens Dex without opening the Session.
 
+On Android 13 or later, Live Updates require notification permission. Dex asks for permission on the first `ask_user` or `notify_user` alert. You can also enable notifications for Dex in Android app notification settings.
+
 ## Open a local workspace
 
 On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the embedded web UI. The WebView sends requests directly to Dex through a native bridge. Local mode does not start an HTTP server, open a TCP port, or use loopback. It does not require a Dex access token.

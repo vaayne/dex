@@ -253,6 +253,14 @@ func TestUserCanCancelLocalQuickAskDuringAFlush(t *testing.T) {
 	_ = api.events(ctx, "/api/events", func(_ engine.Event) {
 		waitQuickAsk(t, flushing)
 		cancel()
+		// Keep the reader in this callback until the handler exits.
+		select {
+		case <-ended:
+		case <-time.After(10 * time.Second):
+			t.Fatal("cancel did not unblock the local SSE flush")
+		}
 	})
-	waitQuickAsk(t, ended)
+	if ctx.Err() == nil {
+		t.Fatal("the stream did not deliver the snapshot")
+	}
 }
