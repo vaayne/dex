@@ -90,6 +90,25 @@ func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv s
 	return peer, route, writeWeb, err
 }
 
+// CheckNotifySend returns the reason a caller cannot send, before a tool policy can ask for approval.
+func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (string, error) {
+	conv, source, err := toolSource(ctx, s.q, r)
+	if err != nil {
+		return "", err
+	}
+	return notifySendDenial(conv, source), nil
+}
+
+func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
+	if conv.ParentID.Valid || source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
+		return "this session can only use notify_user with publishOnly: true"
+	}
+	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
+		return "dream sessions cannot notify the user"
+	}
+	return ""
+}
+
 func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (string, error) {
 	if strings.TrimSpace(a.Content) == "" || a.PublishOnly {
 		return "", errors.New("notify_user requires non-empty content to send")
@@ -98,11 +117,8 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	if err != nil {
 		return "", err
 	}
-	if conv.ParentID.Valid || source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
-		return "", errors.New("this session can only use notify_user with publishOnly: true")
-	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return "", errors.New("dream sessions cannot notify the user")
+	if reason := notifySendDenial(conv, source); reason != "" {
+		return "", errors.New(reason)
 	}
 	eventID := "notify:" + r.Key
 	final := boolPtrOrTrue(a.Final)

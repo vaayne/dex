@@ -17,6 +17,24 @@ const toolGateFailed = "Dex could not check the tool policies for this call. Not
 // after an allow, or after an ask and the Owner's approval of the same call in the same Session.
 func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Service) engine.ToolGate {
 	return func(ctx context.Context, call engine.GateCall) (string, error) {
+		var caller engine.TaskContext
+		if call.Tool == "notify_user" {
+			publishOnly, _ := call.Arguments["publishOnly"].(bool)
+			if !publishOnly {
+				var err error
+				caller, err = call.Context(ctx)
+				if err != nil {
+					return gateFailure(ctx, call, err)
+				}
+				reason, err := sessions().CheckNotifySend(ctx, caller)
+				if err != nil {
+					return gateFailure(ctx, call, err)
+				}
+				if reason != "" {
+					return reason, nil
+				}
+			}
+		}
 		decision, err := plugins().CheckTool(ctx, pluginhost.ToolCheck{BotID: call.BotID(), Tool: call.Tool, Arguments: call.Arguments, Nested: call.Nested})
 		if err != nil {
 			return gateFailure(ctx, call, err)
@@ -27,9 +45,11 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 			if call.Nested {
 				return "A tool policy asks the Owner about this call, and a code mode script cannot ask. Call " + call.Tool + " directly. Nothing ran.", nil
 			}
-			r, err := call.Context(ctx)
-			if err != nil {
-				return gateFailure(ctx, call, err)
+			if caller.SourceRequestID == "" {
+				caller, err = call.Context(ctx)
+				if err != nil {
+					return gateFailure(ctx, call, err)
+				}
 			}
 			approval := session.ToolApproval{Tool: call.Tool, Digest: call.Digest, Reason: decision.Reason, Arguments: "(hidden)"}
 			if b := decision.Binding; b != nil {
@@ -40,7 +60,7 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 					approval.Arguments = string(data)
 				}
 			}
-			approved, reason, err := sessions().ToolApprove(ctx, r, approval)
+			approved, reason, err := sessions().ToolApprove(ctx, caller, approval)
 			if err != nil {
 				return gateFailure(ctx, call, err)
 			}
