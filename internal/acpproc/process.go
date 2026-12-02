@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-const SaveGrace = 250 * time.Millisecond
-
 type Spec struct {
 	Program string
 	Args    []string
@@ -65,7 +63,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		defer unwatch()
 		if graceful && ctx.Err() == nil {
 			_ = stdin.Close()
-			grace := time.NewTimer(SaveGrace)
+			grace := time.NewTimer(250 * time.Millisecond)
 			defer grace.Stop()
 			select {
 			case <-ctx.Done():

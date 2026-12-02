@@ -1,7 +1,6 @@
 package outbound
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -16,14 +15,15 @@ type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.Reader
 
-	client  *Client
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
-	started chan SpawnedParams
-	output  *byteQueue
-	done    chan struct{}
-	result  SpawnResult
-	err     error
+	client      *Client
+	ctx         context.Context
+	cancel      context.CancelCauseFunc
+	started     chan SpawnedParams
+	output      *byteQueue
+	outputEnded bool
+	done        chan struct{}
+	result      SpawnResult
+	err         error
 }
 
 // Spawn starts the CLI and waits for the machine to accept its stdin.
@@ -40,8 +40,9 @@ func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error
 	}
 	go func() {
 		p.err = c.run(callCtx, MethodSpawn, &params, &p.result, nil, p)
-		close(p.output.chunks)
 		close(p.done)
+		// run has removed the call. The socket handler can no longer close stdout.
+		p.endOutput()
 		cancel(nil)
 	}()
 
@@ -63,13 +64,13 @@ func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}
-	input := &processInput{p: p, id: started.Identity, writes: make(chan inputWrite)}
-	p.Pgid, p.Stdin, p.Stdout = started.Pgid, input, &processOutput{p: p}
-	go input.run()
+	p.Pgid = started.Pgid
+	p.Stdin = &processInput{p: p, id: started.Identity}
+	p.Stdout = &processOutput{p: p}
 	return p, nil
 }
 
-// Wait returns the final result without waiting for a reader to consume stdout.
+// Wait returns the final result. For a normal stop, close stdin or read stdout to EOF.
 func (p *Process) Wait() (SpawnResult, error) {
 	<-p.done
 	return p.result, p.err
@@ -78,12 +79,14 @@ func (p *Process) Wait() (SpawnResult, error) {
 // Kill asks the machine to stop the process. Wait confirms that the call ended.
 func (p *Process) Kill() { p.cancel(nil) }
 
-func (p *Process) streamError() error {
-	select {
-	case <-p.done:
-		return p.err
-	default:
+func (p *Process) endOutput() {
+	if !p.outputEnded {
+		p.outputEnded = true
+		close(p.output.chunks)
 	}
+}
+
+func (p *Process) streamError() error {
 	cause := context.Cause(p.ctx)
 	select {
 	case <-p.done:
@@ -128,7 +131,14 @@ func (c *Client) handleProcess(req *jsonrpc2.Request) {
 		default:
 		}
 	case MethodStdout:
-		if len(packet.Data) == 0 || len(packet.Data) > maxSpawnChunk {
+		if p.outputEnded {
+			return
+		}
+		if len(packet.Data) == 0 {
+			p.endOutput()
+			return
+		}
+		if len(packet.Data) > maxSpawnChunk {
 			p.cancel(errors.New("invalid runner output chunk"))
 			return
 		}
@@ -169,7 +179,10 @@ func (r *processOutput) Read(b []byte) (int, error) {
 			}
 		}
 		if !ok {
-			if _, err := r.p.Wait(); err != nil {
+			if err := r.p.streamError(); err != nil {
+				return 0, err
+			}
+			if err := r.p.Stdin.Close(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
 				return 0, err
 			}
 			return 0, io.EOF
@@ -182,14 +195,8 @@ func (r *processOutput) Read(b []byte) (int, error) {
 type processInput struct {
 	p      *Process
 	id     Identity
-	writes chan inputWrite
 	mu     sync.Mutex
 	closed bool
-}
-
-type inputWrite struct {
-	params InputParams
-	done   chan error
 }
 
 func (w *processInput) Write(data []byte) (int, error) {
@@ -201,7 +208,7 @@ func (w *processInput) Write(data []byte) (int, error) {
 	var written int
 	for len(data) > 0 {
 		n := min(len(data), maxSpawnChunk)
-		if err := w.send(InputParams{Identity: w.id, Data: bytes.Clone(data[:n])}); err != nil {
+		if err := w.send(InputParams{Identity: w.id, Data: data[:n]}); err != nil {
 			return written, err
 		}
 		written += n
@@ -220,53 +227,18 @@ func (w *processInput) Close() error {
 	return w.send(InputParams{Identity: w.id, EOF: true})
 }
 
-func (w *processInput) endError() error {
+func (w *processInput) send(params InputParams) error {
 	if err := w.p.streamError(); err != nil {
 		return err
 	}
-	return io.ErrClosedPipe
-}
-
-// JSON-RPC writes can wait on the session send lock. Keep one write off the
-// caller's goroutine so cancel and disconnect can release the caller at once.
-func (w *processInput) send(params InputParams) error {
-	write := inputWrite{params: params, done: make(chan error, 1)}
 	select {
-	case w.writes <- write:
 	case <-w.p.done:
-		return w.endError()
-	case <-w.p.ctx.Done():
-		return w.endError()
+		return io.ErrClosedPipe
+	default:
 	}
-	select {
-	case err := <-write.done:
-		return err
-	case <-w.p.done:
-		return w.endError()
-	case <-w.p.ctx.Done():
-		return w.endError()
+	if err := w.p.client.conn.Notify(w.p.ctx, MethodInput, params); err != nil {
+		w.p.client.Close()
+		return errors.Join(ErrUnknown, err)
 	}
-}
-
-func (w *processInput) run() {
-	for {
-		select {
-		case write := <-w.writes:
-			if w.p.ctx.Err() != nil {
-				return
-			}
-			err := w.p.client.conn.Notify(w.p.ctx, MethodInput, write.params)
-			if err != nil {
-				err = errors.Join(ErrUnknown, err)
-				w.p.cancel(err)
-				w.p.client.Close()
-			}
-			write.done <- err
-			if err != nil || write.params.EOF {
-				return
-			}
-		case <-w.p.ctx.Done():
-			return
-		}
-	}
+	return nil
 }

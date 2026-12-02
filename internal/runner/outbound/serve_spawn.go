@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/recally-io/dex/internal/acpproc"
@@ -79,11 +78,9 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	}
 
 	inputDone, outputDone := make(chan struct{}), make(chan struct{})
-	inputCtx, stopInput := context.WithCancel(ctx)
-	defer stopInput()
 	go func() {
 		defer close(inputDone)
-		if err := writeSpawnInput(inputCtx, proc.Stdin, input); err != nil && !errors.Is(err, os.ErrClosed) {
+		if err := writeSpawnInput(ctx, proc.Stdin, input); err != nil && !errors.Is(err, os.ErrClosed) {
 			call.stop(fmt.Errorf("cannot write ACP input: %w", err))
 		}
 	}()
@@ -99,22 +96,8 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	case <-ctx.Done():
 	case <-inputDone:
 		graceful = true
-	case <-outputDone:
-		// Stdout can close just before exit. Give the CLI time to exit on its own.
-		grace := time.NewTimer(acpproc.SaveGrace)
-		defer grace.Stop()
-		select {
-		case <-ctx.Done():
-		case <-inputDone:
-			graceful = true
-		case <-grace.C:
-		}
 	}
 	result := SpawnResult{GroupGone: proc.Stop(graceful), ExitCode: proc.ExitCode()}
-	m.mu.Lock()
-	call.input = nil
-	m.mu.Unlock()
-	stopInput()
 	<-inputDone
 	<-outputDone
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
@@ -151,7 +134,10 @@ func sendSpawnOutput(ctx context.Context, conn *jsonrpc2.Conn, id Identity, stdo
 			}
 		}
 		if err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) {
+			if errors.Is(err, io.EOF) {
+				return conn.Notify(ctx, MethodStdout, StdoutParams{Identity: id})
+			}
+			if errors.Is(err, os.ErrClosed) {
 				return nil
 			}
 			return fmt.Errorf("cannot read ACP output: %w", err)
