@@ -208,7 +208,6 @@ func newACPFixture(t *testing.T) (*Bots, AcpBinding) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding.ProviderID = "fixture"
 	binding.Command = program
 	return a, binding
 }

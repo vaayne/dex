@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/runner"
 )
 
 // AcpUnknownOutcome warns that a sent prompt may have changed the project.
@@ -37,10 +38,11 @@ var (
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
-	ProviderID, Command, HostKey, Cwd, ExternalID string
-	ModelID, ThinkingLevel, Mode                  string
-	CreationStarted                               bool
-	ProcessGroup                                  int
+	Command, HostKey, Cwd, ExternalID      string
+	ModelID, ThinkingLevel, Mode, RunnerID string
+	remote                                 *remoteAcpLauncher
+	CreationStarted                        bool
+	ProcessGroup                           int
 }
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
@@ -102,37 +104,53 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", "ACP session creation was not confirmed. Start a new session."
 	}
-	pin, err := a.PinAcp(ctx, binding.Cwd)
-	if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
-		return "", "The original local ACP host, home, or project directory is unavailable."
-	}
-	if old := binding.ProcessGroup; old != 0 {
-		if acpproc.GroupExists(old) {
-			return "", "The previous ACP process has not exited. Check the project and the original process before sending a new message."
+	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
+	var launcher acpLauncher
+	if remote {
+		verified, err := a.verifyRemoteAcpTurn(ctx, binding)
+		if err != nil {
+			return "", err.Error()
 		}
-		if err := setGroup(ctx, old, 0); err != nil {
-			return "", "Could not clear the previous ACP process record."
+		launcher = verified
+	} else {
+		pin, err := a.PinAcp(ctx, binding.Cwd)
+		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
+			return "", "The original local ACP host, home, or project directory is unavailable."
 		}
-	}
-	path := a.Catalog.acpPath(binding.Cwd)
-	program, err := acpproc.FindProgram(binding.Command, path)
-	if err != nil {
-		return "", "ACP executable not found. Check the CLI path on the Dex host."
+		if old := binding.ProcessGroup; old != 0 {
+			if acpproc.GroupExists(old) {
+				return "", acpPreviousProcess
+			}
+			if err := setGroup(ctx, old, 0); err != nil {
+				return "", "Could not clear the previous ACP process record."
+			}
+			binding.ProcessGroup = 0
+		}
+		local, err := a.localAcpLauncher(binding)
+		if err != nil {
+			return "", "ACP executable not found. Check the CLI path on the Dex host."
+		}
+		launcher = local
 	}
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.config.AcpTimeout, 30*time.Minute))
 	defer cancel()
-	env := []string{"HOME=" + a.config.Home, "PATH=" + strings.Join(path, string(os.PathListSeparator))}
-	for _, key := range []string{"TMPDIR", "USER", "LOGNAME", "LANG"} {
-		if value := a.config.BaseEnv[key]; value != "" {
-			env = append(env, key+"="+value)
-		}
-	}
-	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: acpproc.Args(program), Cwd: binding.Cwd, Env: env})
+	proc, err := launcher.start(ctx, binding)
 	if err != nil {
+		if remote {
+			return "", remoteAcpStartFailure(err)
+		}
 		return "", "Could not start the local ACP CLI."
 	}
-	group := proc.Pgid
-	p := acpRPC{out: proc.Stdin, in: bufio.NewReader(proc.Stdout), cancel: cancel}
+	group := proc.pgid
+	// A crash before this write leaves no process that saw an ACP request.
+	if err := setGroup(ctx, binding.ProcessGroup, group); err != nil {
+		proc.stop(false)
+		if remote {
+			return "", "Could not save the ACP process record. No prompt was sent."
+		}
+		return "", "Could not save the local ACP process record. No prompt was sent."
+	}
+	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
 	saveOnEOF := false
 	defer func() {
 		var drained chan struct{}
@@ -143,7 +161,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 				_, _ = io.Copy(io.Discard, p.in)
 			}()
 		}
-		groupGone := proc.Stop(saveOnEOF)
+		groupGone := proc.stop(saveOnEOF)
 		if drained != nil {
 			<-drained
 		}
@@ -153,10 +171,6 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			_ = setGroup(cleanup, group, 0)
 		}
 	}()
-	// A crash before this write leaves no process that saw an ACP request.
-	if err := setGroup(ctx, 0, group); err != nil {
-		return "", "Could not save the local ACP process record. No prompt was sent."
-	}
 	if err := p.initialize(); err != nil {
 		return "", acpFailure(err, "The CLI did not initialize with ACP v2. Check the CLI and its login.")
 	}
@@ -171,7 +185,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
-				return "", acpLoginRequired + " Then start a new Dex Session."
+				return "", acpLoginMessage(remote) + " Then start a new Dex Session."
 			}
 			return "", acpFailure(err, "ACP session creation was not confirmed. Start a new session.")
 		}

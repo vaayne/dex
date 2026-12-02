@@ -81,12 +81,19 @@ Channel, Automation, and Dream inputs use `followUp`.
 In **Settings → Providers → Add provider**, select **Local CLI**. Dex lists
 known CLIs on the host PATH without starting them. Select **Add** next to an
 installed CLI to save it and list its models. For an unlisted CLI, open
-**Add custom CLI**. Enter a trusted executable name from the host PATH or an
-absolute path. Do not include spaces or arguments.
+**Add custom CLI**. Enter a trusted executable name from the Runner's PATH or an
+absolute path on the Runner. Do not include spaces or arguments.
+
+The provider's Runner controls where its CLI runs. The settings API accepts
+`runnerId` for a custom ACP provider and for **Load models**. An empty ID selects
+Local. An Outbound Machine needs a `dex-agent` with the `spawn` capability.
+SSH and E2B do not support ACP. Dex detects known CLIs only on the Dex host.
 
 Dex uses the CLI's ACP startup command. For an unlisted CLI it uses the
-`acp` subcommand. The CLI runs with the Dex host user's permissions and CLI
-login. Dex does not use a shell, base URL, or API key.
+`acp` subcommand. The CLI uses the Runner account's permissions and CLI login.
+On a Machine, the agent resolves the command on the account's login PATH.
+Dex does not send environment variables. Dex does not use a shell, base URL,
+or API key.
 
 Select **Load models** to check the CLI. Dex requires ACP v2 with session
 support. If the CLI does not support ACP v2, update the CLI or its ACP adapter.
@@ -95,26 +102,33 @@ command under the same provider ID to keep existing Session bindings. Automatic
 detection does not change a saved command. A CLI session created with an ACP v1
 adapter might not resume with an ACP v2 adapter.
 
-With **All models** enabled, saving runs the same check and opens a temporary
-CLI session to get models, thinking levels, and modes. Dex registers
-`<provider-id>/default` only if the CLI opens the session and reports no model
-option. If the CLI requires login, log in on the Dex host and try **Load models**
-again. You can also register explicit model IDs without discovery.
+With **All models** enabled, saving runs the same check and opens a CLI session
+in a temporary directory on the Runner. Dex reads models, thinking levels,
+and modes. Dex registers `<provider-id>/default` only if the CLI opens the
+session and reports no model option. If the CLI requires login, log in on the
+Runner and try **Load models** again. On Local, you can register explicit model
+IDs without discovery. On a Machine, explicit IDs filter the discovered models.
+At startup, Dex gives the Machine up to 10 seconds to connect before it
+reports the Runner as offline. If the Machine connects after that, use
+**Load models** and save the provider to refresh the catalog.
 
 Main, separate Web Sessions, channel input to Main, and child Sessions can
-use an ACP model. Automation Sessions can also use one. ACP requires the
-Local Runner. If the Session has no project, Dex uses the Bot's workspace
-under `<data dir>/agents/<bot-id>/workspace`.
+use an ACP model. Automation Sessions can also use one. The Session's effective
+Runner must match the provider's Runner. If the Session has no project, Dex
+uses the Bot's workspace. For Local, the path is
+`<data dir>/agents/<bot-id>/workspace`. For a Machine, the path is
+`workspaces/<bot-id>/workspace` next to the workspace that the agent reports.
 
 The first ACP turn binds the Dex Session to one CLI Session and pins the
-provider, Local Runner, and canonical project path. Dex calls `session/resume`
+provider, Runner, and canonical project path. Dex calls `session/resume`
 to check the state of the new session before sending a prompt. Later turns
 start a new CLI process and resume the saved ID on the same host and user home.
 Dex does not request history replay, including after a restart.
 If the CLI session is not idle, Dex does not send the prompt. If the CLI cannot
 find the original session, Dex keeps the binding. Start a new Dex Session in
-this case. If the CLI requires login on the first turn, log in on the Dex host
-and then start a new Dex Session.
+this case. If the CLI requires login on the first turn, log in on the Runner
+and then start a new Dex Session. An offline Machine blocks its ACP turns.
+Dex does not use a different Runner or recreate a missing bound directory.
 
 In the Web composer, use the model picker to change the model or thinking level. If the provider
 reports modes, use the mode menu to select one. These controls stay available
@@ -124,11 +138,13 @@ options. The locked Session does not support Clear,
 Compact, Fork, or Retry. One follow-up can wait in the native queue while the
 CLI runs. ACP does not support steering an active turn.
 
-Dex saves the CLI process group before it sends requests. After a crash,
-Dex blocks the next CLI launch if that process group still exists. Dex does
-not signal a saved group because the system can reuse its ID. If the outcome
-of an earlier prompt is unknown, Dex does not replay it. Check the project
-before sending a new message.
+Dex saves the CLI process group before it sends requests. On a Machine, Dex
+keeps the group record if the agent cannot confirm that the group is gone. Dex
+blocks the next CLI launch if that process group still exists. Dex does not
+signal a saved group because the system can reuse its ID. On a Machine,
+Dex uses one connection for each turn. If that connection ends, Dex does not
+reattach to the CLI. If the outcome of an earlier prompt is unknown, Dex does
+not replay it. Check the project before sending a new message.
 
 Dex waits for the CLI to accept the prompt and for the CLI session to return to
 `idle` from `running` or `requires_action`. The order of the two signals can

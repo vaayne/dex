@@ -1,0 +1,318 @@
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"uuid"
+
+	"github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/runner/outbound"
+)
+
+const acpSettingsPath = "/api/settings/providers/" + acpProviderID
+
+func assertACPRequestError(t *testing.T, d *dex, method, path string, body any, want int, message string) {
+	t.Helper()
+	status, raw := d.call(t, method, path, body)
+	if status != want || !strings.Contains(raw, message) {
+		t.Fatalf("%s %s: %d %s; want %d and %q", method, path, status, raw, want, message)
+	}
+}
+
+func machineACPInput(t *testing.T, m *machine) map[string]string {
+	t.Helper()
+	program := filepath.Join(m.state, "fixture-cli")
+	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"api": "acp", "command": program, "runnerId": m.envID}
+}
+
+func saveMachineACP(t *testing.T, d *dex, m *machine, input map[string]string) api.Provider {
+	t.Helper()
+	var saved api.Provider
+	d.must(t, http.MethodPut, acpSettingsPath, input, &saved)
+	if saved.Error != nil || saved.RunnerId == nil || *saved.RunnerId != m.envID || !slices.Contains(d.models(t), acpProviderID+"/model-a") {
+		t.Fatalf("Machine provider: %+v, error: %v", saved, saved.Error)
+	}
+	return saved
+}
+
+func machineACP(t *testing.T) (*dex, *machine) {
+	t.Helper()
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	saveMachineACP(t, d, m, machineACPInput(t, m))
+	return d, m
+}
+
+func connectACPAgent(t *testing.T, d *dex, m *machine, hostKey, loginPath string) {
+	t.Helper()
+	ws, err := m.dial(d, m.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	m.ws, m.done = ws, done
+	go func() {
+		defer close(done)
+		local := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")})
+		_ = outbound.ServeWithInfo(t.Context(), ws, local, outbound.Ready{AcpHostKey: hostKey}, loginPath)
+	}()
+	m.waitOnline(d, true)
+}
+
+func newMachineACPSession(t *testing.T, d *dex, runnerID, project string) int64 {
+	t.Helper()
+	id := d.newSession(t).ID
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	if runnerID != "" {
+		d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": runnerID}, nil)
+	}
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	if project != "" {
+		d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+	}
+	return id
+}
+
+func waitACPFailure(t *testing.T, d *dex, id, reason string) {
+	t.Helper()
+	q := sqlc.New(sessionDB(t, d))
+	eventually(t, "ACP failure: "+reason, func() (bool, any) {
+		receipt, err := q.GetSubmission(t.Context(), id)
+		return err == nil && receipt.Status == "unanswered" && receipt.Reason.String == reason, receipt
+	})
+}
+
+func TestUserListsAcpModelsOnAMachine(t *testing.T) {
+	t.Parallel()
+	// Given a CLI on a connected Machine.
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	connectACPAgent(t, d, m, "fixture-host", m.state+string(os.PathListSeparator)+os.Getenv("PATH"))
+	input := machineACPInput(t, m)
+	input["command"] = filepath.Base(input["command"])
+
+	// When the user loads the models and saves the provider, both list the CLI models.
+	var listed api.ProviderModelList
+	d.must(t, http.MethodPost, "/api/settings/provider-models", input, &listed)
+	if !slices.Contains(listed.Models, api.ProviderModel{Id: "model-a", Name: "Model A"}) {
+		t.Fatalf("preview models: %+v", listed.Models)
+	}
+	saved := saveMachineACP(t, d, m, input)
+	if saved.AcpModes == nil || !slices.ContainsFunc(*saved.AcpModes, func(mode api.ACPMode) bool { return mode.ID == "auto" }) {
+		t.Fatalf("Machine provider modes: %+v", saved.AcpModes)
+	}
+}
+
+func TestUserListsAcpModelsAfterMachineReconnectsAtStartup(t *testing.T) {
+	t.Parallel()
+	// Given a saved Machine provider and a stopped agent connection.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	saveMachineACP(t, d, m, machineACPInput(t, m))
+	m.disconnect()
+	d.stop()
+
+	// When Dex starts before the agent, startup discovery waits for the reconnect.
+	d = startDex(t, dir, "")
+	m.waitOnline(d, false)
+	m.connect(d)
+
+	// Then the saved provider lists its models without a new save.
+	eventually(t, "ACP models after reconnect", func() (bool, any) {
+		var settings api.Settings
+		d.must(t, http.MethodGet, "/api/settings", nil, &settings)
+		for _, p := range settings.Providers {
+			if p.Id == acpProviderID && p.Error != nil {
+				t.Fatalf("startup discovery: %s", *p.Error)
+			}
+		}
+		models := d.models(t)
+		return slices.Contains(models, acpProviderID+"/model-a"), models
+	})
+}
+
+func TestUserStreamsAcpTextFromAMachine(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that pauses after its first text update.
+	d, m := machineACP(t)
+	project := t.TempDir()
+	gate := filepath.Join(project, "acp-release")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release.Close()
+	id := newMachineACPSession(t, d, m.envID, project)
+
+	// When the user sends a prompt, text arrives before the CLI finishes.
+	w := d.watch(t, id)
+	d.send(t, id, "stream")
+	w.until(t, "live text from the Machine", func(tr *transcript) bool {
+		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "assistant" && it.Text == "Found "
+		})
+	})
+	if _, err := fmt.Fprint(release, "release\nrelease\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "confirmed answer from the Machine", answered("Found a note."))
+}
+
+func TestUserResumesAcpSessionOnAMachine(t *testing.T) {
+	t.Parallel()
+	// Given a completed turn in the bot workspace on a Machine.
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	w := d.watch(t, id)
+	d.send(t, id, "first")
+	w.until(t, "first reply", answered("new: first"))
+	workspace := m.botWorkspace("default")
+
+	// When the agent reconnects, the next turn resumes the same CLI session.
+	m.disconnect()
+	m.connect(d)
+	d.send(t, id, "second")
+	w.until(t, "resumed reply", answered("loaded: second"))
+	log, err := os.ReadFile(filepath.Join(workspace, "acp-prompts"))
+	if err != nil || string(log) != "first\nsecond\n" {
+		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
+	}
+}
+
+func TestUserCannotUseAnAcpProviderOnTheWrongRunner(t *testing.T) {
+	t.Parallel()
+	// Given a Session on Local and a provider that requires Laptop.
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, "", "")
+	path := fmt.Sprintf("/api/bots/default/sessions/%d/messages", id)
+
+	// Dex rejects the message before it admits a submission.
+	assertACPRequestError(t, d, http.MethodPost, path, map[string]string{
+		"id": uuid.NewV7().String(), "text": "wrong Runner",
+	}, http.StatusForbidden, "ACP provider requires the Runner Laptop")
+	if _, err := os.Stat(filepath.Join(m.botWorkspace("default"), "acp-prompts")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected Machine prompts: %v", err)
+	}
+
+	// Dex also rejects SSH as a provider Runner.
+	var ssh apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "SSH", "kind": "ssh", "config": map[string]string{"host": "remote.invalid", "user": "dev"},
+	}, &ssh, http.StatusCreated)
+	assertACPRequestError(t, d, http.MethodPut, acpSettingsPath, map[string]string{
+		"api": "acp", "command": "fixture-cli", "runnerId": ssh.ID,
+	}, http.StatusBadRequest, "ACP is not supported on this Runner")
+}
+
+func TestUserSeesOfflineAcpRunnerOnFirstTurn(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	m.disconnect()
+	m.waitOnline(d, false)
+	waitACPFailure(t, d, d.send(t, id, "offline"), "Runner is offline")
+}
+
+func TestUserMustUpdateAnOldAgentToUseAcp(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	m.disconnect()
+	m.waitOnline(d, false)
+	ws, err := m.dial(d, m.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	// An old agent sends Ready without the spawn capability.
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"ready","params":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	m.waitOnline(d, true)
+	waitACPFailure(t, d, d.send(t, id, "old agent"), "Update dex-agent on Laptop to use ACP")
+}
+
+func TestUserCannotResumeAcpOnAChangedHost(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "first answer", answered("new: first"))
+	m.disconnect()
+	m.waitOnline(d, false)
+
+	connectACPAgent(t, d, m, "changed-host", "")
+	waitACPFailure(t, d, d.send(t, id, "wrong host"), "The original ACP host, home, or project directory is unavailable.")
+	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
+	if err != nil || string(log) != "first\n" {
+		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
+	}
+}
+
+func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
+	t.Parallel()
+	// Given a Session with a saved group that outlived its agent.
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "first answer", answered("new: first"))
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "read -r release && test \"$release\" = release")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pgid := cmd.Process.Pid
+	defer func() {
+		if cmd.ProcessState == nil {
+			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			_ = cmd.Wait()
+		}
+	}()
+	q := sqlc.New(sessionDB(t, d))
+	rows, err := q.SetAcpProcessGroup(t.Context(), sqlc.SetAcpProcessGroupParams{SessionID: id, NextGroup: int64(pgid)})
+	if err != nil || rows != 1 {
+		t.Fatalf("save leftover process group: %d rows, %v", rows, err)
+	}
+
+	// The next turn refuses to run and leaves the group alive.
+	waitACPFailure(t, d, d.send(t, id, "blocked"), "The previous ACP process has not exited. Check the project and the original process before sending a new message.")
+	if _, err := fmt.Fprintln(stdin, "release"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("leftover group did not exit on its own: %v", err)
+	}
+	binding, err := q.GetAcpBinding(t.Context(), id)
+	if err != nil || binding.ProcessGroup != int64(pgid) {
+		t.Fatalf("saved group after blocked turn: %d, %v", binding.ProcessGroup, err)
+	}
+	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
+	if err != nil || string(log) != "first\n" {
+		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
+	}
+	d.send(t, id, "after exit")
+	d.watch(t, id).until(t, "resumed after group exit", answered("loaded: after exit"))
+}

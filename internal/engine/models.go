@@ -15,16 +15,18 @@ import (
 
 	"github.com/MichaelKinsy/PiG/ai"
 	_ "github.com/MichaelKinsy/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
+	"github.com/recally-io/dex/internal/runner"
 )
 
 type ProviderSettings struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	API     string   `json:"api"`
-	BaseURL string   `json:"baseUrl"`
-	APIKey  string   `json:"apiKey"`
-	Command string   `json:"command,omitempty"`
-	Models  []string `json:"models"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	API      string   `json:"api"`
+	BaseURL  string   `json:"baseUrl"`
+	APIKey   string   `json:"apiKey"`
+	Command  string   `json:"command,omitempty"`
+	RunnerID string   `json:"runnerId,omitempty"`
+	Models   []string `json:"models"`
 }
 type ProviderInfo struct {
 	ID     string `json:"id"`
@@ -32,7 +34,7 @@ type ProviderInfo struct {
 	Source string `json:"source,omitempty"`
 }
 
-// ACPMode is an execution mode that a local ACP provider offers.
+// ACPMode is an execution mode that an ACP provider offers.
 type ACPMode struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -51,6 +53,7 @@ type Catalog struct {
 	Models          *ai.Models
 	credentials     *ai.InMemoryCredentialStore
 	hostEnv         *toolEnv
+	acpRunners      *runner.Runners
 	onDiscoveryDone func()
 	custom          map[string]*providerRegistration
 	closed          bool
@@ -96,6 +99,13 @@ func (d *Discovery) Wait(ctx context.Context) (map[string]string, error) {
 	case <-d.done:
 		return d.failures, d.err
 	}
+}
+
+type startupDiscoveryKey struct{}
+
+// ConfigureStartup registers providers and gives Machine probes time to connect.
+func (c *Catalog) ConfigureStartup(ctx context.Context, providers []ProviderSettings) (*Discovery, error) {
+	return c.ConfigureAsync(context.WithValue(ctx, startupDiscoveryKey{}, true), providers)
 }
 
 // ConfigureAsync registers credentials and static models before returning.
@@ -171,7 +181,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
 		c.custom[p.ID] = registration
 		c.Models.SetProvider(c.configuredProvider(registration)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
-		if len(p.Models) > 0 {
+		if p.staticModels() {
 			close(discovery.done)
 			cancel()
 			continue
@@ -211,7 +221,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && slices.Equal(a.Models, b.Models)
+	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.
@@ -340,10 +350,11 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		}
 		return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: key}, Source: "settings"}, nil
 	}}}}
-	for _, id := range p.Models {
-		opts.Models = append(opts.Models, customModel(p, id))
-	}
-	if len(p.Models) == 0 {
+	if p.staticModels() {
+		for _, id := range p.Models {
+			opts.Models = append(opts.Models, customModel(p, id))
+		}
+	} else {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
 			models, modes, err := c.fetchModels(refresh.Signal, p)
 			if len(modes) > 0 {
@@ -365,6 +376,14 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		}
 	}
 	return provider
+}
+
+func (p ProviderSettings) remoteACP() bool {
+	return p.API == "acp" && p.RunnerID != "" && p.RunnerID != runner.LocalID
+}
+
+func (p ProviderSettings) staticModels() bool {
+	return len(p.Models) > 0 && !p.remoteACP()
 }
 
 // ListedModel is a model that a custom provider endpoint lists.

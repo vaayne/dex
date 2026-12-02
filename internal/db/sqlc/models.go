@@ -363,6 +363,7 @@ type Provider struct {
 	Models    string `json:"models"`
 	CreatedAt int64  `json:"created_at"`
 	Command   string `json:"command"`
+	RunnerID  string `json:"runner_id"`
 }
 
 type Question struct {

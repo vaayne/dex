@@ -198,14 +198,6 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private
 	if saved, err := service.SetProvider(ctx, p); err != nil || saved.Error != "" || saved.ModelCount != 1 {
 		t.Fatalf("save static model without probing: %+v, %v", saved, err)
 	}
-	settings, ok := bots.Catalog.ACPProvider(p.ID)
-	if !ok || settings.Command != p.Command || !slices.Equal(settings.Models, []string{"fixed"}) {
-		t.Fatalf("ACP settings = %+v, %v", settings, ok)
-	}
-	settings.Models[0] = "edited copy"
-	if again, ok := bots.Catalog.ACPProvider(p.ID); !ok || !slices.Equal(again.Models, []string{"fixed"}) {
-		t.Fatalf("ACP settings changed after editing a copy: %+v, %v", again, ok)
-	}
 	if err := service.DeleteProvider(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}

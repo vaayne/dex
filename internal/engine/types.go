@@ -140,6 +140,7 @@ type Config struct {
 	FakeInputSuffix string
 	BashTimeout     time.Duration
 	AcpTimeout      time.Duration
+	AcpRunners      *runner.Runners
 	// AcpTurn runs or recovers the claimed ACP turn for one admitted request.
 	AcpTurn func(ctx context.Context, ref Ref, requestID string, stream AcpStream) (answer, failure string)
 	// Extensions supplies application extensions at bot open and reload. ctx ends with the open.
