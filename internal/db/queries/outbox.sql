@@ -47,11 +47,13 @@ INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission
     kind, peer, channel_context, body, created_at, deliver_after)
 SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.session_id, o.source_submission_id,
     'file', o.peer, o.channel_context, @name, o.created_at, o.deliver_after
-FROM outbox_messages o WHERE o.id = @notification_id;
+FROM outbox_messages o WHERE o.id = @notification_id AND o.status = 'pending';
 
--- name: InsertNotificationFileSnapshot :exec
+-- name: InsertNotificationFileSnapshot :execrows
+-- A pairing trigger can fail the file row before the snapshot exists.
 INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
-VALUES (@id, @bot_id, @operation_key, @submission_id, @outbox_id, @name, @mime_type, @body);
+SELECT @id, @bot_id, @operation_key, @submission_id, @outbox_id, @name, @mime_type, @body
+WHERE EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = @outbox_id AND o.status = 'pending');
 
 -- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?;

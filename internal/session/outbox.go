@@ -98,7 +98,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	if err != nil {
 		return "", err
 	}
-	if conv.ParentID.Valid || strings.HasPrefix(conv.ChannelKey, "automation:") {
+	if conv.ParentID.Valid || source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
 		return "", errors.New("this session can only use notify_user with publishOnly: true")
 	}
 	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
@@ -172,12 +172,15 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	}
 	var webBody string
 	body := a.Content
-	nativeFile := a.Path != "" && peer != "" && s.channelRoute(peer).Files
+	// Keep empty artifacts in Dex. An empty workspace read may yield nil bytes,
+	// and a native upload need not accept a zero-byte file.
+	nativeFile := a.Path != "" && len(artifact.Body) > 0 && peer != "" && s.channelRoute(peer).Files
 	if a.Path != "" {
-		// Keep the link first so it survives truncation of a long channel message.
-		webBody = artifact.URL + "\n\n" + a.Content
+		webBody = "[Download artifact](<" + artifact.URL + ">)\n\n" + a.Content
 		if !nativeFile {
-			body = webBody
+			// Keep the reference first so it survives truncation. A relative URL
+			// is not a link outside Dex, and Dex has no trusted public base URL.
+			body = "Open Dex and select Artifacts to download the file.\nDex reference: " + artifact.URL + "\n\n" + a.Content
 		}
 	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
@@ -229,10 +232,17 @@ func enqueueNotificationFile(ctx context.Context, q *sqlc.Queries, notificationI
 		return err
 	}
 	id := "file:" + notificationID
-	return q.InsertNotificationFileSnapshot(ctx, sqlc.InsertNotificationFileSnapshotParams{
+	inserted, err := q.InsertNotificationFileSnapshot(ctx, sqlc.InsertNotificationFileSnapshotParams{
 		ID: id, BotID: botID, SubmissionID: source, OutboxID: sql.NullString{String: id, Valid: true},
 		OperationKey: key, Name: artifact.Name, MimeType: http.DetectContentType(artifact.Body), Body: artifact.Body,
 	})
+	if err != nil {
+		return err
+	}
+	if inserted == 0 {
+		return errors.New("native attachment route was denied")
+	}
+	return nil
 }
 
 // ToolReportParent writes a report wake for the direct parent session.

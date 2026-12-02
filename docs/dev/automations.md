@@ -70,6 +70,12 @@ recipient of that bot. If an update omits the notification field, Dex keeps the 
 Web dialog and creation tool default to the primary target. With no primary target, the run
 has no channel delivery.
 
+An Automation run can call `notify_user` only with `path` and `publishOnly: true`.
+This also applies when it runs in Main or a Web Session. Use the artifact link in
+the run result. Use the Automation notification setting to send the result.
+If inputs overlap, PiG can show the tool schema from the latest admission.
+Dex checks the stored source of the active run before it sends a notification.
+
 A settled automation with a resolved authorized target saves one delivery with the
 result in the same transaction as settlement. It freezes the target and message at that
 time. A skipped failure can queue an alert without starting a model turn. This

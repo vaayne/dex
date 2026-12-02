@@ -109,7 +109,10 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 // plugin extensions that the Bot has now.
 type ExtensionEdit struct {
 	Add, Remove []string
-	Plugins     bool
+	// RemoveWhenIdle retires default extensions. Keep their existing selection
+	// while PiG can still look up tools for the active run.
+	RemoveWhenIdle []string
+	Plugins        bool
 }
 
 func (edit ExtensionEdit) native() *harness.ExtensionEdit {

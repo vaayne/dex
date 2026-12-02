@@ -28,9 +28,7 @@ func botPluginTools(ctx context.Context, host *pluginhost.Service, botID string)
 func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	dream := input.Origin == "dream" || strings.Contains(input.Source, "/dream/")
 	interactive := !input.Automation && !input.Child && !dream
-	// Existing sessions persist their extension names. Remove the legacy file tool
-	// on every fresh admission, but leave its registration available for recovery.
-	edit := engine.ExtensionEdit{Remove: []string{"artifact-delivery"}}
+	var edit engine.ExtensionEdit
 	if input.Automation {
 		edit.Remove = append(edit.Remove, "automations", "outbox")
 		edit.Add = append(edit.Add, "automation-check", "bots", "artifact-publishing")
@@ -40,15 +38,19 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		edit.Add = append(edit.Add, "front-desk")
 	}
 	if interactive {
-		edit.Remove = append(edit.Remove, "artifact-publishing")
-		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "bots", "bot-manage", "tasks")
+		notifyExtension, excluded := "outbox", "artifact-publishing"
+		if input.Origin == "automation" {
+			notifyExtension, excluded = excluded, notifyExtension
+		}
+		edit.Remove = append(edit.Remove, excluded)
+		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", notifyExtension, "bots", "bot-manage", "tasks")
 		// Plugin tools write their receipts like Task tools, so they need the same writable inputs.
 		edit.Plugins = true
 	}
 	switch {
 	case input.Child:
 		edit = engine.ExtensionEdit{
-			Remove: []string{"sessions", "work-loop", "front-desk", "automations", "outbox", "tasks", "artifact-delivery"},
+			Remove: []string{"sessions", "work-loop", "front-desk", "automations", "outbox", "tasks"},
 			Add:    []string{"child-rules", "child-outbox", "artifact-publishing"},
 		}
 		if input.ChildHasTask {
@@ -56,12 +58,12 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		} else {
 			edit.Remove = append(edit.Remove, "child-tasks")
 		}
-		return edit
 	case dream:
-		return engine.ExtensionEdit{
-			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-delivery", "artifact-publishing", "outbox"},
+		edit = engine.ExtensionEdit{
+			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "outbox"},
 			Add:    []string{"dream-message"},
 		}
 	}
+	edit.RemoveWhenIdle = []string{"artifact-delivery"}
 	return edit
 }

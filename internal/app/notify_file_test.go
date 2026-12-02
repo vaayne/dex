@@ -30,7 +30,7 @@ func TestUserNotifyFileFollowsSelectedTelegramRoute(t *testing.T) {
 	}
 }
 
-func TestUserNotifyFileFallsBackToArtifactURL(t *testing.T) {
+func TestUserNotifyFileFallsBackToDexArtifacts(t *testing.T) {
 	t.Parallel()
 	// Given a WeChat destination without native outbound files.
 	data := t.TempDir()
@@ -44,8 +44,8 @@ func TestUserNotifyFileFallsBackToArtifactURL(t *testing.T) {
 	// When a Web turn sends a file to that destination.
 	d.send(t, d.mainSession(t), `notify_user {"content":"Notes ready","path":"notes.txt","channel":"wechat"}`)
 
-	// Then the destination receives the text and a working artifact URL.
-	waitSend(t, "WeChat notification with URL", func() []channelSend { return wxSends(t, wx) }, channelSend{Peer: "wechat:owner", Text: "/api/bots/default/artifacts/notes.txt\n\nNotes ready"})
+	// Then the destination tells the user where to find the file without assuming a public Dex address.
+	waitSend(t, "WeChat Artifacts instructions", func() []channelSend { return wxSends(t, wx) }, channelSend{Peer: "wechat:owner", Text: "Open Dex and select Artifacts to download the file.\nDex reference: /api/bots/default/artifacts/notes.txt\n\nNotes ready"})
 	if _, body := readArtifact(t, d, "default", "notes.txt"); string(body) != "meeting notes" {
 		t.Fatalf("artifact bytes = %q", body)
 	}
@@ -79,14 +79,15 @@ WHERE p.body = 'Draft ready' AND p.status = 'pending' AND f.status = 'pending'
 		return err == nil && n == 1, n
 	})
 
-	// A snapshot write failure must not enqueue text or cancel the draft.
+	// A route denied by an insert trigger must not enqueue text, retain bytes, or cancel the draft.
 	writer := controlWriteDB(t, data)
-	execSQL(t, writer, `CREATE TRIGGER test_reject_snapshot BEFORE INSERT ON outbox_files
-WHEN NEW.name = 'broken.txt' BEGIN SELECT RAISE(ABORT, 'test snapshot failure'); END`)
+	execSQL(t, writer, `CREATE TRIGGER test_deny_file_route AFTER INSERT ON outbox_messages
+WHEN NEW.kind = 'file' AND NEW.body = 'broken.txt'
+BEGIN UPDATE outbox_messages SET status = 'failed' WHERE id = NEW.id; END`)
 	telegramSource(t, data, "broken.txt", []byte("broken update"))
 	answer := taskTurn(t, d, main, `notify_user {"content":"Broken update","path":"broken.txt","topicKey":"report","channel":"telegram","final":false}`)
-	if !strings.Contains(answer, "test snapshot failure") {
-		t.Fatalf("expected snapshot write error, got %q", answer)
+	if !strings.Contains(answer, "native attachment route was denied") {
+		t.Fatalf("expected route denial, got %q", answer)
 	}
 	if got := count(t, conn, `SELECT count(*) FROM outbox_messages
 WHERE body IN ('Draft ready', 'draft.txt') AND status = 'pending'`); got != 2 {
@@ -94,6 +95,9 @@ WHERE body IN ('Draft ready', 'draft.txt') AND status = 'pending'`); got != 2 {
 	}
 	if got := count(t, conn, `SELECT count(*) FROM outbox_messages WHERE body IN ('Broken update', 'broken.txt')`); got != 0 {
 		t.Fatalf("failed update enqueued %d parts", got)
+	}
+	if got := count(t, conn, `SELECT count(*) FROM outbox_files WHERE name = 'broken.txt'`); got != 0 {
+		t.Fatalf("failed update retained %d snapshots", got)
 	}
 
 	// When the report is ready, replace the unsent draft with a new file.
@@ -110,6 +114,61 @@ WHERE body IN ('Draft ready', 'draft.txt') AND status = 'pending'`); got != 2 {
   (SELECT count(*) FROM outbox_messages WHERE id IN (?, 'file:' || ?) AND status = 'superseded'),
   (SELECT count(*) FROM outbox_files WHERE outbox_id = 'file:' || ?)`, draftID, draftID, draftID).Scan(&rows, &snapshots); err != nil || rows != 2 || snapshots != 0 {
 		t.Fatalf("draft superseded rows=%d, snapshots=%d, err=%v", rows, snapshots, err)
+	}
+}
+
+func TestUserNotifyEmptyFileUsesArtifactInsteadOfNativeAttachment(t *testing.T) {
+	t.Parallel()
+	// Given an empty workspace file and a native Telegram destination.
+	data := t.TempDir()
+	tg := newFakeTelegram(t)
+	d := startTelegram(t, tg, data, 42)
+	telegramSource(t, data, "empty.txt", nil)
+	d.setModel(t, "tool")
+
+	// When the bot sends the empty file, the text points to the published artifact.
+	d.send(t, d.mainSession(t), `notify_user {"content":"Empty report","path":"empty.txt","channel":"telegram"}`)
+	tg.next(t) // A successful send is sufficient; Telegram may escape punctuation.
+	if got := tgSends(tg); len(got) != 1 || !strings.Contains(got[0].Text, "Artifacts") || !strings.Contains(got[0].Text, "empty.txt") {
+		t.Fatalf("empty file notification = %+v", got)
+	}
+	if _, body := readArtifact(t, d, "default", "empty.txt"); len(body) != 0 {
+		t.Fatalf("empty artifact contains %q", body)
+	}
+	if got := count(t, sessionDB(t, d), `SELECT count(*) FROM outbox_messages WHERE kind = 'file'`); got != 0 {
+		t.Fatalf("queued %d native files for an empty artifact", got)
+	}
+}
+
+func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing.T) {
+	t.Parallel()
+	// Given two runs bound to Main, with Automation notifications off.
+	data := t.TempDir()
+	tg := newFakeTelegram(t)
+	d := startTelegram(t, tg, data, 42)
+	d.setModel(t, "tool")
+	main := d.mainSession(t)
+	telegramSource(t, data, "blocked.txt", []byte("private result"))
+	telegramSource(t, data, "routine.txt", []byte("published result"))
+	run := func(prompt string) {
+		t.Helper()
+		body := boundRoutine(main, prompt)
+		body["notification"] = map[string]string{"mode": "none"}
+		var routine automationInfo
+		d.must(t, http.MethodPost, routinesPath, body, &routine, http.StatusCreated)
+		result := d.runNow(t, routine.ID)
+		settledRoutine(t, d, routine.ID, result.ID)
+	}
+
+	// The direct send is denied. The same tool can publish and return an artifact URL.
+	run(`notify_user {"content":"Do not send","path":"blocked.txt","channel":"telegram"}`)
+	d.must(t, http.MethodGet, artifactPath("default", "blocked.txt"), nil, nil, http.StatusNotFound)
+	run(`notify_user {"path":"routine.txt","publishOnly":true}`)
+	if _, body := readArtifact(t, d, "default", "routine.txt"); string(body) != "published result" {
+		t.Fatalf("published result = %q", body)
+	}
+	if got := count(t, sessionDB(t, d), `SELECT count(*) FROM outbox_messages WHERE kind IN ('proactive', 'file', 'automation')`); got != 0 {
+		t.Fatalf("Automation created %d outbound messages with notifications off", got)
 	}
 }
 

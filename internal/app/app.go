@@ -296,6 +296,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 							Set: sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Cancel: sessions.ToolMonitorCancel,
 						}),
 					},
+					// Saved runs can select this legacy tool through PiG's default list.
 					"memory": {session.WorkLoopExtension(), artifact.Extension(rt, deliverArtifact)},
 				},
 				Optional: optional,

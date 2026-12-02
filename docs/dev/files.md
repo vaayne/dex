@@ -25,17 +25,20 @@ existing name is a conflict. Artifact rename and delete do not change the
 workspace source.
 
 Call `notify_user` with `path` and `publishOnly: true` to get the artifact URL
-without notifying the user or ending the turn. Child and Automation sessions
-can only use this mode. A child can report the URL to its parent, even across
-Bots. The file stays in the child Bot's Artifacts. Dream sessions have neither
-mode. Continue editing uses the current writable conversation, or creates a
-Session for a read-only conversation.
+without notifying the user or ending the turn. Child sessions and Automation
+runs, including runs bound to Main or a Web Session, can only use this mode.
+A child can report the URL to its parent, even across Bots. The file stays in
+the child Bot's Artifacts. Dream sessions have neither mode. Continue editing
+uses the current writable conversation, or creates a Session for a read-only
+conversation.
 
 ### Delivery and recovery
 
 Session selects one authorized channel route for both the text and the file.
-Telegram accepts a native attachment. Web notices and channels without native
-outbound files get the artifact URL in the text.
+Telegram can receive a nonempty file as a native attachment. Web notices include
+a download link. For an empty file or a channel without native outbound files,
+the channel notice directs the user to Dex Artifacts and includes a Dex-relative
+reference. Dex has no trusted public base URL to put in an external notice.
 
 A native attachment and its message have separate Outbox rows and platform
 receipts. Dex queues both in one transaction, with the same route and delivery
@@ -55,8 +58,10 @@ the tool result is saved. Remove the unused artifact or choose a new name.
 A restart does not send a confirmed file again. A crash after Telegram accepts
 the file but before its receipt commits can repeat the file.
 
-Dex keeps `deliver_file` registered for saved executions. New turns do not
-expose that tool.
+Dex keeps `deliver_file` in the legacy default extension list because saved
+PiG runs can inherit that list. The first idle admission removes the tool from
+the Session's selection. Follow-ups admitted while a legacy run is active may
+still see the tool until the next idle admission.
 
 ### Telegram
 

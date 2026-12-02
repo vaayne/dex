@@ -59,7 +59,7 @@ INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission
     kind, peer, channel_context, body, created_at, deliver_after)
 SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.session_id, o.source_submission_id,
     'file', o.peer, o.channel_context, ?1, o.created_at, o.deliver_after
-FROM outbox_messages o WHERE o.id = ?2
+FROM outbox_messages o WHERE o.id = ?2 AND o.status = 'pending'
 `
 
 type CreateNotificationFileParams struct {
@@ -254,9 +254,10 @@ func (q *Queries) HasUnboundOutboxFiles(ctx context.Context, submissionID sql.Nu
 	return exists, err
 }
 
-const insertNotificationFileSnapshot = `-- name: InsertNotificationFileSnapshot :exec
+const insertNotificationFileSnapshot = `-- name: InsertNotificationFileSnapshot :execrows
 INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+WHERE EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = ?5 AND o.status = 'pending')
 `
 
 type InsertNotificationFileSnapshotParams struct {
@@ -270,8 +271,9 @@ type InsertNotificationFileSnapshotParams struct {
 	Body         []byte         `json:"body"`
 }
 
-func (q *Queries) InsertNotificationFileSnapshot(ctx context.Context, arg InsertNotificationFileSnapshotParams) error {
-	_, err := q.db.ExecContext(ctx, insertNotificationFileSnapshot,
+// A pairing trigger can fail the file row before the snapshot exists.
+func (q *Queries) InsertNotificationFileSnapshot(ctx context.Context, arg InsertNotificationFileSnapshotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertNotificationFileSnapshot,
 		arg.ID,
 		arg.BotID,
 		arg.OperationKey,
@@ -281,7 +283,10 @@ func (q *Queries) InsertNotificationFileSnapshot(ctx context.Context, arg Insert
 		arg.MimeType,
 		arg.Body,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertOutboxMessage = `-- name: InsertOutboxMessage :execrows

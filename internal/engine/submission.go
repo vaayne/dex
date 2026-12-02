@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -228,17 +229,14 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	if target.Files != nil {
 		options.Instructions = target.Files.instructionsContext(ctx, options.Cwd, options.Instructions)
 	}
-	change := botChange(options)
+	var edit ExtensionEdit
 	if a.config.InputExtensions != nil {
-		edit := a.config.InputExtensions(input)
+		edit = a.config.InputExtensions(input)
 		if edit.Plugins {
 			edit.Add = append(edit.Add, a.pluginExtensions(ref.BotID)...)
 		}
-		if len(edit.Add) != 0 || len(edit.Remove) != 0 {
-			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
-		}
 	}
-	if err := conversation.Configure(ctx, change); err != nil {
+	if err := configureInput(ctx, conversation, botChange(options), edit); err != nil {
 		return "", err
 	}
 	h := target.Handle
@@ -259,6 +257,45 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		}
 	}
 	return inputDirectory, nil
+}
+
+func configureInput(ctx context.Context, conversation harness.Conversation, change harness.AgentChange, edit ExtensionEdit) error {
+	id := conversation.Id()
+	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		if len(edit.RemoveWhenIdle) != 0 {
+			live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
+			if err != nil {
+				return nil, err
+			}
+			retire := edit.RemoveWhenIdle
+			if live.Has("run") {
+				// PiG resolves a recovered call against the current agent, including
+				// extensions inherited from the old default list.
+				doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
+				if err != nil {
+					return nil, err
+				}
+				state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+				if err != nil {
+					return nil, err
+				}
+				retire = nil
+				if selected := state.Extensions; selected != nil {
+					for _, name := range edit.RemoveWhenIdle {
+						if selected.Exact && !slices.Contains(selected.Names, name) || !selected.Exact && slices.Contains(selected.Remove, name) {
+							retire = append(retire, name)
+						}
+					}
+				}
+			}
+			edit.Remove = append(edit.Remove, retire...)
+		}
+		if len(edit.Add) != 0 || len(edit.Remove) != 0 || len(edit.RemoveWhenIdle) != 0 {
+			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
+		}
+		return nil, harness.Configure(tx, id, change)
+	})
+	return err
 }
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
