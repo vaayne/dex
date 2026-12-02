@@ -190,7 +190,7 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. For a local ACP
-provider with no static models, Dex checks ACP v1 and session loading, then
+provider with no static models, Dex checks for ACP v2 session support, then
 reads the CLI session options. Dex runs ACP turns in a local CLI and projects
 the reply into the native transcript. See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes

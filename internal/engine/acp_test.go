@@ -24,41 +24,163 @@ set -eu
 [ "${DEX_FIXTURE_SECRET-unset}" = unset ]
 [ "$PATH" = /usr/bin:/bin ]
 reply() { printf '%s\n' "$1"; }
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":%s}}\n' "$1"; }
+response() { printf '{"jsonrpc":"2.0","id":%s,%s}\n' "$request_id" "$1"; }
+ack() { response '"result":{"messageId":"user"}'; }
+permission() {
+  reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{}}'
+  IFS= read -r denial
+  case "$denial" in
+    *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*) : > cancelled ;;
+    *) exit 1 ;;
+  esac
+}
+created=
 while IFS= read -r request; do
+  request_id=${request#*'"id":'}
+  request_id=${request_id%%,*}
   case "$request" in
     *'"method":"initialize"'*)
       reply 'CLI startup notice'
       reply ''
       reply '{"jsonrpc":"1.0"}'
-      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}' ;;
+      if [ -e legacy ]; then
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+      else
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
+      fi ;;
     *'"method":"session/new"'*)
       [ ! -e saved-session ]
-      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"id":"model","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
-    *'"method":"session/set_config_option"'*'"value":"two"'*)
-      reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"fixture rejected the selection"}}' ;;
-    *'"method":"session/load"'*'"sessionId":"fixture-session"'*)
-      [ -e saved-session ]
-      reply '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
+      created=yes
+      reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}'
+      if [ -e new-busy ]; then
+        update '{"sessionUpdate":"state_update","state":"running"}'
+      fi ;;
+    *'"method":"session/set_config_option"'*'"type":"id"'*'"value":"two"'*)
+      if [ -e config-busy ]; then
+        : > configured
+        update '{"sessionUpdate":"state_update","state":"running"}'
+        response '"result":{}'
+      else
+        response '"error":{"code":-32602,"message":"fixture rejected the selection"}'
+      fi ;;
+    *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
+      case "$request" in *'"replayFrom"'*) exit 1 ;; esac
+      if [ -n "$created" ]; then
+        if [ -e new-resume-failure ]; then
+          response '"error":{"code":-32002,"message":"fixture rejected resume"}'
+          continue
+        fi
+        if [ -e new-busy ]; then
+          update '{"sessionUpdate":"state_update","state":"running"}'
+        else
+          update '{"sessionUpdate":"state_update","state":"idle"}'
+        fi
+        if [ -e resume-options ]; then
+          response '"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"two","options":[{"value":"one"},{"value":"two"}]}]}'
+        else
+          response '"result":{}'
+        fi
+      else
+        [ -e saved-session ]
+        if [ -e busy ]; then
+          update '{"sessionUpdate":"state_update","state":"requires_action"}'
+        else
+          update '{"sessionUpdate":"state_update","state":"idle"}'
+        fi
+        response '"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}'
+      fi ;;
     *'"method":"session/prompt"'*)
+      : > prompted
       case "$request" in
+        *'"text":"snapshot"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
+        *'"text":"rejected"'*)
+          response '"error":{"code":-32602,"message":"private rejection detail"}'
+          continue ;;
+        *'"text":"rejected-no-code"'*)
+          response '"error":{"message":"private rejection detail"}'
+          continue ;;
+        *'"text":"rejected-string-code"'*)
+          response '"error":{"code":"bad","message":"private rejection detail"}'
+          continue ;;
+        *'"text":"rejected-null"'*)
+          response '"error":null'
+          continue ;;
+        *'"text":"rejected-with-result"'*)
+          response '"error":{"code":-32602,"message":"private rejection detail"},"result":null'
+          continue ;;
+        *'"text":"rejected-no-message"'*)
+          response '"error":{"code":-32602}'
+          continue ;;
+        *'"text":"rejected-null-message"'*)
+          response '"error":{"code":-32602,"message":null}'
+          continue ;;
+        *'"text":"rejected-number-message"'*)
+          response '"error":{"code":-32602,"message":42}'
+          continue ;;
+      esac
+      case "$request" in *'"text":"late"'*|*'"text":"late-permission"'*) ;; *'"text":"missing-id"'*) response '"result":{}' ;; *) ack ;; esac
+      update '{"sessionUpdate":"state_update","state":"running"}'
+      case "$request" in
+        *'"text":"duplicate-error"'*)
+          response '"error":{"code":-32602,"message":"duplicate response"}' ;;
+        *'"text":"tool-content-patch"'*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"working"}}],"rawOutput":"hidden"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","rawOutput":null}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","title":"Retitled"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","status":"completed","content":null}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"again"}}]}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":null,"rawOutput":"exit status 1"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[],"rawOutput":"exit status 2"}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"patch","content":{"type":"content","content":{"type":"text","text":"chunk"}}}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}' ;;
+        *'"text":"tool-diff"'*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"diff","path":"legacy.txt"},{"type":"diff","changes":[{"path":"new.txt","oldPath":"old.txt"},{"path":"other.txt"}]}]}' ;;
+        *'"text":"tool-join"'*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}}]}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"patch","content":{"type":"content","content":{"type":"text","text":"ject"}}}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}},{"type":"content","content":{"type":"text","text":"ject"}},{"type":"terminal","terminalId":"build"},{"type":"content","content":{"type":"text","text":"done"}}]}' ;;
         *'"text":"permission"'*)
-          reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{}}'
-          IFS= read -r denial
-          case "$denial" in
-            *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*) : > cancelled ;;
-            *) exit 1 ;;
-          esac ;;
+          permission
+          continue ;;
         *'"text":"large"'*)
           printf '%s' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"tool_call_update","diff":"'
           /usr/bin/head -c 1700000 /dev/zero | /usr/bin/tr '\000' x
           reply '"}}}'
           reply 'CLI progress notice' ;;
       esac
-      reply '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"fixture answer"}}}}'
-      reply '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}' ;;
+      case "$request" in
+        *'"text":"upsert"'*)
+          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"fixture"}]}'
+          update '{"sessionUpdate":"agent_thought","messageId":"answer","content":[{"type":"text","text":"Thinking"}]}'
+          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"fixture"}]}'
+          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"fixture answer"}]}' ;;
+        *) update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"fixture answer"}}' ;;
+      esac
+      case "$request" in
+        *'"text":"no-end"'*)
+          reply '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"other-session","update":{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}}}' ;;
+        *'"text":"unknown-then-idle"'*)
+          update '{"sessionUpdate":"state_update","state":"unknown"}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          exit 0 ;;
+        *'"text":"max-tokens"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"max_tokens"}' ;;
+        *'"text":"null-stop"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":null}' ;;
+        *) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
+      esac
+      case "$request" in
+        *'"text":"late-permission"'*) permission; ack ;;
+        *'"text":"late"'*) ack ;;
+      esac ;;
     *) exit 1 ;;
   esac
 done
+if [ -e config-busy ]; then
+  # Model a CLI that takes time to save after stdin reaches EOF.
+  /bin/sleep 0.05
+  : > saved-on-eof
+fi
 : > saved-session
 `
 
@@ -93,7 +215,11 @@ func newACPFixture(t *testing.T) (*Bots, AcpBinding) {
 
 func runACPFixture(t *testing.T, a *Bots, binding *AcpBinding, text string) (answer, failure string) {
 	t.Helper()
-	answer, failure = a.PromptAcp(t.Context(), *binding, text, AcpStream{}, func(_ context.Context, old, next int) error {
+	return runACPFixtureStream(t.Context(), a, binding, text, AcpStream{})
+}
+
+func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text string, stream AcpStream) (answer, failure string) {
+	answer, failure = a.PromptAcp(ctx, *binding, text, stream, func(_ context.Context, old, next int) error {
 		if binding.ProcessGroup != old {
 			return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
 		}
@@ -125,18 +251,18 @@ func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
 	}{
 		{
 			name:     "config options",
-			response: `{"sessionId":"discovery","configOptions":[{"id":"llm","category":"model","options":[{"group":"recommended","name":"Recommended","options":[{"value":"one","name":"Model One"},{"value":"two"}]}]},{"id":"thought_level","options":[{"value":"low"},{"value":"high"},{"value":"xhigh"},{"value":"unknown"}]},{"id":"mode","options":[{"value":"plan","name":"Plan","description":"Review changes"}]}],"models":{"availableModels":[{"modelId":"legacy"}]},"modes":{"availableModes":[{"id":"legacy","name":"Legacy"}]}}`,
+			response: `{"sessionId":"discovery","configOptions":[{"configId":"mode","category":"other","type":"select","options":[{"value":"wrong"}]},{"configId":"model","type":"select","options":[{"value":"fallback"}]},{"configId":"llm","category":"model","type":"select","options":[{"groupId":"recommended","name":"Recommended","options":[{"value":"one","name":"Model One"},{"value":"two"}]}]},{"configId":"fast","type":"boolean","currentValue":false},{"configId":"thought_level","type":"select","options":[{"value":"low"},{"value":"high"},{"value":"xhigh"},{"value":"unknown"}]},{"configId":"execution","category":"mode","type":"select","options":[{"value":"plan","name":"Plan","description":"Review changes"}]}]}`,
 			ids:      []string{"one", "two"}, names: []string{"Model One", "two"},
 			levels: []ai.ModelThinkingLevel{ai.ThinkingLow, ai.ThinkingHigh, ai.ThinkingXHigh},
 			modes:  []ACPMode{{ID: "plan", Name: "Plan", Description: "Review changes"}},
 		},
 		{
-			name:     "legacy lists",
+			name:     "ignore legacy lists",
 			response: `{"sessionId":"discovery","models":{"availableModels":[{"modelId":"legacy","name":"Legacy Model"}]},"modes":{"availableModes":[{"id":"normal","name":"Normal"}]}}`,
-			ids:      []string{"legacy"}, names: []string{"Legacy Model"}, modes: []ACPMode{{ID: "normal", Name: "Normal"}},
+			ids:      []string{"default"}, names: []string{"Fixture CLI"},
 		},
 		{name: "no models", response: `{"sessionId":"discovery"}`, ids: []string{"default"}, names: []string{"Fixture CLI"}},
-		{name: "cannot open session", ids: []string{"default"}, names: []string{"Fixture CLI"}},
+		{name: "cannot open session"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -145,7 +271,7 @@ func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
 			script := `#!/bin/sh
 set -eu
 IFS= read -r request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
 IFS= read -r request
 case "$request" in *'"method":"session/new"'*'dex-acp-probe-'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
 `
@@ -163,7 +289,7 @@ case "$request" in *'"method":"session/new"'*'dex-acp-probe-'*'"mcpServers":[]'*
 			if err != nil {
 				t.Fatal(err)
 			}
-			if failures, err := op.Wait(ctx); err != nil || len(failures) != 0 {
+			if failures, err := op.Wait(ctx); err != nil || (len(failures) != 0) != (tc.response == "") {
 				t.Fatalf("discovery: %v, %v", failures, err)
 			}
 			// Then the catalog shows the models, their exact thinking levels, and modes.
@@ -227,6 +353,245 @@ func TestAcpPromptCreatesAndLoadsSession(t *testing.T) {
 	}
 }
 
+func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ prompt, answer, failure string }{
+		{"snapshot", "fixture answer", ""},
+		{"late", "fixture answer", ""},
+		{"duplicate-error", "fixture answer", ""},
+		{"unknown-then-idle", "fixture answer", ""},
+		{"max-tokens", "", "max_tokens"},
+		{"null-stop", "", "no stop reason"},
+		{"rejected", "", "not inserted"},
+		{"rejected-no-code", "", AcpUnknownOutcome},
+		{"rejected-string-code", "", AcpUnknownOutcome},
+		{"rejected-null", "", AcpUnknownOutcome},
+		{"rejected-with-result", "", AcpUnknownOutcome},
+		{"rejected-no-message", "", AcpUnknownOutcome},
+		{"rejected-null-message", "", AcpUnknownOutcome},
+		{"rejected-number-message", "", AcpUnknownOutcome},
+		{"no-end", "", AcpUnknownOutcome},
+		{"missing-id", "", AcpUnknownOutcome},
+	} {
+		t.Run(tc.prompt, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI that can report acceptance and state in either order.
+			a, binding := newACPFixture(t)
+			ctx := t.Context()
+			if tc.failure == AcpUnknownOutcome {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, time.Second)
+				defer cancel()
+			}
+			// When the owner sends one message.
+			answer, failure := runACPFixtureStream(ctx, a, &binding, tc.prompt, AcpStream{})
+			// Then an idle snapshot or a response on its own cannot confirm success.
+			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) || strings.Contains(failure, "private") {
+				t.Fatalf("answer=%q, failure=%q; want answer=%q, failure containing %q", answer, failure, tc.answer, tc.failure)
+			}
+			if strings.HasPrefix(tc.prompt, "rejected-") && ctx.Err() != nil {
+				t.Fatal("Dex waited for the deadline after receiving a malformed error response")
+			}
+			if tc.prompt == "max-tokens" || tc.prompt == "null-stop" {
+				if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-session")); err != nil {
+					t.Fatalf("CLI could not save after a known failed turn: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ marker, failure string }{
+		{"legacy", "The CLI must support ACP v2. Update the CLI or its ACP adapter."},
+		{"busy", "The CLI session is not idle yet."},
+	} {
+		t.Run(tc.marker, func(t *testing.T) {
+			t.Parallel()
+			// Given a v1-only CLI or a saved session that requires action.
+			a, binding := newACPFixture(t)
+			if err := os.WriteFile(filepath.Join(binding.Cwd, tc.marker), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.marker == "busy" {
+				binding.ExternalID = "fixture-session"
+				if err := os.WriteFile(filepath.Join(binding.Cwd, "saved-session"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// When the owner sends input, the CLI must not see a prompt.
+			answer, failure := runACPFixture(t, a, &binding, "blocked")
+			if answer != "" || failure != tc.failure || binding.CreationStarted {
+				t.Fatalf("answer=%q, failure=%q, binding=%+v", answer, failure, binding)
+			}
+			if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected prompt: %v", err)
+			}
+		})
+	}
+}
+
+func TestUserCannotPromptAcpWhenTheNewSessionIsBusy(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that reports running after it answers session/new.
+	a, binding := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "new-busy"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// When the owner sends the first input, Dex binds the CLI session without prompting it.
+	answer, failure := runACPFixture(t, a, &binding, "blocked")
+	if answer != "" || failure != "The CLI session is not idle yet." || binding.ExternalID != "fixture-session" {
+		t.Fatalf("answer=%q, failure=%q, session=%q", answer, failure, binding.ExternalID)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserGetsNewAcpSessionOptionsFromResume(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that switches to the selected model between creation and resume.
+	a, binding := newACPFixture(t)
+	binding.ModelID = "two"
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "resume-options"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Then Dex uses the current selection without asking the CLI to set it again.
+	answer, failure := runACPFixture(t, a, &binding, "first")
+	if answer != "fixture answer" || failure != "" {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+}
+
+func TestUserDoesNotPromptWhenTheNewAcpSessionCannotResume(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that creates a session but rejects resume.
+	a, binding := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "new-resume-failure"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Then Dex reports that no prompt was sent and gives the CLI time to save.
+	answer, failure := runACPFixture(t, a, &binding, "first")
+	if answer != "" || failure != "The CLI could not resume the new ACP session. No prompt was sent." || binding.ExternalID != "fixture-session" {
+		t.Fatalf("answer=%q, failure=%q, session=%q", answer, failure, binding.ExternalID)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-session")); err != nil {
+		t.Fatalf("CLI did not save on EOF: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserCannotPromptAcpWhenConfigUpdateMakesTheSessionBusy(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that resumes idle and starts work while changing its model.
+	a, binding := newACPFixture(t)
+	binding.ExternalID = "fixture-session"
+	binding.ModelID = "two"
+	for _, file := range []string{"saved-session", "config-busy"} {
+		if err := os.WriteFile(filepath.Join(binding.Cwd, file), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// When the owner sends input, Dex configures the model but does not send the prompt.
+	answer, failure := runACPFixture(t, a, &binding, "blocked")
+	if answer != "" || failure != "The CLI session is not idle yet." {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "configured")); err != nil {
+		t.Fatal(err)
+	}
+	// Then Dex gives the CLI time to save after closing stdin.
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-on-eof")); err != nil {
+		t.Fatalf("CLI did not save on EOF: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserGetsAcpAnswerWhenPermissionArrivesAfterIdle(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that waits for a permission denial after the turn ends.
+	a, binding := newACPFixture(t)
+	// When the CLI acknowledges the prompt after receiving the denial, the turn still succeeds.
+	answer, failure := runACPFixture(t, a, &binding, "late-permission")
+	if answer != "fixture answer" || failure != "" {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUserSeesOnlyNewTextInAcpWholeMessageUpdates(t *testing.T) {
+	t.Parallel()
+	// Given whole updates for an answer and a thought with the same ID.
+	a, binding := newACPFixture(t)
+	var text, thinking []string
+	// When the CLI repeats the answer and then extends it.
+	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "upsert", AcpStream{
+		OnText:     func(delta string) { text = append(text, delta) },
+		OnThinking: func(delta string) { thinking = append(thinking, delta) },
+	})
+	// Then the stream shows each prefix once and keeps the thought separate.
+	if answer != "fixture answer" || failure != "" || !slices.Equal(text, []string{"fixture", " answer"}) || !slices.Equal(thinking, []string{"Thinking"}) {
+		t.Fatalf("answer=%q, failure=%q, text=%q, thinking=%q", answer, failure, text, thinking)
+	}
+}
+
+func TestUserKeepsAcpToolOutputUntilContentIsCleared(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that reports tool output and then patches the same tool.
+	a, binding := newACPFixture(t)
+	var output string
+	var shown []string
+	// When the CLI omits content and then clears it with null or an empty list.
+	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "tool-content-patch", AcpStream{
+		OnTool: func(update AcpToolUpdate) {
+			if update.Output != nil {
+				output = *update.Output
+			}
+			shown = append(shown, output)
+		},
+	})
+	// Then omission preserves output, and both explicit clears retain any raw output in the same update.
+	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "working", "", "again", "", "exit status 1", "exit status 2", "chunk", "exit status 2"}) {
+		t.Fatalf("answer=%q, failure=%q, tool output=%q", answer, failure, shown)
+	}
+}
+
+func TestUserSeesAcpToolDiffPathsAndJoinedText(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		prompt string
+		output []string
+	}{
+		{"tool-diff", []string{"Diff: new.txt\nDiff: other.txt"}},
+		{"tool-join", []string{"/tmp/pro", "/tmp/project", "/tmp/project\nTerminal: build\ndone"}},
+	} {
+		t.Run(tc.prompt, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI that reports a diff without a patch or splits a tool's text.
+			a, binding := newACPFixture(t)
+			var output []string
+			// When the prompt runs, Dex renders paths and joins adjacent text.
+			answer, failure := runACPFixtureStream(t.Context(), a, &binding, tc.prompt, AcpStream{
+				OnTool: func(update AcpToolUpdate) {
+					if update.Output != nil {
+						output = append(output, *update.Output)
+					}
+				},
+			})
+			if answer != "fixture answer" || failure != "" || !slices.Equal(output, tc.output) {
+				t.Fatalf("answer=%q, failure=%q, tool output=%q; want %q", answer, failure, output, tc.output)
+			}
+		})
+	}
+}
+
 func TestAcpPromptHandlesLargeUpdateAndNoisyStdout(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that logs to stdout and reports a 1.7 MB diff.
@@ -251,6 +616,60 @@ func TestAcpPromptDeniesPermission(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUserCanPromptAcpAgainWhileThePreviousGroupIsBeingReaped(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that leaves a group member behind as it exits.
+	a, binding := newACPFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	var reaped chan struct{}
+	defer func() {
+		cancel()
+		if reaped != nil {
+			<-reaped
+		}
+	}()
+	answer, failure := runACPFixtureStream(ctx, a, &binding, "first", AcpStream{
+		OnText: func(string) {
+			// The test owns the child so it can reproduce a slow reaper without relying on PID 1.
+			group := binding.ProcessGroup
+			child := exec.CommandContext(ctx, "/bin/sleep", "0.3")
+			child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: group}
+			if err := child.Start(); err != nil {
+				t.Error(err)
+				return
+			}
+			reaped = make(chan struct{})
+			go func() {
+				defer close(reaped)
+				defer func() { _ = child.Wait() }()
+				poll := time.NewTicker(10 * time.Millisecond)
+				defer poll.Stop()
+				for !errors.Is(syscall.Kill(group, 0), syscall.ESRCH) {
+					select {
+					case <-ctx.Done():
+						return
+					case <-poll.C:
+					}
+				}
+				// Delay reaping after the CLI leader exits, as a slow host reaper would.
+				select {
+				case <-ctx.Done():
+				case <-time.After(300 * time.Millisecond):
+				}
+			}()
+		},
+	})
+	if reaped == nil || answer != "fixture answer" || failure != "" {
+		t.Fatalf("first turn: answer=%q, failure=%q, child started=%t", answer, failure, reaped != nil)
+	}
+
+	// When the owner sends another prompt immediately, the original session resumes.
+	answer, failure = runACPFixtureStream(ctx, a, &binding, "second", AcpStream{})
+	if answer != "fixture answer" || failure != "" || binding.ProcessGroup != 0 {
+		t.Fatalf("second turn: answer=%q, failure=%q, group=%d", answer, failure, binding.ProcessGroup)
 	}
 }
 
@@ -324,7 +743,7 @@ func TestAcpProjectionThroughBots(t *testing.T) {
 				if !wait() {
 					return "", "Fixture cancelled."
 				}
-				stream.OnTool(AcpToolUpdate{ID: "call", Status: "completed", Output: "notes found"})
+				stream.OnTool(AcpToolUpdate{ID: "call", Status: "completed", Output: new("notes found")})
 				stream.OnText("first")
 				if !wait() {
 					return "", "Fixture cancelled."

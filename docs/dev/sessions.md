@@ -88,12 +88,18 @@ Dex uses the CLI's ACP startup command. For an unlisted CLI it uses the
 `acp` subcommand. The CLI runs with the Dex host user's permissions and CLI
 login. Dex does not use a shell, base URL, or API key.
 
-Select **Load models** to check the CLI. Dex sends ACP v1 `initialize` and
-requires support for `session/load`. With **All models** enabled, saving
-runs the same check and opens a temporary CLI session to discover models,
-thinking levels, and modes. If the CLI reports no models, Dex registers
-`<provider-id>/default`. You can also register explicit model IDs without
-catalog discovery.
+Select **Load models** to check the CLI. Dex requires ACP v2 with session
+support. If the CLI does not support ACP v2, update the CLI or its ACP adapter.
+For example, `claude-agent-acp` 0.114.1-preview.1 supports ACP v2. Update the
+command under the same provider ID to keep existing Session bindings. Automatic
+detection does not change a saved command. A CLI session created with an ACP v1
+adapter might not resume with an ACP v2 adapter.
+
+With **All models** enabled, saving runs the same check and opens a temporary
+CLI session to get models, thinking levels, and modes. Dex registers
+`<provider-id>/default` only if the CLI opens the session and reports no model
+option. If the CLI requires login, log in on the Dex host and try **Load models**
+again. You can also register explicit model IDs without discovery.
 
 Main, separate Web Sessions, channel input to Main, and child Sessions can
 use an ACP model. Automation Sessions can also use one. ACP requires the
@@ -101,10 +107,16 @@ Local Runner. If the Session has no project, Dex uses the Bot's workspace
 under `<data dir>/agents/<bot-id>/workspace`.
 
 The first ACP turn binds the Dex Session to one CLI Session and pins the
-provider, Local Runner, and canonical project path. Later turns start
-a new CLI process and load the same CLI Session ID on the same host and user
-home. If loading fails, Dex does not create a replacement. In the Web composer,
-use the model picker to change the model or thinking level. If the provider
+provider, Local Runner, and canonical project path. Dex calls `session/resume`
+to check the state of the new session before sending a prompt. Later turns
+start a new CLI process and resume the saved ID on the same host and user home.
+Dex does not request history replay, including after a restart.
+If the CLI session is not idle, Dex does not send the prompt. If the CLI cannot
+find the original session, Dex keeps the binding. Start a new Dex Session in
+this case. If the CLI requires login on the first turn, log in on the Dex host
+and then start a new Dex Session.
+
+In the Web composer, use the model picker to change the model or thinking level. If the provider
 reports modes, use the mode menu to select one. These controls stay available
 after the Session locks. Start a new Session to change providers. Before each
 prompt, Dex sends these choices if the CLI offers them as session configuration
@@ -118,8 +130,16 @@ not signal a saved group because the system can reuse its ID. If the outcome
 of an earlier prompt is unknown, Dex does not replay it. Check the project
 before sending a new message.
 
+Dex waits for the CLI to accept the prompt and for the CLI session to return to
+`idle` from `running` or `requires_action`. The order of the two signals can
+change. Only the `end_turn` stop reason indicates success. A different or
+missing stop reason causes the turn to fail. If the CLI rejects the prompt,
+Dex reports that the prompt was not inserted. If the connection ends or the
+30-minute timeout expires without both signals, Dex reports an unknown outcome.
+
 ACP messages accept plain text only. Dex displays reply text and thinking as
-soon as the CLI sends them. Tool cards show the calls that the CLI reports,
+soon as the CLI sends them. If the CLI rewrites text that Dex already showed,
+Dex fails the turn and does not save the old answer. Tool cards show the calls that the CLI reports,
 including their status and any output it supplies. The Session transcript
 keeps these steps after the turn. Dex limits reply text and thinking to
 256 KiB each per turn. It limits tool input and output to 32 KiB each.
