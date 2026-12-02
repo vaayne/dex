@@ -412,8 +412,9 @@ exclusive. A window can span midnight.
 
 For new Automation alerts and proactive notices that can wait, Dex saves the end
 of the current window as `deliver_after` in Unix milliseconds. A settings change
-does not change existing rows. Replies, questions, controls, feedback, and file
-deliveries do not wait. The sender skips deferred rows so they do not hold later
+does not change existing rows. A native file attached by `notify_user` has the
+same delivery time as its text. Replies, questions, controls, and feedback do
+not wait. The sender skips deferred rows so they do not hold later
 replies to the same peer. Once a row can send, the existing retry order applies.
 
 Telegram and Feishu/Lark can show status on an authorized incoming message.

@@ -1,0 +1,94 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/session"
+)
+
+func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
+	t.Parallel()
+	// Given a committed Web notice with an artifact link.
+	data, home := t.TempDir(), t.TempDir()
+	a, err := Start(t.Context(), Config{DataDir: data, Home: home, FakeModel: true, ToolEnv: map[string]string{"HOME": home}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	botDir := filepath.Join(data, "agents", DefaultBotID)
+	workspace := filepath.Join(botDir, "workspace")
+	if err := os.MkdirAll(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "report.txt"), []byte("report"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sessions := a.bots.sessions
+	const requestID = "notify-replay"
+	id, err := sessions.Send(t.Context(), DefaultBotID, "chat:notify-replay", session.Message{
+		ID: requestID, Content: `notify_user {"content":"Ready","path":"report.txt"}`,
+		Settings: session.Settings{Provider: "faux", ModelID: "tool"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var receipt, body string
+	for tick := time.Tick(20 * time.Millisecond); ; {
+		err := a.db.QueryRowContext(ctx, `SELECT id, body FROM web_notifications WHERE source_submission_id = ?`, requestID).Scan(&receipt, &body)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("Web notice did not commit")
+		case <-tick:
+		}
+	}
+	if !strings.Contains(body, "/api/bots/default/artifacts/report.txt") || !strings.Contains(body, "Ready") {
+		t.Fatalf("Web notice = %q", body)
+	}
+	file := filepath.Join(botDir, "artifacts", "report.txt")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := sqlc.New(a.db).GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// When the same durable operation replays after the user deletes its artifact.
+	got, err := sessions.ToolNotifyUser(ctx, engine.TaskContext{
+		BotID: DefaultBotID, ConversationID: conv.ExecutionID.Int64,
+		SourceRequestID: requestID, Key: strings.TrimPrefix(receipt, "notify:"),
+	}, session.NotifyUserArgs{Content: "Ready", Path: "report.txt"})
+	if err != nil || got != receipt {
+		t.Fatalf("replay = %q, want %q: %v", got, receipt, err)
+	}
+
+	// Then the first receipt stays valid, without a second copy or notice.
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("replay recreated the deleted artifact: %v", err)
+	}
+	var notices int
+	if err := a.db.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE source_submission_id = ?`, requestID).Scan(&notices); err != nil || notices != 1 {
+		t.Fatalf("replay left %d Web notices, want 1: %v", notices, err)
+	}
+}

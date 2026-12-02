@@ -21,6 +21,17 @@ func (q *Queries) BindFileDeliveries(ctx context.Context, submissionID sql.NullS
 	return err
 }
 
+const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
+SELECT count(*) FROM outbox_files WHERE submission_id = ?
+`
+
+func (q *Queries) CountOutboxFileSnapshots(ctx context.Context, submissionID sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOutboxFileSnapshots, submissionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createFileDeliveries = `-- name: CreateFileDeliveries :exec
 INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
     kind, peer, channel_context, body, created_at)
@@ -40,6 +51,24 @@ type CreateFileDeliveriesParams struct {
 
 func (q *Queries) CreateFileDeliveries(ctx context.Context, arg CreateFileDeliveriesParams) error {
 	_, err := q.db.ExecContext(ctx, createFileDeliveries, arg.OutboxID, arg.SubmissionID)
+	return err
+}
+
+const createNotificationFile = `-- name: CreateNotificationFile :exec
+INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
+    kind, peer, channel_context, body, created_at, deliver_after)
+SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.session_id, o.source_submission_id,
+    'file', o.peer, o.channel_context, ?1, o.created_at, o.deliver_after
+FROM outbox_messages o WHERE o.id = ?2
+`
+
+type CreateNotificationFileParams struct {
+	Name           string `json:"name"`
+	NotificationID string `json:"notification_id"`
+}
+
+func (q *Queries) CreateNotificationFile(ctx context.Context, arg CreateNotificationFileParams) error {
+	_, err := q.db.ExecContext(ctx, createNotificationFile, arg.Name, arg.NotificationID)
 	return err
 }
 
@@ -223,6 +252,36 @@ func (q *Queries) HasUnboundOutboxFiles(ctx context.Context, submissionID sql.Nu
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const insertNotificationFileSnapshot = `-- name: InsertNotificationFileSnapshot :exec
+INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+`
+
+type InsertNotificationFileSnapshotParams struct {
+	ID           string         `json:"id"`
+	BotID        string         `json:"bot_id"`
+	OperationKey string         `json:"operation_key"`
+	SubmissionID sql.NullString `json:"submission_id"`
+	OutboxID     sql.NullString `json:"outbox_id"`
+	Name         string         `json:"name"`
+	MimeType     string         `json:"mime_type"`
+	Body         []byte         `json:"body"`
+}
+
+func (q *Queries) InsertNotificationFileSnapshot(ctx context.Context, arg InsertNotificationFileSnapshotParams) error {
+	_, err := q.db.ExecContext(ctx, insertNotificationFileSnapshot,
+		arg.ID,
+		arg.BotID,
+		arg.OperationKey,
+		arg.SubmissionID,
+		arg.OutboxID,
+		arg.Name,
+		arg.MimeType,
+		arg.Body,
+	)
+	return err
 }
 
 const insertOutboxMessage = `-- name: InsertOutboxMessage :execrows
@@ -718,4 +777,28 @@ func (q *Queries) SupersedeOutboxTopic(ctx context.Context, arg SupersedeOutboxT
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const supersedeOutboxTopicFiles = `-- name: SupersedeOutboxTopicFiles :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE kind = 'file' AND status = 'pending' AND id IN (
+    SELECT 'file:' || parent.id FROM outbox_messages parent
+    WHERE parent.session_id = ?1 AND parent.peer = ?2
+      AND parent.topic_key = ?3 AND ?3 != ''
+      AND parent.status = 'pending' AND parent.rendered_message = ''
+)
+`
+
+type SupersedeOutboxTopicFilesParams struct {
+	SessionID int64  `json:"session_id"`
+	Peer      string `json:"peer"`
+	TopicKey  string `json:"topic_key"`
+}
+
+// Run before SupersedeOutboxTopic in the same transaction. A frozen or sent
+// text row keeps its attachment. The status trigger releases canceled snapshots.
+func (q *Queries) SupersedeOutboxTopicFiles(ctx context.Context, arg SupersedeOutboxTopicFilesParams) error {
+	_, err := q.db.ExecContext(ctx, supersedeOutboxTopicFiles, arg.SessionID, arg.Peer, arg.TopicKey)
+	return err
 }

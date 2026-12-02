@@ -235,27 +235,35 @@ func (s *Service) Delete(botID, name string) error {
 
 // Deliver copies a workspace file under its actual name. Existing names are conflicts.
 func (s *Service) Deliver(ctx context.Context, caller engine.TaskContext, path string) (Delivery, error) {
+	result, _, err := s.DeliverSnapshot(ctx, caller, path)
+	return result, err
+}
+
+// DeliverSnapshot returns the same bytes that it publishes. A caller can queue those bytes
+// even if the Web API renames or deletes the artifact before the enqueue commits.
+func (s *Service) DeliverSnapshot(ctx context.Context, caller engine.TaskContext, path string) (Delivery, []byte, error) {
 	if !filepath.IsLocal(path) || path == "." {
-		return Delivery{}, ErrInvalidName
+		return Delivery{}, nil, ErrInvalidName
 	}
 	name := filepath.Base(path)
 	if err := checkName(name); err != nil {
-		return Delivery{}, err
+		return Delivery{}, nil, err
 	}
 	s.mu.Lock()
 	reader := s.readWorkspace
 	s.mu.Unlock()
 	if reader == nil {
-		return Delivery{}, errors.New("workspace reader is not configured")
+		return Delivery{}, nil, errors.New("workspace reader is not configured")
 	}
 	data, err := reader(ctx, caller, path, MaxSize)
 	if err != nil {
-		return Delivery{}, err
+		return Delivery{}, nil, err
 	}
-	if int64(len(data)) > MaxSize {
-		return Delivery{}, errors.New("deliver a regular file of at most 20 MB")
+	if len(data) > MaxSize {
+		return Delivery{}, nil, errors.New("deliver a regular file of at most 20 MiB")
 	}
-	return s.storeDeliveredBytes(caller.BotID, name, data)
+	result, err := s.storeDeliveredBytes(caller.BotID, name, data)
+	return result, data, err
 }
 
 func (s *Service) storeDeliveredBytes(botID, name string, data []byte) (Delivery, error) {

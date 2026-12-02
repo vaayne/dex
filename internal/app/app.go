@@ -2,6 +2,7 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -204,16 +205,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	taskToolService.ConfigureTasks(tasks)
 	taskTools := taskToolService.Handlers()
 	deliverArtifact := func(ctx context.Context, caller engine.TaskContext, path string) (artifact.Delivery, error) {
-		result, err := artifacts.Deliver(ctx, caller, path)
+		result, body, err := artifacts.DeliverSnapshot(ctx, caller, path)
 		if err != nil {
 			return result, err
 		}
-		_, file, err := artifacts.Open(caller.BotID, result.Name)
-		if err != nil {
-			return result, err
-		}
-		defer file.Close()
-		queued, err := bots.Bot(caller.BotID).QueueFile(ctx, caller, result.Name, file)
+		queued, err := bots.Bot(caller.BotID).QueueFile(ctx, caller, result.Name, bytes.NewReader(body))
 		if queued {
 			result.ChannelDelivery = "queued"
 		}
@@ -262,7 +258,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					return prefs.SessionRunners(ctx, c.BotID)
 				},
 			}
-			outbox := session.OutboxTools{NotifyUser: sessions.ToolNotifyUser, ReportParent: sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox}
+			outbox := session.OutboxTools{
+				NotifyUser: sessions.ToolNotifyUser, PublishArtifact: sessions.ToolPublishArtifact,
+				ReportParent: sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox,
+			}
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
 				session.FrontDeskExtension(), session.OutboxExtension(id, outbox), session.ChildOutboxExtension(id, outbox),
@@ -282,7 +281,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 			optional = append(optional, tasktools.TaskExtension(id, mainTaskTools), session.ChildExtension(),
 				tasktools.ChildTaskExtension(id, taskTools),
-				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions())
+				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
+				session.ArtifactPublishingExtension(id, outbox))
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, sessions.ToolReportCheck)},
@@ -334,6 +334,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	})
 	sessions.Changes = changes
+	sessions.ConfigureArtifactPublisher(func(ctx context.Context, caller engine.TaskContext, path string) (session.PublishedArtifact, error) {
+		file, body, err := artifacts.DeliverSnapshot(ctx, caller, path)
+		return session.PublishedArtifact{Name: file.Name, Size: file.Size, URL: file.URL, Body: body}, err
+	})
 	sessions.ConfigureTasks(tasks)
 	sessions.ConfigureBackground(bg)
 	automations := automation.New(q, sessions, time.Now)

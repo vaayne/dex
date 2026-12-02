@@ -2,6 +2,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -12,14 +13,14 @@ import (
 
 // Message describes the destinations and delivery policy that the caller selected.
 type Message struct {
-	ID, EventID, BotID                   string
-	SessionID                            int64
-	SourceSubmissionID                   sql.NullString
-	Kind, Peer, ChannelContext           string
-	TopicKey, Body, Reason, Status       string
-	Now                                  time.Time
-	DeliveredAt                          sql.NullInt64
-	WriteWeb, AllowSupersede, Deferrable bool
+	ID, EventID, BotID                      string
+	SessionID                               int64
+	SourceSubmissionID                      sql.NullString
+	Kind, Peer, ChannelContext              string
+	TopicKey, Body, WebBody, Reason, Status string
+	Now                                     time.Time
+	DeliveredAt                             sql.NullInt64
+	WriteWeb, AllowSupersede, Deferrable    bool
 }
 
 // Result identifies the row that the enqueue wrote or replayed.
@@ -43,6 +44,11 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 	var inserted bool
 	if msg.Peer != "" {
 		if msg.TopicKey != "" && msg.AllowSupersede {
+			if err := q.SupersedeOutboxTopicFiles(ctx, sqlc.SupersedeOutboxTopicFilesParams{
+				SessionID: msg.SessionID, Peer: msg.Peer, TopicKey: msg.TopicKey,
+			}); err != nil {
+				return Result{}, err
+			}
 			if _, err := q.SupersedeOutboxTopic(ctx, sqlc.SupersedeOutboxTopicParams{
 				SessionID: msg.SessionID, Peer: msg.Peer, TopicKey: msg.TopicKey,
 			}); err != nil {
@@ -75,7 +81,7 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 	if msg.WriteWeb {
 		if err := q.InsertWebNotification(ctx, sqlc.InsertWebNotificationParams{
 			ID: msg.ID, EventID: msg.EventID, BotID: msg.BotID, SessionID: msg.SessionID,
-			SourceSubmissionID: msg.SourceSubmissionID.String, Body: msg.Body, CreatedAt: msg.Now.UnixMilli(),
+			SourceSubmissionID: msg.SourceSubmissionID.String, Body: cmp.Or(msg.WebBody, msg.Body), CreatedAt: msg.Now.UnixMilli(),
 		}); err != nil {
 			return Result{}, err
 		}

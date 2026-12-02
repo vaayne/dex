@@ -672,7 +672,7 @@ func TestUserChildLinksFilesInItsOwnBot(t *testing.T) {
 	s := startBots(t)
 	writeFile(t, filepath.Join(s.dir, "agents", s.b.ID, "workspace", "report.markdown"), "# Report\n")
 	parent := s.session("default")
-	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Files", "message": `deliver_file {"path":"report.markdown"}`, "provider": "faux", "modelId": "tool"})
+	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Files", "message": `notify_user {"path":"report.markdown","publishOnly":true}`, "provider": "faux", "modelId": "tool"})
 	waitResults(t, s.conn, parent.id, 1)
 	if got := listArtifacts(t, s.d, "default"); len(got) != 0 {
 		t.Fatalf("parent directory received child files: %+v", got)

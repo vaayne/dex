@@ -76,7 +76,7 @@ FROM submissions s JOIN sessions c ON c.id = s.session_id WHERE s.source_key='te
 
 func TestUserTelegramFileRetriesKeepPeerOrderWithoutBlockingOtherPeers(t *testing.T) {
 	t.Parallel()
-	// Given a failed file with a future retry time, and a later file for the same peer.
+	// Given a confirmed notice with a failed file and a later update on the same topic.
 	data := t.TempDir()
 	f := newFakeTelegram(t)
 	f.failMedia.Store(true)
@@ -85,7 +85,7 @@ func TestUserTelegramFileRetriesKeepPeerOrderWithoutBlockingOtherPeers(t *testin
 	telegramSource(t, data, "first.txt", []byte("first"))
 	telegramSource(t, data, "second.txt", []byte("second"))
 	telegramSource(t, data, "other.txt", []byte("other peer"))
-	f.message(1, 42, 42, `deliver_file {"path":"first.txt"}`)
+	f.message(1, 42, 42, `notify_user {"content":"First report","path":"first.txt","topicKey":"report"}`)
 	_ = nextTelegramMedia(t, f.mediaAttempts)
 	conn := controlWriteDB(t, data)
 	eventually(t, "first file waits for retry", func() (bool, any) {
@@ -96,13 +96,13 @@ func TestUserTelegramFileRetriesKeepPeerOrderWithoutBlockingOtherPeers(t *testin
 		t.Fatal(err)
 	}
 	f.failMedia.Store(false)
-	f.message(2, 42, 42, `deliver_file {"path":"second.txt"}`)
+	f.message(2, 42, 42, `notify_user {"content":"Second report","path":"second.txt","topicKey":"report"}`)
 	eventually(t, "second file is ready", func() (bool, any) {
 		n := count(t, conn, "SELECT count(*) FROM submissions WHERE source_key='telegram:123:2' AND status='done'")
 		return n == 1, n
 	})
 	// When a different authorized peer requests a file, its delivery can pass the paused peer.
-	f.message(3, 43, 43, `deliver_file {"path":"other.txt"}`)
+	f.message(3, 43, 43, `notify_user {"content":"Other report","path":"other.txt"}`)
 	if got := nextTelegramMedia(t, f.mediaSent); got.Name != "other.txt" || got.Chat != "43" {
 		t.Fatalf("later same-peer file bypassed retry: %+v", got)
 	}

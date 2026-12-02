@@ -44,7 +44,7 @@
         <div class="dex-ext-en-whead">Secrets, Media &amp; Artifacts</div>
         <div class="dex-ext-en-card">Vault &amp; 1Password <span class="dex-ext-en-tag">Secrets</span><small>Shared &amp; Bot encrypted Vault decrypted on Control Host (vault:NAME); 1Password op:// resolved on Runner</small></div>
         <div class="dex-ext-en-card">Uploads &amp; Speech <span class="dex-ext-en-tag">Inbound</span><small>Web &amp; Channel files via upload.Store (20 MiB × 10) into workspace/uploads/; optional STT audio transcription</small></div>
-        <div class="dex-ext-en-card">Artifacts <span class="dex-ext-en-tag">deliver_file</span><small>Copies outputs to agents/&lt;id&gt;/artifacts/ for Web preview &amp; download; queues immutable outbox_files snapshots for Telegram</small></div>
+        <div class="dex-ext-en-card">Artifacts <span class="dex-ext-en-tag">notify_user</span><small>Copies a workspace file into Bot Artifacts. Publish only, or send text with a URL or a native file on the same Outbox route.</small></div>
       </aside>
     </div>
     <div class="dex-ext-en-foot"><b>Trust Boundary:</b> Vault decryption, MCP servers, Skills Git stores, and memory/ stay on the Control Host — only synced read-only Skills, workspace files, and explicit env reach remote Runners.</div>

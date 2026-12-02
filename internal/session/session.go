@@ -128,6 +128,7 @@ type Service struct {
 	engine               *engine.Bots
 	now                  func() time.Time
 	notify               func(origin string)
+	publishArtifact      func(context.Context, engine.TaskContext, string) (PublishedArtifact, error)
 	channelIntake        func(bot, origin, id string, source ChannelContext)
 	channelAdmission     func(bot, origin, id string, sub *engine.Submission)
 	channelPolicy        ChannelPolicy

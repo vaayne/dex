@@ -53,7 +53,7 @@ func readArtifact(t *testing.T, d *dex, botID, name string) (http.Header, []byte
 
 func deliverArtifact(t *testing.T, d *dex, sessionID int64, path string) deliveredArtifact {
 	t.Helper()
-	answer := taskTool(t, d, sessionID, "deliver_file", map[string]string{"path": path})
+	answer := taskTool(t, d, sessionID, "notify_user", map[string]any{"path": path, "publishOnly": true})
 	var out deliveredArtifact
 	if !strings.HasPrefix(answer, "tool: ") {
 		t.Fatalf("delivery: %s", answer)
@@ -77,6 +77,9 @@ func TestUserManagesBotArtifactDirectory(t *testing.T) {
 	if err := os.WriteFile(source, []byte("# Original\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if answer := taskTool(t, d, session, "deliver_file", map[string]string{"path": "report.md"}); !strings.Contains(answer, "not available") {
+		t.Fatalf("legacy tool is available on a new turn: %q", answer)
+	}
 	item := deliverArtifact(t, d, session, "report.md")
 	file := filepath.Join(data, "agents", "default", "artifacts", "report.md")
 	if _, err := os.Stat(file); err != nil {
@@ -92,7 +95,9 @@ func TestUserManagesBotArtifactDirectory(t *testing.T) {
 		t.Fatalf("copied bytes=%q", body)
 	}
 	// When the bot repeats a delivery, it gets an explicit conflict instead of replacing a file.
-	_ = taskTool(t, d, session, "deliver_file", map[string]string{"path": "report.md"})
+	if answer := taskTool(t, d, session, "notify_user", map[string]any{"path": "report.md", "publishOnly": true}); !strings.Contains(answer, "artifact file name already exists") {
+		t.Fatalf("publish should fail with a name conflict: %q", answer)
+	}
 	if _, body := readArtifact(t, d, "default", "report.md"); string(body) != "# Original\n" {
 		t.Fatalf("replaced bytes=%q", body)
 	}

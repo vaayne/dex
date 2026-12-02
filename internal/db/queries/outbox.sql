@@ -1,3 +1,15 @@
+-- name: SupersedeOutboxTopicFiles :exec
+-- Run before SupersedeOutboxTopic in the same transaction. A frozen or sent
+-- text row keeps its attachment. The status trigger releases canceled snapshots.
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE kind = 'file' AND status = 'pending' AND id IN (
+    SELECT 'file:' || parent.id FROM outbox_messages parent
+    WHERE parent.session_id = @session_id AND parent.peer = @peer
+      AND parent.topic_key = @topic_key AND @topic_key != ''
+      AND parent.status = 'pending' AND parent.rendered_message = ''
+);
+
 -- name: SupersedeOutboxTopic :execrows
 UPDATE outbox_messages
 SET status = 'superseded'
@@ -29,6 +41,20 @@ SELECT * FROM outbox_messages WHERE id = ?;
 -- name: GetPendingAutomationOutboxPeer :one
 -- The event ID stays the same across upgrades and retries.
 SELECT peer FROM outbox_messages WHERE event_id = ? AND kind = 'automation' AND status = 'pending';
+
+-- name: CreateNotificationFile :exec
+INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
+    kind, peer, channel_context, body, created_at, deliver_after)
+SELECT 'file:' || o.id, 'file:' || o.event_id, o.bot_id, o.session_id, o.source_submission_id,
+    'file', o.peer, o.channel_context, @name, o.created_at, o.deliver_after
+FROM outbox_messages o WHERE o.id = @notification_id;
+
+-- name: InsertNotificationFileSnapshot :exec
+INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
+VALUES (@id, @bot_id, @operation_key, @submission_id, @outbox_id, @name, @mime_type, @body);
+
+-- name: CountOutboxFileSnapshots :one
+SELECT count(*) FROM outbox_files WHERE submission_id = ?;
 
 -- name: CreateFileDeliveries :exec
 INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,

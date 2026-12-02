@@ -7,11 +7,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
 )
@@ -23,57 +25,129 @@ func boolPtrOrTrue(v *bool) bool {
 	return *v
 }
 
+// PublishedArtifact contains the link and the same bytes that the publisher stored.
+type PublishedArtifact struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	URL  string `json:"url"`
+	Body []byte `json:"-"`
+}
+
+// ConfigureArtifactPublisher binds the workspace publisher before recovery.
+func (s *Service) ConfigureArtifactPublisher(publish func(context.Context, engine.TaskContext, string) (PublishedArtifact, error)) {
+	s.publishArtifact = publish
+}
+
+// ToolPublishArtifact publishes a file without writing an Outbox message.
+func (s *Service) ToolPublishArtifact(ctx context.Context, r engine.TaskContext, path string) (PublishedArtifact, error) {
+	conv, _, err := s.artifactSource(ctx, s.q, r)
+	if err != nil {
+		return PublishedArtifact{}, err
+	}
+	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
+		return PublishedArtifact{}, errors.New("dream sessions cannot publish artifacts")
+	}
+	return s.copyArtifact(ctx, r, path)
+}
+
+func (s *Service) copyArtifact(ctx context.Context, r engine.TaskContext, path string) (PublishedArtifact, error) {
+	if s.publishArtifact == nil {
+		return PublishedArtifact{}, errors.New("artifact service is unavailable")
+	}
+	return s.publishArtifact(ctx, r, path)
+}
+
+func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+	conv, source, err := liveToolSource(ctx, q, r)
+	if err != nil {
+		return conv, source, err
+	}
+	if source.ChannelRevoked != 0 {
+		return conv, source, ErrChannelUnauthorized
+	}
+	if source.Producer == ProducerUser && isChannelOrigin(source.Origin) {
+		var input ChannelContext
+		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {
+			return conv, source, err
+		}
+		if err := s.checkChannelInput(ctx, q, conv.BotID, source.Origin, input); err != nil {
+			return conv, source, err
+		}
+	}
+	return conv, source, nil
+}
+
+func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, channel string) (string, ChannelContext, bool, error) {
+	writeWeb := channel == "" && (source.Origin == "web" || source.Producer != ProducerUser)
+	peer, route, err := s.notificationRoute(ctx, q, conv, channel)
+	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
+		// Never fall back to an older channel or the static default. Keep the Web notice only.
+		peer, err = "", nil
+	}
+	if err == nil && peer == "" && !writeWeb {
+		err = errors.New("no default notification channel is configured")
+	}
+	return peer, route, writeWeb, err
+}
+
 func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (string, error) {
-	if strings.TrimSpace(a.Content) == "" {
-		return "", errors.New("notify_user requires non-empty content")
+	if strings.TrimSpace(a.Content) == "" || a.PublishOnly {
+		return "", errors.New("notify_user requires non-empty content to send")
 	}
-	conv, err := s.toolCaller(ctx, r)
+	conv, source, err := toolSource(ctx, s.q, r)
 	if err != nil {
 		return "", err
 	}
-	if conv.ParentID.Valid {
-		return "", errors.New("child sessions cannot call notify_user; use session_report to report to the parent instead")
+	if conv.ParentID.Valid || strings.HasPrefix(conv.ChannelKey, "automation:") {
+		return "", errors.New("this session can only use notify_user with publishOnly: true")
 	}
-	source, err := s.q.GetSubmission(ctx, r.SourceRequestID)
-	if err != nil {
-		return "", err
+	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
+		return "", errors.New("dream sessions cannot notify the user")
 	}
-	if source.SessionID != conv.ID {
-		return "", errors.New("notify_user source belongs to another conversation")
-	}
-	now := s.now()
 	eventID := "notify:" + r.Key
 	final := boolPtrOrTrue(a.Final)
+	var artifact PublishedArtifact
+	if a.Path != "" {
+		// A committed call does not depend on the workspace or artifact still existing.
+		if existing, err := s.q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
+			return existing, err
+		}
+		if _, _, err := s.artifactSource(ctx, s.q, r); err != nil {
+			return "", err
+		}
+		if _, _, _, err := s.notifyDestination(ctx, s.q, conv, source, a.Channel); err != nil {
+			return "", err
+		}
+		// Runner reads and filesystem writes must not hold SQLite's writer.
+		artifact, err = s.copyArtifact(ctx, r, a.Path)
+		if err != nil {
+			return "", err
+		}
+	}
 
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	source, err = q.GetSubmission(ctx, source.ID)
+	if existing, err := q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
+		return existing, err
+	}
+	if a.Path != "" {
+		conv, source, err = s.artifactSource(ctx, q, r)
+	} else {
+		conv, source, err = toolSource(ctx, q, r)
+	}
 	if err != nil {
 		return "", err
 	}
-	if existing, err := q.FindNotificationReceipt(ctx, eventID); err == nil {
-		return existing, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	writeWeb := a.Channel == "" && (source.Origin == "web" || source.Producer != ProducerUser)
-	peer, route, err := s.notificationRoute(ctx, q, conv, a.Channel)
-	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
-		// Never fall back to an older channel or the static default. Keep the Web notice only.
-		peer, err = "", nil
-	}
+	peer, route, writeWeb, err := s.notifyDestination(ctx, q, conv, source, a.Channel)
 	if err != nil {
 		return "", err
 	}
 	identity, err := json.Marshal(route)
 	if err != nil {
 		return "", err
-	}
-	if peer == "" && !writeWeb {
-		return "", errors.New("no default notification channel is configured")
 	}
 	sourceID := sql.NullString{String: source.ID, Valid: true}
 	bindFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).Files
@@ -96,13 +170,28 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 			deferrable = !hasFiles
 		}
 	}
+	var webBody string
+	body := a.Content
+	nativeFile := a.Path != "" && peer != "" && s.channelRoute(peer).Files
+	if a.Path != "" {
+		// Keep the link first so it survives truncation of a long channel message.
+		webBody = artifact.URL + "\n\n" + a.Content
+		if !nativeFile {
+			body = webBody
+		}
+	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
 		ID: eventID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
 		SourceSubmissionID: sourceID, Kind: "proactive", Peer: peer, ChannelContext: string(identity),
-		TopicKey: a.TopicKey, Body: a.Content, Now: now, WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
+		TopicKey: a.TopicKey, Body: body, WebBody: webBody, Now: s.now(), WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
 	})
 	if err != nil {
 		return "", err
+	}
+	if nativeFile {
+		if err := enqueueNotificationFile(ctx, q, result.ID, conv.BotID, sourceID, r.Key, artifact); err != nil {
+			return "", err
+		}
 	}
 	if final {
 		if bindFiles {
@@ -126,6 +215,24 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	}
 	s.signal(conv.ID)
 	return result.ID, nil
+}
+
+func enqueueNotificationFile(ctx context.Context, q *sqlc.Queries, notificationID, botID string, source sql.NullString, key string, artifact PublishedArtifact) error {
+	n, err := q.CountOutboxFileSnapshots(ctx, source)
+	if err != nil {
+		return err
+	}
+	if n >= 10 {
+		return errors.New("10 files are already queued for this input")
+	}
+	if err := q.CreateNotificationFile(ctx, sqlc.CreateNotificationFileParams{NotificationID: notificationID, Name: artifact.Name}); err != nil {
+		return err
+	}
+	id := "file:" + notificationID
+	return q.InsertNotificationFileSnapshot(ctx, sqlc.InsertNotificationFileSnapshotParams{
+		ID: id, BotID: botID, SubmissionID: source, OutboxID: sql.NullString{String: id, Valid: true},
+		OperationKey: key, Name: artifact.Name, MimeType: http.DetectContentType(artifact.Body), Body: artifact.Body,
+	})
 }
 
 // ToolReportParent writes a report wake for the direct parent session.

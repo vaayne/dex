@@ -108,11 +108,11 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 		case "tool-retry":
 			return fakeRetry(t, strings.TrimSuffix(text, inputSuffix), inputSuffix)
 		case "files":
-			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName == "deliver_file" {
+			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName == "notify_user" {
 				return fakeText("files: done"), nil
 			}
-			if !fakeExposed(t, "deliver_file") {
-				return fakeCall("tool_search", map[string]any{"query": "deliver_file"}), nil
+			if !fakeExposed(t, "notify_user") {
+				return fakeCall("tool_search", map[string]any{"query": "notify_user"}), nil
 			}
 			var paths []string
 			if err := json.Unmarshal([]byte(text), &paths); err != nil {
@@ -120,7 +120,7 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 			}
 			calls := ai.FauxContentBlocks{}
 			for _, path := range paths {
-				calls = append(calls, ai.FauxToolCall("deliver_file", map[string]any{"path": path}, nil))
+				calls = append(calls, ai.FauxToolCall("notify_user", map[string]any{"path": path, "publishOnly": true}, nil))
 			}
 			return ai.FauxAssistantMessage(calls, ai.FauxAssistantMessageOptions{StopReason: "toolUse"}), nil
 		case "mixed":
