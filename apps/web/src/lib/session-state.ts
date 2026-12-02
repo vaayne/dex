@@ -3,6 +3,7 @@ import type {
   ChildEvent,
   HistoryPage,
   Item,
+  MessageInput,
   Retry,
   TimelineNotification,
 } from "../api/generated/types.gen";
@@ -43,6 +44,25 @@ export function retryMessage(items: Item[], index: number) {
   const input = items.slice(0, index).findLast(isTurnStart);
 
   return input?.kind === "user" ? input : undefined;
+}
+
+// A transport retry of the same request keeps its ID. Any other request, such as a retry of a
+// failed bot turn or the same text as an answer or in another mode, gets the new ID.
+export function retryRequest(failed: MessageInput | undefined, request: MessageInput): MessageInput {
+  if (!failed) return request;
+
+  const attachments = failed.attachments ?? [];
+  const next = request.attachments ?? [];
+
+  const same =
+    failed.text === request.text &&
+    attachments.length === next.length &&
+    attachments.every((id, index) => id === next[index]) &&
+    failed.taskId === request.taskId &&
+    failed.answersQuestionId === request.answersQuestionId &&
+    (failed.mode ?? "followUp") === (request.mode ?? "followUp");
+
+  return same ? failed : request;
 }
 
 export function applySessionEvent(state: SessionState, event: SessionEvent): SessionState {
