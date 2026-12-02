@@ -123,7 +123,7 @@ See [Tasks](tasks.md) for Task access control and Event routing, and
 Around the core PiG Agent Loop sit Dex's extension and file pipelines:
 three-tier Skills (Global, Bot Git, and Project `cwd`), outbound MCP servers,
 inbound Event Source plugins, Vault and 1Password secrets, inbound uploads and
-optional STT transcription, and `deliver_file` Artifacts.
+optional STT transcription, and Artifacts from `notify_user`.
 
 ![Agent loop and extensions](../assets/extensions-and-files.png)
 

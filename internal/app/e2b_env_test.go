@@ -56,7 +56,7 @@ func TestUserManagesE2BSandboxResetsAndSwitchesRunners(t *testing.T) {
 	// Resetting a local bot fails with 400.
 	d.must(t, http.MethodPost, "/api/bots/default/runner/reset", nil, nil, http.StatusBadRequest)
 
-	// Bind default bot to E2B and execute bash, write/read/deliver_file, and memory_* tools.
+	// Bind default bot to E2B and use bash, write, read, artifact publishing, and memory tools.
 	var defBot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &defBot)
 	defBot.Provider = "faux"

@@ -44,7 +44,7 @@
         <div class="dex-ext-zh-whead">密钥、媒体与产物扩展</div>
         <div class="dex-ext-zh-card">Vault 与 1Password <span class="dex-ext-zh-tag">密钥</span><small>共享与 Bot 级加密 Vault 在控制主机解密（vault:NAME）；1Password op:// 引用在 Runner 侧解析</small></div>
         <div class="dex-ext-zh-card">Uploads 与语音转写 <span class="dex-ext-zh-tag">入站</span><small>Web/渠道附件经 upload.Store（20 MiB × 10）落盘 workspace/uploads/；支持可选 STT 语音转写</small></div>
-        <div class="dex-ext-zh-card">Artifacts 产物 <span class="dex-ext-zh-tag">deliver_file</span><small>复制到 agents/&lt;id&gt;/artifacts/ 供 Web 预览下载；Telegram 来源同步生成不可变 outbox_files 快照直发</small></div>
+        <div class="dex-ext-zh-card">Artifacts 产物 <span class="dex-ext-zh-tag">notify_user</span><small>将工作区文件复制到 Bot 产物目录。可以仅发布，或通过同一 Outbox 路由发送正文与链接或原生附件。</small></div>
       </aside>
     </div>
     <div class="dex-ext-zh-foot"><b>信任边界：</b>Vault 解密、MCP 服务、Skills Git 源库与 memory/ 均留在控制主机；仅只读 Skills 副本、工作区文件与显式环境变量进入远端 Runner。</div>

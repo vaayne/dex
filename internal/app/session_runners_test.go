@@ -63,7 +63,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 		t.Fatalf("environments=%+v", listed.Runners)
 	}
 
-	// When a new session selects remote-box, then bash, write, and deliver_file use the SSH host.
+	// When a new session selects remote-box, then bash, write, and artifact publishing use the SSH host.
 	d.setModel(t, "bash")
 	remote := d.newSession(t).ID
 	var selected sessionRunnerSelection

@@ -60,6 +60,13 @@ type Reply struct {
 	Reason string
 }
 
+// ArtifactReference builds the external notice for an artifact without a native
+// file part. Dex has no trusted public base URL. Put the reference before the
+// message text so that it stays visible if the sender truncates the message.
+func ArtifactReference(text, url string) string {
+	return "Open Dex and select Artifacts to download the file.\nDex reference: " + url + "\n\n" + text
+}
+
 const FeedbackCommand = "/feedback"
 
 // SplitCommand separates a command token from the text after it, including on multiline input.

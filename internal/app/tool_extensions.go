@@ -30,12 +30,17 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	interactive := !input.Automation && !input.Child && !dream
 	var edit engine.ExtensionEdit
 	if input.Automation {
-		edit = engine.ExtensionEdit{Remove: []string{"automations"}, Add: []string{"automation-check", "bots"}}
+		edit.Remove = append(edit.Remove, "automations", "outbox")
+		edit.Add = append(edit.Add, "automation-check", "bots", "artifact-publishing")
 	}
 	if input.Main {
-		edit = engine.ExtensionEdit{Remove: []string{"work-loop"}, Add: []string{"front-desk"}}
+		edit.Remove = append(edit.Remove, "work-loop")
+		edit.Add = append(edit.Add, "front-desk")
 	}
 	if interactive {
+		// A bound Automation shares this selection with active user turns.
+		// The notify_user handler checks the source of each send.
+		edit.Remove = append(edit.Remove, "artifact-publishing")
 		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "bots", "bot-manage", "tasks")
 		// Plugin tools write their receipts like Task tools, so they need the same writable inputs.
 		edit.Plugins = true
@@ -44,19 +49,19 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	case input.Child:
 		edit = engine.ExtensionEdit{
 			Remove: []string{"sessions", "work-loop", "front-desk", "automations", "outbox", "tasks"},
-			Add:    []string{"child-rules", "child-outbox"},
+			Add:    []string{"child-rules", "child-outbox", "artifact-publishing"},
 		}
 		if input.ChildHasTask {
 			edit.Add = append(edit.Add, "child-tasks")
 		} else {
 			edit.Remove = append(edit.Remove, "child-tasks")
 		}
-		return edit
 	case dream:
-		return engine.ExtensionEdit{
-			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-delivery"},
+		edit = engine.ExtensionEdit{
+			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "outbox"},
 			Add:    []string{"dream-message"},
 		}
 	}
+	edit.RemoveWhenIdle = []string{"artifact-delivery"}
 	return edit
 }

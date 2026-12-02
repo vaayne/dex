@@ -39,7 +39,7 @@ func testChannelRoute(peer string) ChannelRoute {
 	platform, _, _ := strings.Cut(peer, ":")
 	switch platform {
 	case "telegram":
-		return ChannelRoute{User: true, Owner: true, Quote: true, Files: true}
+		return ChannelRoute{User: true, Owner: true, Quote: true, LegacyFiles: true}
 	case "feishu":
 		return ChannelRoute{User: true, Owner: true, Quote: true}
 	case "wechat":

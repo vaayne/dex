@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -17,10 +18,23 @@ type Message struct {
 	SourceSubmissionID                   sql.NullString
 	Kind, Peer, ChannelContext           string
 	TopicKey, Body, Reason, Status       string
+	Attachment                           *Attachment
+	ShapeAttachment                      ShapeAttachment
 	Now                                  time.Time
 	DeliveredAt                          sql.NullInt64
 	WriteWeb, AllowSupersede, Deferrable bool
 }
+
+// Attachment is an artifact that has already been published. Body is the
+// snapshot to queue if the destination selects native delivery.
+type Attachment struct {
+	Name, URL, OperationKey string
+	Body                    []byte
+}
+
+// ShapeAttachment selects the external notice text and whether it has a native
+// file part. It uses metadata only and must work without a running channel.
+type ShapeAttachment func(peer, text, url string, size int) (body string, nativeFile bool)
 
 // Result identifies the row that the enqueue wrote or replayed.
 type Result struct {
@@ -43,6 +57,11 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 	var inserted bool
 	if msg.Peer != "" {
 		if msg.TopicKey != "" && msg.AllowSupersede {
+			if err := q.SupersedeOutboxTopicFiles(ctx, sqlc.SupersedeOutboxTopicFilesParams{
+				SessionID: msg.SessionID, Peer: msg.Peer, TopicKey: msg.TopicKey,
+			}); err != nil {
+				return Result{}, err
+			}
 			if _, err := q.SupersedeOutboxTopic(ctx, sqlc.SupersedeOutboxTopicParams{
 				SessionID: msg.SessionID, Peer: msg.Peer, TopicKey: msg.TopicKey,
 			}); err != nil {
@@ -61,21 +80,38 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 		if status == "" {
 			status = "pending"
 		}
+		body := msg.Body
+		var nativeFile bool
+		if file := msg.Attachment; file != nil {
+			if msg.ShapeAttachment == nil {
+				return Result{}, errors.New("channel attachment policy is unavailable")
+			}
+			body, nativeFile = msg.ShapeAttachment(msg.Peer, body, file.URL, len(file.Body))
+		}
 		n, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
 			ID: msg.ID, EventID: msg.EventID, BotID: msg.BotID, SessionID: msg.SessionID,
 			SourceSubmissionID: msg.SourceSubmissionID, Kind: msg.Kind, Peer: msg.Peer,
-			ChannelContext: msg.ChannelContext, TopicKey: msg.TopicKey, Body: msg.Body, Reason: msg.Reason,
+			ChannelContext: msg.ChannelContext, TopicKey: msg.TopicKey, Body: body, Reason: msg.Reason,
 			Status: status, CreatedAt: msg.Now.UnixMilli(), DeliveredAt: msg.DeliveredAt, DeliverAfter: deliverAfter,
 		})
 		if err != nil {
 			return Result{}, err
 		}
 		inserted = n != 0
+		if nativeFile {
+			if err := enqueueFile(ctx, q, msg); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	if msg.WriteWeb {
+		body := msg.Body
+		if file := msg.Attachment; file != nil {
+			body = "[Download artifact](<" + file.URL + ">)\n\n" + body
+		}
 		if err := q.InsertWebNotification(ctx, sqlc.InsertWebNotificationParams{
 			ID: msg.ID, EventID: msg.EventID, BotID: msg.BotID, SessionID: msg.SessionID,
-			SourceSubmissionID: msg.SourceSubmissionID.String, Body: msg.Body, CreatedAt: msg.Now.UnixMilli(),
+			SourceSubmissionID: msg.SourceSubmissionID.String, Body: body, CreatedAt: msg.Now.UnixMilli(),
 		}); err != nil {
 			return Result{}, err
 		}
@@ -85,4 +121,31 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 		return Result{}, nil
 	}
 	return Result{ID: msg.ID, Inserted: true}, nil
+}
+
+func enqueueFile(ctx context.Context, q *sqlc.Queries, msg Message) error {
+	file := msg.Attachment
+	n, err := q.CountOutboxFileSnapshots(ctx, msg.SourceSubmissionID)
+	if err != nil {
+		return err
+	}
+	if n >= 10 {
+		return errors.New("10 files are already queued for this input")
+	}
+	// The file row copies the route and delivery time from the text row.
+	if err := q.CreateNotificationFile(ctx, sqlc.CreateNotificationFileParams{NotificationID: msg.ID, Name: file.Name}); err != nil {
+		return err
+	}
+	id := "file:" + msg.ID
+	inserted, err := q.InsertNotificationFileSnapshot(ctx, sqlc.InsertNotificationFileSnapshotParams{
+		ID: id, BotID: msg.BotID, SubmissionID: msg.SourceSubmissionID, OutboxID: sql.NullString{String: id, Valid: true},
+		OperationKey: file.OperationKey, Name: file.Name, MimeType: http.DetectContentType(file.Body), Body: file.Body,
+	})
+	if err != nil {
+		return err
+	}
+	if inserted == 0 {
+		return errors.New("native attachment route was denied")
+	}
+	return nil
 }

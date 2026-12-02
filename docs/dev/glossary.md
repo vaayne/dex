@@ -56,7 +56,7 @@ storage, and execution boundaries.
   It can wake its Session on exit or output. Session cancellation stops it.
   Main foreground Stop does not.
 - **Attachment**: A file or image the Owner sends to a Session.
-- **Artifact**: A Bot file delivered through `deliver_file`. The Bot artifact
+- **Artifact**: A Bot file published through `notify_user`. The Bot artifact
   is editable through file operations. A queued channel delivery keeps its
   own immutable byte snapshot.
 

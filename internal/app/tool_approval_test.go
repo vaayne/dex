@@ -176,6 +176,78 @@ func TestUserApprovesAnAskedToolCallOnceInItsOwnSession(t *testing.T) {
 	}
 }
 
+func TestUserDoesNotGetApprovalForForbiddenBoundRoutineNotification(t *testing.T) {
+	t.Parallel()
+	// Given a policy that asks before sending and denies publishing.
+	data := t.TempDir()
+	d := startDex(t, data, "")
+	const manifest = `{"apiVersion":1,"name":"notify-guard","version":"1",
+"config":{"schema":{"type":"object"},"secrets":[]},"trigger":{"webhook":{"maxBody":1024},"objects":["item"],"events":{}},
+"hooks":["toolBefore"],"toolBefore":{"tools":["notify_user"]}}`
+	const script = `globalThis.dexPlugin = { webhook() { return { response: { status: 204 }, events: [] }; }, hooks: { toolBefore(r) {
+	  if (r.arguments.publishOnly === true) return { decision: "deny", reason: "Publishing is blocked by policy." };
+	  return { decision: "ask", reason: "Check this notification first." };
+	} } };`
+	pkg := new(zipForPluginTest(t, manifest, script, false))
+	var preview struct {
+		Digest      string         `json:"digest"`
+		Permissions map[string]any `json:"permissions"`
+	}
+	d.must(t, http.MethodPost, pluginSettings+"/inspect", api.PluginPackageInput{Package: pkg}, &preview)
+	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: pkg, Digest: preview.Digest, Permissions: jsontext.Value(taskJSON(t, preview.Permissions))}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/notify-guard/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+	d.setModel(t, "tool-retry")
+	main := d.mainSession(t)
+	telegramSource(t, data, "report.txt", []byte("fixture report"))
+	conn := sessionDB(t, d)
+	run := func(prompt string) string {
+		t.Helper()
+		body := boundRoutine(main, prompt)
+		body["notification"] = map[string]string{"mode": "none"}
+		var routine automationInfo
+		d.must(t, http.MethodPost, routinesPath, body, &routine, http.StatusCreated)
+		started := d.runNow(t, routine.ID)
+		settledRoutine(t, d, routine.ID, started.ID)
+		return waitResultSubmission(t, conn, started.ID, "done").answer
+	}
+
+	// A bound run cannot request approval for a send it is not allowed to perform.
+	answer := run(`notify_user {"content":"Ready","path":"report.txt"}`)
+	if q := d.question(t, main); q != nil {
+		t.Fatalf("forbidden send created an approval: %+v", q)
+	}
+	if !strings.Contains(answer, "publishOnly: true") {
+		t.Fatalf("expected the send permission denial, got %q", answer)
+	}
+
+	// Publishing is a separate action and still goes through the plugin policy.
+	if answer := run(`notify_user {"path":"report.txt","publishOnly":true}`); !strings.Contains(answer, "Publishing is blocked by policy.") {
+		t.Fatalf("publish-only did not receive the policy denial: %q", answer)
+	}
+	if got := listArtifacts(t, d, "default"); len(got) != 0 {
+		t.Fatalf("a forbidden call published artifacts: %+v", got)
+	}
+
+	// The same policy can ask about an allowed user's send, then permit the approved retry.
+	if answer := taskTurn(t, d, main, `notify_user {"content":"Owner notice","final":false}`); !strings.Contains(answer, "asked the Owner") {
+		t.Fatalf("authorized send did not ask for approval: %q", answer)
+	}
+	q := d.awaitQuestion(t, main, "open")
+	if !strings.Contains(q.Text, "Check this notification first.") || !slices.Contains(q.Options, "Allow notify_user once") {
+		t.Fatalf("wrong approval question: %+v", q)
+	}
+	if n := count(t, conn, `SELECT count(*) FROM web_notifications`); n != 0 {
+		t.Fatalf("queued %d notifications before approval", n)
+	}
+	id := d.answer(t, main, q.ID, "Allow notify_user once", http.StatusAccepted)
+	if answer := waitAnswer(t, d, id); !strings.Contains(answer, "Queued via Outbox") {
+		t.Fatalf("approved send did not queue: %q", answer)
+	}
+	if n := count(t, conn, `SELECT count(*) FROM web_notifications WHERE body = 'Owner notice'`); n != 1 {
+		t.Fatalf("approved send queued %d notices, want 1", n)
+	}
+}
+
 func TestUserToolPolicyDeniesFailuresAndNestedCalls(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()

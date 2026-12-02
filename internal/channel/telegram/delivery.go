@@ -20,6 +20,15 @@ func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	return renderRich(text)
 }
 
+// NotificationWithArtifact selects the notice text and native file part without
+// a running Bot. Telegram receives no upload for an empty snapshot.
+func NotificationWithArtifact(text, url string, size int) (string, bool) {
+	if size == 0 {
+		return channel.ArtifactReference(text, url), false
+	}
+	return text, true
+}
+
 // peerID accepts only positive private Telegram destinations.
 func peerID(key string) (int64, error) {
 	remote, ok := strings.CutPrefix(key, channelPrefix)

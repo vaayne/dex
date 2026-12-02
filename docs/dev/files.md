@@ -18,27 +18,57 @@ The open panel polls every three seconds, including in background tabs, and
 updates after mutations and session reconnect/completion. Selection uses the current
 file name. Modification time refreshes previews when bytes change.
 
-A bot calls `deliver_file` to copy a workspace-relative regular file of at most
-20 MiB into its bot directory under the original name. Existing names fail with
-a conflict. No deduplication or retry receipt is saved. Workspace source files
-are not changed by artifact rename or delete. The tool returns the actual bot
-file URL. A parent in another bot can link to that URL; it does not receive a
-shared artifact entry or a second copy. Continue editing uses the current
-writable conversation, or creates a Session for a read-only conversation.
+Call `notify_user` with `content` and `path` to send a message with a file.
+`path` names a regular file of at most 20 MiB relative to the Session workspace.
+Dex copies it to the Bot's artifact directory under its original name. An
+existing name is a conflict. Artifact rename and delete do not change the
+workspace source.
+
+Call `notify_user` with `path` and `publishOnly: true` to get the artifact URL
+without notifying the user or ending the turn. Child sessions and Automation
+runs can only use this mode. A run bound to Main or a Web Session sees the full
+schema, but Dex denies sends based on the stored input source.
+A child can report the URL to its parent, even across Bots. The file stays in
+the child Bot's Artifacts. Dream sessions have neither mode. Continue editing
+uses the current writable conversation, or creates a Session for a read-only
+conversation.
+
+### Delivery and recovery
+
+Session selects one authorized channel route for both the text and the file.
+It passes the text and the published artifact to `internal/notify`. The app
+selects the channel's notice format from the peer. This step uses artifact
+metadata only and does not need a running channel bot. Telegram requests a
+native attachment for a nonempty file. For an empty Telegram file, Feishu, and
+WeChat, the notice directs the user to Dex Artifacts and gives a Dex-relative
+reference. Dex has no trusted public base URL for external notices. The queue
+puts a download link in Web notices. The channel sender still uses the
+adapter's `Parts` to render text and `Send` to deliver text and files.
+
+A native attachment and its message have separate Outbox rows and platform
+receipts. Dex queues both in one transaction, with the same route and delivery
+time. `outbox_files` holds the bytes, with at most ten pending snapshots per
+input and 20 MiB per file. A snapshot does not change when a user renames,
+deletes, or replaces the artifact. SQLite removes the snapshot when delivery
+completes, fails, or is canceled. If a topic update replaces text that has not
+been frozen for sending, it also cancels the pending attachment. If a snapshot
+is missing, delivery fails. The sender never reopens an artifact by name.
+
+A committed notification replay uses its original receipt. It does not copy
+the file again or enqueue another notice. The artifact copy is separate from
+the Outbox transaction. If enqueue fails or Dex stops before commit, the
+artifact can remain in Artifacts. A retry can then fail with a name conflict.
+The same conflict can occur if Dex stops after a publish-only copy and before
+the tool result is saved. Remove the unused artifact or choose a new name.
+A restart does not send a confirmed file again. A crash after Telegram accepts
+the file but before its receipt commits can repeat the file.
+
+Dex keeps `deliver_file` in the legacy default extension list because saved
+PiG runs can inherit that list. The first idle admission removes the tool from
+the Session's selection. Follow-ups admitted while a legacy run is active may
+still see the tool until the next idle admission.
 
 ### Telegram
-
-For a Telegram Main input, `deliver_file` also queues a native file for that input's
-original recipient. The tool caller supplies the native execution, source receipt,
-and operation key. A Web, child, or other channel call keeps URL-only delivery.
-The channel path does not accept a model-supplied peer or bot identity.
-
-Each file has its own Outbox row and one platform receipt. A restart does not send a confirmed file again. A crash after Telegram accepts the file but before the receipt commits can repeat the file.
-
-`outbox_files` holds the temporary byte snapshots, with at most ten files per input and 20 MiB per file. A snapshot does not change when an artifact is renamed, deleted, or replaced.
-SQLite removes the payload in the same transaction that completes, cancels, or
-revokes its delivery. A missing payload records a permanent failure; the sender
-never reopens an artifact with the same name.
 
 Telegram sends valid PNG and JPEG results as photos when they meet the photo limits:
 at most 10 MiB, width plus height at most 10,000, and aspect ratio at most 20.

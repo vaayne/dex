@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/notify"
 )
 
 // ErrChannelUnauthorized means the channel has no authority for this operation.
@@ -16,15 +17,17 @@ type ChannelRoute struct {
 	User  bool
 	Owner bool
 	Quote bool
-	Files bool
+	// LegacyFiles allows a final notice to settle staged deliver_file snapshots.
+	LegacyFiles bool
 }
 
 // ChannelPolicy is bound before recovery. Write checks use the caller's writer and do not call the network.
 type ChannelPolicy struct {
-	CheckPeer      func(peer string) error
-	CheckInputIn   func(ctx context.Context, q *sqlc.Queries, botID, peer string, input ChannelContext) error
-	CheckCommandIn func(ctx context.Context, q *sqlc.Queries, source, botID string, sessionID int64) error
-	Route          func(peer string) ChannelRoute
+	CheckPeer       func(peer string) error
+	CheckInputIn    func(ctx context.Context, q *sqlc.Queries, botID, peer string, input ChannelContext) error
+	CheckCommandIn  func(ctx context.Context, q *sqlc.Queries, source, botID string, sessionID int64) error
+	Route           func(peer string) ChannelRoute
+	ShapeAttachment notify.ShapeAttachment
 }
 
 func (s *Service) ConfigureChannelPolicy(policy ChannelPolicy) {

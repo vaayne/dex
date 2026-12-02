@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +67,31 @@ func TestUserReceivesRequiredUrgentAndFileNoticesDuringQuietHours(t *testing.T) 
 	file, err := r.q.GetOutboxMessage(ctx, "file:attachment")
 	if err != nil || file.DeliverAfter != 0 || file.Status != "pending" {
 		t.Fatalf("attachment: %+v; error = %v", file, err)
+	}
+}
+
+func TestUserBoundAutomationCannotSendThroughAnInteractiveToolRegistration(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+	conv, call := taskParent(t, r)
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	// The Session is Main, but the source receipt belongs to the Automation.
+	call.SourceRequestID = "bound-automation"
+	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+		ID: call.SourceRequestID, SessionID: conv, Origin: "automation", Producer: ProducerScheduler,
+		Kind: "message", Content: "Bound run", Attachments: "[]",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A stale full tool registration must still reject text and attachment sends.
+	for _, path := range []string{"", "report.txt"} {
+		id, err := r.service.ToolNotifyUser(ctx, call, NotifyUserArgs{Content: "Do not send", Path: path, Channel: "telegram"})
+		if id != "" || err == nil || !strings.Contains(err.Error(), "publishOnly") {
+			t.Fatalf("Automation send with path %q = (%q, %v), want publish-only error", path, id, err)
+		}
 	}
 }
 

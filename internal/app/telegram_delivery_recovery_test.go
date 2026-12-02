@@ -24,7 +24,7 @@ func TestUserTelegramPhotoRejectionFallsBackToDocument(t *testing.T) {
 	}
 	telegramSource(t, data, "image.png", body.Bytes())
 	// When the model delivers it, the document fallback keeps the original bytes and name.
-	f.message(1, 42, 7, `deliver_file {"path":"image.png"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Photo ready","path":"image.png"}`)
 	got := nextTelegramMedia(t, f.mediaSent)
 	if got.Method != "sendDocument" || got.Name != "image.png" || got.Body != body.String() {
 		t.Fatalf("fallback=%+v", got)
@@ -40,7 +40,7 @@ func TestUserTelegramMediaFloodWaitSurvivesRestart(t *testing.T) {
 	d := startTelegram(t, f, data, 42)
 	d.setModel(t, "tool")
 	telegramSource(t, data, "report.txt", []byte("rate limited"))
-	f.message(1, 42, 7, `deliver_file {"path":"report.txt"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Report ready","path":"report.txt"}`)
 	conn := controlWriteDB(t, data)
 	var until int64
 	eventually(t, "durable account and reply retry windows", func() (bool, any) {
@@ -74,7 +74,7 @@ func TestUserRevokedTelegramFileDoesNotResumeAfterReauthorization(t *testing.T) 
 	d := startTelegram(t, f, data, 42)
 	d.setModel(t, "tool")
 	telegramSource(t, data, "private.txt", []byte("revoked payload"))
-	f.message(1, 42, 7, `deliver_file {"path":"private.txt"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Report ready","path":"private.txt"}`)
 	_ = nextTelegramMedia(t, f.mediaAttempts)
 	// When the owner revokes the sender, its payload is removed in the settings transaction.
 	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"allowedUsers": []int64{99}}, nil)
@@ -86,7 +86,7 @@ func TestUserRevokedTelegramFileDoesNotResumeAfterReauthorization(t *testing.T) 
 	d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"allowedUsers": []int64{42}}, nil)
 	f.failMedia.Store(false)
 	telegramSource(t, data, "current.txt", []byte("new work"))
-	f.message(2, 42, 7, `deliver_file {"path":"current.txt"}`)
+	f.message(2, 42, 7, `notify_user {"content":"Report ready","path":"current.txt"}`)
 	got := nextTelegramMedia(t, f.mediaSent)
 	if got.Name != "current.txt" || got.Body != "new work" {
 		t.Fatalf("revoked file resumed: %+v", got)
@@ -112,7 +112,7 @@ func TestUserMissingTelegramSnapshotIsNotReopenedFromArtifacts(t *testing.T) {
 	d := startTelegram(t, f, data, 42)
 	d.setModel(t, "tool")
 	telegramSource(t, data, "old.txt", []byte("original artifact"))
-	f.message(1, 42, 7, `deliver_file {"path":"old.txt"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Report ready","path":"old.txt"}`)
 	_ = nextTelegramMedia(t, f.mediaAttempts)
 	d.stop()
 	conn := controlWriteDB(t, data)
@@ -121,7 +121,7 @@ func TestUserMissingTelegramSnapshotIsNotReopenedFromArtifacts(t *testing.T) {
 	f.failMedia.Store(false)
 	d = startDex(t, data, f.srv.URL)
 	telegramSource(t, data, "next.txt", []byte("next file"))
-	f.message(2, 42, 7, `deliver_file {"path":"next.txt"}`)
+	f.message(2, 42, 7, `notify_user {"content":"Report ready","path":"next.txt"}`)
 	got := nextTelegramMedia(t, f.mediaSent)
 	if got.Name != "next.txt" {
 		t.Fatalf("reopened missing snapshot: %+v", got)
