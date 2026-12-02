@@ -146,10 +146,8 @@ base variables. Explicit `env` takes priority and can rename a secret.
 
 Dex resolves values on the control host. Local, SSH, runner, and E2B use the
 same path. Remote targets need no extra program for vault access. A missing
-explicit reference stops the command before it starts. A Monitor stores the
-flag and explicit `env` entries without resolving their references. Each check
-uses the Bot's loaded snapshot. With `vault: true`, a Monitor also gets secrets
-added after scheduling once the Bot reloads.
+explicit reference stops the command before it starts. For Monitors, see
+[Session Monitors](execution.md#session-monitors).
 
 A snapshot masks exact values of at least 8 characters as `[vault:NAME]` in final
 top-level tool results and Process wake-ups. Values passed between

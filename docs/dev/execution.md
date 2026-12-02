@@ -62,15 +62,6 @@ it. `GateCall.Pin` saves the allowed state in the task memo, and
 can resolve the initiating request and the other inputs in the run. The engine
 owns the PiG lookups. Business storage and authorization stay in each handler.
 
-## Command environment
-
-`bash`, `process_start`, and Monitor checks start with the Session environment.
-Set `vault: true` to add all effective vault secrets under their vault names.
-The default is `false`. Explicit `env` entries override both the Session and
-vault variables. Use `vault:NAME` in `env` to give a command only the secrets
-it needs. See [Secret vault](skills-and-integrations.md#secret-vault) for
-Runner exposure and masking limits.
-
 ## Session Processes
 
 A session uses `process_start` for long work. The call does not wait for
@@ -89,9 +80,9 @@ that it can signal.
 - `process_start` starts the command and
   returns the ID and the output file path at once. It runs in a new session
   (`Setsid`), so the shell leads its own process group, with the environment of
-  the bash tool of the bot. `env` and `vault` apply to this Process only.
-  Use `vault:NAME` for explicit references because dex stores tool arguments in
-  the transcript. dex masks vault values in line events and end wake-ups. It
+  the bash tool of the bot. `env` and `vault` apply to this Process only. See
+  [Secret vault](skills-and-integrations.md#secret-vault). Use `vault:NAME` for
+  explicit references because dex stores tool arguments in the transcript. dex masks vault values in line events and end wake-ups. It
   leaves the output file as written. A conversation that has a project uses it as the
   working directory. stdout and stderr go to
   `<data dir>/agents/<id>/background/<background id>.log`.
