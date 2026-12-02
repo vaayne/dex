@@ -75,8 +75,13 @@ Send haptics only on native iOS and Android. Do not use `dexLocal` for OS servic
 Shell sends native readiness after it installs event listeners and loads the
 Bot list. It sends readiness again when Android supplies a page token. It
 clears readiness on unmount. Shell uses Board attention for new open questions
-and the badge. `useSessionStream` uses new notices from mounted sessions for
-`notify_user`. Do not notify for initial data. See the
+and the badge. After Board attention loads, Shell sends the native `status`
+operation for widgets and Live Activities. It sends a change in working count,
+attention count, title, or route. It sends the current status again on Android
+`dex-host-ready`. Use the first busy Session for the title and route, then the
+first Session with an open question. Use `/board` for other attention.
+`useSessionStream` uses new notices from mounted sessions for `notify_user`.
+Do not notify for initial data. See the
 [Native Client](../../docs/dev/native-client.md) for the full contract.
 
 ## Components and theme

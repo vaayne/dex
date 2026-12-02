@@ -23,6 +23,15 @@ android:
   permissions: [android.permission.POST_NOTIFICATIONS]
   share_types: [text/plain, "image/*", application/pdf]
 
+widgets:
+  - kind: dex_status
+    name: Dex Status
+    description: Active Dex sessions and items needing attention.
+    families: [small, medium, rectangular, circular]
+
+live_activities:
+  enabled: true
+
 i18n:
   source: en
 

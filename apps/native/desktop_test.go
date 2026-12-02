@@ -105,7 +105,7 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 	t.Parallel()
 	for _, managed := range []core.UpdaterManaged{core.UpdaterSelf, core.UpdaterDevelopment, core.UpdaterStore} {
 		app := startMacDesktop(t, func(cx *core.Scope) core.Node {
-			setupMacDesktop(cx, func() {})
+			setupMacDesktop(cx, func() {}, func() {})
 			return core.View{}
 		}, nsgotest.UpdaterState(core.UpdaterState{Managed: managed}))
 		app.ClickTrayTitle("Dex", core.MouseButtonRight)

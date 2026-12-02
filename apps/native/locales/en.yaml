@@ -38,3 +38,27 @@ navOpenBrowser: Open Browser
 navCancel: Cancel
 navBlockedTitle: Navigation Blocked
 navBlockedMessage: To complete OAuth, open Dex in your browser and restart OAuth there.
+quickAskMenu: Quick Ask…
+quickAskTitle: Quick Ask
+quickAskOpenDex: Open in Dex
+quickAskMainWindow: Open Main Window
+quickAskOfflineTitle: Connect to a workspace
+quickAskOffline: Open the main window to connect before you use Quick Ask.
+quickAskAuthTitle: Sign in with Dex
+quickAskAuth: Use the main window to chat in a workspace that requires sign-in.
+quickAskEmptyTitle: Start with a question
+quickAskEmpty: Send a message to Main. You can continue the conversation in Dex.
+quickAskPrompt: Message this Bot…
+quickAskSend: Send
+quickAskStop: Stop
+quickAskWorking: Working…
+quickAskConnecting: Connecting to Main…
+quickAskDisconnected: Connection lost
+quickAskReconnect: Reconnect
+quickAskReconnectDetail: Reconnect to load the latest messages.
+quickAskSendFailed: Could not send. Try again.
+quickAskStopFailed: Could not stop the run. Try again.
+quickAskRunChanged: That run has already changed.
+quickAskSteps: Show work
+quickAskTool: Tool
+quickAskJump: Jump to latest

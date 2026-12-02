@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   decodeNativeShare,
+  nativeStatus,
   listenToNativeShell,
   type NativeShare,
   playHaptic,
@@ -76,6 +77,53 @@ test("Android sends ready when the token arrives after the authenticated shell",
     page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
   stop?.();
   expect(routes).toEqual(["/b/default/s/41", "/board"]);
+});
+
+test("status waits for Board attention and picks a safe Session or Board route", () => {
+  const busy = { id: 23, botId: "side-bot", busy: true, main: false, title: "Check build" };
+
+  const question = {
+    id: 1,
+    botId: "default",
+    busy: false,
+    main: true,
+    title: "Review",
+    question: { id: "ask:1", text: "Review now?", options: [] },
+  };
+
+  expect(nativeStatus(undefined, 0)).toBeUndefined();
+  expect(nativeStatus({ sessions: [question, busy] }, 1)).toEqual({
+    op: "status",
+    working: 1,
+    attention: 1,
+    title: "Check build",
+    route: "/b/side-bot/s/23",
+  });
+  expect(nativeStatus({ sessions: [question] }, 1)?.route).toBe("/b/default");
+  expect(nativeStatus({ sessions: [] }, 1)?.route).toBe("/board");
+  expect(nativeStatus({ sessions: [{ ...busy, botId: ".." }] }, 0)?.route).toBe("/board");
+  expect(nativeStatus({ sessions: [] }, 0)?.route).toBe("");
+});
+
+test("Android resends status when the page token arrives", () => {
+  const { page, messages } = androidHost();
+  const status = nativeStatus({ sessions: [] }, 2)!;
+
+  const stop = listenToNativeShell(true, {
+    navigate: () => {},
+    share: () => {},
+    hostReady: () => postNativeHost(status),
+  });
+
+  postNativeHost(status);
+  expect(messages).toEqual([]);
+  Object.assign(page, { __dexHostToken: "late-token" });
+  page.dispatchEvent(new Event("dex-host-ready"));
+  expect(messages).toEqual([
+    ["late-token", { op: "ready" }],
+    ["late-token", status],
+  ]);
+  stop?.();
 });
 
 test("Apple receives host operations and only mobile gets haptics", () => {

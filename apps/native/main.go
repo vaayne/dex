@@ -67,7 +67,7 @@ func root(cx *core.Scope) core.Node {
 	var mount uint64
 	var local localWorkspace
 	var localHandler http.Handler
-	host := workspaceHost{target: initial}
+	host := workspaceHost{target: initial, status: startNativeStatus()}
 	var notices nativeNotifications
 	setTarget := func(target string) {
 		if target != host.target {
@@ -262,14 +262,31 @@ func root(cx *core.Scope) core.Node {
 		case editAddress, switchWorkspace, clearingSignIn, offline:
 		}
 	}
+	showWindow := func() {
+		if w := cx.CurrentWindow(); w != nil {
+			w.Focus()
+		}
+	}
 	// A system link also opens settings when an older server has no settings link.
 	cx.OnOpenLinks(func(links []string) {
-		if slices.Contains(links, webview.SettingsURL) {
-			openSettings()
+		for _, link := range links {
+			switch {
+			case link == webview.SettingsURL:
+				openSettings()
+			case host.openStatusLink(link):
+				showWindow()
+			}
 		}
 	})
 	if mac {
-		setupMacDesktop(cx, openSettings)
+		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
+			if phase.Get() != online {
+				return quickAskWorkspace{}
+			}
+			return quickAskWorkspace{online: true, target: storeOwner.Get(), localHandler: localHandler}
+		}, nil)
+		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
+		setupMacDesktop(cx, openSettings, panel.Toggle)
 	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
