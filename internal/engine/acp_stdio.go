@@ -222,6 +222,12 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": []any{}}
 	id := binding.ExternalID
+	var state string
+	trackState := func(raw jsontext.Value) {
+		if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
+			state = u.State
+		}
+	}
 	var session acpSessionResult
 	if id == "" {
 		if err := claimCreation(ctx); err != nil {
@@ -236,15 +242,10 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		if err := confirmCreation(ctx, session.ID); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
 		}
-		id = session.ID
+		id, state = session.ID, "idle"
 	} else {
 		params["sessionId"] = id
-		var state string
-		err := p.call(2, "session/resume", params, &session, func(raw jsontext.Value) {
-			if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
-				state = u.State
-			}
-		})
+		err := p.call(2, "session/resume", params, &session, trackState)
 		if err != nil {
 			if acpErrorCode(err) == -32002 {
 				return "", "The CLI could not find the original ACP session. Start a new session."
@@ -256,9 +257,12 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 	}
 	nextID := 3
-	if err := applyAcpConfigOptions(p, &nextID, id, session.ConfigOptions, binding); err != nil {
+	if err := applyAcpConfigOptions(p, &nextID, id, session.ConfigOptions, binding, trackState); err != nil {
 		saveOnEOF = true // Let the CLI save the session even though no prompt ran.
 		return "", acpFailure(err, "ACP could not apply the selected model or mode.")
+	}
+	if state != "idle" {
+		return "", "The CLI session is not idle yet."
 	}
 	if ctx.Err() != nil {
 		return "", "The ACP request ended before Dex sent a prompt."
@@ -320,7 +324,7 @@ func (opt acpConfigOption) choices(yield func(acpChoice) bool) {
 	}
 }
 
-func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOptions []acpConfigOption, binding AcpBinding) error {
+func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOptions []acpConfigOption, binding AcpBinding, trackState func(jsontext.Value)) error {
 	for _, selection := range []struct{ category, value string }{
 		{"model", binding.ModelID}, {"thought_level", binding.ThinkingLevel}, {"mode", binding.Mode},
 	} {
@@ -346,7 +350,7 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 			}
 			err := p.call(*nextID, "session/set_config_option", map[string]any{
 				"sessionId": sessionID, "configId": opt.ID, "type": "id", "value": selection.value,
-			}, &result, nil)
+			}, &result, trackState)
 			if err != nil {
 				return err
 			}
@@ -471,9 +475,9 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 	var visible strings.Builder
 	messages := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	thoughts := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
-	tools := map[string]string{}
+	tools := map[string]*acpToolOutput{}
 	prompt := map[string]any{"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": text}}}
-	err := p.exchange(requestID, "session/prompt", prompt, func(raw jsontext.Value) (bool, error) {
+	err := p.exchange(requestID, "session/prompt", prompt, &ended, func(raw jsontext.Value) (bool, error) {
 		var response struct {
 			MessageID string `json:"messageId"`
 		}
@@ -515,11 +519,12 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 			}
 		case "tool_call_update", "tool_call_content_chunk":
 			if stream.OnTool != nil && u.ID != "" && len(u.ID) <= 4096 {
-				update := u.toolUpdate(tools[u.ID])
-				if update.Output != nil {
-					tools[u.ID] = *update.Output
+				out := tools[u.ID]
+				if out == nil {
+					out = new(acpToolOutput)
+					tools[u.ID] = out
 				}
-				stream.OnTool(update)
+				stream.OnTool(u.toolUpdate(out))
 			}
 		}
 		return false
@@ -638,7 +643,7 @@ func acpSessionUpdate(raw jsontext.Value, id string) acpNotification {
 	return notice.Update
 }
 
-func (u acpNotification) toolUpdate(previous string) AcpToolUpdate {
+func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
 	update := AcpToolUpdate{
 		ID: u.ID, Title: acpPrefix(u.Title, 1024), Name: acpPrefix(u.Name, 1024),
 		Kind: acpPrefix(u.Kind, 64), Status: acpPrefix(u.Status, 64),
@@ -650,27 +655,27 @@ func (u acpNotification) toolUpdate(previous string) AcpToolUpdate {
 	}
 	switch {
 	case u.Type == "tool_call_content_chunk":
-		if len(previous)+1 >= acpToolFieldLimit {
+		if out.text.Len() == acpToolFieldLimit {
 			return update
 		}
 		var block acpToolContent
 		if json.Unmarshal(u.Content, &block) == nil {
-			var out strings.Builder
-			out.WriteString(previous)
-			if block.appendTo(&out); out.Len() != len(previous) {
-				update.Output = new(out.String())
+			previousLen := out.text.Len()
+			block.appendTo(out)
+			if out.text.Len() != previousLen {
+				update.Output = new(out.text.String())
 			}
 		}
-	case u.Content.Kind() == '[':
+	case u.Content.Kind() == '[' || u.Content.Kind() == 'n':
 		var blocks []acpToolContent
 		if json.Unmarshal(u.Content, &blocks) == nil {
-			var out strings.Builder
+			out.text.Reset()
 			for _, block := range blocks {
-				if !block.appendTo(&out) {
+				if !block.appendTo(out) {
 					break
 				}
 			}
-			update.Output = new(out.String())
+			update.Output = new(out.text.String())
 		}
 	case len(u.RawOutput) != 0:
 		var text string
@@ -679,47 +684,63 @@ func (u acpNotification) toolUpdate(previous string) AcpToolUpdate {
 		} else if u.RawOutput.Kind() != 'n' {
 			text = string(u.RawOutput)
 		}
-		update.Output = new(acpPrefix(text, acpToolFieldLimit))
+		out.text.Reset()
+		out.append(text, true)
+		update.Output = new(out.text.String())
 	}
 	return update
 }
 
 type acpToolContent struct {
-	Type       string         `json:"type"`
-	Content    acpTextContent `json:"content"`
-	Path       string         `json:"path"`
-	TerminalID string         `json:"terminalId"`
+	Type    string         `json:"type"`
+	Content acpTextContent `json:"content"`
+	Changes []struct {
+		Path string `json:"path"`
+	} `json:"changes"`
+	TerminalID string `json:"terminalId"`
 }
 
-func (block acpToolContent) appendTo(out *strings.Builder) bool {
-	var text string
+func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 	switch block.Type {
 	case "content":
 		if block.Content.Type == "text" {
-			text = block.Content.Text
+			return out.append(block.Content.Text, true)
 		}
 	case "diff":
-		if block.Path != "" {
-			text = "Diff: " + acpPrefix(block.Path, acpToolFieldLimit)
+		for _, change := range block.Changes {
+			if change.Path != "" && !out.append("Diff: "+acpPrefix(change.Path, acpToolFieldLimit), false) {
+				return false
+			}
 		}
 	case "terminal":
 		if block.TerminalID != "" {
-			text = "Terminal: " + acpPrefix(block.TerminalID, acpToolFieldLimit)
+			return out.append("Terminal: "+acpPrefix(block.TerminalID, acpToolFieldLimit), false)
 		}
 	}
+	return true
+}
+
+type acpToolOutput struct {
+	text     strings.Builder
+	lastText bool
+}
+
+func (out *acpToolOutput) append(text string, isText bool) bool {
 	if text == "" {
 		return true
 	}
-	left := acpToolFieldLimit - out.Len()
-	if out.Len() > 0 {
+	left := acpToolFieldLimit - out.text.Len()
+	newline := out.text.Len() > 0 && (!out.lastText || !isText)
+	if newline {
 		left--
 	}
 	prefix := acpPrefix(text, max(0, left))
 	if prefix != "" {
-		if out.Len() > 0 {
-			out.WriteByte('\n')
+		if newline {
+			out.text.WriteByte('\n')
 		}
-		out.WriteString(prefix)
+		out.text.WriteString(prefix)
+		out.lastText = isText
 	}
 	return len(prefix) == len(text)
 }
@@ -734,24 +755,17 @@ func (p acpRPC) write(packet map[string]any) error {
 	return err
 }
 
-type acpRPCError struct{ code *int }
+type acpRPCError struct{ code int }
 
-func (e acpRPCError) Error() string {
-	if e.code == nil {
-		return "ACP RPC error without a numeric code"
-	}
-	return fmt.Sprintf("ACP RPC error %d", *e.code)
-}
+func (e acpRPCError) Error() string { return fmt.Sprintf("ACP RPC error %d", e.code) }
 
 func acpErrorCode(err error) int {
-	if rpc, ok := errors.AsType[acpRPCError](err); ok && rpc.code != nil {
-		return *rpc.code
-	}
-	return 0
+	rpc, _ := errors.AsType[acpRPCError](err)
+	return rpc.code
 }
 
 func (p acpRPC) call(id int, method string, params map[string]any, result any, update func(jsontext.Value)) error {
-	return p.exchange(id, method, params, func(raw jsontext.Value) (bool, error) {
+	return p.exchange(id, method, params, nil, func(raw jsontext.Value) (bool, error) {
 		if raw.Kind() != '{' {
 			return false, errAcpTransport
 		}
@@ -769,7 +783,7 @@ func (p acpRPC) call(id int, method string, params map[string]any, result any, u
 
 // A prompt can finish on a response or on a notification. Other calls finish
 // on their response. Both paths handle agent requests while waiting.
-func (p acpRPC) exchange(id int, method string, params map[string]any, result func(jsontext.Value) (bool, error), update func(jsontext.Value, bool) bool) error {
+func (p acpRPC) exchange(id int, method string, params map[string]any, turnEnded *bool, result func(jsontext.Value) (bool, error), update func(jsontext.Value, bool) bool) error {
 	if err := p.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
 		return errors.Join(errAcpTransport, err)
 	}
@@ -803,19 +817,16 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 				continue // Only the response to this call can end it.
 			}
 			if len(packet.Error) != 0 {
-				if denied != nil {
-					return errAcpPermission
-				}
 				var rpc struct {
 					Code *int `json:"code"`
 				}
-				if json.Unmarshal(packet.Error, &rpc) == nil && rpc.Code != nil {
-					return acpRPCError{code: rpc.Code}
+				if len(packet.Result) != 0 || packet.Error.Kind() != '{' || json.Unmarshal(packet.Error, &rpc) != nil || rpc.Code == nil {
+					return errAcpTransport
 				}
-				if method == "session/prompt" {
-					return acpRPCError{}
+				if denied != nil {
+					return errAcpPermission
 				}
-				return errAcpTransport
+				return acpRPCError{code: *rpc.Code}
 			}
 			if done, err := result(packet.Result); done || err != nil {
 				if denied != nil {
@@ -838,11 +849,14 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 			continue
 		}
 		if packet.Method == "session/request_permission" {
-			if denied == nil {
+			if denied == nil && (turnEnded == nil || !*turnEnded) {
 				denied = time.AfterFunc(3*time.Second, p.cancel)
 			}
 			if err := p.write(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}}); err != nil {
-				return errAcpPermission
+				if denied != nil {
+					return errAcpPermission
+				}
+				return errors.Join(errAcpTransport, err)
 			}
 			continue
 		}

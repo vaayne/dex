@@ -80,7 +80,7 @@ while IFS= read -r request; do
           update '{"sessionUpdate":"agent_thought_chunk","messageId":"answer","content":{"type":"text","text":"Inspecting the project"}}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","name":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
           update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":"Inspecting"}}}'
-          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":"Still working"}}}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":". Still working"}}}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","title":"Temporary output","status":"in_progress","content":[{"type":"content","content":{"type":"text","text":"temporary"}}]}'
           update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Found "}}'
           read -r release < acp-release
@@ -157,7 +157,7 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
 			return it.Kind == "assistant" && it.Text == "Found "
 		}) && slices.ContainsFunc(tr.items, func(it item) bool {
-			return it.Kind == "tool" && it.Status == "running" && it.Output == "Inspecting\nStill working"
+			return it.Kind == "tool" && it.Status == "running" && it.Output == "Inspecting. Still working"
 		})
 	})
 	advance()

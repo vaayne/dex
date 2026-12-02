@@ -25,7 +25,15 @@ set -eu
 [ "$PATH" = /usr/bin:/bin ]
 reply() { printf '%s\n' "$1"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":%s}}\n' "$1"; }
-ack() { reply '{"jsonrpc":"2.0","id":3,"result":{"messageId":"user"}}'; }
+ack() { printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$request_id"; }
+permission() {
+  reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{}}'
+  IFS= read -r denial
+  case "$denial" in
+    *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*) : > cancelled ;;
+    *) exit 1 ;;
+  esac
+}
 while IFS= read -r request; do
   case "$request" in
     *'"method":"initialize"'*)
@@ -41,7 +49,13 @@ while IFS= read -r request; do
       [ ! -e saved-session ]
       reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
     *'"method":"session/set_config_option"'*'"type":"id"'*'"value":"two"'*)
-      reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"fixture rejected the selection"}}' ;;
+      if [ -e config-busy ]; then
+        : > configured
+        update '{"sessionUpdate":"state_update","state":"running"}'
+        reply '{"jsonrpc":"2.0","id":3,"result":{}}'
+      else
+        reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"fixture rejected the selection"}}'
+      fi ;;
     *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
       [ -e saved-session ]
       if [ -e busy ]; then
@@ -49,8 +63,10 @@ while IFS= read -r request; do
       else
         update '{"sessionUpdate":"state_update","state":"idle"}'
       fi
-      reply '{"jsonrpc":"2.0","id":2,"result":{}}' ;;
+      reply '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}' ;;
     *'"method":"session/prompt"'*)
+      request_id=${request#*'"id":'}
+      request_id=${request_id%%,*}
       : > prompted
       case "$request" in
         *'"text":"snapshot"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
@@ -63,22 +79,30 @@ while IFS= read -r request; do
         *'"text":"rejected-string-code"'*)
           reply '{"jsonrpc":"2.0","id":3,"error":{"code":"bad","message":"private rejection detail"}}'
           continue ;;
+        *'"text":"rejected-null"'*)
+          reply '{"jsonrpc":"2.0","id":3,"error":null}'
+          continue ;;
+        *'"text":"rejected-with-result"'*)
+          reply '{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"private rejection detail"},"result":null}'
+          continue ;;
       esac
-      case "$request" in *'"text":"late"'*) ;; *'"text":"missing-id"'*) reply '{"jsonrpc":"2.0","id":3,"result":{}}' ;; *) ack ;; esac
+      case "$request" in *'"text":"late"'*|*'"text":"late-permission"'*) ;; *'"text":"missing-id"'*) reply '{"jsonrpc":"2.0","id":3,"result":{}}' ;; *) ack ;; esac
       update '{"sessionUpdate":"state_update","state":"running"}'
       case "$request" in
         *'"text":"tool-content-patch"'*)
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"working"}}]}'
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","status":"completed","content":null}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","title":"Retitled"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","status":"completed","content":null}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"again"}}]}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[]}' ;;
+        *'"text":"tool-diff"'*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"diff","path":"legacy.txt"},{"type":"diff","changes":[{"path":"new.txt","oldPath":"old.txt"},{"path":"other.txt"}]}]}' ;;
+        *'"text":"tool-join"'*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}}]}'
+          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"patch","content":{"type":"content","content":{"type":"text","text":"ject"}}}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}},{"type":"content","content":{"type":"text","text":"ject"}},{"type":"terminal","terminalId":"build"},{"type":"content","content":{"type":"text","text":"done"}}]}' ;;
         *'"text":"permission"'*)
-          reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{}}'
-          IFS= read -r denial
-          case "$denial" in
-            *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*) : > cancelled ;;
-            *) exit 1 ;;
-          esac
+          permission
           continue ;;
         *'"text":"large"'*)
           printf '%s' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"tool_call_update","diff":"'
@@ -101,7 +125,10 @@ while IFS= read -r request; do
         *'"text":"null-stop"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":null}' ;;
         *) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
       esac
-      case "$request" in *'"text":"late"'*) ack ;; esac ;;
+      case "$request" in
+        *'"text":"late-permission"'*) permission; ack ;;
+        *'"text":"late"'*) ack ;;
+      esac ;;
     *) exit 1 ;;
   esac
 done
@@ -285,8 +312,10 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 		{"max-tokens", "", "max_tokens"},
 		{"null-stop", "", "no stop reason"},
 		{"rejected", "", "not inserted"},
-		{"rejected-no-code", "", "not inserted"},
-		{"rejected-string-code", "", "not inserted"},
+		{"rejected-no-code", "", AcpUnknownOutcome},
+		{"rejected-string-code", "", AcpUnknownOutcome},
+		{"rejected-null", "", AcpUnknownOutcome},
+		{"rejected-with-result", "", AcpUnknownOutcome},
 		{"no-end", "", AcpUnknownOutcome},
 		{"missing-id", "", AcpUnknownOutcome},
 	} {
@@ -295,7 +324,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 			// Given a CLI that can report acceptance and state in either order.
 			a, binding := newACPFixture(t)
 			ctx := t.Context()
-			if tc.failure == AcpUnknownOutcome || strings.HasPrefix(tc.prompt, "rejected-") {
+			if tc.failure == AcpUnknownOutcome {
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, time.Second)
 				defer cancel()
@@ -305,6 +334,9 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 			// Then an idle snapshot or a response on its own cannot confirm success.
 			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) || strings.Contains(failure, "private") {
 				t.Fatalf("answer=%q, failure=%q; want answer=%q, failure containing %q", answer, failure, tc.answer, tc.failure)
+			}
+			if strings.HasPrefix(tc.prompt, "rejected-") && ctx.Err() != nil {
+				t.Fatal("Dex waited for the deadline after receiving a malformed error response")
 			}
 			if tc.prompt == "max-tokens" || tc.prompt == "null-stop" {
 				if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-session")); err != nil {
@@ -346,6 +378,44 @@ func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 	}
 }
 
+func TestUserCannotPromptAcpWhenConfigUpdateMakesTheSessionBusy(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that resumes idle and starts work while changing its model.
+	a, binding := newACPFixture(t)
+	binding.ExternalID = "fixture-session"
+	binding.ModelID = "two"
+	for _, file := range []string{"saved-session", "config-busy"} {
+		if err := os.WriteFile(filepath.Join(binding.Cwd, file), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// When the owner sends input, Dex configures the model but does not send the prompt.
+	answer, failure := runACPFixture(t, a, &binding, "blocked")
+	if answer != "" || failure != "The CLI session is not idle yet." {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "configured")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserGetsAcpAnswerWhenPermissionArrivesAfterIdle(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that waits for a permission denial after the turn ends.
+	a, binding := newACPFixture(t)
+	// When the CLI acknowledges the prompt after receiving the denial, the turn still succeeds.
+	answer, failure := runACPFixture(t, a, &binding, "late-permission")
+	if answer != "fixture answer" || failure != "" {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserSeesOnlyNewTextInAcpWholeMessageUpdates(t *testing.T) {
 	t.Parallel()
 	// Given whole updates for an answer and a thought with the same ID.
@@ -362,13 +432,13 @@ func TestUserSeesOnlyNewTextInAcpWholeMessageUpdates(t *testing.T) {
 	}
 }
 
-func TestUserKeepsAcpToolOutputUntilAnEmptyContentList(t *testing.T) {
+func TestUserKeepsAcpToolOutputUntilContentIsCleared(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that reports tool output and then patches the same tool.
 	a, binding := newACPFixture(t)
 	var output string
 	var shown []string
-	// When the CLI sends null, omits content, and then sends an empty list.
+	// When the CLI omits content and then clears it with null or an empty list.
 	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "tool-content-patch", AcpStream{
 		OnTool: func(update AcpToolUpdate) {
 			if update.Output != nil {
@@ -377,9 +447,38 @@ func TestUserKeepsAcpToolOutputUntilAnEmptyContentList(t *testing.T) {
 			shown = append(shown, output)
 		},
 	})
-	// Then only the empty list clears the output.
-	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "working", ""}) {
+	// Then omission preserves output, and both explicit clears remove it.
+	if answer != "fixture answer" || failure != "" || !slices.Equal(shown, []string{"working", "working", "", "again", ""}) {
 		t.Fatalf("answer=%q, failure=%q, tool output=%q", answer, failure, shown)
+	}
+}
+
+func TestUserSeesAcpToolDiffPathsAndJoinedText(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		prompt string
+		output []string
+	}{
+		{"tool-diff", []string{"Diff: new.txt\nDiff: other.txt"}},
+		{"tool-join", []string{"/tmp/pro", "/tmp/project", "/tmp/project\nTerminal: build\ndone"}},
+	} {
+		t.Run(tc.prompt, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI that reports a diff without a patch or splits a tool's text.
+			a, binding := newACPFixture(t)
+			var output []string
+			// When the prompt runs, Dex renders paths and joins adjacent text.
+			answer, failure := runACPFixtureStream(t.Context(), a, &binding, tc.prompt, AcpStream{
+				OnTool: func(update AcpToolUpdate) {
+					if update.Output != nil {
+						output = append(output, *update.Output)
+					}
+				},
+			})
+			if answer != "fixture answer" || failure != "" || !slices.Equal(output, tc.output) {
+				t.Fatalf("answer=%q, failure=%q, tool output=%q; want %q", answer, failure, output, tc.output)
+			}
+		})
 	}
 }
 
