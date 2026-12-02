@@ -13,6 +13,7 @@ import {
   documentInBackground,
   isNativeWorkspace,
   listenToNativeShell,
+  nativeStatus,
   postNativeHost,
   sessionRoute,
 } from "../lib/native-host";
@@ -94,14 +95,28 @@ export function Shell() {
     void navigate({ to: "/b/$botId", params: { botId } });
   });
 
-  const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
+  const status = useMemo(
+    () => nativeStatus(summary.isSuccess ? summary.data : undefined, attentionCount),
+    [summary.isSuccess, summary.data, attentionCount],
+  );
+
+  const lastStatus = useRef<typeof status>(undefined);
+
+  const resendNativeStatus = useEffectEvent(() => {
+    postNativeHost({ op: "badge", count: attentionCount });
+
+    if (status) {
+      postNativeHost(status);
+      lastStatus.current = status;
+    }
+  });
 
   useEffect(
     () =>
       listenToNativeShell(bots.isSuccess, {
         navigate: (href) => openNativeRoute(href),
         share: (detail) => receiveShare(detail),
-        hostReady: () => resendBadge(),
+        hostReady: () => resendNativeStatus(),
       }),
     [bots.isSuccess],
   );
@@ -109,6 +124,23 @@ export function Shell() {
   useEffect(() => {
     if (bots.isSuccess) postNativeHost({ op: "badge", count: attentionCount });
   }, [bots.isSuccess, attentionCount]);
+
+  useEffect(() => {
+    if (!bots.isSuccess || !status) return;
+
+    const previous = lastStatus.current;
+
+    if (
+      previous?.working === status.working &&
+      previous.attention === status.attention &&
+      previous.title === status.title &&
+      previous.route === status.route
+    )
+      return;
+
+    postNativeHost(status);
+    lastStatus.current = status;
+  }, [bots.isSuccess, status]);
 
   useEffect(() => {
     if (!isNativeWorkspace() || !bots.isSuccess || !summary.data) return;

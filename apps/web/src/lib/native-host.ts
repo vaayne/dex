@@ -1,8 +1,11 @@
+import type { BoardAttention } from "../api/generated/types.gen";
+
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
   | { op: "ready" | "unready" }
   | { op: "badge"; count: number }
+  | NativeStatus
   | {
       op: "notify";
       kind: "ask" | "notice";
@@ -14,6 +17,8 @@ type HostMessage =
     }
   | { op: "haptic"; name: Haptic }
   | { op: "revealArtifact" | "quickLookArtifact"; botId: string; name: string };
+
+type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
 export type NativeShare = { text: string; files: File[] };
 
@@ -62,6 +67,32 @@ export function sessionRoute(botId: string, sessionSeg: string) {
   const base = `/b/${encodeURIComponent(botId)}`;
 
   return sessionSeg === "main" ? base : `${base}/s/${sessionSeg}`;
+}
+
+export function nativeStatus(summary: Pick<BoardAttention, "sessions"> | undefined, attention: number) {
+  if (!summary) return;
+
+  const busy = summary.sessions.filter((session) => session.busy);
+  const session = busy[0] ?? (attention > 0 ? summary.sessions.find((item) => item.question) : undefined);
+
+  const safe =
+    session &&
+    /^[\w-]+$/.test(session.botId) &&
+    (session.main || (Number.isSafeInteger(session.id) && session.id > 0));
+
+  const route = safe
+    ? sessionRoute(session.botId, session.main ? "main" : String(session.id))
+    : attention > 0 || busy.length > 0
+      ? "/board"
+      : "";
+
+  return {
+    op: "status",
+    working: busy.length,
+    attention,
+    title: session?.title ?? "",
+    route,
+  } satisfies NativeStatus;
 }
 
 export function documentInBackground() {

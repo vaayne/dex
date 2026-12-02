@@ -8,7 +8,7 @@ import (
 	"github.com/recally-io/dex/internal/artifact"
 )
 
-func setupMacDesktop(cx *core.Scope, openSettings func()) {
+func setupMacDesktop(cx *core.Scope, openSettings, toggleQuickAsk func()) {
 	w := cx.CurrentWindow()
 	if w == nil {
 		return
@@ -25,6 +25,7 @@ func setupMacDesktop(cx *core.Scope, openSettings func()) {
 		Menu: func() []core.MenuItem {
 			items := []core.MenuItem{
 				{Label: locales.TrayShow(cx), OnSelect: showWindow},
+				{Label: locales.QuickAskMenu(cx), OnSelect: toggleQuickAsk},
 				{Label: locales.TraySwitchWorkspace(cx), OnSelect: func() {
 					showWindow()
 					openSettings()
@@ -39,6 +40,7 @@ func setupMacDesktop(cx *core.Scope, openSettings func()) {
 		},
 	})
 	desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
+	desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
 }
 
 func openDesktopArtifact(cx *core.Scope, target string, local *localWorkspace, msg hostMessage) {

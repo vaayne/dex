@@ -99,6 +99,30 @@ const (
 	textNavCancel
 	textNavBlockedTitle
 	textNavBlockedMessage
+	textQuickAskMenu
+	textQuickAskTitle
+	textQuickAskOpenDex
+	textQuickAskMainWindow
+	textQuickAskOfflineTitle
+	textQuickAskOffline
+	textQuickAskAuthTitle
+	textQuickAskAuth
+	textQuickAskEmptyTitle
+	textQuickAskEmpty
+	textQuickAskPrompt
+	textQuickAskSend
+	textQuickAskStop
+	textQuickAskWorking
+	textQuickAskConnecting
+	textQuickAskDisconnected
+	textQuickAskReconnect
+	textQuickAskReconnectDetail
+	textQuickAskSendFailed
+	textQuickAskStopFailed
+	textQuickAskRunChanged
+	textQuickAskSteps
+	textQuickAskTool
+	textQuickAskJump
 	numTexts
 )
 
@@ -143,6 +167,30 @@ var keyOfText = [numTexts]string{
 	"navCancel",
 	"navBlockedTitle",
 	"navBlockedMessage",
+	"quickAskMenu",
+	"quickAskTitle",
+	"quickAskOpenDex",
+	"quickAskMainWindow",
+	"quickAskOfflineTitle",
+	"quickAskOffline",
+	"quickAskAuthTitle",
+	"quickAskAuth",
+	"quickAskEmptyTitle",
+	"quickAskEmpty",
+	"quickAskPrompt",
+	"quickAskSend",
+	"quickAskStop",
+	"quickAskWorking",
+	"quickAskConnecting",
+	"quickAskDisconnected",
+	"quickAskReconnect",
+	"quickAskReconnectDetail",
+	"quickAskSendFailed",
+	"quickAskStopFailed",
+	"quickAskRunChanged",
+	"quickAskSteps",
+	"quickAskTool",
+	"quickAskJump",
 }
 
 // textsEn are the messages without arguments in en.
@@ -184,7 +232,31 @@ var textsEn = i18n.NewTexts(""+
 	"Open Browser"+
 	"Cancel"+
 	"Navigation Blocked"+
-	"To complete OAuth, open Dex in your browser and restart OAuth there.",
+	"To complete OAuth, open Dex in your browser and restart OAuth there."+
+	"Quick Ask…"+
+	"Quick Ask"+
+	"Open in Dex"+
+	"Open Main Window"+
+	"Connect to a workspace"+
+	"Open the main window to connect before you use Quick Ask."+
+	"Sign in with Dex"+
+	"Use the main window to chat in a workspace that requires sign-in."+
+	"Start with a question"+
+	"Send a message to Main. You can continue the conversation in Dex."+
+	"Message this Bot…"+
+	"Send"+
+	"Stop"+
+	"Working…"+
+	"Connecting to Main…"+
+	"Connection lost"+
+	"Reconnect"+
+	"Reconnect to load the latest messages."+
+	"Could not send. Try again."+
+	"Could not stop the run. Try again."+
+	"That run has already changed."+
+	"Show work"+
+	"Tool"+
+	"Jump to latest",
 	[]uint16{
 		3,
 		14,
@@ -224,6 +296,30 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		18,
 		68,
+		12,
+		9,
+		11,
+		16,
+		22,
+		57,
+		16,
+		65,
+		21,
+		65,
+		19,
+		4,
+		4,
+		10,
+		21,
+		15,
+		9,
+		38,
+		26,
+		34,
+		29,
+		9,
+		4,
+		14,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -602,3 +698,171 @@ func NavBlockedMessage(cx *core.Scope) string { return For(cx).NavBlockedMessage
 
 // NavBlockedMessage is the package's NavBlockedMessage in the language of msgs.
 func (msgs Messages) NavBlockedMessage() string { return msgs.text(textNavBlockedMessage) }
+
+// QuickAskMenu says "Quick Ask…"
+// in the language the app shows under cx.
+func QuickAskMenu(cx *core.Scope) string { return For(cx).QuickAskMenu() }
+
+// QuickAskMenu is the package's QuickAskMenu in the language of msgs.
+func (msgs Messages) QuickAskMenu() string { return msgs.text(textQuickAskMenu) }
+
+// QuickAskTitle says "Quick Ask"
+// in the language the app shows under cx.
+func QuickAskTitle(cx *core.Scope) string { return For(cx).QuickAskTitle() }
+
+// QuickAskTitle is the package's QuickAskTitle in the language of msgs.
+func (msgs Messages) QuickAskTitle() string { return msgs.text(textQuickAskTitle) }
+
+// QuickAskOpenDex says "Open in Dex"
+// in the language the app shows under cx.
+func QuickAskOpenDex(cx *core.Scope) string { return For(cx).QuickAskOpenDex() }
+
+// QuickAskOpenDex is the package's QuickAskOpenDex in the language of msgs.
+func (msgs Messages) QuickAskOpenDex() string { return msgs.text(textQuickAskOpenDex) }
+
+// QuickAskMainWindow says "Open Main Window"
+// in the language the app shows under cx.
+func QuickAskMainWindow(cx *core.Scope) string { return For(cx).QuickAskMainWindow() }
+
+// QuickAskMainWindow is the package's QuickAskMainWindow in the language of msgs.
+func (msgs Messages) QuickAskMainWindow() string { return msgs.text(textQuickAskMainWindow) }
+
+// QuickAskOfflineTitle says "Connect to a workspace"
+// in the language the app shows under cx.
+func QuickAskOfflineTitle(cx *core.Scope) string { return For(cx).QuickAskOfflineTitle() }
+
+// QuickAskOfflineTitle is the package's QuickAskOfflineTitle in the language of msgs.
+func (msgs Messages) QuickAskOfflineTitle() string { return msgs.text(textQuickAskOfflineTitle) }
+
+// QuickAskOffline says "Open the main window to connect before you use Quick Ask."
+// in the language the app shows under cx.
+func QuickAskOffline(cx *core.Scope) string { return For(cx).QuickAskOffline() }
+
+// QuickAskOffline is the package's QuickAskOffline in the language of msgs.
+func (msgs Messages) QuickAskOffline() string { return msgs.text(textQuickAskOffline) }
+
+// QuickAskAuthTitle says "Sign in with Dex"
+// in the language the app shows under cx.
+func QuickAskAuthTitle(cx *core.Scope) string { return For(cx).QuickAskAuthTitle() }
+
+// QuickAskAuthTitle is the package's QuickAskAuthTitle in the language of msgs.
+func (msgs Messages) QuickAskAuthTitle() string { return msgs.text(textQuickAskAuthTitle) }
+
+// QuickAskAuth says "Use the main window to chat in a workspace that requires sign-in."
+// in the language the app shows under cx.
+func QuickAskAuth(cx *core.Scope) string { return For(cx).QuickAskAuth() }
+
+// QuickAskAuth is the package's QuickAskAuth in the language of msgs.
+func (msgs Messages) QuickAskAuth() string { return msgs.text(textQuickAskAuth) }
+
+// QuickAskEmptyTitle says "Start with a question"
+// in the language the app shows under cx.
+func QuickAskEmptyTitle(cx *core.Scope) string { return For(cx).QuickAskEmptyTitle() }
+
+// QuickAskEmptyTitle is the package's QuickAskEmptyTitle in the language of msgs.
+func (msgs Messages) QuickAskEmptyTitle() string { return msgs.text(textQuickAskEmptyTitle) }
+
+// QuickAskEmpty says "Send a message to Main. You can continue the conversation in Dex."
+// in the language the app shows under cx.
+func QuickAskEmpty(cx *core.Scope) string { return For(cx).QuickAskEmpty() }
+
+// QuickAskEmpty is the package's QuickAskEmpty in the language of msgs.
+func (msgs Messages) QuickAskEmpty() string { return msgs.text(textQuickAskEmpty) }
+
+// QuickAskPrompt says "Message this Bot…"
+// in the language the app shows under cx.
+func QuickAskPrompt(cx *core.Scope) string { return For(cx).QuickAskPrompt() }
+
+// QuickAskPrompt is the package's QuickAskPrompt in the language of msgs.
+func (msgs Messages) QuickAskPrompt() string { return msgs.text(textQuickAskPrompt) }
+
+// QuickAskSend says "Send"
+// in the language the app shows under cx.
+func QuickAskSend(cx *core.Scope) string { return For(cx).QuickAskSend() }
+
+// QuickAskSend is the package's QuickAskSend in the language of msgs.
+func (msgs Messages) QuickAskSend() string { return msgs.text(textQuickAskSend) }
+
+// QuickAskStop says "Stop"
+// in the language the app shows under cx.
+func QuickAskStop(cx *core.Scope) string { return For(cx).QuickAskStop() }
+
+// QuickAskStop is the package's QuickAskStop in the language of msgs.
+func (msgs Messages) QuickAskStop() string { return msgs.text(textQuickAskStop) }
+
+// QuickAskWorking says "Working…"
+// in the language the app shows under cx.
+func QuickAskWorking(cx *core.Scope) string { return For(cx).QuickAskWorking() }
+
+// QuickAskWorking is the package's QuickAskWorking in the language of msgs.
+func (msgs Messages) QuickAskWorking() string { return msgs.text(textQuickAskWorking) }
+
+// QuickAskConnecting says "Connecting to Main…"
+// in the language the app shows under cx.
+func QuickAskConnecting(cx *core.Scope) string { return For(cx).QuickAskConnecting() }
+
+// QuickAskConnecting is the package's QuickAskConnecting in the language of msgs.
+func (msgs Messages) QuickAskConnecting() string { return msgs.text(textQuickAskConnecting) }
+
+// QuickAskDisconnected says "Connection lost"
+// in the language the app shows under cx.
+func QuickAskDisconnected(cx *core.Scope) string { return For(cx).QuickAskDisconnected() }
+
+// QuickAskDisconnected is the package's QuickAskDisconnected in the language of msgs.
+func (msgs Messages) QuickAskDisconnected() string { return msgs.text(textQuickAskDisconnected) }
+
+// QuickAskReconnect says "Reconnect"
+// in the language the app shows under cx.
+func QuickAskReconnect(cx *core.Scope) string { return For(cx).QuickAskReconnect() }
+
+// QuickAskReconnect is the package's QuickAskReconnect in the language of msgs.
+func (msgs Messages) QuickAskReconnect() string { return msgs.text(textQuickAskReconnect) }
+
+// QuickAskReconnectDetail says "Reconnect to load the latest messages."
+// in the language the app shows under cx.
+func QuickAskReconnectDetail(cx *core.Scope) string { return For(cx).QuickAskReconnectDetail() }
+
+// QuickAskReconnectDetail is the package's QuickAskReconnectDetail in the language of msgs.
+func (msgs Messages) QuickAskReconnectDetail() string { return msgs.text(textQuickAskReconnectDetail) }
+
+// QuickAskSendFailed says "Could not send. Try again."
+// in the language the app shows under cx.
+func QuickAskSendFailed(cx *core.Scope) string { return For(cx).QuickAskSendFailed() }
+
+// QuickAskSendFailed is the package's QuickAskSendFailed in the language of msgs.
+func (msgs Messages) QuickAskSendFailed() string { return msgs.text(textQuickAskSendFailed) }
+
+// QuickAskStopFailed says "Could not stop the run. Try again."
+// in the language the app shows under cx.
+func QuickAskStopFailed(cx *core.Scope) string { return For(cx).QuickAskStopFailed() }
+
+// QuickAskStopFailed is the package's QuickAskStopFailed in the language of msgs.
+func (msgs Messages) QuickAskStopFailed() string { return msgs.text(textQuickAskStopFailed) }
+
+// QuickAskRunChanged says "That run has already changed."
+// in the language the app shows under cx.
+func QuickAskRunChanged(cx *core.Scope) string { return For(cx).QuickAskRunChanged() }
+
+// QuickAskRunChanged is the package's QuickAskRunChanged in the language of msgs.
+func (msgs Messages) QuickAskRunChanged() string { return msgs.text(textQuickAskRunChanged) }
+
+// QuickAskSteps says "Show work"
+// in the language the app shows under cx.
+func QuickAskSteps(cx *core.Scope) string { return For(cx).QuickAskSteps() }
+
+// QuickAskSteps is the package's QuickAskSteps in the language of msgs.
+func (msgs Messages) QuickAskSteps() string { return msgs.text(textQuickAskSteps) }
+
+// QuickAskTool says "Tool"
+// in the language the app shows under cx.
+func QuickAskTool(cx *core.Scope) string { return For(cx).QuickAskTool() }
+
+// QuickAskTool is the package's QuickAskTool in the language of msgs.
+func (msgs Messages) QuickAskTool() string { return msgs.text(textQuickAskTool) }
+
+// QuickAskJump says "Jump to latest"
+// in the language the app shows under cx.
+func QuickAskJump(cx *core.Scope) string { return For(cx).QuickAskJump() }
+
+// QuickAskJump is the package's QuickAskJump in the language of msgs.
+func (msgs Messages) QuickAskJump() string { return msgs.text(textQuickAskJump) }

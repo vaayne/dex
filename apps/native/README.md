@@ -10,7 +10,8 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 
 ## Use Dex on macOS
 
-- Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Switch Workspace**, and **Quit Dex**.
+- Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Quick Ask…**, **Switch Workspace**, and **Quit Dex**.
+- Press `Control+Option+Cmd+Space` to open or hide **Quick Ask**. Use it to chat with a Bot in a local workspace or an open Dex service at `127.0.0.1`. For a workspace that requires sign-in, use the main window.
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
@@ -29,6 +30,12 @@ The app uses Android System WebView. Keep it up to date; older versions can lack
 Dex requests notification permission when it has its first new question or notice to show. A press opens that Session only in the same workspace. Dex does not use notifications to switch workspaces.
 
 On iPhone or Android, select Dex in the share sheet to add text, links, images, or PDFs to the Main composer. On iPhone, open Dex after sharing. The app imports up to 10 files and 10 MiB of file data per batch and lists the skipped files in the draft. The import waits until the selected workspace is ready, including sign-in. If you switch workspaces before delivery, Dex discards the share.
+
+## Widgets and Live Activities
+
+Add **Dex Status** where your OS supports widgets. It shows working Sessions and items that need attention. On iPhone, a widget or Live Activity can open the Session in the selected workspace. Android home-screen widgets also support this. On Android, a Live Update tap opens Dex without opening the Session.
+
+On Android 13 or later, Live Updates require notification permission. Dex asks for permission on the first `ask_user` or `notify_user` alert. You can also enable notifications for Dex in Android app notification settings.
 
 ## Open a local workspace
 
@@ -92,7 +99,7 @@ Install a JDK, Android SDK Platform 35, and Build Tools 35.0.0. Set `ANDROID_HOM
 
 ## Check the client
 
-Run `mise run apple:test` for the connection rules and the macOS WebKit navigation and cookie checks. Follow [Apple UI acceptance](uitests/README.md) to run the app against disposable Dex services. For Android, follow the [Android smoke test](uitests/README.md#android-emulator). Never use a production Dex with these tests.
+Run `mise run apple:test` for the connection rules, Quick Ask, widgets, and the macOS WebKit navigation and cookie checks. Follow [Apple UI acceptance](uitests/README.md) to run the app against disposable Dex services. For Android, follow the [Android smoke test](uitests/README.md#android-emulator). Never use a production Dex with these tests.
 
 ## Build a signed IPA for a physical iPhone
 
@@ -100,13 +107,14 @@ Run `mise run build:web` before you call the NSGo tool directly. Run the remaini
 
 Use a valid Apple Development signing identity with its private key in an unlocked keychain. Obtain an iOS development provisioning profile from the same team. The profile must authorize the bundle ID from `nsgo.yaml`, the signing certificate, and each test iPhone's UDID. For an Ad Hoc distribution IPA, use the matching Ad Hoc profile and Apple Distribution identity instead. Set `IOS_PROFILE` to the absolute path of the applicable `.mobileprovision` file. Set `IOS_SIGN_ID` to the exact identity name or SHA-1 fingerprint.
 
-Enable App Group `group.io.recally.dex` for the app ID `io.recally.dex` and the share extension ID `io.recally.dex.share`. Use a profile for each ID that grants the same group. Set `IOS_SHARE_PROFILE` to the absolute path of the extension profile. The `-share-profile` flag supplies `sign.share_profile` without storing the path in `nsgo.yaml`.
+Enable App Group `group.io.recally.dex` for `io.recally.dex`, the share extension `io.recally.dex.share`, and the widget extension `io.recally.dex.widgets`. Use a profile for each ID that grants the same group. Set `IOS_SHARE_PROFILE` and `IOS_WIDGETS_PROFILE` to the absolute paths of the share and widget extension profiles. The `-share-profile` and `-widgets-profile` flags supply the profiles without storing their paths in `nsgo.yaml`.
 
 ```sh
 mise exec -- go tool nsgo build -target ios -channel none \
   -sign "${IOS_SIGN_ID:?Set the iOS signing identity}" \
   -profile "${IOS_PROFILE:?Set the iOS development or Ad Hoc profile path}" \
   -share-profile "${IOS_SHARE_PROFILE:?Set the iOS share extension profile path}" \
+  -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the iOS widget extension profile path}" \
   -output ../../.local/apple-v1/build/device
 ```
 
@@ -155,13 +163,14 @@ xcrun stapler validate "${MAC_DMG:?Set the notarized DMG path}"
 
 ## iOS TestFlight (reference only)
 
-Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute app profile path and `IOS_SHARE_PROFILE` to the App Store profile for the share extension. Both profiles must grant the app group. Set `IOS_DISTRIBUTION_ID` to the signing identity. Set `IOS_BUILD_NUMBER` to the next build number.
+Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute app profile path. Set `IOS_SHARE_PROFILE` and `IOS_WIDGETS_PROFILE` to the App Store profiles for the share and widget extensions. All three profiles must grant `group.io.recally.dex`. Set `IOS_DISTRIBUTION_ID` to the signing identity. Set `IOS_BUILD_NUMBER` to the next build number.
 
 ```sh
 mise exec -- go tool nsgo build -target ios -channel store \
   -sign "${IOS_DISTRIBUTION_ID:?Set the Apple Distribution identity}" \
   -profile "${IOS_STORE_PROFILE:?Set the App Store profile path}" \
   -share-profile "${IOS_SHARE_PROFILE:?Set the App Store share extension profile path}" \
+  -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the App Store widget extension profile path}" \
   -build-number "${IOS_BUILD_NUMBER:?Set the next build number}" \
   -output ../../.local/apple-v1/build/testflight
 ```

@@ -4,7 +4,7 @@
 
 | Layer                       | Owns                                                                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Web React (`apps/web`)      | All workspace UI: Sessions, chat, Timeline, files, Skills, schedules, Bots, and Settings.                                                  |
+| Web React (`apps/web`)      | Full workspace UI: Sessions, chat, Timeline, files, Skills, schedules, Bots, and Settings.                                                 |
 | NSGo native (`apps/native`) | OS lifecycle, the connection screen and workspace switcher, the local `inapp` runtime, isolated WebViews, and desktop and mobile services. |
 
 Web, macOS, iOS, and Android use the same workspace UI. The native host uses
@@ -14,8 +14,8 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
 ## Boundaries
 
 1. **Split by window or surface.** Use native controls for the connection
-   screen, the tray menu, and a future floating Quick Ask panel. Use only the
-   WebView for the workspace UI. Do not put native controls on a workspace page.
+   screen, the tray menu, and the floating Quick Ask panel. Use the WebView for
+   full workspace pages. Do not put native controls on a workspace page.
 2. **Keep the Web and native contract small.** Use these signals and transports:
    - The host adds `DexWorkspace/1` to the user agent, followed by
      `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. Web uses
@@ -33,8 +33,9 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
      The host uses named JSON events to return data. Only local workspaces can
      use `dexLocal` or the native `eval` command.
 
-Do not copy React state into the native host. Keep active Session lists, draft
-input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
+Do not copy React state into the native host. The Shell publishes a small OS
+status summary. Quick Ask reads Main from the workspace API. It does not use
+Web draft or transcript state. The local bridge carries HTTP, not UI state.
 
 ## Phase 1: Current
 
@@ -98,9 +99,35 @@ input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
 The macOS title bar stays separate. Before a merge, the design must keep the
 Web sidebar clear of the title bar controls and define a window drag area.
 
-## Phase 3: Optional
+## Quick Ask, widgets, and Live Activities
 
-- Add a separate native Quick Ask panel with `desktop.OpenPanel` and
-  `nsgo/ui/chat`. Use the Dex HTTP APIs for its workspace data.
-- Show long-running task status in iOS Live Activities and widgets with
-  `nsgo/widget`.
+- **Quick Ask on macOS:** Choose **Quick Ask…** from the Dex tray or press
+  `Control+Option+Cmd+Space`. The panel opens Main for the default Bot or the
+  first available Bot. Click the Bot name to select the next Bot. Choose
+  **Open in Dex** to open that Bot in the main window.
+- **Quick Ask connections:** The panel uses the in-process API for a local
+  workspace. It uses HTTP without redirects or sign-in details for an open
+  loopback workspace at `127.0.0.1`. For HTTPS, an HTTP 401 response, or an
+  offline workspace, use the main window. Quick Ask does not read the
+  WebView's sign-in data.
+- **Quick Ask conversation:** The panel loads recent items from the Main
+  Session stream. Escape or loss of focus hides the panel and closes the
+  stream. **Reconnect** gets a new snapshot. A send retry uses the same
+  message ID while the draft and Bot stay the same. **Stop** uses the run
+  target from the live stream. A conflict cannot stop a later run.
+- **Dex Status widget:** The Shell sends working and attention counts after
+  Board attention loads. It sends a change in counts, title, or route. It
+  sends the current status again when Android supplies a page token. The
+  widget shows this status in small, medium, rectangular, and circular sizes
+  where the OS supports them.
+- **Live Activity:** Dex adopts a running Dex activity at startup. It waits
+  for the first status before it decides whether work is complete. A workspace
+  switch or forget clears the widget and dismisses the running activity at once.
+  On Android 13 or later, Live Updates require notification permission. Dex asks
+  for permission on the first `ask_user` or `notify_user` alert. The user can also
+  enable notifications for Dex in Android app notification settings.
+- **Status links:** On iOS, a widget or Live Activity tap can open a Session.
+  Android home-screen widgets also open Sessions. Dex opens the route only
+  when the link's workspace tag matches the selected workspace. A tap does
+  not change workspaces. On Android, the NSGo 0.4.0 Live Updates tap opens
+  the app without direct Session routing.
