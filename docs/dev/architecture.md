@@ -52,7 +52,8 @@ Three hard boundaries keep the single process modular and recoverable:
 pairings, Events, Tasks, and Questions. Core `plugins`, `plugin_sources`, and
 `bot_plugins` tables hold installed JS packages, their settings, and the
 plugins that each Bot selected for Tools. Each `plugins` row also keeps the
-Hook cursor, a `task_entries.id`. The legacy Go adapters
+Hook cursor, a `task_entries.id`. A `tool` Question keeps its one-call
+approval in `questions.approval`. The legacy Go adapters
 own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
 
 `internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
@@ -140,7 +141,9 @@ implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
 each JS webhook, poll, Tool, or Hook call and shares four process-wide slots
 with model code mode. Webhooks and polls write Events. A Tool is a model tool
 of a Bot that selected the plugin. A `task.changed` Hook reads committed Task
-entries after the commit and writes nothing to Dex.
+entries after the commit and writes nothing to Dex. A `toolBefore` Hook is a
+tool policy. The engine `tool-gate` extension runs the policies before each
+tool call, and an `ask` becomes an Owner Question in the Session.
 The server mounts the supplied Web handler at `/`. See the
 [package index](../../.agents/rules/implementation.md#modules).
 

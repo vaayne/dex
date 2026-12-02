@@ -344,7 +344,7 @@ func (q *Queries) ListTaskQuestionBlockers(ctx context.Context, taskID string) (
 }
 
 const listTaskQuestions = `-- name: ListTaskQuestions :many
-SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.queued FROM questions q
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.queued, q.approval FROM questions q
 JOIN task_inputs i ON i.submission_id = q.source_submission_id
 JOIN submissions s ON s.id = q.source_submission_id
 WHERE i.task_id = ?1 AND q.status = 'open' AND s.status = 'done'
@@ -377,6 +377,7 @@ func (q *Queries) ListTaskQuestions(ctx context.Context, taskID string) ([]Quest
 			&i.ApproveText,
 			&i.Outcome,
 			&i.Queued,
+			&i.Approval,
 		); err != nil {
 			return nil, err
 		}

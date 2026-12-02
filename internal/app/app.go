@@ -313,6 +313,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		},
 		InputExtensions:   inputExtensions,
 		HideToolArguments: pairing.IsChannelTool,
+		ToolGate:          toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions }),
 		FallbackModel: func(ctx context.Context, botID string) engine.ModelRef {
 			row, err := q.GetBot(ctx, botID)
 			if err != nil {

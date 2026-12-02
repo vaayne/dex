@@ -550,12 +550,15 @@ func (e PluginEventRight) Valid() bool {
 // Defines values for PluginHook.
 const (
 	TaskChanged PluginHook = "task.changed"
+	ToolBefore  PluginHook = "toolBefore"
 )
 
 // Valid indicates whether the value is a known member of the PluginHook enum.
 func (e PluginHook) Valid() bool {
 	switch e {
 	case TaskChanged:
+		return true
+	case ToolBefore:
 		return true
 	default:
 		return false
@@ -627,13 +630,16 @@ func (e SessionChannel) Valid() bool {
 
 // Defines values for SessionQuestionAction.
 const (
-	Archive SessionQuestionAction = "archive"
+	SessionQuestionActionArchive SessionQuestionAction = "archive"
+	SessionQuestionActionTool    SessionQuestionAction = "tool"
 )
 
 // Valid indicates whether the value is a known member of the SessionQuestionAction enum.
 func (e SessionQuestionAction) Valid() bool {
 	switch e {
-	case Archive:
+	case SessionQuestionActionArchive:
+		return true
+	case SessionQuestionActionTool:
 		return true
 	default:
 		return false
@@ -1254,13 +1260,13 @@ func (e ThinkingLevel) Valid() bool {
 
 // Defines values for ToolItemKind.
 const (
-	Tool ToolItemKind = "tool"
+	ToolItemKindTool ToolItemKind = "tool"
 )
 
 // Valid indicates whether the value is a known member of the ToolItemKind enum.
 func (e ToolItemKind) Valid() bool {
 	switch e {
-	case Tool:
+	case ToolItemKindTool:
 		return true
 	default:
 		return false
@@ -2010,6 +2016,12 @@ type PluginManifest struct {
 	} `json:"fetch,omitempty"`
 	Hooks *[]PluginHook `json:"hooks,omitempty"`
 	Name  string        `json:"name"`
+
+	// ToolBefore The tools that the toolBefore Hook decides. Required with the Hook.
+	ToolBefore *struct {
+		// Tools Exact model tool names, such as bash or github_comment.
+		Tools []string `json:"tools"`
+	} `json:"toolBefore,omitempty"`
 	Tools *[]PluginTool `json:"tools,omitempty"`
 
 	// Trigger Declare a webhook, a poll, or both.
@@ -2046,7 +2058,7 @@ type PluginPermissions struct {
 	// Events An asterisk key applies only to event types without an exact key.
 	Events map[string]PluginEventPermission `json:"events"`
 
-	// Hooks Hooks that observe Dex. task.changed gets each Task change of every Bot after commit.
+	// Hooks Hooks of the plugin. task.changed gets each Task change of every Bot after commit. toolBefore decides the calls of the tools in toolPolicies for every Bot before they run.
 	Hooks []PluginHook `json:"hooks"`
 
 	// Objects A single asterisk permits any object type in this Source namespace.
@@ -2055,6 +2067,9 @@ type PluginPermissions struct {
 	// Origins HTTPS origins that dex.fetch can reach. Empty means no network access.
 	Origins []string `json:"origins"`
 	Secrets []string `json:"secrets"`
+
+	// ToolPolicies Model tool names that the toolBefore policy decides: allow, deny, or ask the Owner. Empty without the policy.
+	ToolPolicies []string `json:"toolPolicies"`
 
 	// Tools Tool names. A Bot that selects the plugin gets each tool as <plugin>_<tool>.
 	Tools []string `json:"tools"`
@@ -2405,7 +2420,7 @@ type SessionOrigin struct {
 
 // SessionQuestion The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
 type SessionQuestion struct {
-	// Action Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves.
+	// Action Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves. tool approves one tool call that a toolBefore policy asked about.
 	Action *SessionQuestionAction `json:"action,omitempty"`
 
 	// Answer The text of the answer. Present when the status is answered.
@@ -2421,7 +2436,7 @@ type SessionQuestion struct {
 	Text   string                `json:"text"`
 }
 
-// SessionQuestionAction Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves.
+// SessionQuestionAction Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves. tool approves one tool call that a toolBefore policy asked about.
 type SessionQuestionAction string
 
 // SessionQuestionStatus open waits for an answer. answered means the answer is saved and runs after the current reply.

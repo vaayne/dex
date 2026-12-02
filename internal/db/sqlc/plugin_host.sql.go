@@ -637,6 +637,49 @@ func (q *Queries) ListPollSources(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listToolPolicies = `-- name: ListToolPolicies :many
+SELECT name, package, digest, config FROM plugins
+WHERE enabled = 1 AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.hooks') WHERE value = 'toolBefore')
+  AND EXISTS (SELECT 1 FROM json_each(plugins.manifest, '$.toolBefore.tools') WHERE value = CAST(?1 AS TEXT))
+ORDER BY name
+`
+
+type ListToolPoliciesRow struct {
+	Name    string `json:"name"`
+	Package []byte `json:"package"`
+	Digest  string `json:"digest"`
+	Config  string `json:"config"`
+}
+
+// The enabled toolBefore policies that decide calls of the tool, in name order.
+func (q *Queries) ListToolPolicies(ctx context.Context, tool string) ([]ListToolPoliciesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listToolPolicies, tool)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListToolPoliciesRow{}
+	for rows.Next() {
+		var i ListToolPoliciesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Package,
+			&i.Digest,
+			&i.Config,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextHookEntry = `-- name: NextHookEntry :one
 SELECT task_entries.id, task_entries.task_id, task_entries.seq, task_entries.kind, task_entries.tag, task_entries.actor_kind, task_entries.actor_bot_id, task_entries.actor_execution_id, task_entries.trust, task_entries.event_id, task_entries.meta_json, task_entries.content, task_entries.created_at, tasks.number AS task_number, tasks.title AS task_title,
   tasks.status AS task_status, tasks.assignee_bot_id AS task_assignee_bot_id

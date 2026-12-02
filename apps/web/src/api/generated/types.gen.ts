@@ -58,13 +58,18 @@ export type PluginPermissions = {
      */
     tools: Array<string>;
     /**
-     * Hooks that observe Dex. task.changed gets each Task change of every Bot after commit.
+     * Hooks of the plugin. task.changed gets each Task change of every Bot after commit. toolBefore decides the calls of the tools in toolPolicies for every Bot before they run.
      *
      */
     hooks: Array<PluginHook>;
+    /**
+     * Model tool names that the toolBefore policy decides: allow, deny, or ask the Owner. Empty without the policy.
+     *
+     */
+    toolPolicies: Array<string>;
 };
 
-export type PluginHook = 'task.changed';
+export type PluginHook = 'task.changed' | 'toolBefore';
 
 /**
  * The task.changed Hook state, present after the Hook starts at its first enable. entryId is the last Task change that the Hook got or skipped. failures counts the failed calls for the next change. A disabled plugin keeps this place, and an enable continues from it.
@@ -110,6 +115,16 @@ export type PluginManifest = {
     };
     tools?: Array<PluginTool>;
     hooks?: Array<PluginHook>;
+    /**
+     * The tools that the toolBefore Hook decides. Required with the Hook.
+     *
+     */
+    toolBefore?: {
+        /**
+         * Exact model tool names, such as bash or github_comment.
+         */
+        tools: Array<string>;
+    };
 };
 
 export type PluginPackageView = {
@@ -701,10 +716,10 @@ export type SessionQuestion = {
      */
     answer?: string;
     /**
-     * Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves.
+     * Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves. tool approves one tool call that a toolBefore policy asked about.
      *
      */
-    action?: 'archive';
+    action?: 'archive' | 'tool';
     /**
      * What control decided for the answer. Present for an answered action question.
      */

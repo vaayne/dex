@@ -42,6 +42,13 @@ type ExtensionSet struct {
 
 // install returns the default extensions and the names of the installed plugin extensions.
 func (set ExtensionSet) install(registry harness.Registry, builtins []*Extension) ([]*Extension, []string, error) {
+	all := slices.Concat(builtins, set.Optional, set.Plugins)
+	for _, before := range set.Before {
+		all = append(all, before...)
+	}
+	if err := checkToolHooks(all); err != nil {
+		return nil, nil, err
+	}
 	defaults, err := set.installCore(registry, builtins)
 	if err != nil {
 		return nil, nil, err
@@ -116,7 +123,9 @@ func (edit ExtensionEdit) native() *harness.ExtensionEdit {
 		}
 		return out
 	}
-	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(edit.Remove)}
+	// No input removes the tool gate.
+	remove := slices.DeleteFunc(slices.Clone(edit.Remove), func(name string) bool { return name == ToolGateExtension })
+	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(remove)}
 }
 
 // pluginExtensions returns the plugin extension names of the open Bot. An input after a reload

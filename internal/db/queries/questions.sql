@@ -3,9 +3,9 @@ SELECT * FROM questions WHERE tool_operation_key = ?;
 
 -- name: CreateQuestion :exec
 INSERT INTO questions (id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, created_at,
-    action, action_bot_id, approve_text, queued)
+    action, action_bot_id, approve_text, queued, approval)
 VALUES (@id, @bot_id, @session_id, @source_submission_id, @tool_operation_key, @text, @options_json, 'open', @created_at,
-    @action, @action_bot_id, @approve_text, @queued);
+    @action, @action_bot_id, @approve_text, @queued, @approval);
 
 -- name: GetCurrentQuestion :one
 -- The question that waits for the user, or whose answer waits in the queue.
@@ -41,6 +41,12 @@ SELECT * FROM questions WHERE source_submission_id = ? ORDER BY rowid LIMIT 1;
 -- decision of an action question; control decides it in the same transaction.
 UPDATE questions SET status = 'answered', answer_submission_id = @submission_id, outcome = @outcome
 WHERE id = @id AND bot_id = @bot_id AND session_id = @session_id AND status = 'open';
+
+-- name: UseToolApproval :execrows
+-- One approval allows one call. The same call keeps its use when it runs again after a restart.
+UPDATE questions SET approval = json_set(approval, '$.usedBy', CAST(@key AS TEXT))
+WHERE id = @id AND status = 'answered' AND action = 'tool'
+  AND json_extract(approval, '$.usedBy') IN ('', CAST(@key AS TEXT));
 
 -- name: ConsumeQuestion :exec
 UPDATE questions SET status = 'consumed', settled_at = @now

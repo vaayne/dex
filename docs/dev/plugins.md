@@ -2,7 +2,8 @@
 
 JS plugins translate webhook deliveries and polled pages into Events. Dex validates the result
 and commits it. A plugin can also give model tools to the Bots that select it,
-and a `task.changed` Hook can read each committed Task change. The Owner installs, enables, and configures a plugin in
+a `task.changed` Hook can read each committed Task change, and a `toolBefore`
+Hook can decide tool calls before they run. The Owner installs, enables, and configures a plugin in
 **Settings → Plugins**. A built-in package is available to install. Dex does
 not install it automatically.
 
@@ -17,8 +18,8 @@ UTF-8 IIFE bundle, `index.js`. The two files together can use at most 5 MiB
 before compression. The script assigns a `webhook` function, a `poll`
 function, or both to `globalThis.dexPlugin`. Each trigger in the manifest
 needs its function. Each declared tool needs a function in
-`globalThis.dexPlugin.tools`. A declared Hook needs
-`globalThis.dexPlugin.hooks["task.changed"]`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
+`globalThis.dexPlugin.tools`. Each declared Hook needs its function in
+`globalThis.dexPlugin.hooks`, such as `hooks["task.changed"]`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
 the script contract. See the [built-in manifest](../../plugins/webhook/plugin.json)
 for a complete example.
 
@@ -30,7 +31,8 @@ It also declares object types and an event type map with a `may` array for
 each type. `fetch.origins` lists at most 16 HTTPS origins in the form
 `https://host[:port]`, with no path. An optional `tools` array declares
 model tools. See [Tools](#tools). An optional `hooks` array declares the
-`task.changed` Hook. See [Hooks](#hooks). Dex rejects unknown manifest fields. Config schemas can reference definitions in
+`task.changed` Hook, the `toolBefore` Hook, or both. See [Hooks](#hooks) and
+[Tool policies](#tool-policies). Dex rejects unknown manifest fields. Config schemas can reference definitions in
 the same schema, but Dex does not load files or remote schemas.
 
 The [settings API](../../api/openapi.yaml) inspects an uploaded ZIP or
@@ -288,6 +290,51 @@ gives each plugin at most one change at a time in turn, so a slow or
 failing Hook does not hold the Hooks of the other plugins. **Settings →
 Plugins** shows the last Task change, the failure count, and the last error
 of each Hook that started.
+
+## Tool policies
+
+A manifest can declare `"hooks": ["toolBefore"]` with
+`"toolBefore": {"tools": [...]}`. The list names 1 to 32 distinct exact tool
+names, such as `bash` or `notes_file`. A pattern is not a name. The list is
+part of the permissions that the Owner confirms. **An enabled policy decides
+each call of its tools by every Bot.** A disabled policy decides nothing.
+
+Dex runs the policies of a call in the engine extension `tool-gate`. It is
+the one native `beforeTool` hook, the last built-in extension of each
+conversation, and no input removes it. A Bot does not open with another
+`beforeTool` hook, so no hook changes the arguments after the gate or parks
+the call. PiG validates the arguments and applies their defaults before the
+hook. The policy gets these effective arguments, and the tool gets the same
+arguments. The gate covers each model call and each call from a code mode
+script.
+
+The policy receives `type`, the tool name, the arguments, `botId`,
+`caller`, and the plugin config. `caller` is `code` for a code mode call. It
+gets no Source config, no secrets, and no `dex.fetch`. It has no Dex write
+path. It returns `{decision, reason?}`, where the decision is `allow`,
+`deny`, or `ask`, and the reason has at most 500 characters. See the
+[SDK types](../../plugins/sdk/index.d.ts).
+
+Dex calls each enabled policy of the tool in plugin name order. **Any deny
+wins. A thrown error, a timeout, an invalid result, or a full VM budget is
+a deny.** Without a deny, any `ask` asks the Owner. Otherwise the call runs.
+A deny is a tool error that says that nothing ran. The gate never waits for a
+slot or an answer. A stop of the call during a policy stops the call. Where
+the plugin host is unavailable, a tool with an enabled policy does not run.
+
+`ask` denies the call and asks the Owner with a `tool` Question in the same
+Session. The options are `Allow <tool> once` and `Deny`. See
+[Tool approval](sessions.md#tool-approval). A code mode call that a policy
+asks about is denied without a Question. The model must call the tool
+directly.
+
+For a plugin tool, the gate saves the package digest, the plugin
+generation, and the Source generation of the call with the arguments digest
+in the task memo. The tool compares this state when it starts and refuses a
+call whose plugin or Source changed after the gate. A plugin tool without a
+saved decision does not run while a policy names it. A native tool has only
+the gate check. A policy that the Owner enables during a call applies to the
+next call.
 
 ## Signed Webhook
 

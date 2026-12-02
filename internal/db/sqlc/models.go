@@ -391,6 +391,7 @@ type Question struct {
 	ApproveText        sql.NullString `json:"approve_text"`
 	Outcome            sql.NullString `json:"outcome"`
 	Queued             int64          `json:"queued"`
+	Approval           sql.NullString `json:"approval"`
 }
 
 type QuestionMessage struct {

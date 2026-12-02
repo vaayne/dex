@@ -182,7 +182,8 @@ function Permissions({ permissions }: { permissions: PluginPermissions }) {
       <p>Secrets: {permissions.secrets.join(", ") || "None"}</p>
       <p>Network: {permissions.origins.join(", ") || "None"}</p>
       <p>Tools: {permissions.tools.join(", ") || "None"}</p>
-      <p>Hooks: {permissions.hooks.length ? "Task changes of all Bots" : "None"}</p>
+      <p>Hooks: {permissions.hooks.includes("task.changed") ? "Task changes of all Bots" : "None"}</p>
+      <p>Tool policies: {permissions.toolPolicies.join(", ") || "None"}</p>
       <p>
         Objects:{" "}
         {permissions.objects[0] === "*" ? "Any object type" : permissions.objects.join(", ") || "None"}
