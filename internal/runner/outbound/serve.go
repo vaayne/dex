@@ -1,6 +1,7 @@
 package outbound
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -17,13 +19,16 @@ var errProtocol = errors.New("unexpected machine call")
 // Serve executes the calls that arrive on the socket until the socket closes. It owns the
 // socket and the execution environment of the session.
 func Serve(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv) error {
-	return ServeWithInfo(ctx, socket, local, Ready{})
+	home, _ := os.UserHomeDir()
+	key, _ := acpproc.HostKey(home)
+	return ServeWithInfo(ctx, socket, local, Ready{AcpHostKey: key}, "")
 }
 
-// ServeWithInfo executes calls on socket and reports extra version and self-update metadata in Ready.
-func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready) error {
+// ServeWithInfo serves a connection with the host key and login PATH from before dial.
+func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string) error {
 	ctx, cancel := context.WithCancel(ctx)
-	m := &machine{local: local, active: make(map[uint64]context.CancelFunc)}
+	home, _ := os.UserHomeDir()
+	m := &machine{local: local, home: home, path: cmp.Or(loginPath, os.Getenv("PATH")), active: make(map[uint64]*machineCall)}
 	conn := jsonrpc2.NewConn(ctx, NewStream(ctx, socket), m)
 	defer func() {
 		cancel()
@@ -35,7 +40,6 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		m.calls.Wait()
 		_ = local.Cleanup(context.WithoutCancel(ctx))
 	}()
-	home, _ := os.UserHomeDir()
 	ready, readyCancel := context.WithTimeout(ctx, messageTimeout)
 	defer readyCancel()
 	info := Ready{
@@ -46,6 +50,8 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
+		Capabilities:     []string{MethodSpawn},
+		AcpHostKey:       meta.AcpHostKey,
 	}
 	if err := conn.Notify(ready, MethodReady, info); err != nil {
 		return err
@@ -58,8 +64,10 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 // machine answers the calls of one session.
 type machine struct {
 	local    env.ExecutionEnv
+	home     string
+	path     string
 	mu       sync.Mutex
-	active   map[uint64]context.CancelFunc
+	active   map[uint64]*machineCall
 	calls    sync.WaitGroup
 	draining bool
 }
@@ -74,8 +82,13 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 	}
 	m.mu.Lock()
 	if req.Notif {
-		if stop := m.active[id.Tag]; req.Method == MethodCancel && stop != nil {
-			stop()
+		if call := m.active[id.Tag]; call != nil {
+			switch req.Method {
+			case MethodCancel:
+				call.stop(nil)
+			case MethodInput:
+				call.receiveInput(req)
+			}
 		}
 		m.mu.Unlock()
 		return
@@ -90,15 +103,16 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 		return
 	}
 	// Register the operation in the read loop before the next cancel can arrive.
-	callCtx, stop := context.WithCancel(ctx)
-	m.active[id.Tag] = stop
-	m.calls.Go(func() { m.reply(callCtx, ctx, conn, req, id.Tag, stop) })
+	callCtx, stop := context.WithCancelCause(ctx)
+	call := &machineCall{stop: stop}
+	m.active[id.Tag] = call
+	m.calls.Go(func() { m.reply(callCtx, ctx, conn, req, id.Tag, call) })
 	m.mu.Unlock()
 }
 
-func (m *machine) reply(callCtx, sessionCtx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64, stop context.CancelFunc) {
-	defer stop()
-	value, err := m.execute(callCtx, conn, req, tag)
+func (m *machine) reply(callCtx, sessionCtx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64, call *machineCall) {
+	defer call.stop(nil)
+	value, err := m.execute(callCtx, conn, req, tag, call)
 	// Release the slot before writing the reply so Handle never blocks on network
 	// I/O and still observes the freed slot if the peer sends another call at once.
 	m.mu.Lock()
@@ -118,13 +132,20 @@ func (m *machine) reply(callCtx, sessionCtx context.Context, conn *jsonrpc2.Conn
 	}
 }
 
-func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64) (any, error) {
+func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64, call *machineCall) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := conn.Notify(ctx, MethodStarted, IdentityOf(tag)); err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	if req.Method == MethodSpawn {
+		var params SpawnParams
+		if err := decode(req.Params, &params); err != nil {
+			return nil, err
+		}
+		return m.spawn(ctx, conn, params, call)
 	}
 	return m.run(ctx, conn, req, tag)
 }

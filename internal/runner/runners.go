@@ -222,6 +222,16 @@ func (rt *Runners) online(id string) *outbound.Client {
 	return rt.sessions[id].client
 }
 
+// Connection takes a snapshot of the current enrollment and returns its live session.
+// The client never reconnects for the caller.
+func (rt *Runners) Connection(ctx context.Context, runnerID string) (*outbound.Client, error) {
+	digest, err := rt.identity(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	return rt.wait(ctx, runnerID, digest)
+}
+
 // identity is the credential digest of the enrollment of id, or empty when no machine is
 // enrolled. A revoke or a new enrollment changes it. A reconnect or a restart of Dex does not.
 func (rt *Runners) identity(ctx context.Context, id string) (string, error) {
@@ -242,7 +252,12 @@ func (rt *Runners) sessionLocked(id, digest string) (*outbound.Client, error) {
 	case s.digest != digest:
 		return nil, fmt.Errorf("%w: the machine enrollment changed; wait for reload", ErrUnavailable)
 	}
-	return s.client, nil
+	select {
+	case <-s.client.Done():
+		return nil, errRunnerOffline()
+	default:
+		return s.client, nil
+	}
 }
 
 // wait returns the live session like sessionLocked, but waits up to the grace period for an

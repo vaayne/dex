@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"slices"
 
 	"github.com/coder/websocket"
 )
@@ -25,6 +26,11 @@ const (
 	// MethodCancel stops the call with the same tag.
 	MethodCancel = "cancel"
 
+	MethodSpawn   = "spawn"
+	MethodSpawned = "spawned"
+	MethodStdout  = "stdout"
+	MethodInput   = "input"
+
 	MethodExec      = "exec"
 	MethodRead      = "read"
 	MethodWrite     = "write"
@@ -44,14 +50,18 @@ const (
 
 // Ready is the platform, workspace, and version capabilities of the machine.
 type Ready struct {
-	OS               string `json:"os"`
-	Arch             string `json:"arch"`
-	Home             string `json:"home,omitempty"`
-	Workspace        string `json:"workspace,omitempty"`
-	Version          string `json:"version,omitempty"`
-	CanSelfUpdate    bool   `json:"canSelfUpdate,omitzero"`
-	SelfUpdateReason string `json:"selfUpdateReason,omitempty"`
+	OS               string   `json:"os"`
+	Arch             string   `json:"arch"`
+	Home             string   `json:"home,omitempty"`
+	Workspace        string   `json:"workspace,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	CanSelfUpdate    bool     `json:"canSelfUpdate,omitzero"`
+	SelfUpdateReason string   `json:"selfUpdateReason,omitempty"`
+	Capabilities     []string `json:"capabilities,omitempty"`
+	AcpHostKey       string   `json:"acpHostKey,omitempty"`
 }
+
+func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }
 
 // Identity names one call, so a cancel notification can stop it and so output can follow
 // its call. Every params message embeds it.
@@ -74,6 +84,38 @@ type ExecParams struct {
 // ExecResult carries the exit code of a finished command.
 type ExecResult struct {
 	ExitCode int `json:"exitCode,omitzero"`
+}
+
+const maxSpawnChunk = 32 << 10
+
+const CodeProcessRunning = "process-running"
+
+type SpawnParams struct {
+	Identity
+	Command    string `json:"command"`
+	Cwd        string `json:"cwd"`
+	BlockGroup int    `json:"blockGroup,omitzero"`
+}
+
+type SpawnedParams struct {
+	Identity
+	Pgid int `json:"pgid"`
+}
+
+type StdoutParams struct {
+	Identity
+	Data []byte `json:"data"`
+}
+
+type InputParams struct {
+	Identity
+	Data []byte `json:"data,omitempty"`
+	EOF  bool   `json:"eof,omitzero"`
+}
+
+type SpawnResult struct {
+	GroupGone bool `json:"groupGone"`
+	ExitCode  int  `json:"exitCode"`
 }
 
 // OutputParams carries command output. Stream is stdout or stderr.
