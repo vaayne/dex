@@ -15,6 +15,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/vault/vaulttest"
 )
 
 func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testing.T) {
@@ -719,7 +720,7 @@ func waitSubSettled(t *testing.T, r *nativeTest, id string) {
 
 func newColdEngine(t *testing.T, dataDir string) *engine.Bots {
 	t.Helper()
-	a, err := engine.New(engine.Config{DataDir: dataDir})
+	a, err := engine.New(engine.Config{DataDir: dataDir, Vault: vaulttest.New(t, dataDir)})
 	if err != nil {
 		t.Fatal(err)
 	}

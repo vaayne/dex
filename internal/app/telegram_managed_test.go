@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/vault"
 )
 
 const managedSetupPath = "/api/bots/default/channels/telegram/managed"
@@ -328,9 +327,10 @@ func TestUserKeepsTelegramWebhookWhenManagedBotCannotRemoveOldRegistration(t *te
 	if setup.State != "failed" {
 		t.Fatalf("managed setup = %s, want failed", setup.State)
 	}
-	unused, err := vault.New(dir).Credential("789::vault:" + setup.ID)
-	if err != nil || unused != "" {
-		t.Fatalf("after failed replacement: unused credential kept=%t, read err=%v", unused != "", err)
+	var unused int
+	err := controlWriteDB(t, dir).QueryRowContext(t.Context(), "SELECT count(*) FROM vault_entries WHERE kind = 'credential' AND name = ?", "789::vault:"+setup.ID).Scan(&unused)
+	if err != nil || unused != 0 {
+		t.Fatalf("after failed replacement: unused credential kept=%t, read err=%v", unused != 0, err)
 	}
 	postChannelHook(t, d, telegramHook, telegramHookMessage(t, 201, 11, "original webhook"),
 		map[string]string{"X-Telegram-Bot-Api-Secret-Token": secret}, http.StatusOK)

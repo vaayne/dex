@@ -18,7 +18,7 @@ import (
 func TestUserMonitorScriptWakeOnlyOnChangeAndTerminal(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	if err := r.service.engine.VaultEdit("bot", "agent", "MONITOR_FIXTURE", new("monitor-vault-fixture")); err != nil {
+	if err := r.service.engine.VaultEdit(t.Context(), "bot", "agent", "MONITOR_FIXTURE", new("monitor-vault-fixture")); err != nil {
 		t.Fatal(err)
 	}
 	id, source := taskParent(t, r)

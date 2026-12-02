@@ -11,19 +11,19 @@ import (
 	"github.com/recally-io/dex/internal/vault"
 )
 
-func (a *Bots) VaultList(botID string) ([]vault.Metadata, error) {
+func (a *Bots) VaultList(ctx context.Context, botID string) ([]vault.Metadata, error) {
 	if !botIDPattern.MatchString(botID) {
 		return nil, ErrInvalidInput
 	}
-	snapshot, err := a.vault.Load(botID)
+	snapshot, err := a.vault.Load(ctx, botID)
 	return snapshot.All(), err
 }
 
-func (a *Bots) VaultEdit(botID, scope, name string, value *string) error {
+func (a *Bots) VaultEdit(ctx context.Context, botID, scope, name string, value *string) error {
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}
-	err := a.vault.Edit(botID, scope, name, value)
+	err := a.vault.Edit(ctx, botID, scope, name, value)
 	if errors.Is(err, vault.ErrInvalid) {
 		return errors.Join(ErrInvalidInput, err)
 	}

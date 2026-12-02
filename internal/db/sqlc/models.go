@@ -675,6 +675,19 @@ type TelegramSetting struct {
 	WebhookSecret  string `json:"webhook_secret"`
 }
 
+type VaultEntry struct {
+	Kind       string `json:"kind"`
+	Owner      string `json:"owner"`
+	Name       string `json:"name"`
+	Ciphertext []byte `json:"ciphertext"`
+	UpdatedAt  int64  `json:"updated_at"`
+}
+
+type VaultRevision struct {
+	ID  int64 `json:"id"`
+	Rev int64 `json:"rev"`
+}
+
 type WebNotification struct {
 	ID                 string `json:"id"`
 	EventID            string `json:"event_id"`

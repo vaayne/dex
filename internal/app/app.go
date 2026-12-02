@@ -160,6 +160,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
+	// One vault serves the engine, plugin host, and Telegram. Import the legacy age files first.
+	secrets, err := vault.Open(ctx, conn, cfg.DataDir)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	if err := secrets.ImportLegacy(ctx); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
 	jobs := scheduler.New()
 
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -235,6 +243,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	var pluginHost *pluginhost.Service
 	native, err := engine.New(engine.Config{
 		MCPServers: engine.NewMCPStore(conn),
+		Vault:      secrets,
 		DataDir:    cfg.DataDir,
 		Home:       cfg.Home,
 		BaseEnv:    cfg.ToolEnv,
@@ -363,8 +372,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			err = errors.Join(err, a.Close())
 		}
 	}()
-	credentials := vault.New(cfg.DataDir)
-	a.pluginHost, err = pluginhost.New(conn, events, credentials, cfg.DataDir, cfg.BuiltinPlugins, cfg.PluginHTTPClient)
+	a.pluginHost, err = pluginhost.New(conn, events, secrets, cfg.DataDir, cfg.BuiltinPlugins, cfg.PluginHTTPClient)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +408,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 	channelMu := new(sync.Mutex)
-	telegramSetup := telegram.NewSetup(q, conn, channelMu, cfg.TelegramAPIURL, credentials, setTelegram, func(id string) channel.Status {
+	telegramSetup := telegram.NewSetup(q, conn, channelMu, cfg.TelegramAPIURL, secrets, setTelegram, func(id string) channel.Status {
 		return bots.Status(id, "telegram")
 	})
 	if err := telegramSetup.LoadManager(ctx); err != nil {

@@ -19,7 +19,7 @@ import (
 func extensionFixture(t *testing.T) (*botExtensions, string, string) {
 	t.Helper()
 	home, data := t.TempDir(), t.TempDir()
-	a := newBotExtensions(home, data, "a", nil, newToolEnv(home, map[string]string{"BASE": "explicit"}, nil))
+	a := newBotExtensions(home, data, "a", nil, newToolEnv(home, map[string]string{"BASE": "explicit"}, nil), testVault(t, data))
 	return a, home, data
 }
 func extensionFile(t *testing.T, path, text string) {
@@ -98,7 +98,7 @@ func TestUserMCPConnectsCallsAndRedactsConfiguration(t *testing.T) {
 	defer server.Close()
 	a.mcp = testMCPStore(t, data)
 	testSetMCP(t, a.mcp, "", "notes", serverConfig{Type: "http", URL: server.URL, Headers: map[string]string{"Authorization": "Bearer ${vault:TOKEN}"}})
-	if err := a.vault.Edit("a", "dex", "TOKEN", new("private-token")); err != nil {
+	if err := a.vault.Edit(t.Context(), "a", "dex", "TOKEN", new("private-token")); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := a.Load(t.Context())
@@ -149,7 +149,7 @@ func TestUserStdioMCPGetsOnlyExplicitEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.mcp = testMCPStore(t, data)
-	if err := a.vault.Edit("a", "agent", "STDIO_TEST", new("stdio-vault-fixture")); err != nil {
+	if err := a.vault.Edit(t.Context(), "a", "agent", "STDIO_TEST", new("stdio-vault-fixture")); err != nil {
 		t.Fatal(err)
 	}
 	testSetMCP(t, a.mcp, "", "local", serverConfig{Command: binary, Args: []string{"-test.run=^TestUserStdioMCPGetsOnlyExplicitEnvironment$"}, Env: map[string]string{"DEX_NATIVE_MCP_CHILD": "1", "MCP_DIR": t.TempDir(), "MCP_TOKEN": "api:${vault:STDIO_TEST}"}})
@@ -180,7 +180,7 @@ func TestUserDisabledMCPOverrideSurvivesInvalidWrite(t *testing.T) {
 	if err != nil || len(info.Servers) != 1 || info.Servers[0].State != "disabled" {
 		t.Fatalf("invalid write changed the override: %#v %v", info, err)
 	}
-	other := newBotExtensions(home, data, "b", nil, a.env)
+	other := newBotExtensions(home, data, "b", nil, a.env, a.vault)
 	other.mcp = a.mcp
 	info, err = other.Info(t.Context())
 	if err != nil || len(info.Servers) != 1 || info.Servers[0].Scope != "dex" || info.Servers[0].State != "idle" {

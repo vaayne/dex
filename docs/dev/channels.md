@@ -47,8 +47,8 @@ settings, pairing codes, and managed setup. The app connects it to the runtime.
   in `managed_bot`, so Dex matches `user.id` and the exact random bot username.
   The owner can change the display name. A different username does not connect.
 - SQLite binds the new `bot.id` to one setup. Dex calls `getManagedBotToken` and
-  checks the returned token with `getMe`. It writes the token to the private
-  vault before it commits the channel and setup state together. Duplicate
+  checks the returned token with `getMe`. It commits the encrypted token
+  with the channel and setup state in one transaction. Duplicate
   updates for a finished setup do not fetch the token again. The replacement
   keeps the saved transport and webhook settings. Before reusing a webhook URL
   and secret, Dex stops the old receiver and removes its registration. If removal

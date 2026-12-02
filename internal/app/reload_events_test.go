@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -167,8 +166,7 @@ func TestUserKeepsWorkingIntegrationsUntilRefusedConfigChanges(t *testing.T) {
 	}
 
 	// The manual edit invalidates the vault. A tool write requests a reload but leaves the working bot in place.
-	path := filepath.Join(data, "vault", "agent-default.age")
-	writeFile(t, path, "invalid vault")
+	corruptVault(t, data, "default")
 	writeSkill("first")
 	eventually(t, "invalid configuration warning", func() (bool, any) {
 		n := refusals()
@@ -193,7 +191,11 @@ wait:
 		}
 	}
 
-	if err := os.Remove(path); err != nil {
+	conn := controlWriteDB(t, data)
+	if _, err := conn.ExecContext(t.Context(), `DELETE FROM vault_entries WHERE name = 'CORRUPT'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE vault_revision SET rev = rev + 1`); err != nil {
 		t.Fatal(err)
 	}
 	w := d.watch(t, session)

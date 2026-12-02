@@ -332,8 +332,7 @@ func TestUserReloadsMCPServersWhenTheBotIsIdle(t *testing.T) {
 	w.until(t, "new server answer", answered("tool: appended 1"))
 
 	// When the tool environment is not valid, reload leaves the working connections intact.
-	envPath := filepath.Join(dataDir, "vault", "agent-"+app.DefaultBotID+".age")
-	writeFile(t, envPath, `invalid line`)
+	corruptVault(t, dataDir, app.DefaultBotID)
 	status, body = d.reload(t)
 	if status != http.StatusBadRequest || !strings.Contains(body, "vault") {
 		t.Fatalf("reload of a file that is not valid: %d %s", status, body)

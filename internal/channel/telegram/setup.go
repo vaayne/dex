@@ -152,7 +152,7 @@ func (s *SetupService) Config(ctx context.Context, botID string) (*Config, error
 		Webhook: WebhookConfig{URL: row.WebhookUrl, SecretToken: row.WebhookSecret}}
 	if strings.Contains(row.Token, telegramVaultMarker) {
 		cfg.CredentialRef = row.Token
-		cfg.Token, err = s.vault.Credential(row.Token)
+		cfg.Token, err = s.vault.Credential(ctx, row.Token)
 		if err != nil {
 			return nil, err
 		}
@@ -255,16 +255,16 @@ func (s *SetupService) setLocked(ctx context.Context, botID, token string, allow
 			Token: key, AllowedUsers: strings.Join(users, ","), Options: string(encoded),
 			WebhookUrl: cfg.Webhook.URL, WebhookSecret: cfg.Webhook.SecretToken,
 		})
-		return err
+		if err != nil || saved == nil || saved.CredentialRef == cfg.CredentialRef {
+			return err
+		}
+		return vault.DeleteCredentials(ctx, q, saved.CredentialRef)
 	}); err != nil {
 		return err
 	}
 	committed = true
 	if db.CanStartChannel(ctx, s.q, botID) {
 		s.onChange(botID, &cfg)
-	}
-	if saved != nil && saved.CredentialRef != cfg.CredentialRef {
-		s.forgetTelegramCredential(saved.CredentialRef)
 	}
 	return nil
 }
@@ -300,16 +300,19 @@ func (s *SetupService) DisconnectLocked(ctx context.Context, botID string) error
 		}
 	}
 	if err := db.WriteActiveChannel(ctx, s.db, botID, func(q *sqlc.Queries) error {
-		return q.DeleteTelegramSettings(ctx, botID)
+		if err := q.DeleteTelegramSettings(ctx, botID); err != nil {
+			return err
+		}
+		if saved == nil {
+			return nil
+		}
+		return vault.DeleteCredentials(ctx, q, saved.CredentialRef)
 	}); err != nil {
 		return err
 	}
 	committed = true
 	// Run cleanup again for staged uploads that deletion discarded.
 	s.onChange(botID, nil)
-	if saved != nil {
-		s.forgetTelegramCredential(saved.CredentialRef)
-	}
 	return nil
 }
 
