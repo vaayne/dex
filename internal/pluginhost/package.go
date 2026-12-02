@@ -162,7 +162,7 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 	if err := json.Unmarshal(data, &m, json.RejectUnknownMembers(true)); err != nil {
 		return m, fmt.Errorf("plugin.json: %w", err)
 	}
-	// The legacy Email adapter uses email/<sourceId> namespaces, so a JS plugin cannot take its name.
+	// The removed Email adapter left Events in email/<sourceId> namespaces, so a JS plugin cannot take its name.
 	if m.ApiVersion != 1 || !pluginName.MatchString(m.Name) || m.Name == "email" || !validKey(m.Version) || len(m.Version) > 64 {
 		return m, errors.New("use apiVersion 1, an available lowercase name, and a version")
 	}

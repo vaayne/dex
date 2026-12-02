@@ -20,6 +20,10 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
 	d := startDex(t, data, "")
+	// Given a webhook Source that holds unmatched events, set up before the stream so its
+	// setup frames cannot satisfy the Board check below.
+	secret := strings.Repeat("h", 40)
+	holdSource := webhookSource(t, d, api.PluginSourceSettings{Name: "Held", HoldUnmatched: true}, secret)
 	// Given a connected UI stream.
 	stream, disconnect := openTestSSE(t, d, "/api/events/stream")
 	if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
@@ -51,9 +55,7 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	session := d.newSession(t).ID
 	want("sessions")
 
-	secret := strings.Repeat("h", 40)
-	d.must(t, http.MethodPut, "/api/plugins/github/webhooks/10", map[string]any{"secret": secret, "holdUnmatched": true}, nil, http.StatusNoContent)
-	deliverGitHub(t, d, secret, "change-stream-hold", "issues", `{"action":"opened","repository":{"id":10},"issue":{"id":17,"number":1,"user":{"login":"maintainer"},"author_association":"MEMBER","title":"Held issue","created_at":"2026-11-21T02:00:00Z"}}`)
+	deliverWebhook(t, d, holdSource, secret, "change-stream-hold", webhookEvent{Type: "issue.opened", ChangeKey: "issue:17", Objects: []webhookObject{{Type: "issue", Key: "1"}}, Title: "Held issue"})
 	want("board")
 	var held api.ListHeldEvents200JSONResponse
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)

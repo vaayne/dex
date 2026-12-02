@@ -33,7 +33,6 @@ import (
 	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
-	"github.com/recally-io/dex/internal/plugin"
 	"github.com/recally-io/dex/internal/pluginhost"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/scheduler"
@@ -93,8 +92,6 @@ type Config struct {
 	// RequireToken is set, and no authentication otherwise.
 	Token        string
 	RequireToken bool
-	// Plugins are the remaining Go Source adapters that start with Dex.
-	Plugins []plugin.Factory
 	// BuiltinPlugins are JS packages that the Owner can install without a restart.
 	BuiltinPlugins []pluginhost.Builtin
 	// PluginHTTPClient replaces the public-address client of dex.fetch, for a local upstream in tests.
@@ -200,18 +197,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		default:
 		}
 	})
-	plugins, available, pluginErrors, err := startPlugins(ctx, q, cfg.Plugins, plugin.Deps{DB: conn, Tasks: tasks, Events: events})
-	if err != nil {
-		cancel()
-		jobs.Close()
-		return nil, errors.Join(err, conn.Close())
-	}
 	// These tools bind to services that exist only after the engine.
 	botTools := &bot.Tools{}
 	var channelTools pairing.ChannelTools
 	taskToolService := tasktools.New(conn)
 	taskToolService.ConfigureTasks(tasks)
-	taskTools := taskToolService.Handlers(pluginTools(plugins))
+	taskTools := taskToolService.Handlers()
 	deliverArtifact := func(ctx context.Context, caller engine.TaskContext, path string) (artifact.Delivery, error) {
 		result, err := artifacts.Deliver(ctx, caller, path)
 		if err != nil {
@@ -554,9 +545,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Events:          events,
 		Changes:         changes,
 		PluginHost:      a.pluginHost,
-		Plugins:         plugins, AvailablePlugins: available, PluginErrors: pluginErrors,
-		Engine: native,
-		Envs:   envs,
+		Engine:          native,
+		Envs:            envs,
 		RunnerChanged: func(ctx context.Context, id string) {
 			forRunnerBots(context.WithoutCancel(ctx), id, func(botID string) {
 				native.MarkStale(botID, "Runner settings")
@@ -600,13 +590,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	}); err != nil {
 		return nil, err
-	}
-	for _, p := range plugins {
-		for _, job := range p.Jobs {
-			if err := jobs.Every(p.Name+"/"+job.Name, job.Every, job.Run); err != nil {
-				return nil, err
-			}
-		}
 	}
 	if err := jobs.Every("telegram-manager", time.Second, telegramSetup.ManagerPoll()); err != nil {
 		return nil, err

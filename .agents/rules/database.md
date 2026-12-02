@@ -16,12 +16,7 @@ request IDs across the separate business and execution commits.
   on main, so `db.Open` also applies lower versions that are missing. A
   migration must not depend on a migration that another branch adds.
 - `plugins`, `plugin_sources`, and `bot_plugins` are core tables. JS plugins cannot add tables.
-  Until removal, each Go plugin keeps its schema in `plugins/<name>/migrations/`
-  and names its tables `plugin_<name>_<table>`. A core table never refers to a
-  Go plugin table. Dex applies Go plugin migrations only for an enabled plugin.
-  See [plugin migrations](../../docs/dev/plugins.md#plugin-migrations).
-- Write core queries in `internal/db/queries/` and plugin queries in
-  `plugins/<name>/queries/`. Run `mise run generate:db` and commit
-  `internal/db/sqlc/` and `plugins/<name>/store/`. `mise run check:db-drift` fails when the
-  committed code differs from the generated code.
+- Write queries in `internal/db/queries/`. Run `mise run generate:db` and commit
+  `internal/db/sqlc/`. `mise run check:db-drift` fails when the committed code
+  differs from the generated code.
 - Use `STRICT` tables.

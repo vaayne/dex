@@ -26,7 +26,7 @@ import { ProvidersPage } from "./routes/providers";
 import { BotChannelsPage, ChannelPage } from "./routes/channels";
 import { BotIntegrationsPage, BotSecretsPage, type IntegrationSection } from "./routes/skills";
 import { ArchivedPage } from "./routes/archived";
-import { GlobalIntegrationsPage, RunnersPage, SharedSecretsPage } from "./routes/runners";
+import { RunnersPage, SharedSecretsPage } from "./routes/runners";
 import { AboutPage } from "./routes/about";
 import { PluginsPage } from "./routes/plugins";
 import { AppProvider } from "./lib/app-state";
@@ -173,7 +173,6 @@ const providers = page("/settings/providers", ProvidersPage);
 
 const runners = page("/settings/runners", RunnersPage);
 const sharedSecrets = page("/settings/secrets", SharedSecretsPage);
-const globalIntegrations = page("/settings/integrations", GlobalIntegrationsPage);
 const plugins = page("/settings/plugins", PluginsPage);
 const archived = page("/settings/archived", ArchivedPage);
 const about = page("/settings/about", AboutPage);
@@ -198,6 +197,15 @@ function ChannelRoute() {
     />
   );
 }
+
+// The removed Go plugins had their settings here. Old links open the plugin settings.
+const globalIntegrations = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/integrations",
+  beforeLoad: () => {
+    throw redirect({ href: "/settings/plugins", replace: true });
+  },
+});
 
 const defaultSettings = createRoute({
   getParentRoute: () => root,

@@ -28,12 +28,6 @@ type AcpBinding struct {
 	ProcessGroup    int64          `json:"process_group"`
 }
 
-type AppliedPluginMigration struct {
-	Plugin    string `json:"plugin"`
-	Version   int64  `json:"version"`
-	AppliedAt int64  `json:"applied_at"`
-}
-
 type Automation struct {
 	ID                   string         `json:"id"`
 	BotID                string         `json:"bot_id"`
@@ -176,10 +170,6 @@ type Dream struct {
 	ThroughSettledAt int64  `json:"through_settled_at"`
 	ThroughID        string `json:"through_id"`
 	CreatedAt        int64  `json:"created_at"`
-}
-
-type EnabledPlugin struct {
-	Name string `json:"name"`
 }
 
 type Event struct {

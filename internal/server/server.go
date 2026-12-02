@@ -26,7 +26,6 @@ import (
 	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
-	"github.com/recally-io/dex/internal/plugin"
 	"github.com/recally-io/dex/internal/pluginhost"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/session"
@@ -70,12 +69,6 @@ type Config struct {
 	System *sysops.Manager
 
 	PluginHost *pluginhost.Service
-	// Plugins add legacy hook and API routes. AvailablePlugins names the Go adapters.
-	Plugins          []plugin.Plugin
-	AvailablePlugins []string
-	// PluginErrors maps an enabled plugin that does not run to the reason, for example a failed
-	// migration.
-	PluginErrors map[string]string
 
 	// WebHandler serves the web UI at /. If nil, no web UI is served.
 	WebHandler http.Handler
@@ -169,14 +162,6 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /install-machine.sh", h.machineFile)
 	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
-	for _, p := range cfg.Plugins {
-		if p.Hooks != nil {
-			mux.Handle("/hooks/"+p.Name+"/", http.MaxBytesHandler(p.Hooks, p.HookLimit))
-		}
-		if p.API != nil {
-			mux.Handle("/api/plugins/"+p.Name+"/", p.API)
-		}
-	}
 	if cfg.ChannelWebhooks != nil {
 		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
 	}

@@ -40,7 +40,6 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		Version:        cfg.Version,
 		WebHandler:     web.Handler(),
 		Logs:           sysops.NewLogBuffer(0),
-		Plugins:        builtin.Factories(),
 		BuiltinPlugins: builtin.Packages(),
 	}
 	if cfg.Mobile {

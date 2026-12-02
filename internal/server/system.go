@@ -193,15 +193,11 @@ func (h *handler) GetHealth(ctx context.Context, _ api.GetHealthRequestObject) (
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	ready := h.Engine != nil && h.Engine.Health(ctx) == nil
-	plugins := make([]string, 0, len(h.Plugins))
-	for _, p := range h.Plugins {
-		plugins = append(plugins, p.Name)
-	}
 	var startedAt int64
 	if h.System != nil {
 		startedAt = h.System.StartedAt()
 	}
-	return api.GetHealth200JSONResponse{Status: api.HealthStatusOk, Version: h.Version, StartedAt: startedAt, DataDir: h.DataDir, RuntimeReady: ready, Plugins: plugins}, nil
+	return api.GetHealth200JSONResponse{Status: api.HealthStatusOk, Version: h.Version, StartedAt: startedAt, DataDir: h.DataDir, RuntimeReady: ready}, nil
 }
 func (h *handler) AcquireMaintenance(ctx context.Context, _ api.AcquireMaintenanceRequestObject) (api.AcquireMaintenanceResponseObject, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

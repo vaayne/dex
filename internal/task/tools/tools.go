@@ -43,22 +43,9 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 	s.channelUserOrigin = userOrigin
 }
 
-// Handlers binds the engine tools to this service. links are the tools of the enabled plugins.
-func (s *Service) Handlers(links []tasksvc.LinkTool) TaskTools {
-	tools := TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
-	for _, link := range links {
-		tools.Links = append(tools.Links, TaskLinkTool{
-			Name: link.Name, Description: link.Description, Rules: link.Rules, Properties: link.Properties, Required: link.Required,
-			Invoke: func(ctx context.Context, c engine.TaskContext, taskID string, args []byte) (TaskInfo, error) {
-				l, err := link.Parse(args)
-				if err != nil {
-					return TaskInfo{}, invalid("%v", err)
-				}
-				return s.Link(ctx, c, link.Name, taskID, l)
-			},
-		})
-	}
-	return tools
+// Handlers binds the engine tools to this service.
+func (s *Service) Handlers() TaskTools {
+	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
 }
 
 func invalid(format string, args ...any) error {
@@ -248,17 +235,6 @@ func (s *Service) Review(ctx context.Context, c engine.TaskContext, a TaskReview
 			return TaskInfo{}, err
 		}
 		task, err = l.Review(ctx, actor, origin, task, a.Decision, a.ReviewSeq, a.Note, now)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		return taskInfo(ctx, q, task)
-	})
-}
-
-// Link writes the link of one plugin tool call with its replay record. A wait starts at the call time.
-func (s *Service) Link(ctx context.Context, c engine.TaskContext, tool, taskID string, l tasksvc.Link) (TaskInfo, error) {
-	return mutate(ctx, s, c, tool, func(q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		task, err := linkObject(ctx, q, ledger, actor, origin, now, taskID, l)
 		if err != nil {
 			return TaskInfo{}, err
 		}

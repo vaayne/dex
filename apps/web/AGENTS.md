@@ -26,7 +26,7 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   `skills` or `mcp`. `add=skill` opens catalog search; `add=mcp` opens the
   MCP dialog. `target` preselects a Bot. An invalid target blocks submission.
 - `/settings` opens `/settings/general`. Settings pages use `/providers`,
-  `/runners`, `/secrets`, `/integrations`, `/plugins`, `/archived`, and `/about` under
+  `/runners`, `/secrets`, `/plugins`, `/archived`, and `/about` under
   `/settings`.
 
 Server settings and Automation result state stay on the server. `localStorage`
@@ -52,8 +52,7 @@ the revision from edit start; a conflict asks the Owner to load current
 values. Approval uses the current review sequence.
 
 Settings → Plugins manages JS packages and their Sources through
-`/api/settings/plugins`. Legacy Go plugin UI belongs in `src/plugins/<name>/`.
-Render it only when `/api/health` lists the plugin. Automation history and
+`/api/settings/plugins`. The old `/settings/integrations` link opens it. Automation history and
 Board share result actions in
 `src/lib/automation-results.ts`. See the [Automation result contract](../../docs/dev/automations.md#results).
 

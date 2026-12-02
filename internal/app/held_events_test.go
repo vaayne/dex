@@ -9,23 +9,23 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
+func TestUserAttachesAndDismissesHeldEvents(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	secret := strings.Repeat("h", 40)
-	// Given a repository rule that holds unmatched events and creates no Task.
-	d.must(t, http.MethodPut, "/api/plugins/github/webhooks/10", map[string]any{"secret": secret, "holdUnmatched": true}, nil, http.StatusNoContent)
-	review := func(id, pull int, association string) string {
-		return fmt.Sprintf(`{"action":"submitted","repository":{"id":10},"pull_request":{"number":%d},"review":{"id":%d,"state":"commented","body":"Review %d","commit_id":"abc","submitted_at":"2026-11-21T03:00:00Z","user":{"login":"reviewer"},"author_association":%q,"html_url":"https://github.com/o/r/pull/%d"}}`, pull, id, id, association, pull)
+	// Given a Source that holds unmatched events and creates no Task.
+	source := webhookSource(t, d, api.PluginSourceSettings{Name: "Reviews", HoldUnmatched: true}, secret)
+	review := func(id, pull int) webhookEvent {
+		return webhookEvent{Type: "review.submitted", ChangeKey: fmt.Sprintf("review:%d", id), Objects: []webhookObject{{Type: "pull_request", Key: fmt.Sprint(pull)}},
+			Content: fmt.Sprintf("Review %d", id), SourceURL: fmt.Sprintf("https://github.com/o/r/pull/%d", pull)}
 	}
 
-	// When a member reviews an unlinked PR, an outsider reviews another one, and a member opens an Issue.
-	deliverGitHub(t, d, secret, "review-1", "pull_request_review", review(1, 7, "MEMBER"))
-	deliverGitHub(t, d, secret, "review-2", "pull_request_review", review(2, 8, "NONE"))
-	deliverGitHub(t, d, secret, "issue-1", "issues", `{"action":"opened","repository":{"id":10},"issue":{"id":17,"number":1,"user":{"login":"maintainer"},"author_association":"MEMBER","title":"Fix login","html_url":"https://github.com/o/r/issues/1","created_at":"2026-11-21T02:00:00Z"}}`)
-	deliverGitHub(t, d, secret, "review-1-again", "pull_request_review", review(1, 7, "MEMBER"))
+	// When a review of an unlinked PR and an Issue arrive, and the review arrives again.
+	deliverWebhook(t, d, source, secret, "review-1", review(1, 7))
+	deliverWebhook(t, d, source, secret, "issue-1", webhookEvent{Type: "issue.opened", ChangeKey: "issue:17", Objects: []webhookObject{{Type: "issue", Key: "1"}}, Title: "Fix login"})
+	deliverWebhook(t, d, source, secret, "review-1-again", review(1, 7))
 
-	// Then Board holds the two member events once each, and no Task exists yet.
+	// Then Board holds the two events once each, and no Task exists yet.
 	var held api.ListHeldEvents200JSONResponse
 	d.must(t, http.MethodGet, "/api/sources/held-events", nil, nil, http.StatusNotFound)
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
@@ -35,9 +35,9 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 		types[e.EventType] = e
 	}
 	pr, issue := types["review.submitted"], types["issue.opened"]
-	if len(held.Events) != 2 || held.Total != 2 || pr.Reason != api.Unmatched || pr.AuthorAssociation != "MEMBER" || !strings.Contains(pr.Content, "Review 1") ||
+	if len(held.Events) != 2 || held.Total != 2 || pr.Reason != api.Unmatched || !strings.Contains(pr.Content, "Review 1") ||
 		len(pr.Objects) != 1 || pr.Objects[0].Key != "7" || issue.Id == "" {
-		t.Fatalf("Board must hold the member review and Issue: %+v", held)
+		t.Fatalf("Board must hold the review and the Issue: %+v", held)
 	}
 	var tasks api.TaskList
 	d.must(t, http.MethodGet, "/api/tasks", nil, &tasks)
@@ -59,7 +59,7 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 	if len(held.Events) != 0 || held.Total != 0 {
 		t.Fatalf("decided events stay on Board: %+v", held)
 	}
-	deliverGitHub(t, d, secret, "review-3", "pull_request_review", review(3, 7, "MEMBER"))
+	deliverWebhook(t, d, source, secret, "review-3", review(3, 7))
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, "/api/tasks/"+task.Id, nil, &detail)
 	t.Logf("artifact: task entries=%+v links=%+v", detail.Entries, detail.Links)
@@ -80,7 +80,7 @@ func TestUserAttachesAndDismissesHeldGitHubEvents(t *testing.T) {
 
 	// The badge can count all open holds even when Board shows only the newest page.
 	for id := 10; id < 111; id++ {
-		deliverGitHub(t, d, secret, fmt.Sprintf("review-%d", id), "pull_request_review", review(id, id, "MEMBER"))
+		deliverWebhook(t, d, source, secret, fmt.Sprintf("review-%d", id), review(id, id))
 	}
 	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
 	if len(held.Events) != 100 || held.Total != 101 {

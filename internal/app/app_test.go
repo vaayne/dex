@@ -22,11 +22,8 @@ import (
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/mcptest"
-	"github.com/recally-io/dex/internal/plugin"
 	"github.com/recally-io/dex/internal/runner/runnertest"
 	"github.com/recally-io/dex/plugins/builtin"
-	"github.com/recally-io/dex/plugins/email"
-	"github.com/recally-io/dex/plugins/github"
 )
 
 // These tests run the native runtime with pi-ai's faux provider: model faux/echo answers
@@ -73,9 +70,8 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 	cfg.Home = home
 	cfg.ToolEnv = map[string]string{"PATH": os.Getenv("PATH"), "HOME": home, "DEX_DATA_DIR": cfg.DataDir}
 	cfg.FakeModel = true
-	if cfg.Plugins == nil {
+	if cfg.BuiltinPlugins == nil {
 		// As in cmd/dex.
-		cfg.Plugins = []plugin.Factory{github.New, email.New}
 		cfg.BuiltinPlugins = builtin.Packages()
 	}
 	a, err := app.Start(t.Context(), cfg)

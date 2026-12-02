@@ -55,10 +55,11 @@ func TestUserUpgradesFromAReleaseBranchThatSkippedMainMigrations(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a release-branch database must upgrade: %v", err)
 		}
-		// Then the skipped migrations ran, including their seed rows.
-		var enabled string
-		if err := conn.QueryRowContext(t.Context(), "SELECT name FROM enabled_plugins").Scan(&enabled); err != nil || enabled != "github" {
-			t.Fatalf("the skipped plugin migrations must turn GitHub on: %q %v", enabled, err)
+		// Then the nine skipped migrations ran once.
+		var skipped int
+		if err := conn.QueryRowContext(t.Context(), `SELECT count(DISTINCT version_id) FROM goose_db_version
+			WHERE is_applied AND version_id BETWEEN 20261120232000 AND 20261121150000`).Scan(&skipped); err != nil || skipped != 9 {
+			t.Fatalf("the skipped migrations must run: %d %v", skipped, err)
 		}
 		if err := conn.Close(); err != nil {
 			t.Fatal(err)

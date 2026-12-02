@@ -161,7 +161,7 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 	}
 	rejected.Key += "/link"
 	pull := tasksvc.Link{Namespace: "fixture", Name: "PR", Object: tasksvc.Object{Type: "pull", Key: "9"}}
-	if _, err := s.Link(ctx, rejected, "link-fixture", solo, pull); err != nil {
+	if err := pluginLink(ctx, s, rejected, solo, pull); err != nil {
 		t.Errorf("link from answerless child result: %v", err)
 	}
 

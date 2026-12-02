@@ -125,15 +125,3 @@ type Link struct {
 	// Name names the object in error messages, for example "PR 7 of repository 10".
 	Name string
 }
-
-// LinkTool is a bot tool that a source adds to link its objects to Tasks. The core adds the
-// Task id argument, checks the caller, and writes the link with its replay record.
-type LinkTool struct {
-	Name, Description string
-	// Rules is a paragraph for the system prompt that tells the bot when to use the tool.
-	Rules      string
-	Properties map[string]any
-	Required   []string
-	// Parse validates the JSON arguments. Its error tells the model what to fix.
-	Parse func(args []byte) (Link, error)
-}
