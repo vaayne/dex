@@ -418,10 +418,8 @@ func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 				d.watch(t, session.Id).until(t, "first ACP reply", answered("new: first"))
 				originalID = strings.TrimSpace(waitTaskFile(t, filepath.Join(project, "acp-session")))
 			}
-			if tc.marker != "" {
-				if err := os.WriteFile(filepath.Join(project, tc.marker), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.WriteFile(filepath.Join(project, tc.marker), nil, 0o600); err != nil {
+				t.Fatal(err)
 			}
 			// When the owner sends input, Dex reports the failure without saving an answer.
 			id := d.send(t, session.Id, tc.prompt)

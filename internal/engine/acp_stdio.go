@@ -765,10 +765,7 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 				denied = time.AfterFunc(3*time.Second, p.cancel)
 			}
 			if err := p.write(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}}); err != nil {
-				if denied != nil {
-					return errAcpPermission
-				}
-				return errors.Join(errAcpTransport, err)
+				return errAcpPermission
 			}
 			continue
 		}
