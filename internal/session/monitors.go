@@ -96,6 +96,13 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if a.Env != nil && script == "" {
 		return MonitorInfo{}, errors.New("env requires checkCommand")
 	}
+	var checkVault int64
+	if a.Vault {
+		if script == "" {
+			return MonitorInfo{}, errors.New("vault requires checkCommand")
+		}
+		checkVault = 1
+	}
 	checkEnv, err := json.Marshal(a.Env)
 	if err != nil {
 		return MonitorInfo{}, fmt.Errorf("encode monitor env: %w", err)
@@ -169,6 +176,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		UpdatedAt:            nowMs,
 		CheckCommand:         script,
 		CheckEnv:             string(checkEnv),
+		CheckVault:           checkVault,
 		IntervalSeconds:      int64(a.IntervalSeconds),
 		MaxRuns:              int64(maxRuns),
 		ExpiresAt:            expiresAt,

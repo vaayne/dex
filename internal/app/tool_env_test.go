@@ -72,6 +72,51 @@ func TestUserInjectsVaultValueOnlyForOneCall(t *testing.T) {
 	}
 }
 
+func TestUserInjectsAllEffectiveVaultValuesIntoBash(t *testing.T) {
+	t.Parallel()
+	// Given a shared secret and a secret with both shared and Bot values.
+	d := startDex(t, t.TempDir(), "")
+	session := newParent(t, d)
+	const shared, overridden, bot = "shared-vault-fixture", "overridden-vault-fixture", "bot-vault-fixture"
+	saveVault(t, d, "default", "dex", "DEX_SHARED_FIXTURE", shared)
+	saveVault(t, d, "default", "dex", "DEX_BOT_FIXTURE", overridden)
+	saveVault(t, d, "default", "agent", "DEX_BOT_FIXTURE", bot)
+	d.applied(t)
+
+	// When Bash opts in, then both effective values reach the command and dex masks both.
+	command := fmt.Sprintf(`test "$(printf %%s "$DEX_BOT_FIXTURE" | shasum -a 256 | cut -d ' ' -f 1)" = %x || exit 3; printf '%%s/%%s' "$DEX_SHARED_FIXTURE" "$DEX_BOT_FIXTURE"`, sha256.Sum256([]byte(bot)))
+	const masked = "[vault:DEX_SHARED_FIXTURE]/[vault:DEX_BOT_FIXTURE]"
+	if got := taskTool(t, d, session, "bash", map[string]any{"command": command, "vault": true}); got != "tool: "+masked {
+		t.Fatalf("all vault values: %q", got)
+	}
+
+	// When env renames a secret and sets its original name, then the explicit env wins.
+	if got := taskTool(t, d, session, "bash", map[string]any{
+		"command": `printf '%s/%s' "$DEX_RENAMED_FIXTURE" "$DEX_BOT_FIXTURE"`, "vault": true,
+		"env": map[string]string{"DEX_RENAMED_FIXTURE": "vault:DEX_BOT_FIXTURE", "DEX_BOT_FIXTURE": "explicit"},
+	}); got != "tool: [vault:DEX_BOT_FIXTURE]/explicit" {
+		t.Fatalf("explicit env: %q", got)
+	}
+
+	// Then an ordinary call does not get the secrets, and the transcript keeps only the opt-in and references.
+	if got := taskTool(t, d, session, "bash", map[string]any{"command": `printf '%s/%s' "${DEX_SHARED_FIXTURE-unset}" "${DEX_BOT_FIXTURE-unset}"`}); got != "tool: unset/unset" {
+		t.Fatalf("default environment: %q", got)
+	}
+	w := d.watch(t, session)
+	w.until(t, "settled transcript", answered("tool: unset/unset"))
+	found := false
+	for _, entry := range w.tr.items {
+		if entry.Name == "bash" && entry.Args["command"] == command {
+			_, hasEnv := entry.Args["env"]
+			found = entry.Args["vault"] == true && !hasEnv && entry.Output == masked
+		}
+	}
+	snapshot := taskJSON(t, w.tr.items)
+	if !found || strings.Contains(snapshot, shared) || strings.Contains(snapshot, overridden) || strings.Contains(snapshot, bot) {
+		t.Fatalf("transcript: %s", snapshot)
+	}
+}
+
 func assertVaultCommand(t *testing.T, d *dex, session int64) {
 	t.Helper()
 	// Check the actual process arguments before printing the injected value.

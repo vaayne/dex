@@ -138,12 +138,16 @@ name. `GET /api/bots/{botId}/vault` returns names, scopes, and last change
 times. `PUT` sets a value and `DELETE` removes it. Neither returns a value.
 The bot has only `secret_list`, which shows effective names and metadata.
 
-`bash`, `process_start`, and `monitor_set` accept `vault:NAME`
-as an `env` value. A schedule stores the reference and resolves it when the
-check runs. dex resolves values on the control host and sends only the
-requested variables to the command. Local, SSH, runner, and E2B use the same
-path. Remote targets need no extra program for vault access. A missing name stops the command
-before it starts. A plain Bash call gets no vault values.
+`bash`, `process_start`, and `monitor_set` accept `vault:NAME` as an `env`
+value. Prefer explicit references when you know the names. `vault: true`
+gives the command, its child processes, and the Runner every effective secret
+under its vault name. The default is `false`. Vault variables override Session
+base variables. Explicit `env` takes priority and can rename a secret.
+
+Dex resolves values on the control host. Local, SSH, runner, and E2B use the
+same path. Remote targets need no extra program for vault access. A missing
+explicit reference stops the command before it starts. For Monitors, see
+[Session Monitors](execution.md#session-monitors).
 
 A snapshot masks exact values of at least 8 characters as `[vault:NAME]` in final
 top-level tool results and Process wake-ups. Values passed between

@@ -264,6 +264,7 @@ type Monitor struct {
 	Outcome              string         `json:"outcome"`
 	Running              int64          `json:"running"`
 	CheckEnv             string         `json:"check_env"`
+	CheckVault           int64          `json:"check_vault"`
 }
 
 type NotificationSetting struct {

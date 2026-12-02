@@ -21,7 +21,7 @@ const (
 
 // MonitorCheck uses the same environment, directory rules, shell, and variables as Bash.
 // It does not admit a model turn and it returns no raw output or diagnostics to control.
-func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, env map[string]string, verify func(context.Context) error) (digest string, terminal bool, err error) {
+func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, env map[string]string, injectVault bool, verify func(context.Context) error) (digest string, terminal bool, err error) {
 	if ref.ID <= 0 {
 		return "", false, ErrInvalidInput
 	}
@@ -57,7 +57,7 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 		return "", false, nil
 	}
 
-	resolved, err := envs.loaded.Vault.Resolve(env, false)
+	resolved, err := envs.loaded.Vault.CommandEnv(env, injectVault)
 	if err != nil {
 		return "", false, err
 	}

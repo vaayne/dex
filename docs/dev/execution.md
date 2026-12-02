@@ -80,9 +80,9 @@ that it can signal.
 - `process_start` starts the command and
   returns the ID and the output file path at once. It runs in a new session
   (`Setsid`), so the shell leads its own process group, with the environment of
-  the bash tool of the bot. `env` overrides variables for this command only.
-  Use `vault:NAME` for secrets because dex stores tool arguments in the
-  transcript. dex masks vault values in line events and end wake-ups. It
+  the bash tool of the bot. `env` and `vault` apply to this Process only. See
+  [Secret vault](skills-and-integrations.md#secret-vault). Use `vault:NAME` for
+  explicit references because dex stores tool arguments in the transcript. dex masks vault values in line events and end wake-ups. It
   leaves the output file as written. A conversation that has a project uses it as the
   working directory. stdout and stderr go to
   `<data dir>/agents/<id>/background/<background id>.log`.
@@ -179,8 +179,11 @@ excludes Processes. `monitor_cancel` accepts the `schedule-` ID or raw ID.
 Set a prompt and exactly one of `at` or `delaySeconds`. Repeated checks use
 `maxRuns` (1–100), `intervalSeconds` (60–604800 for multiple runs), and
 optional `expiresAt`. Repeated and script Monitors can live for at most seven
-days. A `checkCommand` can use at most 8192 bytes. Only a script check can
-set `env`; use vault references for secrets.
+days. A `checkCommand` can use at most 8192 bytes. `env` and `vault: true`
+require a `checkCommand`. Dex saves the flag and any explicit `env` references,
+not the resolved values. Each check uses the Bot's loaded vault snapshot. A
+Monitor with `vault: true` also gets secrets the Owner adds later, once the Bot
+reloads.
 
 The scheduler checks due rows in `control.sqlite` (`monitors`) in one serial
 batch. A script uses the Session's Bash environment, Runner, and project.

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -83,6 +84,51 @@ func TestUserMonitorScriptWakeOnlyOnChangeAndTerminal(t *testing.T) {
 	}
 	if got := listedMonitor(t, r, id, info.ID); got.State != "fired" || got.Runs != 4 {
 		t.Fatalf("terminal check did not stop: %+v", got)
+	}
+}
+
+func TestUserMonitorInjectsVaultValuesAddedAfterScheduling(t *testing.T) {
+	t.Parallel()
+	// Given a repeating Monitor that opts in before the user adds the secret.
+	r := startNative(t, "echo")
+	id, source := taskParent(t, r)
+	now := r.service.now()
+	r.service.now = func() time.Time { return now }
+	const secret = "late-monitor-vault-fixture"
+	command := fmt.Sprintf(`if test "$(printf %%s "$DEX_LATE_FIXTURE" | shasum -a 256 | cut -d ' ' -f 1)" = %x; then exit 10; fi`, sha256.Sum256([]byte(secret)))
+	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{
+		DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 2, Prompt: "Check the fixture", CheckCommand: command, Vault: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.bots.VaultEdit(t.Context(), "bot", "agent", "DEX_LATE_FIXTURE", new(secret)); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the first check runs before the reload, then it does not see the secret on disk.
+	now = now.Add(time.Minute)
+	if err := r.service.FireDueMonitors(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := listedMonitor(t, r, id, info.ID); got.State != "scheduled" || got.Outcome != "baseline recorded" {
+		t.Fatalf("check before reload: %+v", got)
+	}
+
+	// When the Bot reloads, then the next check sees the exact secret and exits with status 10.
+	if err := r.service.ReloadExtensions(t.Context(), "bot"); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if err := r.service.FireDueMonitors(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := listedMonitor(t, r, id, info.ID); got.State != "fired" || got.Outcome != "terminal check" || got.Runs != 2 {
+		t.Fatalf("check after reload: %+v", got)
+	}
+	row, err := r.q.GetMonitor(t.Context(), strings.TrimPrefix(info.ID, "schedule-"))
+	if err != nil || row.CheckVault != 1 || row.CheckEnv != "{}" || row.CheckCommand != command || strings.Contains(fmt.Sprintf("%+v", row), secret) {
+		t.Fatalf("stored Monitor: %+v, %v", row, err)
 	}
 }
 
