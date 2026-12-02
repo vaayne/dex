@@ -232,6 +232,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if execProvider == nil {
 		execProvider = envs
 	}
+	// The plugin host starts after the engine. A Bot opens only after Start returns.
+	var pluginHost *pluginhost.Service
 	native, err := engine.New(engine.Config{
 		MCPServers: engine.NewMCPStore(conn),
 		DataDir:    cfg.DataDir,
@@ -249,7 +251,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard) },
 		FakeModel:          cfg.FakeModel,
 		FakeInputSuffix:    session.BoundRoutineCheckSuffix,
-		Extensions: func(rt engine.ExtensionRuntime) engine.ExtensionSet {
+		Extensions: func(ctx context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
 			id := rt.BotID
 			sessionHandlers := session.Handlers{
 				SetProject: sessions.ToolSetProject,
@@ -298,6 +300,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					"memory": {session.WorkLoopExtension(), artifact.Extension(rt, deliverArtifact)},
 				},
 				Optional: optional,
+				Plugins:  botPluginTools(ctx, pluginHost, id),
 			}
 		},
 		InputExtensions:   inputExtensions,
@@ -365,6 +368,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err != nil {
 		return nil, err
 	}
+	pluginHost = a.pluginHost
+	a.pluginHost.ConfigureTools(taskToolService, func(botID string) { native.MarkStale(botID, "plugin tools changed") })
 	if err := jobs.Every("plugin-polls", cmp.Or(cfg.PluginPollCheck, pluginhost.PollCheck), a.pluginHost.PollDue); err != nil {
 		return nil, err
 	}
@@ -634,7 +639,9 @@ func (a *App) Close() error {
 	a.cancel()
 	a.wg.Wait()
 	a.background.Close()
-	err := errors.Join(a.pluginHost.Close(), a.engine.Close(context.Background()), a.envs.Close(context.Background()), a.db.Close())
+	// Close the engine first. It cancels running plugin tools, so the native runtime keeps them as interrupted.
+	engineErr := a.engine.Close(context.Background())
+	err := errors.Join(engineErr, a.pluginHost.Close(), a.envs.Close(context.Background()), a.db.Close())
 	if a.dataLock != nil {
 		err = errors.Join(err, releaseWorkspaceLock(a.dataLock))
 	}

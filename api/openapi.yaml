@@ -2862,6 +2862,44 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/integrations/plugins:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listBotPlugins
+      description: The installed JS plugins with tools, and the ones that this Bot selected.
+      responses:
+        "200":
+          description: The plugins.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BotPluginList" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setBotPlugins
+      description: >
+        Replaces the plugin selection of this Bot. Each name must be a
+        distinct installed and enabled plugin with tools. The Bot reloads its
+        tools when it is idle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BotPluginSelection" }
+      responses:
+        "200":
+          description: The plugins after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BotPluginList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/integrations/mcp:
     parameters:
       - in: path
@@ -3252,7 +3290,7 @@ components:
           items: { $ref: "#/components/schemas/PluginEventRight" }
     PluginPermissions:
       type: object
-      required: [secrets, origins, objects, events]
+      required: [secrets, origins, objects, events, tools]
       properties:
         secrets:
           type: array
@@ -3271,6 +3309,23 @@ components:
           additionalProperties: {
             $ref: "#/components/schemas/PluginEventPermission",
           }
+        tools:
+          type: array
+          description: >
+            Tool names. A Bot that selects the plugin gets each tool as
+            <plugin>_<tool>.
+          items: { type: string }
+    PluginTool:
+      type: object
+      required: [name, description, parameters]
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9_]{0,31}$" }
+        description: { type: string, maxLength: 1024 }
+        parameters:
+          $ref: "#/components/schemas/PluginConfig"
+          description: >
+            A JSON Schema object for the arguments. Dex adds the required
+            sourceId argument.
     PluginManifest:
       type: object
       required: [apiVersion, name, version, config, trigger]
@@ -3316,6 +3371,10 @@ components:
               additionalProperties: {
                 $ref: "#/components/schemas/PluginEventPermission",
               }
+        tools:
+          type: array
+          maxItems: 16
+          items: { $ref: "#/components/schemas/PluginTool" }
     PluginPackageView:
       type: object
       required: [manifest, digest, permissions]
@@ -3350,6 +3409,33 @@ components:
           properties:
             enabled: { type: boolean }
             config: { $ref: "#/components/schemas/PluginConfig" }
+    BotPlugin:
+      type: object
+      description: An installed plugin with tools, and the choice of one Bot.
+      required: [name, version, enabled, selected, tools]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        enabled: { type: boolean }
+        selected: { type: boolean }
+        tools:
+          type: array
+          description: The tool names that the model sees, as <plugin>_<tool>.
+          items: { type: string }
+    BotPluginList:
+      type: object
+      required: [plugins]
+      properties:
+        plugins:
+          type: array
+          items: { $ref: "#/components/schemas/BotPlugin" }
+    BotPluginSelection:
+      type: object
+      required: [plugins]
+      properties:
+        plugins:
+          type: array
+          items: { type: string }
     PluginList:
       type: object
       required: [available, installed, builtins]

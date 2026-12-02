@@ -49,8 +49,9 @@ Three hard boundaries keep the single process modular and recoverable:
 ## Data ownership
 
 `control.sqlite` holds settings, Bots, Sessions, input receipts, channel
-pairings, Events, Tasks, and Questions. Core `plugins` and `plugin_sources`
-tables hold installed JS packages and their settings. The legacy Go adapters
+pairings, Events, Tasks, and Questions. Core `plugins`, `plugin_sources`, and
+`bot_plugins` tables hold installed JS packages, their settings, and the
+plugins that each Bot selected for Tools. The legacy Go adapters
 own separate tables. See [plugin migrations](plugins.md#plugin-migrations).
 
 `internal/event` owns `events`, `event_receipts`, and `event_holds`. It calls
@@ -135,8 +136,9 @@ and [Files](files.md) for detailed contracts and reload rules.
 handler, embedded JS packages, and Go factories from `plugins/builtin` to
 `internal/app`. The app connects services without importing plugin
 implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
-each JS webhook or poll call and shares four process-wide slots with model
-code mode.
+each JS webhook, poll, or Tool call and shares four process-wide slots with
+model code mode. Webhooks and polls write Events. A Tool is a model tool of a
+Bot that selected the plugin.
 The server mounts the supplied Web handler at `/`. See the
 [package index](../../.agents/rules/implementation.md#modules).
 
@@ -235,7 +237,7 @@ later Sessions; Git history records the edits.
 - [Bots](bots.md): settings, memory, and archive.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board, Task access, and external runs.
-- [Plugins](plugins.md): optional Event sources.
+- [Plugins](plugins.md): optional Event sources and plugin Tools.
 - [Execution](execution.md): engine, transcript, Monitors, and Processes.
 - [Files](files.md): artifacts, uploads, and channel file delivery.
 - [Channels](channels.md): pairing, intake, and Outbox.

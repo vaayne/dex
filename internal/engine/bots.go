@@ -45,6 +45,8 @@ type botResources struct {
 	loaded    *loadedExtensions
 	execStamp string
 	envs      *environments
+	// plugins names the installed plugin extensions of the Bot.
+	plugins []string
 }
 
 type activityRecord struct {
@@ -446,7 +448,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	}
 	var app ExtensionSet
 	if a.config.Extensions != nil {
-		app = a.config.Extensions(ExtensionRuntime{
+		app = a.config.Extensions(ctx, ExtensionRuntime{
 			BotID: botID, BotDir: dir, Secrets: loaded.Vault,
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
 				s, err := envs.session(ctx, id)
@@ -455,7 +457,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		})
 	}
 	app.Optional = append(slices.Clone(app.Optional), a.acpExtension(botID))
-	extensions, err := app.install(registry, builtins)
+	extensions, plugins, err := app.install(registry, builtins)
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +501,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err != nil {
 		return nil, err
 	}
-	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs}, nil
+	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs, plugins: plugins}, nil
 }
 
 // Withdrawal and abort marks commit before the paused Harness can run saved work.

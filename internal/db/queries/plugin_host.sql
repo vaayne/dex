@@ -70,3 +70,24 @@ UPDATE plugin_sources SET poll_cursor = ?, last_run = ?, last_error = ''
 WHERE plugin_sources.id = ? AND plugin_sources.generation = sqlc.arg(source_generation) AND plugin_sources.enabled = 1
   AND EXISTS (SELECT 1 FROM plugins WHERE plugins.name = plugin_sources.plugin_name
     AND plugins.generation = sqlc.arg(plugin_generation) AND plugins.enabled = 1);
+
+-- name: ListBotPlugins :many
+SELECT plugin_name FROM bot_plugins WHERE bot_id = ? ORDER BY plugin_name;
+
+-- name: ClearBotPlugins :exec
+DELETE FROM bot_plugins WHERE bot_id = ?;
+
+-- name: AddBotPlugin :exec
+INSERT INTO bot_plugins (bot_id, plugin_name) VALUES (?, ?);
+
+-- name: ListPluginBots :many
+SELECT bot_id FROM bot_plugins WHERE plugin_name = ? ORDER BY bot_id;
+
+-- name: GetPluginToolState :one
+-- The current state of a plugin tool call. A missing row means the Bot did not select an enabled plugin.
+SELECT plugins.digest, plugins.generation FROM bot_plugins JOIN plugins ON plugins.name = bot_plugins.plugin_name
+WHERE bot_plugins.bot_id = ? AND bot_plugins.plugin_name = ? AND plugins.enabled = 1;
+
+-- name: ListBotToolPlugins :many
+SELECT plugins.name, plugins.digest, plugins.manifest FROM bot_plugins JOIN plugins ON plugins.name = bot_plugins.plugin_name
+WHERE bot_plugins.bot_id = ? AND plugins.enabled = 1 ORDER BY plugins.name;

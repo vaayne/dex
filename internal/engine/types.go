@@ -139,8 +139,8 @@ type Config struct {
 	AcpTimeout      time.Duration
 	// AcpTurn runs or recovers the claimed ACP turn for one admitted request.
 	AcpTurn func(ctx context.Context, ref Ref, requestID string, stream AcpStream) (answer, failure string)
-	// Extensions supplies application extensions at bot open and reload.
-	Extensions func(ExtensionRuntime) ExtensionSet
+	// Extensions supplies application extensions at bot open and reload. ctx ends with the open.
+	Extensions func(ctx context.Context, rt ExtensionRuntime) ExtensionSet
 	// InputExtensions selects application extensions before each fresh admission.
 	InputExtensions func(Input) ExtensionEdit
 	// HideToolArguments omits sensitive arguments from history and live events.

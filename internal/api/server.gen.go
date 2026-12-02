@@ -1477,6 +1477,27 @@ type BotIntegrations struct {
 	Warnings []string `json:"warnings"`
 }
 
+// BotPlugin An installed plugin with tools, and the choice of one Bot.
+type BotPlugin struct {
+	Enabled  bool   `json:"enabled"`
+	Name     string `json:"name"`
+	Selected bool   `json:"selected"`
+
+	// Tools The tool names that the model sees, as <plugin>_<tool>.
+	Tools   []string `json:"tools"`
+	Version string   `json:"version"`
+}
+
+// BotPluginList defines model for BotPluginList.
+type BotPluginList struct {
+	Plugins []BotPlugin `json:"plugins"`
+}
+
+// BotPluginSelection defines model for BotPluginSelection.
+type BotPluginSelection struct {
+	Plugins []string `json:"plugins"`
+}
+
 // BotRunners defines model for BotRunners.
 type BotRunners struct {
 	Runners []engine.RunnerInfo `json:"runners"`
@@ -1959,7 +1980,8 @@ type PluginManifest struct {
 	Fetch *struct {
 		Origins []string `json:"origins"`
 	} `json:"fetch,omitempty"`
-	Name string `json:"name"`
+	Name  string        `json:"name"`
+	Tools *[]PluginTool `json:"tools,omitempty"`
 
 	// Trigger Declare a webhook, a poll, or both.
 	Trigger struct {
@@ -2001,6 +2023,9 @@ type PluginPermissions struct {
 	// Origins HTTPS origins that dex.fetch can reach. Empty means no network access.
 	Origins []string `json:"origins"`
 	Secrets []string `json:"secrets"`
+
+	// Tools Tool names. A Bot that selects the plugin gets each tool as <plugin>_<tool>.
+	Tools []string `json:"tools"`
 }
 
 // PluginSource defines model for PluginSource.
@@ -2027,6 +2052,13 @@ type PluginSourceSettings struct {
 
 	// TaskBotId Empty disables Task creation.
 	TaskBotId string `json:"taskBotId"`
+}
+
+// PluginTool defines model for PluginTool.
+type PluginTool struct {
+	Description string       `json:"description"`
+	Name        string       `json:"name"`
+	Parameters  PluginConfig `json:"parameters"`
 }
 
 // Provider defines model for Provider.
@@ -3367,6 +3399,9 @@ type CreateMcpServerJSONRequestBody = McpServerInput
 // StartMcpOAuthJSONRequestBody defines body for StartMcpOAuth for application/json ContentType.
 type StartMcpOAuthJSONRequestBody StartMcpOAuthJSONBody
 
+// SetBotPluginsJSONRequestBody defines body for SetBotPlugins for application/json ContentType.
+type SetBotPluginsJSONRequestBody = BotPluginSelection
+
 // SetPrimaryNotificationTargetJSONRequestBody defines body for SetPrimaryNotificationTarget for application/json ContentType.
 type SetPrimaryNotificationTargetJSONRequestBody SetPrimaryNotificationTargetJSONBody
 
@@ -4225,6 +4260,12 @@ type ServerInterface interface {
 
 	// (POST /api/bots/{botId}/integrations/mcp/{name}/oauth)
 	StartMcpOAuth(w http.ResponseWriter, r *http.Request, botId string, name string)
+
+	// (GET /api/bots/{botId}/integrations/plugins)
+	ListBotPlugins(w http.ResponseWriter, r *http.Request, botId string)
+
+	// (PUT /api/bots/{botId}/integrations/plugins)
+	SetBotPlugins(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (POST /api/bots/{botId}/integrations/reload)
 	ReloadBotIntegrations(w http.ResponseWriter, r *http.Request, botId string)
@@ -5663,6 +5704,58 @@ func (siw *ServerInterfaceWrapper) StartMcpOAuth(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartMcpOAuth(w, r, botId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBotPlugins operation middleware
+func (siw *ServerInterfaceWrapper) ListBotPlugins(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBotPlugins(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetBotPlugins operation middleware
+func (siw *ServerInterfaceWrapper) SetBotPlugins(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetBotPlugins(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8973,6 +9066,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/integrations/mcp", wrapper.CreateSharedMcpServer)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/integrations/mcp/{name}/oauth", wrapper.StartSharedMcpOAuth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/integrations", wrapper.GetBotIntegrations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/integrations/plugins", wrapper.ListBotPlugins)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/integrations/plugins", wrapper.SetBotPlugins)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp", wrapper.CreateMcpServer)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/integrations/mcp/{name}/oauth", wrapper.StartMcpOAuth)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/vault", wrapper.DeleteVault)
@@ -11015,6 +11110,127 @@ type StartMcpOAuthdefaultJSONResponse struct {
 }
 
 func (response StartMcpOAuthdefaultJSONResponse) VisitStartMcpOAuthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotPluginsRequestObject struct {
+	BotId string `json:"botId"`
+}
+
+type ListBotPluginsResponseObject interface {
+	VisitListBotPluginsResponse(w http.ResponseWriter) error
+}
+
+type ListBotPlugins200JSONResponse BotPluginList
+
+func (response ListBotPlugins200JSONResponse) VisitListBotPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotPlugins404JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListBotPlugins404JSONResponse) VisitListBotPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBotPluginsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListBotPluginsdefaultJSONResponse) VisitListBotPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotPluginsRequestObject struct {
+	BotId string `json:"botId"`
+	Body  *SetBotPluginsJSONRequestBody
+}
+
+type SetBotPluginsResponseObject interface {
+	VisitSetBotPluginsResponse(w http.ResponseWriter) error
+}
+
+type SetBotPlugins200JSONResponse BotPluginList
+
+func (response SetBotPlugins200JSONResponse) VisitSetBotPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotPlugins400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetBotPlugins400JSONResponse) VisitSetBotPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotPlugins404JSONResponse Error
+
+func (response SetBotPlugins404JSONResponse) VisitSetBotPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBotPluginsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetBotPluginsdefaultJSONResponse) VisitSetBotPluginsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -17104,6 +17320,12 @@ type StrictServerInterface interface {
 	// (POST /api/bots/{botId}/integrations/mcp/{name}/oauth)
 	StartMcpOAuth(ctx context.Context, request StartMcpOAuthRequestObject) (StartMcpOAuthResponseObject, error)
 
+	// (GET /api/bots/{botId}/integrations/plugins)
+	ListBotPlugins(ctx context.Context, request ListBotPluginsRequestObject) (ListBotPluginsResponseObject, error)
+
+	// (PUT /api/bots/{botId}/integrations/plugins)
+	SetBotPlugins(ctx context.Context, request SetBotPluginsRequestObject) (SetBotPluginsResponseObject, error)
+
 	// (POST /api/bots/{botId}/integrations/reload)
 	ReloadBotIntegrations(ctx context.Context, request ReloadBotIntegrationsRequestObject) (ReloadBotIntegrationsResponseObject, error)
 
@@ -18614,6 +18836,65 @@ func (sh *strictHandler) StartMcpOAuth(w http.ResponseWriter, r *http.Request, b
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartMcpOAuthResponseObject); ok {
 		if err := validResponse.VisitStartMcpOAuthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBotPlugins operation middleware
+func (sh *strictHandler) ListBotPlugins(w http.ResponseWriter, r *http.Request, botId string) {
+	var request ListBotPluginsRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListBotPlugins(ctx, request.(ListBotPluginsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBotPlugins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBotPluginsResponseObject); ok {
+		if err := validResponse.VisitListBotPluginsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetBotPlugins operation middleware
+func (sh *strictHandler) SetBotPlugins(w http.ResponseWriter, r *http.Request, botId string) {
+	var request SetBotPluginsRequestObject
+
+	request.BotId = botId
+
+	var body SetBotPluginsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetBotPlugins(ctx, request.(SetBotPluginsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetBotPlugins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetBotPluginsResponseObject); ok {
+		if err := validResponse.VisitSetBotPluginsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

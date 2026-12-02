@@ -43,7 +43,8 @@ storage, and execution boundaries.
   detail until active. One-way notices stay in transcripts and Channels.
 - **Integrations** (`/integrations`): The hub for shared Skills and MCP
   declarations and for finding new entries. Bot Integrations shows the
-  effective Skills and MCP connections for that Bot. Settings lists Sources.
+  effective Skills and MCP connections for that Bot, and the Owner selects
+  the plugin tools of the Bot there. Settings lists Sources.
 - **Settings**: Global General, Providers, Runners, Secrets, Integrations,
   Archived, and About pages.
 

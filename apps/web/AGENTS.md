@@ -18,7 +18,8 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   opens a Session. The bot header opens `/sessions`, `/automations`, or `/bot`
   below the Bot path. Bot settings link to `/integrations`, `/channels`, and
   `/secrets` under the same path. The `/skills` redirect opens the Skills
-  section of Bot Integrations.
+  section of Bot Integrations. Bot Integrations also selects the plugin tools
+  of the Bot.
 - `/board`, `/board/$taskKey`, and `/board/results/$runId` show the
   [Board and Task views](../../docs/dev/tasks.md#board).
 - `/integrations` shows shared skills and MCP declarations. `section` selects

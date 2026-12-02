@@ -29,11 +29,16 @@ const (
 	maxBody             = 1 << 20
 	minPollSeconds      = 60
 	maxPollSeconds      = 86400
+	maxTools            = 16
+	// maxToolSchema bounds the encoded parameters of one tool. The model gets them in each request.
+	maxToolSchema = 16 << 10
 )
 
 var (
 	pluginName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 	secretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	// A plugin name has no underscore, so <plugin>_<tool> names cannot collide between plugins.
+	toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 )
 
 // Builtin supplies one embedded package without an import from the host to the plugin.
@@ -81,6 +86,11 @@ func unpack(archive []byte) (bundle, error) {
 	}
 	if _, err := configSchema(m.Config.Schema); err != nil {
 		return bundle{}, fmt.Errorf("config.schema: %w", err)
+	}
+	for _, tool := range tools(m) {
+		if _, err := configSchema(tool.Parameters); err != nil {
+			return bundle{}, fmt.Errorf("tool %s parameters: %w", tool.Name, err)
+		}
 	}
 	digest := sha256.Sum256(archive)
 	return bundle{view: api.PluginPackageView{Manifest: m, Digest: hex.EncodeToString(digest[:]), Permissions: permissions(m)}, archive: archive, manifest: manifest, script: script}, nil
@@ -170,7 +180,38 @@ func parseManifest(data []byte) (api.PluginManifest, error) {
 			return m, errors.New("each event type requires a list of distinct rights: createTask or resolveWait")
 		}
 	}
-	return m, nil
+	return m, checkTools(m)
+}
+
+func tools(m api.PluginManifest) []api.PluginTool {
+	if m.Tools == nil {
+		return nil
+	}
+	return *m.Tools
+}
+
+// checkTools accepts at most 16 tools with distinct names, a description, and an object schema.
+// Dex owns the sourceId argument, so a schema cannot declare it.
+func checkTools(m api.PluginManifest) error {
+	list := tools(m)
+	names := make([]string, len(list))
+	for i, tool := range list {
+		names[i] = tool.Name
+		description := strings.TrimSpace(tool.Description)
+		if !toolName.MatchString(tool.Name) || len(m.Name)+1+len(tool.Name) > 64 || description == "" || len(tool.Description) > 1024 {
+			return errors.New("each tool requires a name like file_ticket (up to 32 characters, and up to 64 with the plugin name) and a description up to 1024 bytes")
+		}
+		properties, ok := tool.Parameters["properties"].(map[string]any)
+		_, hasSource := properties["sourceId"]
+		data, err := json.Marshal(tool.Parameters)
+		if tool.Parameters["type"] != "object" || tool.Parameters["properties"] != nil && !ok || hasSource || err != nil || len(data) > maxToolSchema {
+			return errors.New("tool parameters require an object schema up to 16 KiB without a sourceId property")
+		}
+	}
+	if len(list) > maxTools || !validSet(names, func(string) bool { return true }) {
+		return errors.New("a plugin can declare up to 16 tools with distinct names")
+	}
+	return nil
 }
 
 func validKey(s string) bool { return s != "" && len(s) <= 512 && strings.TrimSpace(s) == s }
@@ -211,7 +252,11 @@ func permissions(m api.PluginManifest) api.PluginPermissions {
 	if m.Fetch != nil {
 		origins = m.Fetch.Origins
 	}
-	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events}
+	names := []string{}
+	for _, tool := range tools(m) {
+		names = append(names, tool.Name)
+	}
+	return api.PluginPermissions{Secrets: m.Config.Secrets, Origins: origins, Objects: m.Trigger.Objects, Events: m.Trigger.Events, Tools: names}
 }
 
 func sameSet[T comparable](a, b []T) bool {
@@ -226,7 +271,7 @@ func sameSet[T comparable](a, b []T) bool {
 }
 
 func samePermissions(a, b api.PluginPermissions) bool {
-	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && b.Events != nil &&
+	return sameSet(a.Objects, b.Objects) && sameSet(a.Secrets, b.Secrets) && sameSet(a.Origins, b.Origins) && sameSet(a.Tools, b.Tools) && b.Events != nil &&
 		maps.EqualFunc(a.Events, b.Events, func(a, b api.PluginEventPermission) bool { return sameSet(a.May, b.May) })
 }
 

@@ -258,42 +258,48 @@ func (s *Service) Review(ctx context.Context, c engine.TaskContext, a TaskReview
 // Link writes the link of one plugin tool call with its replay record. A wait starts at the call time.
 func (s *Service) Link(ctx context.Context, c engine.TaskContext, tool, taskID string, l tasksvc.Link) (TaskInfo, error) {
 	return mutate(ctx, s, c, tool, func(q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		task, err := readableTask(ctx, q, actor, taskID)
+		task, err := linkObject(ctx, q, ledger, actor, origin, now, taskID, l)
 		if err != nil {
-			return TaskInfo{}, err
-		}
-		allowed, err := tasksvc.CanWrite(ctx, q, actor, origin, task, tasksvc.ActionLinkObject)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		if !allowed {
-			return TaskInfo{}, tasksvc.ErrForbidden
-		}
-		n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key})
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		if n == 0 {
-			return TaskInfo{}, invalid("%s is linked to another Task", l.Name)
-		}
-		if l.WaitEvent != "" {
-			if !tasksvc.IsOpenStatus(task.Status) {
-				return TaskInfo{}, invalid("a closed Task cannot wait for %s", l.Name)
-			}
-			var alert int64
-			if l.Alert {
-				alert = 1
-			}
-			if _, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key, EventType: l.WaitEvent, Revision: l.WaitRevision, AfterAt: now, Alert: alert}); err != nil {
-				return TaskInfo{}, err
-			}
-		}
-		if err := ledger.RecordAssociation(ctx, actor, task, "Linked "+l.Name, now); err != nil {
-			return TaskInfo{}, err
-		}
-		if task, err = q.GetTask(ctx, task.ID); err != nil {
 			return TaskInfo{}, err
 		}
 		return taskInfo(ctx, q, task)
 	})
+}
+
+// linkObject links one external object to a Task under the link authorization and returns the changed Task.
+func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
+	task, err := readableTask(ctx, q, actor, taskID)
+	if err != nil {
+		return task, err
+	}
+	allowed, err := tasksvc.CanWrite(ctx, q, actor, origin, task, tasksvc.ActionLinkObject)
+	if err != nil {
+		return task, err
+	}
+	if !allowed {
+		return task, tasksvc.ErrForbidden
+	}
+	n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key})
+	if err != nil {
+		return task, err
+	}
+	if n == 0 {
+		return task, invalid("%s is linked to another Task", l.Name)
+	}
+	if l.WaitEvent != "" {
+		if !tasksvc.IsOpenStatus(task.Status) {
+			return task, invalid("a closed Task cannot wait for %s", l.Name)
+		}
+		var alert int64
+		if l.Alert {
+			alert = 1
+		}
+		if _, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key, EventType: l.WaitEvent, Revision: l.WaitRevision, AfterAt: now, Alert: alert}); err != nil {
+			return task, err
+		}
+	}
+	if err := ledger.RecordAssociation(ctx, actor, task, "Linked "+l.Name, now); err != nil {
+		return task, err
+	}
+	return q.GetTask(ctx, task.ID)
 }

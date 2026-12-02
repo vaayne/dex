@@ -25,7 +25,7 @@ test("installs the signed Webhook and creates a Source in Settings", async ({ ap
   await expect(screen.getByText("browser-fixture-webhook-secret-0000000")).toHaveCount(0);
 });
 
-test("shows the network origin and event rights before the GitHub install", async ({
+test("shows the GitHub rights before the install and lets a Bot select its tools", async ({
   app,
   browser,
   screen,
@@ -36,6 +36,23 @@ test("shows the network origin and event rights before the GitHub install", asyn
   await expect(screen.getByText("Network: https://api.github.com")).toBeVisible();
   await expect(screen.getByText("review.submitted: Resolve waits")).toBeVisible();
   await expect(screen.getByText("check_suite.completed: Record only")).toBeVisible();
+  await expect(screen.getByText("Tools: comment")).toBeVisible();
   await screen.getByRole("button", "Confirm install", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeVisible();
+
+  // A disabled plugin cannot give tools to a Bot.
+  await app.open("/b/default/integrations");
+  const use = screen.getByRole("switch", "Use github tools", { exact: true });
+  await expect(screen.getByText("github_comment")).toBeVisible();
+  await expect(use).toBeDisabled();
+
+  // When the Owner enables the plugin, the Bot can select its tools.
+  await app.open("/settings/plugins");
+  await screen.getByRole("switch", "Enable github", { exact: true }).tap();
+  await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
+  await app.open("/b/default/integrations");
+  await use.tap();
+  await expect(use).toBeChecked();
+  await app.open("/b/default/integrations");
+  await expect(use).toBeChecked();
 });

@@ -1,11 +1,11 @@
 # Plugins
 
 JS plugins translate webhook deliveries and polled pages into Events. Dex validates the result
-and commits it. The Owner installs, enables, and configures a plugin in
+and commits it. A plugin can also give model tools to the Bots that select it. The Owner installs, enables, and configures a plugin in
 **Settings → Plugins**. A built-in package is available to install. Dex does
 not install it automatically.
 
-![JS plugin host, legacy adapters, and Event intake](../assets/plugins.png)
+![JS plugin Trigger data flow, legacy adapters, and Event intake](../assets/plugins.png)
 
 Source: [plugins.puml](../assets/src/plugins.puml).
 
@@ -15,7 +15,8 @@ A plugin ZIP contains exactly two files at its root: `plugin.json` and one
 UTF-8 IIFE bundle, `index.js`. The two files together can use at most 5 MiB
 before compression. The script assigns a `webhook` function, a `poll`
 function, or both to `globalThis.dexPlugin`. Each trigger in the manifest
-needs its function. Use the [SDK types](../../plugins/sdk/index.d.ts) as
+needs its function. Each declared tool needs a function in
+`globalThis.dexPlugin.tools`. Use the [SDK types](../../plugins/sdk/index.d.ts) as
 the script contract. See the [built-in manifest](../../plugins/webhook/plugin.json)
 for a complete example.
 
@@ -25,8 +26,8 @@ trigger. The name `email` is reserved for the Go adapter. The trigger
 declares a webhook with `maxBody`, a poll with `intervalSeconds`, or both.
 It also declares object types and an event type map with a `may` array for
 each type. `fetch.origins` lists at most 16 HTTPS origins in the form
-`https://host[:port]`, with no path. Dex
-rejects unknown manifest fields. Config schemas can reference definitions in
+`https://host[:port]`, with no path. An optional `tools` array declares
+model tools. See [Tools](#tools). Dex rejects unknown manifest fields. Config schemas can reference definitions in
 the same schema, but Dex does not load files or remote schemas.
 
 The [settings API](../../api/openapi.yaml) inspects an uploaded ZIP or
@@ -152,13 +153,81 @@ that a webhook and a poll of the same upstream change make one Event.
 
 ### Fetch
 
-`dex.fetch({url, method, headers, body})` is available only in a poll call.
+`dex.fetch({url, method, headers, body})` is available only in a poll or a
+tool call.
 The URL must be on an origin in `fetch.origins`. The Owner confirms these
 origins with the other permissions. Dex connects only to public addresses,
 does not follow redirects, and ignores proxy settings. A request has at most
 64 headers and a 1 MiB body. A response body above 2 MiB fails the call.
 The result has the status, lowercase headers, and the body as UTF-8 text.
 The plugin puts its Source secret in a header. Dex does not add credentials.
+
+## Tools
+
+A manifest declares at most 16 tools. Each tool has a name, a description
+of at most 1,024 characters, and a JSON Schema for its arguments. A name
+starts with a lowercase letter and uses only lowercase letters, digits, and
+`_`. The model sees the tool as `<plugin>_<tool>`, at most 64 characters.
+The schema must be an object schema of at most 16 KiB, and it must not
+declare `sourceId`. The tool names are part of the permissions that the
+Owner confirms.
+
+The Owner selects plugins for each Bot on the Bot's **Integrations** page.
+Only an installed and enabled plugin with tools can be selected. Deleting
+the Bot or the plugin deletes the selection. Each selected plugin becomes
+the native extension `plugin:<name>`. It is optional, like the Task tools,
+and only Main and Sessions get it. Automations, child runs, and dreams do
+not get plugin tools. A code mode script cannot call a plugin tool, so each
+call is one model decision.
+
+Dex adds a required `sourceId` argument to each tool. Its values are all the
+enabled Sources of the plugin. **When the Owner selects a plugin for a Bot,
+the Bot can use each enabled Source of that plugin**, with the config and
+the declared secrets of that Source. Select a plugin only for Bots that can
+use all of its Sources. The Source `taskBotId` routes Events. It does not
+give or limit tool access. A plugin without an enabled Source gives no
+extension.
+
+Before each call, Dex reads the current state again. The call does not
+start if the selection is removed, the plugin or the Source is disabled, or
+the package or the Source changed after the Bot loaded its tools. Each of
+these returns a tool error that says that nothing ran. The same check runs
+again in the transaction that saves the result. **These checks stop only
+new calls.** They do not undo a request that the plugin already sent. A
+stop or a restart during a call ends the VM and the upstream connection,
+but the other system can already have the request.
+
+A tool call has a 30 s limit, which includes the time in `dex.fetch`. It
+uses one of the four VM slots. If all slots are occupied, the call returns
+a tool error and nothing runs. The script receives the tool name, the
+arguments without `sourceId`, the `sourceId`, the merged config, the
+declared secrets, and an `operationKey`. The operation key is the native
+`botID/taskID` key of the call. Send it to the upstream system if it can
+deduplicate requests.
+
+The tool returns `{content, isError?, links?}`. `content` is at most 64 KiB
+of text. A result without an error can have at most 16 links. Each link
+names a Task, the `sourceId` of the call, and an object of a declared type.
+Dex writes the links in the namespace `<plugin>/<sourceId>`. It saves the
+result and the links in one transaction with a Task tool receipt for the
+operation key. The links use the
+[Task access rules](tasks.md#access-control) for an external object link.
+The Bot must be the Assignee or Reviewer of the Task, and the object must
+not already belong to another Task. If Dex cannot
+link or save the result, the model gets the plugin result with a tool error.
+The upstream change stays.
+
+Plugin tools do not repeat. After a restart during a call, the model gets a
+tool error that says that the call was interrupted and may have partially
+run. The model must check the other system before it tries again. A
+receipt of a finished call returns the saved result. Dex keeps no other
+receipt store.
+
+Dex loads new tools and selection changes when the Bot is idle. This is a
+reload, not a live change of a running turn. A Bot that is busy keeps its
+old tool list until then, but each call still uses the checks above. A
+plugin tool cannot replace a Dex tool. If its name is already in use, Dex
+leaves it out and logs a warning.
 
 ## Signed Webhook
 
@@ -196,6 +265,10 @@ check suites for one repository per Source. Set `repository` to
   the webhook and from the poll makes one Event. Only a review from an
   `OWNER`, `MEMBER`, or `COLLABORATOR` with a login keeps `resolveWait`.
   Other reviews are record-only, so they never go to Board.
+- Tool `github_comment`: the plugin posts a comment on a PR of the Source
+  repository with the Source token. The token needs the rights to comment.
+  With a `taskId`, Dex links the PR to that Task. The tool is not repeated
+  after a restart, so the model must check for the comment.
 - `check_suite.completed` is record-only. Its change key includes the suite
   ID and its update time. Dex does not hold a suite whose PRs match
   different Tasks. The legacy Go adapter holds such a suite as a conflict.
@@ -205,8 +278,8 @@ The JS plugin and the legacy Go adapter can run side by side. They use
 different namespaces (`github/<sourceId>` and `github.com/repository/<id>`)
 and different hook paths, so they never write the same Source. Do not send
 the same repository to both, because each records its own Events. The JS
-plugin does not create Tasks from issues and has no PR link tool yet. Attach
-its held Events from Board. A later change moves the legacy adapter data to
+plugin does not create Tasks from issues. Attach its held Events from Board,
+or link a PR to a Task with `github_comment`. A later change moves the legacy adapter data to
 the JS plugin and removes the Go adapter.
 
 ## Legacy Go plugins

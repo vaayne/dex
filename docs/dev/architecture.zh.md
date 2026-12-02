@@ -69,5 +69,5 @@ Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automat
 
 源文件：[extensions-and-files.zh.html](../assets/src/extensions-and-files.zh.html)。
 
-- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → Project `cwd`，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及 **Event Source 插件**（JS Webhook 与 GitHub 包在独立 PiG VM 中接收 webhook 或轮询；旧 Go GitHub / Email 适配器仍在）。
+- **左侧（能力与集成）**：三层覆盖的 **Skills**（Global → Bot Git → Project `cwd`，远端 Runner 只读同步）、运行在控制主机的 **MCP Servers**、以及 **Event Source 插件**（JS Webhook 与 GitHub 包在独立 PiG VM 中接收 webhook 或轮询，选用插件的 Bot 获得其 Tools；旧 Go GitHub / Email 适配器仍在）。
 - **右侧（密钥、媒体与产物）**：控制主机解密的 **Vault** + Runner 侧解析的 **1Password**、入站 **Uploads** 与可选 **Speech (STT)** 语音转写，以及经 `deliver_file` 落盘 `agents/<id>/artifacts/` 并为 Telegram 生成不可变 `outbox_files` 快照的 **Artifacts**。
