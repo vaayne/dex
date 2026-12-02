@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 	"uuid"
 
@@ -71,33 +73,58 @@ func dexRemoveStore(id uuid.UUID, done func(error)) {
 		store.Send(dexSel("release"))
 		done(err)
 	}
-	finished := objc.NewBlock(func(objc.Block) {
-		verified := objc.NewBlock(func(_ objc.Block, records objc.ID) {
-			if records == 0 || objc.Send[uint](records, dexSel("count")) != 0 {
-				answer(errors.New("WebKit did not clear the Dex website data"))
-				return
+	// A web view that just closed can still write data, so a record can come back after the
+	// removal. Wait and remove again before the result is a failure.
+	var remove func(retries int)
+	retry := func(retries int, err error) {
+		if retries == 0 {
+			answer(err)
+			return
+		}
+		time.AfterFunc(200*time.Millisecond, func() {
+			if err := dexOnAppleMain(func() { remove(retries - 1) }); err != nil {
+				answer(err)
 			}
-			cookies := store.Send(dexSel("httpCookieStore"))
-			if cookies == 0 {
-				answer(errors.New("WebKit did not return the Dex cookie store"))
-				return
-			}
-			checked := objc.NewBlock(func(_ objc.Block, list objc.ID) {
-				if list == 0 || objc.Send[uint](list, dexSel("count")) != 0 {
-					answer(errors.New("WebKit did not clear the Dex cookies"))
+		})
+	}
+	remove = func(retries int) {
+		finished := objc.NewBlock(func(objc.Block) {
+			verified := objc.NewBlock(func(_ objc.Block, records objc.ID) {
+				if records == 0 {
+					answer(errors.New("WebKit did not return the Dex website data"))
 					return
 				}
-				answer(nil)
+				if objc.Send[uint](records, dexSel("count")) != 0 {
+					retry(retries, fmt.Errorf("WebKit did not clear the Dex website data: %s", dexGoString(records.Send(dexSel("description")))))
+					return
+				}
+				cookies := store.Send(dexSel("httpCookieStore"))
+				if cookies == 0 {
+					answer(errors.New("WebKit did not return the Dex cookie store"))
+					return
+				}
+				checked := objc.NewBlock(func(_ objc.Block, list objc.ID) {
+					if list == 0 {
+						answer(errors.New("WebKit did not return the Dex cookies"))
+						return
+					}
+					if objc.Send[uint](list, dexSel("count")) != 0 {
+						retry(retries, errors.New("WebKit did not clear the Dex cookies"))
+						return
+					}
+					answer(nil)
+				})
+				defer checked.Release()
+				cookies.Send(dexSel("getAllCookies:"), checked)
 			})
-			defer checked.Release()
-			cookies.Send(dexSel("getAllCookies:"), checked)
+			defer verified.Release()
+			store.Send(dexSel("fetchDataRecordsOfTypes:completionHandler:"), types, verified)
 		})
-		defer verified.Release()
-		store.Send(dexSel("fetchDataRecordsOfTypes:completionHandler:"), types, verified)
-	})
-	defer finished.Release()
-	past := dexClass("NSDate").Send(dexSel("distantPast"))
-	store.Send(dexSel("removeDataOfTypes:modifiedSince:completionHandler:"), types, past, finished)
+		defer finished.Release()
+		past := dexClass("NSDate").Send(dexSel("distantPast"))
+		store.Send(dexSel("removeDataOfTypes:modifiedSince:completionHandler:"), types, past, finished)
+	}
+	remove(5)
 }
 
 var dexSel = objc.RegisterName
