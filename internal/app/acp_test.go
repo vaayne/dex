@@ -91,12 +91,6 @@ while IFS= read -r request; do
           update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","name":"temporary_tool","status":"completed","content":[]}'
           update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
           continue ;;
-        rewrite|rewrite-eof)
-          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"Old answer"}]}'
-          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"New answer"}]}'
-          if [ "$text" = rewrite-eof ]; then exit 0; fi
-          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
-          continue ;;
         hold-*)
           printf '%s\n' "$$" > "$text.pid"
           if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
@@ -407,8 +401,6 @@ func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 	for _, tc := range []struct{ name, marker, prompt, failure string }{
 		{"first turn login", "acp-login-required", "first", "Log in to the CLI on the Dex host. Then start a new Dex Session."},
 		{"lost binding", "acp-forgot-session", "second", "The CLI could not find the original ACP session. Start a new session."},
-		{"revised message", "", "rewrite", "Dex cannot show a revised CLI message"},
-		{"revised message before EOF", "", "rewrite-eof", engine.AcpUnknownOutcome},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -437,13 +429,6 @@ func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 				r, err := q.GetSubmission(t.Context(), id)
 				return err == nil && r.Status == "unanswered" && !r.Answer.Valid && r.Reason.String == tc.failure, r
 			})
-			if strings.HasPrefix(tc.prompt, "rewrite") {
-				var page engine.History
-				d.must(t, http.MethodGet, path+"/history?before=9007199254740991", nil, &page)
-				if slices.ContainsFunc(page.Items, func(it engine.Item) bool { return it.Kind == "assistant" && it.Text == "Old answer" }) {
-					t.Fatalf("saved a superseded CLI answer: %+v", page.Items)
-				}
-			}
 			// Then the session remains locked, and Dex does not replace a saved CLI session.
 			d.must(t, http.MethodGet, path, nil, &session)
 			if session.LockedProvider == nil || *session.LockedProvider != acpProviderID {

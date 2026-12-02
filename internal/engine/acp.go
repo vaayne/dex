@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -109,7 +108,6 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 			OnText:     func(delta string) { response.chunk(delta, false) },
 			OnThinking: func(delta string) { response.chunk(delta, true) },
 			OnTool:     func(update AcpToolUpdate) { response.tool(ticket.taskID, update) },
-			OnRevision: func() { response.revised = true },
 		})
 		// An existing receipt can supply a confirmed answer without any deltas.
 		if failure == "" && answer != "" && !response.hasText {
@@ -129,7 +127,6 @@ type acpResponse struct {
 	thinking bool
 	text     strings.Builder
 	hasText  bool
-	revised  bool
 	tools    map[string]int
 }
 
@@ -233,14 +230,6 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 
 func (r *acpResponse) finish(failure string) {
 	r.endBlock()
-	if r.revised {
-		// A live prefix can be stale. Do not commit it as a transcript answer.
-		r.msg.Content = slices.DeleteFunc(r.msg.Content, func(block ai.AssistantContentBlock) bool {
-			_, text := block.(ai.TextContent)
-			_, thought := block.(ai.ThinkingContent)
-			return text || thought
-		})
-	}
 	// PiG starts a tool round only for StopReasonToolUse. These blocks are
 	// records of calls owned by the CLI, never requests for Dex to run them.
 	if failure != "" {
