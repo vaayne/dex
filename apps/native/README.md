@@ -11,7 +11,7 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 ## Use Dex on macOS
 
 - Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Switch Workspace**, and **Quit Dex**.
-- Use the window close button to hide Dex. The local workspace keeps running. Click the Dock icon or the menu bar item, or press `Cmd+Shift+D` from any app, to restore the window.
+- Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and planned OS services.

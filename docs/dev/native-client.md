@@ -31,15 +31,17 @@ input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
 
 ## Phase 1: Current
 
-- **Apple WebView background:** Set `underPageBackgroundColor` to
-  `NSColor.windowBackgroundColor` on macOS and `UIColor.systemBackgroundColor`
-  on iOS before the page paints. These colors follow the system appearance.
-  On iOS, also set `backgroundColor` to the system color.
+- **Apple WebView background:** Dex sets `underPageBackgroundColor` once when
+  it creates the WebView. It uses `NSColor.windowBackgroundColor` on macOS and
+  `UIColor.systemBackgroundColor` on iOS. On iOS, it also sets `backgroundColor`
+  to the same color. This matches the initial system appearance before the page
+  paints.
 - **Web shell styles:** When Web detects `DexWorkspace/1`, it adds `dex-native`
   to the root element. `overscroll-behavior: none` prevents rubber-band
-  overscroll. Buttons, navigation, and elements with a `button` or `tab` role
-  do not allow text selection. Messages, code blocks, inputs, and text areas
-  remain selectable. Browser sessions do not get these styles.
+  overscroll. Navigation (`nav`), tabs (`role="tab"`), and stock UI buttons
+  (`data-slot="button"`) do not allow text selection. Commands and file paths
+  in transcript tool-step buttons remain selectable, as do messages, code
+  blocks, inputs, and text areas. Browser sessions do not get these styles.
 - **macOS menu bar:** Click **Dex** or choose **Show Dex** from its menu to focus
   the main window. Choose **Switch Workspace** to focus the window and open the
   native switcher. Choose **Quit Dex** to request a clean exit.
@@ -47,8 +49,8 @@ input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
   the local `inapp` runtime running. Click the Dock icon or the menu bar item,
   or choose **Show Dex**, to restore the window. Press `Cmd+Q` or choose
   **Quit Dex** to exit and clean up the runtime.
-- **macOS global shortcut:** Press `Cmd+Shift+D` (`meta+shift+d`) to restore and
-  focus the main window.
+- **macOS global shortcut:** Press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) to
+  restore and focus the main window.
 
 ## Phase 2: Planned
 

@@ -32,5 +32,5 @@ func setupMacDesktop(cx *core.Scope, openSettings func()) {
 			}
 		},
 	})
-	desktop.RegisterHotKey(cx, "meta+shift+d", showWindow)
+	desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
 }

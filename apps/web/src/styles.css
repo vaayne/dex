@@ -196,10 +196,9 @@ html.dex-native body {
   overscroll-behavior: none;
 }
 
-.dex-native button,
 .dex-native nav,
-.dex-native [role="button"],
-.dex-native [role="tab"] {
+.dex-native [role="tab"],
+.dex-native [data-slot="button"] {
   -webkit-user-select: none;
   user-select: none;
 }
