@@ -49,13 +49,15 @@ skinparam stereotypeEBorderColor #5b6b8c
 skinparam stereotypeIBackgroundColor #d9e3f4
 skinparam stereotypeIBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title Dex plugins: how a delivery reaches Event storage
+title Dex plugins: how a delivery or a poll reaches Event storage
 top to bottom direction
 rectangle "Signed webhook sender" as sender
 rectangle "Owner\nSettings → Plugins" as owner
 rectangle "GitHub / Email senders" as legacySender
+rectangle "Public HTTPS API\nOrigins the Owner confirmed" as upstream
 package "Dex: one Go process" as runtime {
   rectangle "internal/pluginhost\nPackage, settings, and Source validation" as host
+  rectangle "Poll job\nOne due Source at a time" as poller
   rectangle "PiG compiler\nFresh plugin VM per call" as vm
   rectangle "internal/vmbudget\n4 slots shared with model code mode" as budget
   rectangle "Legacy Go adapters\nGitHub / Email" as legacy
@@ -67,11 +69,13 @@ folder "Encrypted vault\nSource credentials" as vault
 sender --> host : POST /hooks/<sourceId>
 owner --> host : /api/settings/plugins
 legacySender --> legacy : /hooks/<name>/...
-host --> vm : Body + scoped Source data
+poller --> host : Due Source
+host --> vm : Body or cursor + scoped Source data
+vm --> upstream : dex.fetch (poll only)
 vm --> budget : Non-blocking admission
 host --> vault : Declared secrets only
 host --> db : Package and settings writes
-host --> eventstore : Validate JSON; AcceptBatch
+host --> eventstore : Validate the page; AcceptBatch with the cursor
 legacy --> eventstore : Accept
 eventstore --> ledger : Route in the same transaction
 eventstore --> db : Store Event and receipt

@@ -16,5 +16,5 @@ func Factories() []plugin.Factory {
 
 // Packages returns the JS packages that the Owner can install.
 func Packages() []pluginhost.Builtin {
-	return []pluginhost.Builtin{{Manifest: webhook.Manifest, Script: webhook.Script}}
+	return []pluginhost.Builtin{{Manifest: webhook.Manifest, Script: webhook.Script}, {Manifest: github.Manifest, Script: github.Script}}
 }

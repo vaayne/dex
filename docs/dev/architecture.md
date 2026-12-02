@@ -135,7 +135,8 @@ and [Files](files.md) for detailed contracts and reload rules.
 handler, embedded JS packages, and Go factories from `plugins/builtin` to
 `internal/app`. The app connects services without importing plugin
 implementations. `internal/pluginhost` starts a fresh PiG compiler VM for
-each JS webhook and shares four process-wide slots with model code mode.
+each JS webhook or poll call and shares four process-wide slots with model
+code mode.
 The server mounts the supplied Web handler at `/`. See the
 [package index](../../.agents/rules/implementation.md#modules).
 

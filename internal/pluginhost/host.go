@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 	"uuid"
 
@@ -36,13 +38,21 @@ type Service struct {
 	vault    *vault.Store
 	sandbox  *codemode.Sandbox
 	builtins map[string]bundle
+	// fetchClient sends dex.fetch requests after the origin check.
+	fetchClient *http.Client
+	now         func() time.Time
 	// Orders management writes and the short webhook snapshot that reads the vault.
 	// Never hold this lock while reading a request body or running a VM.
 	mu sync.RWMutex
 }
 
-func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin) (*Service, error) {
-	s := &Service{db: conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins))}
+// New starts the host. A nil client gives dex.fetch a client that connects only to public
+// addresses. Tests pass a client for a local upstream server.
+func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir string, builtins []Builtin, client *http.Client) (*Service, error) {
+	s := &Service{db: conn, q: sqlc.New(conn), events: events, vault: credentials, builtins: make(map[string]bundle, len(builtins)), fetchClient: client, now: time.Now}
+	if s.fetchClient == nil {
+		s.fetchClient = newFetchClient()
+	}
 	for _, b := range builtins {
 		archive, err := b.zip()
 		if err != nil {
@@ -60,7 +70,10 @@ func New(conn *sql.DB, events *event.Service, credentials *vault.Store, dataDir 
 	}
 	if runtime.GOOS != "ios" {
 		var err error
-		s.sandbox, err = newSandbox(dataDir)
+		// The global reads s.fetchClient at call time, so a test can replace it after New.
+		s.sandbox, err = newSandbox(dataDir, func(ctx context.Context, origins []string, a fetchRequest) (fetchResponse, error) {
+			return fetch(ctx, s.fetchClient, origins, a)
+		})
 		if err != nil {
 			return nil, err
 		}
