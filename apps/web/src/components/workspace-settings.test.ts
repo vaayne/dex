@@ -4,12 +4,53 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { Sidebar } from "./sidebar";
-import { WorkspaceSettings } from "./workspace-settings";
+import { applyNativeShellClass, isNativeWorkspace, WorkspaceSettings } from "./workspace-settings";
 
 const nativeUA = "Mozilla/5.0 DexWorkspace/1";
 const settingsHref = 'href="dex-workspace://settings"';
 
 afterEach(() => vi.unstubAllGlobals());
+
+test.each([
+  [nativeUA, true],
+  ["DexWorkspace/1 Mozilla/5.0", true],
+  ["Mozilla/5.0", false],
+  ["Mozilla/5.0 DexWorkspace/10", false],
+  ["Mozilla/5.0 NotDexWorkspace/1", false],
+])("detects the exact native token in %s", (userAgent, expected) => {
+  expect(isNativeWorkspace(userAgent)).toBe(expected);
+});
+
+test("applies native shell styles only when the user agent has the native token", () => {
+  const classes = new Set(["dark"]);
+
+  vi.stubGlobal("document", {
+    documentElement: {
+      classList: {
+        toggle: (token: string, enabled: boolean) => {
+          if (enabled) classes.add(token);
+          else classes.delete(token);
+
+          return enabled;
+        },
+      },
+    },
+  });
+  vi.stubGlobal("navigator", { userAgent: nativeUA });
+
+  expect(applyNativeShellClass()).toBe(true);
+  expect(classes).toEqual(new Set(["dark", "dex-native"]));
+
+  expect(applyNativeShellClass(document.documentElement, "Mozilla/5.0")).toBe(false);
+  expect(classes).toEqual(new Set(["dark"]));
+});
+
+test("handles startup without browser globals", () => {
+  vi.stubGlobal("document", undefined);
+  vi.stubGlobal("navigator", undefined);
+  expect(isNativeWorkspace()).toBe(false);
+  expect(applyNativeShellClass()).toBe(false);
+});
 
 async function renderSidebar() {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });

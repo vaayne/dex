@@ -349,11 +349,38 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 		return nil, errors.New("WebKit could not create the Dex web view")
 	}
 	view.Send(dexSel("setAllowsLinkPreview:"), false)
+	setDexAppleBackground(view)
 	w.view = view
 	dexWebViews[w.delegate] = w
 	view.Send(dexSel("setNavigationDelegate:"), w.delegate)
 	view.Send(dexSel("setUIDelegate:"), w.delegate)
 	return w, nil
+}
+
+func setDexAppleBackground(view objc.ID) {
+	colorClass, colorName := "NSColor", "windowBackgroundColor"
+	if runtime.GOOS == "ios" {
+		colorClass, colorName = "UIColor", "systemBackgroundColor"
+	}
+	class, get := dexClass(colorClass), dexSel(colorName)
+	responds := dexSel("respondsToSelector:")
+	if class == 0 || !objc.Send[bool](class, responds, get) {
+		return
+	}
+	color := class.Send(get)
+	if color == 0 {
+		return
+	}
+	underPage := dexSel("setUnderPageBackgroundColor:")
+	if objc.Send[bool](view, responds, underPage) {
+		view.Send(underPage, color)
+	}
+	if runtime.GOOS == "ios" {
+		background := dexSel("setBackgroundColor:")
+		if objc.Send[bool](view, responds, background) {
+			view.Send(background, color)
+		}
+	}
 }
 
 func dexWebsiteStore(id uuid.UUID) (objc.ID, error) {

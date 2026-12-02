@@ -33,6 +33,7 @@ import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
+import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
 import { useSignedOut } from "./lib/session";
 import "./styles.css";
@@ -287,6 +288,8 @@ declare module "@tanstack/react-router" {
 
 // The theme class is set before the first paint, so a dark page does not flash light.
 applySavedTheme();
+
+applyNativeShellClass();
 
 function App() {
   return useSignedOut() ? <SignIn /> : <RouterProvider router={router} />;

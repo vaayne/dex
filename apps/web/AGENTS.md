@@ -62,6 +62,11 @@ workspace switching through `dex-workspace://settings`; `DexWorkspace/1` in
 the user agent controls display. The link opens the connection screen and
 does not select a server or clear a login.
 
+Before React renders, `src/main.tsx` adds `dex-native` to the root element
+when `navigator.userAgent` contains the `DexWorkspace/1` token. Keep native
+shell styles under `.dex-native` in `src/styles.css`. See the
+[Native Client](../../docs/dev/native-client.md) for the full contract.
+
 ## Components and theme
 
 Compose the stock shadcn components in `src/components/ui/` in domain

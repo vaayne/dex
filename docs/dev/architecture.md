@@ -160,11 +160,9 @@ Session owns the effect writer. Session invokes the bound checks in that
 transaction. See [channel intake and delivery](channels.md#shared-channels).
 
 The native app starts and stops the local runtime when the Owner opens or
-leaves a local workspace. iOS and macOS load `dex-local://workspace`.
-Android intercepts `https://local.dex.internal`. The local bridge dispatches
-API calls directly to an `http.Handler` and forwards SSE without a TCP
-listener. A remote workspace uses the server's origin and sign-in. It has
-no local bridge. See [native storage and setup](../../apps/native/README.md).
+leaves a local workspace. It sends local requests directly to an
+`http.Handler` without a TCP listener. See the [Native Client](native-client.md)
+for the Web and native contract.
 
 ## Service and updates
 
@@ -258,3 +256,4 @@ later Sessions; Git history records the edits.
 - [Channels](channels.md): pairing, intake, and Outbox.
 - [Skills and Integrations](skills-and-integrations.md): skills, MCP, vault, and reload.
 - [Automations](automations.md): schedules, runs, and results.
+- [Native Client](native-client.md): workspace hosting, Web contract, and OS services.
