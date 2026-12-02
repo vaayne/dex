@@ -26,7 +26,8 @@ workspace source.
 
 Call `notify_user` with `path` and `publishOnly: true` to get the artifact URL
 without notifying the user or ending the turn. Child sessions and Automation
-runs, including runs bound to Main or a Web Session, can only use this mode.
+runs can only use this mode. A run bound to Main or a Web Session sees the full
+schema, but Dex denies sends based on the stored input source.
 A child can report the URL to its parent, even across Bots. The file stays in
 the child Bot's Artifacts. Dream sessions have neither mode. Continue editing
 uses the current writable conversation, or creates a Session for a read-only

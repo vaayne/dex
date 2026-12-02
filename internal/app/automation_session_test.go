@@ -169,6 +169,67 @@ func TestUserBoundAutomationWaitsBehindAnOrdinaryTurn(t *testing.T) {
 	}
 }
 
+func TestUserCanNotifyWithFileWhileBoundAutomationQueues(t *testing.T) {
+	t.Parallel()
+	// Given a user turn waiting for its model to return a file notification call.
+	started, release := make(chan struct{}), make(chan struct{}, 1)
+	var requests atomic.Int32
+	boundary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if requests.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"file_1","type":"function","function":{"name":"notify_user","arguments":"{\"content\":\"Ready\",\"path\":\"report.txt\"}"}}]},"finish_reason":null}]}`+"\n\n"+
+				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
+		_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"checked"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer func() {
+		select {
+		case release <- struct{}{}:
+		default:
+		}
+		boundary.Close()
+	}()
+	data := t.TempDir()
+	d := startDex(t, data, "")
+	d.must(t, http.MethodPut, "/api/settings/providers/routine", map[string]any{"api": "openai-completions", "baseUrl": boundary.URL + "/v1", "models": []string{"routine"}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "routine", "modelId": "routine", "thinkingLevel": "off"}, nil)
+	main := d.mainSession(t)
+	telegramSource(t, data, "report.txt", []byte("user report"))
+	userInput := d.send(t, main, "Send the report")
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("user model request did not start")
+	}
+
+	// When a bound Automation queues in Main before the user call reaches PiG.
+	var routine automationInfo
+	d.must(t, http.MethodPost, routinesPath, boundRoutine(main, "Routine follow-up"), &routine, http.StatusCreated)
+	run := d.runNow(t, routine.ID)
+	d.watch(t, main).until(t, "queued Routine", func(tr *transcript) bool {
+		return slices.ContainsFunc(tr.items, func(it item) bool { return it.Queued && it.ID == run.ID })
+	})
+	release <- struct{}{}
+
+	// Then the user turn still publishes the file and queues the Web notice.
+	conn := sessionDB(t, d)
+	waitResultSubmission(t, conn, userInput, "done")
+	var notice string
+	if err := conn.QueryRowContext(t.Context(), `SELECT body FROM web_notifications WHERE source_submission_id = ?`, userInput).Scan(&notice); err != nil || !strings.Contains(notice, "/api/bots/default/artifacts/report.txt") {
+		t.Fatalf("user's file notice = %q, %v", notice, err)
+	}
+	if _, body := readArtifact(t, d, "default", "report.txt"); string(body) != "user report" {
+		t.Fatalf("published file = %q", body)
+	}
+}
+
 func TestUserCannotBindAAutomationToAnotherBotOrRestrictedSession(t *testing.T) {
 	t.Parallel()
 	// Given same-bot Main, an empty Session, and cross-bot, read-only, and archived sessions.
