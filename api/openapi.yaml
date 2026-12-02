@@ -3829,7 +3829,12 @@ components:
       properties:
         id: { type: string }
         text: { type: string }
-        options: { type: array, items: { type: string } }
+        options:
+          type: array
+          items: { type: string }
+          description: >
+            The answers that this view can send. It leaves out the approval of a
+            tool call, which only the Session card can send with the full call.
         queued: { type: boolean }
         botId: { type: string }
         sessionId: { type: integer, format: int64 }
@@ -4206,6 +4211,13 @@ components:
             The ID of the open question that this message answers. dex answers
             409 when the question is closed. A message without this field
             never closes a question.
+        toolCallDigest:
+          type: string
+          description: >
+            The toolCallDigest of the tool Question that the client showed in
+            full with this answer. An answer that approves a tool call needs it:
+            without it, or with another digest, dex answers 409 and the Question
+            stays open. Other answers ignore it.
         mode:
           type: string
           enum: [followUp, steer, reject]
@@ -4250,6 +4262,21 @@ components:
         outcome:
           type: string
           description: What control decided for the answer. Present for an answered action question.
+        toolCall:
+          type: string
+          description: >
+            Present for a tool action. The full call that the Owner approves, as
+            JSON: the tool, its effective arguments, the plugin, the Source and
+            its config, the names of the secrets that the call gets, and the
+            origins that the plugin may reach. It holds no secret value.
+            Characters that a person cannot see are JSON escapes. Show all of
+            it, unchanged, before the Owner approves. Empty for a Question of an
+            older dex, which cannot be approved.
+        toolCallDigest:
+          type: string
+          description: >
+            Present for a tool action with toolCall. The SHA-256 of toolCall in
+            hex. An approving answer sends it as MessageInput.toolCallDigest.
 
     WithdrawnMessage:
       type: object
@@ -4454,7 +4481,12 @@ components:
       properties:
         id: { type: string }
         text: { type: string }
-        options: { type: array, items: { type: string } }
+        options:
+          type: array
+          items: { type: string }
+          description: >
+            The answers that this view can send. It leaves out the approval of a
+            tool call, which only the Session card can send with the full call.
     BoardAttentionAutomation:
       type: object
       required: [id, botId, name, setup]

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/automation"
@@ -89,7 +90,9 @@ func appendBoardSession(sessions []api.BoardAttentionSession, botID string, c se
 	}
 	item := api.BoardAttentionSession{Id: c.ID, BotId: botID, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy}
 	if q := c.Question; q != nil && q.Status == "open" {
-		item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
+		// The Board cannot show a full tool call, so it cannot approve one.
+		options := slices.DeleteFunc(slices.Clone(q.Options), func(o string) bool { return q.CardOnly != "" && o == q.CardOnly })
+		item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: options}
 	}
 	if item.Busy || item.Question != nil {
 		sessions = append(sessions, item)

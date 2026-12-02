@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/session"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -81,6 +83,9 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		if err := json.Unmarshal([]byte(q.OptionsJson), &options); err != nil {
 			return nil, err
 		}
+		// The Task view cannot show a full tool call, so it cannot approve one.
+		cardOnly := session.CardOnlyOption(q)
+		options = slices.DeleteFunc(options, func(o string) bool { return cardOnly != "" && o == cardOnly })
 		if options == nil {
 			options = []string{}
 		}

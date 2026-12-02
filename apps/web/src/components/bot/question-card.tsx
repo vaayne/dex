@@ -7,6 +7,8 @@ import { cn } from "../../lib/utils";
 
 // The question that the bot asked with ask_user. An answered question stays visible until its answer runs,
 // so a reload does not hide what the user chose.
+// A tool Question shows the full call. Each answer names the digest of the shown call, and control
+// approves only that call. A tool Question without the full call cannot be approved here.
 export function QuestionCard({
   question,
   pending,
@@ -14,12 +16,15 @@ export function QuestionCard({
 }: {
   question: SessionQuestion;
   pending: boolean;
-  answer: (text: string) => void;
+  answer: (text: string, toolCallDigest?: string) => void;
 }) {
   const [other, setOther] = useState("");
   const answered = question.status === "answered";
   // The first option of an action question approves the action. Control checks the answer text.
   const action = question.action;
+  const toolCall = action === "tool" ? question.toolCall : undefined;
+  const blocked = action === "tool" && !toolCall;
+  const reply = (text: string) => answer(text, toolCall ? question.toolCallDigest : undefined);
 
   return (
     <section
@@ -40,6 +45,22 @@ export function QuestionCard({
         ) : null}
       </div>
       <p className="text-[13.5px] leading-relaxed font-bold">{question.text}</p>
+      {toolCall ? (
+        // The text as dex sent it: escapes show characters that a person cannot see.
+        <pre
+          role="region"
+          aria-label="Full tool call"
+          tabIndex={0}
+          className="max-h-96 overflow-auto border border-border bg-background px-2.5 py-2 font-mono text-[12px] leading-snug break-all whitespace-pre-wrap"
+        >
+          {toolCall}
+        </pre>
+      ) : null}
+      {blocked && !answered ? (
+        <p role="note" className="text-[13px] leading-relaxed">
+          dex cannot show this call in full, so it cannot be approved. You can deny it.
+        </p>
+      ) : null}
       {answered ? (
         <>
           <p className="text-[13px] leading-relaxed">
@@ -59,8 +80,8 @@ export function QuestionCard({
               <button
                 key={option}
                 type="button"
-                disabled={pending}
-                onClick={() => answer(option)}
+                disabled={pending || (blocked && index === 0)}
+                onClick={() => reply(option)}
                 className={cn(
                   "flex items-center gap-2.5 border bg-background px-2.5 py-1.5 text-left text-[13px] hover:bg-muted disabled:opacity-50",
                   action && index === 0 ? "border-red text-red" : "border-border",
@@ -78,7 +99,7 @@ export function QuestionCard({
             onSubmit={(event) => {
               event.preventDefault();
 
-              if (other.trim()) answer(other.trim());
+              if (other.trim()) reply(other.trim());
             }}
           >
             <Input

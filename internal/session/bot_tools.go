@@ -85,7 +85,7 @@ type answerDecision struct {
 // decide settles an action question inside the receipt transaction, before the model sees the
 // answer. Only a person's answer that equals the stored approve text, after NormalizeText, approves. The rules for the bot
 // run again now, because the bot can be busy after the owner was asked.
-func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Question, answer string, owner bool) error {
+func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Question, answer string, owner bool, reviewed string) error {
 	approved := owner && NormalizeText(answer) == NormalizeText(row.ApproveText.String)
 	switch row.Action.String {
 	case archiveAction:
@@ -93,6 +93,10 @@ func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Q
 		a, err := approvalOf(row)
 		if err != nil {
 			return err
+		}
+		// The Owner approves only the full call that the Session card showed with the answer.
+		if approved && (a.ToolCallDigest == "" || reviewed != a.ToolCallDigest) {
+			return ErrApprovalNeedsReview
 		}
 		d.setOutcome(toolOutcome(a.Tool, approved))
 		return nil

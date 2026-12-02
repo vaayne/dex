@@ -193,21 +193,47 @@ after a restart gets the same Question. A child, Automation, or archived
 Session, or a Session with another Question, gets a tool error and no
 Question. **Nothing runs until the Owner approves.**
 
+**The Owner approves only a call that Dex shows in full.** Dex can show a
+plugin tool call with an enabled Source of the plugin: `pluginhost.ToolPreview`
+builds JSON with the tool, the effective arguments with `sourceId`, the plugin
+name, version and digest, the Source ID and name, the plugin config with the
+Source config over it, the names of the secrets that the call gets, and the
+fetch origins of the plugin. It holds no secret value. Characters that a
+person cannot see, such as non-ASCII spaces and format characters, are JSON
+escapes, so the text shows them and decodes to the same call. Dex does not
+shorten or reformat a value. When the plugin or Source changed after the
+policies decided, or the call is not a plugin tool call with an enabled
+Source (`bash`, a channel tool, or another native tool), or the JSON is
+larger than 128 KiB, the gate denies the call with a tool error, and no
+Question opens.
+
 `questions.approval` stores the tool name, the SHA-256 of the deterministic
-JSON of the effective arguments, and for a plugin tool the plugin name,
-package digest, plugin generation, Source ID, and Source generation. The
-options are `Allow <tool> once` and `Deny`. The answer is a normal Inbox
-answer. Its receipt transaction stores the outcome, as for an archive
-Question: only an answer from an Owner origin with the exact approve text
-approves. A Task, Automation, or other non-Owner origin does not approve.
-The model reads `dex: Approved once. Retry the same <tool> call with the same
-arguments now.`
+JSON of the effective arguments, the plugin name, package digest, plugin
+generation, Source ID, and Source generation, the full call (`toolCall`), and
+its SHA-256 (`toolCallDigest`). The Question text names the tool and the
+policy reason, but not the arguments. The options are `Allow <tool> once` and
+`Deny`. The answer is a normal Inbox answer. Its receipt transaction stores
+the outcome, as for an archive Question: only an answer from an Owner origin
+with the exact approve text approves. A Task, Automation, or other non-Owner
+origin does not approve. The model reads `dex: Approved once. Retry the same
+<tool> call with the same arguments now.`
+
+Only the Session card in the dex web app shows the full call, so only it can
+approve. `GET` of the Session returns `toolCall` and `toolCallDigest`, and the
+card sends `toolCallDigest` with the answer. An approve answer from Web
+without the digest of the stored call, or from a channel, fails with
+`ErrApprovalNeedsReview` (409 over HTTP), stores nothing, and leaves the
+Question open. The Board and Task views, the channel text, and Telegram
+buttons and `/question` leave out the approve option, so they can only deny.
+A channel quote reply with the approve text becomes a plain message, as for a
+closed Question. A Question from an older Dex has no `toolCall`, so no answer
+approves it, and its saved approval allows no call.
 
 The gate allows one call when the policies ask again and all of these hold in
 one writer transaction: the current Question of the caller's Session is an
 approved `tool` Question of the same Bot, its answer is a run input of the
-call and is still `pending`, and the tool, the arguments digest, and the
-plugin state equal the saved approval. Dex then sets `usedBy` in
+call and is still `pending`, and the tool, the arguments digest, the
+plugin state, and the full call equal the saved approval. Dex then sets `usedBy` in
 `questions.approval` to the native operation key of the call. A rerun of the
 same call after a restart matches the key and runs. A second call, a call
 with other arguments, or a call after a plugin or Source change asks again

@@ -323,7 +323,10 @@ slot or an answer. A stop of the call during a policy stops the call. Where
 the plugin host is unavailable, a tool with an enabled policy does not run.
 
 `ask` denies the call and asks the Owner with a `tool` Question in the same
-Session. The options are `Allow <tool> once` and `Deny`. See
+Session. The options are `Allow <tool> once` and `Deny`. The Session card
+shows the full call, with its Source and config but no secret value, and only
+that card can approve. An `ask` for a call that Dex cannot show in full, such
+as `bash` or a plugin tool call without an enabled Source, is a deny. See
 [Tool approval](sessions.md#tool-approval). A code mode call that a policy
 asks about is denied without a Question. The model must call the tool
 directly.
