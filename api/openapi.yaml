@@ -178,47 +178,6 @@ paths:
       responses:
         "204": { description: Source disabled. }
         default: { $ref: "#/components/responses/Error" }
-  /api/plugins/webhook/sources/{sourceId}:
-    parameters:
-      - in: path
-        name: sourceId
-        required: true
-        schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$" }
-    put:
-      operationId: saveWebhookSource
-      tags: [webhook]
-      description: Save a signed Webhook source. The source sends normalized Task events to POST /hooks/webhook/{sourceId}.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [secret]
-              properties:
-                secret: {
-                  type: string,
-                  minLength: 32,
-                  maxLength: 256,
-                  writeOnly: true,
-                }
-                taskBotId:
-                  type: string
-                  description: Create a Task under this bot for an unmatched event with exactly one object. Omit to disable creation.
-                holdUnmatched:
-                  type: boolean
-                  default: false
-                  description: Hold other unmatched events on Board. The default ignores them.
-      responses:
-        "204": { description: Source saved. }
-        default: { $ref: "#/components/responses/Error" }
-    delete:
-      operationId: deleteWebhookSource
-      tags: [webhook]
-      description: Disable the source. Recorded events stay.
-      responses:
-        "204": { description: Source disabled. }
-        default: { $ref: "#/components/responses/Error" }
   /api/plugins/github/webhooks/{repositoryId}:
     parameters:
       - in: path
@@ -937,6 +896,193 @@ paths:
               schema: { $ref: "#/components/schemas/SystemLogs" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/plugins:
+    get:
+      tags: [plugin-host]
+      operationId: listPlugins
+      responses:
+        "200":
+          description: Installed plugins and built-in packages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginList" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [plugin-host]
+      operationId: installPlugin
+      description: Install or update a package. Confirm the digest and permissions from inspection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PluginPackageInput"
+                - type: object
+                  required: [digest, permissions]
+                  properties:
+                    digest: { type: string }
+                    permissions:
+                      allOf:
+                        - $ref: "#/components/schemas/PluginPermissions"
+                      x-go-type: jsontext.Value
+                      x-go-type-import:
+                        path: encoding/json/jsontext
+      responses:
+        "200":
+          description: The installed plugin.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstalledPlugin" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/inspect:
+    post:
+      tags: [plugin-host]
+      operationId: inspectPlugin
+      description: Read the package manifest without running or installing the package.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginPackageInput" }
+      responses:
+        "200":
+          description: The package to confirm.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginPackageView" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+    delete:
+      tags: [plugin-host]
+      operationId: deletePlugin
+      description: Delete a plugin, its Sources, and their credentials. Recorded Events stay.
+      responses:
+        "204": { description: Plugin deleted. }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/enabled:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+    put:
+      tags: [plugin-host]
+      operationId: setPluginEnabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "204": { description: Choice saved. }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/config:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+    put:
+      tags: [plugin-host]
+      operationId: setPluginConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginConfig" }
+      responses:
+        "204": { description: Config saved. }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/sources:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+    get:
+      tags: [plugin-host]
+      operationId: listPluginSources
+      responses:
+        "200":
+          description: The plugin's Sources, without secrets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PluginSource" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [plugin-host]
+      operationId: createPluginSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginSourceSettings" }
+      responses:
+        "201":
+          description: The Source and its webhook path.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginSource" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/sources/{sourceId}:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+      - $ref: "#/components/parameters/PluginSourceId"
+    get:
+      tags: [plugin-host]
+      operationId: getPluginSource
+      responses:
+        "200":
+          description: The Source without secrets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginSource" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      tags: [plugin-host]
+      operationId: updatePluginSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginSourceSettings" }
+      responses:
+        "200":
+          description: The updated Source.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginSource" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [plugin-host]
+      operationId: deletePluginSource
+      responses:
+        "204": { description: Source deleted. }
+        default: { $ref: "#/components/responses/Error" }
+  /api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}:
+    parameters:
+      - $ref: "#/components/parameters/PluginName"
+      - $ref: "#/components/parameters/PluginSourceId"
+      - in: path
+        name: secret
+        required: true
+        schema: { type: string }
+    put:
+      tags: [plugin-host]
+      operationId: setPluginSourceSecret
+      description: Replace a declared secret. Use an empty value to clear it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, writeOnly: true }
+      responses:
+        "204": { description: Secret saved. }
+        default: { $ref: "#/components/responses/Error" }
   /api/settings/sources:
     get:
       operationId: listSources
@@ -3015,6 +3161,16 @@ paths:
 
 components:
   parameters:
+    PluginName:
+      name: name
+      in: path
+      required: true
+      schema: { type: string }
+    PluginSourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema: { type: string }
     TaskKey:
       in: path
       name: taskKey
@@ -3075,6 +3231,119 @@ components:
         waits:
           type: array
           items: { $ref: "#/components/schemas/TaskWait" }
+    PluginConfig:
+      type: object
+      additionalProperties: true
+    PluginPackageInput:
+      type: object
+      description: Select exactly one package source.
+      properties:
+        builtin: { type: string }
+        package: { type: string, description: Base64-encoded ZIP data. }
+    PluginEventRight:
+      type: string
+      enum: [createTask, resolveWait]
+    PluginEventPermission:
+      type: object
+      required: [may]
+      properties:
+        may:
+          type: array
+          items: { $ref: "#/components/schemas/PluginEventRight" }
+    PluginPermissions:
+      type: object
+      required: [secrets, objects, events]
+      properties:
+        secrets:
+          type: array
+          items: { type: string }
+        objects:
+          type: array
+          description: A single asterisk permits any object type in this Source namespace.
+          items: { type: string }
+        events:
+          type: object
+          description: An asterisk key applies only to event types without an exact key.
+          additionalProperties: {
+            $ref: "#/components/schemas/PluginEventPermission",
+          }
+    PluginManifest:
+      type: object
+      required: [apiVersion, name, version, config, trigger]
+      properties:
+        apiVersion: { type: integer }
+        name: { type: string }
+        version: { type: string }
+        config:
+          type: object
+          required: [schema, secrets]
+          properties:
+            schema: { $ref: "#/components/schemas/PluginConfig" }
+            secrets:
+              type: array
+              items: { type: string }
+        trigger:
+          type: object
+          required: [webhook, objects, events]
+          properties:
+            webhook:
+              type: object
+              required: [maxBody]
+              properties:
+                maxBody: { type: integer, minimum: 1, maximum: 1048576 }
+            objects:
+              type: array
+              items: { type: string }
+            events:
+              type: object
+              additionalProperties: {
+                $ref: "#/components/schemas/PluginEventPermission",
+              }
+    PluginPackageView:
+      type: object
+      required: [manifest, digest, permissions]
+      properties:
+        manifest: { $ref: "#/components/schemas/PluginManifest" }
+        digest: { type: string }
+        permissions: { $ref: "#/components/schemas/PluginPermissions" }
+    PluginSourceSettings:
+      type: object
+      required: [name, enabled, config, taskBotId, holdUnmatched]
+      properties:
+        name: { type: string }
+        enabled: { type: boolean }
+        config: { $ref: "#/components/schemas/PluginConfig" }
+        taskBotId: { type: string, description: Empty disables Task creation. }
+        holdUnmatched: { type: boolean }
+    PluginSource:
+      allOf:
+        - $ref: "#/components/schemas/PluginSourceSettings"
+        - type: object
+          required: [id, hookPath, lastError]
+          properties:
+            id: { type: string }
+            hookPath: { type: string }
+            lastRun: { type: integer, format: int64 }
+            lastError: { type: string }
+    InstalledPlugin:
+      allOf:
+        - $ref: "#/components/schemas/PluginPackageView"
+        - type: object
+          required: [enabled, config]
+          properties:
+            enabled: { type: boolean }
+            config: { $ref: "#/components/schemas/PluginConfig" }
+    PluginList:
+      type: object
+      required: [available, installed, builtins]
+      properties:
+        available: { type: boolean }
+        installed:
+          type: array
+          items: { $ref: "#/components/schemas/InstalledPlugin" }
+        builtins:
+          type: array
+          items: { $ref: "#/components/schemas/PluginPackageView" }
     TaskWait:
       type: object
       required: [id, event, revision, afterAt, resolved, alert]
@@ -3087,6 +3356,10 @@ components:
         revision: { type: string }
         afterAt: { type: integer, format: int64 }
         resolved: { type: boolean }
+        closed: {
+          type: boolean,
+          description: Dex closed the wait without an Event.,
+        }
         alert:
           type: boolean
           description: Main gets a Task alert when the wait resolves.

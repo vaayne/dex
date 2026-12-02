@@ -41,6 +41,9 @@ fi
 if touched '^(go\.(mod|sum)|api/|internal/api/|plugins/[^/]+/api/|apps/web/openapi-ts\.config\.ts|apps/web/package\.json|apps/web/bun\.lock|apps/web/src/api/generated/)'; then
   job api-drift mise run check:api-drift
 fi
+if touched '^(plugins/(sdk|webhook)/|\.mise/tasks/(build/plugin-webhook|check/plugin-drift)|mise\.toml$)'; then
+  job plugin-drift mise run check:plugin-drift
+fi
 if touched '^apps/web/'; then
   job web mise run check:web
 fi

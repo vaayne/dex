@@ -26,6 +26,7 @@ import (
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
 	"github.com/recally-io/dex/internal/vault"
+	"github.com/recally-io/dex/internal/vmbudget"
 )
 
 var configureReporter sync.Once
@@ -124,7 +125,7 @@ func New(config Config) (*Bots, error) {
 		config.ExecEnv = runner.NewLocalProvider(config.DataDir, "")
 	}
 	// Code mode uses PiG's embedded JavaScript sandbox. It loads on the first script.
-	codeSandbox, err := codemode.NewSandbox(codemode.SandboxOptions{})
+	codeSandbox, err := codemode.NewSandbox(vmbudget.Options(config.DataDir))
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,7 @@ type EventRoute struct {
 	EventEntry
 	Type, Revision, BotID, Title string
 	OccurredAt                   int64
-	RecordOnly                   bool
+	CreateTask, ResolveWait      bool
 }
 
 type EventRouteResult struct {
@@ -37,7 +37,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{Conflict: conflict}, err
 	}
 	created := false
-	if target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && !event.RecordOnly {
+	if target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask {
 		target, err = l.createEventTask(ctx, event, now)
 		if err != nil {
 			return EventRouteResult{}, err
@@ -52,7 +52,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	}
 	result := EventRouteResult{TaskID: target.ID}
 	var alerts int64
-	if IsOpenStatus(target.Status) && !event.RecordOnly {
+	if IsOpenStatus(target.Status) && event.ResolveWait {
 		for _, object := range event.Objects {
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,

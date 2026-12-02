@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type ServerSentEventsResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbortSessionData, AbortSessionErrors, AbortSessionResponses, AcquireMaintenanceData, AcquireMaintenanceErrors, AcquireMaintenanceResponses, AddTaskDependencyData, AddTaskDependencyErrors, AddTaskDependencyResponses, ArchiveSessionData, ArchiveSessionErrors, ArchiveSessionResponses, AttachHeldEventData, AttachHeldEventErrors, AttachHeldEventResponses, AttachTaskExecutionData, AttachTaskExecutionErrors, AttachTaskExecutionResponses, BackupSystemDatabaseData, BackupSystemDatabaseErrors, BackupSystemDatabaseResponses, BeginFeishuData, BeginFeishuErrors, BeginFeishuResponses, BeginTelegramManagedSetupData, BeginTelegramManagedSetupErrors, BeginTelegramManagedSetupResponses, BeginWechatLoginData, BeginWechatLoginErrors, BeginWechatLoginResponses, BindTaskGitHubPullData, BindTaskGitHubPullErrors, BindTaskGitHubPullResponses, CancelSessionMonitorData, CancelSessionMonitorErrors, CancelSessionMonitorResponses, CancelSystemOperationData, CancelSystemOperationErrors, CancelSystemOperationResponses, CancelTelegramManagedSetupData, CancelTelegramManagedSetupErrors, CancelTelegramManagedSetupResponses, CheckSystemUpdateData, CheckSystemUpdateErrors, CheckSystemUpdateResponses, ClearContextData, ClearContextErrors, ClearContextResponses, CompactSessionData, CompactSessionErrors, CompactSessionResponses, ContinueSessionData, ContinueSessionErrors, ContinueSessionResponses, CreateAutomationData, CreateAutomationErrors, CreateAutomationResponses, CreateBotData, CreateBotErrors, CreateBotResponses, CreateBotSessionData, CreateBotSessionErrors, CreateBotSessionResponses, CreateMcpServerData, CreateMcpServerErrors, CreateMcpServerResponses, CreateRunnerData, CreateRunnerErrors, CreateRunnerResponses, CreateSessionData, CreateSessionErrors, CreateSessionResponses, CreateSharedMcpServerData, CreateSharedMcpServerErrors, CreateSharedMcpServerResponses, CreateTaskData, CreateTaskEntryData, CreateTaskEntryErrors, CreateTaskEntryResponses, CreateTaskErrors, CreateTaskResponses, CreateTelegramPairingData, CreateTelegramPairingErrors, CreateTelegramPairingResponses, CreateUploadData, CreateUploadErrors, CreateUploadResponses, DeleteArtifactData, DeleteArtifactErrors, DeleteArtifactResponses, DeleteAutomationData, DeleteAutomationErrors, DeleteAutomationResponses, DeleteEmailImapPullData, DeleteEmailImapPullErrors, DeleteEmailImapPullResponses, DeleteEmailSourceData, DeleteEmailSourceErrors, DeleteEmailSourceResponses, DeleteFeishuData, DeleteFeishuErrors, DeleteFeishuResponses, DeleteGitHubReviewPullData, DeleteGitHubReviewPullErrors, DeleteGitHubReviewPullResponses, DeleteGitHubWebhookData, DeleteGitHubWebhookErrors, DeleteGitHubWebhookResponses, DeleteProviderData, DeleteProviderErrors, DeleteProviderResponses, DeleteRunnerData, DeleteRunnerErrors, DeleteRunnerResponses, DeleteTelegramData, DeleteTelegramErrors, DeleteTelegramResponses, DeleteVaultData, DeleteVaultErrors, DeleteVaultResponses, DeleteWebhookSourceData, DeleteWebhookSourceErrors, DeleteWebhookSourceResponses, DeleteWechatData, DeleteWechatErrors, DeleteWechatResponses, DiscoverSshConfigData, DiscoverSshConfigErrors, DiscoverSshConfigResponses, DismissAutomationResultData, DismissAutomationResultErrors, DismissAutomationResultResponses, DismissHeldEventData, DismissHeldEventErrors, DismissHeldEventResponses, FinishTaskExecutionData, FinishTaskExecutionErrors, FinishTaskExecutionResponses, ForgetRunnerHostKeyData, ForgetRunnerHostKeyErrors, ForgetRunnerHostKeyResponses, ForkSessionData, ForkSessionErrors, ForkSessionResponses, GetArtifactData, GetArtifactErrors, GetArtifactResponses, GetAutomationData, GetAutomationErrors, GetAutomationResponses, GetBoardAttentionData, GetBoardAttentionErrors, GetBoardAttentionResponses, GetBotData, GetBotErrors, GetBotIntegrationsData, GetBotIntegrationsErrors, GetBotIntegrationsResponses, GetBotResponses, GetChannelsData, GetChannelsErrors, GetChannelsResponses, GetFeishuData, GetFeishuErrors, GetFeishuResponses, GetHealthData, GetHealthResponses, GetMainSessionData, GetMainSessionErrors, GetMainSessionResponses, GetNotificationTargetsData, GetNotificationTargetsErrors, GetNotificationTargetsResponses, GetOnePasswordData, GetOnePasswordErrors, GetOnePasswordResponses, GetSessionData, GetSessionErrors, GetSessionHistoryData, GetSessionHistoryErrors, GetSessionHistoryResponses, GetSessionItemData, GetSessionItemErrors, GetSessionItemResponses, GetSessionResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetSharedIntegrationsData, GetSharedIntegrationsErrors, GetSharedIntegrationsResponses, GetSystemLogsData, GetSystemLogsErrors, GetSystemLogsResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetTelegramManagedSetupData, GetTelegramManagedSetupErrors, GetTelegramManagedSetupResponses, GetUploadData, GetUploadErrors, GetUploadResponses, HeartbeatTaskExecutionData, HeartbeatTaskExecutionErrors, HeartbeatTaskExecutionResponses, IssueRunnerCodeData, IssueRunnerCodeErrors, IssueRunnerCodeResponses, ListArchivedBotsData, ListArchivedBotsErrors, ListArchivedBotsResponses, ListArtifactsData, ListArtifactsErrors, ListArtifactsResponses, ListAutomationResultsData, ListAutomationResultsErrors, ListAutomationResultsResponses, ListAutomationRunsData, ListAutomationRunsErrors, ListAutomationRunsResponses, ListAutomationsData, ListAutomationsErrors, ListAutomationsResponses, ListAutomationTargetsData, ListAutomationTargetsResponses, ListBotRunnersData, ListBotRunnersErrors, ListBotRunnersResponses, ListBotsData, ListBotsErrors, ListBotsResponses, ListDirectoriesData, ListDirectoriesErrors, ListDirectoriesResponses, ListHeldEventsData, ListHeldEventsErrors, ListHeldEventsResponses, ListModelsData, ListModelsErrors, ListModelsResponses, ListProviderModelsData, ListProviderModelsErrors, ListProviderModelsResponses, ListRecentProjectsData, ListRecentProjectsErrors, ListRecentProjectsResponses, ListRunnersData, ListRunnersErrors, ListRunnersResponses, ListSessionMonitorsData, ListSessionMonitorsErrors, ListSessionMonitorsResponses, ListSessionOutboxData, ListSessionOutboxErrors, ListSessionOutboxResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ListTaskExecutionsData, ListTaskExecutionsErrors, ListTaskExecutionsResponses, ListTasksData, ListTasksErrors, ListTasksResponses, ListVaultData, ListVaultErrors, ListVaultResponses, PatchSessionSettingsData, PatchSessionSettingsErrors, PatchSessionSettingsResponses, PollFeishuData, PollFeishuErrors, PollFeishuResponses, PollWechatLoginData, PollWechatLoginErrors, PollWechatLoginResponses, PostTaskExternalEntryData, PostTaskExternalEntryErrors, PostTaskExternalEntryResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, ProbeRunnerData, ProbeRunnerErrors, ProbeRunnerResponses, PutVaultData, PutVaultErrors, PutVaultResponses, ReadAutomationResultData, ReadAutomationResultErrors, ReadAutomationResultResponses, ReadTaskExternalTaskData, ReadTaskExternalTaskErrors, ReadTaskExternalTaskResponses, ReleaseMaintenanceData, ReleaseMaintenanceErrors, ReleaseMaintenanceResponses, ReloadBotIntegrationsData, ReloadBotIntegrationsErrors, ReloadBotIntegrationsResponses, RemoveTaskDependencyData, RemoveTaskDependencyErrors, RemoveTaskDependencyResponses, RenameArtifactData, RenameArtifactErrors, RenameArtifactResponses, ResetBotRunnerData, ResetBotRunnerErrors, ResetBotRunnerResponses, RestartSystemData, RestartSystemErrors, RestartSystemResponses, RestoreBotData, RestoreBotErrors, RestoreBotResponses, ResumeTaskExecutionData, ResumeTaskExecutionErrors, ResumeTaskExecutionResponses, ReviewTaskData, ReviewTaskErrors, ReviewTaskResponses, RevokeRunnerData, RevokeRunnerErrors, RevokeRunnerResponses, RunAutomationData, RunAutomationErrors, RunAutomationResponses, SaveEmailImapPullData, SaveEmailImapPullErrors, SaveEmailImapPullResponses, SaveEmailSourceData, SaveEmailSourceErrors, SaveEmailSourceResponses, SaveGitHubReviewPullData, SaveGitHubReviewPullErrors, SaveGitHubReviewPullResponses, SaveGitHubWebhookData, SaveGitHubWebhookErrors, SaveGitHubWebhookResponses, SaveWebhookSourceData, SaveWebhookSourceErrors, SaveWebhookSourceResponses, SearchMcpCatalogData, SearchMcpCatalogErrors, SearchMcpCatalogResponses, SearchSkillCatalogData, SearchSkillCatalogErrors, SearchSkillCatalogResponses, SendMessageData, SendMessageErrors, SendMessageResponses, SetFeishuData, SetFeishuErrors, SetFeishuResponses, SetOnePasswordData, SetOnePasswordErrors, SetOnePasswordResponses, SetPrimaryNotificationTargetData, SetPrimaryNotificationTargetErrors, SetPrimaryNotificationTargetResponses, SetProviderData, SetProviderErrors, SetProviderResponses, SetQuietHoursData, SetQuietHoursErrors, SetQuietHoursResponses, SetSessionProjectData, SetSessionProjectErrors, SetSessionProjectResponses, SetSessionRunnerData, SetSessionRunnerErrors, SetSessionRunnerResponses, SetSessionSettingsData, SetSessionSettingsErrors, SetSessionSettingsResponses, SetSourceEnabledData, SetSourceEnabledErrors, SetSourceEnabledResponses, SetTelegramData, SetTelegramErrors, SetTelegramManagerData, SetTelegramManagerErrors, SetTelegramManagerResponses, SetTelegramResponses, SplitTaskData, SplitTaskErrors, SplitTaskResponses, StartMcpOAuthData, StartMcpOAuthErrors, StartMcpOAuthResponses, StartSharedMcpOAuthData, StartSharedMcpOAuthErrors, StartSharedMcpOAuthResponses, StreamChangesData, StreamChangesErrors, StreamChangesResponse, StreamChangesResponses, TestRunnerData, TestRunnerErrors, TestRunnerResponses, UnarchiveSessionData, UnarchiveSessionErrors, UnarchiveSessionResponses, UpdateAutomationData, UpdateAutomationErrors, UpdateAutomationResponses, UpdateBotData, UpdateBotErrors, UpdateBotResponses, UpdateRunnerData, UpdateRunnerErrors, UpdateRunnerResponses, UpdateSystemSettingsData, UpdateSystemSettingsErrors, UpdateSystemSettingsResponses, UpdateTaskData, UpdateTaskErrors, UpdateTaskResponses, UpgradeSystemData, UpgradeSystemErrors, UpgradeSystemResponses, WatchSessionData, WatchSessionErrors, WatchSessionResponse, WatchSessionResponses, WithdrawMessageData, WithdrawMessageErrors, WithdrawMessageResponses } from './types.gen';
+import type { AbortSessionData, AbortSessionErrors, AbortSessionResponses, AcquireMaintenanceData, AcquireMaintenanceErrors, AcquireMaintenanceResponses, AddTaskDependencyData, AddTaskDependencyErrors, AddTaskDependencyResponses, ArchiveSessionData, ArchiveSessionErrors, ArchiveSessionResponses, AttachHeldEventData, AttachHeldEventErrors, AttachHeldEventResponses, AttachTaskExecutionData, AttachTaskExecutionErrors, AttachTaskExecutionResponses, BackupSystemDatabaseData, BackupSystemDatabaseErrors, BackupSystemDatabaseResponses, BeginFeishuData, BeginFeishuErrors, BeginFeishuResponses, BeginTelegramManagedSetupData, BeginTelegramManagedSetupErrors, BeginTelegramManagedSetupResponses, BeginWechatLoginData, BeginWechatLoginErrors, BeginWechatLoginResponses, BindTaskGitHubPullData, BindTaskGitHubPullErrors, BindTaskGitHubPullResponses, CancelSessionMonitorData, CancelSessionMonitorErrors, CancelSessionMonitorResponses, CancelSystemOperationData, CancelSystemOperationErrors, CancelSystemOperationResponses, CancelTelegramManagedSetupData, CancelTelegramManagedSetupErrors, CancelTelegramManagedSetupResponses, CheckSystemUpdateData, CheckSystemUpdateErrors, CheckSystemUpdateResponses, ClearContextData, ClearContextErrors, ClearContextResponses, CompactSessionData, CompactSessionErrors, CompactSessionResponses, ContinueSessionData, ContinueSessionErrors, ContinueSessionResponses, CreateAutomationData, CreateAutomationErrors, CreateAutomationResponses, CreateBotData, CreateBotErrors, CreateBotResponses, CreateBotSessionData, CreateBotSessionErrors, CreateBotSessionResponses, CreateMcpServerData, CreateMcpServerErrors, CreateMcpServerResponses, CreatePluginSourceData, CreatePluginSourceErrors, CreatePluginSourceResponses, CreateRunnerData, CreateRunnerErrors, CreateRunnerResponses, CreateSessionData, CreateSessionErrors, CreateSessionResponses, CreateSharedMcpServerData, CreateSharedMcpServerErrors, CreateSharedMcpServerResponses, CreateTaskData, CreateTaskEntryData, CreateTaskEntryErrors, CreateTaskEntryResponses, CreateTaskErrors, CreateTaskResponses, CreateTelegramPairingData, CreateTelegramPairingErrors, CreateTelegramPairingResponses, CreateUploadData, CreateUploadErrors, CreateUploadResponses, DeleteArtifactData, DeleteArtifactErrors, DeleteArtifactResponses, DeleteAutomationData, DeleteAutomationErrors, DeleteAutomationResponses, DeleteEmailImapPullData, DeleteEmailImapPullErrors, DeleteEmailImapPullResponses, DeleteEmailSourceData, DeleteEmailSourceErrors, DeleteEmailSourceResponses, DeleteFeishuData, DeleteFeishuErrors, DeleteFeishuResponses, DeleteGitHubReviewPullData, DeleteGitHubReviewPullErrors, DeleteGitHubReviewPullResponses, DeleteGitHubWebhookData, DeleteGitHubWebhookErrors, DeleteGitHubWebhookResponses, DeletePluginData, DeletePluginErrors, DeletePluginResponses, DeletePluginSourceData, DeletePluginSourceErrors, DeletePluginSourceResponses, DeleteProviderData, DeleteProviderErrors, DeleteProviderResponses, DeleteRunnerData, DeleteRunnerErrors, DeleteRunnerResponses, DeleteTelegramData, DeleteTelegramErrors, DeleteTelegramResponses, DeleteVaultData, DeleteVaultErrors, DeleteVaultResponses, DeleteWechatData, DeleteWechatErrors, DeleteWechatResponses, DiscoverSshConfigData, DiscoverSshConfigErrors, DiscoverSshConfigResponses, DismissAutomationResultData, DismissAutomationResultErrors, DismissAutomationResultResponses, DismissHeldEventData, DismissHeldEventErrors, DismissHeldEventResponses, FinishTaskExecutionData, FinishTaskExecutionErrors, FinishTaskExecutionResponses, ForgetRunnerHostKeyData, ForgetRunnerHostKeyErrors, ForgetRunnerHostKeyResponses, ForkSessionData, ForkSessionErrors, ForkSessionResponses, GetArtifactData, GetArtifactErrors, GetArtifactResponses, GetAutomationData, GetAutomationErrors, GetAutomationResponses, GetBoardAttentionData, GetBoardAttentionErrors, GetBoardAttentionResponses, GetBotData, GetBotErrors, GetBotIntegrationsData, GetBotIntegrationsErrors, GetBotIntegrationsResponses, GetBotResponses, GetChannelsData, GetChannelsErrors, GetChannelsResponses, GetFeishuData, GetFeishuErrors, GetFeishuResponses, GetHealthData, GetHealthResponses, GetMainSessionData, GetMainSessionErrors, GetMainSessionResponses, GetNotificationTargetsData, GetNotificationTargetsErrors, GetNotificationTargetsResponses, GetOnePasswordData, GetOnePasswordErrors, GetOnePasswordResponses, GetPluginSourceData, GetPluginSourceErrors, GetPluginSourceResponses, GetSessionData, GetSessionErrors, GetSessionHistoryData, GetSessionHistoryErrors, GetSessionHistoryResponses, GetSessionItemData, GetSessionItemErrors, GetSessionItemResponses, GetSessionResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetSharedIntegrationsData, GetSharedIntegrationsErrors, GetSharedIntegrationsResponses, GetSystemLogsData, GetSystemLogsErrors, GetSystemLogsResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetTelegramManagedSetupData, GetTelegramManagedSetupErrors, GetTelegramManagedSetupResponses, GetUploadData, GetUploadErrors, GetUploadResponses, HeartbeatTaskExecutionData, HeartbeatTaskExecutionErrors, HeartbeatTaskExecutionResponses, InspectPluginData, InspectPluginErrors, InspectPluginResponses, InstallPluginData, InstallPluginErrors, InstallPluginResponses, IssueRunnerCodeData, IssueRunnerCodeErrors, IssueRunnerCodeResponses, ListArchivedBotsData, ListArchivedBotsErrors, ListArchivedBotsResponses, ListArtifactsData, ListArtifactsErrors, ListArtifactsResponses, ListAutomationResultsData, ListAutomationResultsErrors, ListAutomationResultsResponses, ListAutomationRunsData, ListAutomationRunsErrors, ListAutomationRunsResponses, ListAutomationsData, ListAutomationsErrors, ListAutomationsResponses, ListAutomationTargetsData, ListAutomationTargetsResponses, ListBotRunnersData, ListBotRunnersErrors, ListBotRunnersResponses, ListBotsData, ListBotsErrors, ListBotsResponses, ListDirectoriesData, ListDirectoriesErrors, ListDirectoriesResponses, ListHeldEventsData, ListHeldEventsErrors, ListHeldEventsResponses, ListModelsData, ListModelsErrors, ListModelsResponses, ListPluginsData, ListPluginsErrors, ListPluginSourcesData, ListPluginSourcesErrors, ListPluginSourcesResponses, ListPluginsResponses, ListProviderModelsData, ListProviderModelsErrors, ListProviderModelsResponses, ListRecentProjectsData, ListRecentProjectsErrors, ListRecentProjectsResponses, ListRunnersData, ListRunnersErrors, ListRunnersResponses, ListSessionMonitorsData, ListSessionMonitorsErrors, ListSessionMonitorsResponses, ListSessionOutboxData, ListSessionOutboxErrors, ListSessionOutboxResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListSourcesData, ListSourcesErrors, ListSourcesResponses, ListTaskExecutionsData, ListTaskExecutionsErrors, ListTaskExecutionsResponses, ListTasksData, ListTasksErrors, ListTasksResponses, ListVaultData, ListVaultErrors, ListVaultResponses, PatchSessionSettingsData, PatchSessionSettingsErrors, PatchSessionSettingsResponses, PollFeishuData, PollFeishuErrors, PollFeishuResponses, PollWechatLoginData, PollWechatLoginErrors, PollWechatLoginResponses, PostTaskExternalEntryData, PostTaskExternalEntryErrors, PostTaskExternalEntryResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, ProbeRunnerData, ProbeRunnerErrors, ProbeRunnerResponses, PutVaultData, PutVaultErrors, PutVaultResponses, ReadAutomationResultData, ReadAutomationResultErrors, ReadAutomationResultResponses, ReadTaskExternalTaskData, ReadTaskExternalTaskErrors, ReadTaskExternalTaskResponses, ReleaseMaintenanceData, ReleaseMaintenanceErrors, ReleaseMaintenanceResponses, ReloadBotIntegrationsData, ReloadBotIntegrationsErrors, ReloadBotIntegrationsResponses, RemoveTaskDependencyData, RemoveTaskDependencyErrors, RemoveTaskDependencyResponses, RenameArtifactData, RenameArtifactErrors, RenameArtifactResponses, ResetBotRunnerData, ResetBotRunnerErrors, ResetBotRunnerResponses, RestartSystemData, RestartSystemErrors, RestartSystemResponses, RestoreBotData, RestoreBotErrors, RestoreBotResponses, ResumeTaskExecutionData, ResumeTaskExecutionErrors, ResumeTaskExecutionResponses, ReviewTaskData, ReviewTaskErrors, ReviewTaskResponses, RevokeRunnerData, RevokeRunnerErrors, RevokeRunnerResponses, RunAutomationData, RunAutomationErrors, RunAutomationResponses, SaveEmailImapPullData, SaveEmailImapPullErrors, SaveEmailImapPullResponses, SaveEmailSourceData, SaveEmailSourceErrors, SaveEmailSourceResponses, SaveGitHubReviewPullData, SaveGitHubReviewPullErrors, SaveGitHubReviewPullResponses, SaveGitHubWebhookData, SaveGitHubWebhookErrors, SaveGitHubWebhookResponses, SearchMcpCatalogData, SearchMcpCatalogErrors, SearchMcpCatalogResponses, SearchSkillCatalogData, SearchSkillCatalogErrors, SearchSkillCatalogResponses, SendMessageData, SendMessageErrors, SendMessageResponses, SetFeishuData, SetFeishuErrors, SetFeishuResponses, SetOnePasswordData, SetOnePasswordErrors, SetOnePasswordResponses, SetPluginConfigData, SetPluginConfigErrors, SetPluginConfigResponses, SetPluginEnabledData, SetPluginEnabledErrors, SetPluginEnabledResponses, SetPluginSourceSecretData, SetPluginSourceSecretErrors, SetPluginSourceSecretResponses, SetPrimaryNotificationTargetData, SetPrimaryNotificationTargetErrors, SetPrimaryNotificationTargetResponses, SetProviderData, SetProviderErrors, SetProviderResponses, SetQuietHoursData, SetQuietHoursErrors, SetQuietHoursResponses, SetSessionProjectData, SetSessionProjectErrors, SetSessionProjectResponses, SetSessionRunnerData, SetSessionRunnerErrors, SetSessionRunnerResponses, SetSessionSettingsData, SetSessionSettingsErrors, SetSessionSettingsResponses, SetSourceEnabledData, SetSourceEnabledErrors, SetSourceEnabledResponses, SetTelegramData, SetTelegramErrors, SetTelegramManagerData, SetTelegramManagerErrors, SetTelegramManagerResponses, SetTelegramResponses, SplitTaskData, SplitTaskErrors, SplitTaskResponses, StartMcpOAuthData, StartMcpOAuthErrors, StartMcpOAuthResponses, StartSharedMcpOAuthData, StartSharedMcpOAuthErrors, StartSharedMcpOAuthResponses, StreamChangesData, StreamChangesErrors, StreamChangesResponse, StreamChangesResponses, TestRunnerData, TestRunnerErrors, TestRunnerResponses, UnarchiveSessionData, UnarchiveSessionErrors, UnarchiveSessionResponses, UpdateAutomationData, UpdateAutomationErrors, UpdateAutomationResponses, UpdateBotData, UpdateBotErrors, UpdateBotResponses, UpdatePluginSourceData, UpdatePluginSourceErrors, UpdatePluginSourceResponses, UpdateRunnerData, UpdateRunnerErrors, UpdateRunnerResponses, UpdateSystemSettingsData, UpdateSystemSettingsErrors, UpdateSystemSettingsResponses, UpdateTaskData, UpdateTaskErrors, UpdateTaskResponses, UpgradeSystemData, UpgradeSystemErrors, UpgradeSystemResponses, WatchSessionData, WatchSessionErrors, WatchSessionResponse, WatchSessionResponses, WithdrawMessageData, WithdrawMessageErrors, WithdrawMessageResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -146,44 +146,6 @@ export const saveEmailSource = <ThrowOnError extends boolean = false>(options: O
             type: 'apiKey'
         }],
     url: '/api/plugins/email/sources/{sourceId}',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Disable the source. Recorded events stay.
- */
-export const deleteWebhookSource = <ThrowOnError extends boolean = false>(options: Options<DeleteWebhookSourceData, ThrowOnError>): RequestResult<DeleteWebhookSourceResponses, DeleteWebhookSourceErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWebhookSourceResponses, DeleteWebhookSourceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
-            in: 'cookie',
-            name: 'dex_session',
-            type: 'apiKey'
-        }],
-    url: '/api/plugins/webhook/sources/{sourceId}',
-    ...options
-});
-
-/**
- * Save a signed Webhook source. The source sends normalized Task events to POST /hooks/webhook/{sourceId}.
- */
-export const saveWebhookSource = <ThrowOnError extends boolean = false>(options: Options<SaveWebhookSourceData, ThrowOnError>): RequestResult<SaveWebhookSourceResponses, SaveWebhookSourceErrors, ThrowOnError> => (options.client ?? client).put<SaveWebhookSourceResponses, SaveWebhookSourceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
-            in: 'cookie',
-            name: 'dex_session',
-            type: 'apiKey'
-        }],
-    url: '/api/plugins/webhook/sources/{sourceId}',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -832,6 +794,214 @@ export const getSystemLogs = <ThrowOnError extends boolean = false>(options?: Op
         }],
     url: '/api/system/logs',
     ...options
+});
+
+export const listPlugins = <ThrowOnError extends boolean = false>(options?: Options<ListPluginsData, ThrowOnError>): RequestResult<ListPluginsResponses, ListPluginsErrors, ThrowOnError> => (options?.client ?? client).get<ListPluginsResponses, ListPluginsErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins',
+    ...options
+});
+
+/**
+ * Install or update a package. Confirm the digest and permissions from inspection.
+ */
+export const installPlugin = <ThrowOnError extends boolean = false>(options: Options<InstallPluginData, ThrowOnError>): RequestResult<InstallPluginResponses, InstallPluginErrors, ThrowOnError> => (options.client ?? client).post<InstallPluginResponses, InstallPluginErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read the package manifest without running or installing the package.
+ */
+export const inspectPlugin = <ThrowOnError extends boolean = false>(options: Options<InspectPluginData, ThrowOnError>): RequestResult<InspectPluginResponses, InspectPluginErrors, ThrowOnError> => (options.client ?? client).post<InspectPluginResponses, InspectPluginErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/inspect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a plugin, its Sources, and their credentials. Recorded Events stay.
+ */
+export const deletePlugin = <ThrowOnError extends boolean = false>(options: Options<DeletePluginData, ThrowOnError>): RequestResult<DeletePluginResponses, DeletePluginErrors, ThrowOnError> => (options.client ?? client).delete<DeletePluginResponses, DeletePluginErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}',
+    ...options
+});
+
+export const setPluginEnabled = <ThrowOnError extends boolean = false>(options: Options<SetPluginEnabledData, ThrowOnError>): RequestResult<SetPluginEnabledResponses, SetPluginEnabledErrors, ThrowOnError> => (options.client ?? client).put<SetPluginEnabledResponses, SetPluginEnabledErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/enabled',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const setPluginConfig = <ThrowOnError extends boolean = false>(options: Options<SetPluginConfigData, ThrowOnError>): RequestResult<SetPluginConfigResponses, SetPluginConfigErrors, ThrowOnError> => (options.client ?? client).put<SetPluginConfigResponses, SetPluginConfigErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/config',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const listPluginSources = <ThrowOnError extends boolean = false>(options: Options<ListPluginSourcesData, ThrowOnError>): RequestResult<ListPluginSourcesResponses, ListPluginSourcesErrors, ThrowOnError> => (options.client ?? client).get<ListPluginSourcesResponses, ListPluginSourcesErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/sources',
+    ...options
+});
+
+export const createPluginSource = <ThrowOnError extends boolean = false>(options: Options<CreatePluginSourceData, ThrowOnError>): RequestResult<CreatePluginSourceResponses, CreatePluginSourceErrors, ThrowOnError> => (options.client ?? client).post<CreatePluginSourceResponses, CreatePluginSourceErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/sources',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const deletePluginSource = <ThrowOnError extends boolean = false>(options: Options<DeletePluginSourceData, ThrowOnError>): RequestResult<DeletePluginSourceResponses, DeletePluginSourceErrors, ThrowOnError> => (options.client ?? client).delete<DeletePluginSourceResponses, DeletePluginSourceErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/sources/{sourceId}',
+    ...options
+});
+
+export const getPluginSource = <ThrowOnError extends boolean = false>(options: Options<GetPluginSourceData, ThrowOnError>): RequestResult<GetPluginSourceResponses, GetPluginSourceErrors, ThrowOnError> => (options.client ?? client).get<GetPluginSourceResponses, GetPluginSourceErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/sources/{sourceId}',
+    ...options
+});
+
+export const updatePluginSource = <ThrowOnError extends boolean = false>(options: Options<UpdatePluginSourceData, ThrowOnError>): RequestResult<UpdatePluginSourceResponses, UpdatePluginSourceErrors, ThrowOnError> => (options.client ?? client).put<UpdatePluginSourceResponses, UpdatePluginSourceErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/sources/{sourceId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Replace a declared secret. Use an empty value to clear it.
+ */
+export const setPluginSourceSecret = <ThrowOnError extends boolean = false>(options: Options<SetPluginSourceSecretData, ThrowOnError>): RequestResult<SetPluginSourceSecretResponses, SetPluginSourceSecretErrors, ThrowOnError> => (options.client ?? client).put<SetPluginSourceSecretResponses, SetPluginSourceSecretErrors, ThrowOnError>({
+    security: [{
+            key: 'bearer',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            in: 'cookie',
+            name: 'dex_session',
+            type: 'apiKey'
+        }],
+    url: '/api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

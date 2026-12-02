@@ -31,7 +31,7 @@ func TestUserDelegatesTaskFromMainAndKeepsSessionOwnership(t *testing.T) {
 	receipt, err := event.New(conn, s.tasks).Accept(ctx, event.Event{
 		Namespace: "fixture", ReceiptKey: "source", Type: "created", Content: "External work", OccurredAt: 1,
 		Objects:   []event.Object{{Type: "item", Key: "1"}},
-		TaskBotID: "assignee", Title: "External root",
+		TaskBotID: "assignee", Title: "External root", CreateTask: true,
 	})
 	if err != nil {
 		t.Fatal(err)

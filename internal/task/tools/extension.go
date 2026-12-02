@@ -151,6 +151,7 @@ type TaskWaitInfo struct {
 	Event     string `json:"event"`
 	Revision  string `json:"revision"`
 	Resolved  bool   `json:"resolved"`
+	Closed    bool   `json:"closed,omitzero"`
 	AlertMain bool   `json:"alertMain"`
 }
 

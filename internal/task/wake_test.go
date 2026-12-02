@@ -68,7 +68,7 @@ func TestUserKeepsLatestWakeWhenAdmissionOverlapsWithAnAlert(t *testing.T) {
 		if err := svc.AddWait(ctx, "assignee", taskID, wait); err != nil {
 			t.Fatal(err)
 		}
-		r, err := events.Accept(ctx, event.Event{Namespace: "source", ReceiptKey: fmt.Sprint(after), Type: wait.Type, Objects: []event.Object{event.Object(object)}, OccurredAt: after + 1})
+		r, err := events.Accept(ctx, event.Event{Namespace: "source", ReceiptKey: fmt.Sprint(after), Type: wait.Type, Objects: []event.Object{event.Object(object)}, OccurredAt: after + 1, ResolveWait: true})
 		if err != nil || !r.Alerted || r.ResolvedWaits != 1 {
 			t.Fatalf("alert wait: %+v, %v", r, err)
 		}
@@ -208,7 +208,7 @@ func createSourceWake(t *testing.T, events *event.Service, key string) string {
 	r, err := events.Accept(t.Context(), event.Event{
 		Namespace: "source", ReceiptKey: key, Type: "opened", Objects: []event.Object{{Type: "issue", Key: key}},
 		Content: "Untrusted entry body", SourceURL: "https://example.invalid/source", OccurredAt: 1,
-		TaskBotID: "assignee", Title: "Source task title",
+		TaskBotID: "assignee", Title: "Source task title", CreateTask: true,
 	})
 	if err != nil || !r.Alerted || r.TaskID == "" {
 		t.Errorf("source event %s: %+v, %v", key, r, err)

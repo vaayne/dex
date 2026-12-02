@@ -75,7 +75,7 @@ func acceptCheckSuite(ctx context.Context, store *event.Service, repositoryID in
 	receipt, err := store.Accept(ctx, event.Event{
 		Namespace: Namespace(repositoryID), ReceiptKey: receiptKey, ChangeKey: change, Type: CheckSuiteCompleted,
 		Objects: objects, Revision: suite.HeadSHA, Content: "GitHub checks: " + cmp.Or(suite.App.Slug, "unknown app") + " " + cmp.Or(suite.Conclusion, "no conclusion"),
-		SourceURL: url, OccurredAt: suite.UpdatedAt.UnixMilli(), AuthorLogin: suite.App.Slug, RecordOnly: true,
+		SourceURL: url, OccurredAt: suite.UpdatedAt.UnixMilli(), AuthorLogin: suite.App.Slug, HoldConflicts: true,
 	})
 	if err != nil {
 		return nil, err

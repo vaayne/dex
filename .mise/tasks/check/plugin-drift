@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Fail when the committed Webhook bundle differs from its sources"
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mise run build:plugin-webhook "$work/index.js"
+diff -u plugins/webhook/dist/index.js "$work/index.js"

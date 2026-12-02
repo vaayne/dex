@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"time"
 
+	"encoding/json/jsontext"
+
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/recally-io/dex/internal/automation"
@@ -521,6 +523,24 @@ func (e OutboxMessageStatus) Valid() bool {
 	case OutboxMessageStatusSent:
 		return true
 	case OutboxMessageStatusSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginEventRight.
+const (
+	CreateTask  PluginEventRight = "createTask"
+	ResolveWait PluginEventRight = "resolveWait"
+)
+
+// Valid indicates whether the value is a known member of the PluginEventRight enum.
+func (e PluginEventRight) Valid() bool {
+	switch e {
+	case CreateTask:
+		return true
+	case ResolveWait:
 		return true
 	default:
 		return false
@@ -1639,6 +1659,15 @@ type HistoryPage struct {
 	Notifications          *[]TimelineNotification `json:"notifications,omitempty"`
 }
 
+// InstalledPlugin defines model for InstalledPlugin.
+type InstalledPlugin struct {
+	Config      PluginConfig      `json:"config"`
+	Digest      string            `json:"digest"`
+	Enabled     bool              `json:"enabled"`
+	Manifest    PluginManifest    `json:"manifest"`
+	Permissions PluginPermissions `json:"permissions"`
+}
+
 // IntegrationScope Shared across dex or scoped to one bot.
 type IntegrationScope string
 
@@ -1900,6 +1929,93 @@ type OutboxMessageStatus string
 // OutboxMessageList defines model for OutboxMessageList.
 type OutboxMessageList struct {
 	Messages []OutboxMessage `json:"messages"`
+}
+
+// PluginConfig defines model for PluginConfig.
+type PluginConfig map[string]interface{}
+
+// PluginEventPermission defines model for PluginEventPermission.
+type PluginEventPermission struct {
+	May []PluginEventRight `json:"may"`
+}
+
+// PluginEventRight defines model for PluginEventRight.
+type PluginEventRight string
+
+// PluginList defines model for PluginList.
+type PluginList struct {
+	Available bool                `json:"available"`
+	Builtins  []PluginPackageView `json:"builtins"`
+	Installed []InstalledPlugin   `json:"installed"`
+}
+
+// PluginManifest defines model for PluginManifest.
+type PluginManifest struct {
+	ApiVersion int `json:"apiVersion"`
+	Config     struct {
+		Schema  PluginConfig `json:"schema"`
+		Secrets []string     `json:"secrets"`
+	} `json:"config"`
+	Name    string `json:"name"`
+	Trigger struct {
+		Events  map[string]PluginEventPermission `json:"events"`
+		Objects []string                         `json:"objects"`
+		Webhook struct {
+			MaxBody int `json:"maxBody"`
+		} `json:"webhook"`
+	} `json:"trigger"`
+	Version string `json:"version"`
+}
+
+// PluginPackageInput Select exactly one package source.
+type PluginPackageInput struct {
+	Builtin *string `json:"builtin,omitempty"`
+
+	// Package Base64-encoded ZIP data.
+	Package *string `json:"package,omitempty"`
+}
+
+// PluginPackageView defines model for PluginPackageView.
+type PluginPackageView struct {
+	Digest      string            `json:"digest"`
+	Manifest    PluginManifest    `json:"manifest"`
+	Permissions PluginPermissions `json:"permissions"`
+}
+
+// PluginPermissions defines model for PluginPermissions.
+type PluginPermissions struct {
+	// Events An asterisk key applies only to event types without an exact key.
+	Events map[string]PluginEventPermission `json:"events"`
+
+	// Objects A single asterisk permits any object type in this Source namespace.
+	Objects []string `json:"objects"`
+	Secrets []string `json:"secrets"`
+}
+
+// PluginSource defines model for PluginSource.
+type PluginSource struct {
+	Config        PluginConfig `json:"config"`
+	Enabled       bool         `json:"enabled"`
+	HoldUnmatched bool         `json:"holdUnmatched"`
+	HookPath      string       `json:"hookPath"`
+	Id            string       `json:"id"`
+	LastError     string       `json:"lastError"`
+	LastRun       *int64       `json:"lastRun,omitempty"`
+	Name          string       `json:"name"`
+
+	// TaskBotId Empty disables Task creation.
+	TaskBotId string `json:"taskBotId"`
+}
+
+// PluginSourceSettings defines model for PluginSourceSettings.
+type PluginSourceSettings struct {
+	Config        PluginConfig `json:"config"`
+	Enabled       bool         `json:"enabled"`
+	HoldUnmatched bool         `json:"holdUnmatched"`
+	Name          string       `json:"name"`
+
+	// TaskBotId Empty disables Task creation.
+	TaskBotId string `json:"taskBotId"`
 }
 
 // Provider defines model for Provider.
@@ -2724,6 +2840,9 @@ type TaskWait struct {
 	// Alert Main gets a Task alert when the wait resolves.
 	Alert bool `json:"alert"`
 
+	// Closed Dex closed the wait without an Event.
+	Closed *bool `json:"closed,omitempty"`
+
 	// Event The event type that resolves the wait.
 	Event    string `json:"event"`
 	Id       int64  `json:"id"`
@@ -2927,6 +3046,12 @@ type AutomationId = string
 // BotId defines model for BotId.
 type BotId = string
 
+// PluginName defines model for PluginName.
+type PluginName = string
+
+// PluginSourceId defines model for PluginSourceId.
+type PluginSourceId = string
+
 // RunnerId defines model for RunnerId.
 type RunnerId = string
 
@@ -3083,6 +3208,26 @@ type SearchMcpCatalogParams struct {
 type SearchSkillCatalogParams struct {
 	Q      *string `form:"q,omitempty" json:"q,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// InstallPluginJSONBody defines parameters for InstallPlugin.
+type InstallPluginJSONBody struct {
+	Builtin *string `json:"builtin,omitempty"`
+	Digest  string  `json:"digest"`
+
+	// Package Base64-encoded ZIP data.
+	Package     *string        `json:"package,omitempty"`
+	Permissions jsontext.Value `json:"permissions"`
+}
+
+// SetPluginEnabledJSONBody defines parameters for SetPluginEnabled.
+type SetPluginEnabledJSONBody struct {
+	Enabled bool `json:"enabled"`
+}
+
+// SetPluginSourceSecretJSONBody defines parameters for SetPluginSourceSecret.
+type SetPluginSourceSecretJSONBody struct {
+	Value *string `json:"value,omitempty"`
 }
 
 // SetSourceEnabledJSONBody defines parameters for SetSourceEnabled.
@@ -3258,6 +3403,27 @@ type CreateSessionJSONRequestBody = NewSession
 
 // SetOnePasswordJSONRequestBody defines body for SetOnePassword for application/json ContentType.
 type SetOnePasswordJSONRequestBody = OnePasswordInput
+
+// InstallPluginJSONRequestBody defines body for InstallPlugin for application/json ContentType.
+type InstallPluginJSONRequestBody InstallPluginJSONBody
+
+// InspectPluginJSONRequestBody defines body for InspectPlugin for application/json ContentType.
+type InspectPluginJSONRequestBody = PluginPackageInput
+
+// SetPluginConfigJSONRequestBody defines body for SetPluginConfig for application/json ContentType.
+type SetPluginConfigJSONRequestBody = PluginConfig
+
+// SetPluginEnabledJSONRequestBody defines body for SetPluginEnabled for application/json ContentType.
+type SetPluginEnabledJSONRequestBody SetPluginEnabledJSONBody
+
+// CreatePluginSourceJSONRequestBody defines body for CreatePluginSource for application/json ContentType.
+type CreatePluginSourceJSONRequestBody = PluginSourceSettings
+
+// UpdatePluginSourceJSONRequestBody defines body for UpdatePluginSource for application/json ContentType.
+type UpdatePluginSourceJSONRequestBody = PluginSourceSettings
+
+// SetPluginSourceSecretJSONRequestBody defines body for SetPluginSourceSecret for application/json ContentType.
+type SetPluginSourceSecretJSONRequestBody SetPluginSourceSecretJSONBody
 
 // ListProviderModelsJSONRequestBody defines body for ListProviderModels for application/json ContentType.
 type ListProviderModelsJSONRequestBody = ProviderModelsInput
@@ -4204,6 +4370,42 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/onepassword)
 	SetOnePassword(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/settings/plugins)
+	ListPlugins(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/settings/plugins)
+	InstallPlugin(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/settings/plugins/inspect)
+	InspectPlugin(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/settings/plugins/{name})
+	DeletePlugin(w http.ResponseWriter, r *http.Request, name PluginName)
+
+	// (PUT /api/settings/plugins/{name}/config)
+	SetPluginConfig(w http.ResponseWriter, r *http.Request, name PluginName)
+
+	// (PUT /api/settings/plugins/{name}/enabled)
+	SetPluginEnabled(w http.ResponseWriter, r *http.Request, name PluginName)
+
+	// (GET /api/settings/plugins/{name}/sources)
+	ListPluginSources(w http.ResponseWriter, r *http.Request, name PluginName)
+
+	// (POST /api/settings/plugins/{name}/sources)
+	CreatePluginSource(w http.ResponseWriter, r *http.Request, name PluginName)
+
+	// (DELETE /api/settings/plugins/{name}/sources/{sourceId})
+	DeletePluginSource(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId)
+
+	// (GET /api/settings/plugins/{name}/sources/{sourceId})
+	GetPluginSource(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId)
+
+	// (PUT /api/settings/plugins/{name}/sources/{sourceId})
+	UpdatePluginSource(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId)
+
+	// (PUT /api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret})
+	SetPluginSourceSecret(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId, secret string)
 
 	// (POST /api/settings/provider-models)
 	ListProviderModels(w http.ResponseWriter, r *http.Request)
@@ -7075,6 +7277,327 @@ func (siw *ServerInterfaceWrapper) SetOnePassword(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListPlugins operation middleware
+func (siw *ServerInterfaceWrapper) ListPlugins(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPlugins(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InstallPlugin operation middleware
+func (siw *ServerInterfaceWrapper) InstallPlugin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InstallPlugin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InspectPlugin operation middleware
+func (siw *ServerInterfaceWrapper) InspectPlugin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InspectPlugin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePlugin operation middleware
+func (siw *ServerInterfaceWrapper) DeletePlugin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePlugin(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPluginConfig operation middleware
+func (siw *ServerInterfaceWrapper) SetPluginConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPluginConfig(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPluginEnabled operation middleware
+func (siw *ServerInterfaceWrapper) SetPluginEnabled(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPluginEnabled(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPluginSources operation middleware
+func (siw *ServerInterfaceWrapper) ListPluginSources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPluginSources(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePluginSource operation middleware
+func (siw *ServerInterfaceWrapper) CreatePluginSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePluginSource(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePluginSource operation middleware
+func (siw *ServerInterfaceWrapper) DeletePluginSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sourceId" -------------
+	var sourceId PluginSourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePluginSource(w, r, name, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPluginSource operation middleware
+func (siw *ServerInterfaceWrapper) GetPluginSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sourceId" -------------
+	var sourceId PluginSourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPluginSource(w, r, name, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePluginSource operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePluginSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sourceId" -------------
+	var sourceId PluginSourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePluginSource(w, r, name, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPluginSourceSecret operation middleware
+func (siw *ServerInterfaceWrapper) SetPluginSourceSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name PluginName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sourceId" -------------
+	var sourceId PluginSourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", r.PathValue("sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "secret" -------------
+	var secret string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "secret", r.PathValue("secret"), &secret, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "secret", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPluginSourceSecret(w, r, name, sourceId, secret)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProviderModels operation middleware
 func (siw *ServerInterfaceWrapper) ListProviderModels(w http.ResponseWriter, r *http.Request) {
 
@@ -8343,6 +8866,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/system/cancel", wrapper.CancelSystemOperation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/system/backup", wrapper.BackupSystemDatabase)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system/logs", wrapper.GetSystemLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins", wrapper.ListPlugins)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins", wrapper.InstallPlugin)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins/inspect", wrapper.InspectPlugin)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/{name}", wrapper.DeletePlugin)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/enabled", wrapper.SetPluginEnabled)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/config", wrapper.SetPluginConfig)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/{name}/sources", wrapper.ListPluginSources)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/plugins/{name}/sources", wrapper.CreatePluginSource)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}", wrapper.DeletePluginSource)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}", wrapper.GetPluginSource)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}", wrapper.UpdatePluginSource)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}", wrapper.SetPluginSourceSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/sources", wrapper.ListSources)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/sources/{name}", wrapper.SetSourceEnabled)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
@@ -13781,6 +14316,453 @@ func (response SetOnePassworddefaultJSONResponse) VisitSetOnePasswordResponse(w 
 	return err
 }
 
+type ListPluginsRequestObject struct {
+}
+
+type ListPluginsResponseObject interface {
+	VisitListPluginsResponse(w http.ResponseWriter) error
+}
+
+type ListPlugins200JSONResponse PluginList
+
+func (response ListPlugins200JSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPluginsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPluginsdefaultJSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallPluginRequestObject struct {
+	Body *InstallPluginJSONRequestBody
+}
+
+type InstallPluginResponseObject interface {
+	VisitInstallPluginResponse(w http.ResponseWriter) error
+}
+
+type InstallPlugin200JSONResponse InstalledPlugin
+
+func (response InstallPlugin200JSONResponse) VisitInstallPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InstallPlugindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response InstallPlugindefaultJSONResponse) VisitInstallPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectPluginRequestObject struct {
+	Body *InspectPluginJSONRequestBody
+}
+
+type InspectPluginResponseObject interface {
+	VisitInspectPluginResponse(w http.ResponseWriter) error
+}
+
+type InspectPlugin200JSONResponse PluginPackageView
+
+func (response InspectPlugin200JSONResponse) VisitInspectPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InspectPlugindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response InspectPlugindefaultJSONResponse) VisitInspectPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePluginRequestObject struct {
+	Name PluginName `json:"name"`
+}
+
+type DeletePluginResponseObject interface {
+	VisitDeletePluginResponse(w http.ResponseWriter) error
+}
+
+type DeletePlugin204Response struct {
+}
+
+func (response DeletePlugin204Response) VisitDeletePluginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePlugindefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePlugindefaultJSONResponse) VisitDeletePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPluginConfigRequestObject struct {
+	Name PluginName `json:"name"`
+	Body *SetPluginConfigJSONRequestBody
+}
+
+type SetPluginConfigResponseObject interface {
+	VisitSetPluginConfigResponse(w http.ResponseWriter) error
+}
+
+type SetPluginConfig204Response struct {
+}
+
+func (response SetPluginConfig204Response) VisitSetPluginConfigResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPluginConfigdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPluginConfigdefaultJSONResponse) VisitSetPluginConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPluginEnabledRequestObject struct {
+	Name PluginName `json:"name"`
+	Body *SetPluginEnabledJSONRequestBody
+}
+
+type SetPluginEnabledResponseObject interface {
+	VisitSetPluginEnabledResponse(w http.ResponseWriter) error
+}
+
+type SetPluginEnabled204Response struct {
+}
+
+func (response SetPluginEnabled204Response) VisitSetPluginEnabledResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPluginEnableddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPluginEnableddefaultJSONResponse) VisitSetPluginEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPluginSourcesRequestObject struct {
+	Name PluginName `json:"name"`
+}
+
+type ListPluginSourcesResponseObject interface {
+	VisitListPluginSourcesResponse(w http.ResponseWriter) error
+}
+
+type ListPluginSources200JSONResponse []PluginSource
+
+func (response ListPluginSources200JSONResponse) VisitListPluginSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPluginSourcesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPluginSourcesdefaultJSONResponse) VisitListPluginSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePluginSourceRequestObject struct {
+	Name PluginName `json:"name"`
+	Body *CreatePluginSourceJSONRequestBody
+}
+
+type CreatePluginSourceResponseObject interface {
+	VisitCreatePluginSourceResponse(w http.ResponseWriter) error
+}
+
+type CreatePluginSource201JSONResponse PluginSource
+
+func (response CreatePluginSource201JSONResponse) VisitCreatePluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePluginSourcedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePluginSourcedefaultJSONResponse) VisitCreatePluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePluginSourceRequestObject struct {
+	Name     PluginName     `json:"name"`
+	SourceId PluginSourceId `json:"sourceId"`
+}
+
+type DeletePluginSourceResponseObject interface {
+	VisitDeletePluginSourceResponse(w http.ResponseWriter) error
+}
+
+type DeletePluginSource204Response struct {
+}
+
+func (response DeletePluginSource204Response) VisitDeletePluginSourceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePluginSourcedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePluginSourcedefaultJSONResponse) VisitDeletePluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSourceRequestObject struct {
+	Name     PluginName     `json:"name"`
+	SourceId PluginSourceId `json:"sourceId"`
+}
+
+type GetPluginSourceResponseObject interface {
+	VisitGetPluginSourceResponse(w http.ResponseWriter) error
+}
+
+type GetPluginSource200JSONResponse PluginSource
+
+func (response GetPluginSource200JSONResponse) VisitGetPluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSourcedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPluginSourcedefaultJSONResponse) VisitGetPluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSourceRequestObject struct {
+	Name     PluginName     `json:"name"`
+	SourceId PluginSourceId `json:"sourceId"`
+	Body     *UpdatePluginSourceJSONRequestBody
+}
+
+type UpdatePluginSourceResponseObject interface {
+	VisitUpdatePluginSourceResponse(w http.ResponseWriter) error
+}
+
+type UpdatePluginSource200JSONResponse PluginSource
+
+func (response UpdatePluginSource200JSONResponse) VisitUpdatePluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSourcedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdatePluginSourcedefaultJSONResponse) VisitUpdatePluginSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPluginSourceSecretRequestObject struct {
+	Name     PluginName     `json:"name"`
+	SourceId PluginSourceId `json:"sourceId"`
+	Secret   string         `json:"secret"`
+	Body     *SetPluginSourceSecretJSONRequestBody
+}
+
+type SetPluginSourceSecretResponseObject interface {
+	VisitSetPluginSourceSecretResponse(w http.ResponseWriter) error
+}
+
+type SetPluginSourceSecret204Response struct {
+}
+
+func (response SetPluginSourceSecret204Response) VisitSetPluginSourceSecretResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPluginSourceSecretdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPluginSourceSecretdefaultJSONResponse) VisitSetPluginSourceSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProviderModelsRequestObject struct {
 	Body *ListProviderModelsJSONRequestBody
 }
@@ -16266,6 +17248,42 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/onepassword)
 	SetOnePassword(ctx context.Context, request SetOnePasswordRequestObject) (SetOnePasswordResponseObject, error)
+
+	// (GET /api/settings/plugins)
+	ListPlugins(ctx context.Context, request ListPluginsRequestObject) (ListPluginsResponseObject, error)
+
+	// (POST /api/settings/plugins)
+	InstallPlugin(ctx context.Context, request InstallPluginRequestObject) (InstallPluginResponseObject, error)
+
+	// (POST /api/settings/plugins/inspect)
+	InspectPlugin(ctx context.Context, request InspectPluginRequestObject) (InspectPluginResponseObject, error)
+
+	// (DELETE /api/settings/plugins/{name})
+	DeletePlugin(ctx context.Context, request DeletePluginRequestObject) (DeletePluginResponseObject, error)
+
+	// (PUT /api/settings/plugins/{name}/config)
+	SetPluginConfig(ctx context.Context, request SetPluginConfigRequestObject) (SetPluginConfigResponseObject, error)
+
+	// (PUT /api/settings/plugins/{name}/enabled)
+	SetPluginEnabled(ctx context.Context, request SetPluginEnabledRequestObject) (SetPluginEnabledResponseObject, error)
+
+	// (GET /api/settings/plugins/{name}/sources)
+	ListPluginSources(ctx context.Context, request ListPluginSourcesRequestObject) (ListPluginSourcesResponseObject, error)
+
+	// (POST /api/settings/plugins/{name}/sources)
+	CreatePluginSource(ctx context.Context, request CreatePluginSourceRequestObject) (CreatePluginSourceResponseObject, error)
+
+	// (DELETE /api/settings/plugins/{name}/sources/{sourceId})
+	DeletePluginSource(ctx context.Context, request DeletePluginSourceRequestObject) (DeletePluginSourceResponseObject, error)
+
+	// (GET /api/settings/plugins/{name}/sources/{sourceId})
+	GetPluginSource(ctx context.Context, request GetPluginSourceRequestObject) (GetPluginSourceResponseObject, error)
+
+	// (PUT /api/settings/plugins/{name}/sources/{sourceId})
+	UpdatePluginSource(ctx context.Context, request UpdatePluginSourceRequestObject) (UpdatePluginSourceResponseObject, error)
+
+	// (PUT /api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret})
+	SetPluginSourceSecret(ctx context.Context, request SetPluginSourceSecretRequestObject) (SetPluginSourceSecretResponseObject, error)
 
 	// (POST /api/settings/provider-models)
 	ListProviderModels(ctx context.Context, request ListProviderModelsRequestObject) (ListProviderModelsResponseObject, error)
@@ -19057,6 +20075,366 @@ func (sh *strictHandler) SetOnePassword(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetOnePasswordResponseObject); ok {
 		if err := validResponse.VisitSetOnePasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPlugins operation middleware
+func (sh *strictHandler) ListPlugins(w http.ResponseWriter, r *http.Request) {
+	var request ListPluginsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPlugins(ctx, request.(ListPluginsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPlugins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPluginsResponseObject); ok {
+		if err := validResponse.VisitListPluginsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// InstallPlugin operation middleware
+func (sh *strictHandler) InstallPlugin(w http.ResponseWriter, r *http.Request) {
+	var request InstallPluginRequestObject
+
+	var body InstallPluginJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.InstallPlugin(ctx, request.(InstallPluginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "InstallPlugin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(InstallPluginResponseObject); ok {
+		if err := validResponse.VisitInstallPluginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// InspectPlugin operation middleware
+func (sh *strictHandler) InspectPlugin(w http.ResponseWriter, r *http.Request) {
+	var request InspectPluginRequestObject
+
+	var body InspectPluginJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.InspectPlugin(ctx, request.(InspectPluginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "InspectPlugin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(InspectPluginResponseObject); ok {
+		if err := validResponse.VisitInspectPluginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePlugin operation middleware
+func (sh *strictHandler) DeletePlugin(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request DeletePluginRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeletePlugin(ctx, request.(DeletePluginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePlugin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePluginResponseObject); ok {
+		if err := validResponse.VisitDeletePluginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPluginConfig operation middleware
+func (sh *strictHandler) SetPluginConfig(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request SetPluginConfigRequestObject
+
+	request.Name = name
+
+	var body SetPluginConfigJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPluginConfig(ctx, request.(SetPluginConfigRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPluginConfig")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPluginConfigResponseObject); ok {
+		if err := validResponse.VisitSetPluginConfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPluginEnabled operation middleware
+func (sh *strictHandler) SetPluginEnabled(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request SetPluginEnabledRequestObject
+
+	request.Name = name
+
+	var body SetPluginEnabledJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPluginEnabled(ctx, request.(SetPluginEnabledRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPluginEnabled")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPluginEnabledResponseObject); ok {
+		if err := validResponse.VisitSetPluginEnabledResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPluginSources operation middleware
+func (sh *strictHandler) ListPluginSources(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request ListPluginSourcesRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPluginSources(ctx, request.(ListPluginSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPluginSources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPluginSourcesResponseObject); ok {
+		if err := validResponse.VisitListPluginSourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePluginSource operation middleware
+func (sh *strictHandler) CreatePluginSource(w http.ResponseWriter, r *http.Request, name PluginName) {
+	var request CreatePluginSourceRequestObject
+
+	request.Name = name
+
+	var body CreatePluginSourceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreatePluginSource(ctx, request.(CreatePluginSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePluginSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePluginSourceResponseObject); ok {
+		if err := validResponse.VisitCreatePluginSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePluginSource operation middleware
+func (sh *strictHandler) DeletePluginSource(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId) {
+	var request DeletePluginSourceRequestObject
+
+	request.Name = name
+	request.SourceId = sourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeletePluginSource(ctx, request.(DeletePluginSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePluginSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePluginSourceResponseObject); ok {
+		if err := validResponse.VisitDeletePluginSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPluginSource operation middleware
+func (sh *strictHandler) GetPluginSource(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId) {
+	var request GetPluginSourceRequestObject
+
+	request.Name = name
+	request.SourceId = sourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPluginSource(ctx, request.(GetPluginSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPluginSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPluginSourceResponseObject); ok {
+		if err := validResponse.VisitGetPluginSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePluginSource operation middleware
+func (sh *strictHandler) UpdatePluginSource(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId) {
+	var request UpdatePluginSourceRequestObject
+
+	request.Name = name
+	request.SourceId = sourceId
+
+	var body UpdatePluginSourceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdatePluginSource(ctx, request.(UpdatePluginSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePluginSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePluginSourceResponseObject); ok {
+		if err := validResponse.VisitUpdatePluginSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPluginSourceSecret operation middleware
+func (sh *strictHandler) SetPluginSourceSecret(w http.ResponseWriter, r *http.Request, name PluginName, sourceId PluginSourceId, secret string) {
+	var request SetPluginSourceSecretRequestObject
+
+	request.Name = name
+	request.SourceId = sourceId
+	request.Secret = secret
+
+	var body SetPluginSourceSecretJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPluginSourceSecret(ctx, request.(SetPluginSourceSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPluginSourceSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPluginSourceSecretResponseObject); ok {
+		if err := validResponse.VisitSetPluginSourceSecretResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

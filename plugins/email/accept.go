@@ -71,7 +71,7 @@ func accept(ctx context.Context, store *event.Service, source Source, receiptKey
 		Namespace: Namespace(source.ID), ReceiptKey: receiptKey, ChangeKey: p.ChangeKey, Type: p.Type,
 		Objects: p.Objects, Content: p.Content, OccurredAt: p.OccurredAt.UnixMilli(),
 		TaskBotID: source.TaskBotID, Title: cmp.Or(p.Title, p.Type),
-		AuthorAssociation: AuthorClass, HoldUnmatched: source.HoldUnmatched,
+		AuthorAssociation: AuthorClass, CreateTask: true, ResolveWait: true, HoldUnmatched: source.HoldUnmatched, HoldConflicts: true,
 	}
 	return store.Accept(ctx, entry)
 }

@@ -185,7 +185,7 @@ func TestUserBatchRejectsMoreThanOneHundredEvents(t *testing.T) {
 
 func batchEvent(key string) event.Event {
 	return event.Event{Namespace: "batch/test", ReceiptKey: key, ChangeKey: key, Type: "review", OccurredAt: 2, Content: key,
-		Objects: []event.Object{{Type: "issue", Key: key}}}
+		Objects: []event.Object{{Type: "issue", Key: key}}, CreateTask: true, ResolveWait: true}
 }
 
 func seedBatchBot(t *testing.T, conn *sql.DB) {

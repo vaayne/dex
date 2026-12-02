@@ -27,6 +27,12 @@ type AutomationId = string
 // BotId defines model for BotId.
 type BotId = string
 
+// PluginName defines model for PluginName.
+type PluginName = string
+
+// PluginSourceId defines model for PluginSourceId.
+type PluginSourceId = string
+
 // RunnerId defines model for RunnerId.
 type RunnerId = string
 

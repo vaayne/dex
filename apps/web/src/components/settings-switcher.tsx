@@ -66,6 +66,7 @@ export const globalPages = [
   { to: "/settings/runners", label: "Runners" },
   { to: "/settings/secrets", label: "Secrets" },
   { to: "/settings/integrations", label: "Integrations" },
+  { to: "/settings/plugins", label: "Plugins" },
   { to: "/settings/archived", label: "Archived" },
   { to: "/settings/about", label: "About" },
 ] as const;

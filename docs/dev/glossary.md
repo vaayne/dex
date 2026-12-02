@@ -80,9 +80,12 @@ storage, and execution boundaries.
   method that the Add dialog fills in.
 - **MCP Registry**: The public directory of MCP servers. Dex lists current
   versions and can add compatible Streamable HTTP remotes from the directory.
-- **Source**: An inbound event feed, such as GitHub, Webhook, or Email. Its
-  **Plugin** sends normalized events to core intake. Source switches apply
-  at server restart.
+- **Plugin**: An optional adapter that translates webhook deliveries into
+  Events. The Owner installs JS packages in Settings. GitHub and Email still
+  use the legacy Go adapters.
+- **Source**: An inbound event feed. A JS Source has its own webhook URL,
+  settings, credentials, and Event namespace. JS Source switches take effect
+  immediately. Legacy Go adapter switches apply at restart.
 
 ## Internal terms
 
@@ -113,4 +116,6 @@ storage, and execution boundaries.
 | Runner change in copied history | Runner boundary                                      | `dex.runner` entry; `boundary: "runner"` in the transcript                                                              |
 | Secrets                         | Secrets; `secret_list`                               | Vault APIs, `/api/settings/onepassword`, `internal/vault`                                                               |
 | Skills                          | Bot Skills; `skill_*`                                | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                              |
-| Channel, MCP Server, Source     | Integrations; `mcp_server_*` and Owner channel tools | Channel APIs, `/api/bots/{id}/integrations*`, `/api/settings/sources*`, `mcp_servers`, `enabled_plugins`                |
+| Channel, MCP Server             | Integrations; `mcp_server_*` and Owner channel tools | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                             |
+| Plugin, Source                  | Settings → Plugins                                   | `/api/settings/plugins`, `/hooks/{sourceId}`, `plugins`, `plugin_sources`, `internal/pluginhost`                        |
+| Legacy Go adapter               | Settings → Integrations                              | `/api/settings/sources`, `enabled_plugins`                                                                              |

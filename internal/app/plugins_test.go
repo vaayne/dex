@@ -30,7 +30,7 @@ func TestUserTurnsOffGitHubAndKeepsItsTaskLinks(t *testing.T) {
 	d.must(t, http.MethodPut, "/api/settings/sources/unknown", map[string]bool{"enabled": true}, nil, http.StatusNotFound)
 	var plugins api.ListSources200JSONResponse
 	d.must(t, http.MethodGet, "/api/settings/sources", nil, &plugins)
-	if !slices.Equal(plugins.Sources, []api.SourceSetting{{Name: "github", Enabled: false, Running: true}, {Name: "webhook", Enabled: false, Running: false}, {Name: "email", Enabled: false, Running: false}}) {
+	if !slices.Equal(plugins.Sources, []api.SourceSetting{{Name: "github", Enabled: false, Running: true}, {Name: "email", Enabled: false, Running: false}}) {
 		t.Fatalf("the choice must wait for a restart: %+v", plugins.Sources)
 	}
 	d.stop()

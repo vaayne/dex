@@ -49,42 +49,35 @@ skinparam stereotypeEBorderColor #5b6b8c
 skinparam stereotypeIBackgroundColor #d9e3f4
 skinparam stereotypeIBorderColor #5b6b8c
 skinparam BackgroundColor #ffffff
-title dex plugins: optional sources outside the core path
+title Dex plugins: how a delivery reaches Event storage
 top to bottom direction
-rectangle "Sources\nGitHub / Webhook / Email" as sources
-rectangle "Browser\nOwner API + UI" as browser
-package "dex: one Go process" as runtime {
-  rectangle "cmd/dex or native in-app host" as host
-  rectangle "plugins/builtin\nPlugin factories" as builtin
-  rectangle "internal/app\nBuild, check, keep enabled" as app
-  rectangle "internal/server\n/hooks/<name>/ without token\n/api/plugins/<name>/ with token" as server
-  package "plugins/<name>" as plugin {
-    rectangle "Hooks + API\nVerify and parse" as handlers
-    rectangle "Jobs + link tools" as extras
-    rectangle "store + migrations\nplugin_<name>_ tables" as pstore
-  }
-  rectangle "internal/event\nEvent intake and holds" as eventstore
-  rectangle "internal/task\nRouting, waits, links, wakes" as taskstore
-  rectangle "Engine + scheduler" as core
+rectangle "Signed webhook sender" as sender
+rectangle "Owner\nSettings → Plugins" as owner
+rectangle "GitHub / Email senders" as legacySender
+package "Dex: one Go process" as runtime {
+  rectangle "internal/pluginhost\nPackage, settings, and Source validation" as host
+  rectangle "PiG compiler\nFresh plugin VM per call" as vm
+  rectangle "internal/vmbudget\n4 slots shared with model code mode" as budget
+  rectangle "Legacy Go adapters\nGitHub / Email" as legacy
+  rectangle "internal/event\nReceipts, Events, and holds" as eventstore
+  rectangle "Task Ledger\nLinks, waits, Timeline, and wakes" as ledger
 }
-database "control.sqlite\nenabled_plugins\napplied_plugin_migrations\nevents, event_receipts, event_holds" as cdb
-host --> builtin : Select factories
-host --> app : Pass factories
-app --> cdb : Read enabled_plugins,\nmigrate enabled plugins
-app --> server : Mount enabled plugins
-app --> core : Jobs + tools
-sources --> server : Deliveries
-browser --> server : Settings
-server --> handlers : Route by name
-handlers --> eventstore : Normalized Events
-eventstore --> taskstore : Route in the same transaction
-eventstore --> cdb : Store Events, receipts, and holds
-extras --> taskstore : Links + waits
-pstore --> cdb : Plugin tables
-taskstore --> cdb : Task state
-note bottom of taskstore
-  The core never imports plugins/.
-  A plugin that is off has no routes,
-  jobs, or tools. Its data stays.
+database "control.sqlite\nPackages, Sources, and Events" as db
+folder "Encrypted vault\nSource credentials" as vault
+sender --> host : POST /hooks/<sourceId>
+owner --> host : /api/settings/plugins
+legacySender --> legacy : /hooks/<name>/...
+host --> vm : Body + scoped Source data
+vm --> budget : Non-blocking admission
+host --> vault : Declared secrets only
+host --> db : Package and settings writes
+host --> eventstore : Validate JSON; AcceptBatch
+legacy --> eventstore : Accept
+eventstore --> ledger : Route in the same transaction
+eventstore --> db : Store Event and receipt
+ledger --> db : Store Task changes
+note bottom of host
+  The VM cannot commit effects.
+  Success follows the Event commit.
 end note
 @enduml

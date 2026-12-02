@@ -21,7 +21,7 @@ import (
 func TestUserKeepsPluginRowsFromBeforePluginMigrations(t *testing.T) {
 	t.Parallel()
 	// Given a database from before plugin migrations: plugin tables without the prefix, with rows,
-	// and GitHub and Webhook on but email off.
+	// and GitHub and the legacy Webhook on but email off.
 	dataDir := t.TempDir()
 	entries, err := os.ReadDir("../db/migrations")
 	if err != nil {
@@ -110,18 +110,18 @@ ORDER BY name`)
 
 	// Then the enabled plugins own their tables under the prefix, with the old rows.
 	t.Logf("artifact: tables=%v", tables())
-	if got := tables(); !slices.Equal(got, []string{"email_imap_pulls", "email_sources", "plugin_github_review_pulls", "plugin_github_webhook_settings", "plugin_webhook_sources"}) {
+	if got := tables(); !slices.Equal(got, []string{"email_imap_pulls", "email_sources", "plugin_github_review_pulls", "plugin_github_webhook_settings"}) {
 		t.Fatalf("only enabled plugins must migrate: %v", got)
 	}
-	if count("SELECT count(*) FROM plugin_github_webhook_settings WHERE repository_id = 10 AND hold_unmatched = 1") != 1 || count("SELECT count(*) FROM plugin_webhook_sources WHERE id = 'calendar'") != 1 {
+	if count("SELECT count(*) FROM plugin_github_webhook_settings WHERE repository_id = 10 AND hold_unmatched = 1") != 1 {
 		t.Fatal("the plugin rows must survive the rename")
 	}
-	if got := count("SELECT count(*) FROM applied_plugin_migrations WHERE (plugin, version) IN (VALUES ('github', 1), ('webhook', 1))"); got != 2 || count("SELECT count(*) FROM applied_plugin_migrations WHERE plugin = 'email'") != 0 {
+	if got := count("SELECT count(*) FROM applied_plugin_migrations WHERE plugin = 'github' AND version = 1"); got != 1 || count("SELECT count(*) FROM applied_plugin_migrations WHERE plugin = 'email'") != 0 {
 		t.Fatalf("each enabled plugin must record its versions in the one table: %d", got)
 	}
 	var plugins api.ListSources200JSONResponse
 	d.must(t, http.MethodGet, "/api/settings/sources", nil, &plugins)
-	if !slices.Equal(plugins.Sources, []api.SourceSetting{{Name: "github", Enabled: true, Running: true}, {Name: "webhook", Enabled: true, Running: true}, {Name: "email", Enabled: false, Running: false}}) {
+	if !slices.Equal(plugins.Sources, []api.SourceSetting{{Name: "github", Enabled: true, Running: true}, {Name: "email", Enabled: false, Running: false}}) {
 		t.Fatalf("the stored choices must carry over: %+v", plugins.Sources)
 	}
 

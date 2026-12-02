@@ -27,11 +27,13 @@ import (
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
 	"github.com/recally-io/dex/internal/plugin"
+	"github.com/recally-io/dex/internal/pluginhost"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/session"
 	"github.com/recally-io/dex/internal/settings"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"github.com/recally-io/dex/internal/upload"
+	"github.com/recally-io/dex/internal/vmbudget"
 )
 
 // Config holds what the handler serves.
@@ -67,7 +69,8 @@ type Config struct {
 	// System owns server upgrades, restarts, backups, and recent logs.
 	System *sysops.Manager
 
-	// Plugins add hook and API routes. AvailablePlugins names every plugin of this build.
+	PluginHost *pluginhost.Service
+	// Plugins add legacy hook and API routes. AvailablePlugins names the Go adapters.
 	Plugins          []plugin.Plugin
 	AvailablePlugins []string
 	// PluginErrors maps an enabled plugin that does not run to the reason, for example a failed
@@ -95,14 +98,18 @@ func New(cfg Config) http.Handler {
 		cfg.Changes = new(change.Broker)
 	}
 	mux := http.NewServeMux()
-	h := &handler{Config: cfg}
+	h := &handler{Config: cfg, Service: cfg.PluginHost}
 	strict := api.NewStrictHandlerWithOptions(h, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
 				return
 			}
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
+				return
+			}
 			// Decoder errors can quote a value with the wrong JSON type.
-			if taskExternalPath(r) || taskTokenResponse(r) || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.HasSuffix(r.URL.Path, "/integrations/mcp") {
+			if taskExternalPath(r) || taskTokenResponse(r) || strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.HasSuffix(r.URL.Path, "/integrations/mcp") {
 				writeError(w, http.StatusBadRequest, "the request is not valid")
 				return
 			}
@@ -117,6 +124,12 @@ func New(cfg Config) http.Handler {
 			case errors.Is(err, settings.ErrInvalid), errors.Is(err, bot.ErrInvalid), errors.Is(err, pairing.ErrNotificationTargetUnavailable), errors.Is(err, telegram.ErrInvalid), errors.Is(err, feishu.ErrInvalid), errors.Is(err, wechat.ErrInvalid), errors.Is(err, errInvalid), errors.Is(err, automation.ErrInvalid), errors.Is(err, sysops.ErrInvalid),
 				errors.Is(err, artifact.ErrInvalidName), errors.Is(err, upload.ErrInvalidName), errors.Is(err, session.ErrQuestionInvalid), errors.Is(err, engine.ErrInvalidInput), errors.Is(err, session.ErrRejected), errors.Is(err, session.ErrProjectInvalid), errors.Is(err, session.ErrRunnerInvalid):
 				status = http.StatusBadRequest
+			case errors.Is(err, pluginhost.ErrInvalid):
+				status = http.StatusBadRequest
+			case errors.Is(err, pluginhost.ErrConflict):
+				status = http.StatusConflict
+			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
+				status = http.StatusServiceUnavailable
 			case errors.Is(err, tasksvc.ErrTaskToken):
 				status = http.StatusUnauthorized
 			case errors.Is(err, tasksvc.ErrClaimLost), errors.Is(err, artifact.ErrConflict), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
@@ -167,6 +180,7 @@ func New(cfg Config) http.Handler {
 	if cfg.ChannelWebhooks != nil {
 		mux.Handle("POST /hooks/channels/{platform}/{botId}", http.MaxBytesHandler(cfg.ChannelWebhooks, 4<<20))
 	}
+	mux.HandleFunc("POST /hooks/{sourceId}", cfg.PluginHost.ServeWebhook)
 	mux.HandleFunc("/hooks/", http.NotFound)
 	if cfg.WebHandler != nil {
 		mux.Handle("/", cfg.WebHandler)
@@ -174,6 +188,7 @@ func New(cfg Config) http.Handler {
 	// The longest message is 32000 characters of up to 4 bytes. An upload has room for its
 	// multipart headers.
 	small, uploads := http.MaxBytesHandler(mux, 256<<10), http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
+	packages := http.MaxBytesHandler(mux, pluginhost.PackageRequestLimit)
 	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w = &responseWriter{ResponseWriter: w}
 		parts := strings.Split(r.URL.Path, "/")
@@ -181,6 +196,8 @@ func New(cfg Config) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/hooks/"):
 			// Each hook sets its own body limit.
 			mux.ServeHTTP(w, r)
+		case r.Method == http.MethodPost && (r.URL.Path == "/api/settings/plugins" || r.URL.Path == "/api/settings/plugins/inspect"):
+			packages.ServeHTTP(w, r)
 		case len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "uploads":
 			uploads.ServeHTTP(w, r)
 		default:
@@ -235,6 +252,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 type handler struct {
 	Config
+	*pluginhost.Service
 	runnerReleaseMu sync.Mutex
 	mcpOAuth        mcpOAuthRequests
 }
