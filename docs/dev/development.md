@@ -123,7 +123,10 @@ source and its PNG in the same change.
 - Dex imports the old `<data dir>/vault/*.age` files once and leaves them in
   place. They decrypt with the live identity, so delete them after the upgrade,
   and always after you rotate a leaked secret. A copy of the data directory
-  includes these files.
+  includes these files. After the import, do not downgrade: the new build does
+  not import secrets that an older build changes. If the identity is lost and
+  you do not need the old secrets, delete the old `*.age` files and set the
+  secrets again.
 
 ## More guides
 
