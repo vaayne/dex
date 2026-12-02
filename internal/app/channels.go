@@ -13,6 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/channel/delivery"
 	"github.com/recally-io/dex/internal/channel/feishu"
 	"github.com/recally-io/dex/internal/channel/pairing"
+	"github.com/recally-io/dex/internal/channel/telegram"
 	telegrampolicy "github.com/recally-io/dex/internal/channel/telegram/policy"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -43,8 +44,9 @@ func bindSessionChannels(sessions *session.Service) {
 			}
 			return err
 		},
-		CheckCommandIn: checkChannelCommandIn,
-		Route:          channelRoute,
+		CheckCommandIn:  checkChannelCommandIn,
+		Route:           channelRoute,
+		ShapeAttachment: shapeChannelAttachment,
 	})
 	sessions.ConfigureChannelStaging(telegrampolicy.LookupStagedSourceIn, telegrampolicy.CheckInputIn, telegrampolicy.DiscardStagedIn)
 }
@@ -77,7 +79,7 @@ func channelRoute(peer string) session.ChannelRoute {
 	}
 	switch platform {
 	case "telegram":
-		return session.ChannelRoute{User: true, Owner: telegrampolicy.PrivatePeer(peer), Quote: true, Files: true}
+		return session.ChannelRoute{User: true, Owner: telegrampolicy.PrivatePeer(peer), Quote: true, LegacyFiles: true}
 	case "feishu":
 		return session.ChannelRoute{User: true, Owner: true, Quote: true}
 	case "wechat":
@@ -85,6 +87,14 @@ func channelRoute(peer string) session.ChannelRoute {
 	default:
 		return session.ChannelRoute{}
 	}
+}
+
+func shapeChannelAttachment(peer, text, url string, size int) (string, bool) {
+	platform, _, ok := strings.Cut(peer, ":")
+	if ok && platform == "telegram" {
+		return telegram.NotificationWithArtifact(text, url, size)
+	}
+	return channel.ArtifactReference(text, url), false
 }
 
 // botChannels wires the Telegram adapter's inbound interface to the manager

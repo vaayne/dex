@@ -141,8 +141,10 @@ Session selects the route, checks access, and decides which messages can wait.
 delivery time. For `publishOnly: true`, the tool returns a link and keeps the
 turn running. See [Files](files.md) for artifact access and recovery.
 `internal/notify.EnqueueInTx` writes channel and Web receipts in the caller's
-transaction. It checks for replay before it replaces a pending notice on the
-same topic, and reads global Quiet Hours in that transaction.
+transaction. When the channel requests native delivery, the queue stores the
+file row and its snapshot in the same transaction as the text row. It checks
+for replay before it replaces a pending notice on the same topic, and reads
+global Quiet Hours in that transaction.
 
 The Web stream reads a recent page from `web_notifications` when it connects.
 A committed notice wakes the stream. Older notices use a notification ID cursor

@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -122,7 +121,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	}
 	eventID := "notify:" + r.Key
 	final := boolPtrOrTrue(a.Final)
-	var artifact PublishedArtifact
+	var attachment *notify.Attachment
 	if a.Path != "" {
 		// A committed call does not depend on the workspace or artifact still existing.
 		if existing, err := s.q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
@@ -135,10 +134,11 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 			return "", err
 		}
 		// Runner reads and filesystem writes must not hold SQLite's writer.
-		artifact, err = s.copyArtifact(ctx, r, a.Path)
+		artifact, err := s.copyArtifact(ctx, r, a.Path)
 		if err != nil {
 			return "", err
 		}
+		attachment = &notify.Attachment{Name: artifact.Name, URL: artifact.URL, Body: artifact.Body, OperationKey: r.Key}
 	}
 
 	tx, q, err := s.writeTransaction(ctx)
@@ -166,7 +166,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 		return "", err
 	}
 	sourceID := sql.NullString{String: source.ID, Valid: true}
-	bindFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).Files
+	bindLegacyFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).LegacyFiles
 	deferrable := !a.Urgent
 	if final && peer != "" {
 		// Count the required replies before choosing the delivery time. The receipt
@@ -178,7 +178,7 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 			}
 			deferrable = deferrable && n == 0
 		}
-		if deferrable && bindFiles {
+		if deferrable && bindLegacyFiles {
 			hasFiles, err := q.HasUnboundOutboxFiles(ctx, sourceID)
 			if err != nil {
 				return "", err
@@ -186,34 +186,17 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 			deferrable = !hasFiles
 		}
 	}
-	var webBody string
-	body := a.Content
-	// Keep empty artifacts in Dex. An empty workspace read may yield nil bytes,
-	// and a native upload need not accept a zero-byte file.
-	nativeFile := a.Path != "" && len(artifact.Body) > 0 && peer != "" && s.channelRoute(peer).Files
-	if a.Path != "" {
-		webBody = "[Download artifact](<" + artifact.URL + ">)\n\n" + a.Content
-		if !nativeFile {
-			// Keep the reference first so it survives truncation. A relative URL
-			// is not a link outside Dex, and Dex has no trusted public base URL.
-			body = "Open Dex and select Artifacts to download the file.\nDex reference: " + artifact.URL + "\n\n" + a.Content
-		}
-	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
 		ID: eventID, EventID: eventID, BotID: conv.BotID, SessionID: conv.ID,
 		SourceSubmissionID: sourceID, Kind: "proactive", Peer: peer, ChannelContext: string(identity),
-		TopicKey: a.TopicKey, Body: body, WebBody: webBody, Now: s.now(), WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
+		TopicKey: a.TopicKey, Body: a.Content, Attachment: attachment, ShapeAttachment: s.channelPolicy.ShapeAttachment,
+		Now: s.now(), WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
 	})
 	if err != nil {
 		return "", err
 	}
-	if nativeFile {
-		if err := enqueueNotificationFile(ctx, q, result.ID, conv.BotID, sourceID, r.Key, artifact); err != nil {
-			return "", err
-		}
-	}
 	if final {
-		if bindFiles {
+		if bindLegacyFiles {
 			if err := bindFileDeliveries(ctx, q, result.ID, source.ID); err != nil {
 				return "", err
 			}
@@ -234,31 +217,6 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 	}
 	s.signal(conv.ID)
 	return result.ID, nil
-}
-
-func enqueueNotificationFile(ctx context.Context, q *sqlc.Queries, notificationID, botID string, source sql.NullString, key string, artifact PublishedArtifact) error {
-	n, err := q.CountOutboxFileSnapshots(ctx, source)
-	if err != nil {
-		return err
-	}
-	if n >= 10 {
-		return errors.New("10 files are already queued for this input")
-	}
-	if err := q.CreateNotificationFile(ctx, sqlc.CreateNotificationFileParams{NotificationID: notificationID, Name: artifact.Name}); err != nil {
-		return err
-	}
-	id := "file:" + notificationID
-	inserted, err := q.InsertNotificationFileSnapshot(ctx, sqlc.InsertNotificationFileSnapshotParams{
-		ID: id, BotID: botID, SubmissionID: source, OutboxID: sql.NullString{String: id, Valid: true},
-		OperationKey: key, Name: artifact.Name, MimeType: http.DetectContentType(artifact.Body), Body: artifact.Body,
-	})
-	if err != nil {
-		return err
-	}
-	if inserted == 0 {
-		return errors.New("native attachment route was denied")
-	}
-	return nil
 }
 
 // ToolReportParent writes a report wake for the direct parent session.

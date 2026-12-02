@@ -36,10 +36,14 @@ conversation.
 ### Delivery and recovery
 
 Session selects one authorized channel route for both the text and the file.
-Telegram can receive a nonempty file as a native attachment. Web notices include
-a download link. For an empty file or a channel without native outbound files,
-the channel notice directs the user to Dex Artifacts and includes a Dex-relative
-reference. Dex has no trusted public base URL to put in an external notice.
+It passes the text and the published artifact to `internal/notify`. The app
+selects the channel's notice format from the peer. This step uses artifact
+metadata only and does not need a running channel bot. Telegram requests a
+native attachment for a nonempty file. For an empty Telegram file, Feishu, and
+WeChat, the notice directs the user to Dex Artifacts and gives a Dex-relative
+reference. Dex has no trusted public base URL for external notices. The queue
+puts a download link in Web notices. The channel sender still uses the
+adapter's `Parts` to render text and `Send` to deliver text and files.
 
 A native attachment and its message have separate Outbox rows and platform
 receipts. Dex queues both in one transaction, with the same route and delivery
