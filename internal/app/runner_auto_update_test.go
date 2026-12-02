@@ -149,7 +149,7 @@ func TestUserRunnerHandshakeReportsVersionAndCachesReleaseProxy(t *testing.T) {
 		_ = outbound.ServeWithInfo(t.Context(), conn, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: t.TempDir()}), outbound.Ready{
 			Version:       "v1.0.0",
 			CanSelfUpdate: true,
-		})
+		}, "")
 	}()
 	t.Cleanup(func() {
 		_ = conn.Close(websocket.StatusNormalClosure, "test done")

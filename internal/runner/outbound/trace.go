@@ -36,7 +36,7 @@ func TraceWorkspaceMismatch(ctx context.Context, start time.Time) {
 func newCallTrace(environment, method string) callTrace {
 	// Use only protocol method names; never log arbitrary client data or error text.
 	switch method {
-	case MethodExec, MethodRead, MethodWrite, MethodAppend, MethodStat, MethodList, MethodCanonical,
+	case MethodExec, MethodSpawn, MethodRead, MethodWrite, MethodAppend, MethodStat, MethodList, MethodCanonical,
 		MethodText, MethodMakeDir, MethodRemove, MethodRename, MethodTruncate, MethodFlush, MethodTempDir, MethodTempFile:
 	default:
 		method = "other"
