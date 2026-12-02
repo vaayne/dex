@@ -78,6 +78,8 @@ input, and streaming tokens in Web. The local bridge carries HTTP, not UI state.
   the current workspace and the Shell is ready. Dex does not switch workspaces.
 - **Share on mobile:** Dex accepts text, links, images, and PDF files. It reads at
   most 10 files and 10 MiB of file data per batch. It adds a note for skipped files.
+  On Android, Dex applies this limit when it reads the files for the draft, after
+  NSGo copies the files from share URIs to the app cache.
   Dex holds the share for the selected workspace until its Shell is ready. A
   workspace change drops the share. The Shell adds the share to the Main composer
   for the current Bot, or for the default Bot outside Bot routes. On iOS, the share

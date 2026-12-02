@@ -67,13 +67,44 @@ func TestUserAllowsNotificationsOnTheFirstNotice(t *testing.T) {
 	}
 }
 
+func TestUserOpensSessionFromNotifyUserNotification(t *testing.T) {
+	t.Parallel()
+	var opened string
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		host := workspaceHost{target: "local", ready: true, send: func(name string, detail any) {
+			if name != "dex-native-navigate" {
+				t.Fatalf("unexpected event %q", name)
+			}
+			opened = detail.(string)
+		}}
+		cx.OnNotificationPress(host.openNotification)
+		var notices nativeNotifications
+		return ui.Button{Text: "Notify", OnPress: func() {
+			host.receive(cx, nil, &notices, `{"op":"notify","kind":"notice","botId":"default","sessionSeg":"23","itemId":"notify:default/42","title":"Dex","body":"Task complete"}`)
+		}}
+	})
+
+	app.Press("role:button Notify")
+	if len(app.Notifications) != 1 || app.Notifications[0].Body != "Task complete" {
+		t.Fatalf("shown notifications = %v, want the notify_user message", app.Notifications)
+	}
+	app.PressNotification(app.Notifications[0].ID)
+	if opened != "/b/default/s/23" {
+		t.Fatalf("opened %q, want the session", opened)
+	}
+}
+
 func TestUserCannotOpenMalformedNotificationRoutes(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{
 		"dex:unknown:ask:default:main:item", "dex:babababa:unknown:default:main:item",
 		"dex:babababa:ask:..:main:item", "dex:babababa:ask:bad/bot:main:item",
 		"dex:babababa:ask:default:-1:item", "dex:babababa:ask:default:01:item",
-		"dex:babababa:ask:default:main:", "dex:babababa:ask:default:main:item:extra",
+		"dex:zzzzzzzz:notice:default:23:notify:default/42",
+		"dex:BABABABA:notice:default:23:notify:default/42",
+		"dex:babababa:notice:bad/bot:23:notify:default/42",
+		"dex:babababa:notice:default:0:notify:default/42",
+		"dex:babababa:ask:default:main:", "dex:babababa:notice:default:23:notify:\n",
 	} {
 		if _, route, ok := parseNotificationID(id); ok {
 			t.Errorf("parsed %q as %q", id, route)

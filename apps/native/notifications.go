@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -30,9 +31,10 @@ func notificationSegment(value string) bool {
 }
 
 func parseNotificationID(id string) (tag, route string, ok bool) {
-	parts := strings.Split(id, ":")
+	// The last field is an opaque item ID, such as notify:default/42.
+	parts := strings.SplitN(id, ":", 6)
 	if len(parts) != 6 || parts[0] != "dex" || len(parts[1]) != 8 || (parts[2] != "ask" && parts[2] != "notice") ||
-		!notificationSegment(parts[3]) || !notificationSegment(parts[5]) {
+		!notificationSegment(parts[3]) || parts[5] == "" || strings.ContainsFunc(parts[5], func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return "", "", false
 	}
 	if _, err := hex.DecodeString(parts[1]); err != nil || strings.ToLower(parts[1]) != parts[1] {
