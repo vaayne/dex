@@ -1,13 +1,13 @@
 name: Apple client
 
 on:
+  # macOS runners are scarce. PRs run this job only for client inputs; check:native
+  # compiles the macOS client for server changes, and pushes to main run the full job.
   pull_request:
     paths:
       - apps/assets/**
       - apps/native/**
       - apps/web/**
-      - internal/**
-      - plugins/**
       - go.mod
       - go.sum
       - mise.toml

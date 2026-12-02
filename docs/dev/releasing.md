@@ -28,8 +28,11 @@ that the server does not link NSGo.
 When you add a step to `check` in `mise.toml`, add it to the workflow too.
 
 The [Apple client workflow](../../.github/workflows/apple-client.yml) runs the
-client tests on macOS when client inputs change. It builds development apps for
-Apple silicon and iOS Simulator. It does not use signing credentials or publish apps.
+client tests on macOS. It builds development apps for Apple silicon and iOS
+Simulator. It does not use signing credentials or publish apps. A pull request
+runs it only when client inputs change, because macOS runners are scarce. A push
+to `main` also runs it for server changes. For server-only pull requests,
+`check:native` compiles the macOS client and its tests on Linux.
 See the [native client guide](../../apps/native/README.md) for device and distribution builds.
 The [Android client workflow](../../.github/workflows/android-client.yml) builds
 and checks the debug ARM64 APK when Android client inputs change.
