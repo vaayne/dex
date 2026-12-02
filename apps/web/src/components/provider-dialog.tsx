@@ -119,9 +119,14 @@ export function ProviderDialog({
   const isAcp = kind === "acp";
   const runners = useQuery({ ...listRunnersOptions(), enabled: isAcp });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
-  const detected = settings.localClis.filter((cli) => cli.detected);
+  const selectedMachine = machines.find((item) => item.id === runnerId);
+
+  const detected = runnerId
+    ? (selectedMachine?.runner?.acpClis ?? [])
+    : settings.localClis.filter((cli) => cli.detected);
+
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
-  const showForm = !isAcp || !!existing || !!runnerId || (customOpen ?? detected.length === 0);
+  const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
   const submittedCommand = cliCommand(command, id);
   const cliError = commandError(submittedCommand);
 
@@ -215,7 +220,7 @@ export function ProviderDialog({
     setListingError("");
     save.mutate({
       path: { providerId: cli.id },
-      body: { name: cli.name, api: "acp", command: cli.command, runnerId: "", models: [] },
+      body: { name: cli.name, api: "acp", command: cli.command, runnerId, models: [] },
     });
   }
 
@@ -297,7 +302,10 @@ export function ProviderDialog({
                 id={field}
                 value={runnerId}
                 disabled={save.isPending}
-                onChange={(e) => setRunnerId(e.target.value)}
+                onChange={(e) => {
+                  setRunnerId(e.target.value);
+                  setCustomOpen(undefined);
+                }}
               >
                 <option value="">Local</option>
                 {machines.map((machine) => (
@@ -311,11 +319,13 @@ export function ProviderDialog({
           </Field>
         ) : null}
 
-        {isAcp && !existing && !runnerId ? (
+        {isAcp && !existing ? (
           <div className="flex flex-col items-start gap-2">
             {detected.length ? (
               <>
-                <h3 className="text-[13px] font-medium">Detected on this host</h3>
+                <h3 className="text-[13px] font-medium">
+                  Detected on {selectedMachine?.name ?? "this host"}
+                </h3>
                 <ul
                   aria-label="Detected CLIs"
                   className="w-full divide-y divide-border rounded-md border border-border"
@@ -353,7 +363,10 @@ export function ProviderDialog({
               </>
             ) : (
               <p className="text-[12px] text-muted-foreground">
-                No known ACP CLIs found on the host PATH. You can add a custom CLI below.
+                {runnerId
+                  ? "This Machine reported no ACP CLIs."
+                  : "No known ACP CLIs found on the host PATH."}{" "}
+                You can add a custom CLI below.
               </p>
             )}
             <Button

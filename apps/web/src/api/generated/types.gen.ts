@@ -1313,7 +1313,7 @@ export type LocalCli = {
     name: string;
     command: string;
     /**
-     * Absolute executable path on the Dex host, if found.
+     * Absolute executable path on the Runner, if found.
      */
     path?: string;
     detected: boolean;
@@ -1366,6 +1366,10 @@ export type RunnerStatus = {
     version?: string;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
+    /**
+     * Known ACP CLIs that the Outbound Machine detected when it connected.
+     */
+    acpClis?: Array<LocalCli>;
 };
 
 export type Runner = {

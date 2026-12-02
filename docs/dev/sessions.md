@@ -86,12 +86,14 @@ capability. SSH and E2B do not support ACP.
 The settings API accepts `runnerId` for a custom ACP provider and for
 **Load models**. An empty ID selects Local.
 
-On **Local**, Dex lists known CLIs on the host PATH without starting them.
-Select **Add** next to an installed CLI to save it and list its models. For an
-unlisted CLI, open **Add custom CLI**. When you select an Outbound Machine, Dex
-shows the command field without the host suggestions. Enter a trusted
-executable name from the Runner's PATH or an absolute path on the Runner. Do not
-include spaces or arguments.
+Dex lists known CLIs on the selected Runner's PATH without starting them.
+Select **Add** next to an installed CLI to save it and list its models.
+An Outbound Machine reports its CLIs when the agent connects, so a CLI installed
+later appears after the agent reconnects.
+
+For an unlisted CLI, use **Add custom CLI** or enter the command if the field is
+already visible. Enter a trusted executable name from the Runner's PATH or an
+absolute path on the Runner. Do not include spaces or arguments.
 
 Dex uses the CLI's ACP startup command. For an unlisted CLI it uses the
 `acp` subcommand. The CLI uses the Runner account's permissions and CLI login.

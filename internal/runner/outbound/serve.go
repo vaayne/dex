@@ -53,6 +53,11 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Capabilities:     []string{MethodSpawn},
 		AcpHostKey:       meta.AcpHostKey,
 	}
+	for _, cli := range acpproc.DetectCLIs(acpproc.ExecutablePath(m.path, "")) {
+		if cli.Detected {
+			info.AcpClis = append(info.AcpClis, cli)
+		}
+	}
 	if err := conn.Notify(ready, MethodReady, info); err != nil {
 		return err
 	}

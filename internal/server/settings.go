@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/notify"
 	"github.com/recally-io/dex/internal/settings"
@@ -18,7 +19,7 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		Providers:  make([]api.Provider, len(s.Providers)),
 		Builtins:   make([]api.ProviderInfo, len(s.Builtins)),
 		Apis:       s.APIs,
-		LocalClis:  make([]api.LocalCLI, len(s.LocalCLIs)),
+		LocalClis:  localCLIViews(s.LocalCLIs),
 		QuietHours: api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
 	}
 	for i, p := range s.Providers {
@@ -27,10 +28,15 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 	for i, b := range s.Builtins {
 		out.Builtins[i] = api.ProviderInfo{Id: b.ID, Name: b.Name, Source: optional(b.Source)}
 	}
-	for i, cli := range s.LocalCLIs {
-		out.LocalClis[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Path: optional(cli.Path), Detected: cli.Detected}
-	}
 	return out, nil
+}
+
+func localCLIViews(clis []acpproc.CLI) []api.LocalCLI {
+	out := make([]api.LocalCLI, len(clis))
+	for i, cli := range clis {
+		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Path: optional(cli.Path), Detected: cli.Detected}
+	}
+	return out
 }
 
 func (h *handler) SetQuietHours(ctx context.Context, req api.SetQuietHoursRequestObject) (api.SetQuietHoursResponseObject, error) {

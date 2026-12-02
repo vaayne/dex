@@ -1734,7 +1734,7 @@ type LocalCLI struct {
 	Id       string `json:"id"`
 	Name     string `json:"name"`
 
-	// Path Absolute executable path on the Dex host, if found.
+	// Path Absolute executable path on the Runner, if found.
 	Path *string `json:"path,omitempty"`
 }
 
@@ -2293,12 +2293,14 @@ type RunnerProbeInput struct {
 
 // RunnerStatus defines model for RunnerStatus.
 type RunnerStatus struct {
-	Arch             *string `json:"arch,omitempty"`
-	CanSelfUpdate    *bool   `json:"canSelfUpdate,omitempty"`
-	Online           bool    `json:"online"`
-	Os               *string `json:"os,omitempty"`
-	SelfUpdateReason *string `json:"selfUpdateReason,omitempty"`
-	Version          *string `json:"version,omitempty"`
+	// AcpClis Known ACP CLIs that the Outbound Machine detected when it connected.
+	AcpClis          *[]LocalCLI `json:"acpClis,omitempty"`
+	Arch             *string     `json:"arch,omitempty"`
+	CanSelfUpdate    *bool       `json:"canSelfUpdate,omitempty"`
+	Online           bool        `json:"online"`
+	Os               *string     `json:"os,omitempty"`
+	SelfUpdateReason *string     `json:"selfUpdateReason,omitempty"`
+	Version          *string     `json:"version,omitempty"`
 }
 
 // RunnerTestResult defines model for RunnerTestResult.

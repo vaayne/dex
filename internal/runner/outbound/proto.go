@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/acpproc"
 )
 
 const (
@@ -48,17 +49,18 @@ const (
 	MethodTempFile  = "temp-file"
 )
 
-// Ready is the platform, workspace, and version capabilities of the machine.
+// Ready describes the machine and its capabilities at connection time.
 type Ready struct {
-	OS               string   `json:"os"`
-	Arch             string   `json:"arch"`
-	Home             string   `json:"home,omitempty"`
-	Workspace        string   `json:"workspace,omitempty"`
-	Version          string   `json:"version,omitempty"`
-	CanSelfUpdate    bool     `json:"canSelfUpdate,omitzero"`
-	SelfUpdateReason string   `json:"selfUpdateReason,omitempty"`
-	Capabilities     []string `json:"capabilities,omitempty"`
-	AcpHostKey       string   `json:"acpHostKey,omitempty"`
+	OS               string        `json:"os"`
+	Arch             string        `json:"arch"`
+	Home             string        `json:"home,omitempty"`
+	Workspace        string        `json:"workspace,omitempty"`
+	Version          string        `json:"version,omitempty"`
+	CanSelfUpdate    bool          `json:"canSelfUpdate,omitzero"`
+	SelfUpdateReason string        `json:"selfUpdateReason,omitempty"`
+	Capabilities     []string      `json:"capabilities,omitempty"`
+	AcpHostKey       string        `json:"acpHostKey,omitempty"`
+	AcpClis          []acpproc.CLI `json:"acpClis,omitempty"`
 }
 
 func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }
