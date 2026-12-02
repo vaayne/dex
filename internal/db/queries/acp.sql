@@ -32,6 +32,9 @@ SELECT * FROM acp_attempts WHERE submission_id = ?;
 -- name: ClaimAcpAttempt :exec
 INSERT INTO acp_attempts (submission_id) VALUES (?);
 
+-- name: RejectAcpAttempt :exec
+INSERT INTO acp_attempts (submission_id, failure) VALUES (?, ?);
+
 -- name: FinishAcpAttempt :execrows
 UPDATE acp_attempts SET answer = @answer, failure = @failure
 WHERE submission_id = @submission_id AND answer IS NULL AND failure IS NULL;

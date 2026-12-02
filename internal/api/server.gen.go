@@ -2113,7 +2113,7 @@ type Provider struct {
 	Api     string `json:"api"`
 	BaseUrl string `json:"baseUrl"`
 
-	// Command Local executable for an ACP provider.
+	// Command Executable for an ACP provider.
 	Command *string `json:"command,omitempty"`
 
 	// Error Why the engine could not list this provider's models.
@@ -2127,6 +2127,9 @@ type Provider struct {
 	// Models The enabled model IDs; empty enables all models that the endpoint lists.
 	Models []string `json:"models"`
 	Name   string   `json:"name"`
+
+	// RunnerId Runner for an ACP provider. Empty selects Local.
+	RunnerId *string `json:"runnerId,omitempty"`
 }
 
 // ProviderInfo defines model for ProviderInfo.
@@ -2144,12 +2147,15 @@ type ProviderInput struct {
 	ApiKey  *string `json:"apiKey,omitempty"`
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
-	// Command Local executable for an ACP provider.
+	// Command Executable for an ACP provider.
 	Command *string `json:"command,omitempty"`
 
 	// Models The enabled model IDs. Empty enables all models that the endpoint lists.
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
+
+	// RunnerId Runner for an ACP provider. Empty selects Local.
+	RunnerId *string `json:"runnerId,omitempty"`
 }
 
 // ProviderModel defines model for ProviderModel.
@@ -2173,11 +2179,14 @@ type ProviderModelsInput struct {
 	// BaseUrl Required for HTTP providers.
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
-	// Command Local executable for an ACP provider.
+	// Command Executable for an ACP provider.
 	Command *string `json:"command,omitempty"`
 
 	// ProviderId A saved custom provider whose key to use when apiKey is empty.
 	ProviderId *string `json:"providerId,omitempty"`
+
+	// RunnerId Runner for an ACP probe. Empty selects Local.
+	RunnerId *string `json:"runnerId,omitempty"`
 }
 
 // QuietHours A daily window in local time. Set both times to an empty string to turn it off.

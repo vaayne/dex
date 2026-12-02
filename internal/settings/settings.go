@@ -65,6 +65,7 @@ type Provider struct {
 	BaseURL  string           `json:"baseUrl"`
 	APIKey   string           `json:"apiKey,omitempty"`
 	Command  string           `json:"command,omitempty"`
+	RunnerID string           `json:"runnerId,omitempty"`
 	KeySet   bool             `json:"keySet"`
 	Models   []string         `json:"models"`
 	ACPModes []engine.ACPMode `json:"acpModes,omitempty"`
@@ -147,7 +148,7 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	}
 	return Provider{
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
-		Command: r.Command, ModelCount: count, Error: msg, ACPModes: s.catalog.ACPModes(r.ID),
+		Command: r.Command, RunnerID: r.RunnerID, ModelCount: count, Error: msg, ACPModes: s.catalog.ACPModes(r.ID),
 	}
 }
 
@@ -208,7 +209,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	}
 	i := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == p.ID })
 	if p.API != "acp" {
-		p.Command = ""
+		p.Command, p.RunnerID = "", ""
 	}
 	if p.API == "" {
 		if i < 0 {
@@ -226,7 +227,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 			return Provider{}, fmt.Errorf("%w: %q is a built-in provider; choose another ID", ErrInvalid, p.ID)
 		}
 		if p.API == "acp" {
-			if err := checkCommand(&p); err != nil {
+			if err := s.checkACP(ctx, &p); err != nil {
 				return Provider{}, err
 			}
 			p.BaseURL, p.APIKey = "", ""
@@ -251,7 +252,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	}
 	row := sqlc.UpsertProviderParams{
 		ID: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, ApiKey: p.APIKey,
-		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt, Command: p.Command,
+		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID,
 	}
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
@@ -285,7 +286,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 		return nil, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)
 	}
 	if p.API == "acp" {
-		if err := checkCommand(&p); err != nil {
+		if err := s.checkACP(ctx, &p); err != nil {
 			return nil, err
 		}
 	} else if err := checkBaseURL(p.BaseURL); err != nil {
@@ -301,7 +302,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 			return nil, err
 		}
 	}
-	models, err := s.catalog.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command})
+	models, err := s.catalog.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command, RunnerID: p.RunnerID})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -332,7 +333,7 @@ func (s *Service) RegisterProviders(ctx context.Context) (*engine.Discovery, err
 	}
 	providers := make([]engine.ProviderSettings, len(rows))
 	for i, r := range rows {
-		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, Models: splitModels(r.Models)}
+		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, RunnerID: r.RunnerID, Models: splitModels(r.Models)}
 	}
 	discovery, err := s.catalog.ConfigureAsync(ctx, providers)
 	if err == nil {
@@ -364,6 +365,19 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 		}
 	}
 	return speech.Endpoint{URL: row.BaseUrl, APIKey: key}, nil
+}
+
+func (s *Service) checkACP(ctx context.Context, p *Provider) error {
+	if p.RunnerID != "" && p.RunnerID != runner.LocalID {
+		r, err := s.q.GetRunner(ctx, p.RunnerID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if r.Kind != string(runner.KindRunner) {
+			return fmt.Errorf("%w: ACP is not supported on this Runner", ErrInvalid)
+		}
+	}
+	return checkCommand(p)
 }
 
 func checkCommand(p *Provider) error {

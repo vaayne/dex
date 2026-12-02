@@ -5030,7 +5030,11 @@ components:
         baseUrl: { type: string }
         command: {
           type: string,
-          description: Local executable for an ACP provider.,
+          description: Executable for an ACP provider.,
+        }
+        runnerId: {
+          type: string,
+          description: Runner for an ACP provider. Empty selects Local.,
         }
         keySet: { type: boolean }
         models:
@@ -5056,7 +5060,11 @@ components:
         baseUrl: { type: string }
         command: {
           type: string,
-          description: Local executable for an ACP provider.,
+          description: Executable for an ACP provider.,
+        }
+        runnerId: {
+          type: string,
+          description: Runner for an ACP provider. Empty selects Local.,
         }
         apiKey:
           type: string
@@ -5079,7 +5087,11 @@ components:
         baseUrl: { type: string, description: Required for HTTP providers. }
         command: {
           type: string,
-          description: Local executable for an ACP provider.,
+          description: Executable for an ACP provider.,
+        }
+        runnerId: {
+          type: string,
+          description: Runner for an ACP probe. Empty selects Local.,
         }
         apiKey:
           type: string

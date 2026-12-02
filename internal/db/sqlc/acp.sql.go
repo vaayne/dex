@@ -172,6 +172,20 @@ func (q *Queries) PinAcpSession(ctx context.Context, arg PinAcpSessionParams) er
 	return err
 }
 
+const rejectAcpAttempt = `-- name: RejectAcpAttempt :exec
+INSERT INTO acp_attempts (submission_id, failure) VALUES (?, ?)
+`
+
+type RejectAcpAttemptParams struct {
+	SubmissionID string         `json:"submission_id"`
+	Failure      sql.NullString `json:"failure"`
+}
+
+func (q *Queries) RejectAcpAttempt(ctx context.Context, arg RejectAcpAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, rejectAcpAttempt, arg.SubmissionID, arg.Failure)
+	return err
+}
+
 const setAcpProcessGroup = `-- name: SetAcpProcessGroup :execrows
 UPDATE acp_bindings SET process_group = ?1
 WHERE session_id = ?2 AND process_group = ?3

@@ -12,6 +12,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
 // DetectedCLI describes a known local ACP CLI and its executable, if present.
@@ -74,7 +75,7 @@ func (c *Catalog) acpPath(cwd string) []string {
 	return append(acpproc.ExecutablePath(login, cwd), acpproc.ExecutablePath(base, cwd)...)
 }
 
-// IsACP reports whether the catalog has a local ACP provider with this ID.
+// IsACP reports whether the catalog has an ACP provider with this ID.
 func (c *Catalog) IsACP(providerID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -82,7 +83,7 @@ func (c *Catalog) IsACP(providerID string) bool {
 	return p != nil && p.settings.API == "acp"
 }
 
-// ACPProvider returns a copy of a registered local ACP provider's settings.
+// ACPProvider returns a copy of a registered ACP provider's settings.
 func (c *Catalog) ACPProvider(providerID string) (ProviderSettings, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -118,13 +119,13 @@ func streamACP(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.
 }
 
 func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
-	session, err := probeACP(ctx, p.Command, c.acpPath(""))
+	session, err := c.probeACP(ctx, p)
 	if err != nil {
 		return nil, nil, err
 	}
 	var models []*ai.Model
 	addModel := func(id, name string) {
-		if id == "" {
+		if id == "" || p.remoteACP() && len(p.Models) > 0 && !slices.Contains(p.Models, id) {
 			return
 		}
 		m := customModel(p, id)
@@ -163,36 +164,70 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 	return models, modes, nil
 }
 
-func probeACP(ctx context.Context, command string, path []string) (acpSessionResult, error) {
-	var session acpSessionResult
-	program, err := acpproc.FindProgram(command, path)
+func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpSessionResult, error) {
+	if settings.remoteACP() {
+		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the Runner"))
+		defer cancel()
+		launcher, err := c.remoteAcpLauncher(ctx, settings.RunnerID)
+		if err != nil {
+			return acpSessionResult{}, err
+		}
+		cwd, cleanup, err := acpProbeTempDir(ctx, launcher)
+		if err != nil {
+			return acpSessionResult{}, err
+		}
+		defer cleanup()
+		cwd, err = launcher.directory(ctx, cwd)
+		if err != nil {
+			return acpSessionResult{}, remoteAcpPathError(err, "The ACP probe directory is unavailable on the Runner.")
+		}
+		return probeAcpSession(ctx, launcher, AcpBinding{Command: settings.Command, Cwd: cwd}, true)
+	}
+
+	path := c.acpPath("")
+	program, err := acpproc.FindProgram(settings.Command, path)
 	if err != nil {
-		return session, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
+		return acpSessionResult{}, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
 	}
 	cwd, err := os.MkdirTemp("", "dex-acp-probe-*")
 	if err != nil {
-		return session, &privateError{message: "cannot create an ACP probe directory", cause: err}
+		return acpSessionResult{}, &privateError{message: "cannot create an ACP probe directory", cause: err}
 	}
 	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the host"))
-	defer cancel()
 	env := []string{"PATH=" + strings.Join(path, string(os.PathListSeparator))}
 	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "TMPDIR"} {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)
 		}
 	}
-	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: acpproc.Args(program), Cwd: cwd, Env: env, NewSession: true})
+	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the host"))
+	defer cancel()
+	return probeAcpSession(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Cwd: cwd}, false)
+}
+
+func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBinding, remote bool) (acpSessionResult, error) {
+	var session acpSessionResult
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	proc, err := launcher.start(ctx, binding)
 	if err != nil {
 		if ctx.Err() != nil {
 			return session, context.Cause(ctx)
 		}
-		return session, &privateError{message: "cannot start the ACP executable; check that it runs on the host", cause: err}
+		message := "cannot start the ACP executable; check that it runs on the host"
+		if remote {
+			message = remoteAcpStartFailure(err)
+		}
+		return session, &privateError{message: message, cause: err}
 	}
-	defer proc.Stop(false)
+	defer proc.stop(false)
 
-	p := acpRPC{out: proc.Stdin, in: bufio.NewReader(proc.Stdout), cancel: cancel}
+	host, cliHost := "the host", "the Dex host"
+	if remote {
+		host, cliHost = "the Runner", "the Runner"
+	}
+	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
 	err = p.initialize()
 	if errors.Is(err, errAcpPermission) {
 		return session, errors.New(acpFailure(err, ""))
@@ -201,18 +236,23 @@ func probeACP(ctx context.Context, command string, path []string) (acpSessionRes
 		return session, context.Cause(ctx)
 	}
 	if err != nil {
-		return session, &privateError{message: acpFailure(err, "invalid ACP initialize response; check the CLI and its login on the host"), cause: err}
+		if remote && errors.Is(err, outbound.ErrUnknown) {
+			return session, &privateError{message: "The Runner connection ended during ACP model discovery.", cause: err}
+		}
+		return session, &privateError{message: acpFailure(err, "invalid ACP initialize response; check the CLI and its login on "+host), cause: err}
 	}
-	err = p.call(2, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &session, nil)
+	err = p.call(2, "session/new", map[string]any{"cwd": binding.Cwd, "mcpServers": []any{}}, &session, nil)
 	switch {
 	case errors.Is(err, errAcpPermission):
 		return session, &privateError{message: acpFailure(err, ""), cause: err}
 	case ctx.Err() != nil:
 		return session, context.Cause(ctx)
 	case acpErrorCode(err) == -32000:
-		return session, &privateError{message: acpLoginRequired, cause: err}
+		return session, &privateError{message: acpLoginMessage(remote), cause: err}
+	case remote && errors.Is(err, outbound.ErrUnknown):
+		return session, &privateError{message: "The Runner connection ended during ACP model discovery.", cause: err}
 	case err != nil:
-		return session, &privateError{message: "Could not open an ACP session for model discovery. Check the CLI on the Dex host.", cause: err}
+		return session, &privateError{message: "Could not open an ACP session for model discovery. Check the CLI on " + cliHost + ".", cause: err}
 	case !session.validID():
 		return session, errors.New("invalid ACP session ID in model discovery response")
 	default:
