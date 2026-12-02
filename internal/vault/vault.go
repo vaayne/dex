@@ -2,9 +2,12 @@
 package vault
 
 import (
+	"bytes"
 	"cmp"
+	"context"
+	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -13,12 +16,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"filippo.io/age"
+
+	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
 var namePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -37,64 +43,121 @@ type Metadata struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// entry is the plaintext form of a legacy age file value and of a decrypted row.
 type entry struct {
 	Value     string    `json:"value"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Entry kinds in vault_entries.
+const (
+	kindDex        = "dex"
+	kindAgent      = "agent"
+	kindCredential = "credential"
+	kindMCP        = "mcp"
+)
+
+// Store keeps age-encrypted values in control.sqlite. The age identity stays in
+// <data dir>/vault/identity.txt, so a copy of the database alone grants nothing.
 type Store struct {
-	dir string
-	mu  sync.Mutex
+	conn *sql.DB
+	q    *sqlc.Queries
+	dir  string
+
+	mu       sync.Mutex // guards identity creation and the cached identity
+	identity *age.X25519Identity
 }
 
-func New(dataDir string) *Store { return &Store{dir: filepath.Join(dataDir, "vault")} }
-
-func (s *Store) Paths(botID string) []string {
-	return []string{filepath.Join(s.dir, "dex.age"), filepath.Join(s.dir, "agent-"+botID+".age")}
+func New(conn *sql.DB, dataDir string) *Store {
+	return &Store{conn: conn, q: sqlc.New(conn), dir: filepath.Join(dataDir, "vault")}
 }
 
-func (s *Store) Load(botID string) (Snapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	paths := s.Paths(botID)
-	wide, err := s.read(paths[0])
+// Stamp changes after every write to a dex or agent entry. Credential and MCP grant writes do not
+// change it. A read error returns a unique value, so the caller treats its resources as stale.
+func (s *Store) Stamp(ctx context.Context) string {
+	if s == nil {
+		return ""
+	}
+	rev, err := s.q.VaultRevision(ctx)
+	if err != nil {
+		return "vault-error:" + rand.Text()
+	}
+	return "vault:" + strconv.FormatInt(rev, 10)
+}
+
+// Load reads the dex level and the bot level. A nil Store has no entries, like a nil MCP store.
+func (s *Store) Load(ctx context.Context, botID string) (Snapshot, error) {
+	if s == nil {
+		return Snapshot{}, nil
+	}
+	wide, err := s.read(ctx, s.q, kindDex, "")
 	if err != nil {
 		return Snapshot{}, err
 	}
-	narrow, err := s.read(paths[1])
+	narrow, err := s.read(ctx, s.q, kindAgent, botID)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	return snapshot(wide, narrow), nil
 }
 
-func (s *Store) Edit(botID, scope, name string, value *string) error {
-	if !namePattern.MatchString(name) || (scope != "dex" && scope != "agent") || (value != nil && strings.ContainsRune(*value, 0)) {
+func (s *Store) Edit(ctx context.Context, botID, scope, name string, value *string) error {
+	if !namePattern.MatchString(name) || (scope != kindDex && scope != kindAgent) || (value != nil && strings.ContainsRune(*value, 0)) {
 		return ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	paths := s.Paths(botID)
-	path := paths[0]
-	if scope == "agent" {
-		path = paths[1]
+	owner := ""
+	if scope == kindAgent {
+		owner = botID
 	}
-	return s.edit(path, name, value)
+	return s.edit(ctx, scope, owner, name, value, true)
+}
+
+func (s *Store) edit(ctx context.Context, kind, owner, name string, value *string, bump bool) error {
+	var ciphertext []byte
+	if value != nil {
+		var err error
+		if ciphertext, err = s.encrypt(ctx, *value); err != nil {
+			return err
+		}
+	}
+	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		changed := int64(1)
+		if value == nil {
+			var err error
+			changed, err = q.VaultDeleteEntry(ctx, sqlc.VaultDeleteEntryParams{Kind: kind, Owner: owner, Name: name})
+			if err != nil {
+				return err
+			}
+		} else if err := q.VaultUpsertEntry(ctx, sqlc.VaultUpsertEntryParams{Kind: kind, Owner: owner, Name: name, Ciphertext: ciphertext, UpdatedAt: time.Now().UnixMilli()}); err != nil {
+			return err
+		}
+		if changed == 0 || !bump {
+			return nil
+		}
+		return q.VaultBumpRevision(ctx)
+	})
+}
+
+func (s *Store) inTx(ctx context.Context, write func(*sqlc.Queries) error) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := write(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Credential reads a control-service credential. Tools and the vault UI cannot resolve these entries.
-func (s *Store) Credential(name string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := s.read(filepath.Join(s.dir, "credentials.age"))
-	return entries[name].Value, err
+func (s *Store) Credential(ctx context.Context, name string) (string, error) {
+	return s.get(ctx, kindCredential, "", name)
 }
 
 // Credentials reads the selected control-service credentials from one snapshot.
-func (s *Store) Credentials(names []string) (map[string]*string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := s.read(filepath.Join(s.dir, "credentials.age"))
+func (s *Store) Credentials(ctx context.Context, names []string) (map[string]*string, error) {
+	entries, err := s.read(ctx, s.q, kindCredential, "")
 	if err != nil {
 		return nil, err
 	}
@@ -110,167 +173,233 @@ func (s *Store) Credentials(names []string) (map[string]*string, error) {
 }
 
 // EditCredential changes a control-service credential outside the tool vault scopes.
-func (s *Store) EditCredential(name string, value *string) error {
-	return s.EditCredentials(map[string]*string{name: value})
+func (s *Store) EditCredential(ctx context.Context, name string, value *string) error {
+	return s.edit(ctx, kindCredential, "", name, value, false)
 }
 
-// EditCredentials changes a set of control-service credentials in one encrypted file write.
-func (s *Store) EditCredentials(changes map[string]*string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	path := filepath.Join(s.dir, "credentials.age")
-	entries, err := s.read(path)
-	if err != nil {
-		return err
-	}
-	changed := false
+// CredentialChanges holds encrypted credential writes. Prepare them before a transaction opens,
+// because encryption can create the identity file. Apply them with the transaction's queries.
+type CredentialChanges struct {
+	puts    map[string][]byte
+	deletes []string
+	at      int64
+}
+
+// PrepareCredentials encrypts the new values. A nil value deletes the credential.
+func (s *Store) PrepareCredentials(ctx context.Context, changes map[string]*string) (CredentialChanges, error) {
+	c := CredentialChanges{puts: map[string][]byte{}, at: time.Now().UnixMilli()}
 	for name, value := range changes {
-		if value != nil {
-			entries[name] = entry{Value: *value, UpdatedAt: time.Now().UTC()}
-			changed = true
-		} else if _, ok := entries[name]; ok {
-			delete(entries, name)
-			changed = true
+		if value == nil {
+			c.deletes = append(c.deletes, name)
+			continue
 		}
+		ciphertext, err := s.encrypt(ctx, *value)
+		if err != nil {
+			return CredentialChanges{}, err
+		}
+		c.puts[name] = ciphertext
 	}
-	if !changed {
-		return nil
-	}
-	return s.write(path, entries)
+	return c, nil
 }
 
-func (s *Store) edit(path, name string, value *string) error {
-	entries, err := s.read(path)
+// Apply writes the changes through q, usually inside the caller's transaction.
+func (c CredentialChanges) Apply(ctx context.Context, q *sqlc.Queries) error {
+	for name, ciphertext := range c.puts {
+		if err := q.VaultUpsertEntry(ctx, sqlc.VaultUpsertEntryParams{Kind: kindCredential, Name: name, Ciphertext: ciphertext, UpdatedAt: c.at}); err != nil {
+			return err
+		}
+	}
+	for _, name := range c.deletes {
+		if _, err := q.VaultDeleteEntry(ctx, sqlc.VaultDeleteEntryParams{Kind: kindCredential, Name: name}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteCredentials removes credentials through q, usually inside the caller's transaction.
+// Empty names are skipped.
+func DeleteCredentials(ctx context.Context, q *sqlc.Queries, names ...string) error {
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, err := q.VaultDeleteEntry(ctx, sqlc.VaultDeleteEntryParams{Kind: kindCredential, Name: name}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EditCredentials changes a set of control-service credentials in one transaction.
+func (s *Store) EditCredentials(ctx context.Context, changes map[string]*string) error {
+	prepared, err := s.PrepareCredentials(ctx, changes)
 	if err != nil {
 		return err
 	}
-	if value == nil {
-		if _, ok := entries[name]; !ok {
-			return nil
-		}
-		delete(entries, name)
-	} else {
-		entries[name] = entry{Value: *value, UpdatedAt: time.Now().UTC()}
-	}
-	return s.write(path, entries)
+	return s.inTx(ctx, func(q *sqlc.Queries) error { return prepared.Apply(ctx, q) })
 }
 
 // MCPGrant stores credentials apart from the user vault and its reference resolver.
-func (s *Store) MCPGrant(key [32]byte) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := s.read(s.mcpPath(key))
-	return entries["grant"].Value, err
+func (s *Store) MCPGrant(ctx context.Context, key [32]byte) (string, error) {
+	return s.get(ctx, kindMCP, "", hex.EncodeToString(key[:]))
 }
 
-func (s *Store) SaveMCPGrant(key [32]byte, value string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.write(s.mcpPath(key), map[string]entry{"grant": {Value: value, UpdatedAt: time.Now().UTC()}})
-}
-
-func (s *Store) mcpPath(key [32]byte) string {
-	return filepath.Join(s.dir, "mcp-"+hex.EncodeToString(key[:])+".age")
+func (s *Store) SaveMCPGrant(ctx context.Context, key [32]byte, value string) error {
+	return s.edit(ctx, kindMCP, "", hex.EncodeToString(key[:]), &value, false)
 }
 
 // Exact reads a secret at one level. Bot entries cannot change shared clients.
-func (s *Store) Exact(botID, name string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	path := s.Paths(botID)[0]
+func (s *Store) Exact(ctx context.Context, botID, name string) (string, error) {
+	kind := kindDex
 	if botID != "" {
-		path = s.Paths(botID)[1]
+		kind = kindAgent
 	}
-	entries, err := s.read(path)
+	value, err := s.get(ctx, kind, botID, name)
 	if err != nil {
 		return "", err
 	}
-	if e, ok := entries[name]; ok && e.Value != "" {
-		return e.Value, nil
+	if value == "" {
+		return "", &MissingError{Name: name}
 	}
-	return "", &MissingError{Name: name}
+	return value, nil
 }
 
-func (s *Store) write(path string, entries map[string]entry) error {
-	identity, err := s.identity(true)
-	if err != nil {
-		return err
+// get returns "" for a missing entry.
+func (s *Store) get(ctx context.Context, kind, owner, name string) (string, error) {
+	row, err := s.q.VaultGetEntry(ctx, sqlc.VaultGetEntryParams{Kind: kind, Owner: owner, Name: name})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return atomicFile(path, func(w io.Writer) error {
-		out, err := age.Encrypt(w, identity.Recipient())
+	if err != nil {
+		return "", err
+	}
+	return s.decrypt(ctx, row.Ciphertext)
+}
+
+func (s *Store) read(ctx context.Context, q *sqlc.Queries, kind, owner string) (map[string]entry, error) {
+	rows, err := q.VaultListEntries(ctx, sqlc.VaultListEntriesParams{Kind: kind, Owner: owner})
+	if err != nil {
+		return nil, err
+	}
+	entries := make(map[string]entry, len(rows))
+	for _, row := range rows {
+		value, err := s.decrypt(ctx, row.Ciphertext)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return errors.Join(json.MarshalWrite(out, entries), out.Close())
-	})
-}
-
-func (s *Store) read(path string) (map[string]entry, error) {
-	entries := map[string]entry{}
-	file, err := os.Open(path) //nolint:gosec // The store selects vault paths.
-	if errors.Is(err, os.ErrNotExist) {
-		return entries, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	identity, err := s.identity(false)
-	if err != nil {
-		return nil, err
-	}
-	plain, err := age.Decrypt(file, identity)
-	if err != nil {
-		return nil, fmt.Errorf("decrypt vault: %w", err)
-	}
-	if err := json.UnmarshalRead(plain, &entries); err != nil {
-		return nil, errors.New("invalid encrypted vault data")
+		entries[row.Name] = entry{Value: value, UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC()}
 	}
 	return entries, nil
 }
 
-func (s *Store) identity(create bool) (*age.X25519Identity, error) {
-	path := filepath.Join(s.dir, "identity.txt")
-	text, err := os.ReadFile(path) //nolint:gosec // Fixed identity path.
-	if err == nil {
-		identity, err := age.ParseX25519Identity(strings.TrimSpace(string(text)))
-		if err != nil {
-			return nil, errors.New("invalid vault identity")
-		}
-		return identity, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	if !create {
-		return nil, errors.New("vault identity is missing")
-	}
-	// Do not generate a replacement key for a copy with encrypted values.
-	files, err := os.ReadDir(s.dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	for _, file := range files {
-		if strings.HasSuffix(file.Name(), ".age") {
-			return s.identity(false)
-		}
-	}
-	identity, err := age.GenerateX25519Identity()
+func (s *Store) encrypt(ctx context.Context, value string) ([]byte, error) {
+	identity, err := s.loadIdentity(ctx, true)
 	if err != nil {
 		return nil, err
 	}
-	err = writeTempFile(path, func(w io.Writer) error {
+	var buf bytes.Buffer
+	out, err := age.Encrypt(&buf, identity.Recipient())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.WriteString(out, value); err != nil {
+		return nil, err
+	}
+	if err := out.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Store) decrypt(ctx context.Context, ciphertext []byte) (string, error) {
+	identity, err := s.loadIdentity(ctx, false)
+	if err != nil {
+		return "", err
+	}
+	plain, err := age.Decrypt(bytes.NewReader(ciphertext), identity)
+	if err != nil {
+		return "", fmt.Errorf("decrypt vault: %w", err)
+	}
+	value, err := io.ReadAll(plain)
+	if err != nil {
+		return "", fmt.Errorf("decrypt vault: %w", err)
+	}
+	return string(value), nil
+}
+
+// loadIdentity returns the cached identity. With create set, it generates a key only when no
+// encrypted value exists, so a copy of the data never gets a replacement key.
+func (s *Store) loadIdentity(ctx context.Context, create bool) (*age.X25519Identity, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.identity != nil {
+		return s.identity, nil
+	}
+	identity, err := s.readIdentity()
+	if err == nil {
+		s.identity = identity
+		return identity, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) || !create {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New("vault identity is missing")
+		}
+		return nil, err
+	}
+	if err := s.requireNoEncryptedValues(ctx); err != nil {
+		// Another Store may have created the key and a value after the first read.
+		if identity, rerr := s.readIdentity(); rerr == nil {
+			s.identity = identity
+			return identity, nil
+		}
+		return nil, err
+	}
+	identity, err = age.GenerateX25519Identity()
+	if err != nil {
+		return nil, err
+	}
+	err = writeTempFile(filepath.Join(s.dir, "identity.txt"), func(w io.Writer) error {
 		_, err := io.WriteString(w, identity.String()+"\n")
 		return err
 	}, os.Link)
 	if errors.Is(err, os.ErrExist) {
-		return s.identity(false)
+		// Another process won the race. Use its key.
+		identity, err = s.readIdentity()
 	}
-	return identity, err
+	if err != nil {
+		return nil, err
+	}
+	s.identity = identity
+	return identity, nil
 }
 
-func atomicFile(path string, write func(io.Writer) error) error {
-	return writeTempFile(path, write, os.Rename)
+// readIdentity wraps os.ErrNotExist when the file is missing.
+func (s *Store) readIdentity() (*age.X25519Identity, error) {
+	text, err := os.ReadFile(filepath.Join(s.dir, "identity.txt")) //nolint:gosec // Fixed identity path.
+	if err != nil {
+		return nil, err
+	}
+	identity, err := age.ParseX25519Identity(strings.TrimSpace(string(text)))
+	if err != nil {
+		return nil, errors.New("invalid vault identity")
+	}
+	return identity, nil
+}
+
+func (s *Store) requireNoEncryptedValues(ctx context.Context) error {
+	count, err := s.q.VaultCountEntries(ctx)
+	if err != nil {
+		return err
+	}
+	legacy, err := s.legacyFiles()
+	if err != nil {
+		return err
+	}
+	if count != 0 || len(legacy) != 0 {
+		return errors.New("vault identity is missing")
+	}
+	return nil
 }
 
 func writeTempFile(path string, write func(io.Writer) error, publish func(string, string) error) error {

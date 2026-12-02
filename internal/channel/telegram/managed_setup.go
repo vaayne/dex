@@ -18,6 +18,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/vault"
 )
 
 // Keep the account ID before the first colon for existing channel identity queries.
@@ -51,7 +52,7 @@ func (s *SetupService) LoadManager(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	token, err := s.vault.Credential(ref)
+	token, err := s.vault.Credential(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -90,21 +91,18 @@ func (s *SetupService) SetManager(ctx context.Context, token string) error {
 		return err
 	}
 	var ref string
+	var credential vault.CredentialChanges
 	if manager != nil {
 		if err := s.checkTelegramAccount(ctx, "", strconv.FormatInt(manager.id, 10)); err != nil {
 			return err
 		}
 		ref = "telegram-manager-" + uuid.NewV7().String()
-		if err := s.vault.EditCredential(ref, &token); err != nil {
+		// Encrypt before the transaction opens. The credential commits with the setting.
+		credential, err = s.vault.PrepareCredentials(ctx, map[string]*string{ref: &token})
+		if err != nil {
 			return err
 		}
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			s.forgetTelegramCredential(ref)
-		}
-	}()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -122,15 +120,21 @@ func (s *SetupService) SetManager(ctx context.Context, token string) error {
 	if err := q.CancelAllTelegramManagedSetups(ctx); err != nil {
 		return err
 	}
+	if manager != nil {
+		if err := credential.Apply(ctx, q); err != nil {
+			return err
+		}
+	}
+	if err := vault.DeleteCredentials(ctx, q, oldRef); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	committed = true
 	if s.manager != nil && s.manager.stopPoll != nil {
 		s.manager.stopPoll()
 	}
 	s.manager = manager
-	s.forgetTelegramCredential(oldRef)
 	return nil
 }
 
@@ -372,15 +376,12 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		return err
 	}
 	cfg.Webhook = WebhookConfig{URL: saved.WebhookUrl, SecretToken: saved.WebhookSecret}
-	if err := s.vault.EditCredential(ref, &token); err != nil {
+	// Encrypt before the transaction opens. The credential commits with the channel settings.
+	credential, err := s.vault.PrepareCredentials(ctx, map[string]*string{ref: &token})
+	if err != nil {
 		return s.failManagedSetup(ctx, row.ID)
 	}
 	committed := false
-	defer func() {
-		if !committed {
-			s.forgetTelegramCredential(ref)
-		}
-	}()
 	if saved.WebhookUrl != "" && !strings.HasPrefix(saved.Token, account+":") {
 		old, err := s.Config(ctx, row.BotID)
 		if err != nil {
@@ -397,8 +398,6 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 			return s.failManagedSetup(ctx, row.ID)
 		}
 	}
-	// Vault writes are atomic but cannot join SQLite transactions. A crash before commit can
-	// leave an unused vault entry; a committed channel always has its credential.
 	var changed int64
 	err = db.WriteActiveChannel(ctx, s.db, row.BotID, func(q *sqlc.Queries) error {
 		var err error
@@ -410,7 +409,16 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 			BotID: row.BotID, Token: ref, AllowedUsers: strconv.FormatInt(row.OwnerID, 10), Options: options,
 			WebhookUrl: cfg.Webhook.URL, WebhookSecret: cfg.Webhook.SecretToken,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		if err := credential.Apply(ctx, q); err != nil {
+			return err
+		}
+		if !strings.Contains(saved.Token, telegramVaultMarker) {
+			return nil
+		}
+		return vault.DeleteCredentials(ctx, q, saved.Token)
 	})
 	if errors.Is(err, db.ErrBotArchived) {
 		return nil
@@ -422,9 +430,6 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 	s.onChange(row.BotID, nil)
 	if db.CanStartChannel(ctx, s.q, row.BotID) {
 		s.onChange(row.BotID, &cfg)
-	}
-	if strings.Contains(saved.Token, telegramVaultMarker) {
-		s.forgetTelegramCredential(saved.Token)
 	}
 	return nil
 }
@@ -438,12 +443,4 @@ func (s *SetupService) checkTelegramAccount(ctx context.Context, botID, account 
 		return err
 	}
 	return fmt.Errorf("%w: telegram is used by bot %q (%s)", ErrCredentialInUse, owner.Name, owner.ID)
-}
-
-func (s *SetupService) forgetTelegramCredential(ref string) {
-	if ref != "" {
-		if err := s.vault.EditCredential(ref, nil); err != nil {
-			slog.Warn("telegram: could not remove unused vault credential")
-		}
-	}
 }

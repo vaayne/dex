@@ -72,8 +72,8 @@ func (e serverEntry) grantKey() [32]byte {
 
 func (e serverEntry) grantBinding() string { return e.config.OAuthID + "\x00" + e.config.URL }
 
-func (e serverEntry) loadGrant(v *vault.Store) (*mcpGrant, error) {
-	raw, err := v.MCPGrant(e.grantKey())
+func (e serverEntry) loadGrant(ctx context.Context, v *vault.Store) (*mcpGrant, error) {
+	raw, err := v.MCPGrant(ctx, e.grantKey())
 	if err != nil || raw == "" {
 		return nil, err
 	}
@@ -87,12 +87,12 @@ func (e serverEntry) loadGrant(v *vault.Store) (*mcpGrant, error) {
 	return &grant, nil
 }
 
-func (e serverEntry) saveGrant(v *vault.Store, g *mcpGrant) error {
+func (e serverEntry) saveGrant(ctx context.Context, v *vault.Store, g *mcpGrant) error {
 	raw, err := json.Marshal(g)
 	if err != nil {
 		return errors.New("cannot encode MCP grant")
 	}
-	if err := v.SaveMCPGrant(e.grantKey(), string(raw)); err != nil {
+	if err := v.SaveMCPGrant(ctx, e.grantKey(), string(raw)); err != nil {
 		return &privateError{message: "cannot save encrypted MCP grant", cause: err}
 	}
 	return nil
@@ -194,7 +194,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 			return fail("invalid MCP authorization server endpoint", err)
 		}
 	}
-	old, err := entry.loadGrant(a.vault)
+	old, err := entry.loadGrant(ctx, a.vault)
 	if err != nil {
 		return fail("cannot load the encrypted MCP grant", err)
 	}
@@ -214,7 +214,7 @@ func (a *Bots) StartMCPAuthorization(ctx context.Context, botID, scope, name, re
 	}
 	client := oauth.OAuthClientInformation{ClientID: cfg.ClientID, TokenEndpointAuthMethod: cfg.TokenEndpointAuthMethod}
 	if cfg.ClientSecret != "" {
-		if _, err := entry.clientSecret(a.vault); err != nil {
+		if _, err := entry.clientSecret(ctx, a.vault); err != nil {
 			return fail("add the OAuth client secret to the vault at the connection scope", err)
 		}
 	}
@@ -273,7 +273,7 @@ func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	options, err := g.tokenOptions(p.entry, a.vault)
+	options, err := g.tokenOptions(ctx, p.entry, a.vault)
 	if err != nil {
 		return err
 	}
@@ -294,7 +294,7 @@ func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, 
 		store.mu.Unlock()
 		return err
 	}
-	err = p.entry.saveGrant(a.vault, g)
+	err = p.entry.saveGrant(ctx, a.vault, g)
 	if err == nil {
 		store.revisions[p.entry.scopeID]++
 	}
@@ -306,11 +306,11 @@ func (a *Bots) FinishMCPAuthorization(ctx context.Context, p *MCPAuthorization, 
 	return nil
 }
 
-func (e serverEntry) clientSecret(v *vault.Store) (string, error) {
-	return v.Exact(e.scopeID, strings.TrimPrefix(e.config.OAuth.ClientSecret, "vault:"))
+func (e serverEntry) clientSecret(ctx context.Context, v *vault.Store) (string, error) {
+	return v.Exact(ctx, e.scopeID, strings.TrimPrefix(e.config.OAuth.ClientSecret, "vault:"))
 }
 
-func (g *mcpGrant) tokenOptions(entry serverEntry, v *vault.Store) (oauth.TokenRequestOptions, error) {
+func (g *mcpGrant) tokenOptions(ctx context.Context, entry serverEntry, v *vault.Store) (oauth.TokenRequestOptions, error) {
 	u, err := mcpOAuthURL(entry.config.URL)
 	if err != nil {
 		return oauth.TokenRequestOptions{}, err
@@ -318,7 +318,7 @@ func (g *mcpGrant) tokenOptions(entry serverEntry, v *vault.Store) (oauth.TokenR
 	client := g.Client
 	if entry.config.OAuth.ClientSecret != "" {
 		// A pre-registered secret remains in its original vault entry.
-		client.ClientSecret, err = entry.clientSecret(v)
+		client.ClientSecret, err = entry.clientSecret(ctx, v)
 		if err != nil {
 			return oauth.TokenRequestOptions{}, err
 		}

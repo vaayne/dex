@@ -117,6 +117,8 @@ source and its PNG in the same change.
   execution tables.
 - Each bot uses `<data dir>/agents/<id>/state.sqlite` and its own workspace.
   Stop dex before you copy a complete data directory for backup or inspection.
+- Vault values are in `control.sqlite` as age ciphertext. Keep
+  `<data dir>/vault/identity.txt` with any copy that must read them.
 
 ## More guides
 

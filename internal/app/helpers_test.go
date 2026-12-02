@@ -185,6 +185,18 @@ func controlWriteDB(t *testing.T, dir string) *sql.DB {
 	return conn
 }
 
+// corruptVault stores a bot level value that no identity can decrypt, and bumps the vault revision as a write would.
+func corruptVault(t *testing.T, dir, botID string) {
+	t.Helper()
+	conn := controlWriteDB(t, dir)
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO vault_entries (kind, owner, name, ciphertext, updated_at) VALUES ('agent', ?, 'CORRUPT', x'696e76616c6964', 1)`, botID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE vault_revision SET rev = rev + 1`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func sessionDB(t *testing.T, d *dex) *sql.DB {
 	t.Helper()
 	conn, err := sql.Open("sqlite", "file:"+filepath.Join(d.dataDir(t), "control.sqlite")+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")

@@ -152,16 +152,32 @@ and a Process's output file stay as written on the execution host. Masking
 does not hide encoded values, or block another process of the same user from
 reading a process environment. The vault is not a sandbox on the control host.
 
-The vault uses an age file for each level in `<data dir>/vault/`. Writes are
-serialized and replace each file atomically. dex creates `identity.txt` with
-mode `0600` on the first write. A copy without that identity cannot decrypt
-the files. A process that can read the identity and the encrypted files can
-read the vault. Keep the identity separate from any copy that must not grant
-access to secrets.
+The vault stores each value as age ciphertext in the `vault_entries` table of
+`control.sqlite`. Names, levels, and change times stay plain text, as in
+`secret_list` and the vault API. A write commits in one SQLite transaction. dex
+creates `<data dir>/vault/identity.txt` with mode `0600` on the first write.
+A copy of `control.sqlite` without that identity cannot decrypt the values.
+dex refuses to create a new identity while encrypted values exist. A process
+that can read the identity and the database can read the vault. Keep the
+identity separate from any copy that must not grant access to secrets. A
+`control.sqlite` backup contains the encrypted values, so a restore needs the
+original `identity.txt`.
 
-`credentials.age` uses the same identity. It holds control-service credentials,
-including the Telegram manager and managed bot tokens. Tool resolution and
-vault API routes do not read this file.
+The `credential` kind uses the same identity. It holds control-service
+credentials, including plugin Source secrets and the Telegram manager and
+managed bot tokens. The `mcp` kind holds MCP OAuth grants. Tool resolution and
+vault API routes do not read these kinds. Services write a credential in the
+same transaction as the business rows that refer to it, so no restore step is
+needed.
+
+Every write to a `dex` or `agent` value increases `vault_revision`. A bot reads
+that revision to decide whether its tool secrets are stale. Credential and MCP
+grant writes do not change it.
+
+Older builds stored one age file for each level in `<data dir>/vault/`. At
+start, dex imports `dex.age`, `agent-*.age`, `credentials.age`, and `mcp-*.age`
+in one transaction. Then it moves the files to `<data dir>/vault/imported/`.
+If the import fails, the files stay and dex does not start.
 
 Store secrets in the vault. Put other values in shell rc files or in the
 `env` of a call or MCP server.

@@ -148,13 +148,13 @@ var serverName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 var headerVar = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-func newBotExtensions(home, dataDir, botID string, handle runner.Handle, env *toolEnv) *botExtensions {
+func newBotExtensions(home, dataDir, botID string, handle runner.Handle, env *toolEnv, secrets *vault.Store) *botExtensions {
 	botDir := filepath.Join(dataDir, "agents", botID)
 	workspace := filepath.Join(botDir, "workspace")
 	if handle != nil {
 		workspace = handle.Workspace()
 	}
-	a := &botExtensions{env: env, home: home, botID: botID, botDir: botDir, vault: vault.New(dataDir), workspace: workspace, execHandle: handle, stores: map[string]*skillStore{}}
+	a := &botExtensions{env: env, home: home, botID: botID, botDir: botDir, vault: secrets, workspace: workspace, execHandle: handle, stores: map[string]*skillStore{}}
 	for _, l := range []ExtensionLevel{{"dex", dataDir}, {"agent", botDir}} {
 		l.Dir = canonicalExtensionPath(filepath.Join(l.Dir, ".agents"))
 		a.levels = append(a.levels, l)
@@ -171,7 +171,7 @@ func (a *Bots) SharedIntegrations(ctx context.Context) (SharedIntegrations, erro
 	}
 	servers := make([]McpServerInfo, 0, len(entries))
 	for _, entry := range entries {
-		entry.info.OAuth = entry.oauthStatus(a.vault)
+		entry.info.OAuth = entry.oauthStatus(ctx, a.vault)
 		// An inline vault reference can contain literal configuration values.
 		entry.info.VaultReferences = nil
 		servers = append(servers, entry.info)
@@ -409,8 +409,8 @@ func parseSkill(text, dirName string) (string, string, string) {
 }
 
 // stamp includes the revisions of the two MCP declaration levels.
-func (a *botExtensions) stamp() string {
-	return a.mcp.stamp(a.botID) + a.env.stamp() + fileStamp(slices.Values(a.vault.Paths(a.botID)))
+func (a *botExtensions) stamp(ctx context.Context) string {
+	return a.mcp.stamp(a.botID) + a.env.stamp() + a.vault.Stamp(ctx)
 }
 func (a *botExtensions) scan(ctx context.Context, base map[string]string, remoteEnv durableenv.ExecutionEnv) extensionScan {
 	s := extensionScan{
@@ -430,7 +430,7 @@ func (a *botExtensions) scan(ctx context.Context, base map[string]string, remote
 	if mcpErr == nil {
 		s.servers = servers
 		for _, entry := range servers {
-			entry.info.OAuth = entry.oauthStatus(a.vault)
+			entry.info.OAuth = entry.oauthStatus(ctx, a.vault)
 			s.info.Servers = append(s.info.Servers, entry.info)
 		}
 	}
@@ -466,7 +466,7 @@ func (a *botExtensions) Validate(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	if _, err := a.vault.Load(a.botID); err != nil {
+	if _, err := a.vault.Load(ctx, a.botID); err != nil {
 		return fmt.Errorf("%w: cannot open vault: %w", ErrInvalidInput, err)
 	}
 	base, _, _ := a.env.snapshot()
@@ -478,7 +478,7 @@ func (a *botExtensions) Validate(ctx context.Context) error {
 }
 func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 	// Take the stamp first, so that a change during the load makes the bot stale.
-	stamp := a.stamp()
+	stamp := a.stamp(ctx)
 	var remoteEnv durableenv.ExecutionEnv
 	if a.isRemote() {
 		var err error
@@ -487,7 +487,7 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 			return nil, err
 		}
 	}
-	secrets, err := a.vault.Load(a.botID)
+	secrets, err := a.vault.Load(ctx, a.botID)
 	if err != nil {
 		return nil, fmt.Errorf("load vault: %w", err)
 	}

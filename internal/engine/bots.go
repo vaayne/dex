@@ -131,7 +131,7 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: vault.New(config.DataDir), Catalog: newCatalog(config.FakeModel, config.FakeInputSuffix), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffix), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.onDiscoveryDone = func() {
 		bots.wakeReloads()
@@ -1230,9 +1230,8 @@ func (a *Bots) close(ctx context.Context) {
 }
 
 func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
-	files := newBotExtensions(a.config.Home, a.config.DataDir, botID, handle, a.env)
+	files := newBotExtensions(a.config.Home, a.config.DataDir, botID, handle, a.env, a.vault)
 	files.mcp = a.config.MCPServers
-	files.vault = a.vault
 	files.onSkillChange = func(scope string) { a.markExtensionChange(botID, scope, "skill write") }
 	for _, level := range files.levels {
 		files.stores[level.Scope] = a.skillStore(level)
@@ -1415,7 +1414,7 @@ func (a *Bots) Extensions(ctx context.Context, botID string) (ExtensionInfo, err
 				}
 			}
 		}
-		pending = pending || restoreMCP || a.files(botID, nil).stamp() != resource.loaded.stamp || (stampErr == nil && currentExec != resource.execStamp) || resource.envs.stale(ctx)
+		pending = pending || restoreMCP || a.files(botID, nil).stamp(ctx) != resource.loaded.stamp || (stampErr == nil && currentExec != resource.execStamp) || resource.envs.stale(ctx)
 	}
 	info.ReloadPending = pending
 	return info, nil
@@ -1461,7 +1460,7 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	defer a.end(botID)
 	files := a.files(botID, nil)
 	execStamp, _ := a.config.ExecEnv.Stamp(openCtx, botID, "")
-	stamp := files.stamp() + "|" + execStamp
+	stamp := files.stamp(openCtx) + "|" + execStamp
 	if automatic && refused == stamp {
 		a.finishOpening(botID, opening)
 		return nil

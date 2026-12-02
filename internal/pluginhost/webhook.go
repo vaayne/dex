@@ -217,7 +217,7 @@ func (s *Service) prepare(ctx context.Context, state sqlc.GetSourceStateRow, man
 	}
 	in := callInput{script: script, config: config, secrets: map[string]string{}}
 	if len(manifest.Config.Secrets) != 0 {
-		stored, err := s.sourceSecrets(row.ID)
+		stored, err := s.sourceSecrets(ctx, row.ID)
 		if err != nil {
 			return callInput{}, err
 		}

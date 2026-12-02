@@ -147,6 +147,7 @@ func TestUserReloadStartsOnlyOneReplacementMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.MCPServers = testMCPStore(t, config.DataDir)
+	config.Vault = testVault(t, config.DataDir)
 	testSetMCP(t, config.MCPServers, "", "notes", serverConfig{Command: binary, Args: []string{"-test.run=^TestUserReloadStartsOnlyOneReplacementMCP$"}, Env: map[string]string{"DEX_CORE_RELOAD_CHILD": "1", "MCP_STARTS": starts, "MCP_DIR": t.TempDir()}})
 	bots := coreEngine(t, config)
 	alpha := coreCreate(t, bots, "alpha", coreOptions("echo"))
@@ -164,7 +165,10 @@ func TestUserReloadStartsOnlyOneReplacementMCP(t *testing.T) {
 		t.Fatalf("MCP starts after selected-bot reload: %q", data)
 	}
 	// Invalid target configuration must be rejected before any child starts or closes.
-	extensionFile(t, filepath.Join(config.DataDir, "vault", "agent-alpha.age"), `invalid line`)
+	// A ciphertext that no identity can decrypt makes the bot level invalid.
+	if _, err := testControlDB(t, config.DataDir).ExecContext(t.Context(), `INSERT INTO vault_entries (kind, owner, name, ciphertext, updated_at) VALUES ('agent', 'alpha', 'BAD', x'696e76616c6964', 1)`); err != nil {
+		t.Fatal(err)
+	}
 	if err := bots.Reload(t.Context(), "alpha"); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("invalid reload: %v", err)
 	}

@@ -65,8 +65,9 @@ invalid. Dex keeps the config and refuses deliveries until the Owner fixes
 it. Secrets are write-only and stored in control-service vault credentials.
 Dex gives a handler only the secrets listed in the current manifest for its
 Source. Deleting a plugin also deletes its Sources and vault credentials.
-`control.sqlite` backups retain packages and config. After restoring without
-the vault, set the secrets again.
+`control.sqlite` backups retain packages, config, and the encrypted secrets.
+After restoring without the original `vault/identity.txt`, set the secrets
+again.
 
 An exact event type key takes precedence over `"*"`. A `"*"` event rule
 applies when there is no exact match. A single `"*"` in `trigger.objects`

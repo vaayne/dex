@@ -77,7 +77,7 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 	lock := &c.store.oauthLocks[key[0]%64]
 	lock.Lock()
 	defer lock.Unlock()
-	g, err := c.entry.loadGrant(c.vault)
+	g, err := c.entry.loadGrant(ctx, c.vault)
 	if err != nil {
 		return "", &privateError{message: "cannot load the encrypted MCP grant", cause: err}
 	}
@@ -101,7 +101,7 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 	if !invalidate && g.Tokens.RefreshToken != "" {
 		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		options, err := g.tokenOptions(c.entry, c.vault)
+		options, err := g.tokenOptions(ctx, c.entry, c.vault)
 		var tokens *oauth.OAuthTokens
 		if err == nil {
 			tokens, err = oauth.RefreshAuthorization(ctx, g.Metadata.Issuer, oauth.RefreshAuthorizationOptions{TokenRequestOptions: options, RefreshToken: g.Tokens.RefreshToken})
@@ -110,7 +110,7 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 			if err := g.saveTokens(tokens); err != nil {
 				return "", err
 			}
-			if err := c.entry.saveGrant(c.vault, g); err != nil {
+			if err := c.entry.saveGrant(ctx, c.vault, g); err != nil {
 				return "", err
 			}
 			c.remember(g)
@@ -125,7 +125,7 @@ func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge stri
 	g.Tokens = nil
 	g.Expires = time.Time{}
 	g.Challenge = challenge
-	if err := c.entry.saveGrant(c.vault, g); err != nil {
+	if err := c.entry.saveGrant(ctx, c.vault, g); err != nil {
 		return "", err
 	}
 	return "", errMCPReauthorize
@@ -198,11 +198,11 @@ func (c *mcpOAuthConnection) Do(req *http.Request) (*http.Response, error) {
 	return nil, errMCPReauthorize
 }
 
-func (e serverEntry) oauthStatus(v *vault.Store) string {
+func (e serverEntry) oauthStatus(ctx context.Context, v *vault.Store) string {
 	if e.config.Disabled || e.config.OAuth == nil {
 		return ""
 	}
-	grant, err := e.loadGrant(v)
+	grant, err := e.loadGrant(ctx, v)
 	if err != nil {
 		return "reauthorize"
 	}

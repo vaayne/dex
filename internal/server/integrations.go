@@ -47,7 +47,7 @@ func (h *handler) CreateSharedMcpServer(ctx context.Context, req api.CreateShare
 	return api.CreateSharedMcpServer201JSONResponse(ok), nil
 }
 func (h *handler) ListVault(ctx context.Context, _ api.ListVaultRequestObject) (api.ListVaultResponseObject, error) {
-	list, err := h.Engine.VaultList(botID(ctx))
+	list, err := h.Engine.VaultList(ctx, botID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -61,11 +61,11 @@ func (h *handler) PutVault(ctx context.Context, req api.PutVaultRequestObject) (
 	if req.Body == nil || req.Body.Value == nil {
 		return nil, errInvalid
 	}
-	err := h.Engine.VaultEdit(botID(ctx), string(req.Body.Scope), req.Body.Name, req.Body.Value)
+	err := h.Engine.VaultEdit(ctx, botID(ctx), string(req.Body.Scope), req.Body.Name, req.Body.Value)
 	return api.PutVault200JSONResponse(ok), err
 }
 func (h *handler) DeleteVault(ctx context.Context, req api.DeleteVaultRequestObject) (api.DeleteVaultResponseObject, error) {
-	err := h.Engine.VaultEdit(botID(ctx), string(req.Params.Scope), req.Params.Name, nil)
+	err := h.Engine.VaultEdit(ctx, botID(ctx), string(req.Params.Scope), req.Params.Name, nil)
 	return api.DeleteVault200JSONResponse(ok), err
 }
 func (h *handler) ReloadBotIntegrations(ctx context.Context, _ api.ReloadBotIntegrationsRequestObject) (api.ReloadBotIntegrationsResponseObject, error) {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/vault"
 )
 
 var (
@@ -116,7 +117,9 @@ func (o Outcome) Equal(other Outcome) bool {
 }
 
 type Config struct {
-	MCPServers    *MCPStore
+	MCPServers *MCPStore
+	// Vault is the shared secret store on control.sqlite.
+	Vault         *vault.Store
 	DataDir, Home string
 	// BaseEnv is the tool environment when LoginEnv is nil or fails.
 	BaseEnv map[string]string

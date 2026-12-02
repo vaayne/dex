@@ -9,7 +9,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -222,11 +221,8 @@ func TestUserAuthorizesRemoteMcpOAuth(t *testing.T) {
 	if s := other.server("notes"); s.Scope != "dex" || s.OAuth != "authorize" {
 		t.Fatalf("grant reached shared scope: %+v", s)
 	}
-	files, err := filepath.Glob(filepath.Join(data, "vault", "mcp-*.age"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("expected one encrypted grant: %v, %v", files, err)
-	}
-	ciphertext, err := os.ReadFile(files[0]) //nolint:gosec // Test vault path.
+	var ciphertext []byte
+	err := controlWriteDB(t, data).QueryRowContext(t.Context(), "SELECT ciphertext FROM vault_entries WHERE kind = 'mcp'").Scan(&ciphertext)
 	if err != nil || !bytes.HasPrefix(ciphertext, []byte("age-encryption.org/v1")) || bytes.Contains(ciphertext, []byte("private-refresh-token")) {
 		t.Fatal("the grant is not encrypted")
 	}

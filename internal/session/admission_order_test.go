@@ -15,6 +15,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/vault"
 )
 
 type nativeTest struct {
@@ -52,7 +53,7 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 	report := func(ctx context.Context, c engine.TaskContext, a ReportParentArgs) (string, error) {
 		return service.ToolReportParent(ctx, c, a)
 	}
-	bots, err := engine.New(engine.Config{DataDir: dir, MCPServers: engine.NewMCPStore(conn), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true, FakeInputSuffix: BoundRoutineCheckSuffix, ExecEnv: provider, SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) { return service.SessionRunner(ctx, ref) }, Extensions: func(_ context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
+	bots, err := engine.New(engine.Config{DataDir: dir, MCPServers: engine.NewMCPStore(conn), Vault: vault.New(conn, dir), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true, FakeInputSuffix: BoundRoutineCheckSuffix, ExecEnv: provider, SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) { return service.SessionRunner(ctx, ref) }, Extensions: func(_ context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
 		id := rt.BotID
 		handlers := Handlers{Sessions: Tools{
 			New: service.ToolSessionNew, Send: service.ToolSessionSend, Stop: service.ToolSessionStop, List: service.ToolSessionList,

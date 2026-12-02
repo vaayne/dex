@@ -66,7 +66,7 @@ func newHookHost(t *testing.T) *hookHost {
 		t.Fatal(err)
 	}
 	tasks := task.New(conn, nil)
-	s, err := New(conn, event.New(conn, tasks), vault.New(dir), dir, nil, nil)
+	s, err := New(conn, event.New(conn, tasks), vault.New(conn, dir), dir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

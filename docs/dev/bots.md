@@ -75,12 +75,12 @@ checks, and the access token. [`bot.Service`](../../internal/bot/bot.go)
 owns bot settings, activity, and channel configuration. `session.Service` saves
 session settings with an injected validator. Each change stays in `control.sqlite`:
 
-| Setting                                 | Table                                               | Applied by                                     |
-| --------------------------------------- | --------------------------------------------------- | ---------------------------------------------- |
-| Bot model, thinking level, instructions | `bots`                                              | the next `submit` of each session              |
-| Session model, session thinking level   | `sessions`                                          | the next `submit` of that session              |
-| Providers                               | `providers`                                         | the engine catalog, and again at process start |
-| Telegram credential, allowed users      | `telegram_settings`; managed token in private vault | a restart of the bot                           |
+| Setting                                 | Table                                           | Applied by                                     |
+| --------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |
+| Bot model, thinking level, instructions | `bots`                                          | the next `submit` of each session              |
+| Session model, session thinking level   | `sessions`                                      | the next `submit` of that session              |
+| Providers                               | `providers`                                     | the engine catalog, and again at process start |
+| Telegram credential, allowed users      | `telegram_settings`; managed token in the vault | a restart of the bot                           |
 
 `PUT /api/bots/{botId}` saves the name with the other bot settings.
 The API trims spaces, then accepts 1 to 40 Unicode characters. The web uses the saved name in

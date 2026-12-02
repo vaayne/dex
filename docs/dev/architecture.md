@@ -172,7 +172,8 @@ no local bridge. See [native storage and setup](../../apps/native/README.md).
 [service commands and recovery](../../README.md#run-and-manage-dex).
 `internal/server` serves `/api/system/*` through `internal/host/sysops` for release
 settings, upgrade progress, restart, hot backups of `control.sqlite` in
-`<data dir>/backups/`, and recent logs from an in-memory buffer. Upgrade verifies the replacement binary before
+`<data dir>/backups/` (they include encrypted vault values, and reading them
+needs `vault/identity.txt`), and recent logs from an in-memory buffer. Upgrade verifies the replacement binary before
 an in-place restart via `syscall.Exec`.
 
 `session.Service` owns the two-minute maintenance lease. The engine closes
@@ -234,7 +235,9 @@ Dex creates its data directory with mode `0700`. Restrict access to the
 complete directory and its backups. `control.sqlite` can contain plaintext
 provider and channel credentials, legacy Source secrets, and message bodies.
 JS Source secrets, managed Telegram credentials, vault entries, and MCP OAuth
-grants use private encrypted files. Treat shared memory as input data. A poisoned memory entry can reach
+grants are age ciphertext in the `vault_entries` table. The key is
+`<data dir>/vault/identity.txt`, so a database backup alone grants nothing, and
+a restore needs the original identity. Treat shared memory as input data. A poisoned memory entry can reach
 later Sessions; Git history records the edits.
 
 ## Subsystems
