@@ -278,7 +278,9 @@ function ProviderCard({
                       api: p.api,
                       name: p.name,
                       models: p.models,
-                      ...(isAcp ? { command: p.command } : { baseUrl: p.baseUrl, apiKey: "" }),
+                      ...(isAcp
+                        ? { command: p.command, runnerId: p.runnerId ?? "" }
+                        : { baseUrl: p.baseUrl, apiKey: "" }),
                     },
                   })
                 }
