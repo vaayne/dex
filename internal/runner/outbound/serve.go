@@ -140,18 +140,13 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		_ = conn.Close()
 		return nil, err
 	}
-	if req.Method == MethodSpawn {
+	switch req.Method {
+	case MethodSpawn:
 		var params SpawnParams
 		if err := decode(req.Params, &params); err != nil {
 			return nil, err
 		}
 		return m.spawn(ctx, conn, params, call)
-	}
-	return m.run(ctx, conn, req, tag)
-}
-
-func (m *machine) run(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64) (any, error) {
-	switch req.Method {
 	case MethodExec:
 		var params ExecParams
 		if err := decode(req.Params, &params); err != nil {

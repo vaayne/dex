@@ -242,6 +242,10 @@ func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 	if err != nil || string(got) != want {
 		t.Fatalf("CLI reported %q, %v; want %q", got, err, want)
 	}
+	// Wait for the call to finish, so its trace log cannot reach the next test.
+	if _, err := proc.Wait(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func makeCLI(t *testing.T, shell string) outbound.SpawnParams {
