@@ -101,6 +101,13 @@ func (d *Discovery) Wait(ctx context.Context) (map[string]string, error) {
 	}
 }
 
+type startupDiscoveryKey struct{}
+
+// ConfigureStartup registers providers and gives Machine probes time to connect.
+func (c *Catalog) ConfigureStartup(ctx context.Context, providers []ProviderSettings) (*Discovery, error) {
+	return c.ConfigureAsync(context.WithValue(ctx, startupDiscoveryKey{}, true), providers)
+}
+
 // ConfigureAsync registers credentials and static models before returning.
 // New, changed, and failed dynamic providers need discovery. Other providers keep their catalogs.
 func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettings) (*Discovery, error) {

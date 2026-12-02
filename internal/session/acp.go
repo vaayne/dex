@@ -208,7 +208,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (
 	}
 	reject := func(reason string) error {
 		failure := sql.NullString{String: reason, Valid: true}
-		if err := q.RejectAcpAttempt(ctx, sqlc.RejectAcpAttemptParams{SubmissionID: id, Failure: failure}); err != nil {
+		if err := q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id, Failure: failure}); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -255,10 +255,10 @@ func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (
 		pin = engine.AcpBinding{HostKey: binding.HostKey, Cwd: conv.Cwd, ExternalID: binding.ExternalID.String,
 			CreationStarted: binding.CreationStarted != 0, ProcessGroup: int(binding.ProcessGroup)}
 	}
-	if err := q.ClaimAcpAttempt(ctx, id); err != nil {
+	if err := q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id}); err != nil {
 		return turn, err
 	}
-	pin.ProviderID, pin.Command, pin.RunnerID = model.Provider, provider.Command, selected
+	pin.Command, pin.RunnerID = provider.Command, selected
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = model.ModelID, opts.ThinkingLevel, conv.AcpMode
 	turn.pin, turn.content = pin, p.Content
 	if err := tx.Commit(); err != nil {

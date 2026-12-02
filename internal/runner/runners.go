@@ -234,6 +234,15 @@ func (rt *Runners) Connection(ctx context.Context, runnerID string) (*outbound.C
 	return rt.sessionLocked(runnerID, digest)
 }
 
+// WaitConnection waits up to the reconnect grace for a live session on the current enrollment.
+func (rt *Runners) WaitConnection(ctx context.Context, runnerID string) (*outbound.Client, error) {
+	digest, err := rt.identity(ctx, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	return rt.wait(ctx, runnerID, digest)
+}
+
 // Name returns the saved name of an Outbound Machine.
 func (rt *Runners) Name(ctx context.Context, id string) (string, error) {
 	r, err := rt.q.GetRunner(ctx, id)

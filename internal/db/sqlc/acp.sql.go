@@ -11,11 +11,16 @@ import (
 )
 
 const claimAcpAttempt = `-- name: ClaimAcpAttempt :exec
-INSERT INTO acp_attempts (submission_id) VALUES (?)
+INSERT INTO acp_attempts (submission_id, failure) VALUES (?, ?)
 `
 
-func (q *Queries) ClaimAcpAttempt(ctx context.Context, submissionID string) error {
-	_, err := q.db.ExecContext(ctx, claimAcpAttempt, submissionID)
+type ClaimAcpAttemptParams struct {
+	SubmissionID string         `json:"submission_id"`
+	Failure      sql.NullString `json:"failure"`
+}
+
+func (q *Queries) ClaimAcpAttempt(ctx context.Context, arg ClaimAcpAttemptParams) error {
+	_, err := q.db.ExecContext(ctx, claimAcpAttempt, arg.SubmissionID, arg.Failure)
 	return err
 }
 
@@ -169,20 +174,6 @@ func (q *Queries) PinAcpSession(ctx context.Context, arg PinAcpSessionParams) er
 		arg.Cwd,
 		arg.SessionID,
 	)
-	return err
-}
-
-const rejectAcpAttempt = `-- name: RejectAcpAttempt :exec
-INSERT INTO acp_attempts (submission_id, failure) VALUES (?, ?)
-`
-
-type RejectAcpAttemptParams struct {
-	SubmissionID string         `json:"submission_id"`
-	Failure      sql.NullString `json:"failure"`
-}
-
-func (q *Queries) RejectAcpAttempt(ctx context.Context, arg RejectAcpAttemptParams) error {
-	_, err := q.db.ExecContext(ctx, rejectAcpAttempt, arg.SubmissionID, arg.Failure)
 	return err
 }
 
