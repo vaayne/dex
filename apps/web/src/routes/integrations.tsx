@@ -18,6 +18,7 @@ import type { McpServerInput, SharedIntegrations, SkillCatalogEntry } from "../a
 import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Input, RadioSegments, Select } from "../components/form";
+import { MarkdownBody } from "../components/markdown-body";
 import { FramedPage, Note } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
@@ -30,7 +31,12 @@ import {
   type McpHeaderDraft,
 } from "../lib/mcp-declaration";
 import { errorText, refreshSessions } from "../lib/queries";
-import { buildSkillInstallPrompt, validSkillDirectory } from "../lib/skill-install";
+import {
+  buildSkillInstallPrompt,
+  skillRawMarkdownUrl,
+  skillSource,
+  stripSkillFrontmatter,
+} from "../lib/skill-install";
 import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpCatalog, SkillCatalog } from "./integration-catalogs";
@@ -230,14 +236,68 @@ function TargetField({ target, disabled }: { target: ReturnType<typeof useTarget
   );
 }
 
+const maxSkillPreviewBytes = 256 * 1024;
+
+function SkillMarkdownPreview({ sourceUrl }: { sourceUrl: string }) {
+  const source = skillSource(sourceUrl);
+  const rawUrl = skillRawMarkdownUrl(sourceUrl);
+
+  const preview = useQuery({
+    queryKey: ["skillPreview", rawUrl],
+    enabled: !!rawUrl,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(rawUrl!, { signal, credentials: "omit" });
+
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      const text = await response.text();
+
+      return text.length > maxSkillPreviewBytes ? `${text.slice(0, maxSkillPreviewBytes)}\n\n…` : text;
+    },
+  });
+
+  const body = preview.data ? stripSkillFrontmatter(preview.data) : "";
+
+  return (
+    <div className="overflow-hidden rounded-card border border-border bg-muted/20">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <span className="font-mono text-[12px] font-medium text-foreground">SKILL.md</span>
+        {source ? (
+          <a
+            href={source}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[12px] text-muted-foreground underline hover:text-foreground"
+          >
+            View on GitHub
+          </a>
+        ) : null}
+      </div>
+      <div className="max-h-72 overflow-y-auto px-3.5 py-3">
+        {preview.isPending ? (
+          <p role="status" className="text-[12.5px] text-muted-foreground">
+            Loading SKILL.md…
+          </p>
+        ) : preview.isError ? (
+          <p className="text-[12.5px] text-muted-foreground">Could not load SKILL.md preview.</p>
+        ) : body ? (
+          <MarkdownBody content={body} />
+        ) : (
+          <p className="text-[12.5px] text-muted-foreground">SKILL.md is empty.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function InstallSkillDialog({
   initialTarget,
   onClose,
   skill,
 }: AddDialogProps & { skill: SkillCatalogEntry }) {
   const target = useTarget(initialTarget);
-  const [level, setLevel] = useState<"dex" | "agent">(initialTarget ? "agent" : "dex");
-  const [name, setName] = useState("");
   const navigate = useNavigate();
 
   const [attempt, setAttempt] = useState<{
@@ -246,6 +306,9 @@ function InstallSkillDialog({
     messageId: string;
     text: string;
   }>();
+
+  const level: "dex" | "agent" = target.bot ? "agent" : "dex";
+  const reviewBot = target.bot ?? target.bots.find((bot) => bot.id === "default") ?? target.bots[0];
 
   const install = useMutation({
     mutationFn: async (botId: string) => {
@@ -256,7 +319,6 @@ function InstallSkillDialog({
           sourceUrl: skill.sourceUrl,
           directoryPath: skill.directoryPath,
           level,
-          name: name.trim(),
         });
 
         const { data } = await createBotSession({ path: { botId }, throwOnError: true });
@@ -277,14 +339,7 @@ function InstallSkillDialog({
   });
 
   const locked = install.isPending || !!attempt;
-
-  const nameError =
-    name.trim() && !validSkillDirectory(name.trim())
-      ? "Use one directory name with letters, digits, dots, - or _."
-      : undefined;
-
-  const unavailable = !!target.selected && !target.bot && !target.checking && target.list.isSuccess;
-  const canStart = !!target.bot && target.valid && !nameError && !install.isPending;
+  const canStart = !!reviewBot && target.valid && !install.isPending;
   const failedSession = install.isError ? attempt : undefined;
 
   return (
@@ -310,78 +365,17 @@ function InstallSkillDialog({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!canStart || !target.bot) return;
+          if (!canStart || !reviewBot) return;
 
-          install.mutate(target.bot.id, {
+          install.mutate(reviewBot.id, {
             onSuccess: (params) => {
               void navigate({ to: "/b/$botId/s/$sessionId", params });
             },
           });
         }}
       >
-        <Field
-          label="Bot"
-          hint="This Bot runs the review on its Runner."
-          error={unavailable ? "This Bot is not available. Choose a Bot." : undefined}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              value={target.bot?.id ?? ""}
-              disabled={locked}
-              onChange={(event) => target.setSelected(event.target.value || undefined)}
-              required
-            >
-              <option value="" disabled>
-                {target.checking ? "Loading Bots…" : "Choose a Bot"}
-              </option>
-              {target.bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {bot.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        {target.list.isError ? (
-          <Failure
-            title="Could not load Bots"
-            error={target.list.error}
-            retry={() => void target.list.refetch()}
-          />
-        ) : null}
-        <Field label="Install level">
-          {({ id }) => (
-            <Select
-              id={id}
-              value={level}
-              disabled={locked}
-              onChange={(event) => setLevel(event.target.value === "agent" ? "agent" : "dex")}
-            >
-              <option value="dex">Shared (all Bots)</option>
-              <option value="agent">This Bot only</option>
-            </Select>
-          )}
-        </Field>
-        <Field
-          label="Directory name"
-          hint="Optional. Keep the original directory name if blank."
-          error={nameError}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              autoComplete="off"
-              value={name}
-              disabled={locked}
-              onChange={(event) => setName(event.target.value)}
-            />
-          )}
-        </Field>
+        <TargetField target={target} disabled={locked} />
+        <SkillMarkdownPreview sourceUrl={skill.sourceUrl} />
         {install.isError ? (
           <Failure title="Could not start the install" error={install.error}>
             {failedSession ? (

@@ -622,11 +622,22 @@ test("blocks an unavailable target and installs a skill in a new Bot Session", a
     await search.fill("pdf");
     await screen.getByRole("button", "Load more skills", { exact: true }).tap();
     await expect(screen.getByText("PDF forms", { exact: true })).toBeVisible();
+    await browser.route(
+      "https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md",
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/plain; charset=utf-8",
+          body: "---\nname: pdf\n---\n\n# PDF tools\n\nExtract tables and text from PDF files.\n",
+        });
+      },
+    );
     await screen.getByRole("button", "Install PDF tools", { exact: true }).tap();
     const skill = screen.getByRole("dialog", "Install PDF tools");
-    await expect(skill.getByLabel("Bot", { exact: true })).toHaveValue(botId);
-    await expect(skill.getByLabel("Install level", { exact: true })).toHaveValue("agent");
-    await skill.getByLabel("Directory name", { exact: true }).fill("pdf-reviewed");
+    await expect(skill.getByLabel("Target", { exact: true })).toHaveValue(botId);
+    await expect(skill.getByLabel("Install level", { exact: true })).toHaveCount(0);
+    await expect(skill.getByLabel("Directory name", { exact: true })).toHaveCount(0);
+    await expect(skill.getByText("Extract tables and text from PDF files.", { exact: true })).toBeVisible();
 
     // When the Owner starts the install, then the new Session has the submitted review prompt.
     await skill.getByRole("button", "Start install", { exact: true }).tap();
@@ -644,7 +655,7 @@ test("blocks an unavailable target and installs a skill in a new Bot Session", a
       return history.items?.find((item) => item.kind === "user")?.text ?? "";
     };
 
-    await expect.poll(readPrompt).toContain("pdf-reviewed");
+    await expect.poll(readPrompt).toContain('"level":"agent"');
     const prompt = await readPrompt();
     expect(prompt).toContain("https://github.com/anthropics/skills/tree/main/skills/pdf");
     expect(prompt).toContain("Owner confirms in this Session");
