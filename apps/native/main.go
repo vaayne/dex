@@ -42,6 +42,7 @@ func root(cx *core.Scope) core.Node {
 	cx.SetTheme(dexTheme())
 	ctx, cancel := context.WithCancel(cx.Context())
 	mac := cx.Env().OS() == core.OSMacOS
+	isMobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 	store := cx.Storage()
 	stored, _ := store.GetItem(savedOriginKey)
 	if origin, ok := webview.CanonicalOrigin(stored, mac); stored != localWorkspaceTarget && (!ok || origin != stored) {
@@ -71,7 +72,10 @@ func root(cx *core.Scope) core.Node {
 	var mount uint64
 	var local localWorkspace
 	var localHandler http.Handler
-	host := workspaceHost{target: initial, status: startNativeStatus()}
+	host := workspaceHost{target: initial, status: startNativeStatus(), onAppearance: cx.SetAppearance}
+	if isMobile {
+		host.mobile = core.NewSignal(cx, mobileNavigation{})
+	}
 	var notices nativeNotifications
 	setTarget := func(target string) {
 		if target != host.target {
@@ -266,6 +270,18 @@ func root(cx *core.Scope) core.Node {
 		case editAddress, switchWorkspace, clearingSignIn, offline:
 		}
 	}
+	backToWorkspace := func() {
+		mobile.PlayHaptic(cx, mobile.HapticLight)
+		if attempt.Get() != localWorkspaceTarget {
+			draft.Set(attempt.Get())
+		}
+		message.Set(nil)
+		mount++
+		phase.Set(online)
+	}
+	if isMobile {
+		cx.OnBackPress(func() bool { return host.mobileBack(phase.Get(), backToWorkspace) })
+	}
 	showWindow := func() {
 		if w := cx.CurrentWindow(); w != nil {
 			w.Focus()
@@ -290,7 +306,6 @@ func root(cx *core.Scope) core.Node {
 		}
 		host.onCommands = commandsReady.Set
 		host.onChrome = chromeReady.Set
-		host.onAppearance = cx.SetAppearance
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
 				return quickAskWorkspace{}
@@ -386,13 +401,25 @@ func root(cx *core.Scope) core.Node {
 	})
 	showStatus := func() bool { return status.Get() != "" || phase.Get() == offline }
 	showForget := func() bool { return storeOwner.Get() != "" && !busy() }
+	showTabBar := func() bool { return host.showTabBar(phase.Get(), cx.Env().KeyboardHeight()) }
 	return core.View{
-		Style: core.Style{FlexGrow: 1, FlexShrink: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
+		Style: core.Style{FlexGrow: 1, FlexShrink: 1},
 		StyleFunc: func() core.Style {
+			style := core.Style{PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: cx.Palette().Background}
 			if mac && desktop.ShowsMaterial(cx) {
-				return core.Style{Background: core.Color(0)}
+				style.Background = 0
 			}
-			return core.Style{Background: cx.Palette().Background}
+			if isMobile {
+				keyboardOpen := cx.Env().KeyboardHeight() > 0
+				switch {
+				case keyboardOpen && phase.Get() == online:
+					style.PaddingEnv.Bottom = core.EnvKeyboard
+				case keyboardOpen || showTabBar():
+					// The connection scroll or tab bar owns the bottom inset.
+					style.PaddingEnv.Bottom = 0
+				}
+			}
+			return style
 		},
 		Children: []core.Node{core.Show{
 			When: func() bool { return mac && phase.Get() != online },
@@ -450,15 +477,7 @@ func root(cx *core.Scope) core.Node {
 									return ui.Button{
 										TextFunc: label(locales.BackToWorkspace), Variant: ui.ButtonGhost,
 										Style: ghostStyle, TextStyle: buttonText,
-										OnPress: func() {
-											mobile.PlayHaptic(cx, mobile.HapticLight)
-											if attempt.Get() != localWorkspaceTarget {
-												draft.Set(attempt.Get())
-											}
-											message.Set(nil)
-											mount++
-											phase.Set(online)
-										},
+										OnPress: backToWorkspace,
 									}
 								}},
 								core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: func() string {
@@ -527,6 +546,9 @@ func root(cx *core.Scope) core.Node {
 					}},
 				}
 			},
+		}, core.Show{
+			When: showTabBar,
+			Then: func(view *core.Scope) core.Node { return host.mobileTabBar(view) },
 		}},
 	}
 }

@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop/require-readable-spacing */
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
-import { isNativeMac, postNativeHost } from "../lib/native-host";
+import { postNativeHost } from "../lib/native-host";
 
 // This browser preference is independent of dex settings. `system` follows the OS until a choice is made.
 const key = "dex-theme";
@@ -37,12 +37,16 @@ function apply(dark: boolean) {
 }
 
 function syncNativeAppearance(value: ThemeChoice) {
-  if (isNativeMac()) postNativeHost({ op: "appearance", value });
+  postNativeHost({ op: "appearance", value });
+}
+
+export function syncSavedNativeAppearance() {
+  syncNativeAppearance(choice());
 }
 
 export function useSystemTheme(shellReady: boolean) {
   useEffect(() => {
-    if (shellReady) syncNativeAppearance(choice());
+    if (shellReady) syncSavedNativeAppearance();
   }, [shellReady]);
   useEffect(() => {
     const media = system();

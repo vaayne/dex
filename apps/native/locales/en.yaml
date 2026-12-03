@@ -1,4 +1,8 @@
 appName: Dex
+tabBots: Bots
+tabBoard: Board
+tabIntegrations: Integrations
+tabSettings: Settings
 connection: Connect to Dex
 switchWorkspace: Switch Workspace
 trayShow: "Show Dex"

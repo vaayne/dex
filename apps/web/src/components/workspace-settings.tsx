@@ -1,4 +1,5 @@
-import { applyMacTitleBar, isNativeMac, isNativeWorkspace } from "../lib/native-host";
+import { applyMacTitleBar, isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
+import { ChevronsUpDown, Globe, Laptop } from "lucide-react";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
 
@@ -10,6 +11,7 @@ export function applyNativeShellClass(root?: HTMLElement, userAgent?: string): b
   const html = root ?? globalThis.document?.documentElement;
 
   html?.classList.toggle("dex-native", native);
+  html?.classList.toggle("dex-mobile", isNativeMobile(userAgent));
 
   const location = globalThis.window?.location;
 
@@ -39,6 +41,39 @@ export function getWorkspaceInfo() {
   }
 
   return { label: host || origin, subtitle: "Remote server", isLocal: false, origin };
+}
+
+export function WorkspaceSwitcher({ className }: { className: string }) {
+  const workspace = getWorkspaceInfo();
+
+  if (!workspace) return null;
+
+  const Icon = workspace.isLocal ? Laptop : Globe;
+  const label = `Switch workspace, ${workspace.label}`;
+
+  return (
+    <div className={className}>
+      <a
+        href={workspaceSettingsHref}
+        aria-label={label}
+        title={label}
+        className="flex w-full min-w-0 items-center gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-accent"
+      >
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card">
+          <Icon className="size-3.5" aria-hidden />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-[13px] font-medium leading-tight text-foreground">
+            {workspace.label}
+          </span>
+          <span className="truncate text-[11px] leading-tight text-muted-foreground">
+            {workspace.subtitle}
+          </span>
+        </span>
+        <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </a>
+    </div>
+  );
 }
 
 export function WorkspaceSettings() {

@@ -1,5 +1,9 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
+import { syncSavedNativeAppearance } from "../components/theme";
 import {
+  closeTopNativeOverlay,
+  mobileParentRoute,
+  supportsNativeMobileTabs,
   decodeNativeShare,
   nativeStatus,
   listenToNativeShell,
@@ -7,9 +11,10 @@ import {
   type NativeShare,
   playHaptic,
   postNativeHost,
+  registerNativeBackOverlay,
 } from "./native-host";
 
-function androidHost() {
+function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1") {
   const messages: unknown[] = [];
 
   const page = Object.assign(new EventTarget(), {
@@ -21,10 +26,16 @@ function androidHost() {
   });
 
   vi.stubGlobal("window", page);
-  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/Android" });
+  vi.stubGlobal("navigator", { userAgent });
 
   return { page, messages };
 }
+
+const mobileHandlers = {
+  mobileTabs: () => {},
+  mobileTab: () => {},
+  mobileBack: () => {},
+};
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,6 +46,7 @@ test("a shell waiting for authentication does not accept a share or send ready",
   Object.assign(page, { __dexHostToken: "token-first" });
 
   const handlers = {
+    ...mobileHandlers,
     navigate: () => {},
     share: (draft: NativeShare) => shares.push(draft),
     command: () => {},
@@ -56,9 +68,35 @@ test("a shell waiting for authentication does not accept a share or send ready",
   expect(shares).toEqual([{ text: "Link", files: [] }]);
   expect(messages).toEqual([
     ["token-first", { op: "unready" }],
-    ["token-first", { op: "ready", commands: true, chrome: false }],
+    ["token-first", { op: "ready", commands: true, chrome: false, mobileTabs: true }],
     ["token-first", { op: "unready" }],
   ]);
+});
+
+test.each([
+  ["DexWorkspace/1 DexPlatform/Android DexMobileTabs/1", true],
+  ["DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1", true],
+  ["DexWorkspace/1 DexPlatform/macOS DexMobileTabs/1", false],
+  ["DexWorkspace/1 DexPlatform/Android", false],
+  ["DexWorkspace/1 DexPlatform/iOS DexMobileTabs/10", false],
+  ["DexPlatform/iOS DexMobileTabs/1", false],
+])("detects four-tab support in %s", (userAgent, supported) => {
+  expect(supportsNativeMobileTabs(userAgent)).toBe(supported);
+});
+
+test.each([
+  ["/bots", null],
+  ["/board", null],
+  ["/integrations", null],
+  ["/settings", null],
+  ["/settings/general", null],
+  ["/b/default", { to: "/bots", label: "Bots" }],
+  ["/b/default/s/17/", { to: "/b/default", label: "Chat" }],
+  ["/board/DEX-17", { to: "/board", label: "Board" }],
+  ["/board/results/17", { to: "/board", label: "Board" }],
+  ["/settings/providers", { to: "/settings/general", label: null }],
+])("uses the same mobile Back destination from %s", (path, parent) => {
+  expect(mobileParentRoute(path)).toEqual(parent);
 });
 
 test("Android sends ready when the token arrives after the authenticated shell", () => {
@@ -66,6 +104,7 @@ test("Android sends ready when the token arrives after the authenticated shell",
   const routes: string[] = [];
 
   const stop = listenToNativeShell(true, {
+    ...mobileHandlers,
     navigate: (path) => routes.push(path),
     share: () => {},
     command: () => {},
@@ -76,7 +115,9 @@ test("Android sends ready when the token arrives after the authenticated shell",
   expect(messages).toEqual([]);
   Object.assign(page, { __dexHostToken: "shell-first" });
   page.dispatchEvent(new Event("dex-host-ready"));
-  expect(messages).toEqual([["shell-first", { op: "ready", commands: true, chrome: false }]]);
+  expect(messages).toEqual([
+    ["shell-first", { op: "ready", commands: true, chrome: false, mobileTabs: true }],
+  ]);
 
   for (const detail of ["/b/default/s/41", "/board", "/boardwalk", "//other.test", "/b/../sign-in", null])
     page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
@@ -93,6 +134,7 @@ test("only the ready native Shell accepts menu commands and releases shortcut ow
   const routes: string[] = [];
 
   const handlers = {
+    ...mobileHandlers,
     navigate: (path: string) => routes.push(path),
     share: () => {},
     command: (command: NativeCommand) => commands.push(command),
@@ -154,25 +196,135 @@ test("status waits for Board attention and picks a safe Session or Board route",
   expect(nativeStatus({ sessions: [] }, 0)?.route).toBe("");
 });
 
-test("Android resends status when the page token arrives", () => {
-  const { page, messages } = androidHost();
-  const status = nativeStatus({ sessions: [] }, 2)!;
+test("the ready mobile Shell takes validated tab and Back events and clears native tab styles on cleanup", () => {
+  const { page } = androidHost();
+  const events: Array<string | boolean> = [];
+  const classes = new Set<string>();
 
-  const stop = listenToNativeShell(true, {
+  vi.stubGlobal("document", {
+    documentElement: {
+      classList: {
+        toggle: (name: string, active: boolean) => (active ? classes.add(name) : classes.delete(name)),
+      },
+      style: { removeProperty: () => {} },
+    },
+  });
+
+  const handlers = {
     navigate: () => {},
     share: () => {},
     command: () => {},
     commandHost: () => {},
-    hostReady: () => postNativeHost(status),
+    mobileTabs: (active: boolean) => events.push(active),
+    mobileTab: (tab: string) => events.push(tab),
+    mobileBack: () => events.push("back"),
+    hostReady: () => {},
+  };
+
+  const send = (name: string, detail: string | boolean) =>
+    page.dispatchEvent(new CustomEvent(`dex-native-${name}`, { detail }));
+
+  const signingIn = listenToNativeShell(false, handlers);
+  send("mobile-tabs", true);
+  send("tab", "chat");
+  send("back", true);
+  expect(events).toEqual([]);
+  signingIn?.();
+
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS" });
+  const desktop = listenToNativeShell(true, handlers);
+  send("mobile-tabs", true);
+  send("tab", "settings");
+  send("back", true);
+  expect(events).toEqual([]);
+  desktop?.();
+
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/Android" });
+  const legacy = listenToNativeShell(true, handlers);
+  send("mobile-tabs", true);
+  send("tab", "bots");
+  send("back", true);
+  expect(events).toEqual([]);
+  legacy?.();
+
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1" });
+  const ready = listenToNativeShell(true, handlers);
+  send("mobile-tabs", "true");
+  send("tab", "none");
+  send("back", false);
+  expect(events).toEqual([]);
+  send("mobile-tabs", true);
+  expect(classes.has("dex-mobile-tabs")).toBe(true);
+  send("tab", "board");
+  send("back", true);
+  ready?.();
+  send("tab", "chat");
+  expect(classes.has("dex-mobile-tabs")).toBe(false);
+  expect(events).toEqual([true, "board", "back", false]);
+});
+
+test("Back does not pass a saving overlay or close two overlays at once", () => {
+  const closed: string[] = [];
+  let saving = true;
+
+  const closeArtifacts = registerNativeBackOverlay(() => {
+    closed.push("Artifacts");
+    closeArtifacts();
   });
 
+  const closeRename = registerNativeBackOverlay(() => {
+    if (!saving) {
+      closed.push("Rename");
+      closeRename();
+    }
+  });
+
+  expect(closeTopNativeOverlay()).toBe(true);
+  expect(closeTopNativeOverlay()).toBe(true);
+  expect(closed).toEqual([]);
+
+  saving = false;
+  expect(closeTopNativeOverlay()).toBe(true);
+  expect(closed).toEqual(["Rename"]);
+  expect(closeTopNativeOverlay()).toBe(true);
+  expect(closed).toEqual(["Rename", "Artifacts"]);
+  expect(closeTopNativeOverlay()).toBe(false);
+});
+
+test("Android resends readiness, appearance, navigation, and status after the page token", () => {
+  const { page, messages } = androidHost();
+  const status = nativeStatus({ sessions: [] }, 2)!;
+  const nav = { op: "mobileNav", tab: "none", canGoBack: true, hideTabBar: true } as const;
+  const storage = new Map([["dex-theme", "dark"]]);
+
+  vi.stubGlobal("localStorage", { getItem: storage.get.bind(storage) });
+
+  const stop = listenToNativeShell(true, {
+    ...mobileHandlers,
+    navigate: () => {},
+    share: () => {},
+    command: () => {},
+    commandHost: () => {},
+    hostReady: () => {
+      syncSavedNativeAppearance();
+      postNativeHost(nav);
+      postNativeHost(status);
+    },
+  });
+
+  syncSavedNativeAppearance();
   postNativeHost(status);
   expect(messages).toEqual([]);
   Object.assign(page, { __dexHostToken: "late-token" });
   page.dispatchEvent(new Event("dex-host-ready"));
+  storage.set("dex-theme", "system");
+  syncSavedNativeAppearance();
   expect(messages).toEqual([
-    ["late-token", { op: "ready", commands: true, chrome: false }],
+    ["late-token", { op: "ready", commands: true, chrome: false, mobileTabs: true }],
+    ["late-token", { op: "appearance", value: "dark" }],
+    ["late-token", nav],
     ["late-token", status],
+    ["late-token", { op: "appearance", value: "system" }],
   ]);
   stop?.();
 });

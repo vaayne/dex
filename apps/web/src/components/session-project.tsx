@@ -7,6 +7,7 @@ import {
   setSessionProjectMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -62,6 +63,10 @@ export function SessionProject({
       await refreshSessions(botId);
       close();
     },
+  });
+
+  useNativeBackOverlay(open, () => {
+    if (!save.isPending) close();
   });
 
   function submit(directory: string) {

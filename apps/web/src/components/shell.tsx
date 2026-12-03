@@ -9,20 +9,25 @@ import { PanelLeft, X } from "lucide-react";
 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
+  type MobileTab,
   type NativeCommand,
   type NativeShare,
+  closeTopNativeOverlay,
   documentInBackground,
   isNativeWorkspace,
   listenToNativeShell,
+  mobileParentRoute,
+  mobileTabRoutes,
   nativeStatus,
   postNativeHost,
   sessionRoute,
+  useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
 import { ShellContext } from "./page";
 import { Sidebar } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
-import { useSystemTheme } from "./theme";
+import { syncSavedNativeAppearance, useSystemTheme } from "./theme";
 
 const sidebarKey = "dex-sidebar";
 const desktopSidebarQuery = "(min-width: 1024px)";
@@ -71,6 +76,8 @@ export function Shell() {
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [nativeMenuSearch, setNativeMenuSearch] = useState(false);
+  const [nativeMobileTabs, setNativeMobileTabs] = useState(false);
+  const openOverlayCount = useNativeOverlayCount();
 
   const changeSearch = useCallback((open: boolean) => {
     if (open) setMenu(false);
@@ -86,6 +93,22 @@ export function Shell() {
   const [lastBot, setLastBot] = useState("default");
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
   const navigate = useNavigate();
+  const botName = bots.data?.bots.find((bot) => bot.id === routeBot)?.name;
+  const parent = useMemo(() => mobileParentRoute(path, botName), [path, botName]);
+  const area = path.split("/")[1];
+
+  const tab =
+    area === "bots" || area === "board" || area === "integrations" || area === "settings" ? area : "none";
+
+  const overlayOpen = menu || searchOpen || openOverlayCount > 0;
+  const canGoBack = overlayOpen || parent !== null;
+  const hideTabBar = overlayOpen || tab === "none" || parent?.label != null;
+
+  const mobileNav = useMemo(
+    () => (nativeMobileTabs ? ({ op: "mobileNav", tab, canGoBack, hideTabBar } as const) : undefined),
+    [nativeMobileTabs, tab, canGoBack, hideTabBar],
+  );
+
   const seenQuestions = useRef<Set<string> | null>(null);
 
   const openNativeRoute = useEffectEvent((href: string) => {
@@ -115,6 +138,18 @@ export function Shell() {
     }
   });
 
+  const receiveMobileTab = useEffectEvent((target: MobileTab) => {
+    if (nativeMobileTabs && !hideTabBar) openNativeRoute(mobileTabRoutes[target]);
+  });
+
+  const receiveMobileBack = useEffectEvent(() => {
+    if (!nativeMobileTabs || closeTopNativeOverlay()) return;
+
+    if (searchOpen) setSearchOpen(false);
+    else if (menu) setMenu(false);
+    else if (parent) openNativeRoute(parent.to);
+  });
+
   const receiveShare = useEffectEvent((share: NativeShare) => {
     if (!share.text && !share.files.length) return;
     const botId = routeBot ?? "default";
@@ -130,7 +165,10 @@ export function Shell() {
 
   const lastStatus = useRef<typeof status>(undefined);
 
-  const resendNativeStatus = useEffectEvent(() => {
+  const resendNativeState = useEffectEvent(() => {
+    syncSavedNativeAppearance();
+
+    if (mobileNav) postNativeHost(mobileNav);
     postNativeHost({ op: "badge", count: attentionCount });
 
     if (status) {
@@ -146,10 +184,20 @@ export function Shell() {
         share: (detail) => receiveShare(detail),
         command: (command) => receiveCommand(command),
         commandHost: setNativeMenuSearch,
-        hostReady: () => resendNativeStatus(),
+        mobileTabs: (active) => {
+          if (active) setMenu(false);
+          setNativeMobileTabs(active);
+        },
+        mobileTab: (target) => receiveMobileTab(target),
+        mobileBack: () => receiveMobileBack(),
+        hostReady: () => resendNativeState(),
       }),
     [bots.isSuccess],
   );
+
+  useEffect(() => {
+    if (bots.isSuccess && mobileNav) postNativeHost(mobileNav);
+  }, [bots.isSuccess, mobileNav]);
 
   useEffect(() => {
     const desktop = matchMedia(desktopSidebarQuery);
@@ -213,10 +261,13 @@ export function Shell() {
   const shell = useMemo(
     () => ({
       openDrawer: () => setMenu(true),
+      openSearch: () => changeSearch(true),
+      nativeMobileTabs,
+      mobileParent: nativeMobileTabs ? parent : null,
       attention,
       sidebar: { open: sidebarOpen, toggle: toggleSidebar, attention },
     }),
-    [attention, sidebarOpen, toggleSidebar],
+    [attention, changeSearch, nativeMobileTabs, parent, sidebarOpen, toggleSidebar],
   );
 
   useSystemTheme(bots.isSuccess);
@@ -271,7 +322,7 @@ export function Shell() {
     <ShellContext.Provider value={shell}>
       <div
         className="dex-shell flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
-        data-sidebar-open={sidebarOpen ? "" : undefined}
+        data-sidebar-open={sidebarOpen && !nativeMobileTabs ? "" : undefined}
       >
         <a
           href="#main"
@@ -283,14 +334,14 @@ export function Shell() {
         >
           Skip to content
         </a>
-        {sidebarOpen ? (
+        {sidebarOpen && !nativeMobileTabs ? (
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
             className="hidden lg:flex"
-            onSearch={() => changeSearch(true)}
+            onSearch={shell.openSearch}
             lead={
               <button
                 type="button"
@@ -322,7 +373,7 @@ export function Shell() {
             statuses={statuses}
             attentionCount={attentionCount}
             className="max-w-[85vw]"
-            onSearch={() => changeSearch(true)}
+            onSearch={shell.openSearch}
             lead={
               <DialogClose
                 aria-label="Close navigation"

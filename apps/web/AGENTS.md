@@ -14,8 +14,9 @@ Run `mise run check:web` for types, lint, format, and Web tests.
 
 `src/main.tsx` registers routes. `src/routes/` contains page components.
 
-- `/` opens `/b/default`. `/b/$botId` opens Main. `/b/$botId/s/$sessionId`
-  opens a Session. The bot header opens `/sessions`, `/automations`, or `/bot`
+- `/` opens `/bots` when the native mobile host sends `DexMobileTabs/1`.
+  Otherwise it opens `/b/default`. `/bots` lists Bots. `/b/$botId` opens Main.
+  `/b/$botId/s/$sessionId` opens a Session. The bot header opens `/sessions`, `/automations`, or `/bot`
   below the Bot path. Bot settings link to `/integrations`, `/channels`, and
   `/secrets` under the same path. The `/skills` redirect opens the Skills
   section of Bot Integrations. Bot Integrations also selects the plugin tools
@@ -65,17 +66,29 @@ the user agent controls display. The link opens the connection screen and
 does not select a server or clear a login.
 
 Before React renders, `src/main.tsx` adds `dex-native` to the root element
-when `navigator.userAgent` contains the `DexWorkspace/1` token. Keep native
-shell styles under `.dex-native` in `src/styles.css`.
+when `navigator.userAgent` contains the `DexWorkspace/1` token. It also adds
+`dex-mobile` for native iOS and Android. Keep native shell styles under
+`.dex-native` or `.dex-mobile` in `src/styles.css`.
 
 `src/lib/native-host.ts` owns access to `dexHost`. Check `DexPlatform` tokens
 for platform UI. Gate Finder and Quick Look on macOS and a local workspace.
 Send haptics only on native iOS and Android. Do not use `dexLocal` for OS services.
 
 Shell sends native readiness after it installs event listeners and loads the
-Bot list. It sends `{op: "ready", commands: true, chrome: isNativeMac()}`
-again when Android supplies a page token. It clears readiness and native
-shortcut ownership on unmount.
+Bot list. It sends `commands: true`, `chrome: isNativeMac()`, and
+`mobileTabs: supportsNativeMobileTabs()` with `op: "ready"`. It sends readiness again
+when Android supplies a page token. It clears readiness and native shortcut
+and tab ownership on unmount.
+
+Keep Web navigation until `dex-native-mobile-tabs` confirms tab ownership.
+Then hide the drawer and the header on top-level tab pages. Show the workspace
+switcher in Settings → General. The Shell sends `mobileNav` with the selected
+`tab`, `canGoBack`, and `hideTabBar`. Hide the tab bar on detail pages and when
+an overlay is open. Use `mobileParentRoute` for the visible Back link and for
+Android Back. Settings sub-pages keep the tab bar, and Android Back opens
+Settings → General. Register new dialogs outside the Shell with
+`useNativeBackOverlay`. The top dialog takes Back until it closes, even while
+it saves.
 
 On macOS, `dex-native-titlebar` controls the 48px merged header, the inset for
 window controls, and the sidebar material. Set the local inset before first
@@ -110,9 +123,9 @@ for focus, Escape, and navigation behavior.
 
 `src/styles.css` owns semantic tokens and shared styles. Use its tokens and
 the local JetBrains Mono font. `src/components/theme.tsx` applies the system
-theme until the Owner chooses a theme. On macOS, the ready Shell also sends
-`appearance` with the saved `light`, `dark`, or `system` choice. Send the same
-operation when the choice changes.
+theme until the Owner chooses a theme. The ready native Shell also sends
+`appearance` with the saved `light`, `dark`, or `system` choice. Send it again
+when the choice changes or Android installs the page token.
 
 Review `components.json` and the stock `b4XK48HRFw` (`base-lyra`) preset before
 updating the foundation. Use the official CLI from `apps/web/`:

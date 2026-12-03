@@ -1,9 +1,298 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import { createBot } from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
+
+test("a four-tab host enters Bots directly and gives a failed Chat page a way back", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1",
+    });
+  });
+  await browser.route("**/api/bots/default", async (route) => {
+    await route.fulfill({ status: 503, json: { error: "Bot unavailable" } });
+  });
+  await app.open("/");
+  await expect(browser).toHaveURL("/bots");
+  await expect(screen.getByRole("button", /^Open navigation/)).toBeVisible();
+  await expect(screen.getByRole("link", /^Dex(?: |$)/)).toBeVisible();
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+  );
+  await screen.getByRole("link", /^Dex(?: |$)/).click();
+  await expect(screen.getByText("Could not load settings")).toBeVisible();
+  await screen.getByRole("link", "Back to Bots").click();
+  await expect(browser).toHaveURL("/bots");
+});
+
+test("uses native mobile tabs and closes one overlay per Back press", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.addInitScript((key) => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+    });
+
+    if (location.protocol !== "about:") localStorage.setItem("dex-theme", "dark");
+    Object.assign(window, {
+      dexHost: {
+        postMessage(token: string, json: string) {
+          sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${token} ${json}\n`);
+        },
+      },
+    });
+  }, hostOpsKey);
+
+  const send = (type: string, detail: string | boolean) =>
+    browser.evaluate((event) => window.dispatchEvent(new CustomEvent(event.type, { detail: event.detail })), {
+      type,
+      detail,
+    });
+
+  const installToken = (token: string) =>
+    browser.evaluate((value) => {
+      Object.assign(window, { __dexHostToken: value });
+      window.dispatchEvent(new Event("dex-host-ready"));
+    }, token);
+
+  const pickTab = (name: string) => send("dex-native-tab", name);
+  const back = () => send("dex-native-back", true);
+  const operations = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
+
+  const expectNav = (tab: string, canGoBack: boolean, hideTabBar: boolean, token = "mobile-token") =>
+    expect
+      .poll(async () =>
+        (await operations())
+          .split("\n")
+          .filter((line) => line.includes('"op":"mobileNav"'))
+          .at(-1),
+      )
+      .toBe(`${token} ${JSON.stringify({ op: "mobileNav", tab, canGoBack, hideTabBar })}`);
+
+  await app.open("/");
+  await expect(browser).toHaveURL("/bots");
+  const menu = screen.getByRole("button", /^Open navigation/);
+  const drawer = screen.getByRole("dialog", "Navigation");
+  const workspace = drawer.getByRole("navigation", "Workspace");
+  const search = screen.getByRole("dialog", "Search bots and sessions");
+
+  await menu.click();
+  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(workspace.getByRole("link", "Settings")).toBeVisible();
+  await drawer.getByRole("button", "Close navigation").click();
+  expect(await operations()).toBe("");
+  await installToken("mobile-token");
+  await expect
+    .poll(operations)
+    .toContain('mobile-token {"op":"ready","commands":true,"chrome":false,"mobileTabs":true}');
+  await expect.poll(operations).toContain('mobile-token {"op":"appearance","value":"dark"}');
+  await send("dex-native-mobile-tabs", true);
+  await expectNav("bots", false, false);
+  await installToken("next-mobile-token");
+  await expectNav("bots", false, false, "next-mobile-token");
+  await expect.poll(operations).toContain('next-mobile-token {"op":"appearance","value":"dark"}');
+  await installToken("mobile-token");
+
+  await expect(menu).toBeHidden();
+  await expect(screen.getByRole("heading", "Bots", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Search bots and sessions").click();
+  await expect(search).toBeVisible();
+  await expectNav("bots", true, true);
+  await pickTab("board");
+  await expect(browser).toHaveURL("/bots");
+  await back();
+  await expect(search).toBeHidden();
+  await expectNav("bots", false, false);
+  await screen.getByRole("button", "New bot").click();
+  const newBot = screen.getByRole("dialog", "Create bot");
+  const botName = newBot.getByRole("textbox", "Name");
+  const modelPicker = screen.getByRole("dialog", "Session model");
+
+  await botName.fill("Keep this draft");
+  await newBot.getByRole("button", "Model", { exact: true }).click();
+  await expect(modelPicker).toBeVisible();
+  await expectNav("bots", true, true);
+  await back();
+  await expect(modelPicker).toBeHidden();
+  await expect(botName).toHaveValue("Keep this draft");
+  await back();
+  await expect(newBot).toBeHidden();
+  await expectNav("bots", false, false);
+
+  await pickTab("integrations");
+  await expect(browser).toHaveURL("/integrations");
+  await expectNav("integrations", false, false);
+  await expect(menu).toBeHidden();
+
+  await pickTab("board");
+  await expect(browser).toHaveURL("/board");
+  await expectNav("board", false, false);
+  await expect(screen.getByRole("textbox", "Task title")).toBeVisible();
+  expect(
+    await browser.evaluate(
+      () => getComputedStyle(document.querySelector('[aria-label="Task title"]')!).fontSize,
+    ),
+  ).toBe("16px");
+  await send("dex-native-navigate", "/b/default");
+  await expect(browser).toHaveURL("/b/default");
+  await expectNav("none", true, true);
+  await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
+  await back();
+  await expect(browser).toHaveURL("/bots");
+  await expectNav("bots", false, false);
+  await pickTab("board");
+  await expectNav("board", false, false);
+  await send("dex-native-navigate", "/board/results/999999");
+  await expect(browser).toHaveURL("/board/results/999999");
+  await expectNav("board", true, true);
+  await screen.getByRole("link", "Back to Board").click();
+  await expect(browser).toHaveURL("/board");
+  await expectNav("board", false, false);
+
+  await pickTab("settings");
+  await expect(browser).toHaveURL("/settings/general");
+  await expectNav("settings", false, false);
+  await expect(screen.getByRole("link", /^Switch workspace/)).toBeVisible();
+  await expect(menu).toBeHidden();
+  await screen.getByRole("link", "About").click();
+  await expectNav("settings", true, false);
+  await screen.getByRole("button", "System mode").click();
+  await expect.poll(operations).toContain('mobile-token {"op":"appearance","value":"system"}');
+  await back();
+  await expect(browser).toHaveURL("/settings/general");
+  await expectNav("settings", false, false);
+  await pickTab("bots");
+  await screen.getByRole("link", /^Dex(?: |$)/).click();
+  await expect(browser).toHaveURL("/b/default");
+
+  const botMenu = screen.getByRole("button", "Bot menu: Dex");
+  const sessionsItem = screen.getByRole("menuitem", "Sessions");
+
+  await botMenu.click();
+  await expect(sessionsItem).toBeVisible();
+  await back();
+  await expect(sessionsItem).toBeHidden();
+  await expect(browser).toHaveURL("/b/default");
+  await botMenu.click();
+  await sessionsItem.click();
+  await expect(browser).toHaveURL("/b/default/sessions");
+  await botMenu.click();
+  await screen.getByRole("menuitem", "New session").click();
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  const project = screen.getByRole("dialog", "Project directory");
+  await expect(project).toBeVisible();
+  await expectNav("none", true, true);
+  await back();
+  await expect(project).toBeHidden();
+  await expectNav("none", true, true);
+  const openProject = screen.getByRole("button", "Set project directory");
+
+  await openProject.click();
+  const sessionPath = new URL(await browser.url()).pathname;
+  const savedProject = Promise.withResolvers<void>();
+
+  await browser.route("**/api/bots/default/sessions/*/project", async (route) => {
+    await savedProject.promise;
+    await route.continue();
+  });
+
+  try {
+    await project.getByRole("button", "Clear project").click();
+    await expect(project.getByRole("button", "Cancel")).toBeDisabled();
+    await back();
+    await back();
+    await expect(project).toBeVisible();
+    await expect(browser).toHaveURL(sessionPath);
+  } finally {
+    savedProject.resolve();
+  }
+
+  await expect(project).toBeHidden();
+
+  const dataDir = resolve(process.env.DEX_E2E_DATA_DIR || ".e2e/data");
+  const health = await fetch(new URL("/api/health", await browser.url()));
+  const info: { dataDir: string } = await health.json();
+
+  expect(info.dataDir).toBe(dataDir);
+
+  const artifactsDir = join(dataDir, "agents", "default", "artifacts");
+  const fileName = `mobile-${crypto.randomUUID()}.txt`;
+  const renamedFile = `renamed-${fileName}`;
+
+  await mkdir(artifactsDir, { recursive: true });
+  await writeFile(join(artifactsDir, fileName), "Mobile artifact");
+
+  try {
+    await screen.getByRole("button", "Artifacts").click();
+    const artifacts = screen.getByRole("dialog", "Artifacts");
+    await artifacts.getByRole("button", fileName).click();
+    await expectNav("none", true, true);
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const sheet = document.querySelector('[role="dialog"]')!;
+          const bounds = sheet.getBoundingClientRect();
+
+          return {
+            left: Math.round(bounds.left),
+            bottom: Math.round(bounds.bottom),
+            width: Math.round(bounds.width),
+          };
+        }),
+      )
+      .toEqual({ left: 0, bottom: 844, width: 390 });
+
+    await artifacts.getByRole("button", "Rename").click();
+    const rename = screen.getByRole("dialog", "Rename artifact");
+    await expect(rename).toBeVisible();
+    await back();
+    await expect(rename).toBeHidden();
+    await expect(artifacts).toBeVisible();
+    await expectNav("none", true, true);
+    await artifacts.getByRole("button", "Rename").click();
+    const input = rename.getByRole("textbox", "File name");
+    expect(
+      await browser.evaluate(() => getComputedStyle(document.getElementById("artifact-name")!).fontSize),
+    ).toBe("16px");
+    await input.fill(renamedFile);
+    const respond = Promise.withResolvers<void>();
+    await browser.route(`**/api/bots/default/artifacts/${fileName}`, async (route) => {
+      await respond.promise;
+      await route.continue();
+    });
+
+    try {
+      await rename.getByRole("button", "Save").click();
+      await expect(rename.getByRole("button", "Save")).toBeDisabled();
+      await back();
+      await back();
+      await expect(rename).toBeVisible();
+      await expectNav("none", true, true);
+    } finally {
+      respond.resolve();
+    }
+
+    await expect(rename).toBeHidden();
+    await expect(artifacts).toBeVisible();
+    await back();
+    await expect(artifacts).toBeHidden();
+    await expectNav("none", true, true);
+    await screen.getByRole("link", "Back to Dex").click();
+    await expect(browser).toHaveURL("/b/default");
+    await screen.getByRole("link", "Back to Bots").click();
+    await expect(browser).toHaveURL("/bots");
+  } finally {
+    await Promise.all([fileName, renamedFile].map((name) => rm(join(artifactsDir, name), { force: true })));
+  }
+});
 
 test("publishes native status after Board loads and again for the Android page token", async ({
   app,
@@ -31,9 +320,12 @@ test("publishes native status after Board loads and again for the Android page t
   const hostOps = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
 
   try {
-    await app.open("/b/default");
+    await app.open("/");
     await pending.promise;
-    await expect.poll(hostOps).toContain('first-token {"op":"ready","commands":true,"chrome":false}');
+    await expect(browser).toHaveURL("/b/default");
+    await expect
+      .poll(hostOps)
+      .toContain('first-token {"op":"ready","commands":true,"chrome":false,"mobileTabs":false}');
     expect(await hostOps()).not.toContain('"op":"status"');
   } finally {
     respond.resolve();
@@ -50,7 +342,9 @@ test("publishes native status after Board loads and again for the Android page t
     window.dispatchEvent(new Event("dex-host-ready"));
   });
   await expect.poll(statuses).toEqual([first, first!.replace(/^first-token /, "next-token ")]);
-  expect(await hostOps()).toContain('next-token {"op":"ready","commands":true,"chrome":false}');
+  expect(await hostOps()).toContain(
+    'next-token {"op":"ready","commands":true,"chrome":false,"mobileTabs":false}',
+  );
 });
 
 test("uses macOS menu commands and keeps browser shortcuts until the host takes Cmd+K", async ({
@@ -88,7 +382,7 @@ test("uses macOS menu commands and keeps browser shortcuts until the host takes 
 
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
-  await expect.poll(hostOps).toContain('{"op":"ready","commands":true,"chrome":true}');
+  await expect.poll(hostOps).toContain('{"op":"ready","commands":true,"chrome":true,"mobileTabs":false}');
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"dark"}');
 
   const main = screen.getByRole("main");

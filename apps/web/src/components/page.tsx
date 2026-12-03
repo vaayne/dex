@@ -1,27 +1,61 @@
 import { createContext, useContext, useId, type ReactNode, type Ref } from "react";
-import { Menu, PanelLeft } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronLeft, Menu, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
-import { titleBarDragProps } from "../lib/native-host";
+import { type MobileParent, playHaptic, titleBarDragProps } from "../lib/native-host";
 
 export const ShellContext = createContext<{
   openDrawer: () => void;
+  openSearch: () => void;
+  nativeMobileTabs: boolean;
+  mobileParent: MobileParent | null;
   attention: boolean;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
   sidebar?: { open: boolean; toggle: () => void; attention: boolean };
-}>({ openDrawer: () => {}, attention: false });
+}>({
+  openDrawer: () => {},
+  openSearch: () => {},
+  nativeMobileTabs: false,
+  mobileParent: null,
+  attention: false,
+});
 
-/** The title bar of every page. One height at every width. */
+export function MobileBackLink({ parent }: { parent: MobileParent }) {
+  if (!parent.label) return null;
+
+  return (
+    <Link
+      to={parent.to}
+      aria-label={`Back to ${parent.label}`}
+      className="flex h-10 min-w-0 items-center gap-0.5 rounded-control pr-2 text-sm font-medium hover:bg-accent"
+      onClick={() => playHaptic("selection")}
+    >
+      <ChevronLeft className="size-5 shrink-0" aria-hidden />
+      <span className="truncate">{parent.label}</span>
+    </Link>
+  );
+}
+
 function PageHeader({ title }: { title: ReactNode }) {
+  const { nativeMobileTabs, mobileParent } = useContext(ShellContext);
+
+  if (nativeMobileTabs && !mobileParent?.label) return null;
+
   return (
     <header
       className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
       {...titleBarDragProps()}
     >
-      <MenuButton />
-      <span className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em] text-foreground outline-none">
-        {title}
-      </span>
-      <span className="min-w-0 flex-1" />
+      {mobileParent ? (
+        <MobileBackLink parent={mobileParent} />
+      ) : (
+        <>
+          <MenuButton />
+          <span className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em] text-foreground outline-none">
+            {title}
+          </span>
+        </>
+      )}
     </header>
   );
 }
