@@ -684,9 +684,13 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
         <div className="flex flex-col gap-1">
           <Divider label="Context compacted" />
           {item.text ? (
-            <details className="mx-auto w-full max-w-[640px] text-xs">
-              <summary className="cursor-pointer text-center text-muted-foreground hover:text-foreground">
+            <details className="group mx-auto w-full max-w-[640px] text-xs">
+              <summary className="flex cursor-pointer list-none items-center justify-center gap-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                 Show summary
+                <ChevronRight
+                  aria-hidden
+                  className="size-3.5 transition-transform duration-200 group-open:rotate-90"
+                />
               </summary>
               <div className="mt-2 rounded-md bg-muted px-3 py-2">
                 <Markdown text={item.text} />
@@ -850,7 +854,12 @@ function TranscriptItem({
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
             <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 pointer-fine:absolute pointer-fine:inset-x-0 pointer-fine:top-full">
-              {item.model ? <span className="min-w-0 truncate font-mono">{item.model}</span> : null}
+              {item.model ? (
+                // The last segment names the model; the provider path is in the tooltip.
+                <span title={item.model} className="min-w-0 truncate">
+                  {item.model.split("/").pop()}
+                </span>
+              ) : null}
               {item.usage ? (
                 <span className="shrink-0 tabular-nums">
                   {item.usage.input.toLocaleString()} in · {item.usage.output.toLocaleString()} out

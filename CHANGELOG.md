@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Keep the chat input at a readable size on iPhone in Safari and the app (#379, #381).
 
+### Changed
+
+- **Colors**: The accent color is the sage green of the teapot avatar. The grays lose their pink cast, also in dark mode. Orange now means only "needs you". The open Bot in the sidebar has the same mark as the open page. The send button is gray until you can send. Messages and the composer share one column.
+
 ### Removed
 
 - **Go GitHub and Email plugins**: Remove the old adapters, their routes, tools, and **Settings → Integrations** page. The upgrade drops their settings and credentials, so back up `control.sqlite` first if you need them. It keeps their Task history, links, and held Events, and closes their open waits with a Timeline note. Install the JS GitHub plugin from **Settings → Plugins** and enter new credentials. It does not create Tasks from new issues. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#411).
