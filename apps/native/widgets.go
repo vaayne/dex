@@ -83,7 +83,7 @@ func publishStatusWidget(s workspaceStatus, link string) {
 			title = "Needs attention"
 		}
 	}
-	accent := widget.RGB(0x264bb2).Dark(widget.RGB(0xaec3ff))
+	accent := widget.RGB(0xbe5128).Dark(widget.RGB(0xe67e54))
 	counts := fmt.Sprintf("%d working · %d attention", s.Working, s.Attention)
 	header := widget.Text{Content: "DEX STATUS", Style: widget.Style{TextStyle: widget.Caption2, FontWeight: ui.Bold, Color: accent}}
 	titleText := widget.Text{Content: title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 2}}
