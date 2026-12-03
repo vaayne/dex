@@ -153,10 +153,9 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   before it gives the OS a path. Remote workspaces cannot use these actions.
 - **Haptics on mobile:** Dex uses system feedback for connection controls,
   message sends, answers, review approvals, run stops, and Bot navigation.
-- **Updates on macOS:** Only a self-managed build shows **Check for Updates…**.
-  Use `nsgo keygen` to create the signing keys. Set `updates.key` to the public key
-  and provide the secret key in `NSGO_UPDATES_KEY` for a `-channel direct` release.
-  See [macOS update setup](../../apps/native/README.md#configure-macos-updates).
+- **Updates:** Stable Mac and Android releases update themselves from the
+  appcasts in the latest GitHub release. Development builds use `-channel none`
+  and do not check. See [app update setup](../../apps/native/README.md#configure-app-updates).
 
 The desktop local workspace uses the same tool environment as the server host.
 Settings checks the login shell PATH for local CLI detection and local ACP

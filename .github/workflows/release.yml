@@ -70,6 +70,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # release:notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.4.0
         with:
           install: false
@@ -78,10 +80,13 @@ jobs:
       - run: mise run release:mac-app "$RELEASE_TAG"
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: mac-app
-          path: .local/release/${{ needs.prepare.outputs.tag }}/Dex-macOS-arm64-${{ needs.prepare.outputs.tag }}.zip
+          path: |
+            .local/release/${{ needs.prepare.outputs.tag }}/*.dmg
+            .local/release/${{ needs.prepare.outputs.tag }}/appcast-macos_arm64.xml
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
@@ -94,6 +99,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # release:notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.4.0
         with:
           install: false
@@ -104,6 +111,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.DEX_ANDROID_KEYSTORE_B64 }}
           NSGO_KEYSTORE_PASSWORD: ${{ secrets.DEX_ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_CERT_SHA256: ${{ vars.DEX_ANDROID_CERT_SHA256 }}
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           set -euo pipefail
           umask 077
@@ -115,7 +123,9 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: android-app
-          path: .local/release/${{ needs.prepare.outputs.tag }}/Dex-Android-arm64-${{ needs.prepare.outputs.tag }}.apk
+          path: |
+            .local/release/${{ needs.prepare.outputs.tag }}/*.apk
+            .local/release/${{ needs.prepare.outputs.tag }}/appcast-android_arm64.xml
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
@@ -201,21 +211,30 @@ jobs:
         env:
           ANDROID_CERT_SHA256: ${{ vars.DEX_ANDROID_CERT_SHA256 }}
         run: |
-          archive="Dex-Android-arm64-${RELEASE_TAG}.apk"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive"
+          archive="dex-${RELEASE_TAG#v}-android-arm64.apk"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern appcast-android_arm64.xml
           awk -v name="$archive" '$2 == name' checksums.txt | sha256sum -c -
+          grep -F "/$archive\"" appcast-android_arm64.xml | grep -q 'sparkle:edSignature='
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$archive" | grep -Fx "Signer #1 certificate SHA-256 digest: ${ANDROID_CERT_SHA256:?}"
       - name: Verify the Mac app from the draft release
         if: matrix.target == 'darwin_arm64'
         run: |
-          archive="Dex-macOS-arm64-${RELEASE_TAG}.zip"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive"
-          awk -v name="$archive" '$2 == name' checksums.txt | shasum -a 256 -c
-          ditto -x -k "$archive" .
-          codesign --verify --deep --strict Dex.app
-          lipo Dex.app/Contents/MacOS/Dex -verify_arch arm64
           version=${RELEASE_TAG#v}
-          test "$(plutil -extract CFBundleShortVersionString raw Dex.app/Contents/Info.plist)" = "${version%%-*}"
+          version=${version%%-*}
+          archive="dex-${version}-macos-arm64.dmg"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern appcast-macos_arm64.xml
+          awk -v name="$archive" '$2 == name' checksums.txt | shasum -a 256 -c
+          grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Dex.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/Dex" -verify_arch arm64
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          # Sparkle reads the feed and the key from Info.plist.
+          plutil -extract SUFeedURL raw "$app/Contents/Info.plist" | grep -q '/releases/latest/download/appcast-macos_arm64.xml$'
+          plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist"
       - name: Smoke test
         run: |
           test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
@@ -246,4 +265,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
-      - run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+      # The apps update from the latest release, so an older maintenance release must not become
+      # latest: the updaters compare build numbers and would install it over a newer version.
+      - run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          flags=()
+          [[ $(printf '%s\n' "${latest#v}" "${RELEASE_TAG#v}" | sort -V | tail -1) == "${RELEASE_TAG#v}" ]] || flags=(--latest=false)
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"

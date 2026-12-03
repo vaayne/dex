@@ -49,8 +49,9 @@ archives:
 checksum:
   name_template: checksums.txt
   extra_files: &apps
-    - glob: ".local/release/{{ .Tag }}/*.zip"
+    - glob: ".local/release/{{ .Tag }}/*.dmg"
     - glob: ".local/release/{{ .Tag }}/*.apk"
+    - glob: ".local/release/{{ .Tag }}/appcast-*.xml"
 
 changelog:
   use: github-native
@@ -60,16 +61,16 @@ release:
   draft: true
   prerelease: auto
   extra_files: *apps
-  # Self-update, install.sh and Machine installs fetch the dex_ and dex-agent_ archives by name.
-  # Do not rename them.
+  # Do not rename any asset. Self-update, install.sh and Machine installs fetch the dex_ and
+  # dex-agent_ archives by name, and the appcasts name the app files.
   header: |
     ## Downloads
 
     | To install | Download |
     | --- | --- |
-    | Mac app, Apple silicon, macOS 14 or later | `Dex-macOS-arm64-{{ .Tag }}.zip` |
-    | Android app, 64-bit ARM, Android 9 or later | `Dex-Android-arm64-{{ .Tag }}.apk` |
+    | Mac app, Apple silicon, macOS 14 or later | `dex-{{ .Major }}.{{ .Minor }}.{{ .Patch }}-macos-arm64.dmg` |
+    | Android app, 64-bit ARM, Android 9 or later | `dex-{{ .Version }}-android-arm64.apk` |
     | Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_{{ .Tag }}_<os>_<arch>.tar.gz` |
     | Machine | Nothing. The Dex server installs `dex-agent` for you. |
 
-    The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/recally-io/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each file.
+    The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. Both apps update themselves to the next stable release. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/recally-io/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each file.

@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Colors**: The accent color is the sage green of the teapot avatar. The grays lose their pink cast, also in dark mode. The open Bot in the sidebar has the same mark as the open page. The send button is gray until you can send. Messages and the composer share one column.
-- **Release downloads**: The release notes start with a table that tells which file to download. The app files now start with the platform: `Dex-macOS-arm64-<tag>.zip` and `Dex-Android-arm64-<tag>.apk`. Update scripts that download them by name. The `dex_` and `dex-agent_` archive names do not change.
+- **Release downloads**: The release notes start with a table that tells which file to download. The app files now have the names that NSGo gives them: `dex-<version>-macos-arm64.dmg` and `dex-<version>-android-arm64.apk`. The Mac app comes as a disk image, not a ZIP. Update scripts that download them by name. The `dex_` and `dex-agent_` archive names do not change.
+- **App updates**: Stable Mac and Android releases update themselves from the next stable release. On the Mac, use **Check for Updates…** or wait for the daily check. Release candidates update only to the next stable release. Install this release by hand once; later stable releases then arrive on their own.
 
 ### Removed
 

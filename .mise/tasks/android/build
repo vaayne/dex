@@ -24,13 +24,19 @@ else
     echo 'Release signing requires the keystore, password, build number, and certificate digest.' >&2
     exit 1
   fi
+  : "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the APK update and the appcast}"
+  (cd "$MISE_PROJECT_ROOT" && bash .mise/tasks/release/notes "$tag") > "$work/notes.md"
+  # A release updates itself from the appcast, which names this APK. Do not rename it.
+  args=(-channel direct -target "$target" -output "$work/build" -release-notes "$work/notes.md")
   args+=(-keystore "$DEX_ANDROID_KEYSTORE" -version "${tag#v}" -build-number "$GITHUB_RUN_NUMBER")
-  out="$MISE_PROJECT_ROOT/.local/release/$tag/Dex-Android-arm64-$tag.apk"
+  out="$MISE_PROJECT_ROOT/.local/release/$tag/dex-${tag#v}-android-arm64.apk"
 fi
 go tool nsgo build "${args[@]}"
 shopt -s nullglob
 apks=("$work/build"/*-"$target"/*.apk)
 [[ ${#apks[@]} == 1 ]]
+# A release ships the copy that the appcast signed.
+[[ $# == 0 ]] || apks=("$work/build/releases/$(basename "$out")")
 "$tools/apksigner" verify --verbose --print-certs "${apks[0]}" > "$work/signer"
 if [[ $# == 1 ]]; then
   grep -Fx "Signer #1 certificate SHA-256 digest: $ANDROID_CERT_SHA256" "$work/signer"
@@ -41,3 +47,7 @@ fi
 mkdir -p "$(dirname "$out")"
 mv "${apks[0]}" "$out"
 printf '%s\n' "$out"
+if [[ $# == 1 ]]; then
+  mv "$work/build/releases/appcast-$target.xml" "$(dirname "$out")/"
+  printf '%s\n' "$(dirname "$out")/appcast-$target.xml"
+fi

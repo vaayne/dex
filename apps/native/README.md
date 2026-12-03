@@ -4,7 +4,7 @@ The app can run a local Dex workspace or open a workspace on an existing Dex ser
 
 ## Download the Mac app
 
-Find `Dex-macOS-arm64-<tag>.zip` and `checksums.txt` on the same [GitHub Release](https://github.com/vaayne/dex/releases). The archive contains `Dex.app` for Apple silicon and macOS 14 or later. Unzip the archive and move `Dex.app` to Applications.
+Find `dex-<version>-macos-arm64.dmg` and `checksums.txt` on the same [GitHub Release](https://github.com/vaayne/dex/releases). A release candidate's disk image has the stable version in its name, for example `dex-0.21.0-macos-arm64.dmg` for `v0.21.0-rc.3`. The disk image contains `Dex.app` for Apple silicon and macOS 14 or later. Open the disk image and move `Dex.app` to Applications.
 
 The app has an ad hoc signature. Apple has not notarized it. macOS can block it on first launch because it cannot verify the developer. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445). The release does not include an installable iPhone app.
 
@@ -15,13 +15,13 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
-- In a build with self-managed updates, the menu also shows **Check for Updates…**. The ad hoc GitHub release does not use the updater.
+- The menu shows **Check for Updates…**. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 
 ## Download the Android app
 
-On a 64-bit ARM phone with Android 9 or later, download `Dex-Android-arm64-<tag>.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. Install later releases over the existing app to keep your workspace data and selection. Debug builds use another key and cannot update a release install.
+On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day. Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
 
 The app uses Android System WebView. Keep it up to date; older versions can lack the browser features your server uses. There is no Play Store release.
 
@@ -131,11 +131,13 @@ Check for `iPhoneOS`, the expected signing authority, and the embedded profile. 
 
 The command does not need a connected phone. It does not use `-run`. A future device test needs a provisioned iPhone. For a development-signed app, also enable Developer Mode. A build and signature check do not prove device install or launch.
 
-## Configure macOS updates
+## Configure app updates
 
-For a direct release with automatic updates, run `mise exec -- go tool nsgo keygen` from `apps/native/`. This command prints a key pair. Set `updates.key` in `nsgo.yaml` to the public key. Keep the secret key out of Git. Set `NSGO_UPDATES_KEY` in the release environment from the password manager.
+`updates.key` in `nsgo.yaml` is the public key from `mise exec -- go tool nsgo keygen`. The secret key is in the password manager and in the repository secret `NSGO_UPDATES_KEY`. The release builds the Mac and Android apps with `-channel direct`. NSGo signs the disk image and the APK with the secret key and writes `appcast-macos_arm64.xml` and `appcast-android_arm64.xml` with the release notes. The release uploads them with the apps.
 
-Build and sign the release with `-channel direct`. Publish the generated `appcast-macos_arm64.xml` with its installer at the configured update feed. NSGo uses Sparkle to check for updates. Dex does not schedule a second check. Until a release configures these keys and publishes a feed, use the release download to update Dex.
+The apps read the appcasts from the latest GitHub release. On macOS, Sparkle checks once a day and installs the disk image. Sparkle accepts the ad hoc signature because the EdDSA key stays the same. On Android, the app checks when it opens, at most once a day, and hands the APK to the package installer after the user confirms. Android also requires the same distribution key.
+
+Do not change the update key. Apps with the old key reject updates signed with a new one, so their users must install the next release by hand. Do not rename the app files on a release: the appcasts name them.
 
 ## Developer ID for Mac (reference only)
 
