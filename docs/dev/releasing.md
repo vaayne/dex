@@ -76,7 +76,7 @@ smoke tests pass, the workflow publishes the draft. dex reads its version from
 the tag. The workflow also accepts a `v*` tag push. Use the release-branch
 procedure above for planned releases and patches.
 
-Stable and candidate releases include `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml`. A candidate's disk image has only the stable version in its name, because Apple's short version holds only numbers. GoReleaser adds both files to the draft and includes their SHA-256 in `checksums.txt`. The Mac smoke job downloads them, verifies the checksum and the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and update feed of `Dex.app` before publication. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
+Stable and candidate releases include `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml`. A candidate's disk image uses the numeric version in its name. Its appcast points to the exact candidate tag. The package task verifies the final disk image's Ed25519 signature with the public key in `Dex.app`. GoReleaser adds both files to the draft and records their SHA-256 digests in `checksums.txt`. The Mac smoke job checks the disk image checksum and the app's signature, architecture, version, and update feed before publication.
 
 Each release includes `dex-<version>-android-arm64.apk` and `appcast-android_arm64.xml`. GoReleaser includes both in `checksums.txt`. Before it creates the tag, the workflow checks the APK signature, certificate digest, ABI, version name, and build number. Before publication it downloads the APK from the draft and verifies its checksum and signature again.
 
@@ -90,5 +90,44 @@ To try the server build locally, run
 `mise exec -- goreleaser release --snapshot --clean --parallelism 1`. The output goes to
 `dist/`.
 
-The macOS binaries are signed ad hoc, not notarized. macOS blocks a binary
-from a browser download; run `xattr -d com.apple.quarantine dex` first.
+The macOS CLI binaries use ad hoc signatures and have no notarization ticket.
+macOS blocks a binary from a browser download. Run
+`xattr -d com.apple.quarantine dex` first.
+
+### Apple distribution
+
+Use GitHub repository secrets `DEX_ASC_KEY_ID`, `DEX_ASC_ISSUER_ID`, and
+`DEX_ASC_PRIVATE_KEY_B64` for an App Store Connect team API key. Encode the
+`.p8` file as base64. Give the key access to the operations you enable.
+
+- **Mac:** Leave `DEX_MAC_CERT_SHA256` unset for an ad hoc build. To use a
+  Developer ID Application certificate, set that repository variable to its
+  lowercase SHA-256 digest without separators. Set the secrets
+  `DEX_MAC_P12_B64` (base64 of the PKCS#12 file) and `DEX_MAC_P12_PASSWORD`.
+  The workflow signs the app with the Hardened Runtime, signs the disk image,
+  and sends it to Apple. It staples the ticket to the published disk image
+  only. The smoke job checks that ticket, the app's certificate, and the
+  executable-memory entitlement.
+- **iPhone:** Set `DEX_ASC_APP_ID` to the App Store Connect app ID to enable
+  TestFlight after GitHub publication. Set `DEX_IOS_CERT_SHA256` to the
+  lowercase SHA-256 digest of the Apple Distribution certificate without
+  separators. Set the secrets `DEX_IOS_P12_B64` and `DEX_IOS_P12_PASSWORD`.
+  Create App Store profiles for `io.recally.dex`, `io.recally.dex.share`, and
+  `io.recally.dex.widgets`. Each profile must authorize the certificate and
+  App Group `group.io.recally.dex`. The workflow verifies the signed IPA and
+  uses the workflow run number as the build number. It does not upload the
+  IPA to GitHub.
+
+If `DEX_IOS_TESTFLIGHT_GROUPS` is set, the job adds the processed build to
+those comma-separated group IDs or names. It does not submit the build for
+beta review or App Store review. If the variable is unset, the job waits for
+processing and skips explicit group assignment. The App Store Connect
+automatic distribution settings for internal groups still apply.
+
+**Recover a failed TestFlight job:** Find the numeric version and workflow run
+number in App Store Connect before you rerun the job. If Apple received the
+build, wait for processing. Complete any required export compliance, assign
+the build to testers, and request beta review if needed. Do not upload the
+same build number again. If Apple did not receive it, rerun only the failed
+job. If Apple rejects the build and you need a replacement, use a new build
+number. The GitHub release stays published.

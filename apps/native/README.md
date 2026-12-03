@@ -6,7 +6,7 @@ The app can run a local Dex workspace or open a workspace on an existing Dex ser
 
 Find `dex-<version>-macos-arm64.dmg` and `checksums.txt` on the same [GitHub Release](https://github.com/vaayne/dex/releases). A release candidate's disk image has the stable version in its name, for example `dex-0.21.0-macos-arm64.dmg` for `v0.21.0-rc.3`. The disk image contains `Dex.app` for Apple silicon and macOS 14 or later. Open the disk image and move `Dex.app` to Applications.
 
-The app has an ad hoc signature. Apple has not notarized it. macOS can block it on first launch because it cannot verify the developer. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445). The release does not include an installable iPhone app.
+When the release uses Developer ID, the disk image carries an Apple notarization ticket. To check the ticket, run `xcrun stapler validate <disk-image>`. An ad hoc build has no ticket. macOS can block it on first launch. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
 ## Use Dex on macOS
 
@@ -135,52 +135,15 @@ The command does not need a connected phone. It does not use `-run`. A future de
 
 `updates.key` in `nsgo.yaml` is the public key from `mise exec -- go tool nsgo keygen`. The secret key is in the password manager and in the repository secret `NSGO_UPDATES_KEY`. The release builds the Mac and Android apps with `-channel direct`. NSGo signs the disk image and the APK with the secret key and writes `appcast-macos_arm64.xml` and `appcast-android_arm64.xml` with the release notes. The release uploads them with the apps.
 
-The apps read the appcasts from the latest GitHub release. On macOS, Sparkle checks once a day and installs the disk image. Sparkle accepts the ad hoc signature because the EdDSA key stays the same. On Android, the app checks when it opens, at most once a day, and hands the APK to the package installer after the user confirms. Android also requires the same distribution key.
+The apps read the appcasts from the latest GitHub release. On macOS, Sparkle checks once a day. The release task signs and verifies the final disk image for Sparkle after Apple stapling, if enabled. On Android, the app checks when it opens, at most once a day. After you confirm, the app sends the APK to the system installer. Android also requires the same distribution key.
 
 Do not change the update key. Apps with the old key reject updates signed with a new one, so their users must install the next release by hand. Do not rename the app files on a release: the appcasts name them.
 
-## Developer ID for Mac (reference only)
+## Apple distribution builds
 
-Use a `Developer ID Application` identity with its private key in the keychain. Set `MAC_SIGN_ID` to that identity. Set `MAC_NOTARY_PROFILE` to an existing `notarytool` keychain profile for the team. If necessary, create that profile with the first command below. It prompts for the app-specific password. Skip that command when the profile already exists. Unset `NSGO_NOTARY_KEY` when you want to use the keychain profile instead of ambient API credentials.
+See [Apple distribution](../../docs/dev/releasing.md#apple-distribution) for CI setup. For local distribution builds, install `asc` and set `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_PRIVATE_KEY_B64` for the team API key. Set `DEX_APPLE_SIGN_IDENTITY` to the identity name or SHA-1 fingerprint in your unlocked keychain.
 
-```sh
-xcrun notarytool store-credentials "${MAC_NOTARY_PROFILE:?Set the notary profile name}" \
-  --apple-id "${APPLE_ID:?Set the Apple account}" --team-id "${APPLE_TEAM_ID:?Set the team ID}"
+- **Mac:** Set `NSGO_UPDATES_KEY` and run `mise run release:mac-app`. With a Developer ID Application identity, the task sends the disk image to Apple and staples the ticket to the disk image only. If no identity is set, the task uses an ad hoc signature and does not use `asc`.
+- **iPhone:** Use an Apple Distribution identity. Set `DEX_IOS_CERT_SHA256` to its lowercase SHA-256 digest without separators. Run `mise run release:ios-app -- --no-upload` to fetch the App Store profiles and build and verify the IPA. Set `DEX_IOS_BUILD_NUMBER` to choose a build number. Without `--no-upload`, the task uploads to `DEX_ASC_APP_ID` and requires a build number from `DEX_IOS_BUILD_NUMBER` or `GITHUB_RUN_NUMBER`.
 
-unset NSGO_NOTARY_KEY
-mise exec -- go tool nsgo build -target macos_arm64 -channel direct \
-  -installers=true -skip-installers= \
-  -sign "${MAC_SIGN_ID:?Set the Developer ID Application identity}" \
-  -notarize "${MAC_NOTARY_PROFILE:?Set the notary profile name}" \
-  -output ../../.local/apple-v1/build/developer-id
-```
-
-The build uses the hardened runtime and sends the package to Apple's notary service. After acceptance, NSGo staples a ticket to the app and disk image. Set `MAC_RELEASE_APP` to the `.app` in the target output and `MAC_DMG` to the `.dmg` in `releases/`. Verify both before distribution:
-
-```sh
-codesign --verify --deep --strict "${MAC_RELEASE_APP:?Set the signed Mac app path}"
-xcrun stapler validate "$MAC_RELEASE_APP"
-xcrun stapler validate "${MAC_DMG:?Set the notarized DMG path}"
-```
-
-## iOS TestFlight (reference only)
-
-Register the bundle ID and create the matching App Store Connect app record. Use an App Store distribution provisioning profile and its Apple Distribution identity. A development or Ad Hoc IPA cannot be used. The build uses the same 1024 × 1024 [app icon](../assets/dex.png) as macOS and the web UI. Confirm privacy and export compliance. Use a new build number for the app version. Set `IOS_STORE_PROFILE` to the absolute app profile path. Set `IOS_SHARE_PROFILE` and `IOS_WIDGETS_PROFILE` to the App Store profiles for the share and widget extensions. All three profiles must grant `group.io.recally.dex`. Set `IOS_DISTRIBUTION_ID` to the signing identity. Set `IOS_BUILD_NUMBER` to the next build number.
-
-```sh
-mise exec -- go tool nsgo build -target ios -channel store \
-  -sign "${IOS_DISTRIBUTION_ID:?Set the Apple Distribution identity}" \
-  -profile "${IOS_STORE_PROFILE:?Set the App Store profile path}" \
-  -share-profile "${IOS_SHARE_PROFILE:?Set the App Store share extension profile path}" \
-  -widgets-profile "${IOS_WIDGETS_PROFILE:?Set the App Store widget extension profile path}" \
-  -build-number "${IOS_BUILD_NUMBER:?Set the next build number}" \
-  -output ../../.local/apple-v1/build/testflight
-```
-
-For upload, provide an authorized App Store Connect team API key through `NSGO_APP_STORE_KEY` (the `.p8` path), `NSGO_APP_STORE_KEY_ID`, and `NSGO_APP_STORE_ISSUER`. Set `IOS_STORE_IPA` to the signed IPA from the `testflight` output. Run the next command only when you intend to upload the build:
-
-```sh
-mise exec -- go tool nsgo publish ios "${IOS_STORE_IPA:?Set the App Store IPA path}"
-```
-
-Wait for processing in App Store Connect. Complete any required compliance or beta review steps there. Then assign the build to the intended TestFlight testers. A successful upload does not release the app on the App Store.
+Find the output in `.local/release/<tag>/`. When TestFlight is enabled, install the iPhone app from TestFlight after you receive access. GitHub Releases do not contain the IPA.

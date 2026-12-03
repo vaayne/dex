@@ -100,11 +100,11 @@ uses a disk cache under the data directory. Each VM has a 32 MiB QuickJS
 heap limit. Webhook and Hook execution have a 1,000 ms limit. Poll execution has a
 30 s limit, which includes the time in `dex.fetch`. Dex never uses the
 interpreter. The plugin host is unavailable on iOS, and its hooks return
-`404`. Native local workspaces have no public listener. A custom macOS build
-that enables the Hardened Runtime must sign with
-`com.apple.security.cs.allow-unsigned-executable-memory` to use the compiler.
-The Dex macOS release build uses an ad hoc signature without the Hardened
-Runtime.
+`404`. Native local workspaces have no public listener. When a macOS build
+uses the Hardened Runtime, the compiler needs the
+`com.apple.security.cs.allow-unsigned-executable-memory` entitlement. Dex
+adds it to the Developer ID release build. The ad hoc build does not use the
+Hardened Runtime.
 
 The public `POST /hooks/{sourceId}` route does not require the Dex access
 token. A plugin authenticates its own deliveries. The host returns `404` if

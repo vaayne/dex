@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+#MISE description="Package the iPhone app and upload it to TestFlight"
+#MISE depends=["build:web"]
+set -euo pipefail
+
+cd "${MISE_PROJECT_ROOT:?}"
+tag="v$(<VERSION)"
+if [[ $# -gt 0 && $1 != --no-upload ]]; then
+  tag=$1
+  shift
+fi
+upload=true
+if [[ ${1:-} == --no-upload ]]; then
+  upload=false
+  shift
+fi
+if [[ $# -ne 0 || ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  echo 'Usage: mise run release:ios-app [vX.Y.Z[-prerelease]] [--no-upload]' >&2
+  exit 2
+fi
+
+version=${tag#v}
+version=${version%%-*}
+build_number=${DEX_IOS_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-}}
+if [[ $upload == true ]]; then
+  : "${DEX_ASC_APP_ID:?Set the App Store Connect app ID}"
+  : "${build_number:?Set DEX_IOS_BUILD_NUMBER or GITHUB_RUN_NUMBER}"
+fi
+build_number=${build_number:-1}
+if [[ ! $build_number =~ ^[1-9][0-9]*$ ]]; then
+  echo 'The iOS build number must be a positive integer.' >&2
+  exit 2
+fi
+: "${DEX_IOS_CERT_SHA256:?Set the Apple Distribution certificate SHA-256}"
+: "${DEX_APPLE_SIGN_IDENTITY:?Set the Apple Distribution signing identity}"
+: "${ASC_KEY_ID:?Set the App Store Connect key ID}"
+: "${ASC_ISSUER_ID:?Set the App Store Connect issuer ID}"
+: "${ASC_PRIVATE_KEY_B64:?Set the base64 App Store Connect private key}"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bundle=io.recally.dex
+
+fetch_profile() {
+  local id=$1 part=$2 profile plist count digest i
+  profile=$(asc signing fetch --bundle-id "$id" --profile-type IOS_APP_STORE \
+    --strict-match-identifier --output "$work/profiles/$part" --format json | jq -er '.profileFile') || return
+  plist="$work/$part.plist"
+  security cms -D -i "$profile" -o "$plist" || return
+  if ! plutil -extract 'Entitlements.com\.apple\.security\.application-groups' json -o - "$plist" |
+      jq -e 'index("group.io.recally.dex") != null' > /dev/null; then
+    echo "$id profile does not grant group.io.recally.dex." >&2
+    return 1
+  fi
+  count=$(plutil -extract DeveloperCertificates raw -expect array "$plist") || return
+  for ((i = 0; i < count; i++)); do
+    digest=$(plutil -extract "DeveloperCertificates.$i" raw -expect data "$plist" |
+      base64 --decode | shasum -a 256 | cut -d ' ' -f1) || return
+    if [[ $digest == "$DEX_IOS_CERT_SHA256" ]]; then
+      printf '%s\n' "$profile"
+      return
+    fi
+  done
+  echo "$id profile does not contain the pinned Apple Distribution certificate." >&2
+  return 1
+}
+
+app_profile=$(fetch_profile "$bundle" app)
+share_profile=$(fetch_profile "$bundle.share" share)
+widgets_profile=$(fetch_profile "$bundle.widgets" widgets)
+(
+  cd apps/native
+  go tool nsgo build -target ios -channel store -open=false \
+    -version "$version" -build-number "$build_number" -sign "$DEX_APPLE_SIGN_IDENTITY" \
+    -profile "$app_profile" -share-profile "$share_profile" -widgets-profile "$widgets_profile" \
+    -output "$work/build"
+)
+
+ipa="$work/build/releases/dex-$version-ios.ipa"
+ditto -x -k "$ipa" "$work/ipa"
+app="$work/ipa/Payload/Dex.app"
+info="$app/Info.plist"
+codesign --verify --deep --strict "$app"
+codesign -d --extract-certificates="$work/cert" "$app"
+printf '%s  %s\n' "$DEX_IOS_CERT_SHA256" "$work/cert0" | shasum -a 256 -c
+plutil -extract CFBundleSupportedPlatforms json -o - "$info" | jq -e 'index("iPhoneOS") != null' > /dev/null
+test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$version"
+test "$(plutil -extract CFBundleVersion raw "$info")" = "$build_number"
+for target in "$app" "$app/PlugIns/NSGoShare.appex" "$app/PlugIns/Widgets.appex"; do
+  test -f "$target/embedded.mobileprovision" || { echo "Missing provisioning profile: $target" >&2; exit 1; }
+done
+
+out="$PWD/.local/release/$tag"
+mkdir -p "$out"
+mv "$ipa" "$out/"
+ipa="$out/${ipa##*/}"
+printf '%s\n' "$ipa"
+if [[ $upload == true ]]; then
+  flags=(--upload-only)
+  if [[ -n ${DEX_IOS_TESTFLIGHT_GROUPS:-} ]]; then
+    flags=(--group "$DEX_IOS_TESTFLIGHT_GROUPS" --locale en-US --test-notes
+      "Dex $tag ($version build $build_number). Release notes: https://github.com/${GITHUB_REPOSITORY:-recally-io/dex}/releases/tag/$tag")
+  fi
+  asc publish testflight --app "$DEX_ASC_APP_ID" --ipa "$ipa" --wait "${flags[@]}"
+fi
