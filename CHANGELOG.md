@@ -7,14 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
+## [v0.21.0-rc.4] - 2026-12-03
 
-- Install the signed ARM64 Android APK to connect to an existing HTTPS Dex server. Chat, reopen the workspace, and switch servers from Settings.
-- Connect the Mac or iPhone app to an existing Dex server. Switch servers from Settings or the sign-in page. Mac releases include an ad hoc signed Apple silicon app; iPhone builds still require Xcode (#382, #383, #384).
-
-### Fixed
-
-- Keep the chat input at a readable size on iPhone in Safari and the app (#379, #381).
+This candidate covers changes since `v0.21.0-rc.3`.
 
 ### Changed
 
@@ -22,9 +17,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Release downloads**: The release notes start with a table that tells which file to download. The app files now have the names that NSGo gives them: `dex-<version>-macos-arm64.dmg` and `dex-<version>-android-arm64.apk`. The Mac app comes as a disk image, not a ZIP. Update scripts that download them by name. The `dex_` and `dex-agent_` archive names do not change.
 - **App updates**: Stable Mac and Android releases update themselves from the next stable release. On the Mac, use **Check for Updates…** or wait for the daily check. Release candidates update only to the next stable release. Install this release by hand once; later stable releases then arrive on their own.
 
+## [v0.21.0-rc.3] - 2026-12-03
+
+This candidate covers changes since `v0.21.0-rc.2`.
+
+### Added
+
+- **JavaScript plugins**: Install JS plugin packages from **Settings → Plugins**. The built-in Webhook and GitHub packages poll Sources and receive webhooks, give selected Bots tools such as `github_comment`, run `task.changed` Hooks, and can ask the Owner to approve a tool call (#414, #415, #417, #419, #422).
+- **ACP CLIs on Machines**: A Local CLI provider can run its CLI on an Outbound Machine. **Settings → Providers** lists the ACP CLIs that each Machine finds on its login PATH (#459, #461, #462).
+- **Files with `notify_user`**: A Bot can send a message and one file in one call, or only publish a file link. This replaces `deliver_file` (#450).
+- **Vault for commands**: `bash`, `process_start`, and `monitor_set` accept `vault: true` to get every vault secret as an environment variable. Explicit `env` entries keep priority (#447).
+- **Quiet hours**: `PUT /api/settings/quiet-hours` sets a global window that holds channel notifications until it ends. Replies, questions, and Web notifications are not held. It is off by default (#444).
+- **Native apps**: On macOS, a Dex menu bar item, a Quick Ask panel (Control+Option+Command+Space), a merged title bar with sidebar vibrancy, and an app menu. On iOS and Android, a Bots-first shell with four native tabs and native Back. A status widget and a Live Activity show active runs and Board attention (#460, #463, #464, #466, #467).
+- **MCP presets**: 100 presets in 7 categories, with search in English and Chinese (#473).
+
+### Changed
+
+- **ACP v2 only**: Local CLI providers must speak ACP v2. A CLI or adapter that speaks only v1 fails with "The CLI must support ACP v2". Update the command under the same provider ID. A Session made by a v1 adapter might not resume (#455, #465).
+- **Vault storage**: Vault entries move from `<data dir>/vault/*.age` into `control.sqlite`, still age-encrypted. The first start imports the old files and leaves them in place. Delete the old `*.age` files after the upgrade, because they still decrypt with the live identity. A `control.sqlite` backup now includes the vault; keep `identity.txt` with it (#448).
+- **Look and feel**: Warm teapot colors, the shadcn Luma style, and a mascot avatar for each Bot. While a run has no output yet, the chat shows the Bot avatar. One ⋯ menu in the chat title bar holds New session, Sessions, Automations, Artifacts, and Bot settings (#472, #474, #476, #477, #478).
+- **Settings and Integrations**: Desktop shows a side navigation. Mobile opens a grouped Settings home (#468).
+- **Live updates**: The Web UI gets change hints from `GET /api/events/stream` and polls less (#443).
+
+### Fixed
+
+- **Native connection screen**: Retry uses the edited address. **Back to workspace** stays after a failed switch. The offline status shows the probe error (#471).
+- **Mac sign-out**: Clearing site data retries when WebKit writes late (#451).
+
 ### Removed
 
-- **Go GitHub and Email plugins**: Remove the old adapters, their routes, tools, and **Settings → Integrations** page. The upgrade drops their settings and credentials, so back up `control.sqlite` first if you need them. It keeps their Task history, links, and held Events, and closes their open waits with a Timeline note. Install the JS GitHub plugin from **Settings → Plugins** and enter new credentials. It does not create Tasks from new issues. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#411).
+- **Go GitHub and Email plugins**: Remove the old adapters, their routes, tools, and **Settings → Integrations** page. The upgrade drops their settings and credentials, so back up `control.sqlite` first if you need them. It keeps their Task history, links, and held Events, and closes their open waits with a Timeline note. Install the JS GitHub plugin from **Settings → Plugins** and enter new credentials. It does not create Tasks from new issues. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#428).
 
 ## [v0.20.0] - 2026-11-27
 
@@ -149,7 +171,9 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.0-rc.4...HEAD
+[v0.21.0-rc.4]: https://github.com/vaayne/dex/compare/v0.21.0-rc.3...v0.21.0-rc.4
+[v0.21.0-rc.3]: https://github.com/vaayne/dex/compare/v0.21.0-rc.2...v0.21.0-rc.3
 [v0.20.0]: https://github.com/vaayne/dex/compare/v0.19.1...v0.20.0
 [v0.19.1]: https://github.com/vaayne/dex/compare/v0.19.0...v0.19.1
 [v0.19.0]: https://github.com/vaayne/dex/compare/v0.18.0...v0.19.0
