@@ -109,14 +109,14 @@ export function IntegrationsPage({
         <div
           role="group"
           aria-label="Integration type"
-          className="grid w-full grid-cols-2 gap-0.5 rounded-card bg-accent p-0.5 sm:inline-flex sm:w-auto"
+          className="grid w-full grid-cols-2 gap-0.5 rounded-lg bg-accent p-0.5 sm:inline-flex sm:w-auto"
         >
           {directoryModes.map(({ section: next, label }) => (
             <button
               key={next}
               type="button"
               aria-pressed={mode === next}
-              className="flex h-8 items-center justify-center rounded-control px-3 text-[13px] whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card sm:h-7 sm:text-[12.5px]"
+              className="flex h-8 items-center justify-center rounded-md px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card sm:h-7 sm:text-xs"
               onClick={() => onSectionChange(next)}
             >
               {label}
@@ -261,15 +261,15 @@ function SkillMarkdownPreview({ sourceUrl }: { sourceUrl: string }) {
   const body = preview.data ? stripSkillFrontmatter(preview.data) : "";
 
   return (
-    <div className="overflow-hidden rounded-card border border-border bg-muted/20">
+    <div className="overflow-hidden rounded-lg border border-border bg-muted/20">
       <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-        <span className="font-mono text-[12px] font-medium text-foreground">SKILL.md</span>
+        <span className="font-mono text-xs font-medium text-foreground">SKILL.md</span>
         {source ? (
           <a
             href={source}
             target="_blank"
             rel="noreferrer"
-            className="text-[12px] text-muted-foreground underline hover:text-foreground"
+            className="text-xs text-muted-foreground underline hover:text-foreground"
           >
             View on GitHub
           </a>
@@ -277,15 +277,15 @@ function SkillMarkdownPreview({ sourceUrl }: { sourceUrl: string }) {
       </div>
       <div className="max-h-72 overflow-y-auto px-3.5 py-3">
         {preview.isPending ? (
-          <p role="status" className="text-[12.5px] text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground">
             Loading SKILL.md…
           </p>
         ) : preview.isError ? (
-          <p className="text-[12.5px] text-muted-foreground">Could not load SKILL.md preview.</p>
+          <p className="text-xs text-muted-foreground">Could not load SKILL.md preview.</p>
         ) : body ? (
           <MarkdownBody content={body} />
         ) : (
-          <p className="text-[12.5px] text-muted-foreground">SKILL.md is empty.</p>
+          <p className="text-xs text-muted-foreground">SKILL.md is empty.</p>
         )}
       </div>
     </div>
@@ -601,7 +601,7 @@ function AddMcpServerDialog({
           />
         ) : (
           <div className="flex flex-col gap-1.5">
-            <span aria-hidden className="text-[12.5px] font-medium text-foreground">
+            <span aria-hidden className="text-xs font-medium text-foreground">
               Authentication
             </span>
             <RadioSegments
@@ -613,7 +613,7 @@ function AddMcpServerDialog({
               }}
               className="[&_button]:px-2 [&_button]:text-xs"
             />
-            <p className="text-[12px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {auth === "none"
                 ? "For a public server. Dex sends no credentials."
                 : auth === "oauth"
@@ -643,15 +643,15 @@ function AddMcpServerDialog({
                 Advanced options
               </Button>
               {!advanced && !advancedError && advancedSet.length ? (
-                <span className="text-[11.5px] text-muted-foreground">{`Set: ${advancedSet.join(", ")}`}</span>
+                <span className="text-xs text-muted-foreground">{`Set: ${advancedSet.join(", ")}`}</span>
               ) : null}
             </div>
             {!advanced && advancedError ? (
-              <p className="text-[12px] text-red">{`Check Advanced options. ${advancedError}`}</p>
+              <p className="text-xs text-red">{`Check Advanced options. ${advancedError}`}</p>
             ) : null}
             {advanced ? (
               <div id={advancedId} className="flex flex-col gap-4 rounded-md border border-border p-3.5">
-                <p className="text-[12px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Only for a provider that gave you a registered client.
                 </p>
                 <Field label="Client ID">
@@ -903,7 +903,7 @@ function AddedMcpServer({
       }
     >
       {authorize.isPending ? (
-        <p role="status" className="text-[12.5px] text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Starting browser authorization…
         </p>
       ) : integrations.isError ? (
@@ -926,11 +926,11 @@ function AddedMcpServer({
       ) : server ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[12.5px] font-medium text-foreground">{server.name}</span>
+            <span className="font-mono text-xs font-medium text-foreground">{server.name}</span>
             <span className="flex-1" />
             <McpServerStatus server={server} botView={!!bot} />
           </div>
-          <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             {canAuthorize
               ? "Next, authorize it. Dex opens the server's sign-in page and returns to Integrations."
               : bot
@@ -943,7 +943,7 @@ function AddedMcpServer({
         </>
       ) : !hasFreshStatus ? (
         // No list read since the save, or none at all. Wait for it before any idle or auth guidance.
-        <p role="status" className="text-[12.5px] text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Checking server status…
         </p>
       ) : bot ? (

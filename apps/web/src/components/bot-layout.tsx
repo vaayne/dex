@@ -111,12 +111,12 @@ function BotPane({ settings }: { settings: Settings }) {
           </div>
           <div className="flex min-w-0 items-center justify-center gap-2">
             <span title={settings.bot.name} className="shrink-0">
-              <BotAvatar bot={settings.bot} className="size-5 rounded-control text-[11px]" />
+              <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
             </span>
             {shown ? (
               <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
             ) : (
-              <span className="min-w-0 truncate text-[13px] font-medium">
+              <span className="min-w-0 truncate text-sm font-medium">
                 {pageNames.get(segment ?? "") ?? ""}
               </span>
             )}

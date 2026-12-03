@@ -60,7 +60,7 @@ function capabilityReasonText(reason?: string): string {
 function stateBadge(state: SystemStatus["state"], reconnecting: boolean, unreachable: boolean) {
   if (reconnecting || state === "restarting") {
     return (
-      <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-[11.5px] text-orange">
+      <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-xs text-orange">
         Restarting…
       </Badge>
     );
@@ -68,7 +68,7 @@ function stateBadge(state: SystemStatus["state"], reconnecting: boolean, unreach
 
   if (unreachable) {
     return (
-      <Badge variant="secondary" className="h-5 bg-red-tint px-2 text-[11.5px] text-red">
+      <Badge variant="secondary" className="h-5 bg-red-tint px-2 text-xs text-red">
         Unavailable
       </Badge>
     );
@@ -77,31 +77,31 @@ function stateBadge(state: SystemStatus["state"], reconnecting: boolean, unreach
   switch (state) {
     case "downloading":
       return (
-        <Badge variant="secondary" className="h-5 bg-blue-tint px-2 text-[11.5px] text-blue">
+        <Badge variant="secondary" className="h-5 bg-blue-tint px-2 text-xs text-blue">
           Downloading…
         </Badge>
       );
     case "waiting_idle":
       return (
-        <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-[11.5px] text-orange">
+        <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-xs text-orange">
           Waiting for active runs
         </Badge>
       );
     case "checking":
       return (
-        <Badge variant="secondary" className="h-5 px-2 text-[11.5px]">
+        <Badge variant="secondary" className="h-5 px-2 text-xs">
           Checking…
         </Badge>
       );
     case "error":
       return (
-        <Badge variant="secondary" className="h-5 bg-red-tint px-2 text-[11.5px] text-red">
+        <Badge variant="secondary" className="h-5 bg-red-tint px-2 text-xs text-red">
           Attention needed
         </Badge>
       );
     default:
       return (
-        <Badge variant="secondary" className="h-5 bg-green-tint px-2 text-[11.5px] text-green">
+        <Badge variant="secondary" className="h-5 bg-green-tint px-2 text-xs text-green">
           Running
         </Badge>
       );
@@ -337,7 +337,7 @@ export function AboutPage() {
                   ["Version", <Mono key="version">{sys?.version ?? health.data?.version ?? "—"}</Mono>],
                   [
                     "Started",
-                    <span key="started" className="text-[12.5px] text-muted-foreground">
+                    <span key="started" className="text-xs text-muted-foreground">
                       {formatTime(sys?.startedAt ?? health.data?.startedAt ?? 0)}
                     </span>,
                   ],
@@ -387,7 +387,7 @@ export function AboutPage() {
                   </Button>
                 ) : null}
                 {sys?.lastCheckedAt ? (
-                  <span className="ml-auto text-[11.5px] text-muted-foreground">
+                  <span className="ml-auto text-xs text-muted-foreground">
                     Checked {formatTime(sys.lastCheckedAt)}
                   </span>
                 ) : null}
@@ -401,21 +401,21 @@ export function AboutPage() {
             {sys?.latest ? (
               <Panel className="px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[13px]">
+                  <div className="flex items-center gap-2 text-sm">
                     <span className="font-medium text-foreground">
                       Latest on {sys.updateChannel}: <Mono>{sys.latest.tag}</Mono>
                     </span>
                     {sys.latest.prerelease ? (
-                      <Badge variant="secondary" className="h-5 px-2 text-[11px]">
+                      <Badge variant="secondary" className="h-5 px-2 text-xs">
                         Prerelease
                       </Badge>
                     ) : null}
                     {sys.updateAvailable ? (
-                      <Badge variant="secondary" className="h-5 bg-green-tint px-2 text-[11px] text-green">
+                      <Badge variant="secondary" className="h-5 bg-green-tint px-2 text-xs text-green">
                         Update available
                       </Badge>
                     ) : (
-                      <Badge variant="secondary" className="h-5 px-2 text-[11px]">
+                      <Badge variant="secondary" className="h-5 px-2 text-xs">
                         Current
                       </Badge>
                     )}
@@ -431,7 +431,7 @@ export function AboutPage() {
                         href={sys.latest.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[12px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                       >
                         GitHub
                       </a>
@@ -439,7 +439,7 @@ export function AboutPage() {
                   </div>
                 </div>
                 {showNotes && sys.latest.notes ? (
-                  <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-accent/50 p-3 font-mono text-[11.5px] leading-5 whitespace-pre-wrap text-foreground">
+                  <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-accent/50 p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-foreground">
                     {sys.latest.notes}
                   </pre>
                 ) : null}
@@ -457,7 +457,7 @@ export function AboutPage() {
           {backup.isError ? <Failure title="Could not create backup" error={backup.error} /> : null}
           <Panel>
             <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-[12.5px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 Saved in <Mono>backups/</Mono> inside the data directory.
               </span>
               <Button
@@ -474,17 +474,17 @@ export function AboutPage() {
                 {sys.backups.slice(0, 8).map((item) => (
                   <div
                     key={item.name}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[12.5px]"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs"
                   >
                     <Mono className="truncate">{item.name}</Mono>
-                    <span className="text-[11.5px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       {formatBytes(item.sizeBytes)} · {formatTime(item.createdAt)}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="border-t border-border px-4 py-3 text-[12.5px] text-muted-foreground">
+              <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
                 No backups yet.
               </p>
             )}
@@ -495,7 +495,7 @@ export function AboutPage() {
       <Section title="Recent logs" caption="In-memory ring buffer of recent dex server log records.">
         <Panel>
           <div className="flex items-center justify-between gap-2 px-4 py-3">
-            <span className="text-[12.5px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Up to the latest 200 entries from this process.
             </span>
             <div className="flex items-center gap-2">
@@ -524,7 +524,7 @@ export function AboutPage() {
                 <Failure title="Could not load logs" error={logs.error} retry={() => void logs.refetch()} />
               </div>
             ) : (
-              <div className="max-h-80 overflow-auto border-t border-border bg-accent/40 p-3 font-mono text-[11.5px] leading-5">
+              <div className="max-h-80 overflow-auto border-t border-border bg-accent/40 p-3 font-mono text-xs leading-5">
                 {logs.data.entries.length === 0 ? (
                   <p className="text-muted-foreground">No log entries recorded yet.</p>
                 ) : (
@@ -573,11 +573,9 @@ export function AboutPage() {
             />
           </Panel>
         ) : (
-          <p className="px-0.5 text-[12.5px] text-muted-foreground">
-            The paths show when the server answers.
-          </p>
+          <p className="px-0.5 text-xs text-muted-foreground">The paths show when the server answers.</p>
         )}
-        <p className="mt-3 px-0.5 text-[12px] text-muted-foreground">
+        <p className="mt-3 px-0.5 text-xs text-muted-foreground">
           Set <Mono>DEX_DATA_DIR</Mono> to use a different directory.
         </p>
       </Section>
@@ -588,7 +586,7 @@ export function AboutPage() {
             Host tools run without a sandbox. Keep dex on 127.0.0.1 unless you set an access token.
           </Note>
           <Panel className="px-4 py-3.5">
-            <ul className="flex list-disc flex-col gap-1.5 pl-5 text-[13px] leading-6 text-muted-foreground marker:text-muted-foreground">
+            <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm leading-6 text-muted-foreground marker:text-muted-foreground">
               <li>Without an access token, any program that can reach the port can use dex.</li>
               <li>The bot runs read, write, edit and bash on this computer without a sandbox.</li>
               <li>Allowed Telegram users reach the same bot, tools and memory.</li>
@@ -599,7 +597,7 @@ export function AboutPage() {
       </Section>
 
       <Section title="This design">
-        <p className="px-0.5 text-[12.5px] leading-relaxed text-muted-foreground">
+        <p className="px-0.5 text-xs leading-relaxed text-muted-foreground">
           Built with shadcn/ui components and design inspiration from Beautiful UI by slev12397 (MIT).
         </p>
       </Section>

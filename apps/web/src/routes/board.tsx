@@ -121,10 +121,10 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                     <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <AlertTriangle className="size-4 shrink-0 text-orange" aria-hidden />
-                        <BotAvatar bot={setupBot} className="size-5 text-[10px]" />
+                        <BotAvatar bot={setupBot} className="size-5 text-xs" />
                         <div className="min-w-0">
-                          <p className="truncate text-[14px] font-medium text-foreground">{name}</p>
-                          <p className="text-[12.5px] text-muted-foreground">
+                          <p className="truncate text-sm font-medium text-foreground">{name}</p>
+                          <p className="text-xs text-muted-foreground">
                             {setupBot.name} · No available model
                           </p>
                         </div>
@@ -211,7 +211,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           ) : null}
 
           {tasks.isSuccess && summary.isSuccess && !held.isPending && !hasAnyContent ? (
-            <p className="py-4 text-[14px] text-muted-foreground">All caught up.</p>
+            <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
           ) : null}
 
           {completedTasks.length > 0 ? (
@@ -220,7 +220,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 type="button"
                 aria-expanded={showCompleted}
                 onClick={() => setShowCompleted(!showCompleted)}
-                className="flex items-center gap-1.5 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="flex items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
                 {showCompleted ? (
                   <ChevronDown className="size-4" aria-hidden />
@@ -228,7 +228,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                   <ChevronRight className="size-4" aria-hidden />
                 )}
                 <span>Completed</span>
-                <span className="font-mono text-[12px]">{completedTasks.length}</span>
+                <span className="font-mono text-xs">{completedTasks.length}</span>
               </button>
               {showCompleted ? (
                 <ul className="mt-1 divide-y divide-border">
@@ -260,8 +260,8 @@ function BoardSection({
     <section aria-label={title}>
       <div className="mb-1 flex items-center justify-between gap-2 border-b border-border pb-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-[12.5px] font-medium text-muted-foreground">{title}</h2>
-          <span className="font-mono text-[12px] text-muted-foreground">{count}</span>
+          <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+          <span className="font-mono text-xs text-muted-foreground">{count}</span>
         </div>
         {action}
       </div>
@@ -293,7 +293,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
   return (
     <div className="space-y-2">
       <form
-        className="flex items-center gap-2 rounded-card border border-border bg-card px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
+        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -309,7 +309,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
           maxLength={160}
           disabled={create.isPending}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-8 min-w-0 flex-1 bg-transparent text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         {bots.length > 0 ? (
           <select
@@ -317,7 +317,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-7 max-w-36 shrink-0 truncate rounded-control bg-muted/60 px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none"
+            className="h-7 max-w-36 shrink-0 truncate rounded-md bg-muted/60 px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -353,35 +353,35 @@ function TaskRow({
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
-        className="flex items-center gap-3 rounded-control px-2 py-2.5 transition-colors hover:bg-accent/50"
+        className="flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50"
       >
         <span aria-hidden className={taskStatusDotClass(task)} />
-        <span className="w-10 shrink-0 font-mono text-[12px] text-muted-foreground">{task.key}</span>
+        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
         <span
           className={
             muted
-              ? "min-w-0 flex-1 truncate text-[14px] text-muted-foreground"
-              : "min-w-0 flex-1 truncate text-[14px] font-medium text-foreground"
+              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground"
+              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground"
           }
         >
           {task.title}
         </span>
-        <div className="flex shrink-0 items-center gap-2 text-[12.5px] text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
           <span
             className={
               hint.urgent
-                ? "rounded-chip bg-orange-tint px-1.5 py-0.5 text-[11.5px] font-medium text-orange"
-                : "rounded-chip bg-muted px-1.5 py-0.5 text-[11.5px] text-muted-foreground"
+                ? "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
+                : "rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
             }
           >
             {hint.label}
           </span>
-          <BotAvatar bot={bot} className="size-5 text-[10px]" />
+          <BotAvatar bot={bot} className="size-5 text-xs" />
           <span className="hidden max-w-24 truncate sm:inline">{bot.name}</span>
           <span aria-hidden className="hidden md:inline">
             ·
           </span>
-          <span className="hidden text-[12px] md:inline">
+          <span className="hidden text-xs md:inline">
             {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
           </span>
         </div>

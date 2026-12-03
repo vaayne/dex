@@ -23,14 +23,14 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
   return (
     <li
       className={cn(
-        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-card py-1 pr-1 pl-1 text-[11.5px] shadow-card",
+        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card",
         file.error ? "bg-red-tint" : "bg-card",
       )}
     >
       {file.preview ? (
-        <img src={file.preview} alt="" className="size-8 shrink-0 rounded-control object-cover" />
+        <img src={file.preview} alt="" className="size-8 shrink-0 rounded-md object-cover" />
       ) : (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <FileText className="size-[15px]" />
         </span>
       )}
@@ -55,7 +55,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
         size="icon-xs"
         aria-label={`Remove ${file.name}`}
         onClick={onRemove}
-        className="shrink-0 rounded-control text-muted-foreground hover:bg-border/70 hover:text-foreground"
+        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground"
       >
         <X className="size-[14px]" />
       </Button>
@@ -67,16 +67,16 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
 export type SendMode = "steer" | "followUp";
 
 const menuPopup =
-  "w-[260px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-card bg-card p-1 shadow-raised outline-none";
+  "w-[260px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-lg bg-card p-1 shadow-raised outline-none";
 
 const menuItem =
-  "flex w-full items-start gap-2.5 rounded-control px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";
+  "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";
 
 function MenuText({ title, help }: { title: string; help: string }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="text-[12.5px] font-medium">{title}</span>
-      <span className="text-[11.5px] text-muted-foreground">{help}</span>
+      <span className="text-xs font-medium">{title}</span>
+      <span className="text-xs text-muted-foreground">{help}</span>
     </span>
   );
 }
@@ -246,7 +246,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate flex flex-col gap-2 overflow-hidden rounded-window border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring",
+          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -262,12 +262,12 @@ export function Composer({
           </ul>
         ) : null}
         {shownHint ? (
-          <p role="status" className="px-1 text-[12px] text-muted-foreground">
+          <p role="status" className="px-1 text-xs text-muted-foreground">
             {shownHint}
           </p>
         ) : null}
         {files?.notice ? (
-          <p role="alert" className="px-1 text-[12px] text-red">
+          <p role="alert" className="px-1 text-xs text-red">
             {files.notice}
           </p>
         ) : null}
@@ -282,7 +282,7 @@ export function Composer({
             }
           }}
           rows={1}
-          className="min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-[14px] leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-[16px]"
+          className="min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
           maxLength={32000}
           placeholder={inputLabel}
           aria-label={inputLabel}
@@ -393,7 +393,7 @@ export function Composer({
               onClick={onStop}
               className="shrink-0 rounded-md bg-foreground text-card hover:bg-foreground"
             >
-              <span aria-hidden className="size-2.5 rounded-[2px] bg-current" />
+              <span aria-hidden className="size-2.5 rounded-xs bg-current" />
             </Button>
           ) : stoppable && !command ? (
             // While anything can be stopped, a draft gets a split button: the main part sends,
@@ -435,7 +435,7 @@ export function Composer({
                     </>
                   ) : null}
                   <DropdownMenuItem disabled={pending} onClick={onStop} className={menuItem}>
-                    <span aria-hidden className="mt-1 ml-[3px] size-2.5 shrink-0 rounded-[2px] bg-current" />
+                    <span aria-hidden className="mt-1 ml-[3px] size-2.5 shrink-0 rounded-xs bg-current" />
                     <MenuText title="Stop" help="Stop this run. Your draft stays." />
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -465,7 +465,7 @@ export function Composer({
       <p
         id={descriptionId}
         className={cn(
-          "mt-2 px-2 text-center text-[11.5px] text-muted-foreground",
+          "mt-2 px-2 text-center text-xs text-muted-foreground",
           !disabledReason && !fix && "sr-only",
         )}
       >

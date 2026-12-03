@@ -99,15 +99,15 @@ export function GeneralSettingsPage() {
           <Panel>
             <div className="flex flex-col items-stretch gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium text-foreground">
+                <p className="truncate text-sm font-medium text-foreground">
                   {defaults.modelId ? `Default model: ${primary?.label}` : "No default model"}
                 </p>
                 {defaults.modelId ? (
-                  <p className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">
+                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                     {defaults.provider}/{defaults.modelId}
                   </p>
                 ) : (
-                  <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     New bots start without a primary model unless you choose one.
                   </p>
                 )}
@@ -137,10 +137,10 @@ export function GeneralSettingsPage() {
 
             <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium text-foreground">
+                <p className="truncate text-sm font-medium text-foreground">
                   Thinking: {thinkingNames[defaults.thinkingLevel]}
                 </p>
-                <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {!primary?.model
                     ? "Choose an available default model to set the thinking level."
                     : primary.model.reasoning
@@ -175,15 +175,15 @@ export function GeneralSettingsPage() {
 
             <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium text-foreground">
+                <p className="truncate text-sm font-medium text-foreground">
                   {defaults.fallbackModelId ? `Fallback model: ${fallback?.label}` : "No fallback model"}
                 </p>
                 {defaults.fallbackModelId ? (
-                  <p className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">
+                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                     {defaults.fallbackProvider}/{defaults.fallbackModelId}
                   </p>
                 ) : (
-                  <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     Used automatically when a bot&apos;s primary model is unavailable or fails before
                     answering.
                   </p>
@@ -223,10 +223,10 @@ export function GeneralSettingsPage() {
             <div className="border-t border-border px-4 py-3.5">
               <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
-                  <label htmlFor="default-runner" className="text-[14px] font-medium text-foreground">
+                  <label htmlFor="default-runner" className="text-sm font-medium text-foreground">
                     Default Runner
                   </label>
-                  <p id="default-runner-hint" className="mt-0.5 text-[12.5px] text-muted-foreground">
+                  <p id="default-runner-hint" className="mt-0.5 text-xs text-muted-foreground">
                     {currentEnv
                       ? `${runnerOptionLabel(currentEnv)}.`
                       : missingEnv
@@ -242,7 +242,7 @@ export function GeneralSettingsPage() {
                   aria-label="Default Runner"
                   aria-describedby="default-runner-hint"
                   aria-invalid={save.isError || missingEnv}
-                  className="w-full rounded-control sm:w-[220px]"
+                  className="w-full rounded-md sm:w-[220px]"
                   value={defaults.runnerId}
                   disabled={save.isPending || runners.isPending}
                   onChange={(event) => {

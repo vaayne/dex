@@ -40,7 +40,7 @@ export function HeldEventRows({ events, total }: { events: HeldEvent[]; total: n
         <HeldEventRow key={event.id} event={event} tasks={open} bots={botList} />
       ))}
       {total > events.length ? (
-        <li className="py-3.5 text-[13px] text-muted-foreground">
+        <li className="py-3.5 text-sm text-muted-foreground">
           Showing the newest {events.length} of {total} held events.
         </li>
       ) : null}
@@ -77,7 +77,7 @@ function HeldEventRow({ event, tasks, bots }: { event: HeldEvent; tasks: TaskSum
 
   return (
     <li className="space-y-2.5 py-3.5">
-      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-foreground">{event.eventType}</span>
         <Badge variant="outline">{reasons[event.reason]}</Badge>
         <span className="text-muted-foreground">
@@ -97,13 +97,13 @@ function HeldEventRow({ event, tasks, bots }: { event: HeldEvent; tasks: TaskSum
         ) : null}
       </div>
       {event.content ? (
-        <p className="line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-muted-foreground">
+        <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted-foreground">
           {event.content}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Select
-          className="h-8 w-auto max-w-full text-[13px]"
+          className="h-8 w-auto max-w-full text-sm"
           aria-label="Task"
           value={task?.id ?? ""}
           disabled={!tasks.length}

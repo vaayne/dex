@@ -55,7 +55,7 @@ export function SessionsPage() {
           all.length ? (
             <Select
               aria-label="Kind"
-              className="h-8 w-auto text-[12.5px]"
+              className="h-8 w-auto text-xs"
               value={kind}
               onChange={(event) => setKind(event.target.value)}
             >
@@ -151,17 +151,17 @@ function SessionRow({ session, parent }: { session: Session; parent?: string }) 
         params={{ botId: sessionBotId(session, botId), sessionId: String(session.id) }}
         className="min-w-0 flex-1 hover:underline"
       >
-        <span className="block text-[13.5px] font-medium text-foreground [overflow-wrap:anywhere]">
+        <span className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">
           {session.title || "New session"}
         </span>
-        <span className="mt-0.5 block text-[12px] text-muted-foreground">
+        <span className="mt-0.5 block text-xs text-muted-foreground">
           {parent === undefined ? kind : `Started by ${parent}`} · {sessionTime(session.updatedAt)}
         </span>
       </Link>
       {session.busy ? (
         <Badge
           variant="secondary"
-          className={`h-5 shrink-0 px-2 text-[11.5px] ${stalled ? "bg-orange-tint text-orange" : "bg-primary/10 text-primary"}`}
+          className={`h-5 shrink-0 px-2 text-xs ${stalled ? "bg-orange-tint text-orange" : "bg-primary/10 text-primary"}`}
         >
           {stalled ? "Stalled" : "Running"}
         </Badge>

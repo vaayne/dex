@@ -139,8 +139,8 @@ function PluginTools({ botId, onChange }: { botId: string; onChange: () => void 
         items={plugins.map((plugin) => (
           <li key={plugin.name} className="px-4 py-3 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[12.5px] font-medium text-foreground">{plugin.name}</span>
-              <span className="text-[11.5px] text-muted-foreground">{plugin.version}</span>
+              <span className="font-mono text-xs font-medium text-foreground">{plugin.name}</span>
+              <span className="text-xs text-muted-foreground">{plugin.version}</span>
               {plugin.enabled ? null : <Badge variant="outline">Disabled</Badge>}
               <span className="flex-1" />
               <Switch
@@ -150,7 +150,7 @@ function PluginTools({ botId, onChange }: { botId: string; onChange: () => void 
                 onCheckedChange={() => toggle(plugin)}
               />
             </div>
-            <p className="mt-1 text-[12.5px] text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               Tools: <Mono>{plugin.tools.join(", ")}</Mono>
             </p>
           </li>
@@ -222,7 +222,7 @@ function IntegrationSections({
           empty="No skills available to this Bot."
         />
         {levels?.length ? (
-          <details className="mt-3 text-[12.5px] text-muted-foreground">
+          <details className="mt-3 text-xs text-muted-foreground">
             <summary className="cursor-pointer">Skill file levels</summary>
             <ul className="mt-2 space-y-1 [overflow-wrap:anywhere]">
               {levels.map((level) => (
@@ -290,7 +290,7 @@ function List({ items, empty }: { items: ReactNode[]; empty: ReactNode }) {
       {items.length ? (
         <ul className="divide-y divide-border">{items}</ul>
       ) : (
-        <p className="px-4 py-3.5 text-[12.5px] leading-relaxed text-muted-foreground">{empty}</p>
+        <p className="px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">{empty}</p>
       )}
     </Panel>
   );
@@ -299,8 +299,8 @@ function List({ items, empty }: { items: ReactNode[]; empty: ReactNode }) {
 function Header({ name, scope, overrides }: { name: string; scope: Skill["scope"]; overrides: boolean }) {
   return (
     <>
-      <span className="font-mono text-[12.5px] font-medium text-foreground">{name}</span>
-      <span className="text-[11.5px] text-muted-foreground">
+      <span className="font-mono text-xs font-medium text-foreground">{name}</span>
+      <span className="text-xs text-muted-foreground">
         {scope === "dex" ? "Shared" : scope}
         {overrides ? ", replaces a wider entry" : ""}
       </span>
@@ -310,7 +310,7 @@ function Header({ name, scope, overrides }: { name: string; scope: Skill["scope"
 
 function ManageShared({ section }: { section: IntegrationSection }) {
   return (
-    <Link to="/integrations" search={{ section }} className="text-[12px] text-muted-foreground underline">
+    <Link to="/integrations" search={{ section }} className="text-xs text-muted-foreground underline">
       Manage in Integrations
     </Link>
   );
@@ -323,7 +323,7 @@ function SkillRow({ skill: s }: { skill: Skill }) {
         <Header name={s.name} scope={s.scope} overrides={s.overrides} />
         {s.scope === "dex" ? <ManageShared section="skills" /> : null}
       </div>
-      <p className={`mt-1 text-[12.5px] ${s.error ? "text-red" : "text-muted-foreground"}`}>
+      <p className={`mt-1 text-xs ${s.error ? "text-red" : "text-muted-foreground"}`}>
         {s.error ?? s.description}
       </p>
     </li>
@@ -357,7 +357,7 @@ function StateBadge({
     <Badge
       title={name}
       variant={tone === "red" ? "destructive" : tone === "green" ? "secondary" : "outline"}
-      className={`h-5 px-2 text-[11.5px] ${tone === "green" ? "bg-green-tint text-green" : ""}`}
+      className={`h-5 px-2 text-xs ${tone === "green" ? "bg-green-tint text-green" : ""}`}
     >
       <span className="sr-only">{name}: </span>
       <span>{label}</span>
@@ -430,12 +430,12 @@ export function ServerRow({
       </div>
       {authorize.isError ? <Failure error={authorize.error} title="Could not start authorization" /> : null}
       {s.oauth === "reauthorize" ? (
-        <p className="mt-1 text-[12.5px] text-red">This connection needs a new grant.</p>
+        <p className="mt-1 text-xs text-red">This connection needs a new grant.</p>
       ) : null}
       {botId && s.tools.length ? (
-        <p className="mt-1 font-mono text-[11.5px] text-muted-foreground">{s.tools.join(", ")}</p>
+        <p className="mt-1 font-mono text-xs text-muted-foreground">{s.tools.join(", ")}</p>
       ) : null}
-      {s.error ? <p className="mt-1 text-[12.5px] text-red">{s.error}</p> : null}
+      {s.error ? <p className="mt-1 text-xs text-red">{s.error}</p> : null}
     </li>
   );
 }

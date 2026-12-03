@@ -68,11 +68,9 @@ function ArchivedRow({ id, name, at }: { id: string; name: string; at?: number }
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-medium">{name}</p>
+        <p className="truncate text-sm font-medium">{name}</p>
         {at ? (
-          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-            Archived {new Date(at).toLocaleString()}
-          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Archived {new Date(at).toLocaleString()}</p>
         ) : null}
         {restore.isError ? <Failure title="Could not restore" error={restore.error} /> : null}
       </div>

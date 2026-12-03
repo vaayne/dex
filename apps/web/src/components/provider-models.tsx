@@ -110,10 +110,10 @@ export function ProviderModels({
   return (
     <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-center justify-between gap-3">
-        <span id={titleId} className="text-[12.5px] font-medium text-foreground">
+        <span id={titleId} className="text-xs font-medium text-foreground">
           Models
         </span>
-        <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <span aria-live="polite">
             {!input
               ? isAcp
@@ -152,7 +152,7 @@ export function ProviderModels({
       </div>
 
       {failed && !pending ? (
-        <p className="text-[12px] text-red">
+        <p className="text-xs text-red">
           {errorText(listing.error)}.{" "}
           {isAcp ? "Check the CLI command and login" : "Check the URL and the key"}, or add a model ID.
         </p>
@@ -161,7 +161,7 @@ export function ProviderModels({
       {rows.length ? (
         <ul className="max-h-60 overflow-y-auto rounded-md bg-card py-1 shadow-card">
           <li className="border-b border-border">
-            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13px] hover:bg-muted">
+            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-muted">
               <input
                 type="checkbox"
                 className="accent-primary"
@@ -172,27 +172,27 @@ export function ProviderModels({
                 onChange={toggleAll}
               />
               <span className="font-medium text-foreground">All models</span>
-              <span className="ml-auto text-[12px] text-muted-foreground">Includes new ones</span>
+              <span className="ml-auto text-xs text-muted-foreground">Includes new ones</span>
             </label>
           </li>
           {shown.map((m) => (
             <li key={m.id}>
-              <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13px] hover:bg-muted">
+              <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-muted">
                 <input
                   type="checkbox"
                   className="accent-primary"
                   checked={all || selected.includes(m.id)}
                   onChange={() => toggle(m.id)}
                 />
-                <span className="min-w-0 truncate font-mono text-[12px]">{m.id}</span>
+                <span className="min-w-0 truncate font-mono text-xs">{m.id}</span>
                 {m.name !== m.id ? (
-                  <span className="min-w-0 truncate text-[12px] text-muted-foreground">{m.name}</span>
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">{m.name}</span>
                 ) : null}
               </label>
             </li>
           ))}
           {!shown.length ? (
-            <li className="px-3 py-1.5 text-[12px] text-muted-foreground">No model matches.</li>
+            <li className="px-3 py-1.5 text-xs text-muted-foreground">No model matches.</li>
           ) : null}
         </ul>
       ) : null}
@@ -221,7 +221,7 @@ export function ProviderModels({
         </div>
       ) : null}
 
-      {error ? <p className="text-[12px] text-red">{error}</p> : null}
+      {error ? <p className="text-xs text-red">{error}</p> : null}
     </div>
   );
 }

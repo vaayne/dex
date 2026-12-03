@@ -117,10 +117,10 @@ export function QuestionRow({
     <li className="space-y-2.5 py-3.5">
       <div className="flex items-start gap-2.5">
         <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
-        <BotAvatar bot={bot} className="mt-0.5 size-5 text-[10px]" />
+        <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
         <div className="min-w-0 flex-1">
-          <p className="whitespace-pre-wrap break-words text-[14px] font-medium text-foreground">{text}</p>
-          <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+          <p className="whitespace-pre-wrap break-words text-sm font-medium text-foreground">{text}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {bot.name} · {session.main ? "Main" : session.title || "Session"}
           </p>
         </div>
@@ -199,19 +199,17 @@ export function TaskReviewRow({
     <li className="space-y-2.5 py-3.5">
       <div className="flex items-start gap-2.5">
         <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
-        <BotAvatar bot={bot} className="mt-0.5 size-5 text-[10px]" />
+        <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
         <div className="min-w-0 flex-1">
           <Link
             to="/board/$taskKey"
             params={{ taskKey: task.key }}
-            className="block text-[14px] font-medium text-foreground hover:underline [overflow-wrap:anywhere]"
+            className="block text-sm font-medium text-foreground hover:underline [overflow-wrap:anywhere]"
           >
-            <span className="mr-1.5 font-mono text-[12.5px] font-normal text-muted-foreground">
-              {task.key}
-            </span>
+            <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
             {task.title}
           </Link>
-          <p className="mt-0.5 text-[12.5px] text-muted-foreground">{bot.name} · Waiting for your review</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{bot.name} · Waiting for your review</p>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-9">
@@ -260,7 +258,7 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
 
   return (
     <li className="py-1">
-      <div className="group flex items-start gap-2 rounded-control px-1.5 py-2.5 transition-colors hover:bg-accent/50">
+      <div className="group flex items-start gap-2 rounded-md px-1.5 py-2.5 transition-colors hover:bg-accent/50">
         <button
           type="button"
           aria-expanded={expanded}
@@ -277,33 +275,31 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
                   : "mt-2 size-1.5 shrink-0 rounded-full border border-muted-foreground/40"
             }
           />
-          <BotAvatar bot={bot} className="mt-0.5 size-5 text-[10px]" />
+          <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-3">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <span className="truncate text-[14px] font-medium text-foreground">
-                  {group.automationName}
-                </span>
+                <span className="truncate text-sm font-medium text-foreground">{group.automationName}</span>
                 {group.runs.length > 1 ? (
-                  <span className="rounded-chip bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                  <span className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                     ×{group.runs.length}
                   </span>
                 ) : null}
                 {group.hasFailure ? (
-                  <span className="rounded-chip bg-red-tint px-1.5 py-0.5 text-[11px] font-medium text-red">
+                  <span className="rounded-sm bg-red-tint px-1.5 py-0.5 text-xs font-medium text-red">
                     Failed
                   </span>
                 ) : null}
               </div>
               <time
                 dateTime={new Date(latest.createdAt).toISOString()}
-                className="shrink-0 text-[12px] text-muted-foreground"
+                className="shrink-0 text-xs text-muted-foreground"
               >
                 {shortTime(latest.createdAt)}
               </time>
             </div>
             {!expanded && preview ? (
-              <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{preview}</p>
+              <p className="mt-0.5 truncate text-sm text-muted-foreground">{preview}</p>
             ) : null}
           </div>
           {expanded ? (
@@ -333,7 +329,7 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
           {latest.summary ? (
             <MarkdownBody content={latest.summary} />
           ) : (
-            <p className="text-[13.5px] text-muted-foreground">No summary.</p>
+            <p className="text-sm text-muted-foreground">No summary.</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" disabled={busy} onClick={dismissGroup}>
@@ -378,17 +374,15 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
 
           {earlier.length > 0 ? (
             <div className="border-t border-border pt-2.5">
-              <p className="mb-1.5 text-[11.5px] font-medium text-muted-foreground">
-                Earlier ({earlier.length})
-              </p>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Earlier ({earlier.length})</p>
               <ul className="space-y-1.5">
                 {earlier.map((run) => (
                   <li
                     key={run.runId}
-                    className="flex items-start justify-between gap-2 text-[12.5px] text-muted-foreground"
+                    className="flex items-start justify-between gap-2 text-xs text-muted-foreground"
                   >
                     <div className="min-w-0 flex-1">
-                      <span className="mr-2 font-mono text-[11.5px]">{shortTime(run.createdAt)}</span>
+                      <span className="mr-2 font-mono text-xs">{shortTime(run.createdAt)}</span>
                       {run.outcome === "failed" ? (
                         <span className="mr-1.5 font-medium text-red">Failed</span>
                       ) : null}
@@ -471,7 +465,7 @@ function BoardResultDetail({
           {item.outcome === "failed" || item.dismissed ? (
             <div className="flex items-center gap-2">
               {item.outcome === "failed" ? (
-                <span className="rounded-chip bg-red-tint px-2 py-0.5 text-[12px] font-medium text-red">
+                <span className="rounded-sm bg-red-tint px-2 py-0.5 text-xs font-medium text-red">
                   Failed
                 </span>
               ) : null}

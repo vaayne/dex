@@ -10,6 +10,10 @@ if git grep -nE -- '--(ink|line|surface|canvas|page|inset|hover|field|stripe|dex
   echo 'legacy web token found' >&2
   exit 1
 fi
+if git grep -nE 'text-\[[0-9.]+px\]|rounded-(chip|control|card|window|bubble)($|[^[:alnum:]_-])' -- src; then
+  echo 'arbitrary font size or retired radius token found; use the Tailwind scale' >&2
+  exit 1
+fi
 bunx --no-install tsc --noEmit
 bunx --no-install vp lint
 bunx --no-install vp fmt --check

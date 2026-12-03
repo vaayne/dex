@@ -109,7 +109,7 @@ export function WechatChannel({ settings }: { settings: Settings }) {
         ) : null}
         {login ? (
           <Panel className="mt-3 space-y-3 px-4 py-3.5">
-            <p role="status" className="text-[13px] text-muted-foreground">
+            <p role="status" className="text-sm text-muted-foreground">
               {loginText[login.status]}
             </p>
             {login.active ? <WechatQR content={login.qrContent} /> : null}
@@ -200,7 +200,7 @@ function WechatQR({ content }: { content: string }) {
       width={240}
       height={240}
       alt="Scan with WeChat to connect dex"
-      className="rounded-card bg-white"
+      className="rounded-lg bg-white"
     />
   ) : qr.error ? (
     <Failure title="Could not draw the QR code" error={qr.error} />

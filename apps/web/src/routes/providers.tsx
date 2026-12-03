@@ -128,7 +128,7 @@ function Connections({
       }
       action={
         failed ? (
-          <Badge variant="destructive" className="h-5 px-2 text-[11.5px]">
+          <Badge variant="destructive" className="h-5 px-2 text-xs">
             {failed} {failed === 1 ? "needs" : "need"} attention
           </Badge>
         ) : null
@@ -233,7 +233,7 @@ function ProviderCard({
         Listing failed
       </span>
     ) : (
-      <span key="m" className="font-mono text-[12px] tabular-nums">
+      <span key="m" className="font-mono text-xs tabular-nums">
         {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : isAcp ? "discovered" : "listed"}
       </span>
     ),
@@ -243,11 +243,11 @@ function ProviderCard({
     <Panel>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h3 className="text-[14px] font-medium text-foreground">{p.name}</h3>
-          <Mono className="text-[11.5px] text-muted-foreground">{p.id}</Mono>
+          <h3 className="text-sm font-medium text-foreground">{p.name}</h3>
+          <Mono className="text-xs text-muted-foreground">{p.id}</Mono>
           {isAcp ? <Badge variant="secondary">Local CLI</Badge> : null}
           {users.length ? (
-            <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-[11px] text-primary">
+            <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
             </Badge>
           ) : null}
@@ -269,7 +269,7 @@ function ProviderCard({
       {p.error ? (
         <div className="border-t border-border p-3">
           <Failure title="Model listing failed. The provider is still saved.">
-            <p className="font-mono text-[11.5px]">{p.error}</p>
+            <p className="font-mono text-xs">{p.error}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button
                 size="xs"
@@ -292,7 +292,7 @@ function ProviderCard({
                 {retry.isPending ? <Spinner /> : null}
                 {retry.isPending ? "Listing…" : "Retry listing"}
               </Button>
-              <span className="text-[12px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {isAcp ? "Check the CLI command and login" : "Check the base URL and the key"}, or enter model
                 IDs in Edit.
               </span>
@@ -306,7 +306,7 @@ function ProviderCard({
         </div>
       ) : null}
       {models.isError ? (
-        <p className="border-t border-border px-4 py-3 text-[12.5px] text-red">Could not load the models.</p>
+        <p className="border-t border-border px-4 py-3 text-xs text-red">Could not load the models.</p>
       ) : !p.error && own?.length ? (
         <ul
           aria-label={`${p.name} models`}
@@ -318,8 +318,8 @@ function ProviderCard({
               title={m.id}
               className={
                 used.has(m.id)
-                  ? "inline-flex h-6 max-w-full items-center rounded-full bg-primary/10 px-2.5 text-[12px] font-medium text-primary"
-                  : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-[12px] font-medium text-muted-foreground shadow-card"
+                  ? "inline-flex h-6 max-w-full items-center rounded-full bg-primary/10 px-2.5 text-xs font-medium text-primary"
+                  : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground shadow-card"
               }
             >
               <span className="truncate">{m.name}</span>
@@ -416,7 +416,7 @@ function RemoveProvider({
       ) : null}
       {current ? (
         <div className="flex flex-col gap-3 rounded-md bg-orange-tint p-3">
-          <p className="text-[13px] font-medium text-foreground">
+          <p className="text-sm font-medium text-foreground">
             {names} {users.length === 1 ? "uses" : "use"} this provider now.
           </p>
           <Field label={users.length === 1 ? "After removal, the bot uses" : "After removal, these bots use"}>

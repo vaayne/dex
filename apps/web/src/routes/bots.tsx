@@ -56,7 +56,7 @@ export function BotsPage() {
                     to="/b/$botId"
                     params={{ botId: bot.id! }}
                     onClick={() => playHaptic("selection")}
-                    className="flex min-h-14 items-center gap-3 rounded-control px-3 py-2 hover:bg-accent"
+                    className="flex min-h-14 items-center gap-3 rounded-md px-3 py-2 hover:bg-accent"
                   >
                     <BotAvatar bot={bot} className="size-9 shrink-0 text-sm" />
                     <span className="min-w-0 flex-1">

@@ -63,7 +63,7 @@ function RunPill({ run, className = "" }: { run: AutomationRun; className?: stri
   return (
     <Badge
       variant={failed ? "destructive" : run.status === "done" ? "secondary" : "outline"}
-      className={`h-5 shrink-0 px-2 text-[11.5px] ${changed ? "bg-green-tint text-green" : run.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""} ${className}`}
+      className={`h-5 shrink-0 px-2 text-xs ${changed ? "bg-green-tint text-green" : run.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""} ${className}`}
     >
       {label}
     </Badge>
@@ -178,22 +178,22 @@ function AutomationsSection() {
                     className="group min-w-0 flex-1"
                   >
                     <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13.5px] font-medium text-foreground [overflow-wrap:anywhere] group-hover:underline">
+                      <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere] group-hover:underline">
                         {automation.name}
                       </span>
                       {automation.lastRun && automation.lastRun.status !== "done" ? (
                         <Badge
                           variant={automation.lastRun.status === "failed" ? "destructive" : "outline"}
-                          className={`h-5 shrink-0 px-2 text-[11px] ${automation.lastRun.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""}`}
+                          className={`h-5 shrink-0 px-2 text-xs ${automation.lastRun.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""}`}
                         >
                           Last run {runLabel[automation.lastRun.status].toLowerCase()}
                         </Badge>
                       ) : null}
                     </span>
-                    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-muted-foreground">
+                    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                       <span>{scheduleText(automation.schedule, automation.timeZone)}</span>
                       <span>{sessionText(automation)}</span>
-                      <span className="font-mono text-[11.5px] tabular-nums">{nextText(automation)}</span>
+                      <span className="font-mono text-xs tabular-nums">{nextText(automation)}</span>
                     </span>
                   </Link>
                   <EnabledSwitch automation={automation} />
@@ -252,7 +252,7 @@ function ReplyComposer({
   return (
     <section aria-label="New session" className="flex flex-col gap-2.5 border-2 border-foreground p-3.5">
       <div className="flex items-center gap-2">
-        <span className="flex-1 text-[11px] font-bold tracking-wide uppercase">
+        <span className="flex-1 text-xs font-bold tracking-wide uppercase">
           New session with {botName}
           {run.cwd ? ` · ${run.cwd}` : ""}
         </span>
@@ -260,7 +260,7 @@ function ReplyComposer({
           Cancel
         </Button>
       </div>
-      <blockquote className="border-l-2 border-border py-1 pl-2.5 text-[12px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+      <blockquote className="border-l-2 border-border py-1 pl-2.5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
         Follow up on the {automation.name} result ({outcome}) ·{" "}
         {runTime(run.dueAt ?? run.createdAt, automation.timeZone)}
         {summary ? <span className="block">{summary}</span> : null}
@@ -273,7 +273,7 @@ function ReplyComposer({
         onChange={(event) => setText(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-[11px] text-muted-foreground">
+        <span className="flex-1 text-xs text-muted-foreground">
           Opens a normal session. The automation and its instructions do not change.
         </span>
         <Button size="sm" disabled={start.isPending} onClick={reply}>
@@ -314,16 +314,16 @@ function RunBlock({
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold">{runTime(run.dueAt ?? run.createdAt, timeZone)}</span>
-        <span className="text-[11.5px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {run.dueAt ? `Planned · recorded ${runTime(run.createdAt, timeZone)}` : "Started by you"}
         </span>
         {run.duplicate ? <Badge variant="outline">duplicate</Badge> : null}
         <span className="flex-1" />
-        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
           {ago(run.createdAt, now)} ago
         </span>
         <RunPill run={run} />
-        {handled ? <span className="text-[11.5px] text-muted-foreground">Handled</span> : null}
+        {handled ? <span className="text-xs text-muted-foreground">Handled</span> : null}
       </div>
       {run.admittedAt !== undefined ? (
         <p className="text-xs text-muted-foreground">
@@ -334,7 +334,7 @@ function RunBlock({
         </p>
       ) : null}
       {run.summary || run.reason ? (
-        <p className="text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
           {run.summary || run.reason}
         </p>
       ) : null}
@@ -360,7 +360,7 @@ function RunBlock({
             <Link
               to="/b/$botId/s/$sessionId"
               params={{ botId, sessionId: String(run.sessionId) }}
-              className="ml-auto text-[12px] font-medium text-primary hover:underline"
+              className="ml-auto text-xs font-medium text-primary hover:underline"
             >
               Run transcript
             </Link>
@@ -407,14 +407,14 @@ function Rail({ automation, onEdit }: { automation: Automation; onEdit: () => vo
       aria-label="Automation settings"
       className="flex w-full flex-col gap-3 lg:w-72 lg:shrink-0 lg:border-l lg:border-border lg:pl-5"
     >
-      <h2 className="text-[11px] tracking-wide text-muted-foreground uppercase">Instructions</h2>
-      <p className="text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <h2 className="text-xs tracking-wide text-muted-foreground uppercase">Instructions</h2>
+      <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {automation.prompt}
       </p>
       <Button size="sm" variant="outline" className="self-start" onClick={onEdit}>
         Edit instructions
       </Button>
-      <h2 className="mt-2 border-t border-border pt-3 text-[11px] tracking-wide text-muted-foreground uppercase">
+      <h2 className="mt-2 border-t border-border pt-3 text-xs tracking-wide text-muted-foreground uppercase">
         Each run
       </h2>
       <div role="group" aria-label="Each run" className="flex flex-col gap-1.5">
@@ -433,13 +433,13 @@ function Rail({ automation, onEdit }: { automation: Automation; onEdit: () => vo
               className={`flex w-full flex-col items-start gap-0.5 p-2.5 text-left disabled:opacity-60 ${on ? "border-2 border-foreground bg-muted" : "border border-border hover:bg-muted"}`}
             >
               <span className="font-semibold">{mode.label}</span>
-              <span className="text-[11px] leading-snug text-muted-foreground">{mode.hint}</span>
+              <span className="text-xs leading-snug text-muted-foreground">{mode.hint}</span>
             </button>
           );
         })}
       </div>
       {update.isError ? <Failure title="Could not change the setting" error={update.error} /> : null}
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         Each run is still its own run record. This page lists them in one place.
       </p>
     </aside>
@@ -546,7 +546,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
       badge={
         <Badge
           variant={data.enabled ? "secondary" : "outline"}
-          className={`h-5 px-2 text-[11.5px] ${data.enabled ? "bg-green-tint text-green" : ""}`}
+          className={`h-5 px-2 text-xs ${data.enabled ? "bg-green-tint text-green" : ""}`}
         >
           {data.enabled ? "On" : "Paused"}
         </Badge>
@@ -593,7 +593,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
           {latestRun ? (
             <div
               role="status"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-3.5 py-2.5 text-[12.5px] shadow-card"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-3.5 py-2.5 text-xs shadow-card"
             >
               <span className="text-muted-foreground">Run now</span>
               <RunPill run={latestRun} />
@@ -632,7 +632,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                 >
                   <span className="font-semibold">{runTime(at, data.timeZone)}</span>
                   <span className="flex-1" />
-                  <span className="text-[11.5px] font-bold">Scheduled</span>
+                  <span className="text-xs font-bold">Scheduled</span>
                 </article>
               ))}
               {history.map((h) => (
@@ -646,7 +646,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                 />
               ))}
               {!history.length ? (
-                <p className="py-6 text-center text-[12.5px] text-muted-foreground">
+                <p className="py-6 text-center text-xs text-muted-foreground">
                   No runs yet. Use Run now to try the prompt.
                 </p>
               ) : null}

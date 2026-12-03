@@ -124,7 +124,8 @@ components. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
-for focus, Escape, and navigation behavior.
+for focus, Escape, and navigation behavior. Use the stock Tailwind font size
+and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`.
 
 `src/styles.css` owns semantic tokens and shared styles. Use its tokens and
 the local JetBrains Mono font. `src/components/theme.tsx` applies the system
@@ -140,5 +141,5 @@ bunx --bun shadcn@latest apply b4XK48HRFw -y
 bunx --bun shadcn@latest add button badge switch toggle-group dialog popover command tooltip skeleton input textarea label -y
 ```
 
-Review the generated diff. Run `mise run check:web`; it includes the import
-and token guard.
+Review the generated diff. Run `mise run check:web`; it includes the import,
+token, and font size and radius guards.

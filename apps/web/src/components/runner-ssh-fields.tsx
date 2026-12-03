@@ -245,14 +245,14 @@ export function SshRunnerFields({
                 </datalist>
                 {!viewProps.isEditing ? (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-muted-foreground">~/.ssh/config:</span>
+                    <span className="text-xs text-muted-foreground">~/.ssh/config:</span>
                     {sshHosts.map((entry) => (
                       <Button
                         key={entry.alias}
                         type="button"
                         size="xs"
                         variant={viewProps.host.trim() === entry.alias ? "secondary" : "outline"}
-                        className="font-mono text-[11px]"
+                        className="font-mono text-xs"
                         onClick={() => viewProps.onHostSelectAlias(entry.alias)}
                       >
                         {entry.alias}
@@ -310,7 +310,7 @@ export function SshRunnerFields({
           {viewProps.showAdvanced ? "Hide advanced options" : "Advanced options"}
         </Button>
         {!viewProps.showAdvanced ? (
-          <span className="text-[11.5px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {viewProps.loginShell ? "Login shell on" : "Login shell off"}
           </span>
         ) : null}
@@ -320,8 +320,8 @@ export function SshRunnerFields({
         <div className="flex flex-col gap-4 rounded-md border border-border p-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-medium text-foreground">Use login shell</p>
-              <p className="text-[12px] text-muted-foreground">
+              <p className="text-xs font-medium text-foreground">Use login shell</p>
+              <p className="text-xs text-muted-foreground">
                 Loads PATH and toolchains from ~/.profile, ~/.zprofile, ~/.bashrc, or ~/.zshrc.
               </p>
             </div>
@@ -351,7 +351,7 @@ export function SshRunnerFields({
                         type="button"
                         size="xs"
                         variant={viewProps.identityFile === filePath ? "secondary" : "outline"}
-                        className="font-mono text-[11px]"
+                        className="font-mono text-xs"
                         onClick={() => viewProps.onIdentityFileChange(filePath)}
                       >
                         {filePath}

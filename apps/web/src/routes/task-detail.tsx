@@ -164,7 +164,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
         </Link>
       }
       badge={
-        <Badge variant="outline" className="font-mono text-[12px] font-normal">
+        <Badge variant="outline" className="font-mono text-xs font-normal">
           {task.key}
         </Badge>
       }
@@ -335,10 +335,10 @@ function TaskPropertyStrip({
         : "None";
 
   const pillClass =
-    "inline-flex h-8 items-center gap-1.5 rounded-control border border-border bg-card px-2.5 text-[13px] text-foreground transition-colors hover:bg-accent disabled:opacity-50";
+    "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
 
   return (
-    <div className="space-y-2.5 rounded-card border border-border bg-muted/25 p-3">
+    <div className="space-y-2.5 rounded-lg border border-border bg-muted/25 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
@@ -356,7 +356,7 @@ function TaskPropertyStrip({
 
                   if (option !== task.status) onPatch({ status: option });
                 }}
-                className="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-accent"
+                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
                 <span className="inline-flex items-center gap-2">
                   <span aria-hidden className={statusDotClass(option)} />
@@ -370,7 +370,7 @@ function TaskPropertyStrip({
 
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">
-            <BotAvatar bot={assignee} className="size-4 text-[9px]" />
+            <BotAvatar bot={assignee} className="size-4 text-xs" />
             <span className="font-medium">{assignee.name}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
@@ -384,9 +384,9 @@ function TaskPropertyStrip({
 
                   if (bot.id !== task.assigneeBotId) onPatch({ assigneeBotId: bot.id });
                 }}
-                className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
-                <BotAvatar bot={bot} className="size-4 text-[9px]" />
+                <BotAvatar bot={bot} className="size-4 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                 {bot.id === task.assigneeBotId ? <Check className="size-3.5 text-foreground" /> : null}
               </button>
@@ -406,13 +406,13 @@ function TaskPropertyStrip({
         </button>
 
         {task.blocked ? (
-          <span className="inline-flex h-8 items-center rounded-control bg-orange-tint px-2.5 text-[12.5px] font-medium text-orange">
+          <span className="inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange">
             Blocked
           </span>
         ) : null}
 
         <span
-          className="ml-auto text-[12px] text-muted-foreground"
+          className="ml-auto text-xs text-muted-foreground"
           title={`Created ${new Date(task.createdAt).toLocaleString()} · Updated ${new Date(task.updatedAt).toLocaleString()}`}
         >
           Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
@@ -483,10 +483,10 @@ function ReviewActionCard({
   return (
     <section
       aria-label="In Review"
-      className="space-y-3 rounded-card border border-orange/30 bg-orange-tint/40 p-4"
+      className="space-y-3 rounded-lg border border-orange/30 bg-orange-tint/40 p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13.5px] font-medium text-foreground">
+        <p className="text-sm font-medium text-foreground">
           {assigneeName} requested review
           {reviewEntry ? (
             <span className="font-normal text-muted-foreground">
@@ -570,17 +570,17 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   return (
     <section
       aria-label={detail.task.blocked ? "Blocked" : "Questions"}
-      className="space-y-3 rounded-card border border-orange/30 bg-orange-tint/40 p-4"
+      className="space-y-3 rounded-lg border border-orange/30 bg-orange-tint/40 p-4"
     >
       {waits.map((wait) => (
-        <p key={wait.waitId} className="text-[13px] text-foreground">
+        <p key={wait.waitId} className="text-sm text-foreground">
           Waiting for <span className="font-medium">{wait.eventType}</span> on {wait.objectType}{" "}
           {wait.objectKey} · <span className="text-muted-foreground">{wait.namespace}</span>
         </p>
       ))}
       {detail.questions.map((question) => (
         <div key={question.id} className="space-y-2.5">
-          <p className="whitespace-pre-wrap text-[14px] font-medium text-foreground">{question.text}</p>
+          <p className="whitespace-pre-wrap text-sm font-medium text-foreground">{question.text}</p>
           <div className="flex flex-wrap gap-2">
             {Array.from(new Set(question.options)).map((text) => (
               <Button
@@ -643,10 +643,10 @@ function TaskContextCards({
   return (
     <div className="space-y-3">
       {hasRuns ? (
-        <div className="rounded-card border border-border bg-card">
+        <div className="rounded-lg border border-border bg-card">
           {detail.sessions.length > 0 ? (
             <section aria-label="Sessions" className="p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <MessageSquare className="size-3.5" aria-hidden />
                 <span>Sessions</span>
                 <span className="font-mono">{detail.sessions.length}</span>
@@ -655,7 +655,7 @@ function TaskContextCards({
                 {detail.sessions.map((session) => (
                   <li
                     key={session.sessionId}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px] first:pt-0 last:pb-0"
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span
@@ -675,7 +675,7 @@ function TaskContextCards({
                       </Link>
                       {session.isPrimary ? <Badge variant="secondary">Primary</Badge> : null}
                     </div>
-                    <div className="flex shrink-0 items-center gap-2 text-[12px] text-muted-foreground">
+                    <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span>{session.botName}</span>
                       <span aria-hidden>·</span>
                       <span className="capitalize">{session.state}</span>
@@ -691,14 +691,14 @@ function TaskContextCards({
               aria-label="External runs"
               className={detail.sessions.length > 0 ? "border-t border-border p-3.5" : "p-3.5"}
             >
-              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <Terminal className="size-3.5" aria-hidden />
                 <span>External runs</span>
                 <span className="font-mono">{externalRuns.length}</span>
               </div>
               <ul className="divide-y divide-border/70">
                 {externalRuns.map((run) => (
-                  <li key={run.id} className="space-y-1 py-2 text-[13px] first:pt-0 last:pb-0">
+                  <li key={run.id} className="space-y-1 py-2 text-sm first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         aria-hidden
@@ -715,22 +715,22 @@ function TaskContextCards({
                         {run.state}
                       </Badge>
                       {run.gitBranch ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-[12px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
                           <GitBranch className="size-3" aria-hidden />
                           {run.gitBranch}
                         </span>
                       ) : null}
                       {run.lastHeartbeatAt ? (
-                        <span className="ml-auto text-[12px] text-muted-foreground">
+                        <span className="ml-auto text-xs text-muted-foreground">
                           Heartbeat {formatDistanceToNow(run.lastHeartbeatAt, { addSuffix: true })}
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-[12px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {run.runnerName ? `Registered Runner: ${run.runnerName}` : "No registered Runner"}
                     </p>
                     {run.hostname || run.workspacePath ? (
-                      <p className="break-all font-mono text-[12px] text-muted-foreground">
+                      <p className="break-all font-mono text-xs text-muted-foreground">
                         Reported host: {run.hostname ?? "unknown"} · Workspace:{" "}
                         {run.workspacePath ?? "unknown"}
                       </p>
@@ -744,10 +744,10 @@ function TaskContextCards({
       ) : null}
 
       {hasHierarchy ? (
-        <div className="space-y-3 rounded-card border border-border bg-card p-3.5 text-[13px]">
+        <div className="space-y-3 rounded-lg border border-border bg-card p-3.5 text-sm">
           {detail.parentTask ? (
             <section aria-label="Parent Task" className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-muted-foreground">Parent</span>
+              <span className="text-xs font-medium text-muted-foreground">Parent</span>
               <TaskInlineLink task={detail.parentTask} />
             </section>
           ) : null}
@@ -758,7 +758,7 @@ function TaskContextCards({
               className={detail.parentTask ? "border-t border-border/70 pt-3" : undefined}
             >
               <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                   <ListTree className="size-3.5" aria-hidden />
                   <span>Subtasks</span>
                   <span className="font-mono">
@@ -790,7 +790,7 @@ function TaskContextCards({
               }
             >
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   Depends on ({detail.dependencies.length})
                 </span>
                 {detail.parentTask ? (
@@ -827,9 +827,9 @@ function TaskContextCards({
       ) : null}
 
       {hasLinks ? (
-        <section aria-label="Links" className="rounded-card border border-border bg-card p-3.5 text-[13px]">
+        <section aria-label="Links" className="rounded-lg border border-border bg-card p-3.5 text-sm">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <Link2 className="size-3.5" aria-hidden />
               <span>Links</span>
               <span className="font-mono">{detail.links.length}</span>
@@ -855,10 +855,10 @@ function TaskInlineLink({ task }: { task: TaskRef }) {
         params={{ taskKey: task.key }}
       >
         <span aria-hidden className={statusDotClass(task.status)} />
-        <span className="font-mono text-[12px] font-normal text-muted-foreground">{task.key}</span>
+        <span className="font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
         <span className="truncate">{task.title}</span>
       </Link>
-      <span className="rounded-chip bg-muted px-1.5 py-0.5 text-[11.5px] text-muted-foreground">
+      <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
         {statusLabel[task.status]}
       </span>
     </div>
@@ -872,7 +872,7 @@ function RelatedLinkItem({ link, open }: { link: TaskLink; open: boolean }) {
         {link.type} {link.key} · <span className="font-normal text-muted-foreground">{link.namespace}</span>
       </p>
       {link.waits.length ? (
-        <ul className="space-y-1 text-[12px] text-muted-foreground">
+        <ul className="space-y-1 text-xs text-muted-foreground">
           {link.waits.map((wait) => {
             const label = waitState(wait, open);
 
@@ -881,8 +881,8 @@ function RelatedLinkItem({ link, open }: { link: TaskLink; open: boolean }) {
                 <span
                   className={
                     wait.resolved
-                      ? "rounded-chip bg-green-tint px-1.5 py-0.5 text-[11px] font-medium text-green"
-                      : "rounded-chip bg-orange-tint px-1.5 py-0.5 text-[11px] font-medium text-orange"
+                      ? "rounded-sm bg-green-tint px-1.5 py-0.5 text-xs font-medium text-green"
+                      : "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
                   }
                 >
                   {label} {wait.event}
@@ -917,12 +917,12 @@ function TaskTimeline({
   return (
     <section aria-label="Timeline" className="space-y-3">
       <div className="flex items-center gap-2 border-b border-border pb-2">
-        <h2 className="text-[12.5px] font-medium text-muted-foreground">Timeline</h2>
-        <span className="font-mono text-[12px] text-muted-foreground">{entries.length}</span>
+        <h2 className="text-xs font-medium text-muted-foreground">Timeline</h2>
+        <span className="font-mono text-xs text-muted-foreground">{entries.length}</span>
       </div>
 
       {entries.length === 0 ? (
-        <p className="py-2 text-[13.5px] text-muted-foreground">No activity yet.</p>
+        <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
         <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-px before:bg-border">
           {entries.map((entry) => {
@@ -934,7 +934,7 @@ function TaskTimeline({
               return (
                 <li
                   key={entry.id}
-                  className="relative flex items-baseline justify-between gap-3 py-1 text-[12.5px] text-muted-foreground"
+                  className="relative flex items-baseline justify-between gap-3 py-1 text-xs text-muted-foreground"
                 >
                   <span
                     aria-hidden
@@ -946,7 +946,7 @@ function TaskTimeline({
                   <time
                     dateTime={new Date(entry.createdAt).toISOString()}
                     title={exactTime}
-                    className="shrink-0 text-[11.5px]"
+                    className="shrink-0 text-xs"
                   >
                     {at}
                   </time>
@@ -977,19 +977,19 @@ function TaskTimeline({
                       : "absolute top-3.5 -left-[21px] size-2 rounded-full bg-foreground/75"
                   }
                 />
-                <div className="overflow-hidden rounded-card border border-border bg-card">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-[12.5px]">
+                <div className="overflow-hidden rounded-lg border border-border bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {bot ? <BotAvatar bot={bot} className="size-4 text-[9px]" /> : null}
+                      {bot ? <BotAvatar bot={bot} className="size-4 text-xs" /> : null}
                       {isExternal ? (
-                        <Badge variant="outline" className="text-[11px]">
+                        <Badge variant="outline" className="text-xs">
                           External
                         </Badge>
                       ) : (
                         <span className="font-medium text-foreground">{authorLabel}</span>
                       )}
                       {entry.kind !== "external" ? (
-                        <span className="rounded-chip bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                           {entryKindLabel[entry.kind]}
                         </span>
                       ) : null}
@@ -997,15 +997,15 @@ function TaskTimeline({
                         <span
                           className={
                             entry.decision === "approve"
-                              ? "rounded-chip bg-green-tint px-1.5 py-0.5 text-[11px] font-medium text-green"
-                              : "rounded-chip bg-orange-tint px-1.5 py-0.5 text-[11px] font-medium text-orange"
+                              ? "rounded-sm bg-green-tint px-1.5 py-0.5 text-xs font-medium text-green"
+                              : "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
                           }
                         >
                           {entry.decision === "approve" ? "Approved" : "Requested changes"}
                         </span>
                       ) : null}
                       {entry.tag ? (
-                        <Badge variant="secondary" className="text-[11px]">
+                        <Badge variant="secondary" className="text-xs">
                           {entry.tag}
                         </Badge>
                       ) : null}
@@ -1013,7 +1013,7 @@ function TaskTimeline({
                     <time
                       dateTime={new Date(entry.createdAt).toISOString()}
                       title={exactTime}
-                      className="shrink-0 text-[11.5px] text-muted-foreground"
+                      className="shrink-0 text-xs text-muted-foreground"
                     >
                       {at}
                     </time>
@@ -1123,7 +1123,7 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
   return (
     <div className="space-y-2 border-t border-border pt-4">
       <form
-        className="space-y-2.5 rounded-card border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
+        className="space-y-2.5 rounded-lg border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
         onSubmit={(event) => {
           event.preventDefault();
           submitDefault();
@@ -1142,10 +1142,10 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
               submitDefault();
             }
           }}
-          className="min-h-20 border-0 bg-transparent p-0 text-[14px] shadow-none focus-visible:ring-0"
+          className="min-h-20 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
         />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-          <span className="text-[11.5px] text-muted-foreground">⌘↵ to send</span>
+          <span className="text-xs text-muted-foreground">⌘↵ to send</span>
           <div className="flex flex-wrap items-center gap-2">
             {open ? (
               <>
@@ -1171,7 +1171,7 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
         </div>
       </form>
       {sentNotice ? (
-        <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>Sent to {assigneeName}.</span>
           <Link
             to="/b/$botId"
@@ -1425,7 +1425,7 @@ function DependencyDialog({
           )}
         </Field>
       ) : (
-        <p className="text-[13px] text-muted-foreground">No available sibling tasks to depend on.</p>
+        <p className="text-sm text-muted-foreground">No available sibling tasks to depend on.</p>
       )}
       {add.error ? <Failure title="Could not add dependency" error={add.error} /> : null}
     </Modal>

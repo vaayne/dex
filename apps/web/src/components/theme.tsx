@@ -81,7 +81,7 @@ export function AppearanceSegments() {
     <div
       role="group"
       aria-label="Appearance"
-      className="grid w-full grid-cols-3 gap-0.5 rounded-control bg-accent p-0.5 sm:inline-grid sm:w-auto"
+      className="grid w-full grid-cols-3 gap-0.5 rounded-md bg-accent p-0.5 sm:inline-grid sm:w-auto"
     >
       {themeOptions.map(({ value, label, icon: Icon }) => (
         <button
@@ -90,7 +90,7 @@ export function AppearanceSegments() {
           aria-label={`${label} mode`}
           aria-pressed={selected === value}
           onClick={() => setThemeChoice(value)}
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-control px-3 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card"
+          className="flex min-h-10 items-center justify-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card"
         >
           <Icon className="size-3.5" aria-hidden />
           {label}

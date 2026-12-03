@@ -48,11 +48,11 @@ function ChannelRow({ channel, text, state }: { channel: ChannelId; text: string
         <Link
           to="/b/$botId/channels/$channelId"
           params={{ botId, channelId: channel }}
-          className="block w-fit text-[13.5px] font-medium text-foreground hover:underline"
+          className="block w-fit text-sm font-medium text-foreground hover:underline"
         >
           {channelInfo[channel].name}
         </Link>
-        <span className="block text-[12px] text-muted-foreground">{text}</span>
+        <span className="block text-xs text-muted-foreground">{text}</span>
       </span>
       <ChannelState channel={channel} state={state} />
       <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
@@ -245,7 +245,7 @@ function Telegram({ settings }: { settings: Settings }) {
             replacing={telegram.enabled}
           />
         </div>
-        <p className="mt-3 text-[12px] text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           Transcription sends audio only to your selected provider. Review data-sending consent in Edit.
         </p>
         {telegram.status.reason ? (
@@ -265,7 +265,7 @@ function Telegram({ settings }: { settings: Settings }) {
                   rows={[
                     [
                       "Allowed user IDs",
-                      <span key="users" className="font-mono text-[12px] text-muted-foreground tabular-nums">
+                      <span key="users" className="font-mono text-xs text-muted-foreground tabular-nums">
                         {telegram.allowedUsers.join(", ")}
                       </span>,
                     ],
@@ -274,7 +274,7 @@ function Telegram({ settings }: { settings: Settings }) {
               </Panel>
             ) : (
               <Panel className="flex flex-col items-start gap-3 px-4 py-3.5">
-                <p className="text-[13px] text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   Pair your account to start. The bot ignores messages until an owner is paired.
                 </p>
                 <Button
@@ -464,9 +464,7 @@ function TelegramDialog({
           </Field>
         )}
         <details>
-          <summary className="cursor-pointer text-[13px] text-muted-foreground">
-            Advanced: enter user IDs
-          </summary>
+          <summary className="cursor-pointer text-sm text-muted-foreground">Advanced: enter user IDs</summary>
           <Field
             label="Allowed user IDs"
             hint="Optional. Use a pairing link if you do not know your ID. One ID per line, or separated with commas."

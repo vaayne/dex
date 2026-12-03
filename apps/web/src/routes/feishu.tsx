@@ -115,7 +115,7 @@ export function FeishuChannel() {
   const setupForm = (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="text-[13px] text-muted-foreground">
+        <label className="text-sm text-muted-foreground">
           Platform
           <select
             className="ml-2 rounded border border-border bg-sidebar px-3 py-2"
@@ -148,7 +148,7 @@ export function FeishuChannel() {
         <img className="rounded-lg" src={qr.data} alt="Scan to create the dex app" width={256} height={256} />
       ) : null}
       {session ? (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Scan the QR code and approve the app. Keep this page open.
         </p>
       ) : null}
@@ -164,8 +164,8 @@ export function FeishuChannel() {
         </div>
       ) : null}
       <details>
-        <summary className="cursor-pointer text-[13px] text-muted-foreground">Use an existing app</summary>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
+        <summary className="cursor-pointer text-sm text-muted-foreground">Use an existing app</summary>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
           Enable the bot and long connection. Add <Mono>im:message</Mono>,{" "}
           <Mono>im:message.p2p_msg:readonly</Mono>, <Mono>im:resource</Mono> and the{" "}
           <Mono>im.message.receive_v1</Mono> event.
@@ -235,9 +235,7 @@ export function FeishuChannel() {
             </Panel>
             <Panel className="mt-3 px-4 py-3.5">
               <details>
-                <summary className="cursor-pointer text-[13px] text-muted-foreground">
-                  Replace the app
-                </summary>
+                <summary className="cursor-pointer text-sm text-muted-foreground">Replace the app</summary>
                 <div className="mt-3">{setupForm}</div>
               </details>
             </Panel>

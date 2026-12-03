@@ -51,7 +51,7 @@ export function SlashMenu({
       id={id}
       role="listbox"
       aria-label="Commands"
-      className="absolute right-0 bottom-full left-0 z-10 mb-2 flex animate-[pop-in_160ms_var(--ease-out-strong)_both] flex-col rounded-card bg-card p-1 shadow-raised"
+      className="absolute right-0 bottom-full left-0 z-10 mb-2 flex animate-[pop-in_160ms_var(--ease-out-strong)_both] flex-col rounded-lg bg-card p-1 shadow-raised"
     >
       {options.map((command, index) => (
         <div
@@ -65,12 +65,12 @@ export function SlashMenu({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(command)}
           className={cn(
-            "flex cursor-pointer flex-col rounded-control px-2 py-1.5 text-left",
+            "flex cursor-pointer flex-col rounded-md px-2 py-1.5 text-left",
             index === active && "bg-accent",
             command.unavailable && "cursor-default opacity-50",
           )}
         >
-          <span className="text-[12.5px] text-foreground">
+          <span className="text-xs text-foreground">
             <span className="font-mono font-medium">/{command.name}</span>{" "}
             <span className="font-mono text-muted-foreground">{command.args}</span>
             {command.aliases?.length ? (
@@ -80,7 +80,7 @@ export function SlashMenu({
               </span>
             ) : null}
           </span>
-          <span className="text-[11.5px] text-muted-foreground">{command.unavailable ?? command.help}</span>
+          <span className="text-xs text-muted-foreground">{command.unavailable ?? command.help}</span>
         </div>
       ))}
     </div>

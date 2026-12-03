@@ -21,7 +21,7 @@ export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; c
       aria-hidden
       style={style}
       className={cn(
-        "bot-avatar flex size-6 shrink-0 items-center justify-center rounded-control text-[12px] font-semibold",
+        "bot-avatar flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold",
         className,
       )}
     >

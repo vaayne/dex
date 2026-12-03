@@ -124,7 +124,7 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
             <Clock className="size-3.5 shrink-0" />
             <span>Activity</span>
             {scheduledCount > 0 ? (
-              <span className="text-[12px] font-medium text-foreground tabular-nums">{scheduledCount}</span>
+              <span className="text-xs font-medium text-foreground tabular-nums">{scheduledCount}</span>
             ) : null}
             {issueCount > 0 ? (
               <span
@@ -144,45 +144,45 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
         <div className="max-h-[420px] divide-y divide-border overflow-y-auto">
           <div className="p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                 <Clock className="size-3.5 text-muted-foreground" />
                 Monitors
               </span>
-              <span className="text-[11px] text-muted-foreground tabular-nums">{scheduledCount} active</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{scheduledCount} active</span>
             </div>
-            <p className="mb-2 text-[12px] text-muted-foreground">
+            <p className="mb-2 text-xs text-muted-foreground">
               Scheduled prompts and checks. Use session tools to manage background Processes.
             </p>
             {cancel.isError ? (
-              <p className="mb-2 text-[12px] text-destructive">{errorText(cancel.error)}</p>
+              <p className="mb-2 text-xs text-destructive">{errorText(cancel.error)}</p>
             ) : null}
             {monitors.length === 0 ? (
-              <p className="text-[12px] text-muted-foreground">No Monitors in this session.</p>
+              <p className="text-xs text-muted-foreground">No Monitors in this session.</p>
             ) : (
               <ul aria-label="Monitors" className="space-y-2">
                 {monitors.slice(0, 10).map((t) => (
                   <li
                     key={t.id}
-                    className="flex items-start justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-2 text-[12px]"
+                    className="flex items-start justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-2 text-xs"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant={monitorBadgeVariant(t.state)} className="h-4 px-1.5 text-[10px]">
+                        <Badge variant={monitorBadgeVariant(t.state)} className="h-4 px-1.5 text-xs">
                           {t.state}
                         </Badge>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                        <span className="text-xs text-muted-foreground tabular-nums">
                           {t.state === "scheduled" ? formatDue(t.dueAt) : formatShortTime(t.dueAt)}
                         </span>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                        <span className="text-xs text-muted-foreground tabular-nums">
                           {t.mode} · {t.runs}/{t.maxRuns} checks
                         </span>
                       </div>
-                      <p className="line-clamp-2 text-[12px] text-foreground [overflow-wrap:anywhere]">
+                      <p className="line-clamp-2 text-xs text-foreground [overflow-wrap:anywhere]">
                         {t.prompt}
                       </p>
-                      {t.outcome && <p className="text-[11px] text-muted-foreground">{t.outcome}</p>}
+                      {t.outcome && <p className="text-xs text-muted-foreground">{t.outcome}</p>}
                       {t.state === "scheduled" && t.expiresAt > 0 && (
-                        <p className="text-[11px] text-muted-foreground">Expires {formatDue(t.expiresAt)}</p>
+                        <p className="text-xs text-muted-foreground">Expires {formatDue(t.expiresAt)}</p>
                       )}
                     </div>
                     {writable && t.state === "scheduled" ? (
@@ -205,49 +205,49 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
 
           <div className="p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[12px] font-medium text-foreground">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                 <Send className="size-3.5 text-muted-foreground" />
                 Outbox
               </span>
-              <span className="text-[11px] text-muted-foreground tabular-nums">{messages.length} recent</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{messages.length} recent</span>
             </div>
             {outboxQuery.isError ? (
-              <p className="text-[12px] text-destructive">{errorText(outboxQuery.error)}</p>
+              <p className="text-xs text-destructive">{errorText(outboxQuery.error)}</p>
             ) : outboxQuery.isPending ? (
-              <p className="text-[12px] text-muted-foreground">Loading Outbox…</p>
+              <p className="text-xs text-muted-foreground">Loading Outbox…</p>
             ) : messages.length === 0 ? (
-              <p className="text-[12px] text-muted-foreground">No outbound messages yet.</p>
+              <p className="text-xs text-muted-foreground">No outbound messages yet.</p>
             ) : (
               <ul aria-label="Recent Outbox entries" className="space-y-2">
                 {messages.map((m) => (
                   <li
                     key={m.id}
-                    className="space-y-1 rounded-md border border-border/70 bg-muted/30 px-2.5 py-2 text-[12px]"
+                    className="space-y-1 rounded-md border border-border/70 bg-muted/30 px-2.5 py-2 text-xs"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant={outboxBadgeVariant(m.status)} className="h-4 px-1.5 text-[10px]">
+                      <Badge variant={outboxBadgeVariant(m.status)} className="h-4 px-1.5 text-xs">
                         {m.peer ? `Delivery: ${m.status}` : "Web record"}
                       </Badge>
-                      <span className="font-mono text-[11px] text-muted-foreground">{m.kind}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{m.kind}</span>
                       {m.peer ? (
-                        <span className="truncate font-mono text-[11px] text-muted-foreground">{m.peer}</span>
+                        <span className="truncate font-mono text-xs text-muted-foreground">{m.peer}</span>
                       ) : null}
                       {m.topicKey ? (
-                        <span className="truncate font-mono text-[10px] text-muted-foreground">
+                        <span className="truncate font-mono text-xs text-muted-foreground">
                           #{m.topicKey}
                         </span>
                       ) : null}
-                      <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
+                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                         {formatShortTime(m.deliveredAt || m.createdAt)}
                       </span>
                     </div>
                     {m.body || m.reason ? (
-                      <p className="text-[12px] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      <p className="text-xs whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
                         {m.body || m.reason}
                       </p>
                     ) : null}
                     {m.error ? (
-                      <p className="text-[11px] text-destructive [overflow-wrap:anywhere]">{m.error}</p>
+                      <p className="text-xs text-destructive [overflow-wrap:anywhere]">{m.error}</p>
                     ) : null}
                   </li>
                 ))}

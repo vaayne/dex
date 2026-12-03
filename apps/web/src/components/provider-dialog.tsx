@@ -292,7 +292,7 @@ export function ProviderDialog({
                 setTried(false);
               }}
             />
-            <p className="text-[12px] text-muted-foreground">{kindHints[kind]}</p>
+            <p className="text-xs text-muted-foreground">{kindHints[kind]}</p>
           </div>
         ) : null}
 
@@ -324,9 +324,7 @@ export function ProviderDialog({
           <div className="flex flex-col items-start gap-2">
             {detected.length ? (
               <>
-                <h3 className="text-[13px] font-medium">
-                  Detected on {selectedMachine?.name ?? "this host"}
-                </h3>
+                <h3 className="text-sm font-medium">Detected on {selectedMachine?.name ?? "this host"}</h3>
                 <ul
                   aria-label="Detected CLIs"
                   className="w-full divide-y divide-border rounded-md border border-border"
@@ -342,10 +340,10 @@ export function ProviderDialog({
                       <li key={cli.id} className="flex items-center gap-3 px-3 py-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-medium">{cli.name}</span>
+                            <span className="text-sm font-medium">{cli.name}</span>
                             <Badge variant="secondary">Detected</Badge>
                           </div>
-                          <p className="break-all font-mono text-[11.5px] text-muted-foreground">
+                          <p className="break-all font-mono text-xs text-muted-foreground">
                             {cli.path ? `${cli.command} · ${cli.path}` : cli.command}
                           </p>
                         </div>
@@ -366,7 +364,7 @@ export function ProviderDialog({
                 </ul>
               </>
             ) : (
-              <p className="text-[12px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {runnerId
                   ? "This Machine reported no ACP CLIs."
                   : "No known ACP CLIs found on the host PATH."}{" "}
@@ -388,7 +386,7 @@ export function ProviderDialog({
 
         {kind === "builtin" ? (
           existing ? (
-            <p className="text-[12.5px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               <span className="font-medium text-foreground">{builtinName}</span> is built in. Only the key can
               change.
             </p>
@@ -559,7 +557,7 @@ export function ProviderDialog({
       </form>
       {listingError ? (
         <Failure title="Saved. Model listing failed.">
-          <p className="font-mono text-[11.5px]">{listingError}</p>
+          <p className="font-mono text-xs">{listingError}</p>
           <p className="mt-1">
             The provider stays saved.{" "}
             {isAcp ? "Check the CLI command and login" : "Check the base URL and the key"}, or add model IDs.

@@ -113,8 +113,8 @@ export function ThreadView({
     >
       <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border py-2 pr-2 pl-4">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[14px] font-semibold">{session.data?.title || "Session"}</h2>
-          <p className="truncate text-[12px] text-muted-foreground">{bot}</p>
+          <h2 className="truncate text-sm font-semibold">{session.data?.title || "Session"}</h2>
+          <p className="truncate text-xs text-muted-foreground">{bot}</p>
         </div>
         <StateBadge state={statusState} />
         <Link

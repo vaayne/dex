@@ -124,7 +124,7 @@ function OnePasswordForm({ saved }: { saved: OnePassword }) {
         ) : null}
         {mode !== "off" ? (
           saved.cli ? (
-            <p className="text-[12px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               op CLI: <Mono>{saved.cli}</Mono>
             </p>
           ) : (

@@ -138,7 +138,7 @@ function ThreadLine({ call }: { call: ThreadCall }) {
   const failed = call.status === "error";
 
   return (
-    <p className="my-1 flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+    <p className="my-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
       <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
       <ThreadOpen
         thread={call.thread}
@@ -190,7 +190,7 @@ export function ResultLine({ item }: { item: SessionResultItem }) {
   const link = "font-medium text-foreground decoration-ring underline-offset-3 hover:underline";
 
   return (
-    <header className="flex min-w-0 items-start gap-2 text-[13px] leading-5 text-muted-foreground">
+    <header className="flex min-w-0 items-start gap-2 text-sm leading-5 text-muted-foreground">
       <CornerDownRight size={16} aria-hidden className="mt-0.5 shrink-0" />
       <h3 className="min-w-0 font-normal [overflow-wrap:anywhere]">
         {label}
