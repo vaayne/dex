@@ -2,8 +2,8 @@ import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 
 // Mascots from https://visualskills.dev/ip-as-logo (free for commercial use); see
-// apps/assets/bots/README.md. Append new names at the end: a change in order moves Bots to
-// other mascots.
+// apps/assets/bots/README.md. The hash uses the list length, so any change to this list moves
+// existing Bots to other mascots.
 const mascots = [
   "cat",
   "dog",
