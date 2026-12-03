@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -256,5 +257,62 @@ func TestUserConnectionProbeRequiresRemoteAuth(t *testing.T) {
 				t.Fatalf("connection check: %v; want %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("This test uses a headless macOS environment.")
+	}
+	t.Setenv("DEX_DATA_DIR", t.TempDir())
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer failing.Close()
+	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer healthy.Close()
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		if err := cx.Storage().SetItem(savedOriginKey, localWorkspaceTarget); err != nil {
+			t.Fatal(err)
+		}
+		return root(cx)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.WaitFor("id:dex-workspace", 15*time.Second)
+
+	app.OpenLinks(webview.SettingsURL)
+	app.Clear("id:server-address")
+	app.Type("id:server-address", failing.URL)
+	app.Press("role:button Connect")
+	app.WaitFor("role:button Retry", 15*time.Second)
+
+	statusText := app.Find("id:connection-status").Text
+	if !strings.Contains(statusText, "HTTP 503") {
+		t.Fatalf("connection status = %q; want HTTP 503 detail", statusText)
+	}
+	if strings.Contains(statusText, "dex service start") {
+		t.Fatalf("connection status = %q; must not suggest dex service start for a custom port", statusText)
+	}
+
+	app.Press("role:button Back to workspace")
+	app.WaitFor("id:dex-workspace", 15*time.Second)
+	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
+		t.Fatalf("saved workspace after Back = %q, want %q", got, localWorkspaceTarget)
+	}
+
+	app.OpenLinks(webview.SettingsURL)
+	app.Clear("id:server-address")
+	app.Type("id:server-address", failing.URL)
+	app.Press("role:button Connect")
+	app.WaitFor("role:button Retry", 15*time.Second)
+
+	app.Clear("id:server-address")
+	app.Type("id:server-address", healthy.URL)
+	app.Press("role:button Retry")
+	app.WaitFor("id:dex-workspace", 15*time.Second)
+	if got, _ := app.Storage().GetItem(savedOriginKey); got != healthy.URL {
+		t.Fatalf("saved workspace after edited Retry = %q, want %q", got, healthy.URL)
 	}
 }
