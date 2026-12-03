@@ -396,6 +396,13 @@ a {
   }
 }
 
+/* The bot avatar while a run has no output yet. */
+@keyframes bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
