@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -103,4 +105,17 @@ func probeDex(ctx context.Context, origin string, mac bool, transport http.Round
 	default:
 		return fmt.Errorf("health check for Dex returned HTTP %d", resp.StatusCode)
 	}
+}
+
+func probeErrorSummary(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "connection timed out"
+	}
+	if ue, ok := errors.AsType[*url.Error](err); ok && ue.Err != nil {
+		err = ue.Err
+	}
+	return strings.TrimSpace(err.Error())
 }

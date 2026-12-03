@@ -64,6 +64,7 @@ func root(cx *core.Scope) core.Node {
 	storeOwner := core.NewSignal(cx, initial)
 	attempt := core.NewSignal(cx, initial)
 	phase := core.NewSignal(cx, editAddress)
+	canReturn := core.NewSignal(cx, false)
 	draft := core.NewSignal(cx, address)
 	message := core.NewSignalFunc(cx, (func(*core.Scope) string)(nil), func(a, b func(*core.Scope) string) bool {
 		return a == nil && b == nil
@@ -105,6 +106,7 @@ func root(cx *core.Scope) core.Node {
 	}
 
 	showForm := func() {
+		canReturn.Set(false)
 		if localHandler != nil && storeOwner.Get() != localWorkspaceTarget {
 			leaveLocal(func() { phase.Set(editAddress) })
 			return
@@ -113,6 +115,7 @@ func root(cx *core.Scope) core.Node {
 	}
 
 	clearSignIn := func(done func()) {
+		canReturn.Set(false)
 		phase.Set(clearingSignIn)
 		message.Set(nil)
 		webview.ClearSiteData(cx, storeOwner.Get(), func(err error) {
@@ -153,10 +156,14 @@ func root(cx *core.Scope) core.Node {
 					return
 				}
 				if err != nil {
-					if target == localWorkspaceTarget {
+					switch {
+					case target == localWorkspaceTarget:
 						message.Set(func(cx *core.Scope) string { return locales.LocalStartFailed(cx, err.Error()) })
-					} else if errors.Is(err, errDexAuthRequired) {
+					case errors.Is(err, errDexAuthRequired):
 						message.Set(locales.AuthRequired)
+					default:
+						detail := probeErrorSummary(err)
+						message.Set(func(cx *core.Scope) string { return offlineStatus(cx, target, detail) })
 					}
 					phase.Set(offline)
 					return
@@ -174,6 +181,7 @@ func root(cx *core.Scope) core.Node {
 						if target != localWorkspaceTarget {
 							draft.Set(target)
 						}
+						canReturn.Set(false)
 						if requestedSettings {
 							requestedSettings = false
 							phase.Set(editAddress)
@@ -213,18 +221,21 @@ func root(cx *core.Scope) core.Node {
 		connect(target, true)
 	}
 	retry := func() {
-		if !busy() && attempt.Get() != "" {
-			mobile.PlayHaptic(cx, mobile.HapticLight)
-			if attempt.Get() != localWorkspaceTarget {
-				draft.Set(attempt.Get())
-			}
-			connect(attempt.Get(), confirmAttempt)
+		if busy() || attempt.Get() == "" {
+			return
 		}
+		if current := attempt.Get(); current != localWorkspaceTarget && strings.TrimSpace(draft.Get()) != current {
+			submit()
+			return
+		}
+		mobile.PlayHaptic(cx, mobile.HapticLight)
+		connect(attempt.Get(), confirmAttempt)
 	}
 	forget := func() {
 		if busy() || storeOwner.Get() == "" {
 			return
 		}
+		canReturn.Set(false)
 		reset := func() {
 			store.RemoveItem(savedOriginKey)
 			setTarget("")
@@ -266,21 +277,37 @@ func root(cx *core.Scope) core.Node {
 			requestedSettings = true
 		case online:
 			host.reset()
+			canReturn.Set(true)
 			phase.Set(switchWorkspace)
 		case editAddress, switchWorkspace, clearingSignIn, offline:
 		}
 	}
+	canReturnNow := func() bool {
+		return canReturn.Get() && (phase.Get() == switchWorkspace || phase.Get() == offline)
+	}
 	backToWorkspace := func() {
+		owner := storeOwner.Get()
+		if owner == "" {
+			return
+		}
 		mobile.PlayHaptic(cx, mobile.HapticLight)
-		if attempt.Get() != localWorkspaceTarget {
-			draft.Set(attempt.Get())
+		canReturn.Set(false)
+		attempt.Set(owner)
+		if owner != localWorkspaceTarget {
+			draft.Set(owner)
 		}
 		message.Set(nil)
 		mount++
 		phase.Set(online)
 	}
 	if isMobile {
-		cx.OnBackPress(func() bool { return host.mobileBack(phase.Get(), backToWorkspace) })
+		cx.OnBackPress(func() bool {
+			backPhase := phase.Get()
+			if canReturnNow() {
+				backPhase = switchWorkspace
+			}
+			return host.mobileBack(backPhase, backToWorkspace)
+		})
 	}
 	showWindow := func() {
 		if w := cx.CurrentWindow(); w != nil {
@@ -391,10 +418,7 @@ func root(cx *core.Scope) core.Node {
 			if attempt.Get() == localWorkspaceTarget {
 				return locales.LocalViewFailed(cx)
 			}
-			if strings.HasPrefix(attempt.Get(), "http://") {
-				return locales.Offline(cx) + " " + locales.LocalOffline(cx)
-			}
-			return locales.Offline(cx)
+			return offlineStatus(cx, attempt.Get(), "")
 		case editAddress, switchWorkspace, online:
 		}
 		return ""
@@ -440,6 +464,7 @@ func root(cx *core.Scope) core.Node {
 				leave := func(next connectionPhase) {
 					if active() {
 						host.reset()
+						canReturn.Set(next == switchWorkspace)
 						phase.Set(next)
 					}
 				}
@@ -473,7 +498,7 @@ func root(cx *core.Scope) core.Node {
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), AlignSelf: core.AlignCenter, Padding: core.All(padding), Gap: 24},
 						Children: []core.Node{
 							core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-								core.Show{When: func() bool { return phase.Get() == switchWorkspace }, Then: func(*core.Scope) core.Node {
+								core.Show{When: canReturnNow, Then: func(*core.Scope) core.Node {
 									return ui.Button{
 										TextFunc: label(locales.BackToWorkspace), Variant: ui.ButtonGhost,
 										Style: ghostStyle, TextStyle: buttonText,
@@ -481,7 +506,7 @@ func root(cx *core.Scope) core.Node {
 									}
 								}},
 								core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: func() string {
-									if phase.Get() == switchWorkspace {
+									if canReturnNow() {
 										return locales.SwitchWorkspace(cx)
 									}
 									return locales.Connection(cx)
@@ -551,4 +576,15 @@ func root(cx *core.Scope) core.Node {
 			Then: func(view *core.Scope) core.Node { return host.mobileTabBar(view) },
 		}},
 	}
+}
+
+func offlineStatus(cx *core.Scope, target, detail string) string {
+	text := locales.Offline(cx)
+	if detail != "" {
+		text += " (" + detail + ")"
+	}
+	if target == macDefaultOrigin {
+		text += " " + locales.LocalOffline(cx)
+	}
+	return text
 }
