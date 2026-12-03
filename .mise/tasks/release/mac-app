@@ -10,21 +10,23 @@ if [[ $# -gt 1 || ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   exit 2
 fi
 
-# The archive keeps the full tag. Apple's short version contains only numbers and dots.
+# Apple's short version contains only numbers and dots, so a candidate's disk image has the
+# stable version in its name. Do not rename the files: the appcast names the disk image.
 version=${tag#v}
 version=${version%%-*}
-archive="Dex-macOS-arm64-${tag}.zip"
+: "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the disk image and the appcast}"
 out="$PWD/.local/release/$tag"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+bash .mise/tasks/release/notes "$tag" > "$work/notes.md"
 
 cd apps/native
 unset NSGO_NOTARY_KEY
 go tool nsgo build -target macos_arm64 \
-  -version "$version" -build-number "${GITHUB_RUN_NUMBER:-1}" \
-  -channel none -installers=false -open=false -sign=- -notarize= -output "$work/build"
-app="$work/build/Dex-${version}-macos_arm64/Dex.app"
-ditto -c -k --keepParent "$app" "$work/$archive"
+  -version "$version" -build-number "${GITHUB_RUN_NUMBER:-1}" -release-notes "$work/notes.md" \
+  -channel direct -installers=true -skip-installers= -open=false -sign=- -notarize= -output "$work/build"
 mkdir -p "$out"
-mv "$work/$archive" "$out/$archive"
-printf '%s\n' "$out/$archive"
+for file in "dex-${version}-macos-arm64.dmg" appcast-macos_arm64.xml; do
+  mv "$work/build/releases/$file" "$out/$file"
+  printf '%s\n' "$out/$file"
+done
