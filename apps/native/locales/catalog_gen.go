@@ -43,8 +43,9 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"LocalStartFailed":   {"reason"},
-	"NavExternalMessage": {"host"},
+	"TitleRemoteWorkspace": {"host"},
+	"LocalStartFailed":     {"reason"},
+	"NavExternalMessage":   {"host"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -52,9 +53,10 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts              map[string]string
-	LocalStartFailed   func(reason string) string
-	NavExternalMessage func(host string) string
+	Texts                map[string]string
+	TitleRemoteWorkspace func(host string) string
+	LocalStartFailed     func(reason string) string
+	NavExternalMessage   func(host string) string
 }
 
 var supplied = map[string]Translation{}
@@ -68,6 +70,18 @@ const (
 	textTraySwitchWorkspace
 	textTrayCheckUpdates
 	textTrayQuit
+	textMenuFile
+	textMenuEdit
+	textMenuView
+	textMenuAbout
+	textMenuHide
+	textMenuClose
+	textMenuSettings
+	textMenuSwitchWorkspace
+	textMenuOpenBoard
+	textMenuSearch
+	textMenuToggleSidebar
+	textTitleLocalWorkspace
 	textConnectionSubtitle
 	textLocalWorkspace
 	textLocalHelp
@@ -136,6 +150,18 @@ var keyOfText = [numTexts]string{
 	"traySwitchWorkspace",
 	"trayCheckUpdates",
 	"trayQuit",
+	"menuFile",
+	"menuEdit",
+	"menuView",
+	"menuAbout",
+	"menuHide",
+	"menuClose",
+	"menuSettings",
+	"menuSwitchWorkspace",
+	"menuOpenBoard",
+	"menuSearch",
+	"menuToggleSidebar",
+	"titleLocalWorkspace",
 	"connectionSubtitle",
 	"localWorkspace",
 	"localHelp",
@@ -202,6 +228,18 @@ var textsEn = i18n.NewTexts(""+
 	"Switch Workspace"+
 	"Check for Updates…"+
 	"Quit Dex"+
+	"File"+
+	"Edit"+
+	"View"+
+	"About Dex"+
+	"Hide Dex"+
+	"Close Window"+
+	"Settings…"+
+	"Switch Workspace…"+
+	"Open Board"+
+	"Search…"+
+	"Toggle Sidebar"+
+	"Dex — Local Workspace"+
 	"Use a workspace on this device or connect to a remote Dex server."+
 	"Local Workspace"+
 	"Runs privately on this device. No server or token required."+
@@ -265,6 +303,18 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		20,
 		8,
+		4,
+		4,
+		4,
+		9,
+		8,
+		12,
+		11,
+		19,
+		10,
+		9,
+		14,
+		23,
 		65,
 		15,
 		59,
@@ -374,6 +424,9 @@ func Supply(lang string, t Translation) {
 		}
 	}
 	s := supplied[lang]
+	if t.TitleRemoteWorkspace != nil {
+		s.TitleRemoteWorkspace = t.TitleRemoteWorkspace
+	}
 	if t.LocalStartFailed != nil {
 		s.LocalStartFailed = t.LocalStartFailed
 	}
@@ -441,6 +494,112 @@ func TrayQuit(cx *core.Scope) string { return For(cx).TrayQuit() }
 
 // TrayQuit is the package's TrayQuit in the language of msgs.
 func (msgs Messages) TrayQuit() string { return msgs.text(textTrayQuit) }
+
+// MenuFile says "File"
+// in the language the app shows under cx.
+func MenuFile(cx *core.Scope) string { return For(cx).MenuFile() }
+
+// MenuFile is the package's MenuFile in the language of msgs.
+func (msgs Messages) MenuFile() string { return msgs.text(textMenuFile) }
+
+// MenuEdit says "Edit"
+// in the language the app shows under cx.
+func MenuEdit(cx *core.Scope) string { return For(cx).MenuEdit() }
+
+// MenuEdit is the package's MenuEdit in the language of msgs.
+func (msgs Messages) MenuEdit() string { return msgs.text(textMenuEdit) }
+
+// MenuView says "View"
+// in the language the app shows under cx.
+func MenuView(cx *core.Scope) string { return For(cx).MenuView() }
+
+// MenuView is the package's MenuView in the language of msgs.
+func (msgs Messages) MenuView() string { return msgs.text(textMenuView) }
+
+// MenuAbout says "About Dex"
+// in the language the app shows under cx.
+func MenuAbout(cx *core.Scope) string { return For(cx).MenuAbout() }
+
+// MenuAbout is the package's MenuAbout in the language of msgs.
+func (msgs Messages) MenuAbout() string { return msgs.text(textMenuAbout) }
+
+// MenuHide says "Hide Dex"
+// in the language the app shows under cx.
+func MenuHide(cx *core.Scope) string { return For(cx).MenuHide() }
+
+// MenuHide is the package's MenuHide in the language of msgs.
+func (msgs Messages) MenuHide() string { return msgs.text(textMenuHide) }
+
+// MenuClose says "Close Window"
+// in the language the app shows under cx.
+func MenuClose(cx *core.Scope) string { return For(cx).MenuClose() }
+
+// MenuClose is the package's MenuClose in the language of msgs.
+func (msgs Messages) MenuClose() string { return msgs.text(textMenuClose) }
+
+// MenuSettings says "Settings…"
+// in the language the app shows under cx.
+func MenuSettings(cx *core.Scope) string { return For(cx).MenuSettings() }
+
+// MenuSettings is the package's MenuSettings in the language of msgs.
+func (msgs Messages) MenuSettings() string { return msgs.text(textMenuSettings) }
+
+// MenuSwitchWorkspace says "Switch Workspace…"
+// in the language the app shows under cx.
+func MenuSwitchWorkspace(cx *core.Scope) string { return For(cx).MenuSwitchWorkspace() }
+
+// MenuSwitchWorkspace is the package's MenuSwitchWorkspace in the language of msgs.
+func (msgs Messages) MenuSwitchWorkspace() string { return msgs.text(textMenuSwitchWorkspace) }
+
+// MenuOpenBoard says "Open Board"
+// in the language the app shows under cx.
+func MenuOpenBoard(cx *core.Scope) string { return For(cx).MenuOpenBoard() }
+
+// MenuOpenBoard is the package's MenuOpenBoard in the language of msgs.
+func (msgs Messages) MenuOpenBoard() string { return msgs.text(textMenuOpenBoard) }
+
+// MenuSearch says "Search…"
+// in the language the app shows under cx.
+func MenuSearch(cx *core.Scope) string { return For(cx).MenuSearch() }
+
+// MenuSearch is the package's MenuSearch in the language of msgs.
+func (msgs Messages) MenuSearch() string { return msgs.text(textMenuSearch) }
+
+// MenuToggleSidebar says "Toggle Sidebar"
+// in the language the app shows under cx.
+func MenuToggleSidebar(cx *core.Scope) string { return For(cx).MenuToggleSidebar() }
+
+// MenuToggleSidebar is the package's MenuToggleSidebar in the language of msgs.
+func (msgs Messages) MenuToggleSidebar() string { return msgs.text(textMenuToggleSidebar) }
+
+// TitleLocalWorkspace says "Dex — Local Workspace"
+// in the language the app shows under cx.
+func TitleLocalWorkspace(cx *core.Scope) string { return For(cx).TitleLocalWorkspace() }
+
+// TitleLocalWorkspace is the package's TitleLocalWorkspace in the language of msgs.
+func (msgs Messages) TitleLocalWorkspace() string { return msgs.text(textTitleLocalWorkspace) }
+
+// TitleRemoteWorkspace says "Dex — {host}"
+// in the language the app shows under cx.
+func TitleRemoteWorkspace(cx *core.Scope, host string) string {
+	return For(cx).TitleRemoteWorkspace(host)
+}
+
+// TitleRemoteWorkspace is the package's TitleRemoteWorkspace in the language of msgs.
+func (msgs Messages) TitleRemoteWorkspace(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TitleRemoteWorkspace(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].TitleRemoteWorkspace; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Dex — " + msgs.arg(host)
+		}
+	}
+}
 
 // ConnectionSubtitle says "Use a workspace on this device or connect to a remote Dex server."
 // in the language the app shows under cx.

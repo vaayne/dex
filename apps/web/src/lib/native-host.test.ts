@@ -3,6 +3,7 @@ import {
   decodeNativeShare,
   nativeStatus,
   listenToNativeShell,
+  type NativeCommand,
   type NativeShare,
   playHaptic,
   postNativeHost,
@@ -36,6 +37,8 @@ test("a shell waiting for authentication does not accept a share or send ready",
   const handlers = {
     navigate: () => {},
     share: (draft: NativeShare) => shares.push(draft),
+    command: () => {},
+    commandHost: () => {},
     hostReady: () => {},
   };
 
@@ -53,7 +56,7 @@ test("a shell waiting for authentication does not accept a share or send ready",
   expect(shares).toEqual([{ text: "Link", files: [] }]);
   expect(messages).toEqual([
     ["token-first", { op: "unready" }],
-    ["token-first", { op: "ready" }],
+    ["token-first", { op: "ready", commands: true }],
     ["token-first", { op: "unready" }],
   ]);
 });
@@ -65,18 +68,64 @@ test("Android sends ready when the token arrives after the authenticated shell",
   const stop = listenToNativeShell(true, {
     navigate: (path) => routes.push(path),
     share: () => {},
+    command: () => {},
+    commandHost: () => {},
     hostReady: () => {},
   });
 
   expect(messages).toEqual([]);
   Object.assign(page, { __dexHostToken: "shell-first" });
   page.dispatchEvent(new Event("dex-host-ready"));
-  expect(messages).toEqual([["shell-first", { op: "ready" }]]);
+  expect(messages).toEqual([["shell-first", { op: "ready", commands: true }]]);
 
   for (const detail of ["/b/default/s/41", "/board", "/boardwalk", "//other.test", "/b/../sign-in", null])
     page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
   stop?.();
   expect(routes).toEqual(["/b/default/s/41", "/board"]);
+});
+
+test("only the ready native Shell accepts menu commands and releases shortcut ownership on cleanup", () => {
+  const { page } = androidHost();
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS" });
+
+  const commands: NativeCommand[] = [];
+  const ownership: boolean[] = [];
+  const routes: string[] = [];
+
+  const handlers = {
+    navigate: (path: string) => routes.push(path),
+    share: () => {},
+    command: (command: NativeCommand) => commands.push(command),
+    commandHost: (ownsSearch: boolean) => ownership.push(ownsSearch),
+    hostReady: () => {},
+  };
+
+  const send = (name: string, detail: string | boolean) =>
+    page.dispatchEvent(new CustomEvent(name, { detail }));
+
+  const signingIn = listenToNativeShell(false, handlers);
+
+  send("dex-native-command", "settings");
+  send("dex-native-command-host", true);
+  expect(commands).toEqual([]);
+  expect(ownership).toEqual([]);
+  signingIn?.();
+
+  const ready = listenToNativeShell(true, handlers);
+
+  send("dex-native-command-host", "true");
+  expect(ownership).not.toContain(true);
+  send("dex-native-command-host", true);
+
+  for (const command of ["settings", "board", "search", "toggleSidebar", "/settings/general"])
+    send("dex-native-command", command);
+
+  send("dex-native-navigate", "/settings/general");
+  ready?.();
+  send("dex-native-command", "board");
+  expect(commands).toEqual(["settings", "board", "search", "toggleSidebar"]);
+  expect(routes).toEqual([]);
+  expect(ownership.slice(-2)).toEqual([true, false]);
 });
 
 test("status waits for Board attention and picks a safe Session or Board route", () => {
@@ -112,6 +161,8 @@ test("Android resends status when the page token arrives", () => {
   const stop = listenToNativeShell(true, {
     navigate: () => {},
     share: () => {},
+    command: () => {},
+    commandHost: () => {},
     hostReady: () => postNativeHost(status),
   });
 
@@ -120,7 +171,7 @@ test("Android resends status when the page token arrives", () => {
   Object.assign(page, { __dexHostToken: "late-token" });
   page.dispatchEvent(new Event("dex-host-ready"));
   expect(messages).toEqual([
-    ["late-token", { op: "ready" }],
+    ["late-token", { op: "ready", commands: true }],
     ["late-token", status],
   ]);
   stop?.();

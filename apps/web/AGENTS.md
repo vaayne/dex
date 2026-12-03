@@ -73,8 +73,14 @@ for platform UI. Gate Finder and Quick Look on macOS and a local workspace.
 Send haptics only on native iOS and Android. Do not use `dexLocal` for OS services.
 
 Shell sends native readiness after it installs event listeners and loads the
-Bot list. It sends readiness again when Android supplies a page token. It
-clears readiness on unmount. Shell uses Board attention for new open questions
+Bot list. It sends `{op: "ready", commands: true}` again when Android supplies
+a page token. It clears readiness and native shortcut ownership on unmount.
+The macOS title bar is native and sits outside the WebView. The application
+menu sends `dex-native-command` for Settings, Board, Search, and Toggle
+Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
+Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
+`Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
+allowlist. Shell uses Board attention for new open questions
 and the badge. After Board attention loads, Shell sends the native `status`
 operation for widgets and Live Activities. It sends a change in working count,
 attention count, title, or route. It sends the current status again on Android
@@ -95,7 +101,9 @@ for focus, Escape, and navigation behavior.
 
 `src/styles.css` owns semantic tokens and shared styles. Use its tokens and
 the local JetBrains Mono font. `src/components/theme.tsx` applies the system
-theme until the Owner chooses a theme.
+theme until the Owner chooses a theme. On macOS, the ready Shell also sends
+`appearance` with the saved `light`, `dark`, or `system` choice. Send the same
+operation when the choice changes.
 
 Review `components.json` and the stock `b4XK48HRFw` (`base-lyra`) preset before
 updating the foundation. Use the official CLI from `apps/web/`:

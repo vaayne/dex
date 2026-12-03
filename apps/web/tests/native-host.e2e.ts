@@ -33,7 +33,7 @@ test("publishes native status after Board loads and again for the Android page t
   try {
     await app.open("/b/default");
     await pending.promise;
-    await expect.poll(hostOps).toContain('first-token {"op":"ready"}');
+    await expect.poll(hostOps).toContain('first-token {"op":"ready","commands":true}');
     expect(await hostOps()).not.toContain('"op":"status"');
   } finally {
     respond.resolve();
@@ -50,6 +50,117 @@ test("publishes native status after Board loads and again for the Android page t
     window.dispatchEvent(new Event("dex-host-ready"));
   });
   await expect.poll(statuses).toEqual([first, first!.replace(/^first-token /, "next-token ")]);
+  expect(await hostOps()).toContain('next-token {"op":"ready","commands":true}');
+});
+
+test("uses macOS menu commands and keeps browser shortcuts until the host takes Cmd+K", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.addInitScript((key) => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
+    localStorage.setItem("dex-theme", "dark");
+    Object.assign(window, {
+      webkit: {
+        messageHandlers: {
+          dexHost: {
+            postMessage(json: string) {
+              sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${json}\n`);
+            },
+          },
+        },
+      },
+    });
+  }, hostOpsKey);
+
+  const hostOps = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
+
+  const command = (detail: string) =>
+    browser.evaluate(
+      (value) => window.dispatchEvent(new CustomEvent("dex-native-command", { detail: value })),
+      detail,
+    );
+
+  const search = screen.getByRole("dialog", "Search bots and sessions");
+
+  await browser.setViewport({ width: 1024, height: 760 });
+  await app.open("/b/default");
+  await expect.poll(hostOps).toContain('{"op":"ready","commands":true}');
+  await expect.poll(hostOps).toContain('{"op":"appearance","value":"dark"}');
+
+  const main = screen.getByRole("main");
+
+  await main.press("Meta+k");
+  await expect(search).toBeVisible();
+  await search.press("Meta+k");
+  await expect(search).toBeHidden();
+
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-command-host", { detail: true })),
+  );
+  await command("search");
+  await expect(search).toBeVisible();
+  await search.press("Meta+k");
+  await expect(search).toBeVisible();
+  await search.press("Control+k");
+  await expect(search).toBeHidden();
+  await main.press("Control+k");
+  await expect(search).toBeVisible();
+  await command("search");
+  await expect(search).toBeHidden();
+
+  const sidebar = screen.getByRole("button", "Hide sidebar");
+
+  await expect(sidebar).toBeVisible();
+  await command("toggleSidebar");
+  await expect(sidebar).toBeHidden();
+  await command("toggleSidebar");
+  await expect(sidebar).toBeVisible();
+
+  const drawer = screen.getByRole("dialog", "Navigation");
+
+  await browser.setViewport({ width: 1023, height: 760 });
+  await command("toggleSidebar");
+  await expect(drawer).toBeVisible();
+  await command("toggleSidebar");
+  await expect(drawer).toBeHidden();
+  await command("toggleSidebar");
+  await expect(drawer).toBeVisible();
+
+  await browser.setViewport({ width: 1024, height: 760 });
+  await sidebar.click();
+  await expect(sidebar).toBeHidden();
+  await command("toggleSidebar");
+  await expect(sidebar).toBeVisible();
+  await browser.setViewport({ width: 1023, height: 760 });
+  await expect(drawer).toBeHidden();
+  await browser.setViewport({ width: 1024, height: 760 });
+
+  await command("search");
+  await expect(search).toBeVisible();
+  await command("board");
+  await expect(browser).toHaveURL("/board");
+  await expect(search).toBeHidden();
+
+  await command("search");
+  await expect(search).toBeVisible();
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/b/default" })),
+  );
+  await expect(browser).toHaveURL("/b/default");
+  await expect(search).toBeHidden();
+
+  await command("search");
+  await expect(search).toBeVisible();
+  await command("settings");
+  await expect(browser).toHaveURL("/settings/general");
+  await expect(search).toBeHidden();
+  await screen.getByRole("link", "About").click();
+  await screen.getByRole("button", "Light mode").click();
+  await expect.poll(hostOps).toContain('{"op":"appearance","value":"light"}');
+  await screen.getByRole("button", "System mode").click();
+  await expect.poll(hostOps).toContain('{"op":"appearance","value":"system"}');
 });
 
 test("waits for sign-in before a native share can reach Main", async ({ app, browser, screen }) => {

@@ -123,7 +123,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 		Providers:  providers,
 		Builtins:   builtins,
 		APIs:       APIs,
-		LocalCLIs:  s.catalog.DetectLocalCLIs(),
+		LocalCLIs:  s.catalog.DetectLocalCLIs(ctx),
 	}, nil
 }
 

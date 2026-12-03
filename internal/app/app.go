@@ -32,6 +32,7 @@ import (
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/event"
+	"github.com/recally-io/dex/internal/host/loginenv"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/live"
 	"github.com/recally-io/dex/internal/pluginhost"
@@ -660,6 +661,12 @@ func releaseWorkspaceLock(file *os.File) error {
 	// A concurrent fork can hold the descriptor until it execs. Release the
 	// lock before close so reopening does not wait for that process.
 	return errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
+}
+
+// ApplyHostEnv configures the desktop tool environment and its login shell capture.
+func ApplyHostEnv(cfg *Config, environ []string) {
+	cfg.ToolEnv = ToolEnv(environ)
+	cfg.LoginEnv = loginenv.Environment
 }
 
 // ToolEnv selects the process values that tools inherit when the login shell is not available.

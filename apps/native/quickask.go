@@ -31,6 +31,11 @@ func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow
 	return desktop.OpenPanel(cx, desktop.PanelOptions{Width: 520, Height: 480, HideOnBlur: true}, func(panelCX *core.Scope) core.Node {
 		w := panelCX.CurrentWindow()
 		panelCX.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, w.Hide)
+		panelCX.OnKeyWith("mod+w", core.KeyOptions{When: core.KeyAlways}, w.Hide)
+		w.OnClosing(panelCX, func(c *core.WindowClosing) {
+			c.Cancel()
+			w.Hide()
+		})
 		openMain := func() { showWindow(); w.Hide() }
 		return core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
 			return core.Style{Background: panelCX.Palette().Background}

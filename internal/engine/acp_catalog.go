@@ -17,9 +17,16 @@ import (
 
 type DetectedCLI = acpproc.CLI
 
-// DetectLocalCLIs checks the host PATH without starting an executable.
-func (c *Catalog) DetectLocalCLIs() []DetectedCLI {
-	return acpproc.DetectCLIs(c.acpPath(""))
+// DetectLocalCLIs checks the host PATH without starting a CLI.
+func (c *Catalog) DetectLocalCLIs(ctx context.Context) []DetectedCLI {
+	return acpproc.DetectCLIs(c.localAcpPath(ctx))
+}
+
+func (c *Catalog) localAcpPath(ctx context.Context) []string {
+	if c.hostEnv != nil {
+		c.hostEnv.load(ctx)
+	}
+	return c.acpPath("")
 }
 
 func (c *Catalog) acpPath(cwd string) []string {
@@ -133,7 +140,7 @@ func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpS
 		return probeAcpSession(ctx, launcher, AcpBinding{Command: settings.Command, Cwd: cwd}, true)
 	}
 
-	path := c.acpPath("")
+	path := c.localAcpPath(ctx)
 	program, err := acpproc.FindProgram(settings.Command, path)
 	if err != nil {
 		return acpSessionResult{}, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}

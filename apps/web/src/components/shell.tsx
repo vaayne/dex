@@ -9,6 +9,7 @@ import { PanelLeft, X } from "lucide-react";
 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
+  type NativeCommand,
   type NativeShare,
   documentInBackground,
   isNativeWorkspace,
@@ -24,6 +25,7 @@ import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
 
 const sidebarKey = "dex-sidebar";
+const desktopSidebarQuery = "(min-width: 1024px)";
 
 /**
  * The sidebar starts open. The choice stays in this browser. The button that hides the sidebar
@@ -68,6 +70,7 @@ export function Shell() {
 
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [nativeMenuSearch, setNativeMenuSearch] = useState(false);
 
   const changeSearch = useCallback((open: boolean) => {
     if (open) setMenu(false);
@@ -85,7 +88,32 @@ export function Shell() {
   const navigate = useNavigate();
   const seenQuestions = useRef<Set<string> | null>(null);
 
-  const openNativeRoute = useEffectEvent((href: string) => void navigate({ href }));
+  const openNativeRoute = useEffectEvent((href: string) => {
+    setMenu(false);
+    setSearchOpen(false);
+    void navigate({ href });
+  });
+
+  const receiveCommand = useEffectEvent((command: NativeCommand) => {
+    switch (command) {
+      case "settings":
+        openNativeRoute("/settings/general");
+        break;
+      case "board":
+        openNativeRoute("/board");
+        break;
+      case "search":
+        setMenu(false);
+        setSearchOpen((open) => !open);
+        break;
+      case "toggleSidebar":
+        if (matchMedia(desktopSidebarQuery).matches) {
+          setMenu(false);
+          toggleSidebar();
+        } else setMenu((open) => !open);
+        break;
+    }
+  });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
     if (!share.text && !share.files.length) return;
@@ -116,10 +144,24 @@ export function Shell() {
       listenToNativeShell(bots.isSuccess, {
         navigate: (href) => openNativeRoute(href),
         share: (detail) => receiveShare(detail),
+        command: (command) => receiveCommand(command),
+        commandHost: setNativeMenuSearch,
         hostReady: () => resendNativeStatus(),
       }),
     [bots.isSuccess],
   );
+
+  useEffect(() => {
+    const desktop = matchMedia(desktopSidebarQuery);
+
+    const closeDrawer = (event: MediaQueryListEvent) => {
+      if (event.matches) setMenu(false);
+    };
+
+    desktop.addEventListener("change", closeDrawer);
+
+    return () => desktop.removeEventListener("change", closeDrawer);
+  }, []);
 
   useEffect(() => {
     if (bots.isSuccess) postNativeHost({ op: "badge", count: attentionCount });
@@ -177,7 +219,7 @@ export function Shell() {
     [attention, sidebarOpen, toggleSidebar],
   );
 
-  useSystemTheme();
+  useSystemTheme(bots.isSuccess);
 
   if (routeBot && routeBot !== lastBot) setLastBot(routeBot);
 
@@ -289,7 +331,7 @@ export function Shell() {
           />
         </DialogContent>
       </Dialog>
-      <SearchDialog open={searchOpen} onOpenChange={changeSearch} />
+      <SearchDialog open={searchOpen} onOpenChange={changeSearch} nativeMenuSearch={nativeMenuSearch} />
     </ShellContext.Provider>
   );
 }

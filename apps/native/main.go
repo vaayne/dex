@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -31,7 +32,10 @@ const (
 )
 
 func main() {
-	nsgo.Run(root, append([]nsgo.Option{nsgo.WindowSize(1120, 760)}, webview.Options()...)...)
+	nsgo.Run(root, append([]nsgo.Option{
+		nsgo.WindowSize(1120, 760),
+		nsgo.WindowConstraints(core.WindowConstraints{MinWidth: 760, MinHeight: 520}),
+	}, webview.Options()...)...)
 }
 
 func root(cx *core.Scope) core.Node {
@@ -257,7 +261,7 @@ func root(cx *core.Scope) core.Node {
 		case checkingServer:
 			requestedSettings = true
 		case online:
-			host.setReady(false)
+			host.reset()
 			phase.Set(switchWorkspace)
 		case editAddress, switchWorkspace, clearingSignIn, offline:
 		}
@@ -278,7 +282,11 @@ func root(cx *core.Scope) core.Node {
 			}
 		}
 	})
+	var children []core.Node
 	if mac {
+		commandsReady := core.NewSignal(cx, false)
+		host.onCommands = commandsReady.Set
+		host.onAppearance = cx.SetAppearance
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
 				return quickAskWorkspace{}
@@ -286,7 +294,20 @@ func root(cx *core.Scope) core.Node {
 			return quickAskWorkspace{online: true, target: storeOwner.Get(), localHandler: localHandler}
 		}, nil)
 		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
-		setupMacDesktop(cx, openSettings, panel.Toggle)
+		setupMacDesktop(cx, commandsReady.Get, host.sendCommand, openSettings, panel.Toggle)
+		title := func() string {
+			state := workspace.Get()
+			switch {
+			case !state.online:
+				return "Dex"
+			case state.target == localWorkspaceTarget:
+				return locales.TitleLocalWorkspace(cx)
+			default:
+				origin, _ := url.Parse(state.target) // Workspace targets are canonical by this point.
+				return locales.TitleRemoteWorkspace(cx, origin.Host)
+			}
+		}
+		children = append(children, macTitleBar(cx, title, func() bool { return workspace.Get().online }, panel.Toggle))
 	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
@@ -366,22 +387,22 @@ func root(cx *core.Scope) core.Node {
 	return core.View{
 		Style:     core.Style{FlexGrow: 1, FlexShrink: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
 		StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Background} },
-		Children: []core.Node{core.Show{
+		Children: append(children, core.Show{
 			When: func() bool { return phase.Get() == online },
 			Then: func(view *core.Scope) core.Node {
 				target, id := attempt.Get(), mount
 				active := func() bool { return phase.Get() == online && id == mount }
 				leave := func(next connectionPhase) {
 					if active() {
-						host.setReady(false)
+						host.reset()
 						phase.Set(next)
 					}
 				}
-				host.setReady(false)
+				host.reset()
 				view.Cleanup(func() {
 					if id == mount {
 						host.send = nil
-						host.setReady(false)
+						host.reset()
 					}
 				})
 				controller := &webview.HostController{
@@ -392,7 +413,7 @@ func root(cx *core.Scope) core.Node {
 					},
 					OnReset: func() {
 						if active() {
-							host.setReady(false)
+							host.reset()
 						}
 					},
 				}
@@ -488,6 +509,6 @@ func root(cx *core.Scope) core.Node {
 					}},
 				}
 			},
-		}},
+		}),
 	}
 }

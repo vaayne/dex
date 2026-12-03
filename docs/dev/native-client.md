@@ -14,7 +14,7 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
 ## Boundaries
 
 1. **Split by window or surface.** Use native controls for the connection
-   screen, the tray menu, and the floating Quick Ask panel. Use the WebView for
+   screen, macOS title bar and menus, and the floating Quick Ask panel. Use the WebView for
    full workspace pages. Do not put native controls on a workspace page.
 2. **Keep the Web and native contract small.** Use these signals and transports:
    - The host adds `DexWorkspace/1` to the user agent, followed by
@@ -50,7 +50,17 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   (`data-slot="button"`) do not allow text selection. Commands and file paths
   in transcript tool-step buttons remain selectable, as do messages, code
   blocks, inputs, and text areas. Browser sessions do not get these styles.
-- **macOS menu bar:** Click **Dex** or choose **Show Dex** from its menu to focus
+- **macOS title bar:** A native 36pt strip sits above the WebView or connection
+  screen. It shows the workspace name and gives access to Quick Ask while the
+  workspace is online. Drag the strip to move the window. Double-click it to
+  use the macOS title bar action. The strip collapses in full screen. The main
+  window has a minimum size of 760 × 520pt.
+- **macOS application menu:** The Dex, File, Edit, View, and Window menus use
+  standard system actions for editing and window control. Use **Switch
+  Workspace…** to open the native switcher. Settings, Open Board, Search, and
+  Toggle Sidebar require a compatible Shell. Until that Shell is ready, Dex
+  disables those items and removes their shortcuts.
+- **macOS status item:** Click **Dex** or choose **Show Dex** from its menu to focus
   the main window. Choose **Switch Workspace** to focus the window and open the
   native switcher. Choose **Quit Dex** to request a clean exit.
 - **macOS close and restore:** The close button hides the main window and keeps
@@ -66,6 +76,19 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   listeners and the Bot list request succeeds. Android signals when it installs
   the page token, so the Shell can send readiness again. A page reload, a workspace
   change, or removal of the Shell clears readiness.
+- **Menu commands:** Web sends `{op: "ready", commands: true}`. On macOS, Dex
+  enables the four workspace menu items and sends `dex-native-command-host`
+  with `true`. Only after that signal does Web leave `Cmd+K` to the native
+  menu. `Ctrl+K` and `Cmd+K` on older hosts still work in Web. Dex sends
+  `dex-native-command` with `settings`, `board`, `search`, or `toggleSidebar`.
+  The last command toggles the drawer below the Web `lg` breakpoint and the
+  sidebar at or above it. These commands do not add routes to the deep-link
+  allowlist. Dex does not queue them.
+- **macOS appearance:** The ready Shell sends `{op: "appearance", value}` with
+  `light`, `dark`, or `system`. It sends the choice again when the Owner changes
+  it. Dex applies the choice to native chrome and Quick Ask. Dex returns to the
+  system appearance when the workspace changes, is forgotten, or the WebView
+  resets.
 - **Notifications:** The first new notice or question requests OS permission.
   Board attention covers open `ask_user` questions in active sessions. It excludes
   archived sessions and automation runs. Dex does not notify for questions already
@@ -96,13 +119,15 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   and provide the secret key in `NSGO_UPDATES_KEY` for a `-channel direct` release.
   See [macOS update setup](../../apps/native/README.md#configure-macos-updates).
 
-The macOS title bar stays separate. Before a merge, the design must keep the
-Web sidebar clear of the title bar controls and define a window drag area.
+The desktop local workspace uses the same tool environment as the server host.
+Settings checks the login shell PATH for local CLI detection and local ACP
+probes, even before a Bot opens. The mobile local workspace does not start a
+login shell.
 
 ## Quick Ask, widgets, and Live Activities
 
-- **Quick Ask on macOS:** Choose **Quick Ask…** from the Dex tray or press
-  `Control+Option+Cmd+Space`. The panel opens Main for the default Bot or the
+- **Quick Ask on macOS:** Choose **Quick Ask…** from File or the Dex tray, click
+  **Quick Ask** in the title bar, or press `Control+Option+Cmd+Space`. The panel opens Main for the default Bot or the
   first available Bot. Click the Bot name to select the next Bot. Choose
   **Open in Dex** to open that Bot in the main window.
 - **Quick Ask connections:** The panel uses the in-process API for a local
@@ -111,8 +136,8 @@ Web sidebar clear of the title bar controls and define a window drag area.
   offline workspace, use the main window. Quick Ask does not read the
   WebView's sign-in data.
 - **Quick Ask conversation:** The panel loads recent items from the Main
-  Session stream. Escape or loss of focus hides the panel and closes the
-  stream. **Reconnect** gets a new snapshot. A send retry uses the same
+  Session stream. Escape, `Cmd+W`, or loss of focus hides the panel and closes
+  the stream. **Reconnect** gets a new snapshot. A send retry uses the same
   message ID while the draft and Bot stay the same. **Stop** uses the run
   target from the live stream. A conflict cannot stop a later run.
 - **Dex Status widget:** The Shell sends working and attention counts after

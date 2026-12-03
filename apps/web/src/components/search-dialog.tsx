@@ -13,14 +13,19 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dial
 export function SearchDialog({
   open,
   onOpenChange,
+  nativeMenuSearch,
 }: {
   open: boolean;
+  nativeMenuSearch: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k")
         return;
+
+      if (nativeMenuSearch && event.metaKey && !event.ctrlKey) return;
+
       event.preventDefault();
       onOpenChange(!open);
     }
@@ -28,7 +33,7 @@ export function SearchDialog({
     window.addEventListener("keydown", shortcut);
 
     return () => window.removeEventListener("keydown", shortcut);
-  }, [open, onOpenChange]);
+  }, [open, onOpenChange, nativeMenuSearch]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

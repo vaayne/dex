@@ -3,7 +3,9 @@ import type { BoardAttention } from "../api/generated/types.gen";
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
-  | { op: "ready" | "unready" }
+  | { op: "ready"; commands: true }
+  | { op: "unready" }
+  | { op: "appearance"; value: "light" | "dark" | "system" }
   | { op: "badge"; count: number }
   | NativeStatus
   | {
@@ -21,6 +23,8 @@ type HostMessage =
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
 export type NativeShare = { text: string; files: File[] };
+
+export type NativeCommand = "settings" | "board" | "search" | "toggleSidebar";
 
 declare global {
   interface Window {
@@ -107,7 +111,13 @@ function isText(value: unknown): value is string {
 // Set up listeners before announcing readiness. Android may install its token before or after this.
 export function listenToNativeShell(
   ready: boolean,
-  handlers: { navigate(path: string): void; share(draft: NativeShare): void; hostReady(): void },
+  handlers: {
+    navigate(path: string): void;
+    share(draft: NativeShare): void;
+    command(command: NativeCommand): void;
+    commandHost(ownsSearch: boolean): void;
+    hostReady(): void;
+  },
 ) {
   if (!isNativeWorkspace()) return;
 
@@ -126,23 +136,46 @@ export function listenToNativeShell(
     if (draft) handlers.share(draft);
   }
 
+  function command(event: Event) {
+    if (!ready || !isNativeMac() || !(event instanceof CustomEvent)) return;
+    const name: unknown = event.detail;
+
+    if (name === "settings" || name === "board" || name === "search" || name === "toggleSidebar")
+      handlers.command(name);
+  }
+
+  function commandHost(event: Event) {
+    if (ready && isNativeMac() && event instanceof CustomEvent && event.detail === true)
+      handlers.commandHost(true);
+  }
+
+  function announceReady() {
+    postNativeHost({ op: "ready", commands: true });
+  }
+
   function hostReady() {
-    if (ready) {
-      postNativeHost({ op: "ready" });
-      handlers.hostReady();
-    }
+    if (!ready) return;
+    announceReady();
+    handlers.hostReady();
   }
 
   window.addEventListener("dex-native-navigate", navigate);
   window.addEventListener("dex-native-share", share);
+  window.addEventListener("dex-native-command", command);
+  window.addEventListener("dex-native-command-host", commandHost);
   window.addEventListener("dex-host-ready", hostReady);
 
-  if (ready) postNativeHost({ op: "ready" });
+  if (ready) announceReady();
 
   return () => {
     window.removeEventListener("dex-native-navigate", navigate);
     window.removeEventListener("dex-native-share", share);
+    window.removeEventListener("dex-native-command", command);
+    window.removeEventListener("dex-native-command-host", commandHost);
     window.removeEventListener("dex-host-ready", hostReady);
+
+    if (ready) handlers.commandHost(false);
+
     postNativeHost({ op: "unready" });
   };
 }

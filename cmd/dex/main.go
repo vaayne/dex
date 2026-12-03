@@ -62,13 +62,11 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 	catalogURL, closeCatalog := testCatalogAPI()
 	defer closeCatalog()
 	restartCh := make(chan string, 1)
-	a, err := app.Start(ctx, app.Config{
+	appConfig := app.Config{
 		TelegramAPIURL:  telegramURL,
 		SkillCatalogURL: catalogURL,
 		McpRegistryURL:  catalogURL,
 		DataDir:         cfg.DataDir,
-		ToolEnv:         app.ToolEnv(os.Environ()),
-		LoginEnv:        testLoginEnv(),
 		FakeModel:       testFakeModel(),
 		Version:         version(),
 		WebHandler:      web.Handler(),
@@ -82,7 +80,9 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 			}
 		},
 		BuiltinPlugins: builtin.Packages(),
-	})
+	}
+	configureHostEnv(&appConfig, os.Environ())
+	a, err := app.Start(ctx, appConfig)
 	if err != nil {
 		return err
 	}
