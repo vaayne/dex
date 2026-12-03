@@ -60,6 +60,11 @@ test("applies native shell styles only when the user agent has the native token"
   expect(applyNativeShellClass()).toBe(true);
   expect(classes).toEqual(new Set(["dark", "dex-native"]));
 
+  for (const platform of ["iOS", "Android"]) {
+    expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/${platform}`)).toBe(true);
+    expect(classes).toEqual(new Set(["dark", "dex-native", "dex-mobile"]));
+  }
+
   expect(applyNativeShellClass(document.documentElement, "Mozilla/5.0")).toBe(false);
   expect(classes).toEqual(new Set(["dark"]));
 });

@@ -196,6 +196,25 @@ html.dex-native body {
   overscroll-behavior: none;
 }
 
+/* A smaller font makes WKWebView zoom when an input gets focus. */
+.dex-mobile :is(input, textarea, select, [contenteditable]:not([contenteditable="false"])) {
+  font-size: 16px;
+}
+
+.dex-mobile :is(button, a, [role="button"], [role="tab"]) {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.dex-mobile .dex-sidebar-search kbd {
+  display: none;
+}
+
+.dex-mobile :is(.dex-pane-titlebar, .dex-sidebar-header) button {
+  min-width: 40px;
+  min-height: 40px;
+}
+
 html.dex-macos-vibrancy,
 html.dex-macos-vibrancy body,
 .dex-macos-vibrancy .dex-shell {

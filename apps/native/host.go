@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -19,6 +20,7 @@ type workspaceHost struct {
 	onChrome     func(bool)
 	onTitleBar   func()
 	onAppearance func(core.Appearance)
+	mobile       *core.Signal[mobileNavigation]
 	route        string
 	shares       []sharedDraft
 	status       nativeStatus
@@ -33,6 +35,10 @@ func (h *workspaceHost) switchTarget(target string) {
 	*h = workspaceHost{
 		target: target, generation: h.generation + 1,
 		onCommands: h.onCommands, onChrome: h.onChrome, onTitleBar: h.onTitleBar, onAppearance: h.onAppearance,
+		mobile: h.mobile,
+	}
+	if h.mobile != nil {
+		h.mobile.Set(mobileNavigation{})
 	}
 }
 
@@ -48,6 +54,9 @@ func (h *workspaceHost) setReady(ready bool) {
 	if !ready {
 		h.setCommands(false)
 		h.setChrome(false)
+		if h.mobile != nil {
+			h.setMobileTabs(false)
+		}
 	}
 	h.deliver()
 }
@@ -106,6 +115,10 @@ func (h *workspaceHost) deliver() {
 }
 
 type hostMessage struct {
+	MobileTabs bool   `json:"mobileTabs"`
+	Tab        string `json:"tab"`
+	CanGoBack  bool   `json:"canGoBack"`
+	HideTabBar bool   `json:"hideTabBar"`
 	Op         string `json:"op"`
 	Commands   bool   `json:"commands"`
 	Chrome     bool   `json:"chrome"`
@@ -140,8 +153,25 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 		if h.commands && h.send != nil {
 			h.send("dex-native-command-host", true)
 		}
+		if h.mobile != nil {
+			h.setMobileTabs(msg.MobileTabs)
+		}
 	case "unready":
-		h.setReady(false)
+		h.reset()
+	case "mobileNav":
+		if h.ready && h.mobile != nil && h.mobile.Get().enabled {
+			index := slices.Index(mobileTabNames[:], msg.Tab)
+			if index < 0 {
+				if msg.Tab != "none" {
+					return
+				}
+				index = mobileTabCount
+			}
+			nav := h.mobile.Get()
+			nav.activeTab = index
+			nav.canGoBack, nav.hideTabBar = msg.CanGoBack, msg.HideTabBar
+			h.mobile.Set(nav)
+		}
 	case "appearance":
 		if h.ready && h.onAppearance != nil {
 			switch msg.Value {
@@ -158,6 +188,11 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 	case "badge":
 		notices.badge = max(msg.Count, 0)
 		cx.SetBadge(notices.badge)
+		if h.mobile != nil {
+			nav := h.mobile.Get()
+			nav.badgeCount = notices.badge
+			h.mobile.Set(nav)
+		}
 	case "status":
 		if h.target != "" && msg.Working >= 0 && msg.Attention >= 0 && (msg.Route == "" || validStatusRoute(msg.Route)) {
 			h.status.update(h.target, workspaceStatus{Working: msg.Working, Attention: msg.Attention, Title: msg.Title, Route: msg.Route})

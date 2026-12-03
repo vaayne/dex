@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
@@ -13,7 +14,7 @@ import { Artifacts } from "./bot/artifacts";
 import { BotNavigation } from "./bot-navigation";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
-import { InPaneContext, MainPane, MenuButton } from "./page";
+import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { cn } from "../lib/utils";
 import { titleBarDragProps } from "../lib/native-host";
 
@@ -81,6 +82,7 @@ function BotView() {
 }
 
 function BotPane({ settings }: { settings: Settings }) {
+  const { mobileParent } = useContext(ShellContext);
   const botId = useBotId();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
@@ -105,7 +107,7 @@ function BotPane({ settings }: { settings: Settings }) {
           {...titleBarDragProps()}
         >
           <div className="flex min-w-0 items-center gap-1">
-            <MenuButton />
+            {mobileParent ? <MobileBackLink parent={mobileParent} /> : <MenuButton />}
           </div>
           <div className="flex min-w-0 items-center justify-center gap-2">
             <span title={settings.bot.name} className="shrink-0">

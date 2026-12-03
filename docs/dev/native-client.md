@@ -14,12 +14,14 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
 ## Boundaries
 
 1. **Split by window or surface.** Use native controls for the connection
-   screen, macOS title bar and menus, and the floating Quick Ask panel. Use the WebView for
-   full workspace pages. Do not put native controls on a workspace page.
+   screen, mobile tab bar, macOS title bar and menus, and the floating Quick Ask
+   panel. Use the WebView for full workspace pages. Do not put native controls
+   on a workspace page.
 2. **Keep the Web and native contract small.** Use these signals and transports:
    - The host adds `DexWorkspace/1` to the user agent, followed by
      `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. Web uses
-     these tokens for native styles and platform actions.
+     these tokens for native styles and platform actions. Hosts that support
+     the four mobile tabs also add `DexMobileTabs/1` on iOS and Android.
    - Web opens `dex-workspace://settings`. The host opens the native workspace
      switcher. This does not select a workspace or clear sign-in data.
    - In local mode, the bridge sends HTTP requests to the in-process Dex server
@@ -49,6 +51,9 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   (`data-slot="button"`) do not allow text selection. Commands and file paths
   in transcript tool-step buttons remain selectable, as do messages, code
   blocks, inputs, and text areas. Browser sessions do not get these styles.
+  On iOS and Android, Web also adds `dex-mobile`. This sets a 16px font for
+  text fields, increases header touch targets, and hides the Search shortcut
+  hint. At narrow widths, Web forms and confirmations open at the bottom.
 - **macOS title bar:** Dex puts the window controls in a single 48pt bar. On
   the connection screen, a native drag area reserves space for the controls.
   In a compatible workspace, the controls sit over the Web header. Remote
@@ -98,11 +103,29 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   The last command toggles the drawer below the Web `lg` breakpoint and the
   sidebar at or above it. These commands do not add routes to the deep-link
   allowlist. Dex does not queue them.
-- **macOS appearance:** The ready Shell sends `{op: "appearance", value}` with
-  `light`, `dark`, or `system`. It sends the choice again when the Owner changes
-  it. Dex applies the choice to native chrome and Quick Ask. Dex returns to the
-  system appearance when the workspace changes, is forgotten, or the WebView
-  resets.
+- **Mobile tabs:** On a host with `DexMobileTabs/1`, Web opens `/bots` at `/`.
+  The ready Shell sends `mobileTabs: true`. The host sends
+  `dex-native-mobile-tabs` with `true` before Web hides the drawer and the
+  header on top-level tab pages. The bar has Bots, Board, Integrations, and
+  Settings. Board shows up to `99+` items that need attention. Settings →
+  General has the workspace switcher. Older hosts still open Main at `/`.
+  Older servers and sign-in pages do not enable the native tab bar.
+- **Mobile navigation:** The Shell sends `{op: "mobileNav", tab, canGoBack,
+  hideTabBar}`. The host hides the bar on Bot and Board detail pages, or when
+  a Web overlay or the keyboard is open. In an online workspace, the host
+  keeps the WebView above the keyboard. It sends `dex-native-tab` when the
+  Owner selects a tab. Android Back closes the native switcher first. In the
+  workspace, the host sends `dex-native-back` when `canGoBack` is true. The Shell
+  closes one overlay or opens the same parent as the visible Back link. For
+  example, Back from Chat opens Bots even if a notification opened Chat from
+  Board. A saving dialog takes Back without closing. On a top-level page with
+  no overlay, Android performs its default action. On a Settings sub-page,
+  Android Back opens Settings → General.
+- **Native appearance:** The ready Shell sends `{op: "appearance", value}`
+  with `light`, `dark`, or `system`. It sends the choice again when the Owner
+  changes it or Android installs the page token. Dex applies the choice to
+  native chrome and Quick Ask. Dex returns to the system appearance when the
+  workspace changes, is forgotten, or the WebView resets.
 - **Notifications:** The first new notice or question requests OS permission.
   Board attention covers open `ask_user` questions in active sessions. It excludes
   archived sessions and automation runs. Dex does not notify for questions already

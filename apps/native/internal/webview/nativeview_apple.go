@@ -341,11 +341,11 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 	config := dexClass("WKWebViewConfiguration").Send(dexSel("new"))
 	defer config.Send(dexSel("release"))
 	config.Send(dexSel("setWebsiteDataStore:"), store)
-	platform := "macOS"
+	agent := "DexWorkspace/1 DexPlatform/macOS"
 	if runtime.GOOS == "ios" {
-		platform = "iOS"
+		agent = "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1"
 	}
-	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString("DexWorkspace/1 DexPlatform/"+platform))
+	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString(agent))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	controller := config.Send(dexSel("userContentController"))
 	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit}

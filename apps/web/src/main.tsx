@@ -13,6 +13,7 @@ import {
 import { errorText, queryClient } from "./lib/queries";
 import { BoardResultPage } from "./components/board-results";
 import { BoardPage } from "./routes/board";
+import { BotsPage } from "./routes/bots";
 import { IntegrationsPage, type IntegrationsSearch } from "./routes/integrations";
 import { TaskDetailPage } from "./routes/task-detail";
 import { Shell } from "./components/shell";
@@ -36,6 +37,7 @@ import { applySavedTheme } from "./components/theme";
 import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
 import { useSignedOut } from "./lib/session";
+import { supportsNativeMobileTabs } from "./lib/native-host";
 import "./styles.css";
 
 function Missing({ title, description }: { title: string; description: string }) {
@@ -84,6 +86,7 @@ const botPage = <P extends string>(path: P, component: () => React.ReactNode) =>
   createRoute({ getParentRoute: () => botPages, path, component });
 
 const botSettings = botPage("/bot", BotPage);
+const bots = page("/bots", BotsPage);
 
 const skills = createRoute({
   getParentRoute: () => botPages,
@@ -234,6 +237,7 @@ const index = createRoute({
   getParentRoute: () => root,
   path: "/",
   beforeLoad: () => {
+    if (supportsNativeMobileTabs()) throw redirect({ to: "/bots", replace: true });
     throw redirect({ to: "/b/$botId", params: { botId: "default" }, replace: true });
   },
 });
@@ -255,6 +259,7 @@ const router = createRouter({
       botSecrets,
     ]),
     index,
+    bots,
     board,
     integrations,
     taskDetail,

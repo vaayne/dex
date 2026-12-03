@@ -8,7 +8,7 @@ import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { playHaptic } from "../lib/native-host";
+import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
 import { SessionProject } from "./session-project";
@@ -48,11 +48,14 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
   const [created, setCreated] = useState<Session>();
+  const [menuOpen, setMenuOpen] = useState(false);
   const newSession = useNewSession(cwd, setCreated);
   const bots = useQuery(listBotsOptions());
   const activity = bots.data?.bots.find((item) => item.id === botId)?.activity;
   const automations = activity?.enabledAutomations ?? 0;
   const failed = activity?.automationFailed ?? false;
+
+  useNativeBackOverlay(menuOpen, () => setMenuOpen(false));
 
   const automationLabel = [
     "Automations",
@@ -179,7 +182,7 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
           ) : null}
         </Link>
       </nav>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           render={
             <Button

@@ -89,6 +89,45 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 	}
 }
 
+func TestUserKeepsTheMobileWorkspaceAboveTheKeyboard(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("This test sets keyboard insets on a headless iPhone.")
+	}
+	const height, keyboard = 550, 240
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 44, Bottom: 34}}
+	app := nsgotest.Start(t, root, nsgotest.Size(390, height), nsgotest.Environment(env))
+	connectionScroll := func() *nsgotest.View {
+		t.Helper()
+		for view := app.Find("id:server-address").Parent; view != nil; view = view.Parent {
+			if view.Kind == nsgotest.KindScroll {
+				return view
+			}
+		}
+		t.Fatal("the connection form is not in a scroll view")
+		return nil
+	}
+	withoutKeyboard := connectionScroll().Content.Height
+	env.KeyboardHeight = keyboard
+	app.SetEnvironment(env)
+	scroll := connectionScroll()
+	if b := scroll.Bounds(); b.Origin.Y+b.Size.Height != height || scroll.Content.Height-withoutKeyboard != keyboard {
+		t.Errorf("connection must apply the keyboard inset only to scroll content: viewport=%+v, content increase=%v", b, scroll.Content.Height-withoutKeyboard)
+	}
+
+	app.Press("role:button Open Local Workspace")
+	web := app.WaitFor("id:dex-workspace", 15*time.Second).Bounds()
+	if bottom := web.Origin.Y + web.Size.Height; bottom != height-keyboard {
+		t.Errorf("workspace bottom with the keyboard = %v, want %v", bottom, height-keyboard)
+	}
+	env.KeyboardHeight = 0
+	app.SetEnvironment(env)
+	web = app.Find("id:dex-workspace").Bounds()
+	if bottom := web.Origin.Y + web.Size.Height; bottom != height-env.SafeArea.Bottom {
+		t.Errorf("workspace bottom without the keyboard or tabs = %v, want %v", bottom, height-env.SafeArea.Bottom)
+	}
+}
+
 func TestUserLocalWorkspaceDataDir(t *testing.T) {
 	appDir := t.TempDir()
 	override := t.TempDir()

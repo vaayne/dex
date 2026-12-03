@@ -62,6 +62,10 @@ var supplied = map[string]Translation{}
 // The indexes of the messages without arguments in the tables.
 const (
 	textAppName = iota
+	textTabBots
+	textTabBoard
+	textTabIntegrations
+	textTabSettings
 	textConnection
 	textSwitchWorkspace
 	textTrayShow
@@ -141,6 +145,10 @@ const (
 // index, by which Supply reads a Translation's Texts.
 var keyOfText = [numTexts]string{
 	"appName",
+	"tabBots",
+	"tabBoard",
+	"tabIntegrations",
+	"tabSettings",
 	"connection",
 	"switchWorkspace",
 	"trayShow",
@@ -218,6 +226,10 @@ var keyOfText = [numTexts]string{
 // textsEn are the messages without arguments in en.
 var textsEn = i18n.NewTexts(""+
 	"Dex"+
+	"Bots"+
+	"Board"+
+	"Integrations"+
+	"Settings"+
 	"Connect to Dex"+
 	"Switch Workspace"+
 	"Show Dex"+
@@ -292,6 +304,10 @@ var textsEn = i18n.NewTexts(""+
 	"Jump to latest",
 	[]uint16{
 		3,
+		4,
+		5,
+		12,
+		8,
 		14,
 		16,
 		8,
@@ -443,6 +459,34 @@ func AppName(cx *core.Scope) string { return For(cx).AppName() }
 
 // AppName is the package's AppName in the language of msgs.
 func (msgs Messages) AppName() string { return msgs.text(textAppName) }
+
+// TabBots says "Bots"
+// in the language the app shows under cx.
+func TabBots(cx *core.Scope) string { return For(cx).TabBots() }
+
+// TabBots is the package's TabBots in the language of msgs.
+func (msgs Messages) TabBots() string { return msgs.text(textTabBots) }
+
+// TabBoard says "Board"
+// in the language the app shows under cx.
+func TabBoard(cx *core.Scope) string { return For(cx).TabBoard() }
+
+// TabBoard is the package's TabBoard in the language of msgs.
+func (msgs Messages) TabBoard() string { return msgs.text(textTabBoard) }
+
+// TabIntegrations says "Integrations"
+// in the language the app shows under cx.
+func TabIntegrations(cx *core.Scope) string { return For(cx).TabIntegrations() }
+
+// TabIntegrations is the package's TabIntegrations in the language of msgs.
+func (msgs Messages) TabIntegrations() string { return msgs.text(textTabIntegrations) }
+
+// TabSettings says "Settings"
+// in the language the app shows under cx.
+func TabSettings(cx *core.Scope) string { return For(cx).TabSettings() }
+
+// TabSettings is the package's TabSettings in the language of msgs.
+func (msgs Messages) TabSettings() string { return msgs.text(textTabSettings) }
 
 // Connection says "Connect to Dex"
 // in the language the app shows under cx.

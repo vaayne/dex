@@ -78,7 +78,7 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);
         prefs.setSupportMultipleWindows(true); // No WebChromeClient can create a popup.
-        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android");
+        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android DexMobileTabs/1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.addJavascriptInterface(new HostInterface(page), "dexHost");

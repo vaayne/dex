@@ -1,10 +1,11 @@
-import type { MouseEvent } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { BoardAttention } from "../api/generated/types.gen";
 
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
-  | { op: "ready"; commands: true; chrome: boolean }
+  | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
+  | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
   | { op: "windowDrag" | "windowTitleBarDoubleClick" }
   | { op: "unready" }
   | { op: "appearance"; value: "light" | "dark" | "system" }
@@ -27,6 +28,79 @@ type NativeStatus = { op: "status"; working: number; attention: number; title: s
 export type NativeShare = { text: string; files: File[] };
 
 export type NativeCommand = "settings" | "board" | "search" | "toggleSidebar";
+
+export const mobileTabRoutes = {
+  bots: "/bots",
+  board: "/board",
+  integrations: "/integrations",
+  settings: "/settings/general",
+} as const;
+
+export type MobileTab = keyof typeof mobileTabRoutes;
+
+export type MobileParent = { to: string; label: string | null };
+
+export function mobileParentRoute(path: string, botName?: string): MobileParent | null {
+  const [area, id, subpage] = path.split("/").filter(Boolean);
+
+  if (!id) return null;
+
+  switch (area) {
+    case "b":
+      return subpage ? { to: `/b/${id}`, label: botName || "Chat" } : { to: "/bots", label: "Bots" };
+    case "board":
+      return { to: "/board", label: "Board" };
+    case "settings":
+      return id === "general" ? null : { to: "/settings/general", label: null };
+    default:
+      return null;
+  }
+}
+
+const overlays: Array<() => void> = [];
+const overlayListeners = new Set<() => void>();
+
+export function registerNativeBackOverlay(handler: () => void) {
+  overlays.push(handler);
+  overlayListeners.forEach((listener) => listener());
+
+  return () => {
+    overlays.splice(overlays.indexOf(handler), 1);
+    overlayListeners.forEach((listener) => listener());
+  };
+}
+
+export function closeTopNativeOverlay() {
+  const top = overlays.at(-1);
+
+  if (!top) return false;
+  // The dialog unregisters when it closes. A save in progress must continue to take Back.
+  top();
+
+  return true;
+}
+
+function subscribeToOverlays(listener: () => void) {
+  overlayListeners.add(listener);
+
+  return () => overlayListeners.delete(listener);
+}
+
+export function useNativeOverlayCount() {
+  return useSyncExternalStore(
+    subscribeToOverlays,
+    () => overlays.length,
+    () => 0,
+  );
+}
+
+export function useNativeBackOverlay(open: boolean, onBack: () => void) {
+  const back = useEffectEvent(onBack);
+
+  useEffect(() => {
+    if (open && isNativeMobile()) return registerNativeBackOverlay(() => back());
+  }, [open]);
+}
 
 declare global {
   interface Window {
@@ -57,6 +131,10 @@ export function isNativeMobile(userAgent?: string): boolean {
   );
 }
 
+export function supportsNativeMobileTabs(userAgent?: string): boolean {
+  return isNativeMobile(userAgent) && agentTokens(userAgent).includes("DexMobileTabs/1");
+}
+
 export function postNativeHost(message: HostMessage) {
   if (!isNativeWorkspace() || !globalThis.window) return;
   const { __dexHostToken: token, dexHost, webkit } = window;
@@ -74,6 +152,10 @@ export function applyMacTitleBar(
 
   if (state?.merged) root.style.setProperty("--dex-titlebar-left", `${state.left}px`);
   else root.style.removeProperty("--dex-titlebar-left");
+}
+
+export function applyMobileTabsClass(root: HTMLElement, enabled: boolean) {
+  root.classList.toggle("dex-mobile-tabs", enabled);
 }
 
 export function titleBarDragProps() {
@@ -157,6 +239,9 @@ export function listenToNativeShell(
     share(draft: NativeShare): void;
     command(command: NativeCommand): void;
     commandHost(ownsSearch: boolean): void;
+    mobileTabs(active: boolean): void;
+    mobileTab(tab: MobileTab): void;
+    mobileBack(): void;
     hostReady(): void;
   },
 ) {
@@ -191,6 +276,28 @@ export function listenToNativeShell(
   }
 
   const mac = isNativeMac();
+  const mobile = supportsNativeMobileTabs();
+
+  function mobileTabs(event: Event) {
+    if (!ready || !mobile || !(event instanceof CustomEvent)) return;
+    const active = event.detail === true;
+
+    if (!active && event.detail !== false) return;
+    applyMobileTabsClass(document.documentElement, active);
+    handlers.mobileTabs(active);
+  }
+
+  function mobileTab(event: Event) {
+    if (!ready || !mobile || !(event instanceof CustomEvent)) return;
+    const tab: unknown = event.detail;
+
+    if (tab === "bots" || tab === "board" || tab === "integrations" || tab === "settings")
+      handlers.mobileTab(tab);
+  }
+
+  function mobileBack(event: Event) {
+    if (ready && mobile && event instanceof CustomEvent && event.detail === true) handlers.mobileBack();
+  }
 
   function titleBar(event: Event) {
     if (!ready || !mac || !(event instanceof CustomEvent)) return;
@@ -210,7 +317,7 @@ export function listenToNativeShell(
   }
 
   function announceReady() {
-    postNativeHost({ op: "ready", commands: true, chrome: mac });
+    postNativeHost({ op: "ready", commands: true, chrome: mac, mobileTabs: mobile });
   }
 
   function hostReady() {
@@ -224,6 +331,9 @@ export function listenToNativeShell(
   window.addEventListener("dex-native-command", command);
   window.addEventListener("dex-native-command-host", commandHost);
   window.addEventListener("dex-native-titlebar", titleBar);
+  window.addEventListener("dex-native-mobile-tabs", mobileTabs);
+  window.addEventListener("dex-native-tab", mobileTab);
+  window.addEventListener("dex-native-back", mobileBack);
   window.addEventListener("dex-host-ready", hostReady);
 
   if (ready) announceReady();
@@ -234,12 +344,20 @@ export function listenToNativeShell(
     window.removeEventListener("dex-native-command", command);
     window.removeEventListener("dex-native-command-host", commandHost);
     window.removeEventListener("dex-native-titlebar", titleBar);
+    window.removeEventListener("dex-native-mobile-tabs", mobileTabs);
+    window.removeEventListener("dex-native-tab", mobileTab);
+    window.removeEventListener("dex-native-back", mobileBack);
     window.removeEventListener("dex-host-ready", hostReady);
 
     if (ready) {
       handlers.commandHost(false);
 
       if (mac && globalThis.document) applyMacTitleBar(document.documentElement);
+
+      if (mobile) {
+        if (globalThis.document) applyMobileTabsClass(document.documentElement, false);
+        handlers.mobileTabs(false);
+      }
     }
 
     postNativeHost({ op: "unready" });

@@ -10,6 +10,7 @@ import {
 import type { Model, Settings, ThinkingLevel } from "../api/generated/types.gen";
 import { saveModel, thinkingNames } from "../lib/bot";
 import { useApp } from "../lib/app-state";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandInput, CommandList, CommandGroup, CommandItem } from "./ui/command";
 import { Badge } from "./ui/badge";
@@ -111,6 +112,10 @@ export function ModelPicker({
 
       if (!override && model) notify(`The bot model is now ${model.name}. It applies from the next message.`);
     },
+  });
+
+  useNativeBackOverlay(open, () => {
+    if (!save.isPending && !thinking?.pending) setOpen(false);
   });
 
   return (

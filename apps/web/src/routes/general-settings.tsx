@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -15,10 +16,11 @@ import { queryClient } from "../lib/queries";
 import { Failure, Loading } from "../components/feedback";
 import { Select } from "../components/form";
 import { ModelPicker } from "../components/model-picker";
-import { FramedPage, Note, Panel, Section } from "../components/page";
+import { FramedPage, Note, Panel, Section, ShellContext } from "../components/page";
 import { GlobalSettingsSwitcher } from "../components/settings-switcher";
 import { ThinkingPicker } from "../components/thinking-picker";
 import { Button } from "../components/ui/button";
+import { WorkspaceSwitcher } from "../components/workspace-settings";
 
 function Chevron() {
   return (
@@ -41,6 +43,7 @@ function Chevron() {
 
 export function GeneralSettingsPage() {
   const { notify } = useApp();
+  const { nativeMobileTabs } = useContext(ShellContext);
   const settings = useQuery(getSettingsOptions());
   // New bots copy these fields from the built-in default bot.
   const template = useQuery(getBotOptions({ path: { botId: "default" } }));
@@ -77,6 +80,13 @@ export function GeneralSettingsPage() {
       toolbar={<GlobalSettingsSwitcher page="/settings/general" />}
       description="New bots copy these settings from the default bot. Existing bots keep their own settings."
     >
+      {nativeMobileTabs ? (
+        <Section title="Workspace">
+          <Panel>
+            <WorkspaceSwitcher className="p-2" />
+          </Panel>
+        </Section>
+      ) : null}
       {settings.isPending || template.isPending ? (
         <Loading />
       ) : settings.isError || template.isError ? (
