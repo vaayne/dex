@@ -16,6 +16,8 @@ export type McpDraft = {
   name: string;
   url: string;
   headers?: McpHeaderDraft[];
+  docsUrl?: string;
+  setupHint?: string;
 } & ({ auth: "none" | "oauth" | "header" } | GoogleMcpAuth);
 
 export type GoogleMcpAuth = { auth: "oauth-client"; scope: string; productApi?: string };

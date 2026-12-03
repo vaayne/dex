@@ -419,6 +419,7 @@ function AddMcpServerDialog({
   const target = useTarget(initialTarget);
   const client = useQueryClient();
   const google = draft?.auth === "oauth-client" ? draft : undefined;
+  const docsUrl = draft?.docsUrl && /^https:\/\//i.test(draft.docsUrl) ? draft.docsUrl : undefined;
   const [name, setName] = useState(draft?.name ?? "");
   const [url, setUrl] = useState(draft?.url ?? "");
   const [auth, setAuth] = useState<Auth>(draft?.auth === "oauth-client" ? "oauth" : (draft?.auth ?? "none"));
@@ -697,6 +698,36 @@ function AddMcpServerDialog({
               </div>
             ) : null}
           </div>
+        ) : null}
+        {draft?.setupHint ? (
+          <Note>
+            <div className="space-y-1">
+              <p>{draft.setupHint}</p>
+              {docsUrl ? (
+                <p>
+                  <a
+                    href={docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-foreground underline underline-offset-2"
+                  >
+                    Server documentation
+                  </a>
+                </p>
+              ) : null}
+            </div>
+          </Note>
+        ) : docsUrl ? (
+          <p className="text-[12px] text-muted-foreground">
+            <a
+              href={docsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-foreground underline underline-offset-2"
+            >
+              Server documentation
+            </a>
+          </p>
         ) : null}
         {saveError ? <Failure title="Could not add the MCP server" error={saveError} /> : null}
       </form>
