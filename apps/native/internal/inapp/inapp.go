@@ -45,9 +45,8 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 	if cfg.Mobile {
 		config.Home = cfg.DataDir
 		config.ToolEnv = map[string]string{"HOME": cfg.DataDir, "TMPDIR": os.TempDir()}
-		config.LoginEnv = nil
 	} else {
-		config.ToolEnv = app.ToolEnv(os.Environ())
+		app.ApplyHostEnv(&config, os.Environ())
 	}
 	a, err := app.Start(ctx, config)
 	if err != nil {

@@ -15,6 +15,7 @@ import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton } from "./page";
 import { cn } from "../lib/utils";
+import { titleBarDragProps } from "../lib/native-host";
 
 /** The name of each page under a bot that is not a session. */
 const pageNames = new Map([
@@ -99,7 +100,10 @@ function BotPane({ settings }: { settings: Settings }) {
   return (
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-1 border-b border-border pr-2 pl-3 sm:pl-4">
+        <header
+          className="dex-pane-titlebar grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-1 border-b border-border pr-2 pl-3 sm:pl-4"
+          {...titleBarDragProps()}
+        >
           <div className="flex min-w-0 items-center gap-1">
             <MenuButton />
           </div>

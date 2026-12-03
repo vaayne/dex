@@ -148,7 +148,11 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 		fmt.Fprint(w, `<iframe src="/frame"></iframe><script>
 			const post = (value) => webkit.messageHandlers.dexHost.postMessage(value);
 			window.addEventListener('dex-native-share', (event) => post(JSON.stringify([event.detail, window.remoteEvalRan])));
-			window.addEventListener('load', () => post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge'));
+			window.addEventListener('load', () => {
+				post(JSON.stringify({op: 'windowDrag'}));
+				post(JSON.stringify({op: 'windowTitleBarDoubleClick'}));
+				post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge');
+			});
 		</script>`)
 	}))
 	t.Cleanup(server.Close)
@@ -218,6 +222,72 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 	onMain(func() { page.view.Send(dexSel("reload")) })
 	wait("hostReset")
 	wait("ready")
+}
+
+func TestUserWindowDoubleClickNeedsMergedChromeAndRecentMouseInput(t *testing.T) {
+	if nsgotest.Target() != "macos" {
+		t.Skip("A native macOS run is required")
+	}
+	nsgotest.Start(t, func(*core.Scope) core.Node { return core.Text{Content: "Window fixture"} })
+
+	result := make(chan error, 1)
+	if err := dexOnAppleMain(func() {
+		result <- func() error {
+			// Set a process-only action so the check does not depend on the user's preference.
+			defaults := dexClass("NSUserDefaults").Send(dexSel("standardUserDefaults"))
+			domain := dexNSString("NSArgumentDomain")
+			previous := defaults.Send(dexSel("volatileDomainForName:"), domain)
+			values := previous.Send(dexSel("mutableCopy"))
+			defer values.Send(dexSel("release"))
+			values.Send(dexSel("setObject:forKey:"), dexNSString("Zoom"), dexNSString("AppleActionOnDoubleClick"))
+			defaults.Send(dexSel("setVolatileDomain:forName:"), values, domain)
+			defer defaults.Send(dexSel("setVolatileDomain:forName:"), previous, domain)
+
+			const titledResizable = 1 | 8
+			win := dexClass("NSWindow").Send(dexSel("alloc")).Send(dexSel("initWithContentRect:styleMask:backing:defer:"),
+				dexRect{X: 80, Y: 100, Width: 340, Height: 230}, uint(titledResizable), uint(2), false)
+			defer win.Send(dexSel("release"))
+			page := dexAppleWebView{view: win.Send(dexSel("contentView"))}
+			frame := func() dexRect { return objc.Send[dexRect](win, dexSel("frame")) }
+			original := frame()
+			const op = `{"op":"windowTitleBarDoubleClick"}`
+
+			page.lastDoubleClickAt = time.Now()
+			page.handleWindowMessage(op)
+			if frame() != original {
+				return fmt.Errorf("the script changed a standard window's frame")
+			}
+			win.Send(dexSel("setTitlebarAppearsTransparent:"), true)
+			for _, at := range []time.Time{{}, time.Now().Add(-time.Second)} {
+				page.lastDoubleClickAt = at
+				page.handleWindowMessage(op)
+				if frame() != original {
+					return fmt.Errorf("the script changed the frame without recent mouse input")
+				}
+			}
+			page.lastDoubleClickAt = time.Now()
+			page.handleWindowMessage(op)
+			zoomed := frame()
+			if zoomed == original {
+				return fmt.Errorf("a recent double-click did not zoom the merged window")
+			}
+			page.handleWindowMessage(op)
+			if frame() != zoomed {
+				return fmt.Errorf("the script reused the same double-click")
+			}
+			return nil
+		}()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not get the macOS window result")
+	}
 }
 
 func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {

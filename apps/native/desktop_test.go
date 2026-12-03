@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +32,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 		return root(cx)
 	})
 	workspace := app.WaitFor("id:dex-workspace", 15*time.Second).ID
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
 
 	if app.CloseWindow() {
 		t.Fatal("closing the main window destroyed it instead of hiding it")
@@ -78,9 +80,12 @@ func TestUserSwitchesMacWorkspaceFromTray(t *testing.T) {
 	}
 
 	app.ClickTrayTitle("Dex", core.MouseButtonRight)
+	before := len(app.Window)
 	app.ChoosePopup("Switch Workspace")
 
-	if len(app.Window) == 0 || app.Window[len(app.Window)-1].Action != nsgotest.WindowOrderFront {
+	if !slices.ContainsFunc(app.Window[before:], func(w nsgotest.WindowRequest) bool {
+		return w.Action == nsgotest.WindowOrderFront
+	}) {
 		t.Fatal("Switch Workspace did not restore the main window")
 	}
 	app.Find("text:Switch Workspace")
@@ -105,14 +110,16 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 	t.Parallel()
 	for _, managed := range []core.UpdaterManaged{core.UpdaterSelf, core.UpdaterDevelopment, core.UpdaterStore} {
 		app := startMacDesktop(t, func(cx *core.Scope) core.Node {
-			setupMacDesktop(cx, func() {}, func() {})
+			setupMacDesktop(cx, func() bool { return true }, func() bool { return false }, func(string) {}, func() {}, func() {})
 			return core.View{}
 		}, nsgotest.UpdaterState(core.UpdaterState{Managed: managed}))
 		app.ClickTrayTitle("Dex", core.MouseButtonRight)
 		const label = "Check for Updates…"
-		present := slices.ContainsFunc(app.PopupMenu, func(item nsgotest.MenuItem) bool { return item.Label == label })
-		if present != (managed == core.UpdaterSelf) {
-			t.Fatalf("updater %v: menu item present=%t", managed, present)
+		isUpdate := func(item nsgotest.MenuItem) bool { return item.Label == label }
+		present := slices.ContainsFunc(app.PopupMenu, isUpdate)
+		inAppMenu := slices.ContainsFunc(app.Menu[0].Items, isUpdate)
+		if want := managed == core.UpdaterSelf; present != want || inAppMenu != want {
+			t.Fatalf("updater %v: update item in tray=%t, in application menu=%t, want %t", managed, present, inAppMenu, want)
 		}
 		if present {
 			app.ChoosePopup(label)
@@ -121,6 +128,209 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 			}
 		}
 	}
+}
+
+func assertMacTitleBar(t *testing.T, app *nsgotest.App, style core.TitleBarStyle, height core.Points) {
+	t.Helper()
+	for _, request := range slices.Backward(app.Window) {
+		if request.Action == nsgotest.WindowSetTitleBar {
+			if request.TitleBar != style || request.Height != height {
+				t.Fatalf("title bar (%v, %v), want (%v, %v)", request.TitleBar, request.Height, style, height)
+			}
+			return
+		}
+	}
+	t.Fatal("no title bar configuration")
+}
+
+func TestUserGetsMergedMacChromeOnlyForCompatibleRemoteWorkspace(t *testing.T) {
+	t.Parallel()
+	app := startMacRemoteWorkspace(t, nil)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	if !slices.ContainsFunc(app.Window, func(w nsgotest.WindowRequest) bool {
+		return w.Action == nsgotest.WindowSetMaterial && w.Material == core.WindowMaterialSidebar
+	}) {
+		t.Fatal("sidebar window material not requested")
+	}
+	const web = "id:dex-workspace"
+	app.Emit(web, "hostMessage", `{"op":"ready","commands":true}`)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	app.Emit(web, "hostMessage", `{"op":"ready","commands":true,"chrome":true}`)
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+
+	assertInset := func(want macTitleBarState) {
+		t.Helper()
+		for _, command := range slices.Backward(app.Find(web).NativeCommands) {
+			var event struct {
+				Name   string           `json:"name"`
+				Detail macTitleBarState `json:"detail"`
+			}
+			if raw, ok := command.Args.(string); ok && json.Unmarshal([]byte(raw), &event) == nil && event.Name == "dex-native-titlebar" {
+				if event.Detail != want {
+					t.Fatalf("Web title bar %+v, want %+v", event.Detail, want)
+				}
+				return
+			}
+		}
+		t.Fatal("Web did not receive a title bar event")
+	}
+	// The ready message arrives before AppKit has reported the merged title bar geometry.
+	assertInset(macTitleBarState{Left: 78, Merged: true})
+	mac := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, WindowMaterial: core.WindowMaterialSidebar}
+	mac.TitleBar = core.Edges{Top: 48, Left: 82}
+	app.SetEnvironment(mac)
+	assertInset(macTitleBarState{Left: 82, Merged: true, Material: true})
+	mac.TitleBar = core.Edges{}
+	mac.FullScreen = true
+	app.SetEnvironment(mac)
+	assertInset(macTitleBarState{Merged: true, Material: true})
+	app.Emit(web, "hostMessage", `{"op":"unready"}`)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	app.Emit(web, "hostMessage", `{"op":"ready","chrome":true}`)
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	app.Emit(web, "hostReset", nil)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+
+	app.ChooseMenu("Dex", "Switch Workspace…")
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	spacer := func() *nsgotest.View { return app.Find("id:connection-title-bar") }
+	mac.FullScreen = false
+	mac.TitleBar = core.Edges{Top: 48, Left: 78}
+	app.SetEnvironment(mac)
+	if view := spacer(); view.Bounds().Size.Height != 48 || view.Props.WindowDrag != core.WindowDragOn {
+		t.Fatalf("connection drag area: bounds %+v, drag %v", view.Bounds(), view.Props.WindowDrag)
+	}
+	mac.TitleBar = core.Edges{}
+	mac.FullScreen = true
+	app.SetEnvironment(mac)
+	if view := app.FindMounted("id:connection-title-bar"); view.Bounds().Size.Height != 0 {
+		t.Fatalf("fullscreen connection drag area: %+v", view.Bounds())
+	}
+}
+
+func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
+	t.Parallel()
+	var cx *core.Scope
+	var events []struct {
+		name   string
+		detail any
+	}
+	host := workspaceHost{target: "https://old.example"}
+	send := func(name string, detail any) {
+		events = append(events, struct {
+			name   string
+			detail any
+		}{name, detail})
+	}
+	app := startMacDesktop(t, func(scope *core.Scope) core.Node {
+		cx = scope
+		commandsReady := core.NewSignal(cx, false)
+		host.onCommands = commandsReady.Set
+		host.onAppearance = cx.SetAppearance
+		host.send = send
+		setupMacDesktop(cx, func() bool { return true }, commandsReady.Get, host.sendCommand, func() {}, func() {})
+		return core.View{}
+	})
+
+	var notices nativeNotifications
+	receive := func(raw string) {
+		app.Post(func() { host.receive(cx, nil, &notices, raw) })
+		app.Settle()
+	}
+	commands := []struct{ menu, label, shortcut, command string }{
+		{"Dex", "Settings…", "mod+,", "settings"},
+		{"File", "Open Board", "mod+shift+b", "board"},
+		{"View", "Search…", "mod+k", "search"},
+		{"View", "Toggle Sidebar", `mod+\`, "toggleSidebar"},
+	}
+	item := func(menu, label string) nsgotest.MenuItem {
+		t.Helper()
+		for _, group := range app.Menu {
+			if group.Label == menu {
+				for _, entry := range group.Items {
+					if entry.Label == label {
+						return entry
+					}
+				}
+			}
+		}
+		t.Fatalf("missing %s > %s", menu, label)
+		return nsgotest.MenuItem{}
+	}
+	assertCommands := func(ready bool) {
+		t.Helper()
+		for _, cmd := range commands {
+			entry := item(cmd.menu, cmd.label)
+			want := ""
+			if ready {
+				want = cmd.shortcut
+			}
+			if entry.Disabled == ready || entry.Shortcut != want {
+				t.Errorf("%s (%t): disabled=%t, shortcut=%q, want %q", cmd.label, ready, entry.Disabled, entry.Shortcut, want)
+			}
+		}
+	}
+	if entry := item("File", "Close Window"); entry.Role != core.MenuClose || entry.HasHandler {
+		t.Fatalf("Close Window must use the system action: %+v", entry)
+	}
+	if !slices.ContainsFunc(app.Menu, func(entry nsgotest.MenuItem) bool { return entry.Role == core.MenuWindowMenu }) {
+		t.Fatal("missing the system Window menu")
+	}
+	assertCommands(false)
+	receive(`{"op":"ready"}`)
+	assertCommands(false)
+	if len(events) != 0 {
+		t.Fatalf("older Web received command events: %v", events)
+	}
+	receive(`{"op":"ready","commands":true}`)
+	assertCommands(true)
+	if len(events) != 1 || events[0].name != "dex-native-command-host" || events[0].detail != true {
+		t.Fatalf("expected one command host acknowledgment, got %v", events)
+	}
+	for _, cmd := range commands {
+		before := len(events)
+		app.ChooseMenu(cmd.menu, cmd.label)
+		if len(events) != before+1 {
+			t.Fatalf("%s must send one command, sent %d", cmd.label, len(events)-before)
+		}
+		if got := events[before]; got.name != "dex-native-command" || got.detail != cmd.command {
+			t.Errorf("%s sent %+v", cmd.label, got)
+		}
+	}
+	for _, step := range []struct {
+		value string
+		want  core.Appearance
+	}{{"dark", core.AppearanceDark}, {"invalid", core.AppearanceDark}, {"light", core.AppearanceLight}, {"system", core.AppearanceSystem}, {"dark", core.AppearanceDark}} {
+		receive(`{"op":"appearance","value":"` + step.value + `"}`)
+		if app.Appearance != step.want {
+			t.Errorf("appearance %s: got %v, want %v", step.value, app.Appearance, step.want)
+		}
+	}
+	receive(`{"op":"unready"}`)
+	assertCommands(false)
+	receive(`{"op":"ready","commands":true}`)
+	assertCommands(true)
+	app.Post(func() { host.switchTarget("https://new.example"); host.send = send })
+	app.Settle()
+	assertCommands(false)
+	if app.Appearance != core.AppearanceSystem {
+		t.Fatalf("new workspace inherited appearance %v", app.Appearance)
+	}
+	receive(`{"op":"ready","commands":true}`)
+	assertCommands(true)
+}
+
+func TestUserClosesQuickAskWithCommandWAndReopensIt(t *testing.T) {
+	t.Parallel()
+	app := startMacRemoteWorkspace(t, nil)
+	app.ChooseMenu("File", "Quick Ask…")
+	panel := app.Surface("index:1")
+	panel.WaitFor("text:Sign in with Dex", 10*time.Second)
+	panel.Key("mod+w")
+	panel.WaitForGone("text:Sign in with Dex", 10*time.Second)
+	app.ChooseMenu("File", "Quick Ask…")
+	panel.WaitFor("text:Sign in with Dex", 10*time.Second)
+	app.Find("id:dex-workspace")
 }
 
 func desktopArtifactFixture(t *testing.T) (data, path string) {

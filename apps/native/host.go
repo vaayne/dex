@@ -9,21 +9,31 @@ import (
 // workspaceHost holds OS events until the active workspace has an authenticated Shell.
 // The root scope owns it. File reads post their results back to that scope.
 type workspaceHost struct {
-	target     string
-	generation uint64
-	send       func(string, any)
-	ready      bool
-	route      string
-	shares     []sharedDraft
-	status     nativeStatus
+	target       string
+	generation   uint64
+	send         func(string, any)
+	ready        bool
+	commands     bool
+	chrome       bool
+	onCommands   func(bool)
+	onChrome     func(bool)
+	onTitleBar   func()
+	onAppearance func(core.Appearance)
+	route        string
+	shares       []sharedDraft
+	status       nativeStatus
 }
 
 func (h *workspaceHost) switchTarget(target string) {
 	if h.target == target {
 		return
 	}
+	h.reset()
 	h.status.reset()
-	*h = workspaceHost{target: target, generation: h.generation + 1}
+	*h = workspaceHost{
+		target: target, generation: h.generation + 1,
+		onCommands: h.onCommands, onChrome: h.onChrome, onTitleBar: h.onTitleBar, onAppearance: h.onAppearance,
+	}
 }
 
 func (h *workspaceHost) openRoute(route string) {
@@ -35,7 +45,42 @@ func (h *workspaceHost) openRoute(route string) {
 
 func (h *workspaceHost) setReady(ready bool) {
 	h.ready = ready
+	if !ready {
+		h.setCommands(false)
+		h.setChrome(false)
+	}
 	h.deliver()
+}
+
+func (h *workspaceHost) setCommands(commands bool) {
+	if h.commands != commands {
+		h.commands = commands
+		if h.onCommands != nil {
+			h.onCommands(commands)
+		}
+	}
+}
+
+func (h *workspaceHost) setChrome(chrome bool) {
+	if h.chrome != chrome {
+		h.chrome = chrome
+		if h.onChrome != nil {
+			h.onChrome(chrome)
+		}
+	}
+}
+
+func (h *workspaceHost) reset() {
+	h.setReady(false)
+	if h.onAppearance != nil {
+		h.onAppearance(core.AppearanceSystem)
+	}
+}
+
+func (h *workspaceHost) sendCommand(command string) {
+	if h.commands && h.send != nil {
+		h.send("dex-native-command", command)
+	}
 }
 
 func (h *workspaceHost) queueShare(generation uint64, draft sharedDraft) {
@@ -62,6 +107,9 @@ func (h *workspaceHost) deliver() {
 
 type hostMessage struct {
 	Op         string `json:"op"`
+	Commands   bool   `json:"commands"`
+	Chrome     bool   `json:"chrome"`
+	Value      string `json:"value"`
 	Kind       string `json:"kind"`
 	BotID      string `json:"botId"`
 	SessionSeg string `json:"sessionSeg"`
@@ -83,8 +131,28 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 	switch msg.Op {
 	case "ready":
 		h.setReady(true)
+		mac := cx.Env().OS() == core.OSMacOS
+		h.setCommands(msg.Commands && mac)
+		h.setChrome(msg.Chrome && mac)
+		if h.onTitleBar != nil {
+			h.onTitleBar()
+		}
+		if h.commands && h.send != nil {
+			h.send("dex-native-command-host", true)
+		}
 	case "unready":
 		h.setReady(false)
+	case "appearance":
+		if h.ready && h.onAppearance != nil {
+			switch msg.Value {
+			case "light":
+				h.onAppearance(core.AppearanceLight)
+			case "dark":
+				h.onAppearance(core.AppearanceDark)
+			case "system":
+				h.onAppearance(core.AppearanceSystem)
+			}
+		}
 	case "notify":
 		notices.show(cx, h.target, msg)
 	case "badge":

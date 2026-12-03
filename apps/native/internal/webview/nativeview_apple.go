@@ -282,6 +282,11 @@ type dexAppleWebView struct {
 	storeID    uuid.UUID
 	emit       func(string, any)
 	local      *dexAppleLocal
+
+	eventMonitor      objc.ID
+	eventMonitorBlock objc.Block
+	lastMouseDown     objc.ID
+	lastDoubleClickAt time.Time
 }
 
 type dexAppleLocal struct {
@@ -361,6 +366,9 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 	view.Send(dexSel("setAllowsLinkPreview:"), false)
 	setDexAppleBackground(view)
 	w.view = view
+	if runtime.GOOS == "darwin" {
+		w.monitorMouse()
+	}
 	dexWebViews[w.delegate] = w
 	view.Send(dexSel("setNavigationDelegate:"), w.delegate)
 	view.Send(dexSel("setUIDelegate:"), w.delegate)
@@ -368,8 +376,11 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 }
 
 func setDexAppleBackground(view objc.ID) {
-	colorClass, colorName := "NSColor", "windowBackgroundColor"
-	if runtime.GOOS == "ios" {
+	colorClass, colorName := "NSColor", "clearColor"
+	if runtime.GOOS == "darwin" {
+		no := dexClass("NSNumber").Send(dexSel("numberWithBool:"), false)
+		view.Send(dexSel("setValue:forKey:"), no, dexNSString("drawsBackground"))
+	} else {
 		colorClass, colorName = "UIColor", "systemBackgroundColor"
 	}
 	class, get := dexClass(colorClass), dexSel(colorName)
@@ -425,6 +436,15 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
+	if w.eventMonitor != 0 {
+		dexClass("NSEvent").Send(dexSel("removeMonitor:"), w.eventMonitor)
+		w.eventMonitor = 0
+	}
+	if w.eventMonitorBlock != 0 {
+		w.eventMonitorBlock.Release()
+		w.eventMonitorBlock = 0
+	}
+	w.clearMouseDown()
 	delete(dexWebViews, w.delegate)
 	w.controller.Send(dexSel("removeScriptMessageHandlerForName:"), dexNSString("dexHost"))
 	if w.local != nil {
@@ -503,8 +523,78 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 			w.emit("localMessage", dexGoString(body))
 		}
 	case "dexHost":
-		w.emit("hostMessage", dexGoString(body))
+		raw := dexGoString(body)
+		if runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
+			w.emit("hostMessage", raw)
+		}
 	}
+}
+
+func (w *dexAppleWebView) monitorMouse() {
+	const leftMouseDown, leftMouseUp = 1, 2
+	w.eventMonitorBlock = objc.NewBlock(func(_ objc.Block, event objc.ID) objc.ID {
+		switch objc.Send[uint](event, dexSel("type")) {
+		case leftMouseDown:
+			if win := w.view.Send(dexSel("window")); win != 0 && event.Send(dexSel("window")) == win {
+				w.clearMouseDown()
+				w.lastMouseDown = event.Send(dexSel("retain"))
+				if objc.Send[int](event, dexSel("clickCount")) == 2 {
+					w.lastDoubleClickAt = time.Now()
+				}
+			}
+		case leftMouseUp:
+			w.clearMouseDown()
+		}
+		return event
+	})
+	w.eventMonitor = dexClass("NSEvent").Send(dexSel("addLocalMonitorForEventsMatchingMask:handler:"),
+		uint(1<<leftMouseDown|1<<leftMouseUp), w.eventMonitorBlock)
+}
+
+func (w *dexAppleWebView) clearMouseDown() {
+	if w.lastMouseDown != 0 {
+		w.lastMouseDown.Send(dexSel("release"))
+		w.lastMouseDown = 0
+	}
+}
+
+func (w *dexAppleWebView) handleWindowMessage(raw string) bool {
+	var msg struct {
+		Op string `json:"op"`
+	}
+	if json.Unmarshal([]byte(raw), &msg) != nil {
+		return false
+	}
+	switch msg.Op {
+	case "windowDrag":
+		ev, win := w.lastMouseDown, w.view.Send(dexSel("window"))
+		if ev != 0 && win != 0 && objc.Send[bool](win, dexSel("titlebarAppearsTransparent")) &&
+			ev.Send(dexSel("window")) == win && objc.Send[int](ev, dexSel("clickCount")) == 1 &&
+			objc.Send[uint](dexClass("NSEvent"), dexSel("pressedMouseButtons"))&1 != 0 {
+			// AppKit requires the original mouse-down, not the event active when WebKit replies.
+			w.lastMouseDown = 0
+			defer ev.Send(dexSel("release"))
+			win.Send(dexSel("performWindowDragWithEvent:"), ev)
+		}
+	case "windowTitleBarDoubleClick":
+		if win := w.view.Send(dexSel("window")); win != 0 && objc.Send[bool](win, dexSel("titlebarAppearsTransparent")) &&
+			!w.lastDoubleClickAt.IsZero() && time.Since(w.lastDoubleClickAt) <= 500*time.Millisecond {
+			// The second mouse-up can arrive before WebKit delivers this message.
+			w.lastDoubleClickAt = time.Time{}
+			w.clearMouseDown()
+			defaults := dexClass("NSUserDefaults").Send(dexSel("standardUserDefaults"))
+			switch dexGoString(defaults.Send(dexSel("stringForKey:"), dexNSString("AppleActionOnDoubleClick"))) {
+			case "Minimize":
+				win.Send(dexSel("miniaturize:"), objc.ID(0))
+			case "None":
+			default:
+				win.Send(dexSel("zoom:"), objc.ID(0))
+			}
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 func (w *dexAppleWebView) command(name, raw string) {

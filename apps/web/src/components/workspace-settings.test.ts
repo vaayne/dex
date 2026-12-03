@@ -64,6 +64,27 @@ test("applies native shell styles only when the user agent has the native token"
   expect(classes).toEqual(new Set(["dark"]));
 });
 
+test.each([
+  ["dex-local://workspace/", true],
+  ["https://dex.example/", false],
+])("prepares merged macOS chrome before paint at %s only for the embedded workspace", (url, merged) => {
+  const classes = new Map<string, boolean>();
+  const styles = new Map<string, string>();
+
+  vi.stubGlobal("window", { location: new URL(url) });
+  vi.stubGlobal("document", {
+    documentElement: {
+      classList: { toggle: classes.set.bind(classes) },
+      style: { setProperty: styles.set.bind(styles) },
+    },
+  });
+
+  expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/macOS`)).toBe(true);
+  expect(classes.get("dex-macos-chrome")).toBe(merged ? true : undefined);
+  expect(classes.get("dex-macos-vibrancy")).toBe(merged ? true : undefined);
+  expect(styles.get("--dex-titlebar-left")).toBe(merged ? "78px" : undefined);
+});
+
 test("handles startup without browser globals", () => {
   vi.stubGlobal("document", undefined);
   vi.stubGlobal("navigator", undefined);

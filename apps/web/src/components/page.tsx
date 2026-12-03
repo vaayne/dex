@@ -1,6 +1,7 @@
 import { createContext, useContext, useId, type ReactNode, type Ref } from "react";
 import { Menu, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
+import { titleBarDragProps } from "../lib/native-host";
 
 export const ShellContext = createContext<{
   openDrawer: () => void;
@@ -12,7 +13,10 @@ export const ShellContext = createContext<{
 /** The title bar of every page. One height at every width. */
 function PageHeader({ title }: { title: ReactNode }) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
+    <header
+      className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
+      {...titleBarDragProps()}
+    >
       <MenuButton />
       <span className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em] text-foreground outline-none">
         {title}

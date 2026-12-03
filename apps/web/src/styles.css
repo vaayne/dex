@@ -196,6 +196,75 @@ html.dex-native body {
   overscroll-behavior: none;
 }
 
+html.dex-macos-vibrancy,
+html.dex-macos-vibrancy body,
+.dex-macos-vibrancy .dex-shell {
+  background-color: transparent;
+}
+
+/* Adapt sidebar chrome to AppKit's behind-window vibrancy so controls and dividers do not
+ * look like opaque white stickers on top of translucent glass. */
+.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
+  background-color: rgb(255 255 255 / 0.34);
+  --border: rgb(0 0 0 / 0.08);
+  --muted: rgb(0 0 0 / 0.08);
+  --accent: rgb(0 0 0 / 0.06);
+  --card: rgb(0 0 0 / 0.075);
+  --muted-foreground: rgb(0 0 0 / 0.62);
+}
+
+.dark.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
+  background-color: rgb(28 25 23 / 0.16);
+  --border: rgb(255 255 255 / 0.09);
+  --muted: rgb(255 255 255 / 0.12);
+  --accent: rgb(255 255 255 / 0.09);
+  --card: rgb(255 255 255 / 0.12);
+  --muted-foreground: rgb(255 255 255 / 0.68);
+}
+
+.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] [aria-current="page"] {
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.dex-macos-chrome .dex-skip-link:focus {
+  left: calc(var(--dex-titlebar-left, 0px) + 0.5rem);
+}
+
+.dex-macos-chrome .dex-sidebar-header {
+  display: grid;
+  height: auto;
+  gap: 0;
+  padding-inline: 0;
+}
+
+.dex-macos-chrome .dex-sidebar-titlebar {
+  display: flex;
+  align-items: center;
+  height: 3rem;
+  padding-right: 0.5rem;
+  padding-left: var(--dex-titlebar-left);
+}
+
+.dex-macos-chrome .dex-sidebar-titlebar > * {
+  margin-left: auto;
+}
+
+.dex-macos-chrome .dex-sidebar-search {
+  display: flex;
+  padding: 0 0.5rem 0.5rem;
+}
+
+.dex-macos-chrome .dex-shell:not([data-sidebar-open]) .dex-pane-titlebar {
+  padding-left: calc(var(--dex-titlebar-left) + 0.75rem);
+}
+
+@media (width < 64rem) {
+  .dex-macos-chrome .dex-pane-titlebar {
+    padding-left: calc(var(--dex-titlebar-left) + 0.75rem);
+  }
+}
+
 .dex-native nav,
 .dex-native [role="tab"],
 .dex-native [data-slot="button"] {
