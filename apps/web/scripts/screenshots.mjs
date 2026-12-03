@@ -1,0 +1,119 @@
+// Usage: node scripts/screenshots.mjs <origin> <out-dir> [<before-dir>]
+// Seeds a dev server that uses the faux provider, then takes the review screenshots.
+import { chromium } from "playwright-core";
+/* eslint-disable no-await-in-loop -- seeding and shots must run in order */
+import fs from "node:fs";
+
+const [origin, out, before] = process.argv.slice(2);
+
+const j = async (method, path, body) => {
+  const r = await fetch(origin + path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+
+  const t = await r.text();
+
+  if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${t}`);
+
+  return t ? JSON.parse(t) : null;
+};
+
+const sessionId = (s) => s.id ?? s.session?.id;
+
+const say = (bot, session, text) =>
+  j("POST", `/api/bots/${bot}/sessions/${session}/messages`, { id: crypto.randomUUID(), text });
+
+async function seed() {
+  const def = await j("GET", "/api/bots/default");
+  await j("PUT", "/api/bots/default", { ...def, provider: "faux", modelId: "echo" });
+  const bots = [];
+
+  for (const [name, modelId] of [
+    ["研究助理", "echo"],
+    ["Ops 值班", "bash"],
+    ["Writer", "echo"],
+    ["Home", "echo"],
+  ]) {
+    bots.push(await j("POST", "/api/bots", { name, provider: "faux", modelId }));
+  }
+
+  const main = sessionId(await j("GET", "/api/bots/default/sessions/main"));
+  await say(
+    "default",
+    main,
+    "帮我整理一下本周的计划：\n\n1. 完成 **Board** 重构\n2. 回复 PR #471 的评论\n3. 准备周五的 demo",
+  );
+  await new Promise((r) => setTimeout(r, 1500));
+  await say(
+    "default",
+    main,
+    "Summarize the `design/preview` branch in one table with columns: Variant, Style, Theme.",
+  );
+  const ops = bots[1].id;
+  await say(
+    ops,
+    sessionId(await j("GET", `/api/bots/${ops}/sessions/main`)),
+    "uname -s && echo 'disk ok' && date +%Y",
+  );
+
+  for (const b of bots) {
+    await say(b.id, sessionId(await j("POST", `/api/bots/${b.id}/sessions`)), `Hello from ${b.name}`);
+  }
+
+  const tasks = [
+    ["整理 Q4 用户访谈记录", "in_progress", bots[0].id],
+    ["Rotate staging SSH keys", "ready", ops],
+    ["Draft release notes for v0.9", "backlog", bots[2].id],
+    ["检查家里 NAS 的备份", "ready", bots[3].id],
+    ["Fix flaky e2e test on Android", "in_progress", "default"],
+  ];
+
+  for (const [title, status, assigneeBotId] of tasks) {
+    await j("POST", "/api/tasks", { title, status, assigneeBotId, note: "Seeded for screenshots." });
+  }
+}
+
+const desktop = { width: 1440, height: 900 };
+
+const shots = [
+  ["chat-light", "/b/default", "light", desktop],
+  ["chat-dark", "/b/default", "dark", desktop],
+  ["board", "/board", "light", desktop],
+  ["settings", "/settings/general", "light", desktop],
+  ["bot-settings", "/b/default/bot", "light", desktop],
+  ["mobile-chat", "/b/default", "light", { width: 390, height: 844 }],
+];
+
+await seed();
+
+const browser = await chromium.launch();
+
+for (const [name, path, theme, viewport] of shots) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
+  await ctx.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
+  const page = await ctx.newPage();
+  await page.goto(origin + path, { waitUntil: "networkidle" });
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${out}/${name}.png` });
+  await ctx.close();
+}
+
+if (before) {
+  const page = await browser.newPage({ viewport: { width: 2000, height: 600 } });
+
+  const img = (dir, name) =>
+    `<img src="data:image/png;base64,${fs.readFileSync(`${dir}/${name}.png`).toString("base64")}">`;
+
+  for (const [name] of shots) {
+    if (!fs.existsSync(`${before}/${name}.png`)) continue;
+    await page.setContent(
+      `<style>body{margin:0;display:flex;gap:8px;background:#ddd;font:600 18px sans-serif}figure{flex:1;margin:0}img{width:100%;border:1px solid #999}figcaption{padding:4px}</style>` +
+        `<figure><figcaption>before</figcaption>${img(before, name)}</figure><figure><figcaption>after</figcaption>${img(out, name)}</figure>`,
+    );
+    await page.screenshot({ path: `${out}/compare-${name}.png`, fullPage: true });
+  }
+}
+
+await browser.close();
