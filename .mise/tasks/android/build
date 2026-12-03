@@ -25,7 +25,7 @@ else
     exit 1
   fi
   : "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the APK update and the appcast}"
-  bash "$MISE_PROJECT_ROOT/.mise/tasks/release/notes" "$tag" > "$work/notes.md"
+  (cd "$MISE_PROJECT_ROOT" && bash .mise/tasks/release/notes "$tag") > "$work/notes.md"
   # A release updates itself from the appcast, which names this APK. Do not rename it.
   args=(-channel direct -target "$target" -output "$work/build" -release-notes "$work/notes.md")
   args+=(-keystore "$DEX_ANDROID_KEYSTORE" -version "${tag#v}" -build-number "$GITHUB_RUN_NUMBER")

@@ -70,6 +70,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # release:notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.4.0
         with:
           install: false
@@ -97,6 +99,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # release:notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.4.0
         with:
           install: false
@@ -210,7 +214,7 @@ jobs:
           archive="dex-${RELEASE_TAG#v}-android-arm64.apk"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern appcast-android_arm64.xml
           awk -v name="$archive" '$2 == name' checksums.txt | sha256sum -c -
-          grep -F "/$archive\"" appcast-android_arm64.xml | grep -q 'sparkle:edSignature=
+          grep -F "/$archive\"" appcast-android_arm64.xml | grep -q 'sparkle:edSignature='
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$archive" | grep -Fx "Signer #1 certificate SHA-256 digest: ${ANDROID_CERT_SHA256:?}"
       - name: Verify the Mac app from the draft release
         if: matrix.target == 'darwin_arm64'
@@ -261,4 +265,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
-      - run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+      # The apps update from the latest release, so an older maintenance release must not become
+      # latest: the updaters compare build numbers and would install it over a newer version.
+      - run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName || true)
+          flags=()
+          [[ $(printf '%s\n' "${latest#v}" "${RELEASE_TAG#v}" | sort -V | tail -1) == "${RELEASE_TAG#v}" ]] || flags=(--latest=false)
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"

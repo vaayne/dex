@@ -15,7 +15,7 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
-- The menu shows **Check for Updates…**. A stable release updates itself from the next stable release. A release candidate does not update itself, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
+- The menu shows **Check for Updates…**. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 
