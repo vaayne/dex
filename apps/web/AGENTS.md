@@ -141,5 +141,5 @@ bunx --bun shadcn@latest apply b4XK48HRFw -y
 bunx --bun shadcn@latest add button badge switch toggle-group dialog popover command tooltip skeleton input textarea label -y
 ```
 
-Review the generated diff. Run `mise run check:web`; it includes the import
-and token guard.
+Review the generated diff. Run `mise run check:web`; it includes the import,
+token, and font size and radius guards.
