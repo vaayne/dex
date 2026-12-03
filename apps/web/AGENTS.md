@@ -151,7 +151,8 @@ bunx --bun shadcn@latest add ./theme/dex-teapot.json -y
 
 The apply step adds packages and rewrites `src/lib/utils.ts`, the `cn`
 imports, and the fonts in `src/styles.css`. Revert those changes, and keep the
-`anchor` prop of `PopoverContent`. The last command applies the Dex colors from
+`anchor` prop of `PopoverContent`. Put the `/* oxlint-disable */` header back
+at the top of each `src/components/ui/` file, then run `bunx --no-install vp fmt`. The last command applies the Dex colors from
 `theme/dex-teapot.json`. It has no `radius` and no `destructive`, so the preset
 owns the radius and Dex keeps its red.
 
