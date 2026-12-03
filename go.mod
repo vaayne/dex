@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	filippo.io/age v1.3.2
-	github.com/MichaelKinsy/PiG v0.8.0
+	github.com/MichaelKinsy/PiG v0.9.0
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/purego v0.11.3
 	github.com/google/uuid v1.6.0
@@ -23,7 +23,7 @@ require (
 require (
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
-	github.com/MichaelKinsy/PiG/extensions/sdk v0.8.0 // indirect
+	github.com/MichaelKinsy/PiG/extensions/sdk v0.9.0 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.47.1 // indirect

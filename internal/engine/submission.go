@@ -145,7 +145,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			}
 			if input.RefreshContent != nil {
 				if whenBusy == durable.WhenBusyReject {
-					// Match SubmitIn's busy check in the same transaction. A rejected
+					// Match Admit's busy check in the same transaction. A rejected
 					// input must not freeze a snapshot in control storage.
 					live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, conversation.Id())
 					if err != nil {
@@ -167,7 +167,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				return nil, err
 			}
 			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestId: &input.RequestID, Content: ai.UserText(inputText(input, inputDirectory)), WhenBusy: whenBusy, InputEntry: &durable.InputEntry{Kind: kind, Data: data}}
-			id, err = conversation.SubmitIn(tx, draft)
+			id, err = conversation.Admit(tx, draft)
 			return nil, err
 		})
 		if err != nil {
