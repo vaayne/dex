@@ -43,9 +43,8 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"TitleRemoteWorkspace": {"host"},
-	"LocalStartFailed":     {"reason"},
-	"NavExternalMessage":   {"host"},
+	"LocalStartFailed":   {"reason"},
+	"NavExternalMessage": {"host"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -53,10 +52,9 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                map[string]string
-	TitleRemoteWorkspace func(host string) string
-	LocalStartFailed     func(reason string) string
-	NavExternalMessage   func(host string) string
+	Texts              map[string]string
+	LocalStartFailed   func(reason string) string
+	NavExternalMessage func(host string) string
 }
 
 var supplied = map[string]Translation{}
@@ -81,7 +79,6 @@ const (
 	textMenuOpenBoard
 	textMenuSearch
 	textMenuToggleSidebar
-	textTitleLocalWorkspace
 	textConnectionSubtitle
 	textLocalWorkspace
 	textLocalHelp
@@ -161,7 +158,6 @@ var keyOfText = [numTexts]string{
 	"menuOpenBoard",
 	"menuSearch",
 	"menuToggleSidebar",
-	"titleLocalWorkspace",
 	"connectionSubtitle",
 	"localWorkspace",
 	"localHelp",
@@ -239,7 +235,6 @@ var textsEn = i18n.NewTexts(""+
 	"Open Board"+
 	"Search…"+
 	"Toggle Sidebar"+
-	"Dex — Local Workspace"+
 	"Use a workspace on this device or connect to a remote Dex server."+
 	"Local Workspace"+
 	"Runs privately on this device. No server or token required."+
@@ -314,7 +309,6 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		9,
 		14,
-		23,
 		65,
 		15,
 		59,
@@ -424,9 +418,6 @@ func Supply(lang string, t Translation) {
 		}
 	}
 	s := supplied[lang]
-	if t.TitleRemoteWorkspace != nil {
-		s.TitleRemoteWorkspace = t.TitleRemoteWorkspace
-	}
 	if t.LocalStartFailed != nil {
 		s.LocalStartFailed = t.LocalStartFailed
 	}
@@ -571,35 +562,6 @@ func MenuToggleSidebar(cx *core.Scope) string { return For(cx).MenuToggleSidebar
 
 // MenuToggleSidebar is the package's MenuToggleSidebar in the language of msgs.
 func (msgs Messages) MenuToggleSidebar() string { return msgs.text(textMenuToggleSidebar) }
-
-// TitleLocalWorkspace says "Dex — Local Workspace"
-// in the language the app shows under cx.
-func TitleLocalWorkspace(cx *core.Scope) string { return For(cx).TitleLocalWorkspace() }
-
-// TitleLocalWorkspace is the package's TitleLocalWorkspace in the language of msgs.
-func (msgs Messages) TitleLocalWorkspace() string { return msgs.text(textTitleLocalWorkspace) }
-
-// TitleRemoteWorkspace says "Dex — {host}"
-// in the language the app shows under cx.
-func TitleRemoteWorkspace(cx *core.Scope, host string) string {
-	return For(cx).TitleRemoteWorkspace(host)
-}
-
-// TitleRemoteWorkspace is the package's TitleRemoteWorkspace in the language of msgs.
-func (msgs Messages) TitleRemoteWorkspace(host string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TitleRemoteWorkspace(host))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TitleRemoteWorkspace; f != nil {
-			return f(host)
-		}
-		switch lang {
-		case "", "en":
-			return "Dex — " + msgs.arg(host)
-		}
-	}
-}
 
 // ConnectionSubtitle says "Use a workspace on this device or connect to a remote Dex server."
 // in the language the app shows under cx.

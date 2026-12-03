@@ -8,6 +8,7 @@ import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import type { BotStatus } from "../lib/board-attention";
+import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
@@ -45,21 +46,25 @@ export function Sidebar({
       aria-label="Sidebar"
       className={cn("flex h-full w-[260px] shrink-0 flex-col border-r border-border bg-sidebar", className)}
     >
-      <div className="flex h-12 shrink-0 items-center gap-1 px-2">
-        {lead}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Search bots and sessions"
-          aria-haspopup="dialog"
-          title="Search bots and sessions (⌘K / Ctrl+K)"
-          onClick={onSearch}
-          className="min-w-0 flex-1 justify-start gap-2 bg-muted/60 text-muted-foreground"
-        >
-          <Search />
-          <span>Search</span>
-          <kbd className="ml-auto text-[10px]">⌘K</kbd>
-        </Button>
+      <div className="dex-sidebar-header flex h-12 shrink-0 items-center gap-1 px-2">
+        <div className="dex-sidebar-titlebar contents" {...titleBarDragProps()}>
+          {lead}
+        </div>
+        <div className="dex-sidebar-search contents">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Search bots and sessions"
+            aria-haspopup="dialog"
+            title="Search bots and sessions (⌘K / Ctrl+K)"
+            onClick={onSearch}
+            className="min-w-0 flex-1 justify-start gap-2 bg-muted/60 text-muted-foreground"
+          >
+            <Search />
+            <span>Search</span>
+            <kbd className="ml-auto text-[10px]">⌘K</kbd>
+          </Button>
+        </div>
       </div>
       <nav aria-label="Bots" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3">
         {(bots.data?.bots ?? []).map((bot) => (

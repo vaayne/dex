@@ -1,4 +1,4 @@
-import { isNativeWorkspace } from "../lib/native-host";
+import { applyMacTitleBar, isNativeMac, isNativeWorkspace } from "../lib/native-host";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
 
@@ -7,7 +7,20 @@ export const workspaceSettingsHref = "dex-workspace://settings";
 
 export function applyNativeShellClass(root?: HTMLElement, userAgent?: string): boolean {
   const native = isNativeWorkspace(userAgent);
-  (root ?? globalThis.document?.documentElement)?.classList.toggle("dex-native", native);
+  const html = root ?? globalThis.document?.documentElement;
+
+  html?.classList.toggle("dex-native", native);
+
+  const location = globalThis.window?.location;
+
+  if (
+    html &&
+    isNativeMac(userAgent) &&
+    location?.protocol === "dex-local:" &&
+    location.host === "workspace"
+  ) {
+    applyMacTitleBar(html, { left: 78, merged: true, material: true });
+  }
 
   return native;
 }

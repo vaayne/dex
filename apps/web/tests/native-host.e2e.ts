@@ -33,7 +33,7 @@ test("publishes native status after Board loads and again for the Android page t
   try {
     await app.open("/b/default");
     await pending.promise;
-    await expect.poll(hostOps).toContain('first-token {"op":"ready","commands":true}');
+    await expect.poll(hostOps).toContain('first-token {"op":"ready","commands":true,"chrome":false}');
     expect(await hostOps()).not.toContain('"op":"status"');
   } finally {
     respond.resolve();
@@ -50,7 +50,7 @@ test("publishes native status after Board loads and again for the Android page t
     window.dispatchEvent(new Event("dex-host-ready"));
   });
   await expect.poll(statuses).toEqual([first, first!.replace(/^first-token /, "next-token ")]);
-  expect(await hostOps()).toContain('next-token {"op":"ready","commands":true}');
+  expect(await hostOps()).toContain('next-token {"op":"ready","commands":true,"chrome":false}');
 });
 
 test("uses macOS menu commands and keeps browser shortcuts until the host takes Cmd+K", async ({
@@ -60,7 +60,9 @@ test("uses macOS menu commands and keeps browser shortcuts until the host takes 
 }) => {
   await browser.addInitScript((key) => {
     Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
-    localStorage.setItem("dex-theme", "dark");
+
+    if (location.protocol !== "about:") localStorage.setItem("dex-theme", "dark");
+
     Object.assign(window, {
       webkit: {
         messageHandlers: {
@@ -86,7 +88,7 @@ test("uses macOS menu commands and keeps browser shortcuts until the host takes 
 
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
-  await expect.poll(hostOps).toContain('{"op":"ready","commands":true}');
+  await expect.poll(hostOps).toContain('{"op":"ready","commands":true,"chrome":true}');
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"dark"}');
 
   const main = screen.getByRole("main");
@@ -161,6 +163,146 @@ test("uses macOS menu commands and keeps browser shortcuts until the host takes 
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"light"}');
   await screen.getByRole("button", "System mode").click();
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"system"}');
+});
+
+test("merges macOS chrome after host approval and leaves controls and portals clickable", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.addInitScript((key) => {
+    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
+    Object.assign(window, {
+      webkit: {
+        messageHandlers: {
+          dexHost: {
+            postMessage(json: string) {
+              sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${json}\n`);
+            },
+          },
+        },
+      },
+    });
+  }, hostOpsKey);
+
+  const operations = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
+
+  const sendTitleBar = (left: number, merged: boolean, material: boolean) =>
+    browser.evaluate((detail) => window.dispatchEvent(new CustomEvent("dex-native-titlebar", { detail })), {
+      left,
+      merged,
+      material,
+    });
+
+  const press = (targetSelector: string, clickCount: number) =>
+    browser.evaluate(
+      ({ selector, detail }) => {
+        const target = document.querySelector(selector);
+
+        if (!target) throw new Error(`Missing mouse target ${selector}`);
+
+        return target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail }));
+      },
+      { selector: targetSelector, detail: clickCount },
+    );
+
+  const chrome = () =>
+    browser.evaluate(() => document.documentElement.classList.contains("dex-macos-chrome"));
+
+  await browser.setViewport({ width: 1024, height: 760 });
+  await app.open("/b/default");
+  await expect.poll(operations).toContain('"chrome":true');
+  await expect(screen.getByRole("button", "Artifacts")).toBeVisible();
+  expect(await chrome()).toBe(false);
+  expect(await press(".dex-pane-titlebar", 1)).toBe(true);
+
+  await sendTitleBar(78, true, true);
+  expect(await chrome()).toBe(true);
+  expect(
+    await browser.evaluate(() => {
+      const link = document.querySelector<HTMLAnchorElement>('a[href="#main"]')!;
+
+      link.focus();
+
+      return link.getBoundingClientRect().left;
+    }),
+  ).toBe(86);
+  expect(
+    await browser.evaluate(() => {
+      const sidebar = document.querySelector(".dex-shell > aside")!;
+      const bar = sidebar.querySelector(".dex-sidebar-titlebar")!;
+      const hide = bar.querySelector("button")!.getBoundingClientRect();
+      const search = sidebar.querySelector(".dex-sidebar-search button")!.getBoundingClientRect();
+      const bounds = bar.getBoundingClientRect();
+
+      return {
+        height: bounds.height,
+        padding: getComputedStyle(bar).paddingLeft,
+        buttonOnRight: hide.right === bounds.right - 8,
+        searchBelow: search.top >= bounds.bottom && search.width > 220,
+        transparentSidebar: getComputedStyle(sidebar).backgroundColor.startsWith("rgba("),
+        opaquePane:
+          getComputedStyle(document.querySelector("main > section")!).backgroundColor !== "rgba(0, 0, 0, 0)",
+      };
+    }),
+  ).toEqual({
+    height: 48,
+    padding: "78px",
+    buttonOnRight: true,
+    searchBelow: true,
+    transparentSidebar: true,
+    opaquePane: true,
+  });
+
+  expect(await press(".dex-sidebar-titlebar", 1)).toBe(false);
+  expect(await press(".dex-pane-titlebar", 2)).toBe(false);
+  const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
+
+  expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
+  await screen.getByRole("button", "Artifacts").click();
+  const artifacts = screen.getByRole("dialog", "Artifacts");
+
+  await expect(artifacts.getByText("No artifacts yet.")).toBeVisible();
+  expect(await press('[role="dialog"] p', 1)).toBe(true);
+  expect(await press('[role="dialog"] p', 2)).toBe(true);
+  expect(await dragOps()).toHaveLength(2);
+  await artifacts.getByRole("button", "Close", { exact: true }).first().click();
+
+  await screen.getByRole("button", "Hide sidebar").click();
+
+  const panePadding = () =>
+    browser.evaluate(() => getComputedStyle(document.querySelector(".dex-pane-titlebar")!).paddingLeft);
+
+  expect(await panePadding()).toBe("90px");
+  await sendTitleBar(0, true, false);
+  expect(await panePadding()).toBe("12px");
+  expect(
+    await browser.evaluate(() => document.documentElement.classList.contains("dex-macos-vibrancy")),
+  ).toBe(false);
+  await sendTitleBar(78, true, true);
+  await screen.getByRole("button", /^Show sidebar/).click();
+  await browser.setViewport({ width: 1023, height: 760 });
+  expect(await panePadding()).toBe("90px");
+  await screen.getByRole("button", /^Open navigation/).click();
+  await expect(screen.getByRole("button", "Close navigation")).toBeVisible();
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const drawer = document.querySelector('[aria-label="Navigation"]')!;
+        const bar = drawer.querySelector(".dex-sidebar-titlebar")!;
+        const close = bar.querySelector("button")!.getBoundingClientRect();
+        const bounds = bar.getBoundingClientRect();
+
+        return {
+          height: Math.round(bounds.height),
+          padding: getComputedStyle(bar).paddingLeft,
+          closeOnRight: Math.round(bounds.right - close.right) === 8,
+          opaque: getComputedStyle(drawer).backgroundColor !== "rgba(0, 0, 0, 0)",
+        };
+      }),
+    )
+    .toEqual({ height: 48, padding: "78px", closeOnRight: true, opaque: true });
+  expect(await dragOps()).toHaveLength(2);
 });
 
 test("waits for sign-in before a native share can reach Main", async ({ app, browser, screen }) => {

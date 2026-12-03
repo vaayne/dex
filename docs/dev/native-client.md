@@ -39,22 +39,25 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
 
 ## Phase 1: Current
 
-- **Apple WebView background:** Dex sets `underPageBackgroundColor` once when
-  it creates the WebView. It uses `NSColor.windowBackgroundColor` on macOS and
-  `UIColor.systemBackgroundColor` on iOS. On iOS, it also sets `backgroundColor`
-  to the same color. This matches the initial system appearance before the page
-  paints.
+- **Apple WebView background:** On macOS, Dex turns off `drawsBackground` and
+  sets `underPageBackgroundColor` to clear. The Web page controls whether the
+  window material shows through. On iOS, the WebView stays opaque and uses
+  `UIColor.systemBackgroundColor` for both backgrounds.
 - **Web shell styles:** When Web detects `DexWorkspace/1`, it adds `dex-native`
   to the root element. `overscroll-behavior: none` prevents rubber-band
   overscroll. Navigation (`nav`), tabs (`role="tab"`), and stock UI buttons
   (`data-slot="button"`) do not allow text selection. Commands and file paths
   in transcript tool-step buttons remain selectable, as do messages, code
   blocks, inputs, and text areas. Browser sessions do not get these styles.
-- **macOS title bar:** A native 36pt strip sits above the WebView or connection
-  screen. It shows the workspace name and gives access to Quick Ask while the
-  workspace is online. Drag the strip to move the window. Double-click it to
-  use the macOS title bar action. The strip collapses in full screen. The main
+- **macOS title bar:** Dex puts the window controls in a single 48pt bar. On
+  the connection screen, a native drag area reserves space for the controls.
+  In a compatible workspace, the controls sit over the Web header. Remote
+  sign-in and older remote pages keep the standard macOS title bar. In full
+  screen the native drag area and the control inset go to zero. The main
   window has a minimum size of 760 × 520pt.
+- **macOS window material:** Dex uses NSGo's `WindowMaterialSidebar`. When the
+  host reports that the material is visible, it shows through the Web Shell
+  and desktop sidebar. The main pane and narrow drawer stay opaque.
 - **macOS application menu:** The Dex, File, Edit, View, and Window menus use
   standard system actions for editing and window control. Use **Switch
   Workspace…** to open the native switcher. Settings, Open Board, Search, and
@@ -76,7 +79,18 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   listeners and the Bot list request succeeds. Android signals when it installs
   the page token, so the Shell can send readiness again. A page reload, a workspace
   change, or removal of the Shell clears readiness.
-- **Menu commands:** Web sends `{op: "ready", commands: true}`. On macOS, Dex
+- **Merged chrome:** Web sets `chrome: true` in its ready message on macOS.
+  Local Web reserves 78px for the native controls before first paint. Remote
+  Web waits for `dex-native-titlebar` with `merged: true`. The event supplies
+  `left` for the control inset and `material` for sidebar transparency. The
+  host sends the current values on readiness and when they change.
+- **macOS Web title bar gestures:** The Web header sends drag and double-click
+  requests on mouse-down. Controls and content in portals are excluded. A
+  local `NSEvent` monitor gives AppKit the original mouse-down for drag, only
+  while the left button stays down. The double-click action follows NSGo:
+  `Minimize` minimizes the window, `None` does nothing, and other values zoom
+  the window.
+- **Menu commands:** Web sets `commands: true` in its ready message. On macOS, Dex
   enables the four workspace menu items and sends `dex-native-command-host`
   with `true`. Only after that signal does Web leave `Cmd+K` to the native
   menu. `Ctrl+K` and `Cmd+K` on older hosts still work in Web. Dex sends
@@ -126,9 +140,9 @@ login shell.
 
 ## Quick Ask, widgets, and Live Activities
 
-- **Quick Ask on macOS:** Choose **Quick Ask…** from File or the Dex tray, click
-  **Quick Ask** in the title bar, or press `Control+Option+Cmd+Space`. The panel opens Main for the default Bot or the
-  first available Bot. Click the Bot name to select the next Bot. Choose
+- **Quick Ask on macOS:** Choose **Quick Ask…** from File or the Dex tray, or
+  press `Control+Option+Cmd+Space`. The panel opens Main for the default Bot or
+  the first available Bot. Click the Bot name to select the next Bot. Choose
   **Open in Dex** to open that Bot in the main window.
 - **Quick Ask connections:** The panel uses the in-process API for a local
   workspace. It uses HTTP without redirects or sign-in details for an open

@@ -14,7 +14,10 @@ type workspaceHost struct {
 	send         func(string, any)
 	ready        bool
 	commands     bool
+	chrome       bool
 	onCommands   func(bool)
+	onChrome     func(bool)
+	onTitleBar   func()
 	onAppearance func(core.Appearance)
 	route        string
 	shares       []sharedDraft
@@ -27,7 +30,10 @@ func (h *workspaceHost) switchTarget(target string) {
 	}
 	h.reset()
 	h.status.reset()
-	*h = workspaceHost{target: target, generation: h.generation + 1, onCommands: h.onCommands, onAppearance: h.onAppearance}
+	*h = workspaceHost{
+		target: target, generation: h.generation + 1,
+		onCommands: h.onCommands, onChrome: h.onChrome, onTitleBar: h.onTitleBar, onAppearance: h.onAppearance,
+	}
 }
 
 func (h *workspaceHost) openRoute(route string) {
@@ -41,6 +47,7 @@ func (h *workspaceHost) setReady(ready bool) {
 	h.ready = ready
 	if !ready {
 		h.setCommands(false)
+		h.setChrome(false)
 	}
 	h.deliver()
 }
@@ -50,6 +57,15 @@ func (h *workspaceHost) setCommands(commands bool) {
 		h.commands = commands
 		if h.onCommands != nil {
 			h.onCommands(commands)
+		}
+	}
+}
+
+func (h *workspaceHost) setChrome(chrome bool) {
+	if h.chrome != chrome {
+		h.chrome = chrome
+		if h.onChrome != nil {
+			h.onChrome(chrome)
 		}
 	}
 }
@@ -92,6 +108,7 @@ func (h *workspaceHost) deliver() {
 type hostMessage struct {
 	Op         string `json:"op"`
 	Commands   bool   `json:"commands"`
+	Chrome     bool   `json:"chrome"`
 	Value      string `json:"value"`
 	Kind       string `json:"kind"`
 	BotID      string `json:"botId"`
@@ -114,7 +131,12 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 	switch msg.Op {
 	case "ready":
 		h.setReady(true)
-		h.setCommands(msg.Commands && cx.Env().OS() == core.OSMacOS)
+		mac := cx.Env().OS() == core.OSMacOS
+		h.setCommands(msg.Commands && mac)
+		h.setChrome(msg.Chrome && mac)
+		if h.onTitleBar != nil {
+			h.onTitleBar()
+		}
 		if h.commands && h.send != nil {
 			h.send("dex-native-command-host", true)
 		}

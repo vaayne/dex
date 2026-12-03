@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +32,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 		return root(cx)
 	})
 	workspace := app.WaitFor("id:dex-workspace", 15*time.Second).ID
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
 
 	if app.CloseWindow() {
 		t.Fatal("closing the main window destroyed it instead of hiding it")
@@ -78,9 +80,12 @@ func TestUserSwitchesMacWorkspaceFromTray(t *testing.T) {
 	}
 
 	app.ClickTrayTitle("Dex", core.MouseButtonRight)
+	before := len(app.Window)
 	app.ChoosePopup("Switch Workspace")
 
-	if len(app.Window) == 0 || app.Window[len(app.Window)-1].Action != nsgotest.WindowOrderFront {
+	if !slices.ContainsFunc(app.Window[before:], func(w nsgotest.WindowRequest) bool {
+		return w.Action == nsgotest.WindowOrderFront
+	}) {
 		t.Fatal("Switch Workspace did not restore the main window")
 	}
 	app.Find("text:Switch Workspace")
@@ -105,7 +110,7 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 	t.Parallel()
 	for _, managed := range []core.UpdaterManaged{core.UpdaterSelf, core.UpdaterDevelopment, core.UpdaterStore} {
 		app := startMacDesktop(t, func(cx *core.Scope) core.Node {
-			setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() {})
+			setupMacDesktop(cx, func() bool { return true }, func() bool { return false }, func(string) {}, func() {}, func() {})
 			return core.View{}
 		}, nsgotest.UpdaterState(core.UpdaterState{Managed: managed}))
 		app.ClickTrayTitle("Dex", core.MouseButtonRight)
@@ -125,7 +130,85 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 	}
 }
 
-func TestUserGetsMacTitleBarAndMenusForCompatibleWorkspace(t *testing.T) {
+func assertMacTitleBar(t *testing.T, app *nsgotest.App, style core.TitleBarStyle, height core.Points) {
+	t.Helper()
+	for _, request := range slices.Backward(app.Window) {
+		if request.Action == nsgotest.WindowSetTitleBar {
+			if request.TitleBar != style || request.Height != height {
+				t.Fatalf("title bar (%v, %v), want (%v, %v)", request.TitleBar, request.Height, style, height)
+			}
+			return
+		}
+	}
+	t.Fatal("no title bar configuration")
+}
+
+func TestUserGetsMergedMacChromeOnlyForCompatibleRemoteWorkspace(t *testing.T) {
+	t.Parallel()
+	app := startMacRemoteWorkspace(t, nil)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	if !slices.ContainsFunc(app.Window, func(w nsgotest.WindowRequest) bool {
+		return w.Action == nsgotest.WindowSetMaterial && w.Material == core.WindowMaterialSidebar
+	}) {
+		t.Fatal("sidebar window material not requested")
+	}
+	const web = "id:dex-workspace"
+	app.Emit(web, "hostMessage", `{"op":"ready","commands":true}`)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	app.Emit(web, "hostMessage", `{"op":"ready","commands":true,"chrome":true}`)
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+
+	assertInset := func(want macTitleBarState) {
+		t.Helper()
+		for _, command := range slices.Backward(app.Find(web).NativeCommands) {
+			var event struct {
+				Name   string           `json:"name"`
+				Detail macTitleBarState `json:"detail"`
+			}
+			if raw, ok := command.Args.(string); ok && json.Unmarshal([]byte(raw), &event) == nil && event.Name == "dex-native-titlebar" {
+				if event.Detail != want {
+					t.Fatalf("Web title bar %+v, want %+v", event.Detail, want)
+				}
+				return
+			}
+		}
+		t.Fatal("Web did not receive a title bar event")
+	}
+	// The ready message arrives before AppKit has reported the merged title bar geometry.
+	assertInset(macTitleBarState{Left: 78, Merged: true})
+	mac := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, WindowMaterial: core.WindowMaterialSidebar}
+	mac.TitleBar = core.Edges{Top: 48, Left: 82}
+	app.SetEnvironment(mac)
+	assertInset(macTitleBarState{Left: 82, Merged: true, Material: true})
+	mac.TitleBar = core.Edges{}
+	mac.FullScreen = true
+	app.SetEnvironment(mac)
+	assertInset(macTitleBarState{Merged: true, Material: true})
+	app.Emit(web, "hostMessage", `{"op":"unready"}`)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	app.Emit(web, "hostMessage", `{"op":"ready","chrome":true}`)
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	app.Emit(web, "hostReset", nil)
+	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+
+	app.ChooseMenu("Dex", "Switch Workspace…")
+	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	spacer := func() *nsgotest.View { return app.Find("id:connection-title-bar") }
+	mac.FullScreen = false
+	mac.TitleBar = core.Edges{Top: 48, Left: 78}
+	app.SetEnvironment(mac)
+	if view := spacer(); view.Bounds().Size.Height != 48 || view.Props.WindowDrag != core.WindowDragOn {
+		t.Fatalf("connection drag area: bounds %+v, drag %v", view.Bounds(), view.Props.WindowDrag)
+	}
+	mac.TitleBar = core.Edges{}
+	mac.FullScreen = true
+	app.SetEnvironment(mac)
+	if view := app.FindMounted("id:connection-title-bar"); view.Bounds().Size.Height != 0 {
+		t.Fatalf("fullscreen connection drag area: %+v", view.Bounds())
+	}
+}
+
+func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
 	t.Parallel()
 	var cx *core.Scope
 	var events []struct {
@@ -145,21 +228,9 @@ func TestUserGetsMacTitleBarAndMenusForCompatibleWorkspace(t *testing.T) {
 		host.onCommands = commandsReady.Set
 		host.onAppearance = cx.SetAppearance
 		host.send = send
-		setupMacDesktop(cx, commandsReady.Get, host.sendCommand, func() {}, func() {})
-		return macTitleBar(cx, func() string { return "Dex" }, func() bool { return false }, func() {})
+		setupMacDesktop(cx, func() bool { return true }, commandsReady.Get, host.sendCommand, func() {}, func() {})
+		return core.View{}
 	})
-	if !slices.ContainsFunc(app.Window, func(w nsgotest.WindowRequest) bool {
-		return w.Action == nsgotest.WindowSetTitleBar && w.TitleBar == core.TitleBarHidden && w.Height == 36
-	}) {
-		t.Fatalf("expected a hidden 36pt title bar, got %+v", app.Window)
-	}
-	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 36, Left: 76}})
-	bar := app.Find("id:mac-title-bar")
-	if bar.Bounds().Size.Height != 36 || bar.Props.WindowDrag != core.WindowDragOn {
-		t.Fatalf("title bar bounds %+v, drag %v", bar.Bounds(), bar.Props.WindowDrag)
-	}
-	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
-	app.WaitForGone("id:mac-title-bar", time.Second)
 
 	var notices nativeNotifications
 	receive := func(raw string) {

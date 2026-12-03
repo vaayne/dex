@@ -3,15 +3,20 @@ package main
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/artifact"
 )
 
-const macTitleBarHeight = 36
+const macTitleBarHeight = 48
 
-func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) {
+type macTitleBarState struct {
+	Left     float64 `json:"left"`
+	Merged   bool    `json:"merged"`
+	Material bool    `json:"material"`
+}
+
+func setupMacDesktop(cx *core.Scope, mergedChrome, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) {
 	w := cx.CurrentWindow()
 	if w == nil {
 		return
@@ -20,7 +25,14 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 		c.Cancel()
 		w.Hide()
 	})
-	desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
+	desktop.SetWindowMaterial(cx, core.WindowMaterialSidebar)
+	cx.Effect(func() {
+		if mergedChrome() {
+			desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
+		} else {
+			desktop.SetTitleBar(cx, core.TitleBarDefault, 0)
+		}
+	})
 	showWindow := w.Focus
 	switchWorkspace := func() { showWindow(); openSettings() }
 	checkUpdates := func() { updater.Check(cx) }
@@ -94,36 +106,6 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 	})
 	desktop.RegisterHotKey(cx, "ctrl+alt+meta+d", showWindow)
 	desktop.RegisterHotKey(cx, "ctrl+alt+meta+space", toggleQuickAsk)
-}
-
-func macTitleBar(cx *core.Scope, title func() string, online func() bool, toggleQuickAsk func()) core.Node {
-	return core.Show{
-		When: func() bool { return desktop.TitleBar(cx).Top > 0 },
-		Then: func(view *core.Scope) core.Node {
-			// Equal side widths keep the title centered and clear of the traffic lights.
-			edge := func() core.Style {
-				return core.Style{Width: core.Pt(max(desktop.TitleBar(view).Left, 100))}
-			}
-			return core.View{
-				TestID:    "mac-title-bar",
-				Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-				Style:     core.Style{Height: core.Pt(macTitleBarHeight), Direction: core.Row, AlignItems: core.AlignCenter},
-				StyleFunc: func() core.Style { return core.Style{Background: view.Palette().SurfaceHover} },
-				Children: []core.Node{
-					core.View{StyleFunc: edge},
-					core.Text{ContentFunc: title, MaxLines: 1,
-						Style:     core.Style{FlexGrow: 1, FlexShrink: 1, TextAlign: core.TextAlignCenter, FontSize: 12, FontWeight: ui.Medium},
-						StyleFunc: ui.Colored(ui.ColorsOf(view).Muted)},
-					core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Right: 8}}, StyleFunc: edge, Children: []core.Node{
-						core.Show{When: online, Then: func(button *core.Scope) core.Node {
-							return ui.Button{TextFunc: func() string { return locales.QuickAskTitle(button) }, Variant: ui.ButtonGhost,
-								Style: core.Style{Height: core.Pt(26)}, OnPress: toggleQuickAsk}
-						}},
-					}},
-				},
-			}
-		},
-	}
 }
 
 func openDesktopArtifact(cx *core.Scope, target string, local *localWorkspace, msg hostMessage) {

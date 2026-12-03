@@ -73,10 +73,19 @@ for platform UI. Gate Finder and Quick Look on macOS and a local workspace.
 Send haptics only on native iOS and Android. Do not use `dexLocal` for OS services.
 
 Shell sends native readiness after it installs event listeners and loads the
-Bot list. It sends `{op: "ready", commands: true}` again when Android supplies
-a page token. It clears readiness and native shortcut ownership on unmount.
-The macOS title bar is native and sits outside the WebView. The application
-menu sends `dex-native-command` for Settings, Board, Search, and Toggle
+Bot list. It sends `{op: "ready", commands: true, chrome: isNativeMac()}`
+again when Android supplies a page token. It clears readiness and native
+shortcut ownership on unmount.
+
+On macOS, `dex-native-titlebar` controls the 48px merged header, the inset for
+window controls, and the sidebar material. Set the local inset before first
+paint. On a remote origin, wait for `merged: true`. Use `titleBarDragProps()`
+on the header only. It sends mouse-down requests for drag or double-click.
+Exclude controls and React portals. Keep the main pane and narrow drawer
+opaque. See the [Native Client](../../docs/dev/native-client.md) for AppKit
+behavior and fallback.
+
+The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link

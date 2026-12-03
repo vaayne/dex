@@ -269,14 +269,17 @@ export function Shell() {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0">
+      <div
+        className="dex-shell flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
+        data-sidebar-open={sidebarOpen ? "" : undefined}
+      >
         <a
           href="#main"
           onClick={(e) => {
             e.preventDefault();
             document.getElementById("main")?.focus();
           }}
-          className="sr-only z-50 rounded-md bg-foreground px-3 py-2 text-background focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+          className="dex-skip-link sr-only z-50 rounded-md bg-foreground px-3 py-2 text-background focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
         >
           Skip to content
         </a>

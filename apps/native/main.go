@@ -5,12 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/internal/webview"
@@ -282,10 +282,14 @@ func root(cx *core.Scope) core.Node {
 			}
 		}
 	})
-	var children []core.Node
 	if mac {
 		commandsReady := core.NewSignal(cx, false)
+		chromeReady := core.NewSignal(cx, false)
+		mergedChrome := func() bool {
+			return phase.Get() != online || storeOwner.Get() == localWorkspaceTarget || chromeReady.Get()
+		}
 		host.onCommands = commandsReady.Set
+		host.onChrome = chromeReady.Set
 		host.onAppearance = cx.SetAppearance
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
@@ -294,20 +298,18 @@ func root(cx *core.Scope) core.Node {
 			return quickAskWorkspace{online: true, target: storeOwner.Get(), localHandler: localHandler}
 		}, nil)
 		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
-		setupMacDesktop(cx, commandsReady.Get, host.sendCommand, openSettings, panel.Toggle)
-		title := func() string {
-			state := workspace.Get()
-			switch {
-			case !state.online:
-				return "Dex"
-			case state.target == localWorkspaceTarget:
-				return locales.TitleLocalWorkspace(cx)
-			default:
-				origin, _ := url.Parse(state.target) // Workspace targets are canonical by this point.
-				return locales.TitleRemoteWorkspace(cx, origin.Host)
+		setupMacDesktop(cx, mergedChrome, commandsReady.Get, host.sendCommand, openSettings, panel.Toggle)
+		host.onTitleBar = func() {
+			left, merged := desktop.TitleBar(cx).Left, mergedChrome()
+			if merged && left == 0 && !desktop.FullScreen(cx) {
+				left = 78 // Use the Web first-paint inset until AppKit reports its layout.
+			}
+			state := macTitleBarState{Left: float64(left), Merged: merged, Material: desktop.ShowsMaterial(cx)}
+			if host.ready && host.send != nil {
+				host.send("dex-native-titlebar", state)
 			}
 		}
-		children = append(children, macTitleBar(cx, title, func() bool { return workspace.Get().online }, panel.Toggle))
+		cx.Effect(host.onTitleBar)
 	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
@@ -385,9 +387,25 @@ func root(cx *core.Scope) core.Node {
 	showStatus := func() bool { return status.Get() != "" || phase.Get() == offline }
 	showForget := func() bool { return storeOwner.Get() != "" && !busy() }
 	return core.View{
-		Style:     core.Style{FlexGrow: 1, FlexShrink: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
-		StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Background} },
-		Children: append(children, core.Show{
+		Style: core.Style{FlexGrow: 1, FlexShrink: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
+		StyleFunc: func() core.Style {
+			if mac && desktop.ShowsMaterial(cx) {
+				return core.Style{Background: core.Color(0)}
+			}
+			return core.Style{Background: cx.Palette().Background}
+		},
+		Children: []core.Node{core.Show{
+			When: func() bool { return mac && phase.Get() != online },
+			Then: func(view *core.Scope) core.Node {
+				return core.View{
+					TestID:  "connection-title-bar",
+					Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+					StyleFunc: func() core.Style {
+						return core.Style{Height: core.Pt(desktop.TitleBar(view).Top)}
+					},
+				}
+			},
+		}, core.Show{
 			When: func() bool { return phase.Get() == online },
 			Then: func(view *core.Scope) core.Node {
 				target, id := attempt.Get(), mount
@@ -509,6 +527,6 @@ func root(cx *core.Scope) core.Node {
 					}},
 				}
 			},
-		}),
+		}},
 	}
 }

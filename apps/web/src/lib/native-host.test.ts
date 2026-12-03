@@ -56,7 +56,7 @@ test("a shell waiting for authentication does not accept a share or send ready",
   expect(shares).toEqual([{ text: "Link", files: [] }]);
   expect(messages).toEqual([
     ["token-first", { op: "unready" }],
-    ["token-first", { op: "ready", commands: true }],
+    ["token-first", { op: "ready", commands: true, chrome: false }],
     ["token-first", { op: "unready" }],
   ]);
 });
@@ -76,7 +76,7 @@ test("Android sends ready when the token arrives after the authenticated shell",
   expect(messages).toEqual([]);
   Object.assign(page, { __dexHostToken: "shell-first" });
   page.dispatchEvent(new Event("dex-host-ready"));
-  expect(messages).toEqual([["shell-first", { op: "ready", commands: true }]]);
+  expect(messages).toEqual([["shell-first", { op: "ready", commands: true, chrome: false }]]);
 
   for (const detail of ["/b/default/s/41", "/board", "/boardwalk", "//other.test", "/b/../sign-in", null])
     page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
@@ -171,7 +171,7 @@ test("Android resends status when the page token arrives", () => {
   Object.assign(page, { __dexHostToken: "late-token" });
   page.dispatchEvent(new Event("dex-host-ready"));
   expect(messages).toEqual([
-    ["late-token", { op: "ready", commands: true }],
+    ["late-token", { op: "ready", commands: true, chrome: false }],
     ["late-token", status],
   ]);
   stop?.();
