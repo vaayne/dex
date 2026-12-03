@@ -58,7 +58,7 @@ func localCompaction(_ context.Context, request harness.CompactionRequest, _ har
 	for _, line := range slices.Backward(lines) {
 		summary.WriteString(line)
 	}
-	return &harness.CompactionDecision{Summary: new(summary.String())}, nil
+	return &harness.CompactionDecision{Kind: harness.CompactionSummary, Summary: summary.String()}, nil
 }
 
 func compactText(message ai.Message) (role, text string) {
