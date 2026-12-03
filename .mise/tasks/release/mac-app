@@ -13,7 +13,7 @@ fi
 # The archive keeps the full tag. Apple's short version contains only numbers and dots.
 version=${tag#v}
 version=${version%%-*}
-archive="Dex-${tag}-macOS-arm64.zip"
+archive="Dex-macOS-arm64-${tag}.zip"
 out="$PWD/.local/release/$tag"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

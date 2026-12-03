@@ -60,7 +60,16 @@ release:
   draft: true
   prerelease: auto
   extra_files: *apps
-  footer: |
-    **Mac app:** Download `Dex-{{ .Tag }}-macOS-arm64.zip` for Apple silicon (macOS 14 or later).
-    **Android app:** Download `Dex-{{ .Tag }}-Android-arm64.apk` for 64-bit ARM phones running Android 9 or later.
-    Both apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization.
+  # Self-update, install.sh and Machine installs fetch the dex_ and dex-agent_ archives by name.
+  # Do not rename them.
+  header: |
+    ## Downloads
+
+    | To install | Download |
+    | --- | --- |
+    | Mac app, Apple silicon, macOS 14 or later | `Dex-macOS-arm64-{{ .Tag }}.zip` |
+    | Android app, 64-bit ARM, Android 9 or later | `Dex-Android-arm64-{{ .Tag }}.apk` |
+    | Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_{{ .Tag }}_<os>_<arch>.tar.gz` |
+    | Machine | Nothing. The Dex server installs `dex-agent` for you. |
+
+    The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/recally-io/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each file.

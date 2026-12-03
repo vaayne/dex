@@ -4,7 +4,7 @@ The app can run a local Dex workspace or open a workspace on an existing Dex ser
 
 ## Download the Mac app
 
-Find `Dex-<tag>-macOS-arm64.zip` and `checksums.txt` on the same [GitHub Release](https://github.com/vaayne/dex/releases). The archive contains `Dex.app` for Apple silicon and macOS 14 or later. Unzip the archive and move `Dex.app` to Applications.
+Find `Dex-macOS-arm64-<tag>.zip` and `checksums.txt` on the same [GitHub Release](https://github.com/vaayne/dex/releases). The archive contains `Dex.app` for Apple silicon and macOS 14 or later. Unzip the archive and move `Dex.app` to Applications.
 
 The app has an ad hoc signature. Apple has not notarized it. macOS can block it on first launch because it cannot verify the developer. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445). The release does not include an installable iPhone app.
 
@@ -21,7 +21,7 @@ See the [Native Client](../../docs/dev/native-client.md) for the client boundari
 
 ## Download the Android app
 
-On a 64-bit ARM phone with Android 9 or later, download `Dex-<tag>-Android-arm64.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. Install later releases over the existing app to keep your workspace data and selection. Debug builds use another key and cannot update a release install.
+On a 64-bit ARM phone with Android 9 or later, download `Dex-Android-arm64-<tag>.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. Install later releases over the existing app to keep your workspace data and selection. Debug builds use another key and cannot update a release install.
 
 The app uses Android System WebView. Keep it up to date; older versions can lack the browser features your server uses. There is no Play Store release.
 
