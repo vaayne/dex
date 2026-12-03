@@ -130,19 +130,21 @@ provider, Runner, and canonical project path. Dex calls `session/resume`
 to check the state of the new session before sending a prompt. Later turns
 start a new CLI process and resume the saved ID on the same host and user home.
 Dex does not request history replay, including after a restart.
-If the CLI session is not idle, Dex does not send the prompt. If the CLI cannot
-find the original session, Dex keeps the binding. Start a new Dex Session in
-this case. If the CLI requires login on the first turn, log in on the Runner
-and then start a new Dex Session. An offline Machine blocks its ACP turns.
+If resume reports a state other than `idle`, Dex does not send the prompt.
+If the CLI cannot find the original session, Dex keeps the binding. Start a
+new Dex Session in this case. If the CLI requires login on the first turn,
+log in on the Runner and then start a new Dex Session. An offline Machine
+blocks its ACP turns.
 Dex does not use a different Runner or recreate a missing bound directory.
 
 In the Web composer, use the model picker to change the model or thinking level. If the provider
 reports modes, use the mode menu to select one. These controls stay available
 after the Session locks. Start a new Session to change providers. Before each
 prompt, Dex sends these choices if the CLI offers them as session configuration
-options. The locked Session does not support Clear,
-Compact, Fork, or Retry. One follow-up can wait in the native queue while the
-CLI runs. ACP does not support steering an active turn.
+options. Dex does not check the session state again after it sends these
+choices. The locked Session does not support Clear, Compact, Fork, or Retry.
+One follow-up can wait in the native queue while the CLI runs. ACP does not
+support steering an active turn.
 
 Dex saves the CLI process group before it sends requests. On a Machine, Dex
 keeps the group record if the agent cannot confirm that the group is gone. Dex
@@ -155,16 +157,16 @@ not replay it. Check the project before sending a new message.
 Dex waits for the CLI to accept the prompt and for the CLI session to return to
 `idle` from `running` or `requires_action`. The order of the two signals can
 change. Only the `end_turn` stop reason indicates success. A different or
-missing stop reason causes the turn to fail. If the CLI rejects the prompt,
-Dex reports that the prompt was not inserted. If the connection ends or the
+missing stop reason causes the turn to fail. Dex reports that the prompt was
+not inserted only if the CLI rejects it. If the connection ends or the
 30-minute timeout expires without both signals, Dex reports an unknown outcome.
 
-ACP messages accept plain text only. Dex displays reply text and thinking as
-soon as the CLI sends them. If the CLI rewrites text that Dex already showed,
-Dex fails the turn and does not save the old answer. Tool cards show the calls that the CLI reports,
-including their status and any output it supplies. The Session transcript
-keeps these steps after the turn. Dex limits reply text and thinking to
-256 KiB each per turn. It limits tool input and output to 32 KiB each.
+ACP messages accept plain text only. Dex keeps reply text and thinking as
+first streamed. If the CLI rewrites text that Dex already showed, Dex ignores
+the update. Tool cards show the calls that the CLI reports, including their
+status and any output it supplies. The Session transcript keeps these steps
+after the turn. Dex limits reply text and thinking to 256 KiB each per turn.
+It limits tool input and output to 32 KiB each.
 Dex does not run the reported calls. It does not pass its tools or MCP
 servers to the CLI. There is no permission approval UI. If the CLI requests
 approval, Dex denies it and ends the turn.

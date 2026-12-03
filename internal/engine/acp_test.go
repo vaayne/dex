@@ -57,13 +57,7 @@ while IFS= read -r request; do
         update '{"sessionUpdate":"state_update","state":"running"}'
       fi ;;
     *'"method":"session/set_config_option"'*'"type":"id"'*'"value":"two"'*)
-      if [ -e config-busy ]; then
-        : > configured
-        update '{"sessionUpdate":"state_update","state":"running"}'
-        response '"result":{}'
-      else
-        response '"error":{"code":-32602,"message":"fixture rejected the selection"}'
-      fi ;;
+      response '"error":{"code":-32602,"message":"fixture rejected the selection"}' ;;
     *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
       if [ -n "$created" ]; then
@@ -97,33 +91,10 @@ while IFS= read -r request; do
         *'"text":"rejected"'*)
           response '"error":{"code":-32602,"message":"private rejection detail"}'
           continue ;;
-        *'"text":"rejected-no-code"'*)
-          response '"error":{"message":"private rejection detail"}'
-          continue ;;
-        *'"text":"rejected-string-code"'*)
-          response '"error":{"code":"bad","message":"private rejection detail"}'
-          continue ;;
-        *'"text":"rejected-null"'*)
-          response '"error":null'
-          continue ;;
-        *'"text":"rejected-with-result"'*)
-          response '"error":{"code":-32602,"message":"private rejection detail"},"result":null'
-          continue ;;
-        *'"text":"rejected-no-message"'*)
-          response '"error":{"code":-32602}'
-          continue ;;
-        *'"text":"rejected-null-message"'*)
-          response '"error":{"code":-32602,"message":null}'
-          continue ;;
-        *'"text":"rejected-number-message"'*)
-          response '"error":{"code":-32602,"message":42}'
-          continue ;;
       esac
-      case "$request" in *'"text":"late"'*|*'"text":"late-permission"'*) ;; *'"text":"missing-id"'*) response '"result":{}' ;; *) ack ;; esac
+      case "$request" in *'"text":"late"'*) ;; *'"text":"missing-id"'*) response '"result":{}' ;; *) ack ;; esac
       update '{"sessionUpdate":"state_update","state":"running"}'
       case "$request" in
-        *'"text":"duplicate-error"'*)
-          response '"error":{"code":-32602,"message":"duplicate response"}' ;;
         *'"text":"tool-content-patch"'*)
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"working"}}],"rawOutput":"hidden"}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","rawOutput":null}'
@@ -170,17 +141,11 @@ while IFS= read -r request; do
         *) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
       esac
       case "$request" in
-        *'"text":"late-permission"'*) permission; ack ;;
         *'"text":"late"'*) ack ;;
       esac ;;
     *) exit 1 ;;
   esac
 done
-if [ -e config-busy ]; then
-  # Model a CLI that takes time to save after stdin reaches EOF.
-  /bin/sleep 0.05
-  : > saved-on-eof
-fi
 : > saved-session
 `
 
@@ -357,18 +322,10 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 	for _, tc := range []struct{ prompt, answer, failure string }{
 		{"snapshot", "fixture answer", ""},
 		{"late", "fixture answer", ""},
-		{"duplicate-error", "fixture answer", ""},
 		{"unknown-then-idle", "fixture answer", ""},
 		{"max-tokens", "", "max_tokens"},
 		{"null-stop", "", "no stop reason"},
 		{"rejected", "", "not inserted"},
-		{"rejected-no-code", "", AcpUnknownOutcome},
-		{"rejected-string-code", "", AcpUnknownOutcome},
-		{"rejected-null", "", AcpUnknownOutcome},
-		{"rejected-with-result", "", AcpUnknownOutcome},
-		{"rejected-no-message", "", AcpUnknownOutcome},
-		{"rejected-null-message", "", AcpUnknownOutcome},
-		{"rejected-number-message", "", AcpUnknownOutcome},
 		{"no-end", "", AcpUnknownOutcome},
 		{"missing-id", "", AcpUnknownOutcome},
 	} {
@@ -387,9 +344,6 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 			// Then an idle snapshot or a response on its own cannot confirm success.
 			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) || strings.Contains(failure, "private") {
 				t.Fatalf("answer=%q, failure=%q; want answer=%q, failure containing %q", answer, failure, tc.answer, tc.failure)
-			}
-			if strings.HasPrefix(tc.prompt, "rejected-") && ctx.Err() != nil {
-				t.Fatal("Dex waited for the deadline after receiving a malformed error response")
 			}
 			if tc.prompt == "max-tokens" || tc.prompt == "null-stop" {
 				if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-session")); err != nil {
@@ -480,48 +434,6 @@ func TestUserDoesNotPromptWhenTheNewAcpSessionCannotResume(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected prompt: %v", err)
-	}
-}
-
-func TestUserCannotPromptAcpWhenConfigUpdateMakesTheSessionBusy(t *testing.T) {
-	t.Parallel()
-	// Given a CLI that resumes idle and starts work while changing its model.
-	a, binding := newACPFixture(t)
-	binding.ExternalID = "fixture-session"
-	binding.ModelID = "two"
-	for _, file := range []string{"saved-session", "config-busy"} {
-		if err := os.WriteFile(filepath.Join(binding.Cwd, file), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// When the owner sends input, Dex configures the model but does not send the prompt.
-	answer, failure := runACPFixture(t, a, &binding, "blocked")
-	if answer != "" || failure != "The CLI session is not idle yet." {
-		t.Fatalf("answer=%q, failure=%q", answer, failure)
-	}
-	if _, err := os.Stat(filepath.Join(binding.Cwd, "configured")); err != nil {
-		t.Fatal(err)
-	}
-	// Then Dex gives the CLI time to save after closing stdin.
-	if _, err := os.Stat(filepath.Join(binding.Cwd, "saved-on-eof")); err != nil {
-		t.Fatalf("CLI did not save on EOF: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unexpected prompt: %v", err)
-	}
-}
-
-func TestUserGetsAcpAnswerWhenPermissionArrivesAfterIdle(t *testing.T) {
-	t.Parallel()
-	// Given a CLI that waits for a permission denial after the turn ends.
-	a, binding := newACPFixture(t)
-	// When the CLI acknowledges the prompt after receiving the denial, the turn still succeeds.
-	answer, failure := runACPFixture(t, a, &binding, "late-permission")
-	if answer != "fixture answer" || failure != "" {
-		t.Fatalf("answer=%q, failure=%q", answer, failure)
-	}
-	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
-		t.Fatal(err)
 	}
 }
 
