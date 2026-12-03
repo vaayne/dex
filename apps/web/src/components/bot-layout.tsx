@@ -10,7 +10,6 @@ import {
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { SessionTitle, MainTimeline } from "../routes/session";
-import { Artifacts } from "./bot/artifacts";
 import { BotNavigation } from "./bot-navigation";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
@@ -122,11 +121,10 @@ function BotPane({ settings }: { settings: Settings }) {
             )}
           </div>
           <div className="flex min-w-0 items-center justify-end gap-1">
-            {shown ? <Artifacts key={`${botId}:${shown.id}`} sessionId={shown.id} /> : null}
             <BotNavigation
               bot={settings.bot}
-              segment={segment ?? ""}
               cwd={shown?.cwd ?? main.data?.cwd ?? ""}
+              sessionId={shown?.id}
             />
           </div>
         </header>

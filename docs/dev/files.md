@@ -9,7 +9,7 @@ Each Bot lists the regular files directly under `<data dir>/agents/<bot ID>/arti
 The list uses file names, sizes, and modification times. It excludes links
 and subdirectories.
 
-The header icon opens Artifacts. Rename and delete use filesystem operations in
+The Bot menu item Artifacts opens the dialog. Rename and delete use filesystem operations in
 that bot directory. Existing target names are conflicts, not silent replacements.
 Bot API routes keep the normal active-bot authorization and rooted path checks.
 Only detected PNG, JPEG, GIF, and WebP bytes are inline; other files download.

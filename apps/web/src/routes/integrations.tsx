@@ -718,7 +718,7 @@ function AddMcpServerDialog({
             </div>
           </Note>
         ) : docsUrl ? (
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             <a
               href={docsUrl}
               target="_blank"

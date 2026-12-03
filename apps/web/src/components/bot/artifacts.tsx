@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Files } from "lucide-react";
 import {
   createBotSession,
   deleteArtifact,
@@ -19,7 +18,6 @@ import { Markdown } from "./transcript";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { Modal } from "../dialog";
 import { Confirm } from "../confirm";
 import { Failure } from "../feedback";
@@ -28,11 +26,11 @@ function reference(botId: string, item: Artifact) {
   return `Continue editing the bot artifact ${item.name} at /api/bots/${encodeURIComponent(botId)}/artifacts/${encodeURIComponent(item.name)}. This file is in this bot's artifacts directory, not the workspace source.`;
 }
 
-export function Artifacts({ sessionId }: { sessionId: number }) {
+/** The Artifacts dialog. The parent mounts it to open it. */
+export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: () => void }) {
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [selectedName, setSelectedName] = useState<string>();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -40,7 +38,6 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
 
   const list = useQuery({
     ...listArtifactsOptions({ path: { botId } }),
-    enabled: open,
     // Files changed outside Dex have no stream hint. Fetch when the panel opens.
     staleTime: 0,
   });
@@ -80,7 +77,7 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
 
   const content = useQuery({
     queryKey: ["artifact-content", url, selected?.name, selected?.modifiedAt],
-    enabled: open && markdown,
+    enabled: markdown,
     queryFn: async () => {
       const response = await fetch(url);
 
@@ -110,7 +107,7 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
       }
 
       putSessionDraft(botId, target.id, reference(botId, item));
-      setOpen(false);
+      onClose();
 
       if (target.main) await navigate({ to: "/b/$botId", params: { botId } });
       else await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(target.id) } });
@@ -118,191 +115,167 @@ export function Artifacts({ sessionId }: { sessionId: number }) {
   });
 
   return (
-    <>
-      <Tooltip>
-        <TooltipTrigger
-          onClick={() => setOpen(true)}
-          render={
+    <Modal
+      title="Artifacts"
+      description="Files in this bot’s artifacts directory. All sessions in this bot show the same files."
+      onClose={onClose}
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {list.isPending ? (
+        <p>Loading artifacts…</p>
+      ) : list.isError ? (
+        <Failure title="Could not load artifacts" error={list.error} retry={() => void list.refetch()} />
+      ) : !list.data.artifacts.length ? (
+        <p className="text-sm text-muted-foreground">No artifacts yet.</p>
+      ) : (
+        <div className="flex flex-col gap-2" aria-label="Artifact files">
+          {list.data.artifacts.map((item) => (
             <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              aria-label="Artifacts"
-              aria-haspopup="dialog"
-              aria-expanded={open}
-            />
-          }
-        >
-          <Files aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Artifacts</TooltipContent>
-      </Tooltip>
-      {open ? (
-        <Modal
-          title="Artifacts"
-          description="Files in this bot’s artifacts directory. All sessions in this bot show the same files."
-          onClose={() => setOpen(false)}
-          footer={
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              Close
-            </Button>
-          }
-        >
-          {list.isPending ? (
-            <p>Loading artifacts…</p>
-          ) : list.isError ? (
-            <Failure title="Could not load artifacts" error={list.error} retry={() => void list.refetch()} />
-          ) : !list.data.artifacts.length ? (
-            <p className="text-sm text-muted-foreground">No artifacts yet.</p>
-          ) : (
-            <div className="flex flex-col gap-2" aria-label="Artifact files">
-              {list.data.artifacts.map((item) => (
-                <Button
-                  key={item.name}
-                  variant={selectedName === item.name ? "secondary" : "outline"}
-                  className="h-auto justify-start whitespace-normal text-left [overflow-wrap:anywhere]"
-                  onClick={() => {
-                    setSelectedName(item.name);
-                    setEditing(false);
-                    continuation.reset();
-                  }}
-                >
-                  {item.name}
-                </Button>
-              ))}
-            </div>
-          )}
-          {selected && !list.isError ? (
-            <div className="flex min-w-0 flex-col gap-3">
-              <strong className="text-sm [overflow-wrap:anywhere]">{selected.name}</strong>
-              <div className="flex flex-wrap items-center gap-2">
-                <a className="text-sm text-primary underline" href={url} download={selected.name}>
-                  Download
-                </a>
-                {localMac ? (
-                  <>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      onClick={() => postNativeHost({ op: "quickLookArtifact", botId, name: selected.name })}
-                    >
-                      Quick Look
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      onClick={() => postNativeHost({ op: "revealArtifact", botId, name: selected.name })}
-                    >
-                      Reveal in Finder
-                    </Button>
-                  </>
-                ) : null}
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  disabled={continuation.isPending}
-                  onClick={() => continuation.mutate(selected)}
-                >
-                  Continue editing
-                </Button>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => {
-                    rename.reset();
-                    setName(selected.name);
-                    setEditing(true);
-                  }}
-                >
-                  Rename
-                </Button>
-                <Button
-                  size="xs"
-                  variant="destructive"
-                  onClick={() => {
-                    remove.reset();
-                    setConfirm(true);
-                  }}
-                >
-                  Delete
-                </Button>
-              </div>
-              {continuation.isError ? (
-                <p role="alert">Could not open a writable session. Try again.</p>
-              ) : null}
-              {markdown ? (
-                content.isPending ? (
-                  <p>Loading file…</p>
-                ) : content.isError ? (
-                  <p role="alert">Could not load file.</p>
-                ) : (
-                  <div className="max-h-96 overflow-auto text-sm">
-                    <Markdown text={content.data} />
-                  </div>
-                )
-              ) : image ? (
-                <img
-                  className="max-h-96 max-w-full object-contain"
-                  src={`${url}?v=${encodeURIComponent(selected.modifiedAt)}`}
-                  alt={selected.name}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">Download this file to open it.</p>
-              )}
-            </div>
-          ) : null}
-          {selected && editing ? (
-            <Modal
-              title="Rename artifact"
-              description="Rename this bot file. Existing file names cannot be replaced."
-              pending={rename.isPending}
-              onClose={() => setEditing(false)}
-              footer={
-                <>
-                  <Button variant="secondary" disabled={rename.isPending} onClick={() => setEditing(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" form="rename-artifact" disabled={rename.isPending || !name.trim()}>
-                    Save
-                  </Button>
-                </>
-              }
+              key={item.name}
+              variant={selectedName === item.name ? "secondary" : "outline"}
+              className="h-auto justify-start whitespace-normal text-left [overflow-wrap:anywhere]"
+              onClick={() => {
+                setSelectedName(item.name);
+                setEditing(false);
+                continuation.reset();
+              }}
             >
-              <form
-                id="rename-artifact"
-                className="flex flex-col gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  rename.mutate({ from: selected.name, to: name });
-                }}
-              >
-                <Label htmlFor="artifact-name">File name</Label>
-                <Input
-                  id="artifact-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  disabled={rename.isPending}
-                  autoFocus
-                  required
-                  maxLength={255}
-                />
-                {rename.isError ? <Failure title="Could not rename artifact" error={rename.error} /> : null}
-              </form>
-            </Modal>
-          ) : null}
-          {selected && confirm ? (
-            <Confirm
-              title="Delete artifact?"
-              description={`Delete “${selected.name}” from this bot’s artifacts directory? This action cannot be undone.`}
-              confirmLabel="Delete artifact"
-              pending={remove.isPending}
-              error={remove.error}
-              onCancel={() => setConfirm(false)}
-              onConfirm={() => remove.mutate(selected.name)}
+              {item.name}
+            </Button>
+          ))}
+        </div>
+      )}
+      {selected && !list.isError ? (
+        <div className="flex min-w-0 flex-col gap-3">
+          <strong className="text-sm [overflow-wrap:anywhere]">{selected.name}</strong>
+          <div className="flex flex-wrap items-center gap-2">
+            <a className="text-sm text-primary underline" href={url} download={selected.name}>
+              Download
+            </a>
+            {localMac ? (
+              <>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => postNativeHost({ op: "quickLookArtifact", botId, name: selected.name })}
+                >
+                  Quick Look
+                </Button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => postNativeHost({ op: "revealArtifact", botId, name: selected.name })}
+                >
+                  Reveal in Finder
+                </Button>
+              </>
+            ) : null}
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={continuation.isPending}
+              onClick={() => continuation.mutate(selected)}
+            >
+              Continue editing
+            </Button>
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => {
+                rename.reset();
+                setName(selected.name);
+                setEditing(true);
+              }}
+            >
+              Rename
+            </Button>
+            <Button
+              size="xs"
+              variant="destructive"
+              onClick={() => {
+                remove.reset();
+                setConfirm(true);
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+          {continuation.isError ? <p role="alert">Could not open a writable session. Try again.</p> : null}
+          {markdown ? (
+            content.isPending ? (
+              <p>Loading file…</p>
+            ) : content.isError ? (
+              <p role="alert">Could not load file.</p>
+            ) : (
+              <div className="max-h-96 overflow-auto text-sm">
+                <Markdown text={content.data} />
+              </div>
+            )
+          ) : image ? (
+            <img
+              className="max-h-96 max-w-full object-contain"
+              src={`${url}?v=${encodeURIComponent(selected.modifiedAt)}`}
+              alt={selected.name}
             />
-          ) : null}
+          ) : (
+            <p className="text-sm text-muted-foreground">Download this file to open it.</p>
+          )}
+        </div>
+      ) : null}
+      {selected && editing ? (
+        <Modal
+          title="Rename artifact"
+          description="Rename this bot file. Existing file names cannot be replaced."
+          pending={rename.isPending}
+          onClose={() => setEditing(false)}
+          footer={
+            <>
+              <Button variant="secondary" disabled={rename.isPending} onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="rename-artifact" disabled={rename.isPending || !name.trim()}>
+                Save
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="rename-artifact"
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              rename.mutate({ from: selected.name, to: name });
+            }}
+          >
+            <Label htmlFor="artifact-name">File name</Label>
+            <Input
+              id="artifact-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              disabled={rename.isPending}
+              autoFocus
+              required
+              maxLength={255}
+            />
+            {rename.isError ? <Failure title="Could not rename artifact" error={rename.error} /> : null}
+          </form>
         </Modal>
       ) : null}
-    </>
+      {selected && confirm ? (
+        <Confirm
+          title="Delete artifact?"
+          description={`Delete “${selected.name}” from this bot’s artifacts directory? This action cannot be undone.`}
+          confirmLabel="Delete artifact"
+          pending={remove.isPending}
+          error={remove.error}
+          onCancel={() => setConfirm(false)}
+          onConfirm={() => remove.mutate(selected.name)}
+        />
+      ) : null}
+    </Modal>
   );
 }

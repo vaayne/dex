@@ -186,7 +186,6 @@ test("keeps Board, Integrations, and Settings in a fixed navigation footer", asy
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
 
   // A global page has no Bot actions.
-  await expect(screen.getByRole("navigation", "Bot navigation")).toHaveCount(0);
   await expect(screen.getByRole("button", /^Bot menu/)).toHaveCount(0);
 
   // When the window is narrow, then the drawer has the same footer.
@@ -249,8 +248,8 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     const menu = screen.getByRole("button", `Bot menu: ${name}, unsaved instructions draft`, { exact: true });
 
     await expect(menu).toBeVisible();
-    await expect(screen.getByRole("button", "Artifacts", { exact: true })).toBeVisible();
     await menu.tap();
+    await expect(screen.getByRole("menuitem", "Artifacts", { exact: true })).toBeVisible();
     await expect(
       screen.getByRole("menuitem", "Bot settings, unsaved instructions draft", { exact: true }),
     ).toBeVisible();

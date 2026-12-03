@@ -17,7 +17,6 @@ test("creates, renames, archives, and restores a Bot from navigation", async ({ 
 
   // When the owner creates a Bot and changes its name in Settings.
   const bots = screen.getByRole("navigation", "Bots", { exact: true });
-  const navigation = screen.getByRole("navigation", "Bot navigation");
   await bots.getByRole("button", "New bot").tap();
   const dialog = screen.getByRole("dialog", "Create bot");
   await dialog.getByLabel("Name", { exact: true }).fill("Main path Bot");
@@ -28,7 +27,8 @@ test("creates, renames, archives, and restores a Bot from navigation", async ({ 
   await bots.getByRole("link", /^Dex(?:,|$)/).tap();
   await expect(browser).toHaveURL("/b/default");
   await bots.getByRole("link", "Main path Bot", { exact: true }).tap();
-  await navigation.getByRole("link", "Bot settings", { exact: true }).tap();
+  await screen.getByRole("button", /^Bot menu/).tap();
+  await screen.getByRole("menuitem", "Bot settings", { exact: true }).tap();
   await expect(browser).toHaveURL(`${created}/bot`);
   const name = screen.getByRole("textbox", "Name", { exact: true });
   await name.fill("Renamed path Bot");
