@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#MISE description="Take seeded UI screenshots: dev:screenshots -- <out-dir> [<before-dir>]"
+#MISE depends=["build:web"]
+set -euo pipefail
+
+root="$(pwd)"
+out="${1:-$root/apps/web/.screenshots/latest}"
+before="${2:-}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+[ -z "$before" ] || before="$(cd "$before" && pwd)"
+
+port="$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+data="$(mktemp -d)"
+
+# Job control gives `go run` its own process group, so the kill also stops the child binary.
+set -m
+DEX_FAKE_MODEL=1 go run -tags dex_e2e ./cmd/dex serve --host 127.0.0.1 --port "$port" --data-dir "$data" >"$data/server.log" 2>&1 &
+pid=$!
+trap 'kill -- -"$pid" 2>/dev/null || true; rm -rf "$data"' EXIT
+
+for _ in $(seq 120); do
+  curl -fs "http://127.0.0.1:$port/api/bots/default" >/dev/null && break
+  sleep 0.5
+done
+curl -fs "http://127.0.0.1:$port/api/bots/default" >/dev/null || { cat "$data/server.log" >&2; exit 1; }
+
+cd apps/web
+node scripts/screenshots.mjs "http://127.0.0.1:$port" "$out" $before

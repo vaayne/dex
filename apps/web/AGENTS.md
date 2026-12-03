@@ -129,6 +129,11 @@ and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`. Use se
 tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
 such as `text-[#fff]` outside `ui/`; `check:web` rejects them.
 
+For a PR that changes how the UI looks, take screenshots on the base branch and
+on the PR branch. Run `mise run dev:screenshots -- <out-dir> [<before-dir>]`.
+The task seeds a faux server and writes six PNGs. With `<before-dir>`, it also
+writes `compare-<name>.png` files. Attach the compare images to the PR.
+
 `src/styles.css` owns semantic tokens and shared styles. Use its tokens and
 the local JetBrains Mono font. `src/components/theme.tsx` applies the system
 theme until the Owner chooses a theme. The ready native Shell also sends
