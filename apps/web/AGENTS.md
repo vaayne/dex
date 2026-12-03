@@ -146,11 +146,14 @@ updating the foundation. Use the official CLI from `apps/web/`:
 ```sh
 bunx --bun shadcn@latest apply b4XKfdbOnQ -y
 bunx --bun shadcn@latest add button badge switch toggle-group dialog popover command tooltip skeleton input textarea label -y
+bunx --bun shadcn@latest add ./theme/dex-teapot.json -y
 ```
 
 The apply step adds packages and rewrites `src/lib/utils.ts`, the `cn`
 imports, and the fonts in `src/styles.css`. Revert those changes, and keep the
-`anchor` prop of `PopoverContent`.
+`anchor` prop of `PopoverContent`. The last command applies the Dex colors from
+`theme/dex-teapot.json`. It has no `radius` and no `destructive`, so the preset
+owns the radius and Dex keeps its red.
 
 Review the generated diff. Run `mise run check:web`; it includes the import,
 token, color, and font size and radius guards.
