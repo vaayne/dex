@@ -3,6 +3,11 @@ id: io.recally.dex
 version: 0.1.0
 url_schemes: [dex-workspace]
 
+# Release builds with -channel direct update from the appcasts in the latest GitHub release.
+# The secret key is NSGO_UPDATES_KEY. A new key strands installed apps on their version.
+updates:
+  key: mzQ1HJRPmlpKGWFmNVi/XPyrjXtLd7R/rB4fLgxOpHE=
+
 icon:
   png: ../assets/dex.png
 
