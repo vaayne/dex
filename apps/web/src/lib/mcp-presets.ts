@@ -1,5 +1,5 @@
-import type { McpDraft } from "./mcp-declaration";
-import marketCatalog from "./mcp-market-catalog.json";
+import type { McpDraft, McpHeaderDraft } from "./mcp-declaration";
+import catalog from "./mcp-presets.json";
 
 export type McpPreset = McpDraft & {
   title: string;
@@ -7,55 +7,46 @@ export type McpPreset = McpDraft & {
   searchText: string;
 };
 
-type CatalogEntry = {
-  id: string;
+type PresetHeader = Omit<McpHeaderDraft, "value"> & { value?: string };
+
+type PresetEntry = {
   name: string;
-  name_zh?: string;
-  vendor?: string;
-  vendor_zh?: string;
-  category: string;
+  title: string;
+  description: string;
   url: string;
-  docsUrl?: string;
   auth?: string;
-  tokenLabel?: string;
+  headers?: readonly PresetHeader[];
   scope?: string;
   productApi?: string;
-  tags: string[];
-  desc: string;
-  desc_zh?: string;
+  docsUrl?: string;
   setupHint?: string;
-  setupHint_zh?: string;
+  setupHintZh?: string;
+  titleZh?: string;
+  descriptionZh?: string;
+  vendor?: string;
+  vendorZh?: string;
+  tags?: readonly string[];
 };
 
-const groupOrder: readonly (readonly [category: string, label: string])[] = [
-  ["productivity", "Work"],
-  ["developer", "Development"],
-  ["google_workspace", "Google Workspace"],
-  ["docs_search", "Docs & Search"],
-  ["design_business", "Design & Business"],
-  ["finance_legal", "Finance & Legal"],
-  ["enterprise", "Enterprise"],
-];
-
-function toPreset(entry: CatalogEntry): McpPreset {
+function toPreset(entry: PresetEntry): McpPreset {
   const searchText = [
+    entry.title,
     entry.name,
-    entry.id,
-    entry.desc,
-    entry.name_zh,
-    entry.desc_zh,
+    entry.description,
+    entry.titleZh,
+    entry.descriptionZh,
     entry.vendor,
-    entry.vendor_zh,
-    ...entry.tags,
+    entry.vendorZh,
+    ...(entry.tags ?? []),
   ]
     .filter((part): part is string => !!part)
     .join(" ")
     .toLowerCase();
 
   const base = {
-    title: entry.name,
-    description: entry.desc,
-    name: entry.id,
+    name: entry.name,
+    title: entry.title,
+    description: entry.description,
     url: entry.url,
     docsUrl: entry.docsUrl,
     setupHint: entry.setupHint,
@@ -68,42 +59,21 @@ function toPreset(entry: CatalogEntry): McpPreset {
     return { ...base, auth: "oauth-client", scope: entry.scope ?? "", productApi: entry.productApi };
   }
 
-  if (entry.auth === "api_key") {
+  if (entry.auth === "header") {
     return {
       ...base,
       auth: "header",
-      headers: [
-        {
-          name: "Authorization",
-          value: "",
-          prefix: "Bearer ",
-          secret: true,
-          required: true,
-          description: entry.tokenLabel ?? "API key",
-        },
-      ],
+      headers: entry.headers?.map((header) => ({ ...header, value: header.value ?? "" })),
     };
   }
 
   return { ...base, auth: "oauth" };
 }
 
-const byCategory = new Map<string, McpPreset[]>();
-
-for (const entry of marketCatalog) {
-  const list = byCategory.get(entry.category);
-
-  if (list) list.push(toPreset(entry));
-  else byCategory.set(entry.category, [toPreset(entry)]);
-}
-
-export const mcpPresets: { group: string; servers: McpPreset[] }[] = groupOrder.flatMap(
-  ([category, group]) => {
-    const servers = byCategory.get(category);
-
-    return servers?.length ? [{ group, servers }] : [];
-  },
-);
+export const mcpPresets: { group: string; servers: McpPreset[] }[] = catalog.map(({ group, servers }) => ({
+  group,
+  servers: servers.map(toPreset),
+}));
 
 export function matchMcpPreset(preset: McpPreset, query: string): boolean {
   const trimmed = query.trim().toLowerCase();

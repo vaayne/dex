@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { mcpServerName } from "./mcp-declaration";
-import marketCatalog from "./mcp-market-catalog.json";
+import catalog from "./mcp-presets.json";
 import { matchMcpPreset, mcpPresets, type McpPreset } from "./mcp-presets";
 
 function allPresets(): McpPreset[] {
@@ -12,19 +12,16 @@ function findPreset(name: string): McpPreset | undefined {
 }
 
 describe("MCP presets", () => {
-  it("loads every entry from the catalog JSON without duplicates", () => {
+  it("loads every group and entry from mcp-presets.json without duplicates", () => {
     const presets = allPresets();
+    const expectedCount = catalog.reduce((sum, group) => sum + group.servers.length, 0);
     const names = new Set(presets.map((preset) => preset.name));
     const urls = new Set(presets.map((preset) => preset.url));
 
-    expect(presets.length).toBe(marketCatalog.length);
+    expect(mcpPresets.map(({ group }) => group)).toEqual(catalog.map(({ group }) => group));
+    expect(presets.length).toBe(expectedCount);
     expect(names.size).toBe(presets.length);
     expect(urls.size).toBe(presets.length);
-
-    for (const entry of marketCatalog) {
-      expect(names.has(entry.id)).toBe(true);
-    }
-
     expect(names.has("gmail")).toBe(true);
     expect(names.has("google-calendar")).toBe(true);
     expect(names.has("cloudflare-docs")).toBe(true);
@@ -44,30 +41,36 @@ describe("MCP presets", () => {
     }
   });
 
-  it("maps authentication modes from the catalog", () => {
+  it("loads header, none, oauth-client, and default oauth presets from JSON", () => {
     const github = findPreset("github");
     const tavily = findPreset("tavily");
     const exa = findPreset("exa");
     const neon = findPreset("neon");
+    const gmail = findPreset("gmail");
 
     expect(github?.auth).toBe("header");
     expect(github?.headers?.[0]).toMatchObject({
       name: "Authorization",
+      value: "",
       prefix: "Bearer ",
       secret: true,
       required: true,
+      description: "Personal access token",
     });
 
     expect(tavily?.auth).toBe("header");
     expect(tavily?.headers?.[0]).toMatchObject({
       name: "Authorization",
+      value: "",
       prefix: "Bearer ",
       secret: true,
       required: true,
+      description: "Tavily API key",
     });
 
     expect(exa?.auth).toBe("none");
     expect(neon?.auth).toBe("oauth");
+    expect(gmail?.auth).toBe("oauth-client");
   });
 
   it("matches English titles, Chinese aliases, tags, and multi-word queries", () => {
