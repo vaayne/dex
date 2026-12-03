@@ -134,6 +134,10 @@ on the PR branch. Run `mise run dev:screenshots -- <out-dir> [<before-dir>]`.
 The task seeds a faux server and writes six PNGs. With `<before-dir>`, it also
 writes `compare-<name>.png` files. Attach the compare images to the PR.
 
+`BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
+The default Bot shows the teapot (`dex-avatar.png`). Read
+`apps/assets/bots/README.md` before you add a mascot.
+
 `src/styles.css` owns semantic tokens and shared styles. Use its tokens and
 the local JetBrains Mono font. `src/components/theme.tsx` applies the system
 theme until the Owner chooses a theme. The ready native Shell also sends
