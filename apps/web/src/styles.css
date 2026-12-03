@@ -417,13 +417,13 @@ a {
 /* A bot mark: one hue per bot, with a lightness that keeps the letter readable on either
    theme. The hue is set by the component; only the lightness belongs here. */
 .bot-avatar {
-  background-color: oklch(0.955 0.022 var(--avatar-hue, 260));
-  color: oklch(0.42 0.06 var(--avatar-hue, 260));
+  background-color: oklch(0.9 0.07 var(--avatar-hue, 260));
+  color: oklch(0.4 0.12 var(--avatar-hue, 260));
 }
 
 .dark .bot-avatar {
-  background-color: oklch(0.3 0.03 var(--avatar-hue, 260));
-  color: oklch(0.86 0.05 var(--avatar-hue, 260));
+  background-color: oklch(0.42 0.09 var(--avatar-hue, 260));
+  color: oklch(0.94 0.04 var(--avatar-hue, 260));
 }
 
 /* The page title takes focus after navigation; it needs no ring. */
