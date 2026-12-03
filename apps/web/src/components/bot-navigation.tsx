@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CalendarClock, ChevronDown, List, Plus, Settings } from "lucide-react";
+import { CalendarClock, Ellipsis, FolderOpen, List, Plus, Settings } from "lucide-react";
 import type { Bot, Session } from "../api/generated/types.gen";
 import { createBotSession, setSessionProject } from "../api/generated/sdk.gen";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -11,11 +11,16 @@ import { instructionsDirty } from "../lib/instructions";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
+import { Artifacts } from "./bot/artifacts";
 import { SessionProject } from "./session-project";
-import { Button, buttonVariants } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
-
-const settingsSegments = ["bot", "skills", "integrations", "secrets", "channels"];
+import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
 /** Opens a session with the current project. The server reuses the newest empty session. */
 function useNewSession(cwd: string, created: (session: Session) => void) {
@@ -43,17 +48,30 @@ function useNewSession(cwd: string, created: (session: Session) => void) {
   });
 }
 
-export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string; cwd: string }) {
+/**
+ * The Bot menu at the right of the pane title bar. One menu holds every Bot action, so the title
+ * bar shows only the Bot and the session.
+ */
+export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; sessionId?: number }) {
   const botId = bot.id!;
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
   const [created, setCreated] = useState<Session>();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [artifactsSession, setArtifactsSession] = useState(sessionId);
   const newSession = useNewSession(cwd, setCreated);
   const bots = useQuery(listBotsOptions());
   const activity = bots.data?.bots.find((item) => item.id === botId)?.activity;
   const automations = activity?.enabledAutomations ?? 0;
   const failed = activity?.automationFailed ?? false;
+
+  // This component stays mounted across sessions. A change of session, also by browser Back,
+  // closes Artifacts, so it does not open again in the next session.
+  if (artifactsSession !== sessionId) {
+    setArtifactsSession(sessionId);
+    setArtifactsOpen(false);
+  }
 
   useNativeBackOverlay(menuOpen, () => setMenuOpen(false));
 
@@ -64,11 +82,6 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
   ]
     .filter(Boolean)
     .join(", ");
-
-  const linkClass = cn(
-    buttonVariants({ variant: "ghost", size: "icon-sm" }),
-    "text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground",
-  );
 
   const selectTab = () => playHaptic("selection");
   const settingsLabel = dirty ? "Bot settings, unsaved instructions draft" : "Bot settings";
@@ -82,119 +95,21 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
     .filter(Boolean)
     .join(", ");
 
-  const items = (
-    <>
-      <DropdownMenuItem disabled={newSession.isPending} onClick={() => newSession.mutate()}>
-        <Plus size={15} /> New session
-      </DropdownMenuItem>
-      <DropdownMenuItem render={<Link to="/b/$botId/sessions" params={{ botId }} />} onClick={selectTab}>
-        <List size={15} /> Sessions
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        render={<Link to="/b/$botId/automations" params={{ botId }} />}
-        onClick={selectTab}
-        aria-label={automationLabel}
-      >
-        <CalendarClock size={15} /> Automations
-        {automations ? <span className="text-xs tabular-nums">{automations}</span> : null}
-        {failed ? (
-          <span
-            role="img"
-            aria-label="Latest automation run failed"
-            className="size-1.5 rounded-full bg-red"
-          />
-        ) : null}
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        render={<Link to="/b/$botId/bot" params={{ botId }} />}
-        onClick={selectTab}
-        aria-label={settingsLabel}
-      >
-        <Settings size={15} /> Bot settings
-        {dirty ? (
-          <span aria-label="Unsaved instructions draft" className="text-orange">
-            Draft
-          </span>
-        ) : null}
-      </DropdownMenuItem>
-    </>
-  );
-
   return (
     <>
-      <nav aria-label="Bot navigation" className="hidden shrink-0 items-center gap-0.5 lg:flex">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground"
-          aria-label="New session"
-          title="Open a session without changing Main"
-          disabled={newSession.isPending}
-          onClick={() => newSession.mutate()}
-        >
-          <Plus aria-hidden="true" />
-        </Button>
-        <Link
-          to="/b/$botId/sessions"
-          params={{ botId }}
-          onClick={selectTab}
-          aria-current={segment === "sessions" ? "page" : undefined}
-          aria-label="Sessions"
-          title="Sessions"
-          className={linkClass}
-        >
-          <List aria-hidden="true" />
-        </Link>
-        <Link
-          to="/b/$botId/automations"
-          params={{ botId }}
-          onClick={selectTab}
-          aria-current={segment === "automations" ? "page" : undefined}
-          aria-label={automationLabel}
-          title={automationLabel}
-          className={linkClass}
-        >
-          <CalendarClock aria-hidden="true" />
-          {failed ? (
-            <span
-              role="img"
-              aria-label="Latest automation run failed"
-              className="size-1.5 rounded-full bg-red"
-            />
-          ) : null}
-        </Link>
-        <Link
-          to="/b/$botId/bot"
-          params={{ botId }}
-          onClick={selectTab}
-          aria-current={settingsSegments.includes(segment) ? "page" : undefined}
-          aria-label={settingsLabel}
-          title={settingsLabel}
-          className={linkClass}
-        >
-          <Settings aria-hidden="true" />
-          {dirty ? (
-            <span
-              role="img"
-              aria-label="Unsaved instructions draft"
-              className="size-1.5 rounded-full bg-orange"
-            />
-          ) : null}
-        </Link>
-      </nav>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           render={
             <Button
               variant="ghost"
-              size="sm"
-              className="relative shrink-0 text-muted-foreground lg:hidden"
+              size="icon-sm"
+              className="relative shrink-0 text-muted-foreground"
               aria-label={menuLabel}
               title={menuLabel}
             />
           }
         >
-          Menu <ChevronDown />
+          <Ellipsis aria-hidden="true" />
           {failed || dirty ? (
             <span
               aria-hidden
@@ -203,9 +118,54 @@ export function BotNavigation({ bot, segment, cwd }: { bot: Bot; segment: string
           ) : null}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1rem)]">
-          {items}
+          <DropdownMenuItem disabled={newSession.isPending} onClick={() => newSession.mutate()}>
+            <Plus size={15} /> New session
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/b/$botId/sessions" params={{ botId }} />} onClick={selectTab}>
+            <List size={15} /> Sessions
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={<Link to="/b/$botId/automations" params={{ botId }} />}
+            onClick={selectTab}
+            aria-label={automationLabel}
+          >
+            <CalendarClock size={15} /> Automations
+            {automations ? <span className="text-xs tabular-nums">{automations}</span> : null}
+            {failed ? (
+              <span
+                role="img"
+                aria-label="Latest automation run failed"
+                className="size-1.5 rounded-full bg-red"
+              />
+            ) : null}
+          </DropdownMenuItem>
+          {sessionId ? (
+            <DropdownMenuItem onClick={() => setArtifactsOpen(true)}>
+              <FolderOpen size={15} /> Artifacts
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem
+            render={<Link to="/b/$botId/bot" params={{ botId }} />}
+            onClick={selectTab}
+            aria-label={settingsLabel}
+          >
+            <Settings size={15} /> Bot settings
+            {dirty ? (
+              <span aria-label="Unsaved instructions draft" className="text-orange">
+                Draft
+              </span>
+            ) : null}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {artifactsOpen && sessionId ? (
+        <Artifacts
+          key={`${botId}:${sessionId}`}
+          sessionId={sessionId}
+          onClose={() => setArtifactsOpen(false)}
+        />
+      ) : null}
       {created ? (
         <SessionProject
           key={created.id}

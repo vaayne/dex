@@ -304,7 +304,8 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await writeFile(join(artifactsDir, fileName), "Mobile artifact");
 
   try {
-    await screen.getByRole("button", "Artifacts").click();
+    await screen.getByRole("button", /^Bot menu/).click();
+    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
     const artifacts = screen.getByRole("dialog", "Artifacts");
     await artifacts.getByRole("button", fileName).click();
     await expectNav("none", true, true);
@@ -579,7 +580,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
   await expect.poll(operations).toContain('"chrome":true');
-  await expect(screen.getByRole("button", "Artifacts")).toBeVisible();
+  await expect(screen.getByRole("button", "Bot menu: Dex")).toBeVisible();
   expect(await chrome()).toBe(false);
   expect(await press(".dex-pane-titlebar", 1)).toBe(true);
 
@@ -626,7 +627,8 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
-  await screen.getByRole("button", "Artifacts").click();
+  await screen.getByRole("button", /^Bot menu/).click();
+  await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
   const artifacts = screen.getByRole("dialog", "Artifacts");
 
   await expect(artifacts.getByText("No artifacts yet.")).toBeVisible();

@@ -142,7 +142,8 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
 
   try {
     await app.open(`/b/${bot.id}/sessions`);
-    await screen.getByRole("button", "New session").tap();
+    await screen.getByRole("button", /^Bot menu/).tap();
+    await screen.getByRole("menuitem", "New session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const project = screen.getByRole("dialog", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");

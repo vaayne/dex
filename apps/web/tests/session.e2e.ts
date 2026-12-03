@@ -195,16 +195,17 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and archives a Session", async ({ screen, browser }) => {
-    await screen.getByRole("link", "Sessions").tap();
+    await screen.getByRole("button", /^Bot menu/).tap();
+    await screen.getByRole("menuitem", "Sessions", { exact: true }).tap();
     await expect(browser).toHaveURL("/b/default/sessions");
     await screen.getByRole("heading", "Sessions").waitFor();
 
-    await screen.getByRole("button", "New session").tap();
+    await screen.getByRole("button", /^Bot menu/).tap();
+    await screen.getByRole("menuitem", "New session", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await screen.getByRole("dialog", "Project directory").getByRole("button", "Close").tap();
     await expect(screen.getByRole("heading", "New session", { exact: true })).toBeVisible();
-    await expect(screen.getByRole("button", "Artifacts", { exact: true })).toBeVisible();
     const source = new URL(await browser.url()).pathname;
 
     const composer = screen.getByRole("textbox", "Message Dex", { exact: true });
@@ -233,7 +234,8 @@ describe("Sessions", () => {
     await send.tap();
     await screen.getByText(`echo: ${handoff}`, { exact: true }).waitFor();
 
-    await screen.getByRole("link", "Sessions", { exact: true }).tap();
+    await screen.getByRole("button", /^Bot menu/).tap();
+    await screen.getByRole("menuitem", "Sessions", { exact: true }).tap();
     const row = screen.getByRole("listitem").filter({ has: browser.locator(`a[href="${source}"]`) });
     await row.getByRole("button", "Archive", { exact: true }).tap();
     await expect(row).toHaveCount(0);
