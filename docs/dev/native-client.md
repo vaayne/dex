@@ -107,12 +107,14 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   The ready Shell sends `mobileTabs: true`. The host sends
   `dex-native-mobile-tabs` with `true` before Web hides the drawer and the
   header on top-level tab pages. The bar has Bots, Board, Integrations, and
-  Settings. Board shows up to `99+` items that need attention. Settings →
-  General has the workspace switcher. Older hosts still open Main at `/`.
-  Older servers and sign-in pages do not enable the native tab bar.
+  Settings. Board shows up to `99+` items that need attention. Settings opens
+  `/settings`, which has the workspace switcher and appearance controls.
+  A direct link to a Settings sub-page stays on that page when the host
+  takes control of the tabs. Older hosts open Main at `/` and General at
+  `/settings`. Older servers and sign-in pages do not enable the native tab bar.
 - **Mobile navigation:** The Shell sends `{op: "mobileNav", tab, canGoBack,
-  hideTabBar}`. The host hides the bar on Bot and Board detail pages, or when
-  a Web overlay or the keyboard is open. In an online workspace, the host
+  hideTabBar}`. The host hides the bar on detail pages and Settings sub-pages.
+  It also hides the bar when a Web overlay or the keyboard is open. In an online workspace, the host
   keeps the WebView above the keyboard. It sends `dex-native-tab` when the
   Owner selects a tab. Android Back closes the native switcher first. In the
   workspace, the host sends `dex-native-back` when `canGoBack` is true. The Shell
@@ -120,7 +122,7 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   example, Back from Chat opens Bots even if a notification opened Chat from
   Board. A saving dialog takes Back without closing. On a top-level page with
   no overlay, Android performs its default action. On a Settings sub-page,
-  Android Back opens Settings → General.
+  the visible Back link and Android Back return to `/settings`.
 - **Native appearance:** The ready Shell sends `{op: "appearance", value}`
   with `light`, `dark`, or `system`. It sends the choice again when the Owner
   changes it or Android installs the page token. Dex applies the choice to

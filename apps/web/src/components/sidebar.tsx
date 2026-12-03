@@ -134,7 +134,7 @@ function Footer({ area, attentionCount }: { area: string | undefined; attentionC
         <Cable size={15} aria-hidden />
         Integrations
       </Link>
-      <Link to="/settings/general" aria-current={area === "settings" ? "page" : undefined} className={link}>
+      <Link to="/settings" aria-current={area === "settings" ? "page" : undefined} className={link}>
         <Settings size={15} aria-hidden />
         Settings
         {errors ? (

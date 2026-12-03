@@ -172,12 +172,16 @@ test("keeps Board, Integrations, and Settings in a fixed navigation footer", asy
   expect(layout.bottom <= layout.height).toBe(true);
   expect(layout.botsScroll).toBe("auto");
 
-  // When the owner opens Integrations from the footer, then it lists shared Skills and MCP servers.
+  // Integrations opens in MCP mode. The Skills control opens the other directory.
   await footer.getByRole("link", "Integrations", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations");
   await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toBeVisible();
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP servers");
+  await screen.getByRole("button", "Skills", { exact: true }).tap();
+  await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
 
@@ -314,9 +318,11 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     await added.getByRole("button", "Done", { exact: true }).tap();
     await expect(screen.getByText(`${serverName}_open`, { exact: true })).toHaveCount(0);
     await app.open(`/b/${id}/integrations`);
-    await expect(screen.getByText(`${serverName}_open`, { exact: true })).toBeVisible();
-    await expect(screen.getByText("Not authorized", { exact: true })).toHaveCount(0);
-    await expect(screen.getByRole("button", "Authorize", { exact: true })).toHaveCount(0);
+    const botOnly = screen.getByRole("listitem").filter({ hasText: `${serverName}_open` });
+
+    await expect(botOnly).toBeVisible();
+    await expect(botOnly.getByText("Not authorized", { exact: true })).toHaveCount(0);
+    await expect(botOnly.getByRole("button", "Authorize", { exact: true })).toHaveCount(0);
 
     // The Bot's Add link opens the global dialog with that Bot selected. Switch to Shared for OAuth.
     await screen.getByRole("link", "Add MCP server", { exact: true }).tap();
@@ -431,9 +437,70 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
   }
 });
 
+test("switches directories without losing the target and searches all presets", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // The add action takes priority over the requested section and owns focus.
+  await app.open("/integrations?section=mcp&add=skill&target=default");
+  const focus = () => browser.evaluate(() => document.activeElement?.id);
+
+  await expect.poll(focus).toBe("skill-catalog-search");
+  await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "MCP servers", { exact: true }).tap();
+  await expect(browser).toHaveURL("/integrations?section=mcp&target=default");
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP servers");
+  await screen.getByRole("heading", "MCP servers", { exact: true }).press("Tab");
+  await expect.poll(focus).toBe("mcp-catalog-search");
+
+  const calendar = screen.getByRole("button", "Add Google Calendar", { exact: true });
+  const search = screen.getByLabel("Search MCP Registry", { exact: true });
+
+  await screen.getByRole("button", "Work", { exact: true }).tap();
+  await expect(calendar).toHaveCount(0);
+  await search.fill("Google Calendar");
+  await expect(calendar).toBeVisible();
+  await search.fill("");
+  await screen.getByRole("button", "All", { exact: true }).tap();
+  await screen.getByRole("button", "View all Google Workspace presets", { exact: true }).tap();
+  await expect(calendar).toBeVisible();
+  await expect
+    .poll(() => browser.evaluate(() => document.activeElement?.textContent))
+    .toBe("Google Workspace");
+  await screen.getByRole("button", /^Configured/).tap();
+  await expect(calendar).toHaveCount(0);
+
+  await app.open("/integrations?section=mcp&target=");
+  await screen.getByRole("button", "Skills", { exact: true }).tap();
+  await expect(browser).toHaveURL("/integrations?section=skills&target=");
+});
+
+test("returns focus to the MCP dialog trigger or the directory heading", async ({ app, browser, screen }) => {
+  await app.open("/integrations?section=mcp");
+
+  const focusedLabel = () =>
+    browser.evaluate(
+      () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.trim(),
+    );
+
+  const dialog = screen.getByRole("dialog", "Add MCP server");
+
+  await screen.getByRole("button", "Add Notion", { exact: true }).click();
+  await dialog.getByRole("button", "Cancel", { exact: true }).click();
+  await expect.poll(focusedLabel).toBe("Add Notion");
+  await screen.getByRole("button", "Add MCP server", { exact: true }).click();
+  await dialog.press("Escape");
+  await expect.poll(focusedLabel).toBe("Add MCP server");
+  await app.open("/integrations?add=mcp&target=default");
+  await dialog.getByRole("button", "Cancel", { exact: true }).click();
+  await expect(browser).toHaveURL("/integrations");
+  await expect.poll(focusedLabel).toBe("MCP servers");
+});
+
 test("refreshes shared skills when returning to Integrations", async ({ app, browser, screen }) => {
   // Given a cached empty inventory, leave Integrations without reloading the app.
-  await app.open("/integrations");
+  await app.open("/integrations?section=skills");
   await expect(screen.getByText("No shared skills yet.", { exact: true })).toBeVisible();
   const { origin } = new URL(await browser.url());
   const dataDir = resolve(process.env.DEX_E2E_DATA_DIR || ".e2e/data");
@@ -455,6 +522,7 @@ test("refreshes shared skills when returning to Integrations", async ({ app, bro
     // When a skill appears in the shared store, then the sidebar return shows it.
     await writeFile(join(skill, "SKILL.md"), "---\ndescription: Shared skill added during the test\n---\n");
     await footer.getByRole("link", "Integrations", { exact: true }).tap();
+    await screen.getByRole("button", "Skills", { exact: true }).tap();
     await expect(screen.getByText(basename(skill), { exact: true })).toBeVisible();
   } finally {
     await rm(skill, { recursive: true, force: true });
@@ -554,11 +622,22 @@ test("blocks an unavailable target and installs a skill in a new Bot Session", a
     await search.fill("pdf");
     await screen.getByRole("button", "Load more skills", { exact: true }).tap();
     await expect(screen.getByText("PDF forms", { exact: true })).toBeVisible();
+    await browser.route(
+      "https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md",
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/plain; charset=utf-8",
+          body: "---\nname: pdf\n---\n\n# PDF tools\n\nExtract tables and text from PDF files.\n",
+        });
+      },
+    );
     await screen.getByRole("button", "Install PDF tools", { exact: true }).tap();
     const skill = screen.getByRole("dialog", "Install PDF tools");
-    await expect(skill.getByLabel("Bot", { exact: true })).toHaveValue(botId);
-    await expect(skill.getByLabel("Install level", { exact: true })).toHaveValue("agent");
-    await skill.getByLabel("Directory name", { exact: true }).fill("pdf-reviewed");
+    await expect(skill.getByLabel("Target", { exact: true })).toHaveValue(botId);
+    await expect(skill.getByLabel("Install level", { exact: true })).toHaveCount(0);
+    await expect(skill.getByLabel("Directory name", { exact: true })).toHaveCount(0);
+    await expect(skill.getByText("Extract tables and text from PDF files.", { exact: true })).toBeVisible();
 
     // When the Owner starts the install, then the new Session has the submitted review prompt.
     await skill.getByRole("button", "Start install", { exact: true }).tap();
@@ -576,7 +655,7 @@ test("blocks an unavailable target and installs a skill in a new Bot Session", a
       return history.items?.find((item) => item.kind === "user")?.text ?? "";
     };
 
-    await expect.poll(readPrompt).toContain("pdf-reviewed");
+    await expect.poll(readPrompt).toContain('"level":"agent"');
     const prompt = await readPrompt();
     expect(prompt).toContain("https://github.com/anthropics/skills/tree/main/skills/pdf");
     expect(prompt).toContain("Owner confirms in this Session");
@@ -611,6 +690,9 @@ test("prefills an official MCP preset and adds a registry server with a vault he
     const addedPreset = screen.getByRole("dialog", "Added notion");
     await expect(addedPreset.getByRole("button", "Authorize", { exact: true })).toBeVisible();
     await addedPreset.getByRole("button", "Done", { exact: true }).tap();
+    await expect
+      .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
+      .toBe("Add Notion");
 
     // The Owner does not start OAuth. The only MCP endpoint contacted is local.
     await screen.getByLabel("Search MCP Registry", { exact: true }).fill("fixture");

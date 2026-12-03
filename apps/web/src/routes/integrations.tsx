@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
@@ -18,6 +18,7 @@ import type { McpServerInput, SharedIntegrations, SkillCatalogEntry } from "../a
 import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Input, RadioSegments, Select } from "../components/form";
+import { MarkdownBody } from "../components/markdown-body";
 import { FramedPage, Note } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
@@ -30,17 +31,16 @@ import {
   type McpHeaderDraft,
 } from "../lib/mcp-declaration";
 import { errorText, refreshSessions } from "../lib/queries";
-import { buildSkillInstallPrompt, validSkillDirectory } from "../lib/skill-install";
+import {
+  buildSkillInstallPrompt,
+  skillRawMarkdownUrl,
+  skillSource,
+  stripSkillFrontmatter,
+} from "../lib/skill-install";
 import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpCatalog, SkillCatalog } from "./integration-catalogs";
-import {
-  Configuration,
-  IntegrationSections,
-  McpServerStatus,
-  useAuthorizeMcp,
-  type IntegrationSection,
-} from "./skills";
+import { Configuration, McpServerStatus, useAuthorizeMcp, type IntegrationSection } from "./skills";
 
 const vaultName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -48,30 +48,89 @@ type AddIntegration = "mcp" | "skill";
 
 export type IntegrationsSearch = { section?: IntegrationSection; add?: AddIntegration; target?: string };
 
+const directoryModes = [
+  { section: "mcp", label: "MCP servers" },
+  { section: "skills", label: "Skills" },
+] as const;
+
 export function IntegrationsPage({
   section,
   add,
   target,
+  onSectionChange,
   onAdd,
   onClose,
 }: IntegrationsSearch & {
-  onAdd: (kind: AddIntegration) => void;
+  onSectionChange: (section: IntegrationSection) => void;
+  onAdd: () => void;
   onClose: () => void;
 }) {
+  const mode = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
   const query = useQuery({ ...getSharedIntegrationsOptions(), refetchOnMount: "always" });
   const [install, setInstall] = useState<SkillCatalogEntry>();
   const [draft, setDraft] = useState<McpDraft>();
 
-  function openMcp(prefill?: McpDraft) {
+  const mcpHeading = useRef<HTMLHeadingElement>(null);
+  const skillsHeading = useRef<HTMLHeadingElement>(null);
+  const previousAdd = useRef(add);
+  const mcpTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const closedMcp = previousAdd.current === "mcp" && !add;
+    previousAdd.current = add;
+
+    if (closedMcp && mcpTrigger.current) {
+      mcpTrigger.current = null;
+
+      return;
+    }
+
+    if (add) return;
+
+    const targetHeading = mode === "skills" ? skillsHeading : mcpHeading;
+    const frame = requestAnimationFrame(() => targetHeading.current?.focus());
+
+    return () => cancelAnimationFrame(frame);
+  }, [add, mode]);
+
+  function openMcp(trigger: HTMLButtonElement, prefill?: McpDraft) {
+    mcpTrigger.current = trigger;
     setDraft(prefill);
-    onAdd("mcp");
+    onAdd();
   }
 
   return (
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
-      description="Find and add skills and MCP servers for all Bots or for one Bot."
+      description="Find skills and MCP servers for all Bots or for one Bot."
+      wide
+      toolbar={
+        <div
+          role="group"
+          aria-label="Integration type"
+          className="grid w-full grid-cols-2 gap-0.5 rounded-card bg-accent p-0.5 sm:inline-flex sm:w-auto"
+        >
+          {directoryModes.map(({ section: next, label }) => (
+            <button
+              key={next}
+              type="button"
+              aria-pressed={mode === next}
+              className="flex h-8 items-center justify-center rounded-control px-3 text-[13px] whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card sm:h-7 sm:text-[12.5px]"
+              onClick={() => onSectionChange(next)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      }
+      actions={
+        mode === "mcp" ? (
+          <Button size="sm" onClick={(event) => openMcp(event.currentTarget)}>
+            <Plus aria-hidden /> Add MCP server
+          </Button>
+        ) : undefined
+      }
     >
       {query.isError ? (
         <Failure
@@ -80,37 +139,26 @@ export function IntegrationsPage({
           retry={() => void query.refetch()}
         />
       ) : null}
-      {query.data ? (
-        <>
-          <Configuration extensions={{ warnings: query.data.errors, errors: [] }} />
-          <IntegrationSections
-            {...query.data}
-            section={add ? undefined : section}
-            skillAction={
-              <Button
-                size="sm"
-                onClick={() => {
-                  if (add === "skill") document.getElementById("skill-catalog-search")?.focus();
-                  else onAdd("skill");
-                }}
-              >
-                <Plus aria-hidden /> Add skill
-              </Button>
-            }
-            mcpAction={
-              <Button size="sm" onClick={() => openMcp()}>
-                <Plus aria-hidden /> Add MCP server
-              </Button>
-            }
-            skillCatalog={<SkillCatalog focus={add === "skill"} onInstall={setInstall} />}
-            mcpCatalog={<McpCatalog onAdd={openMcp} />}
-          />
-        </>
-      ) : query.isPending ? (
-        <Loading />
-      ) : null}
+      {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
+      {query.isPending ? <Loading /> : null}
+      {mode === "mcp" ? (
+        <McpCatalog heading={mcpHeading} servers={query.data?.servers} onAdd={openMcp} />
+      ) : (
+        <SkillCatalog
+          heading={skillsHeading}
+          shared={query.data?.skills}
+          focus={add === "skill"}
+          onInstall={setInstall}
+        />
+      )}
       {add === "mcp" ? (
-        <AddMcpServerDialog key={target} initialTarget={target} draft={draft} onClose={onClose} />
+        <AddMcpServerDialog
+          key={target}
+          initialTarget={target}
+          draft={draft}
+          onClose={onClose}
+          finalFocus={mcpTrigger}
+        />
       ) : null}
       {install ? (
         <InstallSkillDialog
@@ -188,14 +236,68 @@ function TargetField({ target, disabled }: { target: ReturnType<typeof useTarget
   );
 }
 
+const maxSkillPreviewBytes = 256 * 1024;
+
+function SkillMarkdownPreview({ sourceUrl }: { sourceUrl: string }) {
+  const source = skillSource(sourceUrl);
+  const rawUrl = skillRawMarkdownUrl(sourceUrl);
+
+  const preview = useQuery({
+    queryKey: ["skillPreview", rawUrl],
+    enabled: !!rawUrl,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(rawUrl!, { signal, credentials: "omit" });
+
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      const text = await response.text();
+
+      return text.length > maxSkillPreviewBytes ? `${text.slice(0, maxSkillPreviewBytes)}\n\n…` : text;
+    },
+  });
+
+  const body = preview.data ? stripSkillFrontmatter(preview.data) : "";
+
+  return (
+    <div className="overflow-hidden rounded-card border border-border bg-muted/20">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <span className="font-mono text-[12px] font-medium text-foreground">SKILL.md</span>
+        {source ? (
+          <a
+            href={source}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[12px] text-muted-foreground underline hover:text-foreground"
+          >
+            View on GitHub
+          </a>
+        ) : null}
+      </div>
+      <div className="max-h-72 overflow-y-auto px-3.5 py-3">
+        {preview.isPending ? (
+          <p role="status" className="text-[12.5px] text-muted-foreground">
+            Loading SKILL.md…
+          </p>
+        ) : preview.isError ? (
+          <p className="text-[12.5px] text-muted-foreground">Could not load SKILL.md preview.</p>
+        ) : body ? (
+          <MarkdownBody content={body} />
+        ) : (
+          <p className="text-[12.5px] text-muted-foreground">SKILL.md is empty.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function InstallSkillDialog({
   initialTarget,
   onClose,
   skill,
 }: AddDialogProps & { skill: SkillCatalogEntry }) {
   const target = useTarget(initialTarget);
-  const [level, setLevel] = useState<"dex" | "agent">(initialTarget ? "agent" : "dex");
-  const [name, setName] = useState("");
   const navigate = useNavigate();
 
   const [attempt, setAttempt] = useState<{
@@ -204,6 +306,9 @@ function InstallSkillDialog({
     messageId: string;
     text: string;
   }>();
+
+  const level: "dex" | "agent" = target.bot ? "agent" : "dex";
+  const reviewBot = target.bot ?? target.bots.find((bot) => bot.id === "default") ?? target.bots[0];
 
   const install = useMutation({
     mutationFn: async (botId: string) => {
@@ -214,7 +319,6 @@ function InstallSkillDialog({
           sourceUrl: skill.sourceUrl,
           directoryPath: skill.directoryPath,
           level,
-          name: name.trim(),
         });
 
         const { data } = await createBotSession({ path: { botId }, throwOnError: true });
@@ -235,14 +339,7 @@ function InstallSkillDialog({
   });
 
   const locked = install.isPending || !!attempt;
-
-  const nameError =
-    name.trim() && !validSkillDirectory(name.trim())
-      ? "Use one directory name with letters, digits, dots, - or _."
-      : undefined;
-
-  const unavailable = !!target.selected && !target.bot && !target.checking && target.list.isSuccess;
-  const canStart = !!target.bot && target.valid && !nameError && !install.isPending;
+  const canStart = !!reviewBot && target.valid && !install.isPending;
   const failedSession = install.isError ? attempt : undefined;
 
   return (
@@ -268,78 +365,17 @@ function InstallSkillDialog({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!canStart || !target.bot) return;
+          if (!canStart || !reviewBot) return;
 
-          install.mutate(target.bot.id, {
+          install.mutate(reviewBot.id, {
             onSuccess: (params) => {
               void navigate({ to: "/b/$botId/s/$sessionId", params });
             },
           });
         }}
       >
-        <Field
-          label="Bot"
-          hint="This Bot runs the review on its Runner."
-          error={unavailable ? "This Bot is not available. Choose a Bot." : undefined}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              value={target.bot?.id ?? ""}
-              disabled={locked}
-              onChange={(event) => target.setSelected(event.target.value || undefined)}
-              required
-            >
-              <option value="" disabled>
-                {target.checking ? "Loading Bots…" : "Choose a Bot"}
-              </option>
-              {target.bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {bot.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        {target.list.isError ? (
-          <Failure
-            title="Could not load Bots"
-            error={target.list.error}
-            retry={() => void target.list.refetch()}
-          />
-        ) : null}
-        <Field label="Install level">
-          {({ id }) => (
-            <Select
-              id={id}
-              value={level}
-              disabled={locked}
-              onChange={(event) => setLevel(event.target.value === "agent" ? "agent" : "dex")}
-            >
-              <option value="dex">Shared (all Bots)</option>
-              <option value="agent">This Bot only</option>
-            </Select>
-          )}
-        </Field>
-        <Field
-          label="Directory name"
-          hint="Optional. Keep the original directory name if blank."
-          error={nameError}
-        >
-          {({ id, describedBy, invalid }) => (
-            <Input
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={invalid || undefined}
-              autoComplete="off"
-              value={name}
-              disabled={locked}
-              onChange={(event) => setName(event.target.value)}
-            />
-          )}
-        </Field>
+        <TargetField target={target} disabled={locked} />
+        <SkillMarkdownPreview sourceUrl={skill.sourceUrl} />
         {install.isError ? (
           <Failure title="Could not start the install" error={install.error}>
             {failedSession ? (
@@ -371,7 +407,15 @@ const authOptions = [
 
 type HeaderRow = McpHeaderDraft & { id: string };
 
-function AddMcpServerDialog({ initialTarget, onClose, draft }: AddDialogProps & { draft?: McpDraft }) {
+function AddMcpServerDialog({
+  initialTarget,
+  onClose,
+  draft,
+  finalFocus,
+}: AddDialogProps & {
+  draft?: McpDraft;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+}) {
   const target = useTarget(initialTarget);
   const client = useQueryClient();
   const google = draft?.auth === "oauth-client" ? draft : undefined;
@@ -420,7 +464,7 @@ function AddMcpServerDialog({ initialTarget, onClose, draft }: AddDialogProps & 
     scope.trim() ? "scope" : "",
   ].filter(Boolean);
 
-  if (added) return <AddedMcpServer added={added} onClose={onClose} />;
+  if (added) return <AddedMcpServer added={added} onClose={onClose} finalFocus={finalFocus} />;
 
   const headerError = auth === "header" ? checkMcpHeaders(headers) : undefined;
 
@@ -489,6 +533,7 @@ function AddMcpServerDialog({ initialTarget, onClose, draft }: AddDialogProps & 
   return (
     <Modal
       title="Add MCP server"
+      finalFocus={finalFocus}
       description="Add a Streamable HTTP server for all Bots or for one Bot."
       pending={saving}
       onClose={onClose}
@@ -754,7 +799,15 @@ function McpHeaderFields({
 /**
  * The POST confirms the save. A fresh read supplies status for the target used at submit time.
  */
-function AddedMcpServer({ added, onClose }: { added: Added; onClose: () => void }) {
+function AddedMcpServer({
+  added,
+  onClose,
+  finalFocus,
+}: {
+  added: Added;
+  onClose: () => void;
+  finalFocus: RefObject<HTMLButtonElement | null>;
+}) {
   const { bot } = added;
 
   const integrations = useQuery({
@@ -781,6 +834,7 @@ function AddedMcpServer({ added, onClose }: { added: Added; onClose: () => void 
   return (
     <Modal
       title={`Added ${added.name}`}
+      finalFocus={finalFocus}
       description={
         bot
           ? `Saved for ${bot.name}. Other Bots do not change.`

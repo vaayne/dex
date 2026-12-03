@@ -17,8 +17,8 @@ import type { SystemStatus, SystemUpdateChannel } from "../api/generated/types.g
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { RadioSegments } from "../components/form";
-import { Facts, FramedPage, Mono, Note, Panel, Section } from "../components/page";
-import { GlobalSettingsSwitcher } from "../components/settings-switcher";
+import { Facts, Mono, Note, Panel, Section } from "../components/page";
+import { SettingsPage } from "../components/settings-switcher";
 import { ThemeToggle } from "../components/theme";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -224,11 +224,10 @@ export function AboutPage() {
     reconnecting || checkUpdate.isPending || sys?.state === "checking" || isActiveOperation(sys?.state);
 
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/about"
       title="About"
       description="Server status, upgrades, backups, and recent logs."
-      toolbar={<GlobalSettingsSwitcher page="/settings/about" />}
     >
       <Section title="Appearance" caption="Applies to this browser.">
         <ThemeToggle />
@@ -628,6 +627,6 @@ export function AboutPage() {
           onConfirm={() => upgrade.mutate({ body: { version: sys.latest?.tag, force: false } })}
         />
       ) : null}
-    </FramedPage>
+    </SettingsPage>
   );
 }

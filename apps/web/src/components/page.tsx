@@ -111,9 +111,11 @@ export const InPaneContext = createContext(false);
 export function MainPane({
   children,
   headerTitle = "dex",
+  sideNavigation,
 }: {
   children: ReactNode;
   headerTitle?: ReactNode;
+  sideNavigation?: ReactNode;
 }) {
   if (useContext(InPaneContext))
     return <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>;
@@ -121,7 +123,11 @@ export function MainPane({
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
       <PageHeader title={headerTitle} />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+      {/* Keep the content mounted when the native host takes control of navigation. */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {sideNavigation}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+      </div>
     </section>
   );
 }
@@ -135,6 +141,7 @@ type PageProps = {
   actions?: ReactNode;
   /** A control that switches between the pages of this area, shown above the content. */
   toolbar?: ReactNode;
+  sideNavigation?: ReactNode;
   /** A page with two columns needs the wide measure. Single-column pages stay narrow to read. */
   wide?: boolean;
   children?: ReactNode;
@@ -155,14 +162,15 @@ export function FramedPage(props: PageProps) {
     badge,
     actions,
     toolbar,
+    sideNavigation,
     wide,
     children,
     headerTitle = "Settings",
   } = props;
 
   return (
-    <MainPane headerTitle={headerTitle}>
-      <div className={cn("w-full px-6 py-8", wide ? "max-w-[1120px]" : "max-w-[816px]")}>
+    <MainPane headerTitle={headerTitle} sideNavigation={sideNavigation}>
+      <div className={cn("w-full px-4 py-5 sm:px-6 sm:py-8", wide ? "max-w-[1120px]" : "max-w-[816px]")}>
         <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
             {eyebrow ? <div className="mb-2 text-[12px] text-muted-foreground">{eyebrow}</div> : null}

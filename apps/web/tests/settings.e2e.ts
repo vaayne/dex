@@ -40,11 +40,23 @@ afterEach(async ({ browser }) => {
 });
 
 test("navigates Global Settings and saves an SSH Runner", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/settings");
   await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
   expect(new URL(await browser.url()).pathname).toBe("/settings/general");
 
   const pages = screen.getByRole("navigation", "Settings pages", { exact: true });
+  await expect(pages.getByRole("link")).toHaveCount(7);
+  await expect(pages.getByRole("link", "General", { exact: true })).toHaveAttribute("aria-current", "page");
+  expect(
+    await browser.evaluate(() => {
+      const nav = document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect();
+      const title = document.getElementById("page-title")!.getBoundingClientRect();
+
+      return nav.right <= title.left && nav.bottom > title.top;
+    }),
+  ).toBe(true);
+  await expect(screen.getByRole("button", "System mode")).toBeVisible();
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
   await screen.getByRole("heading", "Connections", { exact: true }).waitFor();
@@ -84,6 +96,17 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
   await app.open("/settings/integrations");
   await expect(browser).toHaveURL("/settings/plugins");
+});
+
+test("keeps all Settings pages available in a narrow browser", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/settings");
+  await expect(browser).toHaveURL("/settings/general");
+  await expect(screen.getByRole("button", /^Open navigation/)).toBeVisible();
+  const pages = screen.getByRole("navigation", "Settings pages");
+  await expect(pages.getByRole("link")).toHaveCount(7);
+  await pages.getByRole("link", "About", { exact: true }).click();
+  await expect(browser).toHaveURL("/settings/about");
 });
 
 test("opens the four Bot settings pages", async ({ app, browser, screen }) => {

@@ -1,32 +1,29 @@
 import { Vault } from "../components/vault";
 import { Runners } from "../components/runners";
 import { OnePasswordSettings } from "../components/one-password";
-import { FramedPage } from "../components/page";
-import { GlobalSettingsSwitcher } from "../components/settings-switcher";
+import { SettingsPage } from "../components/settings-switcher";
 
 export function RunnersPage() {
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/runners"
       title="Runners"
-      toolbar={<GlobalSettingsSwitcher page="/settings/runners" />}
       description="Choose where bots run tools: locally, on a machine, or in a sandbox."
     >
       <Runners />
-    </FramedPage>
+    </SettingsPage>
   );
 }
 
 export function SharedSecretsPage() {
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/secrets"
       title="Secrets"
-      toolbar={<GlobalSettingsSwitcher page="/settings/secrets" />}
       description="Manage shared Vault secrets and 1Password. Set values for one bot in its own Secrets page."
     >
       <Vault target={{ scope: "dex" }} />
       <OnePasswordSettings />
-    </FramedPage>
+    </SettingsPage>
   );
 }

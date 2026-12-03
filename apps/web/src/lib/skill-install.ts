@@ -13,6 +13,18 @@ export function skillSource(value: string): string | undefined {
   return value;
 }
 
+export function skillRawMarkdownUrl(value: string): string | undefined {
+  const source = skillSource(value);
+
+  if (!source) return undefined;
+
+  return `${source.replace(/\/$/, "").replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/tree\//, "https://raw.githubusercontent.com/$1/")}/SKILL.md`;
+}
+
+export function stripSkillFrontmatter(markdown: string): string {
+  return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "").trim();
+}
+
 export function validSkillDirectory(name: string): boolean {
   return /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(name) && !/\s/.test(name);
 }

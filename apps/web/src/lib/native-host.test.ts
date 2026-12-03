@@ -3,6 +3,7 @@ import { syncSavedNativeAppearance } from "../components/theme";
 import {
   closeTopNativeOverlay,
   mobileParentRoute,
+  mobileTabRoutes,
   supportsNativeMobileTabs,
   decodeNativeShare,
   nativeStatus,
@@ -84,17 +85,22 @@ test.each([
   expect(supportsNativeMobileTabs(userAgent)).toBe(supported);
 });
 
+test("the native Settings tab opens its index", () => {
+  expect(mobileTabRoutes.settings).toBe("/settings");
+});
+
 test.each([
   ["/bots", null],
   ["/board", null],
   ["/integrations", null],
   ["/settings", null],
-  ["/settings/general", null],
+  ["/settings/general", { to: "/settings", label: "Settings" }],
+  ["/settings/about", { to: "/settings", label: "Settings" }],
   ["/b/default", { to: "/bots", label: "Bots" }],
   ["/b/default/s/17/", { to: "/b/default", label: "Chat" }],
   ["/board/DEX-17", { to: "/board", label: "Board" }],
   ["/board/results/17", { to: "/board", label: "Board" }],
-  ["/settings/providers", { to: "/settings/general", label: null }],
+  ["/settings/providers", { to: "/settings", label: "Settings" }],
 ])("uses the same mobile Back destination from %s", (path, parent) => {
   expect(mobileParentRoute(path)).toEqual(parent);
 });

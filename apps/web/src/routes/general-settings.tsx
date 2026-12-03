@@ -16,11 +16,11 @@ import { queryClient } from "../lib/queries";
 import { Failure, Loading } from "../components/feedback";
 import { Select } from "../components/form";
 import { ModelPicker } from "../components/model-picker";
-import { FramedPage, Note, Panel, Section, ShellContext } from "../components/page";
-import { GlobalSettingsSwitcher } from "../components/settings-switcher";
+import { Note, Panel, Section, ShellContext } from "../components/page";
+import { SettingsPage } from "../components/settings-switcher";
+import { AppearanceSegments } from "../components/theme";
 import { ThinkingPicker } from "../components/thinking-picker";
 import { Button } from "../components/ui/button";
-import { WorkspaceSwitcher } from "../components/workspace-settings";
 
 function Chevron() {
   return (
@@ -74,17 +74,14 @@ export function GeneralSettingsPage() {
   }
 
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/general"
       title="General"
-      toolbar={<GlobalSettingsSwitcher page="/settings/general" />}
       description="New bots copy these settings from the default bot. Existing bots keep their own settings."
     >
-      {nativeMobileTabs ? (
-        <Section title="Workspace">
-          <Panel>
-            <WorkspaceSwitcher className="p-2" />
-          </Panel>
+      {!nativeMobileTabs ? (
+        <Section title="Appearance">
+          <AppearanceSegments />
         </Section>
       ) : null}
       {settings.isPending || template.isPending ? (
@@ -100,7 +97,7 @@ export function GeneralSettingsPage() {
       ) : defaults && settings.data ? (
         <Section title="Bot defaults" caption="The default bot uses them, and a new bot starts with a copy.">
           <Panel>
-            <div className="flex flex-wrap items-center gap-3 px-4 py-3.5">
+            <div className="flex flex-col items-stretch gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-medium text-foreground">
                   {defaults.modelId ? `Default model: ${primary?.label}` : "No default model"}
@@ -138,7 +135,7 @@ export function GeneralSettingsPage() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
+            <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-medium text-foreground">
                   Thinking: {thinkingNames[defaults.thinkingLevel]}
@@ -176,7 +173,7 @@ export function GeneralSettingsPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
+            <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-medium text-foreground">
                   {defaults.fallbackModelId ? `Fallback model: ${fallback?.label}` : "No fallback model"}
@@ -224,7 +221,7 @@ export function GeneralSettingsPage() {
             </div>
 
             <div className="border-t border-border px-4 py-3.5">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <label htmlFor="default-runner" className="text-[14px] font-medium text-foreground">
                     Default Runner
@@ -245,7 +242,7 @@ export function GeneralSettingsPage() {
                   aria-label="Default Runner"
                   aria-describedby="default-runner-hint"
                   aria-invalid={save.isError || missingEnv}
-                  className="w-full sm:w-[220px]"
+                  className="w-full rounded-control sm:w-[220px]"
                   value={defaults.runnerId}
                   disabled={save.isPending || runners.isPending}
                   onChange={(event) => {
@@ -295,6 +292,6 @@ export function GeneralSettingsPage() {
           </Panel>
         </Section>
       ) : null}
-    </FramedPage>
+    </SettingsPage>
   );
 }

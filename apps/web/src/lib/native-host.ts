@@ -33,7 +33,7 @@ export const mobileTabRoutes = {
   bots: "/bots",
   board: "/board",
   integrations: "/integrations",
-  settings: "/settings/general",
+  settings: "/settings",
 } as const;
 
 export type MobileTab = keyof typeof mobileTabRoutes;
@@ -51,7 +51,7 @@ export function mobileParentRoute(path: string, botName?: string): MobileParent 
     case "board":
       return { to: "/board", label: "Board" };
     case "settings":
-      return id === "general" ? null : { to: "/settings/general", label: null };
+      return { to: "/settings", label: "Settings" };
     default:
       return null;
   }

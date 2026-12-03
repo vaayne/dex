@@ -58,20 +58,51 @@ export function useSystemTheme(shellReady: boolean) {
   }, []);
 }
 
-/** Three choices keep the stored browser preference explicit while preserving the existing compact control. */
-export function ThemeToggle() {
-  const selected = useSyncExternalStore(subscribe, choice, (): ThemeChoice => "system");
-  const options: Array<{ value: ThemeChoice; label: string; icon: typeof Sun }> = [
-    { value: "light", label: "Light mode", icon: Sun },
-    { value: "system", label: "System mode", icon: Monitor },
-    { value: "dark", label: "Dark mode", icon: Moon },
-  ];
+function useThemeChoice() {
+  return useSyncExternalStore(subscribe, choice, (): ThemeChoice => "system");
+}
 
-  function pick(next: ThemeChoice) {
-    localStorage.setItem(key, next);
-    apply(isDarkFor(next));
-    syncNativeAppearance(next);
-  }
+function setThemeChoice(next: ThemeChoice) {
+  localStorage.setItem(key, next);
+  apply(isDarkFor(next));
+  syncNativeAppearance(next);
+}
+
+const themeOptions = [
+  { value: "system", label: "System", icon: Monitor },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+] as const;
+
+export function AppearanceSegments() {
+  const selected = useThemeChoice();
+
+  return (
+    <div
+      role="group"
+      aria-label="Appearance"
+      className="grid w-full grid-cols-3 gap-0.5 rounded-control bg-accent p-0.5 sm:inline-grid sm:w-auto"
+    >
+      {themeOptions.map(({ value, label, icon: Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-label={`${label} mode`}
+          aria-pressed={selected === value}
+          onClick={() => setThemeChoice(value)}
+          className="flex min-h-10 items-center justify-center gap-1.5 rounded-control px-3 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card"
+        >
+          <Icon className="size-3.5" aria-hidden />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ThemeToggle() {
+  const selected = useThemeChoice();
+  const [followSystem, light, dark] = themeOptions;
 
   return (
     <div
@@ -79,13 +110,13 @@ export function ThemeToggle() {
       aria-label="Theme"
       className="relative inline-grid h-9 shrink-0 grid-cols-3 items-center rounded-none bg-card p-0.5"
     >
-      {options.map(({ value, label, icon: Icon }) => (
+      {[light, followSystem, dark].map(({ value, label, icon: Icon }) => (
         <button
           key={value}
           type="button"
-          aria-label={label}
+          aria-label={`${label} mode`}
           aria-pressed={selected === value}
-          onClick={() => pick(value)}
+          onClick={() => setThemeChoice(value)}
           className={`relative z-10 flex size-8 items-center justify-center rounded-none transition-colors duration-150 ${selected === value ? "text-foreground" : "text-muted-foreground hover:text-muted-foreground"}`}
         >
           <Icon size={13} aria-hidden />

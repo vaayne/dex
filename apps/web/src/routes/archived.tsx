@@ -4,18 +4,17 @@ import { queryClient, refreshSessions } from "../lib/queries";
 import { refreshAutomationResults } from "../lib/automation-results";
 import { useApp } from "../lib/app-state";
 import { Failure, Loading } from "../components/feedback";
-import { Empty, FramedPage, Panel, Section } from "../components/page";
-import { GlobalSettingsSwitcher } from "../components/settings-switcher";
+import { Empty, Panel, Section } from "../components/page";
+import { SettingsPage } from "../components/settings-switcher";
 import { Button } from "../components/ui/button";
 
 export function ArchivedPage() {
   const archived = useQuery(listArchivedBotsOptions());
 
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/archived"
       title="Archived bots"
-      toolbar={<GlobalSettingsSwitcher page="/settings/archived" />}
       description="An archived bot is hidden. Its channels are stopped and its automations are paused. Its sessions, memory and settings stay. Restore a bot to use it again."
     >
       {archived.data ? (
@@ -45,7 +44,7 @@ export function ArchivedPage() {
       ) : (
         <Loading />
       )}
-    </FramedPage>
+    </SettingsPage>
   );
 }
 

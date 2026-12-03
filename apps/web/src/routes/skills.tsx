@@ -24,6 +24,7 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { BotSettingsSwitcher } from "../components/settings-switcher";
 import { Vault } from "../components/vault";
+import { cn } from "../lib/utils";
 
 export type IntegrationSection = "skills" | "mcp";
 
@@ -192,7 +193,7 @@ function focusHeading(heading: HTMLHeadingElement | null) {
   return () => cancelAnimationFrame(frame);
 }
 
-export function IntegrationSections({
+function IntegrationSections({
   skills,
   servers,
   levels,
@@ -200,16 +201,12 @@ export function IntegrationSections({
   botId,
   skillAction,
   mcpAction,
-  skillCatalog,
-  mcpCatalog,
 }: Pick<BotIntegrations, "skills" | "servers"> & {
   levels?: BotIntegrations["levels"];
   section?: IntegrationSection;
-  botId?: string;
+  botId: string;
   skillAction: ReactNode;
   mcpAction: ReactNode;
-  skillCatalog?: ReactNode;
-  mcpCatalog?: ReactNode;
 }) {
   return (
     <>
@@ -220,9 +217,9 @@ export function IntegrationSections({
       >
         <List
           items={skills.map((skill) => (
-            <SkillRow key={skill.name} skill={skill} botView={!!botId} />
+            <SkillRow key={skill.name} skill={skill} />
           ))}
-          empty={botId ? "No skills available to this Bot." : "No shared skills yet."}
+          empty="No skills available to this Bot."
         />
         {levels?.length ? (
           <details className="mt-3 text-[12.5px] text-muted-foreground">
@@ -236,21 +233,19 @@ export function IntegrationSections({
             </ul>
           </details>
         ) : null}
-        {skillCatalog}
       </Section>
       <Section
         title="MCP servers"
         headingRef={section === "mcp" ? focusHeading : undefined}
-        caption={botId ? "Reload refreshes this Bot's tools and MCP connections when it is idle." : undefined}
+        caption="Reload refreshes this Bot's tools and MCP connections when it is idle."
         action={mcpAction}
       >
         <List
           items={servers.map((server) => (
             <ServerRow key={server.name} server={server} botId={botId} />
           ))}
-          empty={botId ? "No MCP servers available to this Bot." : "No shared MCP servers yet."}
+          empty="No MCP servers available to this Bot."
         />
-        {mcpCatalog}
       </Section>
     </>
   );
@@ -321,12 +316,12 @@ function ManageShared({ section }: { section: IntegrationSection }) {
   );
 }
 
-function SkillRow({ skill: s, botView }: { skill: Skill; botView: boolean }) {
+function SkillRow({ skill: s }: { skill: Skill }) {
   return (
     <li className="px-4 py-3 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-2">
         <Header name={s.name} scope={s.scope} overrides={s.overrides} />
-        {botView && s.scope === "dex" ? <ManageShared section="skills" /> : null}
+        {s.scope === "dex" ? <ManageShared section="skills" /> : null}
       </div>
       <p className={`mt-1 text-[12.5px] ${s.error ? "text-red" : "text-muted-foreground"}`}>
         {s.error ?? s.description}
@@ -394,7 +389,15 @@ export function McpServerStatus({ server: s, botView }: { server: McpServer; bot
   );
 }
 
-function ServerRow({ server: s, botId }: { server: McpServer; botId?: string }) {
+export function ServerRow({
+  server: s,
+  botId,
+  className,
+}: {
+  server: McpServer;
+  botId?: string;
+  className?: string;
+}) {
   const shared = s.scope === "dex";
   // Bot Settings manages only the Bot's own entries. Shared entries are authorized on the global page.
   const canAuthorize = s.oauth && s.state !== "disabled" && !(botId && shared);
@@ -402,7 +405,7 @@ function ServerRow({ server: s, botId }: { server: McpServer; botId?: string }) 
   const authorize = useAuthorizeMcp(botId);
 
   return (
-    <li className="px-4 py-3 [overflow-wrap:anywhere]">
+    <li className={cn("px-4 py-3 [overflow-wrap:anywhere]", className)}>
       <div className="flex flex-wrap items-center gap-2">
         <Header name={s.name} scope={s.scope} overrides={s.overrides} />
         {s.transport ? <Mono>{s.transport}</Mono> : null}

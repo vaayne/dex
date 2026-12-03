@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useNativeBackOverlay } from "../lib/native-host";
 import {
   Dialog,
@@ -15,6 +15,7 @@ export function Modal({
   description,
   pending = false,
   onClose,
+  finalFocus,
   footer,
   children,
 }: {
@@ -22,6 +23,7 @@ export function Modal({
   description?: ReactNode;
   pending?: boolean;
   onClose: () => void;
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   footer: ReactNode;
   children?: ReactNode;
 }) {
@@ -41,6 +43,7 @@ export function Modal({
       <DialogContent
         // Cancel closes the dialog, so it needs no corner button.
         showCloseButton={false}
+        finalFocus={finalFocus}
         className="flex max-h-[92dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-window bg-card p-0 shadow-raised max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none sm:max-w-[520px]"
       >
         <DialogHeader className="border-b border-border px-5 pt-5 pb-4">
