@@ -13,7 +13,7 @@ import { Failure } from "../components/feedback";
 import { Input } from "../components/form";
 import { Button } from "../components/ui/button";
 import { type McpDraft, requiresVault } from "../lib/mcp-declaration";
-import { mcpPresets } from "../lib/mcp-presets";
+import { matchMcpPreset, mcpPresets } from "../lib/mcp-presets";
 import { skillSource } from "../lib/skill-install";
 import { cn } from "../lib/utils";
 import { ServerRow } from "./skills";
@@ -262,9 +262,7 @@ export function McpCatalog({
   const groups = mcpPresets.flatMap(({ group, servers: presets }) => {
     if (!terms && filter !== "All" && filter !== group) return [];
 
-    const matches = presets.filter((preset) =>
-      `${preset.title} ${preset.name} ${preset.description}`.toLowerCase().includes(terms),
-    );
+    const matches = presets.filter((preset) => matchMcpPreset(preset, terms));
 
     return matches.length ? [{ group, matches }] : [];
   });
@@ -331,7 +329,7 @@ export function McpCatalog({
                       requestAnimationFrame(() => document.getElementById(categoryHeadingId(group))?.focus());
                     }}
                   >
-                    View all
+                    {`View all (${matches.length})`}
                   </Button>
                 ) : null}
               </div>
