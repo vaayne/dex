@@ -99,32 +99,31 @@ export function IntegrationsPage({
       title="Integrations"
       description="Find skills and MCP servers for all Bots or for one Bot."
       wide
+      toolbar={
+        <div
+          role="group"
+          aria-label="Integration type"
+          className="grid w-full grid-cols-2 gap-0.5 rounded-card bg-accent p-0.5 sm:inline-flex sm:w-auto"
+        >
+          {directoryModes.map(({ section: next, label }) => (
+            <button
+              key={next}
+              type="button"
+              aria-pressed={mode === next}
+              className="flex h-8 items-center justify-center rounded-control px-3 text-[13px] whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card sm:h-7 sm:text-[12.5px]"
+              onClick={() => onSectionChange(next)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      }
       actions={
-        <>
-          <div
-            role="group"
-            aria-label="Integration type"
-            className="inline-flex gap-0.5 rounded-control bg-accent p-0.5"
-          >
-            {directoryModes.map(({ section: next, label }) => (
-              <Button
-                key={next}
-                size="sm"
-                variant="ghost"
-                aria-pressed={mode === next}
-                className="text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-card"
-                onClick={() => onSectionChange(next)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-          {mode === "mcp" ? (
-            <Button size="sm" onClick={(event) => openMcp(event.currentTarget)}>
-              <Plus aria-hidden /> Add MCP server
-            </Button>
-          ) : null}
-        </>
+        mode === "mcp" ? (
+          <Button size="sm" onClick={(event) => openMcp(event.currentTarget)}>
+            <Plus aria-hidden /> Add MCP server
+          </Button>
+        ) : undefined
       }
     >
       {query.isError ? (
