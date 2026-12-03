@@ -9,8 +9,9 @@
     "tags": ["git", "code", "pr", "issues", "actions", "repo", "pat"],
     "desc": "Access GitHub repositories, issues, pull requests, code search, and Actions workflows.",
     "desc_zh": "访问 GitHub 仓库、Issue、Pull Request、代码检索与 Actions 工作流。",
-    "setupHint": "Use a GitHub Personal Access Token (apiKey or Authorization: Bearer ghp_...). GitHub MCP does not support OAuth auto-registration. To use OAuth, select OAuth 2.1 (Pre-registered) with your GitHub OAuth App credentials.",
-    "setupHint_zh": "使用 GitHub Personal Access Token（apiKey 或 Authorization: Bearer ghp_...）。GitHub MCP 不支持 OAuth 自动注册。如需使用 OAuth，请选择「OAuth 2.1（预注册应用）」并填写 GitHub OAuth App 凭据。"
+    "setupHint": "Use a GitHub Personal Access Token, or switch to Browser OAuth with a pre-registered GitHub OAuth app in Advanced options.",
+    "setupHint_zh": "使用 GitHub Personal Access Token，或切换为 Browser OAuth 并在 Advanced options 中填写预注册的 GitHub OAuth App 凭据。",
+    "tokenLabel": "Personal access token"
   },
   {
     "id": "linear",
@@ -73,6 +74,117 @@
     "desc_zh": "管理 Neon Serverless Postgres 数据库分支、Schema 与 SQL 查询。"
   },
   {
+    "id": "gmail",
+    "name": "Gmail",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
+    "tags": ["google", "workspace", "email", "mail"],
+    "desc": "Find, draft, and organize email.",
+    "desc_zh": "检索、起草和整理 Gmail 邮件。",
+    "productApi": "gmail.googleapis.com"
+  },
+  {
+    "id": "google-drive",
+    "name": "Google Drive",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://drivemcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
+    "tags": ["google", "workspace", "files", "storage"],
+    "desc": "Find and manage files in Drive.",
+    "desc_zh": "查找和管理 Google Drive 云端文件。",
+    "productApi": "drive.googleapis.com"
+  },
+  {
+    "id": "google-docs",
+    "name": "Google Docs",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://docsmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/documents.readonly https://www.googleapis.com/auth/documents",
+    "tags": ["google", "workspace", "documents", "docs"],
+    "desc": "Read and edit documents.",
+    "desc_zh": "读取和编辑 Google 文档。",
+    "productApi": "docs.googleapis.com"
+  },
+  {
+    "id": "google-sheets",
+    "name": "Google Sheets",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/spreadsheets",
+    "tags": ["google", "workspace", "spreadsheets", "tables"],
+    "desc": "Read and edit spreadsheets.",
+    "desc_zh": "读取和编辑 Google 表格。",
+    "productApi": "sheets.googleapis.com"
+  },
+  {
+    "id": "google-slides",
+    "name": "Google Slides",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://slidesmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/presentations.readonly https://www.googleapis.com/auth/presentations",
+    "tags": ["google", "workspace", "presentations", "slides"],
+    "desc": "Read and edit presentations.",
+    "desc_zh": "读取和编辑 Google 幻灯片。",
+    "productApi": "slides.googleapis.com"
+  },
+  {
+    "id": "google-calendar",
+    "name": "Google Calendar",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://calendarmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.events",
+    "tags": ["google", "workspace", "events", "schedule"],
+    "desc": "Check availability and manage events.",
+    "desc_zh": "查询日程空闲状态并管理 Google 日历事件。",
+    "productApi": "calendar-json.googleapis.com"
+  },
+  {
+    "id": "google-chat",
+    "name": "Google Chat",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://chatmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.messages.create https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings",
+    "tags": ["google", "workspace", "messaging", "chat"],
+    "desc": "Read spaces and send messages.",
+    "desc_zh": "读取 Google Chat 聊天空间并发送消息。",
+    "productApi": "chat.googleapis.com"
+  },
+  {
+    "id": "google-tasks",
+    "name": "Google Tasks",
+    "vendor": "Google",
+    "category": "google_workspace",
+    "url": "https://tasksmcp.googleapis.com/mcp/v1",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-client",
+    "scope": "https://www.googleapis.com/auth/tasks.readonly https://www.googleapis.com/auth/tasks",
+    "tags": ["google", "workspace", "tasks", "todo"],
+    "desc": "Read and manage task lists.",
+    "desc_zh": "读取和管理 Google Tasks 任务清单。"
+  },
+  {
     "id": "context7",
     "name": "Context7",
     "vendor": "Upstash",
@@ -85,6 +197,18 @@
     "desc_zh": "实时获取最新开源库与 SDK 的官方文档及代码示例，开箱即用。",
     "setupHint": "No authentication required. For higher rate limits, add a CONTEXT7_API_KEY header.",
     "setupHint_zh": "无需认证。如需更高限额，请添加 CONTEXT7_API_KEY 请求头。"
+  },
+  {
+    "id": "cloudflare-docs",
+    "name": "Cloudflare Docs",
+    "vendor": "Cloudflare",
+    "category": "docs_search",
+    "url": "https://docs.mcp.cloudflare.com/mcp",
+    "docsUrl": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+    "auth": "none",
+    "tags": ["docs", "workers", "edge", "cloudflare", "free"],
+    "desc": "Search Cloudflare product documentation.",
+    "desc_zh": "检索 Cloudflare 官方产品文档。"
   },
   {
     "id": "deepwiki",
@@ -123,8 +247,9 @@
     "tags": ["search", "web", "extract", "crawl", "api-key"],
     "desc": "High-accuracy AI web search, content extraction, and crawling.",
     "desc_zh": "高精度 AI 实时网页搜索、内容提取与站点爬取工具。",
-    "setupHint": "Use a Tavily API key (apiKey or Authorization: Bearer tvly-...).",
-    "setupHint_zh": "使用 Tavily API Key（apiKey 或 Authorization: Bearer tvly-...）。"
+    "setupHint": "Use a Tavily API key (tvly-...).",
+    "setupHint_zh": "使用 Tavily API Key（tvly-...）。",
+    "tokenLabel": "Tavily API key"
   },
   {
     "id": "huggingface",
@@ -135,8 +260,8 @@
     "tags": ["models", "datasets", "papers", "spaces", "ai"],
     "desc": "Search Hugging Face models, datasets, research papers, and Spaces.",
     "desc_zh": "搜索 Hugging Face 模型、数据集、论文与 Spaces 应用。",
-    "setupHint": "Use OAuth 2.1 or send a Hugging Face Access Token as a Bearer token in the Authorization header.",
-    "setupHint_zh": "使用 OAuth 2.1 授权，或在 Authorization 请求头中以 Bearer 格式传入 Hugging Face Access Token。"
+    "setupHint": "Use Browser OAuth, or switch to HTTP headers with an Authorization Bearer token.",
+    "setupHint_zh": "使用 Browser OAuth 授权，或切换为 HTTP headers 并传入 Authorization Bearer Token。"
   },
   {
     "id": "notion",

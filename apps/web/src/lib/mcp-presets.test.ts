@@ -12,12 +12,12 @@ function findPreset(name: string): McpPreset | undefined {
 }
 
 describe("MCP presets", () => {
-  it("includes every catalog entry alongside Google Workspace and Cloudflare Docs", () => {
+  it("loads every entry from the catalog JSON without duplicates", () => {
     const presets = allPresets();
     const names = new Set(presets.map((preset) => preset.name));
     const urls = new Set(presets.map((preset) => preset.url));
 
-    expect(presets.length).toBe(marketCatalog.length + 9);
+    expect(presets.length).toBe(marketCatalog.length);
     expect(names.size).toBe(presets.length);
     expect(urls.size).toBe(presets.length);
 
