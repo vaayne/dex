@@ -81,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: mac-app
-          path: .local/release/${{ needs.prepare.outputs.tag }}/Dex-${{ needs.prepare.outputs.tag }}-macOS-arm64.zip
+          path: .local/release/${{ needs.prepare.outputs.tag }}/Dex-macOS-arm64-${{ needs.prepare.outputs.tag }}.zip
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
@@ -115,7 +115,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: android-app
-          path: .local/release/${{ needs.prepare.outputs.tag }}/Dex-${{ needs.prepare.outputs.tag }}-Android-arm64.apk
+          path: .local/release/${{ needs.prepare.outputs.tag }}/Dex-Android-arm64-${{ needs.prepare.outputs.tag }}.apk
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
@@ -201,14 +201,14 @@ jobs:
         env:
           ANDROID_CERT_SHA256: ${{ vars.DEX_ANDROID_CERT_SHA256 }}
         run: |
-          archive="Dex-${RELEASE_TAG}-Android-arm64.apk"
+          archive="Dex-Android-arm64-${RELEASE_TAG}.apk"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive"
           awk -v name="$archive" '$2 == name' checksums.txt | sha256sum -c -
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$archive" | grep -Fx "Signer #1 certificate SHA-256 digest: ${ANDROID_CERT_SHA256:?}"
       - name: Verify the Mac app from the draft release
         if: matrix.target == 'darwin_arm64'
         run: |
-          archive="Dex-${RELEASE_TAG}-macOS-arm64.zip"
+          archive="Dex-macOS-arm64-${RELEASE_TAG}.zip"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive"
           awk -v name="$archive" '$2 == name' checksums.txt | shasum -a 256 -c
           ditto -x -k "$archive" .

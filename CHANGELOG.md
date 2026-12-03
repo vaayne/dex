@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Keep the chat input at a readable size on iPhone in Safari and the app (#379, #381).
 
+### Changed
+
+- **Release downloads**: The release notes start with a table that tells which file to download. The app files now start with the platform: `Dex-macOS-arm64-<tag>.zip` and `Dex-Android-arm64-<tag>.apk`. Update scripts that download them by name. The `dex_` and `dex-agent_` archive names do not change.
+
 ### Removed
 
 - **Go GitHub and Email plugins**: Remove the old adapters, their routes, tools, and **Settings → Integrations** page. The upgrade drops their settings and credentials, so back up `control.sqlite` first if you need them. It keeps their Task history, links, and held Events, and closes their open waits with a Timeline note. Install the JS GitHub plugin from **Settings → Plugins** and enter new credentials. It does not create Tasks from new issues. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#411).
