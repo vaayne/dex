@@ -140,13 +140,23 @@ theme until the Owner chooses a theme. The ready native Shell also sends
 `appearance` with the saved `light`, `dark`, or `system` choice. Send it again
 when the choice changes or Android installs the page token.
 
-Review `components.json` and the stock `b4XK48HRFw` (`base-lyra`) preset before
+Review `components.json` and the stock `b4XKfdbOnQ` (`base-luma`) preset before
 updating the foundation. Use the official CLI from `apps/web/`:
 
 ```sh
-bunx --bun shadcn@latest apply b4XK48HRFw -y
+bunx --bun shadcn@latest apply b4XKfdbOnQ -y
 bunx --bun shadcn@latest add button badge switch toggle-group dialog popover command tooltip skeleton input textarea label -y
+bunx --bun shadcn@latest add ./theme/dex-teapot.json -y
 ```
+
+The apply step adds packages and rewrites `src/lib/utils.ts`, the `cn`
+imports, and the fonts in `src/styles.css`. Revert those changes: restore
+`package.json`, `bun.lock`, and `src/lib/utils.ts`, and remove the
+`shadcn/tailwind.css` import. Keep the `anchor` prop of `PopoverContent` and
+the `data-[selected=true]` styles in `command.tsx` (marked `dex:`). Put the `/* oxlint-disable */` header back
+at the top of each `src/components/ui/` file, then run `bunx --no-install vp fmt`. The last command applies the Dex colors from
+`theme/dex-teapot.json`. It has no `radius` and no `destructive`, so the preset
+owns the radius and Dex keeps its red.
 
 Review the generated diff. Run `mise run check:web`; it includes the import,
 token, color, and font size and radius guards.

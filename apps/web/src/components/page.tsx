@@ -305,6 +305,7 @@ export function Facts({ rows, monoLabels = false }: { rows: [string, ReactNode][
 export function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Panel className="px-5 py-8 text-center">
+      <img aria-hidden alt="" src="/assets/dex-avatar.png" className="mx-auto mb-3 size-14 rounded-2xl" />
       <p className="text-sm font-medium text-foreground">{title}</p>
       <div className="mx-auto mt-1 max-w-[380px] text-xs text-muted-foreground">{children}</div>
     </Panel>

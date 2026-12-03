@@ -1,3 +1,4 @@
+import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useEffect, useEffectEvent, useMemo, useState, useRef } from "react";
@@ -859,6 +860,7 @@ function Session({
                 <div className="relative mx-auto w-full max-w-[760px]">
                   {blank ? (
                     <div className="mb-4 px-2">
+                      <BotAvatar bot={settings.bot} className="mb-3 size-12 rounded-2xl text-xl" />
                       <p className="text-xl leading-tight font-semibold tracking-[-0.01em] text-foreground">
                         {`What should ${settings.bot.name} do?`}
                       </p>

@@ -16,6 +16,17 @@ export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; c
   // SAFETY: React forwards unknown CSS properties verbatim; CSSProperties only types known ones.
   const style = { "--avatar-hue": hue } as CSSProperties;
 
+  // The default bot is Dex itself, so it wears the teapot mark.
+  if (bot.id === "default")
+    return (
+      <img
+        aria-hidden
+        alt=""
+        src="/assets/dex-avatar.png"
+        className={cn("size-6 shrink-0 rounded-md object-cover", className)}
+      />
+    );
+
   return (
     <span
       aria-hidden
