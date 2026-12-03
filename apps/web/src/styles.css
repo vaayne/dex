@@ -235,11 +235,6 @@ html.dex-macos-vibrancy body,
   --muted-foreground: rgb(255 255 255 / 0.68);
 }
 
-.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] [aria-current="page"] {
-  font-weight: 500;
-  box-shadow: none;
-}
-
 .dex-macos-chrome .dex-skip-link:focus {
   left: calc(var(--dex-titlebar-left, 0px) + 0.5rem);
 }

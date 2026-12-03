@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Colors**: The accent color is the sage green of the teapot avatar. The grays lose their pink cast, also in dark mode. Orange now means only "needs you". The open Bot in the sidebar has the same mark as the open page. The send button is gray until you can send. Messages and the composer share one column.
+- **Colors**: The accent color is the sage green of the teapot avatar. The grays lose their pink cast, also in dark mode. The open Bot in the sidebar has the same mark as the open page. The send button is gray until you can send. Messages and the composer share one column.
 
 ### Removed
 
