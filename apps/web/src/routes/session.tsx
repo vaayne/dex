@@ -804,8 +804,9 @@ function Session({
         !items.some((item) => item.kind === "tool" && item.status === "running") &&
         items.at(-1)?.kind !== "assistant" &&
         items.at(-1)?.kind !== "thinking" ? (
-          <div className="flex min-h-6 items-center">
-            <Loading />
+          <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
+            <BotAvatar bot={settings.bot} className="animate-[bob_1.2s_ease-in-out_infinite]" />
+            {`${settings.bot.name} is working…`}
           </div>
         ) : null}
         {blank && readOnly ? (

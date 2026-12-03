@@ -1,42 +1,51 @@
-import type { CSSProperties } from "react";
 import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 
+// Mascots from https://visualskills.dev/ip-as-logo (free for commercial use); see
+// apps/assets/bots/README.md. The hash uses the list length, so any change to this list moves
+// existing Bots to other mascots.
+const mascots = [
+  "cat",
+  "dog",
+  "fox",
+  "bear",
+  "panda",
+  "red-panda",
+  "rabbit",
+  "owl",
+  "penguin",
+  "frog",
+  "koala",
+  "capybara",
+  "axolotl",
+  "raccoon",
+  "hamster",
+  "hedgehog",
+  "octopus",
+  "duck",
+  "robot",
+  "corgi",
+  "polar-bear",
+  "dolphin",
+  "parrot",
+  "cloud",
+];
+
 /**
- * The mark of a bot: its first letter on a tint that stays the same for that bot. The hue
- * comes from the ID, so the list reads at a glance without a stored colour. The tint and the
- * letter take their lightness from the theme in styles.css.
+ * The mark of a bot: a mascot that stays the same for that bot. The ID picks it, so the list
+ * reads at a glance without a stored choice. The default bot is Dex itself and wears the teapot.
  */
 export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; className?: string }) {
-  const seed = bot.id || bot.name;
-  let hue = 0;
+  let src = "/assets/dex-avatar.png";
 
-  for (const char of seed) hue = (hue * 31 + char.codePointAt(0)!) % 360;
+  if (bot.id !== "default") {
+    let hash = 0;
 
-  // SAFETY: React forwards unknown CSS properties verbatim; CSSProperties only types known ones.
-  const style = { "--avatar-hue": hue } as CSSProperties;
-
-  // The default bot is Dex itself, so it wears the teapot mark.
-  if (bot.id === "default")
-    return (
-      <img
-        aria-hidden
-        alt=""
-        src="/assets/dex-avatar.png"
-        className={cn("size-6 shrink-0 rounded-md object-cover", className)}
-      />
-    );
+    for (const char of bot.id || bot.name) hash = (hash * 31 + char.codePointAt(0)!) % mascots.length;
+    src = `/assets/bots/${mascots[hash]}.webp`;
+  }
 
   return (
-    <span
-      aria-hidden
-      style={style}
-      className={cn(
-        "bot-avatar flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold",
-        className,
-      )}
-    >
-      {bot.name.charAt(0).toUpperCase()}
-    </span>
+    <img aria-hidden alt="" src={src} className={cn("size-6 shrink-0 rounded-md object-cover", className)} />
   );
 }
