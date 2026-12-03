@@ -13,78 +13,79 @@
 /* ──────────────────────────────────────────────────────────
  * dex design tokens
  *
- * Direction: teapot. The ground is a warm cream and the one strong color is the terracotta of the
- * teapot mascot. Cards are white, text is warm ink, and separation is a 1px line or one tone step.
+ * Direction: teapot. The ground is a warm cream and the one strong color is the sage of the teapot
+ * mascot's background. The neutrals sit at hue 75 to 85: a lower hue reads pink. Orange stays free
+ * for "needs you". Cards are white, text is warm ink, and separation is a 1px line or one tone step.
  * The tokens come from theme/dex-teapot.json (see apps/web/AGENTS.md).
  * ────────────────────────────────────────────────────────── */
 
 :root {
-  --background: oklch(0.985 0.008 70);
-  --foreground: oklch(0.3 0.02 45);
+  --background: oklch(0.985 0.006 85);
+  --foreground: oklch(0.28 0.012 70);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.3 0.02 45);
+  --card-foreground: oklch(0.28 0.012 70);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.3 0.02 45);
-  --primary: oklch(0.57 0.15 40);
-  --primary-foreground: oklch(0.99 0.01 70);
-  --secondary: oklch(0.955 0.02 60);
-  --secondary-foreground: oklch(0.35 0.03 45);
-  --muted: oklch(0.96 0.015 65);
-  --muted-foreground: oklch(0.52 0.025 50);
-  --accent: oklch(0.94 0.035 65);
-  --accent-foreground: oklch(0.3 0.02 45);
+  --popover-foreground: oklch(0.28 0.012 70);
+  --primary: oklch(0.52 0.09 160);
+  --primary-foreground: oklch(0.99 0.01 85);
+  --secondary: oklch(0.955 0.012 80);
+  --secondary-foreground: oklch(0.33 0.015 70);
+  --muted: oklch(0.955 0.01 80);
+  --muted-foreground: oklch(0.52 0.015 75);
+  --accent: oklch(0.93 0.018 80);
+  --accent-foreground: oklch(0.28 0.012 70);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.025 60);
-  --input: oklch(0.91 0.025 60);
-  --ring: oklch(0.57 0.15 40);
+  --border: oklch(0.91 0.012 80);
+  --input: oklch(0.91 0.012 80);
+  --ring: oklch(0.52 0.09 160);
   --chart-1: oklch(0.7357 0.1641 34.7091);
   --chart-2: oklch(0.8278 0.1131 57.9984);
   --chart-3: oklch(0.8773 0.0763 54.9314);
   --chart-4: oklch(0.82 0.1054 40.8859);
   --chart-5: oklch(0.6368 0.1306 32.0721);
   --radius: 0.625rem;
-  --sidebar: oklch(0.97 0.014 70);
-  --sidebar-foreground: oklch(0.3 0.02 45);
-  --sidebar-primary: oklch(0.57 0.15 40);
-  --sidebar-primary-foreground: oklch(0.99 0.01 70);
-  --sidebar-accent: oklch(0.93 0.04 65);
-  --sidebar-accent-foreground: oklch(0.3 0.02 45);
-  --sidebar-border: oklch(0.91 0.025 60);
-  --sidebar-ring: oklch(0.57 0.15 40);
+  --sidebar: oklch(0.965 0.01 80);
+  --sidebar-foreground: oklch(0.28 0.012 70);
+  --sidebar-primary: oklch(0.52 0.09 160);
+  --sidebar-primary-foreground: oklch(0.99 0.01 85);
+  --sidebar-accent: oklch(0.925 0.02 80);
+  --sidebar-accent-foreground: oklch(0.28 0.012 70);
+  --sidebar-border: oklch(0.91 0.012 80);
+  --sidebar-ring: oklch(0.52 0.09 160);
 }
 
 .dark {
-  --background: oklch(0.22 0.012 50);
-  --foreground: oklch(0.93 0.015 70);
-  --card: oklch(0.26 0.014 50);
-  --card-foreground: oklch(0.93 0.015 70);
-  --popover: oklch(0.26 0.014 50);
-  --popover-foreground: oklch(0.93 0.015 70);
-  --primary: oklch(0.7 0.14 42);
-  --primary-foreground: oklch(0.2 0.02 45);
-  --secondary: oklch(0.3 0.016 50);
-  --secondary-foreground: oklch(0.93 0.015 70);
-  --muted: oklch(0.28 0.014 50);
-  --muted-foreground: oklch(0.74 0.025 60);
-  --accent: oklch(0.32 0.03 50);
-  --accent-foreground: oklch(0.93 0.015 70);
+  --background: oklch(0.21 0.008 75);
+  --foreground: oklch(0.93 0.01 85);
+  --card: oklch(0.25 0.009 75);
+  --card-foreground: oklch(0.93 0.01 85);
+  --popover: oklch(0.25 0.009 75);
+  --popover-foreground: oklch(0.93 0.01 85);
+  --primary: oklch(0.74 0.09 160);
+  --primary-foreground: oklch(0.2 0.02 160);
+  --secondary: oklch(0.29 0.01 75);
+  --secondary-foreground: oklch(0.93 0.01 85);
+  --muted: oklch(0.27 0.008 75);
+  --muted-foreground: oklch(0.72 0.015 80);
+  --accent: oklch(0.31 0.015 75);
+  --accent-foreground: oklch(0.93 0.01 85);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(0.34 0.018 50);
-  --input: oklch(0.34 0.018 50);
-  --ring: oklch(0.7 0.14 42);
+  --border: oklch(0.33 0.01 75);
+  --input: oklch(0.33 0.01 75);
+  --ring: oklch(0.74 0.09 160);
   --chart-1: oklch(0.7357 0.1641 34.7091);
   --chart-2: oklch(0.8278 0.1131 57.9984);
   --chart-3: oklch(0.8773 0.0763 54.9314);
   --chart-4: oklch(0.82 0.1054 40.8859);
   --chart-5: oklch(0.6368 0.1306 32.0721);
-  --sidebar: oklch(0.2 0.012 50);
-  --sidebar-foreground: oklch(0.93 0.015 70);
-  --sidebar-primary: oklch(0.7 0.14 42);
-  --sidebar-primary-foreground: oklch(0.2 0.02 45);
-  --sidebar-accent: oklch(0.3 0.03 50);
-  --sidebar-accent-foreground: oklch(0.93 0.015 70);
-  --sidebar-border: oklch(0.34 0.018 50);
-  --sidebar-ring: oklch(0.7 0.14 42);
+  --sidebar: oklch(0.19 0.008 75);
+  --sidebar-foreground: oklch(0.93 0.01 85);
+  --sidebar-primary: oklch(0.74 0.09 160);
+  --sidebar-primary-foreground: oklch(0.2 0.02 160);
+  --sidebar-accent: oklch(0.29 0.015 75);
+  --sidebar-accent-foreground: oklch(0.93 0.01 85);
+  --sidebar-border: oklch(0.33 0.01 75);
+  --sidebar-ring: oklch(0.74 0.09 160);
 }
 
 /* Named status tokens keep clear success, warning and error meaning. */
@@ -217,7 +218,8 @@ html.dex-macos-vibrancy body,
 /* Adapt sidebar chrome to AppKit's behind-window vibrancy so controls and dividers do not
  * look like opaque white stickers on top of translucent glass. */
 .dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
-  background-color: rgb(255 255 255 / 0.34);
+  /* The glass tint is the sidebar color, so the sidebar and the pane share one warm tone. */
+  background-color: color-mix(in oklch, var(--sidebar) 60%, transparent);
   --border: rgb(0 0 0 / 0.08);
   --muted: rgb(0 0 0 / 0.08);
   --accent: rgb(0 0 0 / 0.06);
@@ -226,17 +228,11 @@ html.dex-macos-vibrancy body,
 }
 
 .dark.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
-  background-color: rgb(28 25 23 / 0.16);
   --border: rgb(255 255 255 / 0.09);
   --muted: rgb(255 255 255 / 0.12);
   --accent: rgb(255 255 255 / 0.09);
   --card: rgb(255 255 255 / 0.12);
   --muted-foreground: rgb(255 255 255 / 0.68);
-}
-
-.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] [aria-current="page"] {
-  font-weight: 500;
-  box-shadow: none;
 }
 
 .dex-macos-chrome .dex-skip-link:focus {

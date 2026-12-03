@@ -451,9 +451,10 @@ export function Composer({
               disabled={command ? pending : !canSend}
               className={cn(
                 "shrink-0 rounded-md transition-[background-color,color,transform] duration-200",
+                // A disabled button is gray, so the accent color always means "you can send".
                 canSend || command
-                  ? "bg-foreground text-card hover:bg-foreground"
-                  : "bg-ring text-muted-foreground hover:bg-ring",
+                  ? "bg-primary text-primary-foreground hover:bg-primary/85"
+                  : "bg-muted text-muted-foreground disabled:opacity-100",
               )}
             >
               {sendIcon}

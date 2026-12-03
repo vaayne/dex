@@ -15,8 +15,14 @@ import { BotCreateDialog } from "./bot-create-dialog";
 import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
-const row =
-  "h-8 min-w-0 justify-start gap-2 rounded-lg border-0 px-2 text-sm font-normal text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-[0_0_0_1px_var(--border),0_1px_2px_rgb(0_0_0/0.06)]";
+// The open page and the open Bot share one mark.
+const current =
+  "aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-[0_0_0_1px_var(--border),0_1px_2px_rgb(0_0_0/0.06)]";
+
+const row = cn(
+  "h-8 min-w-0 justify-start gap-2 rounded-lg border-0 px-2 text-sm font-normal text-muted-foreground hover:bg-accent hover:text-foreground",
+  current,
+);
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 
@@ -162,7 +168,8 @@ function BotGroup({ bot, status, open }: { bot: Bot; status: BotStatus; open: bo
       title={label}
       className={cn(
         "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
-        open ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
+        current,
+        open ? "font-semibold" : "font-medium text-muted-foreground",
       )}
     >
       <BotAvatar bot={bot} className="size-5 text-xs" />

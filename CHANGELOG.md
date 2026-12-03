@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Colors**: The accent color is the sage green of the teapot avatar. The grays lose their pink cast, also in dark mode. The open Bot in the sidebar has the same mark as the open page. The send button is gray until you can send. Messages and the composer share one column.
 - **Release downloads**: The release notes start with a table that tells which file to download. The app files now start with the platform: `Dex-macOS-arm64-<tag>.zip` and `Dex-Android-arm64-<tag>.apk`. Update scripts that download them by name. The `dex_` and `dex-agent_` archive names do not change.
 
 ### Removed

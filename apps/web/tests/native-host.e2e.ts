@@ -608,7 +608,14 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
         padding: getComputedStyle(bar).paddingLeft,
         buttonOnRight: hide.right === bounds.right - 8,
         searchBelow: search.top >= bounds.bottom && search.width > 220,
-        transparentSidebar: getComputedStyle(sidebar).backgroundColor.startsWith("rgba("),
+        // The tint can serialize as rgba() or oklch(), so a canvas reads its alpha.
+        transparentSidebar: (() => {
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          ctx.fillStyle = getComputedStyle(sidebar).backgroundColor;
+          ctx.fillRect(0, 0, 1, 1);
+
+          return ctx.getImageData(0, 0, 1, 1).data[3] < 255;
+        })(),
         opaquePane:
           getComputedStyle(document.querySelector("main > section")!).backgroundColor !== "rgba(0, 0, 0, 0)",
       };

@@ -837,7 +837,10 @@ function Session({
           <div className="relative flex min-w-0 flex-1 flex-col">
             <div
               ref={scroller}
-              className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", blank && "hidden")}
+              className={cn(
+                "min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8",
+                blank && "hidden",
+              )}
               onScroll={() => {
                 const el = scroller.current;
 
@@ -847,7 +850,8 @@ function Session({
                 }
               }}
             >
-              <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-end gap-3 px-4 py-8 sm:px-8">
+              {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
+              <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-end gap-3 py-8">
                 {transcript}
               </div>
             </div>
