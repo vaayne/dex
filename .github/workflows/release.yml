@@ -268,7 +268,7 @@ jobs:
       # The apps update from the latest release, so an older maintenance release must not become
       # latest: the updaters compare build numbers and would install it over a newer version.
       - run: |
-          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName || true)
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
           flags=()
           [[ $(printf '%s\n' "${latest#v}" "${RELEASE_TAG#v}" | sort -V | tail -1) == "${RELEASE_TAG#v}" ]] || flags=(--latest=false)
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"
