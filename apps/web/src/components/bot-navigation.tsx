@@ -59,11 +59,19 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   const [created, setCreated] = useState<Session>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [artifactsSession, setArtifactsSession] = useState(sessionId);
   const newSession = useNewSession(cwd, setCreated);
   const bots = useQuery(listBotsOptions());
   const activity = bots.data?.bots.find((item) => item.id === botId)?.activity;
   const automations = activity?.enabledAutomations ?? 0;
   const failed = activity?.automationFailed ?? false;
+
+  // This component stays mounted across sessions. A change of session, also by browser Back,
+  // closes Artifacts, so it does not open again in the next session.
+  if (artifactsSession !== sessionId) {
+    setArtifactsSession(sessionId);
+    setArtifactsOpen(false);
+  }
 
   useNativeBackOverlay(menuOpen, () => setMenuOpen(false));
 
