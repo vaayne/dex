@@ -23,6 +23,7 @@ import { AutomationPage, AutomationsPage } from "./routes/automations";
 import { SessionsPage } from "./routes/sessions";
 import { BotPage } from "./routes/bot";
 import { GeneralSettingsPage } from "./routes/general-settings";
+import { SettingsIndexPage } from "./routes/settings-index";
 import { ProvidersPage } from "./routes/providers";
 import { BotChannelsPage, ChannelPage } from "./routes/channels";
 import { BotIntegrationsPage, BotSecretsPage, type IntegrationSection } from "./routes/skills";
@@ -152,9 +153,8 @@ function IntegrationsRoute() {
       section={section}
       add={add}
       target={target}
-      onAdd={(kind) =>
-        void navigate({ search: { section: kind === "skill" ? "skills" : "mcp", add: kind, target } })
-      }
+      onSectionChange={(nextSection) => void navigate({ search: { section: nextSection, target } })}
+      onAdd={() => void navigate({ search: { section: "mcp", add: "mcp", target } })}
       onClose={() => void navigate({ search: { section }, replace: true })}
     />
   );
@@ -215,8 +215,9 @@ const defaultSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
   beforeLoad: () => {
-    throw redirect({ href: "/settings/general", replace: true });
+    if (!supportsNativeMobileTabs()) throw redirect({ to: "/settings/general", replace: true });
   },
+  component: SettingsIndexPage,
 });
 
 const automation = createRoute({

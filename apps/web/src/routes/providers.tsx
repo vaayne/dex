@@ -16,10 +16,10 @@ import { ProviderDialog } from "../components/provider-dialog";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Select } from "../components/form";
-import { Empty, Facts, FramedPage, Mono, Note, Panel, Section } from "../components/page";
+import { Empty, Facts, Mono, Note, Panel, Section } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
-import { GlobalSettingsSwitcher } from "../components/settings-switcher";
+import { SettingsPage } from "../components/settings-switcher";
 
 // The bots that have a model from each provider. A bot without a model ID uses none.
 type Users = Map<string, Bot[]>;
@@ -53,10 +53,9 @@ export function ProvidersPage() {
     settings.data && bots.data ? { settings: settings.data, users: usersOf(bots.data.bots) } : undefined;
 
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/providers"
       title="Providers"
-      toolbar={<GlobalSettingsSwitcher page="/settings/providers" />}
       description="A provider connects Dex to a model service or a local CLI. Each bot chooses its model from one of them."
       actions={<Button onClick={() => setDialog("new")}>Add provider</Button>}
     >
@@ -100,7 +99,7 @@ export function ProvidersPage() {
       ) : (
         <Loading />
       )}
-    </FramedPage>
+    </SettingsPage>
   );
 }
 

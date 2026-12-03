@@ -31,8 +31,8 @@ import { Confirm } from "../components/confirm";
 import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Select } from "../components/form";
-import { FramedPage, Note, Panel, Section } from "../components/page";
-import { GlobalSettingsSwitcher } from "../components/settings-switcher";
+import { Note, Panel, Section } from "../components/page";
+import { SettingsPage } from "../components/settings-switcher";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
@@ -83,10 +83,9 @@ export function PluginsPage() {
   const update = plugins?.installed.some((item) => item.manifest.name === candidate?.view.manifest.name);
 
   return (
-    <FramedPage
-      eyebrow="Settings for this computer"
+    <SettingsPage
+      page="/settings/plugins"
       title="Plugins"
-      toolbar={<GlobalSettingsSwitcher page="/settings/plugins" />}
       description="Install plugins and manage the Sources that send Events to Dex."
     >
       {query.isPending ? <Loading /> : null}
@@ -169,7 +168,7 @@ export function PluginsPage() {
           <Permissions permissions={candidate.view.permissions} />
         </EditDialog>
       ) : null}
-    </FramedPage>
+    </SettingsPage>
   );
 }
 

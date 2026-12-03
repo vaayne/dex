@@ -34,6 +34,66 @@ test("a four-tab host enters Bots directly and gives a failed Chat page a way ba
   await expect(browser).toHaveURL("/bots");
 });
 
+for (const path of ["/settings", "/settings/general"]) {
+  test(`keeps ${path} on a cold start when the native tab bar takes over`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1",
+      });
+    });
+
+    await app.open(path);
+    const menu = screen.getByRole("button", /^Open navigation/);
+    const back = screen.getByRole("link", "Back to Settings");
+
+    await expect(menu).toBeVisible();
+    await expect(browser).toHaveURL(path);
+    await browser.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+    );
+    await expect(menu).toBeHidden();
+    await expect(browser).toHaveURL(path);
+
+    if (path === "/settings/general") {
+      await expect(screen.getByRole("navigation", "Settings pages")).toHaveCount(0);
+      await back.click();
+      await expect(browser).toHaveURL("/settings");
+    }
+
+    await expect(back).toHaveCount(0);
+    await expect(screen.getByRole("heading", "Settings", { exact: true })).toBeVisible();
+  });
+}
+
+test("keeps a provider draft when the native tab bar takes over", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1",
+    });
+  });
+  await app.open("/settings/providers");
+  const pages = screen.getByRole("navigation", "Settings pages");
+
+  await expect(pages).toBeVisible();
+  await screen.getByRole("button", "Add provider", { exact: true }).click();
+  const dialog = screen.getByRole("dialog", "Add provider");
+  await dialog.getByRole("button", "Custom endpoint", { exact: true }).click();
+  const name = dialog.getByLabel("Name", { exact: true });
+
+  await name.fill("Unsaved provider");
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+  );
+  await expect(pages).toHaveCount(0);
+  await expect(name).toHaveValue("Unsaved provider");
+});
+
 test("uses native mobile tabs and closes one overlay per Back press", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript((key) => {
@@ -102,8 +162,11 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await installToken("mobile-token");
 
   await expect(menu).toBeHidden();
-  await expect(screen.getByRole("heading", "Bots", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Search bots and sessions").click();
+  await expect(drawer).toBeHidden();
+  const botsPage = screen.getByRole("main");
+
+  await expect(botsPage.getByRole("heading", "Bots", { exact: true })).toBeVisible();
+  await botsPage.getByRole("button", "Search bots and sessions").click();
   await expect(search).toBeVisible();
   await expectNav("bots", true, true);
   await pickTab("board");
@@ -111,7 +174,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await back();
   await expect(search).toBeHidden();
   await expectNav("bots", false, false);
-  await screen.getByRole("button", "New bot").click();
+  await botsPage.getByRole("button", "New bot").click();
   const newBot = screen.getByRole("dialog", "Create bot");
   const botName = newBot.getByRole("textbox", "Name");
   const modelPicker = screen.getByRole("dialog", "Session model");
@@ -158,17 +221,27 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expectNav("board", false, false);
 
   await pickTab("settings");
-  await expect(browser).toHaveURL("/settings/general");
+  await expect(browser).toHaveURL("/settings");
   await expectNav("settings", false, false);
   await expect(screen.getByRole("link", /^Switch workspace/)).toBeVisible();
   await expect(menu).toBeHidden();
-  await screen.getByRole("link", "About").click();
-  await expectNav("settings", true, false);
   await screen.getByRole("button", "System mode").click();
-  await expect.poll(operations).toContain('mobile-token {"op":"appearance","value":"system"}');
+
+  const systemOps = async () =>
+    (await operations())
+      .split("\n")
+      .filter((line) => line === 'mobile-token {"op":"appearance","value":"system"}');
+
+  await expect.poll(systemOps).toHaveLength(1);
+  await screen.getByRole("link", "About").click();
+  await expect(browser).toHaveURL("/settings/about");
+  await expectNav("settings", true, true);
+  await expect(screen.getByRole("link", "Back to Settings")).toBeVisible();
+  await expect(screen.getByRole("button", "System mode")).toHaveAttribute("aria-pressed", "true");
   await back();
-  await expect(browser).toHaveURL("/settings/general");
+  await expect(browser).toHaveURL("/settings");
   await expectNav("settings", false, false);
+  expect(await systemOps()).toHaveLength(1);
   await pickTab("bots");
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");

@@ -286,6 +286,9 @@ export function Shell() {
     if (shown.current === path) return;
     shown.current = path;
 
+    // Integrations gives focus to its directory heading, search field, or dialog.
+    if (path === "/integrations") return;
+
     // A redirected page can load its heading after the first frame. Stop waiting if the user
     // starts navigating, so a late heading cannot take focus away from their next action.
     const observer = new MutationObserver(() => focusTitle());

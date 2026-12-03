@@ -23,12 +23,16 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   of the Bot.
 - `/board`, `/board/$taskKey`, and `/board/results/$runId` show the
   [Board and Task views](../../docs/dev/tasks.md#board).
-- `/integrations` shows shared skills and MCP declarations. `section` selects
-  `skills` or `mcp`. `add=skill` opens catalog search; `add=mcp` opens the
-  MCP dialog. `target` preselects a Bot. An invalid target blocks submission.
-- `/settings` opens `/settings/general`. Settings pages use `/providers`,
-  `/runners`, `/secrets`, `/plugins`, `/archived`, and `/about` under
-  `/settings`.
+- `/integrations` opens the MCP servers directory by default. `section`
+  selects `skills` or `mcp`. `add=skill` selects Skills and focuses search.
+  `add=mcp` selects MCP servers and opens the Add MCP server dialog. A change
+  of directory clears `add` and keeps `target`. `target` preselects a Bot.
+  An invalid target blocks submission.
+- On hosts with `DexMobileTabs/1`, `/settings` shows the Settings index.
+  On other hosts, it opens `/settings/general`. Settings pages use
+  `/providers`, `/runners`, `/secrets`, `/plugins`, `/archived`, and `/about`
+  under `/settings`. Web shows Settings navigation beside the page at `md`
+  and above, and above the page in narrower windows.
 
 Server settings and Automation result state stay on the server. `localStorage`
 keeps theme and sidebar choices. `src/lib/app-state.tsx` keeps unsaved Bot
@@ -81,14 +85,15 @@ when Android supplies a page token. It clears readiness and native shortcut
 and tab ownership on unmount.
 
 Keep Web navigation until `dex-native-mobile-tabs` confirms tab ownership.
-Then hide the drawer and the header on top-level tab pages. Show the workspace
-switcher in Settings → General. The Shell sends `mobileNav` with the selected
-`tab`, `canGoBack`, and `hideTabBar`. Hide the tab bar on detail pages and when
-an overlay is open. Use `mobileParentRoute` for the visible Back link and for
-Android Back. Settings sub-pages keep the tab bar, and Android Back opens
-Settings → General. Register new dialogs outside the Shell with
-`useNativeBackOverlay`. The top dialog takes Back until it closes, even while
-it saves.
+Then hide the drawer and the header on top-level tab pages. The Settings
+index shows the workspace switcher and appearance controls. The Shell sends
+`mobileNav` with the selected `tab`, `canGoBack`, and `hideTabBar`. Hide the
+tab bar on detail pages and when an overlay is open. After the handshake,
+Settings sub-pages hide the Settings navigation and the tab bar. Use
+`mobileParentRoute` for the visible Back link and for Android Back. Both
+return from a Settings sub-page to `/settings`. Register new dialogs outside
+the Shell with `useNativeBackOverlay`. The top dialog takes Back until it
+closes, even while it saves.
 
 On macOS, `dex-native-titlebar` controls the 48px merged header, the inset for
 window controls, and the sidebar material. Set the local inset before first
