@@ -26,4 +26,6 @@ done
 curl -fs "http://127.0.0.1:$port/api/bots/default" >/dev/null || { cat "$data/server.log" >&2; exit 1; }
 
 cd apps/web
+# The first run downloads the Chromium that the e2e suite uses; later runs skip it.
+bunx --no-install @e2e-dev/web install chromium
 node scripts/screenshots.mjs "http://127.0.0.1:$port" "$out" $before
