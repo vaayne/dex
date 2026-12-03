@@ -248,11 +248,9 @@ export function RunnerDialog({
                       : "border-border bg-card hover:bg-accent/40",
                   )}
                 >
-                  <span className="text-[13.5px] font-semibold text-foreground">{choice.title}</span>
-                  <span className="mt-1 text-[12px] leading-snug text-muted-foreground">
-                    {choice.subtitle}
-                  </span>
-                  <span className="mt-2 text-[11px] font-medium text-foreground/80">{choice.traits}</span>
+                  <span className="text-sm font-semibold text-foreground">{choice.title}</span>
+                  <span className="mt-1 text-xs leading-snug text-muted-foreground">{choice.subtitle}</span>
+                  <span className="mt-2 text-xs font-medium text-foreground/80">{choice.traits}</span>
                 </button>
               );
             })}
@@ -284,8 +282,8 @@ export function RunnerDialog({
                     selected ? "border-foreground bg-accent/40" : "border-border hover:bg-accent/30",
                   )}
                 >
-                  <span className="text-[13px] font-medium text-foreground">{choice.title}</span>
-                  <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">
+                  <span className="text-sm font-medium text-foreground">{choice.title}</span>
+                  <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
                     {choice.subtitle}
                   </span>
                 </button>

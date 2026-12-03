@@ -17,7 +17,7 @@ export function Failure({
   children?: ReactNode;
 }) {
   return (
-    <div role="alert" className="rounded-md bg-red-tint px-3.5 py-3 text-[12.5px]">
+    <div role="alert" className="rounded-md bg-red-tint px-3.5 py-3 text-xs">
       <div className="flex items-center gap-2 font-medium text-red">
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red" />
         {title}

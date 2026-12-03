@@ -37,7 +37,7 @@ function useCatalogSearch() {
 const directoryGrid = "grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2";
 
 const iconTile =
-  "flex size-10 shrink-0 items-center justify-center rounded-card border border-border bg-muted/40 text-foreground";
+  "flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground";
 
 type DirectoryHeadingRef = Ref<HTMLHeadingElement>;
 
@@ -87,7 +87,7 @@ function CatalogSearch({
         value={search.text}
         maxLength={200}
         placeholder={placeholder}
-        className="rounded-control pl-9 focus-visible:ring-1 focus-visible:ring-ring"
+        className="rounded-md pl-9 focus-visible:ring-1 focus-visible:ring-ring"
         onChange={(event) => search.setText(event.target.value)}
       />
     </div>

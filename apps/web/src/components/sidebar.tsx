@@ -16,7 +16,7 @@ import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
 const row =
-  "h-8 min-w-0 justify-start gap-2 rounded-[9px] border-0 px-2 text-[13px] font-normal text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-[0_0_0_1px_var(--border),0_1px_2px_rgb(0_0_0/0.06)]";
+  "h-8 min-w-0 justify-start gap-2 rounded-lg border-0 px-2 text-sm font-normal text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-[0_0_0_1px_var(--border),0_1px_2px_rgb(0_0_0/0.06)]";
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
 
@@ -62,7 +62,7 @@ export function Sidebar({
           >
             <Search />
             <span>Search</span>
-            <kbd className="ml-auto text-[10px]">⌘K</kbd>
+            <kbd className="ml-auto text-xs">⌘K</kbd>
           </Button>
         </div>
       </div>
@@ -161,11 +161,11 @@ function BotGroup({ bot, status, open }: { bot: Bot; status: BotStatus; open: bo
       aria-label={label}
       title={label}
       className={cn(
-        "flex h-9 min-w-0 items-center gap-2.5 rounded-[9px] px-2 text-[13.5px] hover:bg-accent",
+        "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
       )}
     >
-      <BotAvatar bot={bot} className="size-5 text-[11px]" />
+      <BotAvatar bot={bot} className="size-5 text-xs" />
       <span className="min-w-0 flex-1 truncate">{bot.name}</span>
       {status ? (
         <span

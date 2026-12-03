@@ -101,7 +101,7 @@ function SearchResults({ close }: { close: () => void }) {
                 void navigate({ to: "/b/$botId", params: { botId: bot.id! } });
               }}
             >
-              <BotAvatar bot={bot} className="size-5 text-[10px]" />
+              <BotAvatar bot={bot} className="size-5 text-xs" />
               <span className="min-w-0 flex-1 truncate">{bot.name}</span>
               <span className="text-muted-foreground">Main</span>
             </CommandItem>
@@ -146,7 +146,7 @@ function SearchResults({ close }: { close: () => void }) {
           />
         ) : null,
       )}
-      <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+      <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
         Searches titles, not message contents.
       </p>
     </Command>

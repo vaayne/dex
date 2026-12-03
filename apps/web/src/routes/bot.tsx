@@ -56,7 +56,7 @@ export function BotPage() {
       toolbar={<BotSettingsSwitcher segment="bot" />}
       badge={
         model && !model.ok && !fallback?.ok ? (
-          <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-[11.5px] text-orange">
+          <Badge variant="secondary" className="h-5 bg-orange-tint px-2 text-xs text-orange">
             No available model
           </Badge>
         ) : null
@@ -89,19 +89,16 @@ function Bot({ settings }: { settings: Settings }) {
           <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
             <div className="min-w-0 flex-1">
               <p
-                className={cn(
-                  "truncate text-[14px] font-medium",
-                  model?.ok ? "text-foreground" : "text-orange",
-                )}
+                className={cn("truncate text-sm font-medium", model?.ok ? "text-foreground" : "text-orange")}
               >
                 {settings.bot.modelId ? model?.label : "No model chosen"}
               </p>
               {settings.bot.modelId ? (
-                <p className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">
+                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                   {settings.bot.provider}/{settings.bot.modelId}
                 </p>
               ) : (
-                <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   dex cannot answer until you choose one.
                 </p>
               )}
@@ -130,10 +127,10 @@ function Bot({ settings }: { settings: Settings }) {
           </div>
           <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] font-medium text-foreground">
+              <p className="truncate text-sm font-medium text-foreground">
                 Thinking: {thinkingNames[settings.bot.thinkingLevel]}
               </p>
-              <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 {!model?.model
                   ? "Choose an available model to set the thinking level."
                   : model.model.reasoning
@@ -202,18 +199,18 @@ function Bot({ settings }: { settings: Settings }) {
             <div className="min-w-0 flex-1">
               <p
                 className={cn(
-                  "truncate text-[14px] font-medium",
+                  "truncate text-sm font-medium",
                   settings.bot.fallbackModelId && !fallback.ok ? "text-orange" : "text-foreground",
                 )}
               >
                 {settings.bot.fallbackModelId ? `Fallback: ${fallback.label}` : "No fallback model"}
               </p>
               {settings.bot.fallbackModelId ? (
-                <p className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">
+                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                   {settings.bot.fallbackProvider}/{settings.bot.fallbackModelId}
                 </p>
               ) : (
-                <p className="mt-0.5 text-[12.5px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Used automatically when the primary model is unavailable or fails before answering.
                 </p>
               )}
@@ -320,10 +317,10 @@ function NameRow({ name }: { name: string }) {
     <div className="px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <label htmlFor="bot-name" className="text-[14px] font-medium text-foreground">
+          <label htmlFor="bot-name" className="text-sm font-medium text-foreground">
             Name
           </label>
-          <p id="bot-name-hint" className="mt-0.5 text-[12.5px] text-muted-foreground">
+          <p id="bot-name-hint" className="mt-0.5 text-xs text-muted-foreground">
             Shown in the sidebar and the composer.
           </p>
         </div>
@@ -384,10 +381,10 @@ function RunnerRow({ runnerId }: { runnerId: string }) {
     <div className="border-t border-border px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <label htmlFor="bot-runner" className="text-[14px] font-medium text-foreground">
+          <label htmlFor="bot-runner" className="text-sm font-medium text-foreground">
             Default Runner
           </label>
-          <p id="bot-runner-hint" className="mt-0.5 text-[12.5px] text-muted-foreground">
+          <p id="bot-runner-hint" className="mt-0.5 text-xs text-muted-foreground">
             {current
               ? runnerBotHint(current)
               : missingSelection

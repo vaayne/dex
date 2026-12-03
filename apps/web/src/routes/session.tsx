@@ -169,7 +169,7 @@ export function SessionTitle({
       <h1
         id={heading ? "page-title" : undefined}
         tabIndex={-1}
-        className="min-w-0 truncate text-[13px] font-medium outline-none"
+        className="min-w-0 truncate text-sm font-medium outline-none"
       >
         {session.main ? mainTitle : session.title || "New session"}
       </h1>
@@ -190,7 +190,7 @@ function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]>
   const name = origin.main ? "Main" : origin.title || "a session";
 
   return (
-    <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-[12.5px] leading-relaxed text-muted-foreground shadow-card">
+    <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground shadow-card">
       <GitBranch className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <p>
         Forked from{" "}
@@ -218,14 +218,14 @@ function OriginPill({ session }: { session: SessionInfo }) {
 
   if (!["web", "automation"].includes(session.channel))
     return (
-      <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-[11.5px]">
+      <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
         <Send className="size-[11px]" /> {session.channel} · read-only
       </Badge>
     );
 
   if (session.channel === "automation") {
     const pill = (
-      <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-[11.5px]">
+      <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
         <Clock className="size-[11px]" /> Automation
       </Badge>
     );
@@ -749,23 +749,20 @@ function Session({
           error={session.error}
           retry={() => void session.refetch()}
         />
-        <Link className="text-[13px] font-medium text-primary underline" to="/b/$botId" params={{ botId }}>
+        <Link className="text-sm font-medium text-primary underline" to="/b/$botId" params={{ botId }}>
           Open timeline
         </Link>
       </div>
     ) : (
       <>
         {readOnly ? (
-          <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-[12.5px] leading-relaxed text-muted-foreground shadow-card">
+          <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground shadow-card">
             <Lock className="mt-0.5 size-3.5 shrink-0" />
             <p>{readOnlyCopy(session.data?.channel)}</p>
           </div>
         ) : null}
         {connection !== "ready" ? (
-          <div
-            role="alert"
-            className="flex flex-col gap-2 rounded-md bg-orange-tint px-3.5 py-3 text-[12.5px]"
-          >
+          <div role="alert" className="flex flex-col gap-2 rounded-md bg-orange-tint px-3.5 py-3 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
               <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange" />
               {connection === "error" ? "Connection lost. Reconnecting…" : "Connecting to the bot…"}
@@ -811,7 +808,7 @@ function Session({
           </div>
         ) : null}
         {blank && readOnly ? (
-          <p className="my-auto py-12 text-center text-[14px] text-muted-foreground">{`No messages yet.`}</p>
+          <p className="my-auto py-12 text-center text-sm text-muted-foreground">{`No messages yet.`}</p>
         ) : null}
       </>
     );
@@ -862,10 +859,10 @@ function Session({
                 <div className="relative mx-auto w-full max-w-[760px]">
                   {blank ? (
                     <div className="mb-4 px-2">
-                      <p className="text-[20px] leading-tight font-semibold tracking-[-0.01em] text-foreground">
+                      <p className="text-xl leading-tight font-semibold tracking-[-0.01em] text-foreground">
                         {`What should ${settings.bot.name} do?`}
                       </p>
-                      <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
                         {session.data?.main
                           ? null
                           : "This session has its own context. It does not see the main timeline. "}
@@ -895,10 +892,8 @@ function Session({
                   {composer}
                   {blank ? (
                     <div className="mt-6">
-                      <p className="mb-1 px-2 text-[12px] font-medium text-muted-foreground">
-                        This bot so far
-                      </p>
-                      <ul className="text-[13px]">
+                      <p className="mb-1 px-2 text-xs font-medium text-muted-foreground">This bot so far</p>
+                      <ul className="text-sm">
                         <li className="flex items-baseline gap-3 border-t border-border px-2 py-2 first:border-t-0">
                           <span className="min-w-0 flex-1 text-muted-foreground">Model</span>
                           <span className={model.ok ? "text-foreground" : "text-muted-foreground"}>
@@ -922,7 +917,7 @@ function Session({
                   ) : null}
                   {blank && recent.length ? (
                     <div className="mt-6">
-                      <p className="mb-1 px-2 text-[12px] font-medium text-muted-foreground">
+                      <p className="mb-1 px-2 text-xs font-medium text-muted-foreground">
                         Recent in this bot
                       </p>
                       <ul>
@@ -933,10 +928,10 @@ function Session({
                               params={{ botId, sessionId: String(item.id) }}
                               className="flex items-baseline gap-3 rounded-md px-2 py-2 hover:bg-accent"
                             >
-                              <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+                              <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                                 {item.title || "New session"}
                               </span>
-                              <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                                 {sessionTime(item.updatedAt)}
                               </span>
                             </Link>

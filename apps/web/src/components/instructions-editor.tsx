@@ -22,13 +22,13 @@ export function InstructionsEditor({ saved, rows }: { saved: string; rows?: numb
         maxLength={instructionsLimit}
         placeholder="For example: Reply in the language I write in."
         onChange={(e) => setDraft(e.target.value)}
-        className="rounded-card font-sans text-[13.5px] leading-relaxed shadow-none focus:shadow-none"
+        className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
       />
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
-        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
           {text.length.toLocaleString()} / {instructionsLimit.toLocaleString()}
         </span>
-        <span id={status} aria-live="polite" className="min-w-0 text-[11.5px] text-muted-foreground">
+        <span id={status} aria-live="polite" className="min-w-0 text-xs text-muted-foreground">
           {dirty ? "Unsaved draft. Runs use the saved instructions until you save." : null}
         </span>
         <span className="flex-1" />

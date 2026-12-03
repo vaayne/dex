@@ -304,7 +304,7 @@ export function SandboxRunnerFields({
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <span className="text-[12.5px] font-medium text-foreground">Runtime</span>
+        <span className="text-xs font-medium text-foreground">Runtime</span>
         <RadioSegments
           label="Sandbox runtime"
           options={sandboxPresets}
@@ -422,7 +422,7 @@ export function SandboxRunnerFields({
           {viewProps.showAdvanced ? "Hide advanced options" : "Advanced options"}
         </Button>
         {!viewProps.showAdvanced ? (
-          <span className="text-[11.5px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {viewProps.template || "base"} · {effectiveTimeout}s ·{" "}
             {viewProps.autoPause ? "auto-pause on" : "auto-pause off"}
           </span>
@@ -433,8 +433,8 @@ export function SandboxRunnerFields({
         <div className="flex flex-col gap-4 rounded-md border border-border p-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-medium text-foreground">Auto-pause on idle</p>
-              <p className="text-[12px] text-muted-foreground">
+              <p className="text-xs font-medium text-foreground">Auto-pause on idle</p>
+              <p className="text-xs text-muted-foreground">
                 Keep on for cloud or microVM snapshots. Turn off for Docker gateways without snapshot pause.
               </p>
             </div>

@@ -12,7 +12,7 @@ export function TelegramOptionsFields({
   return (
     <>
       <details>
-        <summary className="cursor-pointer text-[13px] text-muted-foreground">Delivery and status</summary>
+        <summary className="cursor-pointer text-sm text-muted-foreground">Delivery and status</summary>
         <div className="mt-3 flex flex-col gap-4">
           <Field label="Silent delivery" hint="Send new bot messages without notification sound.">
             {({ id }) => (
@@ -53,14 +53,14 @@ export function TelegramOptionsFields({
         </div>
       </details>
       <details>
-        <summary className="cursor-pointer text-[13px] text-muted-foreground">Optional speech</summary>
+        <summary className="cursor-pointer text-sm text-muted-foreground">Optional speech</summary>
         <div className="mt-3 flex flex-col gap-4">
           <Note tone="warn">
             Speech is off by default. Transcription sends audio to the selected provider. This can incur
             charges. dex does not choose another provider or retry an unknown request.
           </Note>
           <TranscriptionFields value={value.stt ?? {}} onChange={(stt) => onChange({ ...value, stt })} />
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Default limits: 30 seconds per request, 20 MiB, and 300 seconds of reported input audio. Original
             incoming audio stays attached.
           </p>
@@ -81,7 +81,7 @@ function TranscriptionFields({
 
   return (
     <fieldset className="flex flex-col gap-4">
-      <legend className="text-[13px] font-medium">{title}</legend>
+      <legend className="text-sm font-medium">{title}</legend>
       <Field label={`${title} enabled`}>
         {({ id }) => (
           <Select

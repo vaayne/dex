@@ -47,17 +47,13 @@ import { cn } from "../../lib/utils";
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => (
-    <h3 className="mt-6 mb-2 text-[17px] leading-snug font-semibold text-foreground first:mt-0">
-      {children}
-    </h3>
+    <h3 className="mt-6 mb-2 text-xl leading-snug font-semibold text-foreground first:mt-0">{children}</h3>
   ),
   h2: ({ children }) => (
-    <h3 className="mt-6 mb-2 text-[16px] leading-snug font-semibold text-foreground first:mt-0">
-      {children}
-    </h3>
+    <h3 className="mt-6 mb-2 text-lg leading-snug font-semibold text-foreground first:mt-0">{children}</h3>
   ),
   h3: ({ children }) => (
-    <h4 className="mt-5 mb-1.5 text-[15px] leading-snug font-semibold text-foreground first:mt-0">
+    <h4 className="mt-5 mb-1.5 text-base leading-snug font-semibold text-foreground first:mt-0">
       {children}
     </h4>
   ),
@@ -78,7 +74,7 @@ const markdown: Components = {
   ),
   table: ({ children }) => (
     <div className="my-3 overflow-x-auto rounded-md shadow-card">
-      <table className="w-full text-left text-[13.5px] leading-normal">{children}</table>
+      <table className="w-full text-left text-sm leading-normal">{children}</table>
     </div>
   ),
   th: ({ children }) => (
@@ -93,7 +89,7 @@ const markdown: Components = {
     return className || text.includes("\n") ? (
       <CodeBlock language={className?.replace("language-", "")} text={text} />
     ) : (
-      <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-[13px]">{children}</code>
+      <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>
     );
   },
 };
@@ -112,7 +108,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
 
   return (
     <figure className="my-2 max-w-full overflow-hidden rounded-md bg-muted shadow-card">
-      <figcaption className="flex h-8 items-center justify-between border-b border-border pr-1 pl-3 text-[11.5px] text-muted-foreground">
+      <figcaption className="flex h-8 items-center justify-between border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <CodeXml className="size-3.5" />
           {language || "Code"}
@@ -127,7 +123,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
           {copied ? "Copied" : "Copy"}
         </Button>
       </figcaption>
-      <pre className="overflow-auto py-2 font-mono text-[12.5px] leading-relaxed text-foreground">
+      <pre className="overflow-auto py-2 font-mono text-xs leading-relaxed text-foreground">
         <code className="grid grid-cols-[auto_1fr]">
           {text.split("\n").map((line, index) => (
             // Lines have no identity of their own; the listing never reorders them.
@@ -184,7 +180,7 @@ function Trace({ children }: { children: ReactNode }) {
 
 // Tool output is plain text, failed or not. The row's red dot marks a failed call.
 const outputBox =
-  "overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]";
+  "overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 // The session of the transcript, to load a step that the server truncated.
 const TranscriptSession = createContext(0);
@@ -262,7 +258,7 @@ function Thought({ thought: brief }: { thought: Step }) {
   const { step, loading, failed } = useFull(brief);
 
   return (
-    <p className="mb-1 ml-6 animate-[fade-up_240ms_var(--ease-out-strong)_both] text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+    <p className="mb-1 ml-6 animate-[fade-up_240ms_var(--ease-out-strong)_both] text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
       {loading
         ? `${brief.kind === "thinking" ? brief.text : ""}…`
         : failed
@@ -297,7 +293,7 @@ function StepLine({
         aria-expanded={shown}
         onClick={onToggle}
         className={cn(
-          "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-control px-1.5 py-0.5 text-left transition-colors duration-150",
+          "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors duration-150",
           shown ? "bg-muted" : "hover:bg-accent",
         )}
       >
@@ -306,10 +302,10 @@ function StepLine({
         ) : (
           <ToolStatus status={step.status} />
         )}
-        <span className="shrink-0 text-[12.5px] font-medium text-foreground">{verb}</span>
+        <span className="shrink-0 text-xs font-medium text-foreground">{verb}</span>
         <span
           className={cn(
-            "min-w-0 flex-1 text-[12px] text-muted-foreground",
+            "min-w-0 flex-1 text-xs text-muted-foreground",
             !thought && "font-mono",
             shown && !thought ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
           )}
@@ -318,7 +314,7 @@ function StepLine({
           {target}
         </span>
         {!thought && step.durationMs !== undefined ? (
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+          <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
             {seconds(step.durationMs)}
           </span>
         ) : null}
@@ -400,7 +396,7 @@ function StepsRow({
         type="button"
         aria-expanded={expanded}
         onClick={() => setOpen(!expanded)}
-        className="-mx-1.5 flex w-fit max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-[13px] text-muted-foreground transition-colors duration-100 hover:bg-accent hover:text-foreground"
+        className="-mx-1.5 flex w-fit max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground transition-colors duration-100 hover:bg-accent hover:text-foreground"
       >
         {title.active ? (
           <Spinner />
@@ -411,9 +407,7 @@ function StepsRow({
           {title.active ?? title.done}
         </span>
         {running?.kind === "tool" ? (
-          <span className="min-w-0 truncate font-mono text-[12px]">
-            {describeTool(running, memory).target}
-          </span>
+          <span className="min-w-0 truncate font-mono text-xs">{describeTool(running, memory).target}</span>
         ) : null}
         <ChevronRight
           aria-hidden
@@ -458,7 +452,7 @@ function ForkAction({ actions, entryId }: { actions: MessageActions; entryId: nu
         aria-label="Fork from here"
         title="Fork from here"
         disabled={actions.pending}
-        className="grid size-7 shrink-0 place-items-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
       >
         <GitBranch size={14} aria-hidden />
       </DropdownMenuTrigger>
@@ -497,7 +491,7 @@ function MessageAction({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-7 shrink-0 place-items-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+      className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
     >
       {children}
     </button>
@@ -551,9 +545,9 @@ function Files({ files }: { files: Attachment[] }) {
             <a
               href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               download={f.name}
-              className="flex h-10 min-w-0 items-center gap-2 rounded-card bg-card py-1 pr-2.5 pl-1 text-[11.5px] shadow-card transition-colors hover:bg-accent"
+              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs shadow-card transition-colors hover:bg-accent"
             >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <FileText size={15} />
               </span>
               <span className="flex min-w-0 flex-col leading-tight">
@@ -610,7 +604,7 @@ function UserText({ text }: { text: string }) {
 
   return (
     <>
-      <span className="block text-[12px] text-muted-foreground">{answer.question}</span>
+      <span className="block text-xs text-muted-foreground">{answer.question}</span>
       {answer.answer}
     </>
   );
@@ -618,7 +612,7 @@ function UserText({ text }: { text: string }) {
 
 function Divider({ label }: { label: string }) {
   return (
-    <div role="separator" className="flex items-center gap-3 py-3 text-[12px] text-muted-foreground">
+    <div role="separator" className="flex items-center gap-3 py-3 text-xs text-muted-foreground">
       <span className="h-px flex-1 bg-border" />
       <span>{label}</span>
       <span className="h-px flex-1 bg-border" />
@@ -631,7 +625,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
     return (
       <div className="flex flex-col gap-1">
         <Divider label="Runner changed" />
-        <p className="mx-auto max-w-[560px] rounded-md bg-muted px-3 py-2 text-[12.5px] text-foreground [overflow-wrap:anywhere]">
+        <p className="mx-auto max-w-[560px] rounded-md bg-muted px-3 py-2 text-xs text-foreground [overflow-wrap:anywhere]">
           {item.text}
         </p>
       </div>
@@ -642,7 +636,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       <div className="flex flex-col gap-1">
         <Divider label="Context cleared" />
         {item.text ? (
-          <div className="mx-auto flex max-w-[560px] flex-col gap-1 rounded-md bg-muted px-3 py-2 text-[12.5px]">
+          <div className="mx-auto flex max-w-[560px] flex-col gap-1 rounded-md bg-muted px-3 py-2 text-xs">
             <span className="font-medium text-muted-foreground">Carried into the new context</span>
             <p className="whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{item.text}</p>
           </div>
@@ -655,7 +649,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       return (
         <p
           role="status"
-          className="flex items-center justify-center gap-2 py-2 text-[12.5px] text-muted-foreground"
+          className="flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground"
         >
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-muted-foreground" />
           Compacting context…
@@ -663,13 +657,13 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       );
     case "queued":
       return (
-        <p role="status" className="py-2 text-center text-[12.5px] text-muted-foreground">
+        <p role="status" className="py-2 text-center text-xs text-muted-foreground">
           Summary ready. It replaces the older context before the next model call.
         </p>
       );
     case "nothing":
       return (
-        <p role="status" className="py-2 text-center text-[12.5px] text-muted-foreground">
+        <p role="status" className="py-2 text-center text-xs text-muted-foreground">
           Nothing to compact. The context is still short.
         </p>
       );
@@ -677,7 +671,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       return (
         <div
           role="alert"
-          className="mx-auto flex max-w-[560px] flex-col gap-1 rounded-md bg-red-tint px-3 py-2 text-[12.5px]"
+          className="mx-auto flex max-w-[560px] flex-col gap-1 rounded-md bg-red-tint px-3 py-2 text-xs"
         >
           <span className="font-medium text-red">Could not compact the context</span>
           {item.reason ? (
@@ -690,7 +684,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
         <div className="flex flex-col gap-1">
           <Divider label="Context compacted" />
           {item.text ? (
-            <details className="mx-auto w-full max-w-[640px] text-[12.5px]">
+            <details className="mx-auto w-full max-w-[640px] text-xs">
               <summary className="cursor-pointer text-center text-muted-foreground hover:text-foreground">
                 Show summary
               </summary>
@@ -746,7 +740,7 @@ function TranscriptItem({
           {item.text ? (
             <div
               className={cn(
-                "rounded-bubble bg-muted px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
+                "rounded-3xl bg-muted px-4 py-2.5 text-base leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
                 item.queued && "opacity-70",
               )}
             >
@@ -754,7 +748,7 @@ function TranscriptItem({
             </div>
           ) : null}
           {item.queued ? (
-            <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 {item.steer ? (
                   <>
@@ -789,7 +783,7 @@ function TranscriptItem({
               ) : null}
             </span>
           ) : actionable || origin || item.at ? (
-            <footer className="flex h-7 items-center gap-0.5 text-[11.5px] text-muted-foreground">
+            <footer className="flex h-7 items-center gap-0.5 text-xs text-muted-foreground">
               {actionable ? (
                 <span className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
                   {item.text ? <CopyText text={item.text} label="Copy message" /> : null}
@@ -843,7 +837,7 @@ function TranscriptItem({
       return (
         <article className="group relative min-w-0">
           {live ? (
-            <div className="max-w-[680px] text-[15px] leading-[1.75] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+            <div className="max-w-[680px] text-base leading-[1.75] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
               <span>
                 {item.text}
                 <span aria-hidden className="stream-caret is-streaming" />
@@ -855,7 +849,7 @@ function TranscriptItem({
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
-            <footer className="mt-1 flex h-7 items-center gap-1.5 text-[11.5px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 pointer-fine:absolute pointer-fine:inset-x-0 pointer-fine:top-full">
+            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 pointer-fine:absolute pointer-fine:inset-x-0 pointer-fine:top-full">
               {item.model ? <span className="min-w-0 truncate font-mono">{item.model}</span> : null}
               {item.usage ? (
                 <span className="shrink-0 tabular-nums">
@@ -874,7 +868,7 @@ function TranscriptItem({
       // Native continue found nothing to answer: this is a note, not a failure.
       if (item.failure === "nothing_to_answer")
         return (
-          <p role="status" className="text-[12.5px] text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground">
             {item.reason}
           </p>
         );
@@ -883,7 +877,7 @@ function TranscriptItem({
         <div
           role={item.aborted ? "status" : "alert"}
           className={cn(
-            "flex max-w-[640px] flex-col gap-2 rounded-md px-3.5 py-3 text-[13px]",
+            "flex max-w-[640px] flex-col gap-2 rounded-md px-3.5 py-3 text-sm",
             item.aborted ? "bg-muted shadow-card" : "bg-red-tint",
           )}
         >
@@ -899,7 +893,7 @@ function TranscriptItem({
               {item.aborted ? "Run stopped" : "The bot could not finish"}
             </span>
           </div>
-          <p className="pl-3.5 text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">{item.reason}</p>
+          <p className="pl-3.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.reason}</p>
           {canRetry ? (
             <div className="pl-3.5">
               <Button size="xs" variant="secondary" onClick={retry}>
@@ -1028,7 +1022,7 @@ function notificationRow(notice: TimelineNotification) {
 
 function SystemMarker({ children }: { children: ReactNode }) {
   return (
-    <header className="flex min-w-0 items-start gap-2 text-[13px] leading-5 text-muted-foreground">
+    <header className="flex min-w-0 items-start gap-2 text-sm leading-5 text-muted-foreground">
       <CornerDownRight size={16} aria-hidden className="mt-0.5 shrink-0" />
       <h3 className="min-w-0 font-normal [overflow-wrap:anywhere]">{children}</h3>
     </header>
@@ -1083,7 +1077,7 @@ function SystemSection({
       <TranscriptItem item={block.item} live={false} retry={() => {}} canRetry={false} />
       {block.blocks.length ? (
         silent ? (
-          <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-[12.5px] text-muted-foreground">
+          <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
             <summary className="cursor-pointer select-none font-medium">Internal trace (silent)</summary>
             <div className="mt-2 flex min-w-0 flex-col gap-3">{block.blocks.map(content)}</div>
           </details>
@@ -1109,10 +1103,10 @@ export function RetryNotice({ retry }: { retry: Retry }) {
       role="status"
       className="flex max-w-[640px] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 shadow-card"
     >
-      <span className="truncate text-[13px] font-medium text-muted-foreground">
+      <span className="truncate text-sm font-medium text-muted-foreground">
         Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s
       </span>
-      <p className="text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">{retry.reason}</p>
+      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{retry.reason}</p>
     </div>
   );
 }
@@ -1121,7 +1115,7 @@ export function RetryNotice({ retry }: { retry: Retry }) {
 // the transcript, so each answer parses again only when its text changes.
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
-    <div className="max-w-[680px] text-[15px] leading-[1.75] text-foreground [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+    <div className="max-w-[680px] text-base leading-[1.75] text-foreground [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <ReactMarkdown {...markdownOptions} components={markdown}>
         {strongText(text)}
       </ReactMarkdown>

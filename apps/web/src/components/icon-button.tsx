@@ -30,7 +30,7 @@ export function IconButton({
       <TooltipContent
         side="bottom"
         sideOffset={6}
-        className="rounded-full bg-foreground px-2.5 py-1 text-[12px] font-medium text-background"
+        className="rounded-full bg-foreground px-2.5 py-1 text-xs font-medium text-background"
       >
         {label}
       </TooltipContent>

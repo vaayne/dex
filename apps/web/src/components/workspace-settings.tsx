@@ -57,18 +57,16 @@ export function WorkspaceSwitcher({ className }: { className: string }) {
         href={workspaceSettingsHref}
         aria-label={label}
         title={label}
-        className="flex w-full min-w-0 items-center gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-accent"
+        className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card">
           <Icon className="size-3.5" aria-hidden />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[13px] font-medium leading-tight text-foreground">
+          <span className="truncate text-sm font-medium leading-tight text-foreground">
             {workspace.label}
           </span>
-          <span className="truncate text-[11px] leading-tight text-muted-foreground">
-            {workspace.subtitle}
-          </span>
+          <span className="truncate text-xs leading-tight text-muted-foreground">{workspace.subtitle}</span>
         </span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </a>

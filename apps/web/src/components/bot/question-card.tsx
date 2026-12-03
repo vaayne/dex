@@ -26,7 +26,7 @@ export function QuestionCard({
       aria-label="Question from the bot"
       className="mb-3 flex flex-col gap-2 border border-orange bg-orange-tint px-3.5 py-3"
     >
-      <div className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-orange">
+      <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-orange">
         <CircleAlert className="size-3" aria-hidden />
         <span className="grow">
           {action === "archive"
@@ -39,17 +39,15 @@ export function QuestionCard({
           <span className="font-normal text-muted-foreground">Queued · runs after the current reply</span>
         ) : null}
       </div>
-      <p className="text-[13.5px] leading-relaxed font-bold">{question.text}</p>
+      <p className="text-sm leading-relaxed font-bold">{question.text}</p>
       {answered ? (
         <>
-          <p className="text-[13px] leading-relaxed">
+          <p className="text-sm leading-relaxed">
             <span className="text-muted-foreground">You answered: </span>
             {question.answer}
           </p>
           {question.outcome ? (
-            <p className="text-[13px] leading-relaxed font-medium">
-              {question.outcome.replace(/^dex: /, "")}
-            </p>
+            <p className="text-sm leading-relaxed font-medium">{question.outcome.replace(/^dex: /, "")}</p>
           ) : null}
         </>
       ) : (
@@ -62,11 +60,11 @@ export function QuestionCard({
                 disabled={pending}
                 onClick={() => answer(option)}
                 className={cn(
-                  "flex items-center gap-2.5 border bg-background px-2.5 py-1.5 text-left text-[13px] hover:bg-muted disabled:opacity-50",
+                  "flex items-center gap-2.5 border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-50",
                   action && index === 0 ? "border-red text-red" : "border-border",
                 )}
               >
-                <span className="flex size-5.5 shrink-0 items-center justify-center border border-border text-[11px]">
+                <span className="flex size-5.5 shrink-0 items-center justify-center border border-border text-xs">
                   {String.fromCharCode(65 + index)}
                 </span>
                 <span className="grow">{option}</span>

@@ -30,7 +30,7 @@ export function ChannelIcon({ channel }: { channel: ChannelId }) {
   return (
     <span
       data-channel-icon={channel}
-      className="flex size-8 shrink-0 items-center justify-center rounded-card bg-muted text-muted-foreground shadow-card"
+      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground shadow-card"
     >
       <Icon size={16} aria-hidden />
     </span>
@@ -48,7 +48,7 @@ export function ChannelState({ channel, state }: { channel: ChannelId; state: st
   return (
     <Badge
       variant={state === "running" ? "secondary" : state === "error" ? "destructive" : "outline"}
-      className={`h-5 shrink-0 px-2 text-[11.5px] ${state === "running" ? "bg-green-tint text-green" : ""}`}
+      className={`h-5 shrink-0 px-2 text-xs ${state === "running" ? "bg-green-tint text-green" : ""}`}
     >
       {stateLabel(channel, state)}
     </Badge>
@@ -88,7 +88,7 @@ export function ChannelFrame({
 /** Numbered steps for a channel that is not connected yet. */
 export function Steps({ children }: { children: ReactNode }) {
   return (
-    <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-[13px] text-muted-foreground marker:font-mono marker:text-[11px] marker:text-muted-foreground">
+    <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm text-muted-foreground marker:font-mono marker:text-xs marker:text-muted-foreground">
       {children}
     </ol>
   );
@@ -119,7 +119,7 @@ export function Notifications({ channel }: { channel: ChannelId }) {
               <li key={target.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <Mono className="min-w-0 flex-1 [overflow-wrap:anywhere]">{target.peer}</Mono>
                 {targets.data?.primaryId === target.id ? (
-                  <Badge variant="secondary" className="h-5 bg-primary/10 px-2 text-[11.5px] text-primary">
+                  <Badge variant="secondary" className="h-5 bg-primary/10 px-2 text-xs text-primary">
                     Primary
                   </Badge>
                 ) : (
@@ -136,7 +136,7 @@ export function Notifications({ channel }: { channel: ChannelId }) {
             ))}
           </ul>
         ) : (
-          <p className="px-4 py-3.5 text-[13px] text-muted-foreground">
+          <p className="px-4 py-3.5 text-sm text-muted-foreground">
             {targets.isPending ? "Loading…" : "After an owner pairs, automations can send results here."}
           </p>
         )}
@@ -158,8 +158,8 @@ export function HowToUse({ channel, children }: { channel: ChannelId; children?:
     <Section title="How to use">
       <Panel className="px-4 py-3.5">
         <details>
-          <summary className="cursor-pointer text-[13px] text-foreground">Commands and limits</summary>
-          <ul className="mt-3 flex list-disc flex-col gap-1.5 pl-5 text-[13px] text-muted-foreground marker:text-muted-foreground">
+          <summary className="cursor-pointer text-sm text-foreground">Commands and limits</summary>
+          <ul className="mt-3 flex list-disc flex-col gap-1.5 pl-5 text-sm text-muted-foreground marker:text-muted-foreground">
             <li>
               <Mono>/clear</Mono> clears{" "}
               {channel === "telegram" ? "the current conversation" : "the main context"} when it is idle. It

@@ -88,7 +88,7 @@ export function ImportSshConfigDialog({
         </>
       }
     >
-      <div className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
           {hosts.length} host{hosts.length === 1 ? "" : "s"} found
         </span>
@@ -124,17 +124,17 @@ export function ImportSshConfigDialog({
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[13px] font-medium text-foreground">{entry.alias}</span>
+                    <span className="font-mono text-sm font-medium text-foreground">{entry.alias}</span>
                     {alreadyAdded ? (
-                      <Badge variant="secondary" className="h-5 px-2 text-[11px]">
+                      <Badge variant="secondary" className="h-5 px-2 text-xs">
                         Already added
                       </Badge>
                     ) : null}
                     {entry.source ? (
-                      <span className="text-[11px] text-muted-foreground">{entry.source}</span>
+                      <span className="text-xs text-muted-foreground">{entry.source}</span>
                     ) : null}
                   </div>
-                  <p className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">
+                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                     {formatResolvedSshHost(entry)}
                   </p>
                 </div>

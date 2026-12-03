@@ -141,7 +141,7 @@ export function ModelPicker({
         side={side}
         sideOffset={6}
         aria-label={override ? "Session model" : "Bot model"}
-        className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-window bg-card p-0 shadow-raised outline-none"
+        className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 shadow-raised outline-none"
       >
         <ModelList
           override={override}
@@ -199,7 +199,7 @@ function ModelList({
 
   if (settings.isPending || models.isPending || (!override && botQuery.isPending))
     return (
-      <div role="status" className="flex items-center gap-2 p-3 text-[12.5px] text-muted-foreground">
+      <div role="status" className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
         <Spinner /> Loading models…
       </div>
     );
@@ -222,7 +222,7 @@ function ModelList({
 
   if (!settings.data.providers.length && !all.length)
     return (
-      <p className="p-3 text-[12.5px] text-muted-foreground">
+      <p className="p-3 text-xs text-muted-foreground">
         No providers yet.{" "}
         <Link className="font-medium text-primary underline" to="/settings/providers" onClick={onLeave}>
           Add a provider
@@ -304,7 +304,7 @@ function ModelList({
               placeholder={lockedProvider ? "Search models" : "Search providers and models"}
               value={query}
               onValueChange={setQuery}
-              className="text-[13px] text-foreground placeholder:text-muted-foreground"
+              className="text-sm text-foreground placeholder:text-muted-foreground"
             />
             {/* The popover limits the height; the stock max-h-72 would cut the list shorter. */}
             <CommandList className="max-h-none min-h-0 flex-1 overscroll-contain p-1">
@@ -314,16 +314,16 @@ function ModelList({
                   data-checked={!current}
                   disabled={busy}
                   onSelect={() => onPick(null, !current)}
-                  className="mb-1 flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
+                  className="mb-1 flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
                 >
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                     {override.clearLabel ?? `Use default (${override.defaultName})`}
                   </span>
                   <Mark checked={!current} saving={pending === null} />
                 </CommandItem>
               ) : null}
               {!shown.length ? (
-                <p role="status" className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">
+                <p role="status" className="px-3 py-6 text-center text-xs text-muted-foreground">
                   No models match “{query.trim()}”.
                 </p>
               ) : (
@@ -332,14 +332,14 @@ function ModelList({
                     key={group.id}
                     className="pb-1"
                     heading={
-                      <span className="flex flex-wrap items-center gap-1.5 px-2 pt-2 pb-1 text-[11.5px] font-medium text-muted-foreground">
+                      <span className="flex flex-wrap items-center gap-1.5 px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
                         <span className="text-muted-foreground">{group.name}</span>
                         {group.error ? <Badge variant="destructive">Model listing failed</Badge> : null}
                       </span>
                     }
                   >
                     {!group.models.length ? (
-                      <p className="px-2 pb-1 text-[12px] text-muted-foreground">
+                      <p className="px-2 pb-1 text-xs text-muted-foreground">
                         No models.{" "}
                         {group.error
                           ? "Fix the listing error on Providers, or enter model IDs there."
@@ -358,10 +358,10 @@ function ModelList({
                             data-checked={checked}
                             disabled={busy}
                             onSelect={() => onPick(m, checked)}
-                            className="flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
+                            className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
                           >
                             <span
-                              className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground"
+                              className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
                               title={`${m.name} (${m.id})`}
                             >
                               {m.name}
@@ -376,7 +376,7 @@ function ModelList({
               )}
             </CommandList>
             {dirty ? (
-              <p className="shrink-0 border-t border-border px-3 py-2 text-[11.5px] text-muted-foreground">
+              <p className="shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground">
                 Your unsaved instructions stay as a draft. A model change does not save or discard them.
               </p>
             ) : null}
@@ -390,7 +390,7 @@ function ModelList({
       </div>
       {thinking && thinking.levels.length ? <ThinkingControls thinking={thinking} busy={busy} /> : null}
       {lockedProvider ? (
-        <p className="shrink-0 border-t border-border px-3 py-2 text-[11.5px] text-muted-foreground">
+        <p className="shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground">
           Locked to {lockedGroup?.name ?? lockedProvider}. Start a new session to switch providers.
         </p>
       ) : null}

@@ -4,13 +4,13 @@ import { markdownOptions, webLinksOnly } from "../lib/markdown";
 const components: Components = {
   p: ({ children }) => <p className="my-2 leading-relaxed first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => (
-    <h3 className="mt-4 mb-1.5 text-[15px] font-semibold text-foreground first:mt-0">{children}</h3>
+    <h3 className="mt-4 mb-1.5 text-base font-semibold text-foreground first:mt-0">{children}</h3>
   ),
   h2: ({ children }) => (
-    <h4 className="mt-4 mb-1.5 text-[14.5px] font-semibold text-foreground first:mt-0">{children}</h4>
+    <h4 className="mt-4 mb-1.5 text-sm font-semibold text-foreground first:mt-0">{children}</h4>
   ),
   h3: ({ children }) => (
-    <h5 className="mt-3 mb-1 text-[14px] font-semibold text-foreground first:mt-0">{children}</h5>
+    <h5 className="mt-3 mb-1 text-sm font-semibold text-foreground first:mt-0">{children}</h5>
   ),
   ul: ({ children }) => (
     <ul className="my-2 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground first:mt-0 last:mb-0">
@@ -43,22 +43,20 @@ const components: Components = {
     </blockquote>
   ),
   pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-control border border-border bg-muted/50 p-3 font-mono text-[12.5px] leading-relaxed first:mt-0 last:mb-0">
+    <pre className="my-2 overflow-x-auto rounded-md border border-border bg-muted/50 p-3 font-mono text-xs leading-relaxed first:mt-0 last:mb-0">
       {children}
     </pre>
   ),
   code: ({ className, children }) => {
-    if (className) return <code className="font-mono text-[12.5px]">{children}</code>;
+    if (className) return <code className="font-mono text-xs">{children}</code>;
 
     return (
-      <code className="rounded-chip bg-muted px-1 py-0.5 font-mono text-[12.5px] text-foreground">
-        {children}
-      </code>
+      <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
     );
   },
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto rounded-control border border-border">
-      <table className="w-full text-left text-[13px]">{children}</table>
+    <div className="my-2 overflow-x-auto rounded-md border border-border">
+      <table className="w-full text-left text-sm">{children}</table>
     </div>
   ),
   th: ({ children }) => (
@@ -69,7 +67,7 @@ const components: Components = {
 
 export function MarkdownBody({ content }: { content: string }) {
   return (
-    <div className="text-[13.5px] text-foreground [overflow-wrap:anywhere]">
+    <div className="text-sm text-foreground [overflow-wrap:anywhere]">
       <ReactMarkdown {...markdownOptions} urlTransform={webLinksOnly} components={components}>
         {content}
       </ReactMarkdown>

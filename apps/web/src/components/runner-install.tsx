@@ -56,7 +56,7 @@ export function RunnerInstall({
           {issue.isPending ? <Spinner /> : null}
           {issued ? "New install command" : "Get install command"}
         </Button>
-        <span className="text-[12px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           Run the command on the machine as the account that will use it.
         </span>
       </div>

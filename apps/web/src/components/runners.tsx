@@ -101,8 +101,8 @@ export function Runners() {
         <div className="flex flex-col gap-3">
           <Panel>
             <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-              <h3 className="text-[14px] font-medium text-foreground">Local</h3>
-              <Badge variant="secondary" className="h-5 px-2 text-[11px]">
+              <h3 className="text-sm font-medium text-foreground">Local</h3>
+              <Badge variant="secondary" className="h-5 px-2 text-xs">
                 Built-in
               </Badge>
             </div>
@@ -307,8 +307,8 @@ function RunnerCard({
               variant="secondary"
               className={
                 sync.warn
-                  ? "h-5 bg-orange-tint px-2 text-[11px] text-orange"
-                  : "h-5 bg-green-tint px-2 text-[11px] text-green"
+                  ? "h-5 bg-orange-tint px-2 text-xs text-orange"
+                  : "h-5 bg-green-tint px-2 text-xs text-green"
               }
             >
               {sync.label}
@@ -339,12 +339,12 @@ function RunnerCard({
     <Panel>
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h3 className="text-[14px] font-medium text-foreground">{env.name}</h3>
-          <Badge variant="secondary" className="h-5 px-2 text-[11px]">
+          <h3 className="text-sm font-medium text-foreground">{env.name}</h3>
+          <Badge variant="secondary" className="h-5 px-2 text-xs">
             {runnerKindBadge(env)}
           </Badge>
           {users.length ? (
-            <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-[11px] text-primary">
+            <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
             </Badge>
           ) : null}
@@ -353,10 +353,10 @@ function RunnerCard({
               variant="secondary"
               className={
                 env.secretSet
-                  ? "h-5 bg-green-tint px-2 text-[11px] text-green"
+                  ? "h-5 bg-green-tint px-2 text-xs text-green"
                   : isCustomEndpoint
-                    ? "h-5 px-2 text-[11px] text-muted-foreground"
-                    : "h-5 bg-orange-tint px-2 text-[11px] text-orange"
+                    ? "h-5 px-2 text-xs text-muted-foreground"
+                    : "h-5 bg-orange-tint px-2 text-xs text-orange"
               }
             >
               {env.secretSet ? "API key saved" : isCustomEndpoint ? "No API key" : "API key missing"}
@@ -500,7 +500,7 @@ function DeleteRunnerDialog({
     >
       {current ? (
         <div className="flex flex-col gap-3 rounded-md bg-orange-tint p-3">
-          <p className="text-[13px] font-medium text-foreground">
+          <p className="text-sm font-medium text-foreground">
             {names} {users.length === 1 ? "uses" : "use"} this Runner now.
           </p>
           <Field

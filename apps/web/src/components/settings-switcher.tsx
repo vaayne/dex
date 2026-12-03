@@ -13,7 +13,7 @@ function Track({ label, children }: { label: string; children: ReactNode }) {
   return (
     <nav
       aria-label={label}
-      className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-card bg-accent p-0.5"
+      className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-accent p-0.5"
     >
       {children}
     </nav>
@@ -22,7 +22,7 @@ function Track({ label, children }: { label: string; children: ReactNode }) {
 
 function segment(current: boolean) {
   return cn(
-    "flex h-7 shrink-0 items-center gap-1.5 rounded-control px-3 text-[12.5px] whitespace-nowrap transition-colors",
+    "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap transition-colors",
     current
       ? "bg-card font-medium text-foreground shadow-card"
       : "text-muted-foreground hover:text-foreground",
@@ -147,7 +147,7 @@ export function SettingsPage({
                       key={to}
                       to={to}
                       aria-current={active === to ? "page" : undefined}
-                      className="flex min-h-8 items-center gap-2 rounded-control px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                      className="flex min-h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground"
                     >
                       <Icon className="hidden size-4 md:block" aria-hidden />
                       {label}

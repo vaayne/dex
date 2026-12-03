@@ -276,7 +276,7 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
           )}
         </Field>
         <div className="flex flex-col gap-1.5">
-          <span aria-hidden className="text-[12.5px] font-medium text-foreground">
+          <span aria-hidden className="text-xs font-medium text-foreground">
             Repeat
           </span>
           <RadioSegments label="Repeat" options={kinds} value={kind} onChange={setKind} />
@@ -327,12 +327,12 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
         )}
         {kind === "weekly" ? (
           <fieldset>
-            <legend className="mb-1.5 text-[12.5px] font-medium text-foreground">Days of the week</legend>
+            <legend className="mb-1.5 text-xs font-medium text-foreground">Days of the week</legend>
             <div className="flex flex-wrap gap-1.5">
               {weekdays.map((day, i) => (
                 <label
                   key={day}
-                  className="flex h-7 cursor-pointer items-center rounded-full bg-card px-3 text-[12.5px] font-medium text-muted-foreground shadow-card transition-colors has-[:checked]:bg-foreground has-[:checked]:text-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"
+                  className="flex h-7 cursor-pointer items-center rounded-full bg-card px-3 text-xs font-medium text-muted-foreground shadow-card transition-colors has-[:checked]:bg-foreground has-[:checked]:text-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"
                 >
                   <input
                     type="checkbox"
@@ -421,12 +421,12 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
           <Failure title="Could not load sessions" error={sessions.error} />
         ) : null}
         <div className="flex items-center justify-between gap-3">
-          <span className="text-[12.5px] font-medium text-foreground">Enabled</span>
+          <span className="text-xs font-medium text-foreground">Enabled</span>
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Enabled" />
         </div>
         <section
           aria-live="polite"
-          className="rounded-md bg-muted px-3.5 py-3 text-[12.5px] text-muted-foreground shadow-card"
+          className="rounded-md bg-muted px-3.5 py-3 text-xs text-muted-foreground shadow-card"
         >
           <h3 className="mb-1 font-medium text-foreground">Next runs · {timeZone}</h3>
           {!validSchedule ? (
@@ -436,7 +436,7 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
           ) : preview.isError ? (
             <Failure title="Could not preview schedule" error={preview.error} />
           ) : preview.data.nextRuns.length ? (
-            <ol className="flex flex-col gap-0.5 font-mono text-[12px] tabular-nums">
+            <ol className="flex flex-col gap-0.5 font-mono text-xs tabular-nums">
               {preview.data.nextRuns.map((next) => (
                 <li key={next}>{runTime(next, timeZone)}</li>
               ))}
@@ -445,7 +445,7 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
             <p>No future runs.</p>
           )}
           {!enabled ? (
-            <p className="mt-2 text-[12px]">This automation is paused. Enable it to run on this schedule.</p>
+            <p className="mt-2 text-xs">This automation is paused. Enable it to run on this schedule.</p>
           ) : null}
         </section>
         {error ? <Failure title="Could not save automation" error={error} /> : null}

@@ -27,7 +27,7 @@ export function MobileBackLink({ parent }: { parent: MobileParent }) {
     <Link
       to={parent.to}
       aria-label={`Back to ${parent.label}`}
-      className="flex h-10 min-w-0 items-center gap-0.5 rounded-control pr-2 text-sm font-medium hover:bg-accent"
+      className="flex h-10 min-w-0 items-center gap-0.5 rounded-md pr-2 text-sm font-medium hover:bg-accent"
       onClick={() => playHaptic("selection")}
     >
       <ChevronLeft className="size-5 shrink-0" aria-hidden />
@@ -51,7 +51,7 @@ function PageHeader({ title }: { title: ReactNode }) {
       ) : (
         <>
           <MenuButton />
-          <span className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-[14px] font-semibold tracking-[-0.01em] text-foreground outline-none">
+          <span className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none">
             {title}
           </span>
         </>
@@ -173,19 +173,19 @@ export function FramedPage(props: PageProps) {
       <div className={cn("w-full px-4 py-5 sm:px-6 sm:py-8", wide ? "max-w-[1120px]" : "max-w-[816px]")}>
         <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
-            {eyebrow ? <div className="mb-2 text-[12px] text-muted-foreground">{eyebrow}</div> : null}
+            {eyebrow ? <div className="mb-2 text-xs text-muted-foreground">{eyebrow}</div> : null}
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="text-[24px] leading-tight font-semibold tracking-[-0.015em] text-foreground outline-none [overflow-wrap:anywhere]"
+                className="text-2xl leading-tight font-semibold tracking-[-0.015em] text-foreground outline-none [overflow-wrap:anywhere]"
               >
                 {title}
               </h1>
               {badge}
             </div>
             {description ? (
-              <p className="mt-2 max-w-[640px] text-[14px] leading-relaxed text-muted-foreground">
+              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
                 {description}
               </p>
             ) : null}
@@ -209,19 +209,19 @@ function PanePage({ eyebrow, title, description, badge, actions, toolbar, wide, 
       <div className={cn("w-full px-6 pt-6 pb-10", wide ? "max-w-[1120px]" : "max-w-[816px]")}>
         <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
-            {eyebrow ? <div className="mb-2 text-[12px] text-muted-foreground">{eyebrow}</div> : null}
+            {eyebrow ? <div className="mb-2 text-xs text-muted-foreground">{eyebrow}</div> : null}
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="text-[18px] leading-tight font-semibold tracking-[-0.01em] text-foreground outline-none [overflow-wrap:anywhere]"
+                className="text-lg leading-tight font-semibold tracking-[-0.01em] text-foreground outline-none [overflow-wrap:anywhere]"
               >
                 {title}
               </h1>
               {badge}
             </div>
             {description ? (
-              <p className="mt-1.5 max-w-[640px] text-[13.5px] leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
                 {description}
               </p>
             ) : null}
@@ -262,11 +262,11 @@ export function Section({
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="text-[14px] font-semibold text-foreground"
+            className="text-sm font-semibold text-foreground"
           >
             {title}
           </h2>
-          {caption ? <p className="text-[13px] text-muted-foreground">{caption}</p> : null}
+          {caption ? <p className="text-sm text-muted-foreground">{caption}</p> : null}
         </div>
         {action ? <div className="-my-1 shrink-0">{action}</div> : null}
       </div>
@@ -277,7 +277,7 @@ export function Section({
 
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("overflow-hidden rounded-card bg-card shadow-card", className)}>{children}</div>;
+  return <div className={cn("overflow-hidden rounded-lg bg-card shadow-card", className)}>{children}</div>;
 }
 
 /** Label-left and value-right rows, like upstream TextRow, divided by hairlines. Labels are unique. */
@@ -289,14 +289,10 @@ export function Facts({ rows, monoLabels = false }: { rows: [string, ReactNode][
           key={label}
           className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5"
         >
-          <dt
-            className={
-              monoLabels ? "font-mono text-[12px] text-foreground" : "text-[13px] text-muted-foreground"
-            }
-          >
+          <dt className={monoLabels ? "font-mono text-xs text-foreground" : "text-sm text-muted-foreground"}>
             {label}
           </dt>
-          <dd className="min-w-0 text-right text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">
+          <dd className="min-w-0 text-right text-sm font-medium text-foreground [overflow-wrap:anywhere]">
             {value}
           </dd>
         </div>
@@ -309,8 +305,8 @@ export function Facts({ rows, monoLabels = false }: { rows: [string, ReactNode][
 export function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Panel className="px-5 py-8 text-center">
-      <p className="text-[13px] font-medium text-foreground">{title}</p>
-      <div className="mx-auto mt-1 max-w-[380px] text-[12.5px] text-muted-foreground">{children}</div>
+      <p className="text-sm font-medium text-foreground">{title}</p>
+      <div className="mx-auto mt-1 max-w-[380px] text-xs text-muted-foreground">{children}</div>
     </Panel>
   );
 }
@@ -319,7 +315,7 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
   return (
     <div
       className={cn(
-        "rounded-card px-3.5 py-2.5 text-[12.5px] leading-relaxed",
+        "rounded-lg px-3.5 py-2.5 text-xs leading-relaxed",
         tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground shadow-card",
       )}
     >
@@ -329,5 +325,5 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
 }
 
 export function Mono({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn("font-mono text-[12px] text-muted-foreground", className)}>{children}</span>;
+  return <span className={cn("font-mono text-xs text-muted-foreground", className)}>{children}</span>;
 }
