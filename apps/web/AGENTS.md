@@ -125,7 +125,9 @@ direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
 for focus, Escape, and navigation behavior. Use the stock Tailwind font size
-and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`.
+and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
+tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
+such as `text-[#fff]` outside `ui/`; `check:web` rejects them.
 
 `src/styles.css` owns semantic tokens and shared styles. Use its tokens and
 the local JetBrains Mono font. `src/components/theme.tsx` applies the system
@@ -142,4 +144,4 @@ bunx --bun shadcn@latest add button badge switch toggle-group dialog popover com
 ```
 
 Review the generated diff. Run `mise run check:web`; it includes the import,
-token, and font size and radius guards.
+token, color, and font size and radius guards.
