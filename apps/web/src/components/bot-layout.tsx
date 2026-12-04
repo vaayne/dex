@@ -128,10 +128,12 @@ function BotPane({ settings }: { settings: Settings }) {
             />
           </div>
         </header>
-        <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-          <MainTimeline settings={settings} />
+        <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
+            <MainTimeline settings={settings} />
+          </div>
+          {!onMain ? <Outlet /> : null}
         </div>
-        {!onMain ? <Outlet /> : null}
       </section>
     </InPaneContext.Provider>
   );

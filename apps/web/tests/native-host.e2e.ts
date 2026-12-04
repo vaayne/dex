@@ -710,23 +710,27 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
     browser.evaluate(() => {
       const sidebar = document.querySelector(".dex-shell > aside")!;
       const band = sidebar.querySelector(".dex-sidebar-titlebar")!.getBoundingClientRect();
-      const hide = sidebar.querySelector('[aria-label="Hide sidebar"]')!.getBoundingClientRect();
+
+      const hide = document
+        .querySelector('.dex-pane-titlebar [aria-label="Hide sidebar"]')!
+        .getBoundingClientRect();
 
       const search = sidebar
         .querySelector('[aria-label="Search bots and sessions"]')!
         .getBoundingClientRect();
 
       const handle = sidebar.querySelector('[aria-label="Resize sidebar"]')!.getBoundingClientRect();
+      const body = document.querySelector(".dex-pane-body")!;
 
       return {
         width: sidebar.getBoundingClientRect().width,
-        controlsBelow: hide.top >= band.bottom && search.top >= band.bottom,
+        searchBelowBand: search.top >= band.bottom,
+        hideLeft: Math.round(hide.left),
         handleTop: handle.top,
         bandHeight: band.height,
+        insetRadius: getComputedStyle(body).borderTopLeftRadius,
       };
     });
-
-  const openPadding = await panePadding();
 
   const { x, y } = await browser.evaluate(() => {
     const rect = document.querySelector('[aria-label="Resize sidebar"]')!.getBoundingClientRect();
@@ -738,10 +742,23 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.mouse.down();
   await browser.mouse.move(120, y);
   await browser.mouse.up();
-  await expect.poll(rail).toEqual({ width: 78, controlsBelow: true, handleTop: 48, bandHeight: 48 });
-  expect(await panePadding()).toBe(openPadding);
+  await expect.poll(rail).toEqual({
+    width: 52,
+    searchBelowBand: true,
+    hideLeft: 82,
+    handleTop: 48,
+    bandHeight: 48,
+    insetRadius: "12px",
+  });
   await sendTitleBar(0, true, false);
-  await expect.poll(rail).toEqual({ width: 56, controlsBelow: true, handleTop: 48, bandHeight: 48 });
+  await expect.poll(rail).toEqual({
+    width: 52,
+    searchBelowBand: true,
+    hideLeft: 56,
+    handleTop: 48,
+    bandHeight: 48,
+    insetRadius: "12px",
+  });
   await separator.dblclick();
   expect(await dragOps()).toHaveLength(2);
   await separator.press("Home");

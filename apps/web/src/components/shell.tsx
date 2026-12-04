@@ -276,9 +276,9 @@ export function Shell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      sidebar: { open: sidebarOpen, toggle: toggleSidebar, attention },
+      sidebar: { open: sidebarOpen, rail: sidebarMode === "rail", toggle: toggleSidebar, attention },
     }),
-    [attention, changeSearch, nativeMobileTabs, parent, sidebarOpen, toggleSidebar],
+    [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
   );
 
   useSystemTheme(bots.isSuccess);
@@ -337,6 +337,7 @@ export function Shell() {
       <div
         className="dex-shell flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
         data-sidebar-open={sidebarOpen && !nativeMobileTabs ? "" : undefined}
+        data-sidebar-rail={sidebarMode === "rail" && !nativeMobileTabs ? "" : undefined}
       >
         <a
           href="#main"

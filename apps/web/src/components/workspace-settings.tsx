@@ -59,15 +59,19 @@ export function WorkspaceSwitcher({ className, compact = false }: { className: s
         aria-label={label}
         title={label}
         className={cn(
-          "flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent",
-          compact && "justify-center px-0",
+          "flex min-w-0 items-center transition-colors hover:bg-accent",
+          compact
+            ? "size-9 justify-center rounded-lg text-muted-foreground hover:text-foreground"
+            : "w-full gap-2.5 rounded-md px-2 py-1.5 text-left",
         )}
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card">
-          <Icon className="size-3.5" aria-hidden />
-        </span>
-        {compact ? null : (
+        {compact ? (
+          <Icon className="size-4" aria-hidden />
+        ) : (
           <>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card">
+              <Icon className="size-3.5" aria-hidden />
+            </span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="truncate text-sm font-medium leading-tight text-foreground">
                 {workspace.label}

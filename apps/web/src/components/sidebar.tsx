@@ -25,10 +25,9 @@ const row = cn(
 );
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
-export const sidebarWidth = { min: 180, max: 380, default: 260, rail: 56 } as const;
+export const sidebarWidth = { min: 180, max: 380, default: 260, rail: 52 } as const;
 
-const sidebarSize = (compact: boolean, width: number) =>
-  compact ? `var(--dex-sidebar-rail-width, ${sidebarWidth.rail}px)` : `${width}px`;
+const sidebarSize = (compact: boolean, width: number) => (compact ? `${sidebarWidth.rail}px` : `${width}px`);
 
 type SidebarResize = {
   width: number;
@@ -191,7 +190,7 @@ export function Sidebar({
       <div
         className={cn(
           "dex-sidebar-header flex h-12 shrink-0 items-center gap-1 px-2",
-          compact && "h-auto flex-col py-2",
+          compact && "h-auto flex-col items-center gap-1 px-0 py-2",
         )}
       >
         <div className="dex-sidebar-titlebar contents" {...titleBarDragProps()}>
@@ -206,8 +205,10 @@ export function Sidebar({
             title="Search bots and sessions (⌘K / Ctrl+K)"
             onClick={onSearch}
             className={cn(
-              "min-w-0 bg-muted/60 text-muted-foreground",
-              compact ? "size-8 p-0" : "flex-1 justify-start gap-2",
+              "min-w-0 text-muted-foreground",
+              compact
+                ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
+                : "flex-1 justify-start gap-2 bg-muted/60",
             )}
           >
             <Search />
@@ -220,7 +221,13 @@ export function Sidebar({
           </Button>
         </div>
       </div>
-      <nav aria-label="Bots" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3">
+      <nav
+        aria-label="Bots"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-3",
+          compact ? "items-center px-0" : "px-2",
+        )}
+      >
         {(bots.data?.bots ?? []).map((bot) => (
           <BotContext.Provider key={bot.id} value={bot.id!}>
             <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
@@ -235,10 +242,10 @@ export function Sidebar({
             buttonVariants({ variant: "ghost", size: "sm" }),
             row,
             "mt-1",
-            compact && "justify-center px-0",
+            compact && "size-9 justify-center rounded-lg p-0",
           )}
         >
-          <Plus className="size-3.5 shrink-0" />
+          <Plus className="size-4 shrink-0" />
           {compact ? null : "New bot"}
         </button>
         {bots.isError ? (
@@ -248,7 +255,15 @@ export function Sidebar({
         ) : null}
       </nav>
       <Footer area={area} attentionCount={attentionCount} compact={compact} />
-      <WorkspaceSwitcher compact={compact} className="shrink-0 border-t border-border p-2" />
+      <WorkspaceSwitcher
+        compact={compact}
+        className={cn(
+          "shrink-0",
+          compact
+            ? "flex flex-col items-center py-2 before:mb-2 before:block before:h-px before:w-5 before:bg-border"
+            : "border-t border-border p-2",
+        )}
+      />
       {resize ? (
         <div
           role="separator"
@@ -299,14 +314,21 @@ function Footer({
   const link = cn(
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
-    "w-full",
-    compact && "relative justify-center px-0",
+    compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
   );
 
-  const dot = "absolute top-1 right-1 size-2 rounded-full";
+  const dot = "absolute top-1.5 right-1.5 size-2 rounded-full";
 
   return (
-    <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+    <nav
+      aria-label="Workspace"
+      className={cn(
+        "flex shrink-0 flex-col gap-1",
+        compact
+          ? "items-center py-2 before:mb-1 before:block before:h-px before:w-5 before:bg-border"
+          : "border-t border-border p-2",
+      )}
+    >
       <Link
         to="/board"
         aria-current={area === "board" ? "page" : undefined}
@@ -389,10 +411,10 @@ function BotGroup({
         "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
         current,
         open ? "font-semibold" : "font-medium text-muted-foreground",
-        compact && "relative justify-center px-0",
+        compact && "relative size-9 justify-center p-0",
       )}
     >
-      <BotAvatar bot={bot} className={compact ? "size-7 text-xs" : "size-5 text-xs"} />
+      <BotAvatar bot={bot} className={compact ? "size-6 rounded-md text-xs" : "size-5 text-xs"} />
       {compact ? null : <span className="min-w-0 flex-1 truncate">{bot.name}</span>}
       {status ? (
         <span
