@@ -197,6 +197,25 @@ test("keeps live child progress in one card through reload and a narrow-screen r
     await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(1);
     await expect(card).toHaveCount(1);
     await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
+
+    // Open the full child session without losing the unsent Main draft.
+    const composer = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
+    const draft = "Keep this unsent draft on Main.";
+    await composer.fill(draft);
+    await view.tap();
+    await overlay.getByRole("link", "Open as a session page").tap();
+    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(`${mainPath}/s/${child?.id}`);
+    await expect(overlay).toHaveCount(0);
+    await composer.tap();
+    await expect
+      .poll(() => browser.evaluate(() => document.activeElement?.matches("textarea:not([disabled])")))
+      .toBe(true);
+    await expect(composer).toHaveValue("");
+
+    await browser.evaluate(() => history.back());
+    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(mainPath);
+    await expect(composer).toHaveValue(draft);
+    await expect(overlay).toHaveCount(0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
