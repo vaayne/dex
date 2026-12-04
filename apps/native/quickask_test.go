@@ -261,6 +261,52 @@ func TestUserKeepsQuickAskDraftAcrossHideAndClearsOnWorkspaceChange(t *testing.T
 	requireDraft("")
 }
 
+func TestUserDoesNotRecoverAConfirmedQuickAskDraftAfterHide(t *testing.T) {
+	t.Parallel()
+
+	// Given the local workspace can confirm a send as the panel closes.
+	started, accepted := make(chan struct{}), make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"bots":[{"id":"default"}]}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/sessions/main", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"id":5}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/sessions/5/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"snapshot\",\"items\":[]}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("POST /api/bots/default/sessions/5/messages", func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		// A local handler can return a confirmed response after the chat cancels its context.
+		<-r.Context().Done()
+		w.WriteHeader(http.StatusAccepted)
+		close(accepted)
+	})
+	app, panel := startQuickAskTest(t, func() quickAskWorkspace {
+		return quickAskWorkspace{online: true, target: localWorkspaceTarget, localHandler: mux}
+	})
+	app.Post(panel.Toggle)
+	view := app.Surface("index:1")
+	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+
+	// When the user hides the panel during a send, the local workspace still confirms it.
+	view.Type("id:composer", "Send before hiding")
+	view.Key("Return")
+	waitQuickAsk(t, started)
+	view.Key("Escape")
+	view.WaitForGone("id:composer", 10*time.Second)
+	waitQuickAsk(t, accepted)
+
+	// Then reopening Quick Ask does not restore the sent draft.
+	app.Post(panel.Toggle)
+	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	view.WaitUntil(10*time.Second, func() bool { return view.Find("id:composer").Text == "" })
+}
+
 func TestUserReconnectsQuickAskAndLeavesWorkspace(t *testing.T) {
 	t.Parallel()
 	ended := make(chan struct{}, 1)
