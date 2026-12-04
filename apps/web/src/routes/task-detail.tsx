@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { playHaptic } from "../lib/native-host";
+import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -117,6 +117,8 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   const open = !isClosed(task.status);
   const client = useQueryClient();
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  useNativeBackOverlay(actionsOpen, () => setActionsOpen(false));
 
   const botById = new Map<string | undefined, Bot>(bots.map((bot) => [bot.id, bot]));
 
@@ -169,7 +171,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
         </Badge>
       }
       actions={
-        <DropdownMenu>
+        <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
           <DropdownMenuTrigger
             render={
               <Button variant="ghost" size="icon-sm" aria-label="Task actions">
@@ -324,6 +326,8 @@ function TaskPropertyStrip({
 }) {
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
+  useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
   const validNext = nextStatuses(task.status, task.reviewerKind !== "");
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
 

@@ -283,6 +283,9 @@ type dexAppleWebView struct {
 	emit       func(string, any)
 	local      *dexAppleLocal
 
+	openPanel    objc.ID
+	pickingFiles bool
+
 	eventMonitor      objc.ID
 	eventMonitorBlock objc.Block
 	lastMouseDown     objc.ID
@@ -298,7 +301,7 @@ type dexAppleLocal struct {
 var dexWebViews = map[objc.ID]*dexAppleWebView{}
 
 var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
-	return objc.RegisterClass("DexWorkspaceNavigationDelegate", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+	methods := []objc.MethodDef{
 		{Cmd: dexSel("webView:startURLSchemeTask:"), Fn: dexStartSchemeTask},
 		{Cmd: dexSel("webView:stopURLSchemeTask:"), Fn: dexStopSchemeTask},
 		{Cmd: dexSel("userContentController:didReceiveScriptMessage:"), Fn: dexReceiveScriptMessage},
@@ -308,6 +311,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 			Fn: func(_ objc.ID, _ objc.SEL, _, _, _, _ objc.ID) objc.ID { return 0 }},
 		{Cmd: dexSel("webView:didStartProvisionalNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
+				w.finishOpenPanel(nil)
 				w.emit("hostReset", nil)
 			}
 		}},
@@ -323,7 +327,13 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 				w.emit("failure", nil)
 			}
 		}},
-	})
+	}
+	if runtime.GOOS == "darwin" {
+		methods = append(methods, objc.MethodDef{
+			Cmd: dexSel("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"), Fn: dexRunOpenPanel,
+		})
+	}
+	return objc.RegisterClass("DexWorkspaceNavigationDelegate", objc.GetClass("NSObject"), nil, nil, methods)
 })
 
 func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) (*dexAppleWebView, error) {
@@ -381,6 +391,7 @@ func setDexAppleBackground(view objc.ID) {
 		no := dexClass("NSNumber").Send(dexSel("numberWithBool:"), false)
 		view.Send(dexSel("setValue:forKey:"), no, dexNSString("drawsBackground"))
 	} else {
+		// Use UIKit's adaptive color. purego can copy a block from a stale Go stack pointer.
 		colorClass, colorName = "UIColor", "systemBackgroundColor"
 	}
 	class, get := dexClass(colorClass), dexSel(colorName)
@@ -436,6 +447,7 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
+	w.finishOpenPanel(nil)
 	if w.eventMonitor != 0 {
 		dexClass("NSEvent").Send(dexSel("removeMonitor:"), w.eventMonitor)
 		w.eventMonitor = 0
@@ -610,6 +622,15 @@ func (w *dexAppleWebView) command(name, raw string) {
 		}
 		return
 	}
+	if name == "openPanelResult" {
+		w.pickingFiles = false
+		var paths []string
+		if err := json.Unmarshal([]byte(raw), &paths); err != nil {
+			paths = nil
+		}
+		w.finishOpenPanel(paths)
+		return
+	}
 	if w.local == nil {
 		return
 	}
@@ -651,6 +672,45 @@ func (w *dexAppleWebView) command(name, raw string) {
 		task.Send(dexSel("didFinish"))
 	}
 }
+
+func dexRunOpenPanel(self objc.ID, _ objc.SEL, view, params, frame, completion objc.ID) {
+	w := dexWebViews[self]
+	if w == nil || w.view != view || w.pickingFiles || !objc.Send[bool](frame, dexSel("isMainFrame")) {
+		dexCompleteOpenPanel(completion, 0)
+		return
+	}
+	address := frame.Send(dexSel("request")).Send(dexSel("URL"))
+	origin, _ := dexParseOrigin(dexGoString(address.Send(dexSel("absoluteString"))))
+	if origin == (dexOrigin{}) || origin != w.origin {
+		dexCompleteOpenPanel(completion, 0)
+		return
+	}
+	w.openPanel = completion.Send(dexSel("copy"))
+	// A navigation cancels WebKit's request. Keep the sheet's slot until its result
+	// returns so a late selection cannot reach the next page.
+	w.pickingFiles = true
+	w.emit("openPanel", objc.Send[bool](params, dexSel("allowsMultipleSelection")))
+}
+
+func (w *dexAppleWebView) finishOpenPanel(paths []string) {
+	block := w.openPanel
+	if block == 0 {
+		return
+	}
+	w.openPanel = 0
+	var urls objc.ID
+	if len(paths) > 0 {
+		urls = dexClass("NSMutableArray").Send(dexSel("arrayWithCapacity:"), len(paths))
+		for _, path := range paths {
+			file := dexClass("NSURL").Send(dexSel("fileURLWithPath:"), dexNSString(path))
+			urls.Send(dexSel("addObject:"), file)
+		}
+	}
+	dexCompleteOpenPanel(block, urls)
+	block.Send(dexSel("release"))
+}
+
+func dexCompleteOpenPanel(block, urls objc.ID) { dexInvokeBlock(block, uintptr(urls)) }
 
 func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.ID) {
 	w := dexWebViews[self]
@@ -712,17 +772,21 @@ func dexNavigationFailure(self objc.ID, _ objc.SEL, _, _, err objc.ID) {
 	w.emit("failure", nil)
 }
 
-// Objective-C supplied this block. objc.Block.Invoke works only on Go blocks.
 func dexDecide(block objc.ID, allow bool) {
+	policy := uintptr(0)
+	if allow {
+		policy = 1
+	}
+	dexInvokeBlock(block, policy)
+}
+
+// Objective-C supplied this block. objc.Block.Invoke works only on Go blocks.
+func dexInvokeBlock(block objc.ID, argument uintptr) {
 	type blockHeader struct {
 		_      uintptr // isa
 		_, _   int32   // flags, reserved
 		invoke uintptr
 	}
 	header := objc.Send[*blockHeader](block, dexSel("self"))
-	policy := uintptr(0)
-	if allow {
-		policy = 1
-	}
-	purego.SyscallN(header.invoke, uintptr(block), policy)
+	purego.SyscallN(header.invoke, uintptr(block), argument)
 }

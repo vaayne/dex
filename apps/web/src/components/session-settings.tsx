@@ -9,6 +9,7 @@ import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { errorText, refreshSessions } from "../lib/queries";
 import { useApp } from "../lib/app-state";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { SessionActivity } from "./session-activity";
 import { SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
@@ -37,6 +38,7 @@ export function SessionSettings({
   const models = useQuery(listModelsOptions());
   const saving = useRef(false);
   const [pending, setPending] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
   const lockedProvider = session.lockedProvider;
   const provider = lockedProvider || own.provider || settings.bot.provider;
@@ -46,6 +48,7 @@ export function SessionSettings({
   const mode = modes.find(({ id }) => id === own.acpMode) ?? modes[0];
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
   const disabled = pending || session.readOnly;
+  useNativeBackOverlay(!!mode && modeOpen, () => setModeOpen(false));
 
   const saveMode = useMutation({
     mutationFn: (acpMode: string) => change({ acpMode }),
@@ -118,7 +121,7 @@ export function SessionSettings({
         }
       />
       {mode ? (
-        <DropdownMenu>
+        <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="sm" />}
             aria-label="Set ACP mode"

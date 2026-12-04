@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createBot } from "../src/api/generated/sdk.gen";
+import { createBot, patchSessionSettings } from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
 
@@ -69,6 +70,28 @@ for (const path of ["/settings", "/settings/general"]) {
     await expect(screen.getByRole("heading", "Settings", { exact: true })).toBeVisible();
   });
 }
+
+test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {
+  await browser.emulateMedia({ colorScheme: "light" });
+  await browser.addInitScript(() => {
+    if (location.protocol !== "about:" && !localStorage.getItem("dex-theme")) {
+      localStorage.setItem("dex-theme", "dark");
+    }
+  });
+  await app.open("/settings/about");
+
+  const themeColor = () =>
+    browser.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content"));
+
+  await expect.poll(themeColor).toBe("#1a1814");
+  await screen.getByRole("button", "Light mode").click();
+  await expect.poll(themeColor).toBe("#fcfaf6");
+  await screen.getByRole("button", "System mode").click();
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(themeColor).toBe("#1a1814");
+  await browser.emulateMedia({ colorScheme: "light" });
+  await expect.poll(themeColor).toBe("#fcfaf6");
+});
 
 test("keeps a provider draft when the native tab bar takes over", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
@@ -359,12 +382,46 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     await back();
     await expect(artifacts).toBeHidden();
     await expectNav("none", true, true);
-    await screen.getByRole("link", "Back to Dex").click();
+  } finally {
+    await Promise.all([fileName, renamedFile].map((name) => rm(join(artifactsDir, name), { force: true })));
+  }
+
+  // Given a running session and a draft in the composer.
+  await patchSessionSettings({
+    client: createClient({ baseUrl: new URL(await browser.url()).origin }),
+    path: { botId: "default", sessionId: Number(sessionPath.split("/").at(-1)) },
+    body: { provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+  await app.open(sessionPath);
+  await installToken("mobile-token");
+  await send("dex-native-mobile-tabs", true);
+  const gate = await mkdtemp(join(tmpdir(), "dex-back-e2e-"));
+
+  try {
+    await screen
+      .getByRole("textbox", "Message Dex")
+      .fill(
+        `bash ${JSON.stringify({ command: `deadline=$((SECONDS+45)); while test -d '${gate}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done` })}`,
+      );
+    await screen.getByRole("button", "Send message").tap();
+    const draft = screen.getByRole("textbox", "Add to this run…");
+    await draft.fill("Keep this draft");
+    await screen.getByRole("button", "Choose when to send").tap();
+    const queue = screen.getByRole("menuitemradio", /^Queue/);
+    await expect(queue).toBeVisible();
+
+    // When Android sends Back, then only the send menu closes.
+    await back();
+    await expect(browser).toHaveURL(sessionPath);
+    await expect(queue).toBeHidden();
+    await expect(draft).toHaveValue("Keep this draft");
+    await back();
     await expect(browser).toHaveURL("/b/default");
     await screen.getByRole("link", "Back to Bots").click();
     await expect(browser).toHaveURL("/bots");
   } finally {
-    await Promise.all([fileName, renamedFile].map((name) => rm(join(artifactsDir, name), { force: true })));
+    await rm(gate, { recursive: true, force: true });
   }
 });
 
@@ -644,11 +701,75 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   expect(await dragOps()).toHaveLength(2);
   await artifacts.getByRole("button", "Close", { exact: true }).first().click();
 
-  await screen.getByRole("button", "Hide sidebar").click();
+  const separator = screen.getByRole("separator", "Resize sidebar");
 
   const panePadding = () =>
     browser.evaluate(() => getComputedStyle(document.querySelector(".dex-pane-titlebar")!).paddingLeft);
 
+  const rail = () =>
+    browser.evaluate(() => {
+      const sidebar = document.querySelector(".dex-shell > aside")!;
+      const band = sidebar.querySelector(".dex-sidebar-titlebar")!.getBoundingClientRect();
+
+      const hide = document
+        .querySelector('.dex-pane-titlebar [aria-label="Hide sidebar"]')!
+        .getBoundingClientRect();
+
+      const search = sidebar
+        .querySelector('[aria-label="Search bots and sessions"]')!
+        .getBoundingClientRect();
+
+      const handle = sidebar.querySelector('[aria-label="Resize sidebar"]')!.getBoundingClientRect();
+      const body = document.querySelector(".dex-pane-body")!;
+
+      return {
+        width: sidebar.getBoundingClientRect().width,
+        searchBelowBand: search.top >= band.bottom,
+        hideLeft: Math.round(hide.left),
+        handleTop: handle.top,
+        bandHeight: band.height,
+        insetRadius: getComputedStyle(body).borderTopLeftRadius,
+      };
+    });
+
+  const { x, y } = await browser.evaluate(() => {
+    const rect = document.querySelector('[aria-label="Resize sidebar"]')!.getBoundingClientRect();
+
+    return { x: rect.x + rect.width / 2, y: rect.y + 20 };
+  });
+
+  await browser.mouse.move(x, y);
+  await browser.mouse.down();
+  await browser.mouse.move(120, y);
+  await browser.mouse.up();
+  await expect.poll(rail).toEqual({
+    width: 52,
+    searchBelowBand: true,
+    hideLeft: 82,
+    handleTop: 48,
+    bandHeight: 48,
+    insetRadius: "12px",
+  });
+  await sendTitleBar(0, true, false);
+  await expect.poll(rail).toEqual({
+    width: 52,
+    searchBelowBand: true,
+    hideLeft: 56,
+    handleTop: 48,
+    bandHeight: 48,
+    insetRadius: "12px",
+  });
+  await separator.dblclick();
+  expect(await dragOps()).toHaveLength(2);
+  await separator.press("Home");
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-command", { detail: "toggleSidebar" })),
+  );
+  await expect(screen.getByRole("button", /^Show sidebar/)).toBeVisible();
+  await screen.getByRole("button", /^Show sidebar/).click();
+  await expect(separator).toHaveAttribute("aria-valuenow", "260");
+  await sendTitleBar(78, true, true);
+  await screen.getByRole("button", "Hide sidebar").click();
   expect(await panePadding()).toBe("90px");
   await sendTitleBar(0, true, false);
   expect(await panePadding()).toBe("12px");

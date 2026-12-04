@@ -25,39 +25,49 @@ import {
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
 import { ShellContext } from "./page";
-import { Sidebar } from "./sidebar";
+import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { syncSavedNativeAppearance, useSystemTheme } from "./theme";
 
 const sidebarKey = "dex-sidebar";
+const sidebarWidthKey = "dex-sidebar-width";
 const desktopSidebarQuery = "(min-width: 1024px)";
 
-/**
- * The sidebar starts open. The choice stays in this browser. The button that hides the sidebar
- * goes with it, so focus moves to the button that shows it again, and back.
- */
-function useSidebarOpen() {
-  const [open, setOpen] = useState(() => localStorage.getItem(sidebarKey) !== "collapsed");
+type SidebarMode = "open" | "rail" | "collapsed";
 
-  // Stable, so the shell context changes only when the sidebar opens or closes.
-  const toggle = useCallback(
-    () =>
-      setOpen((was) => {
-        localStorage.setItem(sidebarKey, was ? "collapsed" : "open");
-        requestAnimationFrame(() =>
-          document
-            .querySelector<HTMLElement>(
-              was ? 'button[aria-label^="Show sidebar"]' : 'button[aria-label="Hide sidebar"]',
-            )
-            ?.focus(),
-        );
+function useSidebarLayout() {
+  const [mode, setMode] = useState<SidebarMode>(() => {
+    const saved = localStorage.getItem(sidebarKey);
 
-        return !was;
-      }),
-    [],
-  );
+    return saved === "collapsed" || saved === "rail" ? saved : "open";
+  });
 
-  return [open, toggle] as const;
+  const [width, setWidth] = useState(() => {
+    const saved = Number(localStorage.getItem(sidebarWidthKey));
+
+    return saved >= sidebarWidth.min && saved <= sidebarWidth.max ? saved : sidebarWidth.default;
+  });
+
+  const commit = useCallback((next: SidebarMode, nextWidth: number) => {
+    setMode(next);
+    setWidth(nextWidth);
+    localStorage.setItem(sidebarKey, next);
+    localStorage.setItem(sidebarWidthKey, String(nextWidth));
+  }, []);
+
+  const toggle = useCallback(() => {
+    const show = mode === "collapsed";
+    commit(show ? "open" : "collapsed", width);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          show ? 'button[aria-label="Hide sidebar"]' : 'button[aria-label^="Show sidebar"]',
+        )
+        ?.focus(),
+    );
+  }, [commit, mode, width]);
+
+  return { mode, width, commit, toggle };
 }
 
 export function Shell() {
@@ -84,7 +94,8 @@ export function Shell() {
     setSearchOpen(open);
   }, []);
 
-  const [sidebarOpen, toggleSidebar] = useSidebarOpen();
+  const { mode: sidebarMode, width, commit, toggle: toggleSidebar } = useSidebarLayout();
+  const sidebarOpen = sidebarMode !== "collapsed";
   const location = useRouterState({ select: (s) => s.location });
   const path = location.pathname;
   const shown = useRef(path);
@@ -265,9 +276,9 @@ export function Shell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      sidebar: { open: sidebarOpen, toggle: toggleSidebar, attention },
+      sidebar: { open: sidebarOpen, rail: sidebarMode === "rail", toggle: toggleSidebar, attention },
     }),
-    [attention, changeSearch, nativeMobileTabs, parent, sidebarOpen, toggleSidebar],
+    [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
   );
 
   useSystemTheme(bots.isSuccess);
@@ -326,6 +337,7 @@ export function Shell() {
       <div
         className="dex-shell flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
         data-sidebar-open={sidebarOpen && !nativeMobileTabs ? "" : undefined}
+        data-sidebar-rail={sidebarMode === "rail" && !nativeMobileTabs ? "" : undefined}
       >
         <a
           href="#main"
@@ -344,6 +356,12 @@ export function Shell() {
             statuses={statuses}
             attentionCount={attentionCount}
             className="hidden lg:flex"
+            compact={sidebarMode === "rail"}
+            resize={{
+              width,
+              onCommit: (compact, nextWidth) => commit(compact ? "rail" : "open", nextWidth),
+              onCollapse: toggleSidebar,
+            }}
             onSearch={shell.openSearch}
             lead={
               <button
@@ -376,6 +394,7 @@ export function Shell() {
             statuses={statuses}
             attentionCount={attentionCount}
             className="max-w-[85vw]"
+            compact={false}
             onSearch={shell.openSearch}
             lead={
               <DialogClose

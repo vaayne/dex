@@ -18,9 +18,14 @@ function isDarkFor(next: ThemeChoice) {
   return next === "dark" || (next === "system" && system().matches);
 }
 
+function applyColors(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1a1814" : "#fcfaf6");
+}
+
 // main.tsx calls this before React renders, avoiding a light flash for dark/system users.
 export function applySavedTheme() {
-  document.documentElement.classList.toggle("dark", isDarkFor(choice()));
+  applyColors(isDarkFor(choice()));
 }
 
 function subscribe(listener: () => void) {
@@ -31,7 +36,7 @@ function subscribe(listener: () => void) {
 function apply(dark: boolean) {
   const root = document.documentElement;
   root.classList.add("theme-switching");
-  root.classList.toggle("dark", dark);
+  applyColors(dark);
   requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
   listeners.forEach((listener) => listener());
 }

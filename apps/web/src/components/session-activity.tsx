@@ -8,6 +8,7 @@ import {
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { errorText } from "../lib/queries";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -74,6 +75,7 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
   const botId = useBotId();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  useNativeBackOverlay(open, () => setOpen(false));
 
   const monitorsQuery = useQuery({
     ...listSessionMonitorsOptions({ path: { botId, sessionId } }),

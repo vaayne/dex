@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
@@ -25,6 +25,15 @@ const row = cn(
 );
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
+export const sidebarWidth = { min: 180, max: 380, default: 260, rail: 52 } as const;
+
+const sidebarSize = (compact: boolean, width: number) => (compact ? `${sidebarWidth.rail}px` : `${width}px`);
+
+type SidebarResize = {
+  width: number;
+  onCommit: (compact: boolean, width: number) => void;
+  onCollapse: () => void;
+};
 
 export function Sidebar({
   path,
@@ -34,6 +43,8 @@ export function Sidebar({
   lead,
   onSearch,
   className,
+  compact: savedCompact = false,
+  resize,
 }: {
   path: string;
   openBot?: string;
@@ -42,17 +53,146 @@ export function Sidebar({
   lead: ReactNode;
   onSearch: () => void;
   className?: string;
+  compact?: boolean;
+  resize?: SidebarResize;
 }) {
   const bots = useQuery(listBotsOptions());
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
+  const sidebar = useRef<HTMLElement>(null);
+  const [preview, setPreview] = useState<{ compact: boolean; width: number } | null>(null);
+  const compact = preview?.compact ?? savedCompact;
+
+  const drag = useRef<{
+    pointer: number;
+    left: number;
+    handle: HTMLDivElement;
+    next?: { compact: boolean; width: number };
+    cleanup: () => void;
+  } | null>(null);
+
+  useEffect(() => () => drag.current?.cleanup(), []);
+
+  function finishDrag(commit: boolean) {
+    const active = drag.current;
+
+    if (!resize || !active) return;
+    drag.current = null;
+    active.cleanup();
+    const next = commit && active.next ? active.next : { compact: savedCompact, width: resize.width };
+
+    if (sidebar.current) sidebar.current.style.width = sidebarSize(next.compact, next.width);
+    setPreview(null);
+
+    if (commit && active.next) resize.onCommit(next.compact, next.width);
+  }
+
+  function startResize(event: PointerEvent<HTMLDivElement>) {
+    if (!resize || event.button !== 0 || !event.isPrimary || drag.current) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const pointer = event.pointerId;
+    const left = sidebar.current!.getBoundingClientRect().left;
+    const prevCursor = document.documentElement.style.cursor;
+    const prevSelect = document.documentElement.style.userSelect;
+
+    handle.dataset.resizing = "";
+    document.documentElement.style.cursor = "col-resize";
+    document.documentElement.style.userSelect = "none";
+
+    // Track on window instead of relying on pointer capture: WebKit can fire lostpointercapture
+    // before pointerup (or during compact layout flips), which would otherwise cancel every drag.
+    const onMove = (move: globalThis.PointerEvent) => {
+      const active = drag.current;
+
+      if (!active || move.pointerId !== active.pointer) return;
+      const raw = move.clientX - active.left;
+      const nextCompact = raw < 140;
+      const width = nextCompact ? resize.width : Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, raw));
+
+      if (nextCompact !== (active.next?.compact ?? savedCompact)) setPreview({ compact: nextCompact, width });
+      active.next = { compact: nextCompact, width };
+
+      if (sidebar.current) sidebar.current.style.width = sidebarSize(nextCompact, width);
+    };
+
+    const onUp = (up: globalThis.PointerEvent) => {
+      if (drag.current?.pointer === up.pointerId) finishDrag(true);
+    };
+
+    const onCancel = (cancel: globalThis.PointerEvent) => {
+      if (drag.current?.pointer === cancel.pointerId) finishDrag(false);
+    };
+
+    const onBlur = () => finishDrag(false);
+
+    const cleanup = () => {
+      delete handle.dataset.resizing;
+      document.documentElement.style.cursor = prevCursor;
+      document.documentElement.style.userSelect = prevSelect;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onBlur);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onBlur);
+    drag.current = { pointer, left, handle, cleanup };
+  }
+
+  function resizeByKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (!resize) return;
+    const { min, max } = sidebarWidth;
+    const { width, onCommit, onCollapse } = resize;
+
+    switch (event.key) {
+      case "ArrowLeft":
+        if (!compact) {
+          if (width <= min) onCommit(true, width);
+          else onCommit(false, Math.max(min, width - 20));
+        }
+
+        break;
+      case "ArrowRight":
+        onCommit(false, compact ? min : Math.min(max, width + 20));
+        break;
+      case "Home":
+        onCommit(true, width);
+        break;
+      case "End":
+        onCommit(false, max);
+        break;
+      case "Enter":
+        onCollapse();
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+  }
 
   return (
     <aside
+      ref={sidebar}
+      id={resize ? "desktop-sidebar" : undefined}
       aria-label="Sidebar"
-      className={cn("flex h-full w-[260px] shrink-0 flex-col border-r border-border bg-sidebar", className)}
+      data-compact={compact ? "" : undefined}
+      style={resize ? { width: sidebarSize(compact, preview?.width ?? resize.width) } : undefined}
+      className={cn(
+        "dex-sidebar relative flex h-full w-[260px] shrink-0 flex-col border-r border-border bg-sidebar",
+        className,
+      )}
     >
-      <div className="dex-sidebar-header flex h-12 shrink-0 items-center gap-1 px-2">
+      <div
+        className={cn(
+          "dex-sidebar-header flex h-12 shrink-0 items-center gap-1 px-2",
+          compact && "h-auto flex-col items-center gap-1 px-0 py-2",
+        )}
+      >
         <div className="dex-sidebar-titlebar contents" {...titleBarDragProps()}>
           {lead}
         </div>
@@ -64,37 +204,84 @@ export function Sidebar({
             aria-haspopup="dialog"
             title="Search bots and sessions (⌘K / Ctrl+K)"
             onClick={onSearch}
-            className="min-w-0 flex-1 justify-start gap-2 bg-muted/60 text-muted-foreground"
+            className={cn(
+              "min-w-0 text-muted-foreground",
+              compact
+                ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
+                : "flex-1 justify-start gap-2 bg-muted/60",
+            )}
           >
             <Search />
-            <span>Search</span>
-            <kbd className="ml-auto text-xs">⌘K</kbd>
+            {compact ? null : (
+              <>
+                <span>Search</span>
+                <kbd className="ml-auto text-xs">⌘K</kbd>
+              </>
+            )}
           </Button>
         </div>
       </div>
-      <nav aria-label="Bots" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-3">
+      <nav
+        aria-label="Bots"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-3",
+          compact ? "items-center px-0" : "px-2",
+        )}
+      >
         {(bots.data?.bots ?? []).map((bot) => (
           <BotContext.Provider key={bot.id} value={bot.id!}>
-            <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} />
+            <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
           </BotContext.Provider>
         ))}
         <button
           type="button"
           aria-label="New bot"
+          title="New bot"
           onClick={() => setCreating(true)}
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), row, "mt-1")}
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "sm" }),
+            row,
+            "mt-1",
+            compact && "size-9 justify-center rounded-lg p-0",
+          )}
         >
-          <Plus className="size-3.5 shrink-0" />
-          New bot
+          <Plus className="size-4 shrink-0" />
+          {compact ? null : "New bot"}
         </button>
         {bots.isError ? (
-          <p role="alert" className="px-2 text-xs text-red">
+          <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
             Could not load the bots.
           </p>
         ) : null}
       </nav>
-      <Footer area={area} attentionCount={attentionCount} />
-      <WorkspaceSwitcher className="shrink-0 border-t border-border p-2" />
+      <Footer area={area} attentionCount={attentionCount} compact={compact} />
+      <WorkspaceSwitcher
+        compact={compact}
+        className={cn(
+          "shrink-0",
+          compact
+            ? "flex flex-col items-center py-2 before:mb-2 before:block before:h-px before:w-5 before:bg-border"
+            : "border-t border-border p-2",
+        )}
+      />
+      {resize ? (
+        <div
+          role="separator"
+          aria-label="Resize sidebar"
+          aria-controls="desktop-sidebar"
+          aria-orientation="vertical"
+          aria-valuemin={sidebarWidth.rail}
+          aria-valuemax={sidebarWidth.max}
+          aria-valuenow={compact ? sidebarWidth.rail : resize.width}
+          aria-valuetext={compact ? "Icon rail" : undefined}
+          tabIndex={0}
+          data-no-drag
+          className="dex-sidebar-resize absolute inset-y-0 -right-1.5 z-20 w-3 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 hover:before:bg-ring/60 focus-visible:before:bg-ring data-resizing:before:bg-ring"
+          onPointerDown={startResize}
+          onDoubleClick={() => resize.onCommit(false, sidebarWidth.default)}
+          onKeyDown={resizeByKey}
+        />
+      ) : null}
       {creating ? (
         <BotContext.Provider value={openBot ?? "default"}>
           <BotCreateDialog onClose={() => setCreating(false)} />
@@ -105,53 +292,107 @@ export function Sidebar({
 }
 
 /** The global pages stay in a fixed footer, so the Bots list scrolls above them. */
-function Footer({ area, attentionCount }: { area: string | undefined; attentionCount: number }) {
+function Footer({
+  area,
+  attentionCount,
+  compact,
+}: {
+  area: string | undefined;
+  attentionCount: number;
+  compact: boolean;
+}) {
   const settings = useQuery(getSettingsOptions());
   const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
-  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, "w-full");
+
+  const boardLabel = attentionCount
+    ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
+    : "Board";
+
+  const settingsLabel = errors ? `Settings, ${label}` : "Settings";
+
+  const link = cn(
+    buttonVariants({ variant: "ghost", size: "sm" }),
+    row,
+    compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+  );
+
+  const dot = "absolute top-1.5 right-1.5 size-2 rounded-full";
 
   return (
-    <nav aria-label="Workspace" className="flex shrink-0 flex-col gap-1 border-t border-border p-2">
+    <nav
+      aria-label="Workspace"
+      className={cn(
+        "flex shrink-0 flex-col gap-1",
+        compact
+          ? "items-center py-2 before:mb-1 before:block before:h-px before:w-5 before:bg-border"
+          : "border-t border-border p-2",
+      )}
+    >
       <Link
         to="/board"
         aria-current={area === "board" ? "page" : undefined}
-        aria-label={
-          attentionCount
-            ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
-            : undefined
-        }
+        aria-label={boardLabel}
+        title={compact ? boardLabel : undefined}
         className={link}
       >
         <ListTodo size={15} aria-hidden />
-        Board
+        {compact ? null : "Board"}
         {attentionCount ? (
-          <span aria-hidden className="ml-auto rounded-full bg-muted px-1.5 text-xs tabular-nums text-orange">
-            {attentionCount}
-          </span>
+          compact ? (
+            <span aria-hidden className={cn(dot, "bg-orange")} />
+          ) : (
+            <span
+              aria-hidden
+              className="ml-auto rounded-full bg-muted px-1.5 text-xs tabular-nums text-orange"
+            >
+              {attentionCount}
+            </span>
+          )
         ) : null}
       </Link>
       <Link
         to="/integrations"
         aria-current={area === "integrations" ? "page" : undefined}
-        title="Shared skills and MCP servers"
+        aria-label="Integrations"
+        title={compact ? "Integrations" : "Shared skills and MCP servers"}
         className={link}
       >
         <Cable size={15} aria-hidden />
-        Integrations
+        {compact ? null : "Integrations"}
       </Link>
-      <Link to="/settings" aria-current={area === "settings" ? "page" : undefined} className={link}>
+      <Link
+        to="/settings"
+        aria-current={area === "settings" ? "page" : undefined}
+        aria-label={compact ? settingsLabel : undefined}
+        title={compact ? settingsLabel : undefined}
+        className={link}
+      >
         <Settings size={15} aria-hidden />
-        Settings
+        {compact ? null : "Settings"}
         {errors ? (
-          <span role="img" aria-label={label} title={label} className="size-2 rounded-full bg-red" />
+          compact ? (
+            <span aria-hidden className={cn(dot, "bg-red")} />
+          ) : (
+            <span role="img" aria-label={label} title={label} className="size-2 rounded-full bg-red" />
+          )
         ) : null}
       </Link>
     </nav>
   );
 }
 
-function BotGroup({ bot, status, open }: { bot: Bot; status: BotStatus; open: boolean }) {
+function BotGroup({
+  bot,
+  status,
+  open,
+  compact,
+}: {
+  bot: Bot;
+  status: BotStatus;
+  open: boolean;
+  compact: boolean;
+}) {
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
 
@@ -170,16 +411,21 @@ function BotGroup({ bot, status, open }: { bot: Bot; status: BotStatus; open: bo
         "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
         current,
         open ? "font-semibold" : "font-medium text-muted-foreground",
+        compact && "relative size-9 justify-center p-0",
       )}
     >
-      <BotAvatar bot={bot} className="size-5 text-xs" />
-      <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+      <BotAvatar bot={bot} className={compact ? "size-6 rounded-md text-xs" : "size-5 text-xs"} />
+      {compact ? null : <span className="min-w-0 flex-1 truncate">{bot.name}</span>}
       {status ? (
         <span
           role="img"
           aria-label={statusLabel[status]}
           title={statusLabel[status]}
-          className={cn("size-2 shrink-0 rounded-full", status === "needs" ? "bg-orange" : "bg-primary")}
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            compact && "absolute top-1 right-1",
+            status === "needs" ? "bg-orange" : "bg-primary",
+          )}
         />
       ) : null}
     </Link>

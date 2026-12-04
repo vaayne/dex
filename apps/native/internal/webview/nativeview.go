@@ -75,6 +75,22 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 			case "hostReset":
 				host.OnReset()
 				return
+			case "openPanel":
+				multiple, _ := data.(bool)
+				cx.PickFiles(core.PickFilesOptions{Multiple: multiple}, func(files []core.File, err error) {
+					if !active {
+						return
+					}
+					paths := []string{}
+					if err == nil {
+						for _, file := range files {
+							paths = append(paths, file.Path)
+						}
+					}
+					raw, _ := json.Marshal(paths)
+					send("openPanelResult", string(raw))
+				})
+				return
 			case "failure":
 				onFailure()
 				return
