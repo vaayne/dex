@@ -2,6 +2,7 @@ import { applyMacTitleBar, isNativeMac, isNativeMobile, isNativeWorkspace } from
 import { ChevronsUpDown, Globe, Laptop } from "lucide-react";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
+import { cn } from "../lib/utils";
 
 // The native WebView handles activation of this link.
 export const workspaceSettingsHref = "dex-workspace://settings";
@@ -43,7 +44,7 @@ export function getWorkspaceInfo() {
   return { label: host || origin, subtitle: "Remote server", isLocal: false, origin };
 }
 
-export function WorkspaceSwitcher({ className }: { className: string }) {
+export function WorkspaceSwitcher({ className, compact = false }: { className: string; compact?: boolean }) {
   const workspace = getWorkspaceInfo();
 
   if (!workspace) return null;
@@ -57,18 +58,27 @@ export function WorkspaceSwitcher({ className }: { className: string }) {
         href={workspaceSettingsHref}
         aria-label={label}
         title={label}
-        className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+        className={cn(
+          "flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent",
+          compact && "justify-center px-0",
+        )}
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card">
           <Icon className="size-3.5" aria-hidden />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-sm font-medium leading-tight text-foreground">
-            {workspace.label}
-          </span>
-          <span className="truncate text-xs leading-tight text-muted-foreground">{workspace.subtitle}</span>
-        </span>
-        <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        {compact ? null : (
+          <>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate text-sm font-medium leading-tight text-foreground">
+                {workspace.label}
+              </span>
+              <span className="truncate text-xs leading-tight text-muted-foreground">
+                {workspace.subtitle}
+              </span>
+            </span>
+            <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </>
+        )}
       </a>
     </div>
   );
