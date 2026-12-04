@@ -3,10 +3,12 @@ package app_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
+	"uuid"
 )
 
 func TestUserSeesCurrentChildStateWithoutText(t *testing.T) {
@@ -99,5 +101,58 @@ func TestUserSeesCurrentChildStateWithoutText(t *testing.T) {
 	if err := os.WriteFile(nextRelease, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	pw.until(t, "child becomes idle", func(tr *transcript) bool { return tr.children[child] == "idle" })
+}
+
+func TestUserSeesLiveChildStateWhenOnlyItsReportIsInTheSnapshot(t *testing.T) {
+	t.Parallel()
+	// Given a child owned by another bot and a parent that cleared its active context.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	parent := newParent(t, d)
+	var bot apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{
+		"name": "Build worker", "provider": "faux", "modelId": "report-series", "runnerId": "local",
+	}, &bot, http.StatusCreated)
+	var ref childRef
+	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
+		"bot": bot.ID, "title": "Build", "message": `{}`,
+	}), &ref)
+	child := ref.conversation(t)
+	waitResults(t, taskResultDB(t, dir), parent, 1)
+	parentURL := fmt.Sprintf("/api/bots/default/sessions/%d", parent)
+	d.must(t, http.MethodPost, parentURL+"/clear", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+	pw := d.watch(t, parent)
+	pw.until(t, "new context", func(tr *transcript) bool {
+		return len(tr.items) == 1 && tr.items[0].Boundary == "reset"
+	})
+
+	// When the child reports again, no completed session tool in the current window names it.
+	const report = "Checked the new build."
+	childURL := fmt.Sprintf("/api/bots/%s/sessions/%d", bot.ID, child)
+	d.must(t, http.MethodPost, childURL+"/messages", map[string]string{
+		"id":   uuid.NewV7().String(),
+		"text": childJSON(t, map[string]any{"reports": []string{report}, "gate": taskGate(t, dir, "report")}),
+	}, nil, http.StatusAccepted)
+	seesReport := func(tr *transcript) bool {
+		for _, it := range tr.items {
+			if it.Kind == "session_result" && it.ChildSessionID == child && it.Text == report && !it.Queued {
+				return tr.children[child] == "running"
+			}
+		}
+		return false
+	}
+	pw.until(t, "live report and running child", seesReport)
+	pw.cancel()
+
+	// Then reconnecting still resolves that child's current state from the saved result alone.
+	pw = d.watch(t, parent)
+	pw.until(t, "saved report and running child", seesReport)
+	for _, it := range pw.tr.items {
+		if it.Kind == "tool" && it.Name == "session_new" {
+			t.Fatal("the snapshot still has the dispatch; it did not exercise the report reference")
+		}
+	}
+	releaseResultGate(t, dir, "report")
 	pw.until(t, "child becomes idle", func(tr *transcript) bool { return tr.children[child] == "idle" })
 }

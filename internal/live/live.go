@@ -2,6 +2,7 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -110,7 +111,7 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 		}
 		for _, item := range items {
 			if id, bot := childRef(item, botID); id != 0 && id != c.ID {
-				found[id] = bot
+				found[id] = cmp.Or(bot, found[id])
 			}
 		}
 		if event.Type == "snapshot" {
@@ -128,6 +129,16 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 		for id, bot := range found {
 			if _, ok := children[id]; ok {
 				continue
+			}
+			if bot == "" {
+				var err error
+				bot, err = h.sessions.ChildBotID(ctx, c.ID, id)
+				if errors.Is(err, session.ErrSessionNotFound) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
 			}
 			// Register before the state read, so a native change during the read cannot be lost.
 			h.subscribe(id, sub)

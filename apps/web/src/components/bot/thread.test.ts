@@ -7,7 +7,7 @@ import type { Session, Item, ToolItem } from "../../api/generated/types.gen";
 import { listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { threadCall, threadState } from "../../lib/threads";
 import { describeTool, stepTitle } from "../../lib/tools";
-import { ResultLine, ThreadContext } from "./thread";
+import { ThreadContext } from "./thread";
 import { ThreadView } from "./thread-panel";
 import { Steps, Transcript } from "./transcript";
 
@@ -131,7 +131,7 @@ test("user sees the bot of a child in another bot, and one card for each fork", 
   expect(html.match(/>Default</g) ?? []).toHaveLength(0);
 });
 
-test("user sees a send as one compact line that opens the same thread", async () => {
+test("user sees an existing child as a card at its first send", async () => {
   const send = sessionTool(
     "s3",
     "session_send",
@@ -141,11 +141,11 @@ test("user sees a send as one compact line that opens the same thread", async ()
 
   const html = await render(createElement(Steps, { steps: [send] }));
 
-  expect(html).toContain("Sent to Check logs");
-  expect(html).not.toContain("Child session");
+  expect(html).toContain("Child session: Check logs");
+  expect(html).not.toContain("Sent to");
   expect(html).toContain('href="/b/default/s/7"');
 
-  // With a panel on the page, the line is a button instead of a link.
+  // With a panel on the page, the action is a button instead of a link.
   const inPanel = await render(
     createElement(
       ThreadContext.Provider,
@@ -154,7 +154,7 @@ test("user sees a send as one compact line that opens the same thread", async ()
     ),
   );
 
-  expect(inPanel).toMatch(/<button type="button"[^>]*>Sent to Check logs<\/button>/);
+  expect(inPanel).toMatch(/<button type="button"[^>]*>View session<\/button>/);
 });
 
 test("user sees a failed dispatch with its reason and no thread", async () => {
@@ -192,26 +192,13 @@ test("user sees a result as one line without the answer", async () => {
     client,
   );
 
-  expect(html).toContain("Check logs</span> replied");
+  expect(html).toContain("Check logs</span> completed");
   expect(html).toContain("Build</span> failed: model down");
   expect(html.match(/View session/g)).toHaveLength(2);
   expect(html).toContain('href="/b/coder/s/7"');
   expect(html).toContain('href="/b/default/s/8"');
   expect(html).not.toContain("<details");
   expect(html).toContain("Main reply");
-
-  const line = await render(
-    createElement(
-      ThreadContext.Provider,
-      { value: { open: () => {} } },
-      createElement(ResultLine, {
-        item: { kind: "session_result", id: "r", title: "Check logs", childSessionId: 7 },
-      }),
-    ),
-    client,
-  );
-
-  expect(line).toMatch(/<button type="button"[^>]*>View session<\/button>/);
 });
 
 test("user sees the child transcript in the panel, with its title, bot and state", async () => {
@@ -304,6 +291,30 @@ test("user sees a silent Process trace folded under its wake", async () => {
   expect(html).not.toContain("View session");
 });
 
+test("user sees a silent dispatch between folded tool traces at its original position", async () => {
+  const items: Item[] = [
+    { kind: "wake", id: "wake", title: "Monitor" },
+    bash("before"),
+    created("dispatch", 7, "Verify the build"),
+    { ...bash("after"), name: "tool_search", args: { query: "notes" } },
+    { kind: "session_result", id: "report", title: "Verify the build", childSessionId: 7, status: "done" },
+  ];
+
+  const html = await render(
+    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+  );
+
+  const card = html.indexOf('aria-label="Child session: Verify the build"');
+
+  expect(html).toMatch(/<details[^>]*>(?:(?!<\/details>).)*Ran a command(?:(?!<\/details>).)*<\/details>/);
+  expect(html.indexOf("</details>")).toBeLessThan(card);
+  expect(card).toBeLessThan(html.lastIndexOf("<details"));
+  expect(html.lastIndexOf("</details>")).toBeLessThan(html.indexOf("Verify the build</span> completed"));
+  expect(html.match(/View session/g)).toHaveLength(1);
+  expect(html).not.toContain("echo before");
+  expect(html).not.toContain("echo after");
+});
+
 test("user can open the Board from a Task wake", async () => {
   const items: Item[] = [{ kind: "task_wake", id: "board", title: "Task wake" }];
 
@@ -394,8 +405,9 @@ test("user sees a child report to its parent as a step, never as a thread line",
   expect(threadCall(malformed)?.kind).toBe("send");
   expect(dispatchHtml).not.toContain("Reported to parent");
   expect(malformedHtml).not.toContain("Reported to parent");
-  // A parent dispatch in a System Turn does not stop the trace from folding.
-  expect(dispatchHtml).toContain("Internal trace (silent)");
+  // The first successful send is itself the entry point, even in a silent turn.
+  expect(dispatchHtml).not.toContain("Internal trace (silent)");
+  expect(malformedHtml).toContain("Internal trace (silent)");
 });
 
 test("user sees a Task alert on Main with the Task title", async () => {
@@ -410,4 +422,95 @@ test("user sees a Task alert on Main with the Task title", async () => {
   expect(html).toContain("Task alert");
   expect(html).toContain("GitHub issue #1");
   expect(html).not.toContain("Background command");
+});
+
+test("user keeps one child card in the original position while reports accumulate by turn", async () => {
+  const title = "Inspect the build";
+
+  const report = (id: string, turn: string, text: string) => ({
+    kind: "session_result" as const,
+    id,
+    title,
+    childSessionId: 7,
+    childTurnId: turn,
+    reportKind: "progress" as const,
+    text,
+    status: "done",
+  });
+
+  const items: Item[] = [
+    created("create-7", 7, title),
+    report("report:1", "first", "First milestone"),
+    { kind: "assistant", id: "assistant", text: "Parent answer remains here." },
+    report("report:2", "first", "Second milestone"),
+    created("create-8", 8, title),
+    { kind: "user", id: "user", text: "Owner message remains here." },
+    report("report:3", "second", "Third milestone"),
+    report("report:4", "second", "Fourth milestone"),
+    { kind: "session_result", id: "alert", title: "Review required", alert: true },
+    {
+      kind: "session_result",
+      id: "result",
+      title,
+      childSessionId: 7,
+      status: "failed",
+      reason: "build failed",
+    },
+  ];
+
+  const html = await render(
+    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+  );
+
+  expect(html).not.toContain("replied");
+  expect(html.match(/Child session: Inspect the build/g)).toHaveLength(2);
+  expect(html.match(/View session/g)).toHaveLength(2);
+  expect(html).toContain("4 progress reports");
+  expect(html).toContain("Run 1");
+  expect(html).toContain("Run 2");
+  expect(html.indexOf("First milestone")).toBeLessThan(html.indexOf("Fourth milestone"));
+  expect(html.indexOf("Fourth milestone")).toBeLessThan(html.indexOf("Parent answer remains here."));
+  expect(html.indexOf("Parent answer remains here.")).toBeLessThan(
+    html.indexOf("Owner message remains here."),
+  );
+  expect(html.indexOf("Task alert · Review required")).toBeLessThan(html.indexOf("failed: build failed"));
+  expect(html.match(/failed: build failed/g)).toHaveLength(1);
+});
+
+test("user can open a child introduced by an older report and still sees a later failure", async () => {
+  const client = seeded();
+
+  client.setQueryData(listSessionsOptions({ path: { botId: "default" } }).queryKey, {
+    sessions: [{ ...session(7, "Publish preview", false), botId: "ops" }],
+  });
+
+  const result = {
+    kind: "session_result" as const,
+    title: "Publish preview",
+    childSessionId: 7,
+    status: "done",
+  };
+
+  const items: Item[] = [
+    { ...result, id: "report:legacy", reportKind: "legacy", text: "Older report", childTurnId: "old" },
+    { ...result, id: "result:old", childTurnId: "old" },
+    { ...result, id: "report:final", reportKind: "final", text: "Preview ready", childTurnId: "new" },
+    { ...result, id: "result:new", childTurnId: "new" },
+    { kind: "assistant", id: "answer", text: "Please confirm the version to publish." },
+    { ...result, id: "err:new", childTurnId: "new", status: "failed", reason: "Publish failed" },
+  ];
+
+  const html = await render(
+    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+    client,
+  );
+
+  expect(html).toContain('href="/b/ops/s/7"');
+  expect(html.match(/View session/g)).toHaveLength(1);
+  expect(html).toContain("1 report");
+  expect(html).not.toContain("1 progress report");
+  expect(html.match(/Publish preview<\/span> completed/g)).toHaveLength(1);
+  expect(html.match(/Preview ready/g)).toHaveLength(1);
+  expect(html.indexOf("Preview ready")).toBeLessThan(html.indexOf("Please confirm"));
+  expect(html.indexOf("Please confirm")).toBeLessThan(html.indexOf("failed: Publish failed"));
 });

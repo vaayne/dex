@@ -14,7 +14,7 @@ import (
 
 func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "think", "mixed", "files", "tool-retry"} {
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
 	}
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000})
@@ -136,8 +136,13 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 				return ai.AssistantMessage{}, fmt.Errorf("faux/mixed requires ask_user JSON arguments")
 			}
 			return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall("ask_user", args, nil), ai.FauxToolCall("bash", map[string]any{"command": "echo mixed"}, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"}), nil
-		case "spawn", "spawn-notify", "spawn-monitor":
+		case "report-series":
+			return fakeReportSeries(t, text)
+		case "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet":
 			if result, ok := last.(ai.ToolResultMessage); ok && (m.ID != "spawn-notify" || result.ToolName != "tool_search") {
+				if m.ID == "spawn-quiet" && !result.IsError {
+					return fakeText(""), nil
+				}
 				prefix := "spawn: "
 				if result.IsError {
 					prefix = "spawn error: "
@@ -154,6 +159,9 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 				result, ok = args["task-result"]
 			}
 			if ok {
+				if m.ID == "spawn-quiet" {
+					return fakeText(""), nil
+				}
 				if result, ok := result.(map[string]any); m.ID == "spawn-notify" && ok {
 					// A child titled "Notify: <text>" makes Main post <text> with no explicit channel.
 					title, _ := result["title"].(string)
@@ -212,6 +220,42 @@ func fakeText(text string) ai.AssistantMessage {
 }
 func fakeCall(name string, args map[string]any) ai.AssistantMessage {
 	return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall(name, args, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"})
+}
+
+// fakeReportSeries can hold a child after its first progress receipt so the browser can inspect it.
+func fakeReportSeries(t ai.TranscriptContext, text string) (ai.AssistantMessage, error) {
+	var args struct {
+		Reports []string `json:"reports"`
+		Gate    string   `json:"gate"`
+		Final   string   `json:"final"`
+	}
+	if err := json.Unmarshal([]byte(text), &args); err != nil {
+		return ai.AssistantMessage{}, err
+	}
+	reports, waited := 0, false
+	for _, message := range slices.Backward(t.Messages()) {
+		if message.MessageRole() == "user" {
+			break
+		}
+		if result, ok := message.(ai.ToolResultMessage); ok {
+			switch result.ToolName {
+			case "session_report":
+				reports++
+			case "bash":
+				waited = true
+			}
+		}
+	}
+	if reports == 1 && !waited && args.Gate != "" {
+		return fakeCall("bash", map[string]any{"command": args.Gate}), nil
+	}
+	if reports < len(args.Reports) {
+		return fakeCall("session_report", map[string]any{"content": args.Reports[reports], "final": false}), nil
+	}
+	if args.Final != "" {
+		return fakeCall("session_report", map[string]any{"content": args.Final}), nil
+	}
+	return fakeText("Child run complete."), nil
 }
 
 // fakeRetry is faux/tool for approvals. An answer to a Question repeats the call of the last

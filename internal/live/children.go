@@ -44,8 +44,11 @@ func (h *Hub) childState(ctx context.Context, parentID, sessionID int64, botID s
 	return childEvent{Type: "child", SessionID: sessionID, BotID: botID, State: state}, nil
 }
 
-// Only completed session tools identify children. Streamed arguments do not prove creation.
+// Completed tools and results identify children. Streamed arguments do not prove creation.
 func childRef(item engine.Item, botID string) (int64, string) {
+	if item.Kind == "session_result" && !item.Alert {
+		return item.ChildSessionID, ""
+	}
 	if item.Kind != "tool" || item.Status != "done" {
 		return 0, ""
 	}

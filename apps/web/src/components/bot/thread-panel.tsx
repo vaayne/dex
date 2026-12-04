@@ -1,24 +1,45 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, X } from "lucide-react";
 import type { Session, HistoryPage, Item, ChildEvent } from "../../api/generated/types.gen";
 import { listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { BotContext, useBotId } from "../../lib/bot-scope";
+import { useNativeBackOverlay } from "../../lib/native-host";
 import { mergeHistory } from "../../lib/session-state";
 import { useSessionStream } from "../../lib/session-stream";
 import { threadState, type ThreadRef } from "../../lib/threads";
 import { Failure, Loading } from "../feedback";
 import { IconButton } from "../icon-button";
 import { LoadEarlierButton } from "../timeline-actions";
+import { Dialog, DialogContent } from "../ui/dialog";
 import { StateBadge } from "./thread";
 import { Transcript } from "./transcript";
+
+// Match the Tailwind lg breakpoint where the panel becomes a split view.
+const widePanel = () => matchMedia("(min-width: 1024px)");
+
+function subscribePanelWidth(update: () => void) {
+  const media = widePanel();
+
+  media.addEventListener("change", update);
+
+  return () => media.removeEventListener("change", update);
+}
 
 /**
  * The transcript of a child session beside its parent, read-only and live while the child runs.
  * It covers the parent on a narrow screen.
  */
-export function ThreadPanel({ thread, onClose }: { thread: ThreadRef; onClose: () => void }) {
+export function ThreadPanel({
+  thread,
+  opener,
+  onClose,
+}: {
+  thread: ThreadRef;
+  opener: HTMLButtonElement;
+  onClose: () => void;
+}) {
   const current = useBotId();
   const botId = thread.botId ?? current;
 
@@ -29,13 +50,24 @@ export function ThreadPanel({ thread, onClose }: { thread: ThreadRef; onClose: (
         key={`${botId}/${thread.sessionId}`}
         sessionId={thread.sessionId}
         botId={botId}
+        opener={opener}
         onClose={onClose}
       />
     </BotContext.Provider>
   );
 }
 
-function PanelBody({ sessionId, botId, onClose }: { sessionId: number; botId: string; onClose: () => void }) {
+function PanelBody({
+  sessionId,
+  botId,
+  opener,
+  onClose,
+}: {
+  sessionId: number;
+  botId: string;
+  opener: HTMLButtonElement;
+  onClose: () => void;
+}) {
   const { session, state, setState, connection, reconnect } = useSessionStream(sessionId);
 
   return (
@@ -50,6 +82,7 @@ function PanelBody({ sessionId, botId, onClose }: { sessionId: number; botId: st
       connection={connection}
       reconnect={() => reconnect.current?.()}
       onPage={(page) => setState((previous) => mergeHistory(previous, page))}
+      opener={opener}
       onClose={onClose}
     />
   );
@@ -67,6 +100,7 @@ export function ThreadView({
   connection,
   reconnect,
   onPage,
+  opener,
   onClose,
 }: {
   botId: string;
@@ -79,15 +113,45 @@ export function ThreadView({
   connection: "connecting" | "ready" | "error";
   reconnect: () => void;
   onPage: (page: HistoryPage) => void;
+  opener?: HTMLButtonElement;
   onClose: () => void;
 }) {
   const bots = useQuery(listBotsOptions());
   const bot = bots.data?.bots.find((item) => item.id === botId)?.name ?? botId;
-  const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const close = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    const container = scroller.current;
+  const wide = useSyncExternalStore(
+    subscribePanelWidth,
+    () => widePanel().matches,
+    () => true,
+  );
+
+  useNativeBackOverlay(!wide, onClose);
+
+  useLayoutEffect(() => {
+    if (wide) {
+      close.current?.focus({ preventScroll: true });
+
+      return () => {
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
+      };
+    }
+
+    // The modal portal is outside the app root. Dialog handles the tab loop and Escape;
+    // inert prevents programmatic focus and pointer interaction with the covered UI.
+    const root = document.getElementById("root");
+
+    if (!root || root.inert) return;
+
+    root.inert = true;
+
+    return () => {
+      root.inert = false;
+    };
+  }, [wide, opener]);
+
+  const scroller = useCallback((container: HTMLDivElement | null) => {
     const content = container?.firstElementChild;
 
     if (!container || !content) return;
@@ -103,14 +167,8 @@ export function ThreadView({
 
   const statusState = threadState(status, connection === "ready");
 
-  return (
-    <aside
-      aria-label="Child session"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-      }}
-      className="absolute inset-0 z-20 flex min-w-0 flex-col bg-background lg:static lg:z-auto lg:w-[420px] lg:shrink-0 lg:border-l lg:border-border xl:w-[480px]"
-    >
+  const content = (
+    <>
       <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border py-2 pr-2 pl-4">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{session.data?.title || "Session"}</h2>
@@ -122,21 +180,34 @@ export function ThreadView({
           params={{ botId, sessionId: String(sessionId) }}
           aria-label="Open as a session page"
           title="Open as a session page"
+          onClick={(event) => {
+            // Main stays mounted on same-tab navigation, including this panel's portal.
+            if (
+              !event.defaultPrevented &&
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              onClose();
+            }
+          }}
           className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <ExternalLink aria-hidden className="size-4" />
         </Link>
-        <IconButton label="Close child session" onClick={onClose}>
+        <IconButton ref={close} label="Close child session" onClick={onClose}>
           <X aria-hidden className="size-4" />
         </IconButton>
       </header>
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-        onScroll={() => {
-          const el = scroller.current;
+        onScroll={(event) => {
+          const el = event.currentTarget;
 
-          if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
         }}
       >
         <div className="flex flex-col gap-3 px-4 py-5">
@@ -169,6 +240,39 @@ export function ThreadView({
           )}
         </div>
       </div>
+    </>
+  );
+
+  if (!wide) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          aria-label="Child session"
+          showCloseButton={false}
+          initialFocus={close}
+          finalFocus={() => (opener?.isConnected ? opener : true)}
+          className="inset-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 shadow-none ring-0 sm:max-w-none dark:ring-0"
+        >
+          {content}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="Child session"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+      className="flex w-[420px] min-w-0 shrink-0 flex-col border-l border-border bg-background xl:w-[480px]"
+    >
+      {content}
     </aside>
   );
 }

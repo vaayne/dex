@@ -19,8 +19,10 @@ type sessionResult struct {
 	Turn    string `json:"turn"`
 	// Outcome is done, failed, or interrupted.
 	Outcome string `json:"outcome"`
-	Answer  string `json:"answer,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	// Report is set only by session_report: progress or final.
+	Report string `json:"report,omitempty"`
+	Answer string `json:"answer,omitempty"`
+	Reason string `json:"reason,omitempty"`
 	// Withdrawn counts the queued inputs that a restart took out of the child session.
 	Withdrawn int `json:"withdrawn,omitzero"`
 }

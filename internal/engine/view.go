@@ -26,6 +26,8 @@ type Item struct {
 	Queued         bool         `json:"queued,omitzero"`
 	Steer          bool         `json:"steer,omitzero"`
 	ChildSessionID int64        `json:"childSessionId,omitzero"`
+	ChildTurnID    string       `json:"childTurnId,omitempty"`
+	ReportKind     string       `json:"reportKind,omitempty"`
 	Title          string       `json:"title,omitempty"`
 	// Alert marks a legacy Task alert on Main.
 	Alert      bool           `json:"alert,omitzero"`
@@ -196,12 +198,15 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 	case "session_result":
 		item.Kind = "session_result"
 		item.Alert = m.HasTask || strings.HasPrefix(m.RequestID, "task-alert:")
-		// Read only display fields. The answer stays in the child session.
+		// Only explicit report text is displayed. Automatic answers stay in the child session.
 		type result struct {
 			Title   string `json:"title"`
 			Outcome string `json:"outcome"`
 			Reason  string `json:"reason"`
 			Session string `json:"session"`
+			Turn    string `json:"turn"`
+			Report  string `json:"report"`
+			Answer  string `json:"answer"`
 		}
 		var body struct {
 			Result       *result `json:"session-result"`
@@ -212,7 +217,16 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 			if r := cmp.Or(body.Result, body.LegacyResult); r != nil {
 				item.Title, item.Status, item.Reason = cmp.Or(m.Title, r.Title, item.Title), r.Outcome, r.Reason
 				if child, err := strconv.ParseInt(r.Session, 10, 64); err == nil && child > 0 {
-					item.ChildSessionID = child
+					item.ChildSessionID, item.ChildTurnID = child, r.Turn
+				}
+				if !item.Alert && strings.HasPrefix(m.RequestID, "report:") {
+					switch r.Report {
+					case "progress", "final":
+						item.ReportKind = r.Report
+					default:
+						item.ReportKind = "legacy"
+					}
+					item.Text = r.Answer
 				}
 			}
 		}
