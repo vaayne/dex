@@ -71,6 +71,28 @@ for (const path of ["/settings", "/settings/general"]) {
   });
 }
 
+test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {
+  await browser.emulateMedia({ colorScheme: "light" });
+  await browser.addInitScript(() => {
+    if (location.protocol !== "about:" && !localStorage.getItem("dex-theme")) {
+      localStorage.setItem("dex-theme", "dark");
+    }
+  });
+  await app.open("/settings/about");
+
+  const themeColor = () =>
+    browser.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content"));
+
+  await expect.poll(themeColor).toBe("#1a1814");
+  await screen.getByRole("button", "Light mode").click();
+  await expect.poll(themeColor).toBe("#fcfaf6");
+  await screen.getByRole("button", "System mode").click();
+  await browser.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(themeColor).toBe("#1a1814");
+  await browser.emulateMedia({ colorScheme: "light" });
+  await expect.poll(themeColor).toBe("#fcfaf6");
+});
+
 test("keeps a provider draft when the native tab bar takes over", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript(() => {
