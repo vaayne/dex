@@ -13,7 +13,7 @@ import { Failure } from "../components/feedback";
 import { Input } from "../components/form";
 import { Button } from "../components/ui/button";
 import { type McpDraft, requiresVault } from "../lib/mcp-declaration";
-import { matchMcpPreset, mcpPresets } from "../lib/mcp-presets";
+import { matchMcpPreset, type McpPreset, mcpPresetIcon, mcpPresets } from "../lib/mcp-presets";
 import { skillSource } from "../lib/skill-install";
 import { cn } from "../lib/utils";
 import { ServerRow } from "./skills";
@@ -219,6 +219,18 @@ const presetAuth = {
   "oauth-client": "OAuth client",
 };
 
+function PresetIcon({ preset }: { preset: McpPreset }) {
+  const path = mcpPresetIcon(preset);
+
+  if (!path) return preset.title[0];
+
+  return (
+    <svg viewBox="0 0 24 24" className="size-5 fill-current">
+      <path d={path} />
+    </svg>
+  );
+}
+
 const mcpFilters = ["All", "Configured", ...mcpPresets.map(({ group }) => group)];
 
 type AddMcpPreset = (trigger: HTMLButtonElement, draft: McpDraft) => void;
@@ -337,7 +349,7 @@ export function McpCatalog({
                 {(preview ? matches.slice(0, 4) : matches).map((preset) => (
                   <li key={preset.name} className="flex min-w-0 items-center gap-3">
                     <span className={cn(iconTile, "font-mono text-sm font-medium")} aria-hidden>
-                      {preset.title[0]}
+                      <PresetIcon preset={preset} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">

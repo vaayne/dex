@@ -453,6 +453,54 @@ test("switches directories without losing the target and searches all presets", 
   await screen.getByRole("heading", "MCP servers", { exact: true }).press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");
 
+  // Given official presets, when the Owner views the directory, then a known product shows its own
+  // inline icon in the text color, and another preset keeps its initial. Both tiles are decorative.
+  const presetTile = (title: string) =>
+    browser.evaluate((name: string) => {
+      const tile = document
+        .querySelector(`button[aria-label="Add ${name}"]`)
+        ?.closest("li")?.firstElementChild;
+
+      if (!(tile instanceof HTMLElement)) return null;
+
+      const svg = tile.querySelector("svg");
+      const paths = [...(svg?.querySelectorAll("path") ?? [])];
+      const box = svg?.getBoundingClientRect();
+      const color = getComputedStyle(tile).color;
+
+      return {
+        hidden: tile.getAttribute("aria-hidden"),
+        text: tile.textContent,
+        viewBox: svg?.getAttribute("viewBox") ?? "",
+        size: box ? `${box.width}x${box.height}` : "",
+        painted: paths.length > 0 && paths.every((path) => getComputedStyle(path).fill === color),
+        outline: paths.map((path) => path.getAttribute("d") ?? ""),
+      };
+    }, title);
+
+  await expect.poll(async () => (await presetTile("Gmail"))?.viewBox).toBe("0 0 24 24");
+
+  const gmail = await presetTile("Gmail");
+  const drive = await presetTile("Google Drive");
+  const icon = { hidden: "true", text: "", viewBox: "0 0 24 24", size: "20x20", painted: true };
+
+  expect(gmail).toMatchObject(icon);
+  expect(drive).toMatchObject(icon);
+  expect(gmail?.outline).toHaveLength(1);
+  expect(drive?.outline).toHaveLength(1);
+  expect(gmail?.outline[0]).toMatch(/^M24 5\.457v13\.909/);
+  expect(drive?.outline[0]).toMatch(/^M12\.01 1\.485c-2\.082/);
+  expect(gmail?.outline).not.toEqual(drive?.outline);
+  expect(await presetTile("Context7")).toEqual({
+    hidden: "true",
+    text: "C",
+    viewBox: "",
+    size: "",
+    painted: false,
+    outline: [],
+  });
+  await expect(screen.getByRole("button", "Add Gmail", { exact: true })).toBeVisible();
+
   const calendar = screen.getByRole("button", "Add Google Calendar", { exact: true });
   const search = screen.getByLabel("Search MCP Registry", { exact: true });
 
