@@ -61,10 +61,12 @@ func root(cx *core.Scope) core.Node {
 	if initial == "" && mac {
 		initial = macDefaultOrigin
 	}
+	// The Mac default can own the view without being a saved selection.
 	storeOwner := core.NewSignal(cx, initial)
 	attempt := core.NewSignal(cx, initial)
 	phase := core.NewSignal(cx, editAddress)
 	canReturn := core.NewSignal(cx, false)
+	recovering := core.NewSignal(cx, stored != "" && stored != localWorkspaceTarget)
 	draft := core.NewSignal(cx, address)
 	message := core.NewSignalFunc(cx, (func(*core.Scope) string)(nil), func(a, b func(*core.Scope) string) bool {
 		return a == nil && b == nil
@@ -106,6 +108,7 @@ func root(cx *core.Scope) core.Node {
 	}
 
 	showForm := func() {
+		recovering.Set(false)
 		canReturn.Set(false)
 		if localHandler != nil && storeOwner.Get() != localWorkspaceTarget {
 			leaveLocal(func() { phase.Set(editAddress) })
@@ -175,8 +178,10 @@ func root(cx *core.Scope) core.Node {
 							showForm()
 							return
 						}
+						stored = target
 					}
 					finish := func() {
+						recovering.Set(false)
 						setTarget(target)
 						if target != localWorkspaceTarget {
 							draft.Set(target)
@@ -231,6 +236,12 @@ func root(cx *core.Scope) core.Node {
 		mobile.PlayHaptic(cx, mobile.HapticLight)
 		connect(attempt.Get(), confirmAttempt)
 	}
+	retryWorkspace := func() {
+		if !busy() {
+			mobile.PlayHaptic(cx, mobile.HapticLight)
+			connect(stored, false)
+		}
+	}
 	forget := func() {
 		if busy() || storeOwner.Get() == "" {
 			return
@@ -238,6 +249,7 @@ func root(cx *core.Scope) core.Node {
 		canReturn.Set(false)
 		reset := func() {
 			store.RemoveItem(savedOriginKey)
+			stored = ""
 			setTarget("")
 			attempt.Set("")
 			draft.Set("")
@@ -279,7 +291,12 @@ func root(cx *core.Scope) core.Node {
 			host.reset()
 			canReturn.Set(true)
 			phase.Set(switchWorkspace)
-		case editAddress, switchWorkspace, clearingSignIn, offline:
+		case offline:
+			if recovering.Get() {
+				message.Set(nil)
+				showForm()
+			}
+		case editAddress, switchWorkspace, clearingSignIn:
 		}
 	}
 	canReturnNow := func() bool {
@@ -462,11 +479,16 @@ func root(cx *core.Scope) core.Node {
 				target, id := attempt.Get(), mount
 				active := func() bool { return phase.Get() == online && id == mount }
 				leave := func(next connectionPhase) {
-					if active() {
-						host.reset()
-						canReturn.Set(next == switchWorkspace)
-						phase.Set(next)
+					if !active() {
+						return
 					}
+					if next == offline && target != localWorkspaceTarget && target == stored {
+						recovering.Set(true)
+						message.Set(locales.RemoteViewFailed)
+					}
+					host.reset()
+					canReturn.Set(next == switchWorkspace)
+					phase.Set(next)
 				}
 				host.reset()
 				view.Cleanup(func() {
@@ -492,81 +514,100 @@ func root(cx *core.Scope) core.Node {
 				return node
 			},
 			Else: func(*core.Scope) core.Node {
+				connectionStyle := core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), AlignSelf: core.AlignCenter, Padding: core.All(padding), Gap: 24}
 				return core.Scroll{
 					Style: core.Style{FlexGrow: 1, FlexShrink: 1, PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}},
-					Children: []core.Node{core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), AlignSelf: core.AlignCenter, Padding: core.All(padding), Gap: 24},
-						Children: []core.Node{
-							core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-								core.Show{When: canReturnNow, Then: func(*core.Scope) core.Node {
-									return ui.Button{
-										TextFunc: label(locales.BackToWorkspace), Variant: ui.ButtonGhost,
-										Style: ghostStyle, TextStyle: buttonText,
-										OnPress: backToWorkspace,
-									}
-								}},
-								core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: func() string {
-									if canReturnNow() {
-										return locales.SwitchWorkspace(cx)
-									}
-									return locales.Connection(cx)
-								}},
-								core.Text{ContentFunc: label(locales.ConnectionSubtitle), Style: ui.TypeBody, StyleFunc: muted},
-							}},
-							section(locales.LocalWorkspace, locales.LocalHelp, func() bool { return storeOwner.Get() == localWorkspaceTarget },
-								ui.Button{TextFunc: label(locales.OpenLocal), OnPress: func() {
-									if !busy() {
-										mobile.PlayHaptic(cx, mobile.HapticLight)
-										connect(localWorkspaceTarget, true)
-									}
-								}, Disabled: busy, Style: buttonStyle, TextStyle: buttonText}),
-							section(locales.RemoteServer, remoteHelp, func() bool {
-								owner := storeOwner.Get()
-								return owner != "" && owner != localWorkspaceTarget
-							},
-								ui.Input{Value: draft.Get, Disabled: busy, OnChange: func(value string) {
-									draft.Set(value)
-									message.Set(nil)
-								}, OnSubmit: func(value string) {
-									if !busy() {
-										draft.Set(value)
-										submit()
-									}
-								}, PlaceholderFunc: label(locales.AddressPlaceholder), LabelFunc: label(locales.Address),
-									KeyboardType: core.KeyboardURL, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyGo,
-									Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-address"},
-								ui.Button{TextFunc: label(locales.Connect), OnPress: submit, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}),
-							core.Show{When: func() bool { return showStatus() || showForget() }, Then: func(*core.Scope) core.Node {
-								return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-									core.Show{When: showStatus, Then: func(*core.Scope) core.Node {
-										return core.View{
-											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
-											Children: []core.Node{
-												core.Text{ContentFunc: status.Get, TestID: "connection-status",
-													Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: 1}),
-													StyleFunc: ui.Colored(func() core.Color {
-														if phase.Get() == offline || message.Get() != nil {
-															return colors.Danger()
-														}
-														return colors.Muted()
-													})},
-												core.Show{When: func() bool { return phase.Get() == offline }, Then: func(*core.Scope) core.Node {
-													return ui.Button{TextFunc: label(locales.Retry), OnPress: retry, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}
-												}},
-											},
-										}
-									}},
-									core.Show{When: showForget, Then: func(*core.Scope) core.Node {
-										return ui.Button{TextFunc: func() string {
-											if storeOwner.Get() == localWorkspaceTarget {
-												return locales.ForgetLocal(cx)
+					Children: []core.Node{core.Show{
+						When: recovering.Get,
+						Then: func(*core.Scope) core.Node {
+							return core.View{
+								TestID: "workspace-recovery",
+								Style:  connectionStyle.Merge(core.Style{Gap: 12}),
+								Children: []core.Node{
+									core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: label(locales.RemoteServer)},
+									core.Text{Content: stored, Style: ui.TypeBody, StyleFunc: muted},
+									core.Text{ContentFunc: status.Get, Style: ui.TypeBody, StyleFunc: muted},
+									ui.Button{TextFunc: label(locales.Retry), OnPress: retryWorkspace, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText},
+									ui.Button{TextFunc: label(locales.SwitchWorkspace), OnPress: openSettings, Variant: ui.ButtonGhost, Style: ghostStyle, TextStyle: buttonText},
+								},
+							}
+						},
+						Else: func(*core.Scope) core.Node {
+							return core.View{
+								Style: connectionStyle,
+								Children: []core.Node{
+									core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+										core.Show{When: canReturnNow, Then: func(*core.Scope) core.Node {
+											return ui.Button{
+												TextFunc: label(locales.BackToWorkspace), Variant: ui.ButtonGhost,
+												Style: ghostStyle, TextStyle: buttonText,
+												OnPress: backToWorkspace,
 											}
-											return locales.Forget(cx)
-										}, OnPress: forget, Variant: ui.ButtonGhost, TextStyle: buttonText,
-											Style: ghostStyle.Merge(core.Style{Opacity: core.Alpha(0.65)})}
+										}},
+										core.Text{Role: core.RoleHeader, Style: ui.TypeHeading, ContentFunc: func() string {
+											if canReturnNow() {
+												return locales.SwitchWorkspace(cx)
+											}
+											return locales.Connection(cx)
+										}},
+										core.Text{ContentFunc: label(locales.ConnectionSubtitle), Style: ui.TypeBody, StyleFunc: muted},
 									}},
-								}}
-							}},
+									section(locales.LocalWorkspace, locales.LocalHelp, func() bool { return storeOwner.Get() == localWorkspaceTarget },
+										ui.Button{TextFunc: label(locales.OpenLocal), OnPress: func() {
+											if !busy() {
+												mobile.PlayHaptic(cx, mobile.HapticLight)
+												connect(localWorkspaceTarget, true)
+											}
+										}, Disabled: busy, Style: buttonStyle, TextStyle: buttonText}),
+									section(locales.RemoteServer, remoteHelp, func() bool {
+										owner := storeOwner.Get()
+										return owner != "" && owner != localWorkspaceTarget
+									},
+										ui.Input{Value: draft.Get, Disabled: busy, OnChange: func(value string) {
+											draft.Set(value)
+											message.Set(nil)
+										}, OnSubmit: func(value string) {
+											if !busy() {
+												draft.Set(value)
+												submit()
+											}
+										}, PlaceholderFunc: label(locales.AddressPlaceholder), LabelFunc: label(locales.Address),
+											KeyboardType: core.KeyboardURL, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyGo,
+											Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-address"},
+										ui.Button{TextFunc: label(locales.Connect), OnPress: submit, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}),
+									core.Show{When: func() bool { return showStatus() || showForget() }, Then: func(*core.Scope) core.Node {
+										return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+											core.Show{When: showStatus, Then: func(*core.Scope) core.Node {
+												return core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
+													Children: []core.Node{
+														core.Text{ContentFunc: status.Get, TestID: "connection-status",
+															Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: 1}),
+															StyleFunc: ui.Colored(func() core.Color {
+																if phase.Get() == offline || message.Get() != nil {
+																	return colors.Danger()
+																}
+																return colors.Muted()
+															})},
+														core.Show{When: func() bool { return phase.Get() == offline }, Then: func(*core.Scope) core.Node {
+															return ui.Button{TextFunc: label(locales.Retry), OnPress: retry, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}
+														}},
+													},
+												}
+											}},
+											core.Show{When: showForget, Then: func(*core.Scope) core.Node {
+												return ui.Button{TextFunc: func() string {
+													if storeOwner.Get() == localWorkspaceTarget {
+														return locales.ForgetLocal(cx)
+													}
+													return locales.Forget(cx)
+												}, OnPress: forget, Variant: ui.ButtonGhost, TextStyle: buttonText,
+													Style: ghostStyle.Merge(core.Style{Opacity: core.Alpha(0.65)})}
+											}},
+										}}
+									}},
+								},
+							}
 						},
 					}},
 				}

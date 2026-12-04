@@ -41,6 +41,13 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
 
 ## Phase 1: Current
 
+- **Remote workspace recovery:** For a saved remote origin, Dex shows a
+  native recovery screen if the initial check or the current workspace view
+  fails. **Retry** checks the same origin and opens a new WebView on success.
+  It does not save the selection again or clear sign-in data. **Switch
+  Workspace** opens the connection form without selecting another workspace.
+  If the page is still live during a network interruption, the existing SSE
+  streams reconnect. The native host does not reload the page on focus.
 - **Apple WebView background:** On macOS, Dex turns off `drawsBackground` and
   sets `underPageBackgroundColor` to clear. The Web page controls whether the
   window material shows through. On iOS, the WebView stays opaque and uses

@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,6 +73,11 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
 		t.Fatalf("saved workspace = %q, want local", got)
 	}
+	app.Emit("id:dex-workspace", "failure", nil)
+	app.Find("text:Could not open the local workspace")
+	app.Find("id:server-address")
+	app.Press("role:button Retry")
+	app.WaitFor("id:dex-workspace", 15*time.Second)
 
 	app.OpenLinks(webview.SettingsURL)
 	app.Press("role:button Back to workspace")
@@ -257,6 +264,183 @@ func TestUserConnectionProbeRequiresRemoteAuth(t *testing.T) {
 				t.Fatalf("connection check: %v; want %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestUserRecoversSavedRemoteOnLaunch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, detail string
+		serve        http.HandlerFunc
+	}{
+		{"unavailable", "HTTP 503", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}},
+		{"transport failure", "EOF", func(w http.ResponseWriter, _ *http.Request) {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(tc.serve)
+			t.Cleanup(server.Close)
+			app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: server.URL}))
+			app.WaitFor("text:"+tc.detail, 10*time.Second)
+			assertRemoteRecovery(t, app, server.URL)
+		})
+	}
+}
+
+func TestUserWithoutSavedMacWorkspaceGetsSetup(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("This test uses a headless Mac.")
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:8787")
+	if err != nil {
+		t.Skipf("Mac default probe port is not available: %v", err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	_ = server.Listener.Close()
+	server.Listener = listener
+	server.Start()
+	t.Cleanup(server.Close)
+
+	app := startMacDesktop(t, root)
+	app.WaitFor("text:dex service start", 10*time.Second)
+	if app.Exists("id:workspace-recovery") || app.Find("id:server-address").Text != macDefaultOrigin {
+		t.Fatal("Mac default without a saved selection must show the setup form")
+	}
+	if _, saved := app.Storage().GetItem(savedOriginKey); saved {
+		t.Fatal("the Mac default must not be saved automatically")
+	}
+}
+
+func TestUserRetriesFailedRemoteViewOrSwitchesDuringRetry(t *testing.T) {
+	t.Parallel()
+	for _, switchDuringRetry := range []bool{false, true} {
+		name := "retry same workspace"
+		if switchDuringRetry {
+			name = "open setup during retry"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var probes atomic.Int32
+			release := make(chan struct{})
+			retryStarted := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if probes.Add(1) == 2 {
+					close(retryStarted)
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+				}
+				w.WriteHeader(http.StatusUnauthorized)
+			}))
+			t.Cleanup(server.Close)
+			app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: server.URL}))
+			app.WaitFor("id:dex-workspace", 10*time.Second)
+			app.Emit("id:dex-workspace", "failure", nil)
+			assertRemoteRecovery(t, app, server.URL)
+			app.Find("text:Could not load the workspace view")
+
+			app.Press("role:button Retry")
+			select {
+			case <-retryStarted:
+			case <-time.After(5 * time.Second):
+				t.Fatal("Retry did not probe the saved server")
+			}
+			assertRemoteRecovery(t, app, server.URL)
+			app.Find("text:Connecting…")
+			if !app.Find("role:button Retry").Props.Disabled {
+				t.Fatal("Retry must be disabled while the probe is in progress")
+			}
+			if switchDuringRetry {
+				app.ChooseMenu("Dex", "Switch Workspace…")
+			}
+			close(release)
+
+			if switchDuringRetry {
+				if form := app.WaitFor("id:server-address", 10*time.Second); form.Text != server.URL {
+					t.Fatalf("setup address = %q, want %q", form.Text, server.URL)
+				}
+				app.Find("role:button Forget server")
+				if app.Exists("id:workspace-recovery") || app.Exists("id:dex-workspace") || app.Exists("id:connection-status") || app.Exists("role:button Back to workspace") {
+					t.Fatal("Retry must not leave a view or status in explicit setup")
+				}
+			} else {
+				view := app.WaitFor("id:dex-workspace", 10*time.Second)
+				if got := view.NativeProps["origin"]; got != server.URL {
+					t.Fatalf("Retry view origin = %v, want %q", got, server.URL)
+				}
+			}
+			if got, _ := app.Storage().GetItem(savedOriginKey); got != server.URL || probes.Load() != 2 {
+				t.Fatalf("Retry selection = %q, probes = %d; want %q and two probes", got, probes.Load(), server.URL)
+			}
+		})
+	}
+}
+
+func TestUserSwitchesFromRecoveryWithoutLosingSavedServer(t *testing.T) {
+	t.Parallel()
+	saved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(saved.Close)
+	candidate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(candidate.Close)
+	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: saved.URL}))
+	app.WaitFor("text:HTTP 503", 10*time.Second)
+	assertRemoteRecovery(t, app, saved.URL)
+
+	app.Press("role:button Switch Workspace")
+	if got := app.Find("id:server-address").Text; got != saved.URL {
+		t.Fatalf("setup address = %q, want %q", got, saved.URL)
+	}
+	app.Find("role:button Forget server")
+	app.Clear("id:server-address")
+	app.Type("id:server-address", candidate.URL)
+	app.Press("role:button Connect")
+	app.WaitFor("text:HTTP 503", 10*time.Second)
+	if field := app.Find("id:server-address"); field.Text != candidate.URL || field.Props.Disabled {
+		t.Fatalf("new address after failure: value %q, disabled %t", field.Text, field.Props.Disabled)
+	}
+	if got, _ := app.Storage().GetItem(savedOriginKey); got != saved.URL || app.Exists("id:workspace-recovery") {
+		t.Fatalf("failed switch must keep selection %q and show the form; got %q", saved.URL, got)
+	}
+	if runtime.GOOS == "linux" {
+		// The real Linux boundary refuses site-data clearing. A healthy target
+		// must reach that boundary and must not replace the selection yet.
+		healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		t.Cleanup(healthy.Close)
+		app.Clear("id:server-address")
+		app.Type("id:server-address", healthy.URL)
+		app.Press("role:button Retry")
+		app.WaitFor("text:Could not clear the WebView sign-in", 10*time.Second)
+		if got, _ := app.Storage().GetItem(savedOriginKey); got != saved.URL || app.Exists("id:dex-workspace") {
+			t.Fatalf("failed sign-in cleanup must keep selection %q; got %q", saved.URL, got)
+		}
+	}
+}
+
+func assertRemoteRecovery(t *testing.T, app *nsgotest.App, origin string) {
+	t.Helper()
+	app.Find("id:workspace-recovery")
+	app.Find("text:" + origin)
+	app.Find("role:button Retry")
+	app.Find("role:button Switch Workspace")
+	if app.Exists("id:server-address") || app.Exists("role:button Forget server") || len(app.QueryMounted("id:dex-workspace")) != 0 {
+		t.Fatal("recovery must replace the workspace view without showing the setup form")
 	}
 }
 
