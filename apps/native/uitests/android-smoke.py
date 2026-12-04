@@ -73,8 +73,13 @@ def run():
         key("KEYCODE_BACK")
         tap("Sign in")
 
-    def switch_workspace_from_sidebar():
-        tap("Open navigation", prefix=True)
+    def open_chat():
+        get("Bots", kind="android.widget.LinearLayout")
+        tap("Dex QA", prefix=True)
+
+    def switch_workspace_from_settings():
+        tap("Back to Bots")
+        tap("Settings", kind="android.widget.LinearLayout")
         tap("Switch workspace", prefix=True)
         get("Switch Workspace")
 
@@ -89,6 +94,7 @@ def run():
         start()
         connect(args.primary)
         sign_in()
+        open_chat()
         tap(kind="android.widget.EditText")
         marker = f"AndroidQA{time.time_ns()}"
         text(marker)
@@ -96,16 +102,18 @@ def run():
         get("echo: " + marker, wait=30)
         adb("shell", "am", "force-stop", "io.recally.dex")
         start()
+        open_chat()
         get("echo: " + marker)
-        switch_workspace_from_sidebar()
+        switch_workspace_from_settings()
         connect(args.alternate)
         sign_in()
+        open_chat()
         get("echo: " + marker)
-        switch_workspace_from_sidebar()
+        switch_workspace_from_settings()
         tap("Forget server")
         get("Connect to Dex")
         connect(args.alternate)
-        print("PASS: chat, restart, switch from the sidebar between same-host ports, forget and sign in again")
+        print("PASS: chat, restart, switch from Settings between same-host ports, forget and sign in again")
     finally:
         adb("shell", "pm", "clear", "io.recally.dex")
         adb("shell", "rm", "-f", "/data/local/tmp/dex-ui.xml")
