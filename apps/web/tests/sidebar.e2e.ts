@@ -52,6 +52,14 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.mouse.move(210, expandY);
   await expectWidth(210);
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("320");
+  // WebKit can fire lostpointercapture before pointerup; releasing must still commit the drag.
+  await browser.evaluate((selector) => {
+    document
+      .querySelector(selector)!
+      .dispatchEvent(
+        new PointerEvent("lostpointercapture", { bubbles: true, pointerId: 1, isPrimary: true }),
+      );
+  }, separatorSelector);
   await browser.mouse.up();
   await expectWidth(210);
 

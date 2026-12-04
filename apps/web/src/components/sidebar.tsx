@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
@@ -61,48 +61,87 @@ export function Sidebar({
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const sidebar = useRef<HTMLElement>(null);
-  const [preview, setPreview] = useState<boolean | null>(null);
-  const compact = preview ?? savedCompact;
+  const [preview, setPreview] = useState<{ compact: boolean; width: number } | null>(null);
+  const compact = preview?.compact ?? savedCompact;
 
   const drag = useRef<{
     pointer: number;
     left: number;
+    handle: HTMLDivElement;
     next?: { compact: boolean; width: number };
+    cleanup: () => void;
   } | null>(null);
 
-  function startResize(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || !event.isPrimary || drag.current) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.currentTarget.dataset.resizing = "";
-    drag.current = { pointer: event.pointerId, left: sidebar.current!.getBoundingClientRect().left };
-  }
+  useEffect(() => () => drag.current?.cleanup(), []);
 
-  function previewResize(event: PointerEvent<HTMLDivElement>) {
+  function finishDrag(commit: boolean) {
     const active = drag.current;
 
-    if (!resize || !active || event.pointerId !== active.pointer) return;
-    const raw = event.clientX - active.left;
-    const nextCompact = raw < 140;
-    const width = nextCompact ? resize.width : Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, raw));
-
-    if (nextCompact !== (active.next?.compact ?? savedCompact)) setPreview(nextCompact);
-    active.next = { compact: nextCompact, width };
-    sidebar.current!.style.width = sidebarSize(nextCompact, width);
-  }
-
-  function finishResize(event: PointerEvent<HTMLDivElement>, commit: boolean) {
-    const active = drag.current;
-
-    if (!resize || !active || event.pointerId !== active.pointer) return;
+    if (!resize || !active) return;
     drag.current = null;
-    delete event.currentTarget.dataset.resizing;
+    active.cleanup();
     const next = commit && active.next ? active.next : { compact: savedCompact, width: resize.width };
 
-    sidebar.current!.style.width = sidebarSize(next.compact, next.width);
+    if (sidebar.current) sidebar.current.style.width = sidebarSize(next.compact, next.width);
     setPreview(null);
 
     if (commit && active.next) resize.onCommit(next.compact, next.width);
+  }
+
+  function startResize(event: PointerEvent<HTMLDivElement>) {
+    if (!resize || event.button !== 0 || !event.isPrimary || drag.current) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const pointer = event.pointerId;
+    const left = sidebar.current!.getBoundingClientRect().left;
+    const prevCursor = document.documentElement.style.cursor;
+    const prevSelect = document.documentElement.style.userSelect;
+
+    handle.dataset.resizing = "";
+    document.documentElement.style.cursor = "col-resize";
+    document.documentElement.style.userSelect = "none";
+
+    // Track on window instead of relying on pointer capture: WebKit can fire lostpointercapture
+    // before pointerup (or during compact layout flips), which would otherwise cancel every drag.
+    const onMove = (move: globalThis.PointerEvent) => {
+      const active = drag.current;
+
+      if (!active || move.pointerId !== active.pointer) return;
+      const raw = move.clientX - active.left;
+      const nextCompact = raw < 140;
+      const width = nextCompact ? resize.width : Math.min(sidebarWidth.max, Math.max(sidebarWidth.min, raw));
+
+      if (nextCompact !== (active.next?.compact ?? savedCompact)) setPreview({ compact: nextCompact, width });
+      active.next = { compact: nextCompact, width };
+
+      if (sidebar.current) sidebar.current.style.width = sidebarSize(nextCompact, width);
+    };
+
+    const onUp = (up: globalThis.PointerEvent) => {
+      if (drag.current?.pointer === up.pointerId) finishDrag(true);
+    };
+
+    const onCancel = (cancel: globalThis.PointerEvent) => {
+      if (drag.current?.pointer === cancel.pointerId) finishDrag(false);
+    };
+
+    const onBlur = () => finishDrag(false);
+
+    const cleanup = () => {
+      delete handle.dataset.resizing;
+      document.documentElement.style.cursor = prevCursor;
+      document.documentElement.style.userSelect = prevSelect;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onBlur);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onBlur);
+    drag.current = { pointer, left, handle, cleanup };
   }
 
   function resizeByKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -143,7 +182,7 @@ export function Sidebar({
       id={resize ? "desktop-sidebar" : undefined}
       aria-label="Sidebar"
       data-compact={compact ? "" : undefined}
-      style={resize ? { width: sidebarSize(savedCompact, resize.width) } : undefined}
+      style={resize ? { width: sidebarSize(compact, preview?.width ?? resize.width) } : undefined}
       className={cn(
         "dex-sidebar relative flex h-full w-[260px] shrink-0 flex-col border-r border-border bg-sidebar",
         className,
@@ -222,12 +261,8 @@ export function Sidebar({
           aria-valuetext={compact ? "Icon rail" : undefined}
           tabIndex={0}
           data-no-drag
-          className="dex-sidebar-resize absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:right-0 before:w-0.5 hover:before:bg-ring/60 focus-visible:before:bg-ring data-resizing:before:bg-ring"
+          className="dex-sidebar-resize absolute inset-y-0 -right-1.5 z-20 w-3 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 hover:before:bg-ring/60 focus-visible:before:bg-ring data-resizing:before:bg-ring"
           onPointerDown={startResize}
-          onPointerMove={previewResize}
-          onPointerUp={(event) => finishResize(event, true)}
-          onPointerCancel={(event) => finishResize(event, false)}
-          onLostPointerCapture={(event) => finishResize(event, false)}
           onDoubleClick={() => resize.onCommit(false, sidebarWidth.default)}
           onKeyDown={resizeByKey}
         />
