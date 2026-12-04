@@ -1,13 +1,27 @@
 package io.recally.dex;
 
+import android.app.Activity;
+import android.app.Fragment;
+import android.app.FragmentManager;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.Message;
+import android.os.Process;
 import android.util.Base64;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -16,8 +30,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -48,11 +64,27 @@ public final class WorkspaceView extends FrameLayout {
     private boolean local;
     private Listener events;
     private volatile WebView page;
+    private FilePickerFragment filePicker;
     private String hostToken; // Only the UI thread reads or changes the token.
     private final AtomicLong requestID = new AtomicLong();
     private final Map<String, CompletableFuture<JSONObject>> requests = new ConcurrentHashMap<>();
 
-    public WorkspaceView(Context context) { super(context); }
+    public WorkspaceView(Context context) {
+        super(context);
+        applyBackground(getResources().getConfiguration());
+    }
+
+    @Override protected void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        applyBackground(configuration);
+    }
+
+    private void applyBackground(Configuration configuration) {
+        int color = (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            ? 0xFF1A1814 : 0xFFFCFAF6;
+        setBackgroundColor(color);
+        if (page != null) page.setBackgroundColor(color);
+    }
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
 
     public void setOrigin(String address) {
@@ -70,6 +102,7 @@ public final class WorkspaceView extends FrameLayout {
     private void mount() {
         if (page != null) return;
         page = new WebView(getContext());
+        applyBackground(getResources().getConfiguration());
         WebSettings prefs = page.getSettings();
         prefs.setJavaScriptEnabled(true);
         prefs.setDomStorageEnabled(true);
@@ -77,10 +110,11 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setAllowContentAccess(false);
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        prefs.setSupportMultipleWindows(true); // No WebChromeClient can create a popup.
+        prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
         prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android DexMobileTabs/1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
+        page.setWebChromeClient(new Chrome());
         page.addJavascriptInterface(new HostInterface(page), "dexHost");
         if (local) page.addJavascriptInterface(new LocalInterface(page), "dexLocal");
         addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -92,6 +126,8 @@ public final class WorkspaceView extends FrameLayout {
         if (page != null) {
             WebView old = page;
             page = null;
+            if (filePicker != null) filePicker.cancel(old);
+            filePicker = null;
             old.removeJavascriptInterface("dexHost");
             if (local) {
                 old.removeJavascriptInterface("dexLocal");
@@ -104,6 +140,117 @@ public final class WorkspaceView extends FrameLayout {
             old.destroy();
         }
         super.onDetachedFromWindow();
+    }
+
+    private final class Chrome extends WebChromeClient {
+        @Override public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message result) {
+            return false;
+        }
+
+        @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (view != page || !isAttachedToWindow()) return false;
+            Context context = view.getContext();
+            while (context instanceof ContextWrapper && !(context instanceof Activity)) {
+                context = ((ContextWrapper) context).getBaseContext();
+            }
+            if (!(context instanceof Activity)) return false;
+            Activity activity = (Activity) context;
+            if (activity.isFinishing() || activity.isDestroyed()) return false;
+            FragmentManager fragments = activity.getFragmentManager();
+            if (fragments.isStateSaved()) return false;
+            if (filePicker == null) {
+                String tag = FilePickerFragment.class.getName();
+                filePicker = (FilePickerFragment) fragments.findFragmentByTag(tag);
+                if (filePicker == null) {
+                    filePicker = new FilePickerFragment();
+                    fragments.beginTransaction().add(filePicker, tag).commitNow();
+                }
+            }
+            return filePicker.pick(view, callback, params);
+        }
+    }
+
+    public static final class FilePickerFragment extends Fragment {
+        private static final int REQUEST_CODE = 1;
+        private boolean picking;
+        private WebView owner;
+        private ValueCallback<Uri[]> callback;
+
+        @Override public void onCreate(Bundle state) {
+            super.onCreate(state);
+            picking = state != null && state.getBoolean("picking");
+        }
+
+        @Override public void onSaveInstanceState(Bundle state) {
+            super.onSaveInstanceState(state);
+            state.putBoolean("picking", picking);
+        }
+
+        private boolean pick(WebView view, ValueCallback<Uri[]> next, WebChromeClient.FileChooserParams params) {
+            if (picking) return false;
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            if (params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
+            ArrayList<String> types = new ArrayList<>();
+            for (String accept : params.getAcceptTypes()) {
+                for (String entry : accept.split(",")) {
+                    String type = entry.trim();
+                    if (type.indexOf('/') > 0 && !type.endsWith("/")) types.add(type);
+                }
+            }
+            if (!types.isEmpty()) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+
+            picking = true;
+            owner = view;
+            callback = next;
+            try {
+                startActivityForResult(intent, REQUEST_CODE);
+            } catch (ActivityNotFoundException e) {
+                picking = false;
+                finish(null);
+            }
+            return true;
+        }
+
+        private void cancel(WebView view) {
+            // Keep the request slot until its result arrives, even when the page is gone.
+            if (owner == view) finish(null);
+        }
+
+        private void finish(Uri[] uris) {
+            ValueCallback<Uri[]> done = callback;
+            callback = null;
+            owner = null;
+            if (done != null) done.onReceiveValue(uris);
+        }
+
+        @Override public void onActivityResult(int request, int result, Intent data) {
+            super.onActivityResult(request, result, data);
+            if (request != REQUEST_CODE || !picking) return;
+            picking = false;
+            if (callback == null) return;
+            LinkedHashSet<Uri> uris = new LinkedHashSet<>();
+            if (result == Activity.RESULT_OK && data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        addReadable(uris, clip.getItemAt(i).getUri());
+                    }
+                }
+                addReadable(uris, data.getData());
+            }
+            finish(uris.isEmpty() ? null : uris.toArray(new Uri[0]));
+        }
+
+        private void addReadable(LinkedHashSet<Uri> uris, Uri uri) {
+            // Require a read grant for the URI. Do not use the app's own provider access.
+            if (uri != null && "content".equals(uri.getScheme()) &&
+                getActivity().checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    == PackageManager.PERMISSION_GRANTED) {
+                uris.add(uri);
+            }
+        }
     }
 
     public void eval(String js) {
@@ -260,7 +407,10 @@ public final class WorkspaceView extends FrameLayout {
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            if (view == page) resetHost();
+            if (view == page) {
+                if (filePicker != null) filePicker.cancel(view);
+                resetHost();
+            }
         }
 
         @Override public void onPageFinished(WebView view, String url) {

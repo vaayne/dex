@@ -166,6 +166,147 @@ func TestUserHidesQuickAskWithoutKeepingLocalRequestsOpen(t *testing.T) {
 	waitQuickAsk(t, ended)
 }
 
+func TestUserKeepsQuickAskDraftAcrossHideAndClearsOnWorkspaceChange(t *testing.T) {
+	t.Parallel()
+
+	// Given Quick Ask is connected to a workspace where the first send fails.
+	messages := make(chan api.MessageInput, 2)
+	var sent atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"bots":[{"id":"default"}]}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/sessions/main", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"id":5}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/sessions/5/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"snapshot\",\"items\":[]}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("POST /api/bots/default/sessions/5/messages", func(w http.ResponseWriter, r *http.Request) {
+		var input api.MessageInput
+		if err := json.UnmarshalRead(r.Body, &input); err != nil {
+			t.Error(err)
+		}
+		messages <- input
+		if !sent.Swap(true) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	first, second := httptest.NewServer(mux), httptest.NewServer(mux)
+	t.Cleanup(first.Close)
+	t.Cleanup(second.Close)
+	var panel *desktop.Window
+	var target *core.Signal[string]
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		target = core.NewSignal(cx, first.URL)
+		panel = openQuickAsk(cx, func() quickAskWorkspace {
+			return quickAskWorkspace{online: true, target: target.Get()}
+		}, cx.CurrentWindow().Focus, func(string) {})
+		return core.View{}
+	})
+	view := app.Surface("index:1")
+	open := func() {
+		app.Post(panel.Toggle)
+		view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	}
+	hide := func() {
+		view.Key("Escape")
+		view.WaitForGone("id:composer", 10*time.Second)
+	}
+	requireDraft := func(want string) {
+		t.Helper()
+		if got := view.Find("id:composer").Text; got != want {
+			t.Fatalf("Quick Ask draft = %q, want %q", got, want)
+		}
+	}
+	open()
+	const prompt = "Review this after reopening"
+	view.Type("id:composer", prompt)
+
+	// When the panel hides and opens on the same workspace, then it restores the draft.
+	hide()
+	open()
+	requireDraft(prompt)
+	view.Key("Return")
+	message := waitQuickAsk(t, messages)
+	if message.Id == "" || message.Text != prompt {
+		t.Fatalf("first send = %+v", message)
+	}
+	view.WaitFor(`text:"Could not send. Try again."`, 10*time.Second)
+
+	// When the panel hides after a failed send, then reopening can retry with the same ID.
+	hide()
+	open()
+	requireDraft(prompt)
+	view.Key("Return")
+	if retry := waitQuickAsk(t, messages); retry.Id != message.Id || retry.Text != message.Text {
+		t.Fatalf("retry = %+v, first send = %+v", retry, message)
+	}
+	view.WaitUntil(10*time.Second, func() bool { return view.Find("id:composer").Text == "" })
+
+	// When the workspace changes while the panel is hidden, then neither workspace shows the old draft.
+	view.Type("id:composer", "Only for the first workspace")
+	hide()
+	app.Post(func() { target.Set(second.URL) })
+	open()
+	requireDraft("")
+	hide()
+	app.Post(func() { target.Set(first.URL) })
+	open()
+	requireDraft("")
+}
+
+func TestUserDoesNotRecoverAConfirmedQuickAskDraftAfterHide(t *testing.T) {
+	t.Parallel()
+
+	// Given the local workspace can confirm a send as the panel closes.
+	started, accepted := make(chan struct{}), make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"bots":[{"id":"default"}]}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/sessions/main", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"id":5}`)
+	})
+	mux.HandleFunc("GET /api/bots/default/sessions/5/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: {\"type\":\"snapshot\",\"items\":[]}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("POST /api/bots/default/sessions/5/messages", func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		// A local handler can return a confirmed response after the chat cancels its context.
+		<-r.Context().Done()
+		w.WriteHeader(http.StatusAccepted)
+		close(accepted)
+	})
+	app, panel := startQuickAskTest(t, func() quickAskWorkspace {
+		return quickAskWorkspace{online: true, target: localWorkspaceTarget, localHandler: mux}
+	})
+	app.Post(panel.Toggle)
+	view := app.Surface("index:1")
+	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+
+	// When the user hides the panel during a send, the local workspace still confirms it.
+	view.Type("id:composer", "Send before hiding")
+	view.Key("Return")
+	waitQuickAsk(t, started)
+	view.Key("Escape")
+	view.WaitForGone("id:composer", 10*time.Second)
+	waitQuickAsk(t, accepted)
+
+	// Then reopening Quick Ask does not restore the sent draft.
+	app.Post(panel.Toggle)
+	view.WaitFor(`text:"Start with a question"`, 10*time.Second)
+	view.WaitUntil(10*time.Second, func() bool { return view.Find("id:composer").Text == "" })
+}
+
 func TestUserReconnectsQuickAskAndLeavesWorkspace(t *testing.T) {
 	t.Parallel()
 	ended := make(chan struct{}, 1)

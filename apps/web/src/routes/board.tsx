@@ -353,7 +353,7 @@ function TaskRow({
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
-        className="flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50"
+        className="flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50 active:bg-accent/70"
       >
         <span aria-hidden className={taskStatusDotClass(task)} />
         <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
