@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -222,6 +224,120 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 	onMain(func() { page.view.Send(dexSel("reload")) })
 	wait("hostReset")
 	wait("ready")
+}
+
+func TestMacWebViewOpenPanelDeliversSelectedFile(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "macos" {
+		t.Skip("A native macOS run is required")
+	}
+
+	// Given a workspace with a file input and a file on disk.
+	const contents = "A file picked for Dex"
+	path := filepath.Join(t.TempDir(), "picked file.txt")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	selection, err := json.Marshal([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<input id="f" type="file" multiple><script>
+			const f = document.getElementById('f');
+			const post = (value) => webkit.messageHandlers.dexHost.postMessage(value);
+			f.addEventListener('change', async () => post(f.files[0].name + ': ' + await f.files[0].text()));
+			f.addEventListener('cancel', () => post('cancelled'));
+		</script>`)
+	}))
+	t.Cleanup(server.Close)
+	nsgotest.Start(t, func(*core.Scope) core.Node { return core.Text{Content: "File picker fixture"} })
+
+	var page *dexAppleWebView
+	events := make(chan string, 16)
+	onMain := func(fn func()) {
+		t.Helper()
+		if err := dexOnAppleMain(fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onMain(func() {
+		origin, _ := dexParseOrigin(server.URL)
+		var err error
+		page, err = newDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
+			switch name {
+			case "hostMessage":
+				events <- data.(string)
+			case "openPanel":
+				events <- fmt.Sprintf("openPanel: multiple=%t", data)
+			default:
+				events <- name
+			}
+		})
+		if err != nil {
+			events <- err.Error()
+			return
+		}
+		page.load(server.URL, http.MethodGet)
+	})
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		onMain(func() {
+			if page != nil {
+				page.close()
+			}
+			close(done)
+		})
+		<-done
+	})
+	wait := func(want string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case got := <-events:
+				if got == want {
+					return
+				}
+				// The old page can receive its cancellation before the new page loads.
+				if got != "cancelled" || want != "finished" {
+					t.Fatalf("WebKit event = %q, want %q", got, want)
+				}
+			case <-deadline:
+				t.Fatalf("did not get WebKit event %q", want)
+			}
+		}
+	}
+	click := func() {
+		onMain(func() {
+			page.view.Send(dexSel("evaluateJavaScript:completionHandler:"), dexNSString("document.getElementById('f').click()"), objc.ID(0))
+		})
+	}
+	pick := func() { click(); wait("openPanel: multiple=true") }
+	result := func(raw string) { onMain(func() { page.command("openPanelResult", raw) }) }
+	wait("hostReset")
+	wait("finished")
+
+	// When the picker returns a file, then the page receives its name and contents.
+	pick()
+	result(string(selection))
+	wait(filepath.Base(path) + ": " + contents)
+
+	// When the page reloads with a picker open, then its late result cannot select a file.
+	pick()
+	onMain(func() { page.view.Send(dexSel("reload")) })
+	wait("hostReset")
+	wait("finished")
+	click()
+	wait("cancelled")
+	result(string(selection))
+	pick()
+	result("[]")
+	wait("cancelled")
+
+	// The user can pick again after cancellation, including before the view closes.
+	pick()
 }
 
 func TestUserWindowDoubleClickNeedsMergedChromeAndRecentMouseInput(t *testing.T) {
