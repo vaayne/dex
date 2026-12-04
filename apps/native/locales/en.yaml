@@ -38,6 +38,7 @@ backToWorkspace: Back to workspace
 retry: Retry
 forget: Forget server
 connecting: Connecting…
+remoteViewFailed: Could not load the workspace view. Try again.
 offline: Offline. Could not open the Dex server.
 authRequired: Enable authentication on the Dex server, then retry.
 localOffline: Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.

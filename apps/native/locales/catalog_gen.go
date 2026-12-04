@@ -100,6 +100,7 @@ const (
 	textRetry
 	textForget
 	textConnecting
+	textRemoteViewFailed
 	textOffline
 	textAuthRequired
 	textLocalOffline
@@ -183,6 +184,7 @@ var keyOfText = [numTexts]string{
 	"retry",
 	"forget",
 	"connecting",
+	"remoteViewFailed",
 	"offline",
 	"authRequired",
 	"localOffline",
@@ -264,6 +266,7 @@ var textsEn = i18n.NewTexts(""+
 	"Retry"+
 	"Forget server"+
 	"Connecting…"+
+	"Could not load the workspace view. Try again."+
 	"Offline. Could not open the Dex server."+
 	"Enable authentication on the Dex server, then retry."+
 	"Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address."+
@@ -342,6 +345,7 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		13,
 		13,
+		45,
 		39,
 		52,
 		117,
@@ -745,6 +749,13 @@ func Connecting(cx *core.Scope) string { return For(cx).Connecting() }
 
 // Connecting is the package's Connecting in the language of msgs.
 func (msgs Messages) Connecting() string { return msgs.text(textConnecting) }
+
+// RemoteViewFailed says "Could not load the workspace view. Try again."
+// in the language the app shows under cx.
+func RemoteViewFailed(cx *core.Scope) string { return For(cx).RemoteViewFailed() }
+
+// RemoteViewFailed is the package's RemoteViewFailed in the language of msgs.
+func (msgs Messages) RemoteViewFailed() string { return msgs.text(textRemoteViewFailed) }
 
 // Offline says "Offline. Could not open the Dex server."
 // in the language the app shows under cx.

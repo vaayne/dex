@@ -65,6 +65,17 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 		case "/popup":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprintf(w, `<a id="info" href="%s" target="_blank">Information</a><script>document.getElementById('info').click()</script>`, outside.URL)
+		case "/sign-in":
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, "<p>Sign in to Dex</p>")
+		case "/unavailable":
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, "<p>Service unavailable</p>")
+		case "/frame-unavailable":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<iframe src="/unavailable"></iframe>`)
 		default:
 			fmt.Fprint(w, "ready")
 		}
@@ -129,6 +140,14 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 	wait("blocked")
 	load(inside.URL+"/popup", http.MethodGet)
 	wait("finished")
+
+	// Only a server error in the main document triggers workspace recovery.
+	load(inside.URL+"/sign-in", http.MethodGet)
+	wait("finished")
+	load(inside.URL+"/frame-unavailable", http.MethodGet)
+	wait("finished")
+	load(inside.URL+"/unavailable", http.MethodGet)
+	wait("failure")
 	load(inside.URL+"/ready", http.MethodGet)
 	wait("finished")
 	if got := arrivals.Load(); got != 0 {

@@ -753,9 +753,18 @@ func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.I
 
 func dexNavigationResponse(self objc.ID, _ objc.SEL, _, response, decision objc.ID) {
 	w := dexWebViews[self]
-	u := response.Send(dexSel("response")).Send(dexSel("URL"))
+	res := response.Send(dexSel("response"))
+	u := res.Send(dexSel("URL"))
 	origin, _ := dexParseOrigin(dexGoString(u.Send(dexSel("absoluteString"))))
 	allow := w != nil && origin != (dexOrigin{}) && origin == w.origin
+	if allow && w.local == nil && objc.Send[bool](response, dexSel("isForMainFrame")) &&
+		objc.Send[bool](res, dexSel("isKindOfClass:"), dexClass("NSHTTPURLResponse")) {
+		if status := objc.Send[int](res, dexSel("statusCode")); status >= 500 && status < 600 {
+			dexDecide(decision, false)
+			w.emit("failure", nil)
+			return
+		}
+	}
 	dexDecide(decision, allow)
 }
 
