@@ -12,6 +12,7 @@ type PresetHeader = Omit<McpHeaderDraft, "value"> & { value?: string };
 type PresetEntry = {
   name: string;
   title: string;
+  icon?: string;
   description: string;
   url: string;
   auth?: string;
@@ -70,10 +71,30 @@ function toPreset(entry: PresetEntry): McpPreset {
   return { ...base, auth: "oauth" };
 }
 
-export const mcpPresets: { group: string; servers: McpPreset[] }[] = catalog.map(({ group, servers }) => ({
-  group,
-  servers: servers.map(toPreset),
-}));
+export const mcpPresets: { group: string; servers: McpPreset[] }[] = catalog.groups.map(
+  ({ group, servers }) => ({
+    group,
+    servers: servers.map(toPreset),
+  }),
+);
+
+const iconPaths = new Map(Object.entries(catalog.icons));
+
+// The icon stays outside McpPreset, so the add dialog and the saved server do not receive it.
+const presetIcons = new Map(
+  catalog.groups.flatMap(({ servers }) =>
+    servers.flatMap((entry: PresetEntry): [string, string][] => {
+      const path = entry.icon ? iconPaths.get(entry.icon) : undefined;
+
+      return path ? [[entry.name, path]] : [];
+    }),
+  ),
+);
+
+/** Returns the SVG path (24 by 24 view box) of the product icon of a preset, if it has one. */
+export function mcpPresetIcon(preset: McpPreset): string | undefined {
+  return presetIcons.get(preset.name);
+}
 
 export function matchMcpPreset(preset: McpPreset, query: string): boolean {
   const trimmed = query.trim().toLowerCase();

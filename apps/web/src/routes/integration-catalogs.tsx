@@ -13,7 +13,7 @@ import { Failure } from "../components/feedback";
 import { Input } from "../components/form";
 import { Button } from "../components/ui/button";
 import { type McpDraft, requiresVault } from "../lib/mcp-declaration";
-import { matchMcpPreset, mcpPresets } from "../lib/mcp-presets";
+import { matchMcpPreset, type McpPreset, mcpPresetIcon, mcpPresets } from "../lib/mcp-presets";
 import { skillSource } from "../lib/skill-install";
 import { cn } from "../lib/utils";
 import { ServerRow } from "./skills";
@@ -219,45 +219,15 @@ const presetAuth = {
   "oauth-client": "OAuth client",
 };
 
-// Preset ID to an icon in apps/assets/mcp-presets/. See its README for the source and the rules.
-const presetIcons = new Map([
-  ["notion", "notion"],
-  ["atlassian", "atlassian"],
-  ["asana", "asana"],
-  ["intercom", "intercom"],
-  ["github", "github"],
-  ["linear", "linear"],
-  ["sentry", "sentry"],
-  ["vercel", "vercel"],
-  ["cloudflare", "cloudflare"],
-  ["cloudflare-docs", "cloudflare"],
-  ["supabase", "supabase"],
-  ["neon", "neon"],
-  ["gmail", "gmail"],
-  ["google-drive", "googledrive"],
-  ["google-docs", "googledocs"],
-  ["google-sheets", "googlesheets"],
-  ["google-slides", "googleslides"],
-  ["google-calendar", "googlecalendar"],
-  ["google-chat", "googlechat"],
-  ["google-tasks", "googletasks"],
-  ["huggingface", "huggingface"],
-  ["figma", "figma"],
-  ["stripe", "stripe"],
-  ["paypal", "paypal"],
-]);
+function PresetIcon({ preset }: { preset: McpPreset }) {
+  const path = mcpPresetIcon(preset);
 
-function PresetIcon({ name, title }: { name: string; title: string }) {
-  const icon = presetIcons.get(name);
+  if (!path) return preset.title[0];
 
-  if (!icon) return title[0];
-
-  // The mask paints the one-color icon in the text color of the tile, for each theme.
   return (
-    <span
-      className="size-5 bg-current"
-      style={{ mask: `url(/assets/mcp-presets/${icon}.svg) center / contain no-repeat` }}
-    />
+    <svg viewBox="0 0 24 24" className="size-5 fill-current">
+      <path d={path} />
+    </svg>
   );
 }
 
@@ -379,7 +349,7 @@ export function McpCatalog({
                 {(preview ? matches.slice(0, 4) : matches).map((preset) => (
                   <li key={preset.name} className="flex min-w-0 items-center gap-3">
                     <span className={cn(iconTile, "font-mono text-sm font-medium")} aria-hidden>
-                      <PresetIcon name={preset.name} title={preset.title} />
+                      <PresetIcon preset={preset} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">

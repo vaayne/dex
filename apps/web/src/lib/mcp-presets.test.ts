@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { mcpServerName } from "./mcp-declaration";
 import catalog from "./mcp-presets.json";
-import { matchMcpPreset, mcpPresets, type McpPreset } from "./mcp-presets";
+import { matchMcpPreset, mcpPresetIcon, mcpPresets, type McpPreset } from "./mcp-presets";
 
 function allPresets(): McpPreset[] {
   return mcpPresets.flatMap(({ servers }) => servers);
@@ -11,20 +11,40 @@ function findPreset(name: string): McpPreset | undefined {
   return allPresets().find((preset) => preset.name === name);
 }
 
+function presetIcon(name: string): string | undefined {
+  const preset = findPreset(name);
+
+  return preset ? mcpPresetIcon(preset) : undefined;
+}
+
 describe("MCP presets", () => {
   it("loads every group and entry from mcp-presets.json without duplicates", () => {
     const presets = allPresets();
-    const expectedCount = catalog.reduce((sum, group) => sum + group.servers.length, 0);
+    const expectedCount = catalog.groups.reduce((sum, group) => sum + group.servers.length, 0);
     const names = new Set(presets.map((preset) => preset.name));
     const urls = new Set(presets.map((preset) => preset.url));
 
-    expect(mcpPresets.map(({ group }) => group)).toEqual(catalog.map(({ group }) => group));
+    expect(mcpPresets.map(({ group }) => group)).toEqual(catalog.groups.map(({ group }) => group));
     expect(presets.length).toBe(expectedCount);
     expect(names.size).toBe(presets.length);
     expect(urls.size).toBe(presets.length);
     expect(names.has("gmail")).toBe(true);
     expect(names.has("google-calendar")).toBe(true);
     expect(names.has("cloudflare-docs")).toBe(true);
+  });
+
+  it("gives icons only to mapped presets and keeps them out of the preset draft", () => {
+    const presets = allPresets();
+    const withIcon = presets.filter((preset) => mcpPresetIcon(preset));
+    const paths = new Set(withIcon.map((preset) => mcpPresetIcon(preset)));
+
+    expect(withIcon.length).toBe(24);
+    expect(paths.size).toBe(Object.keys(catalog.icons).length);
+    expect(paths.size).toBe(23);
+    expect(presetIcon("cloudflare-docs")).toBe(presetIcon("cloudflare"));
+    expect(presetIcon("gmail")).not.toBe(presetIcon("google-drive"));
+    expect(presetIcon("context7")).toBeUndefined();
+    expect(findPreset("gmail")).not.toHaveProperty("icon");
   });
 
   it("uses valid server names and HTTPS URLs without query or fragment", () => {
