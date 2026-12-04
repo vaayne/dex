@@ -268,6 +268,62 @@ test("user sees preparation before a child exists and running without text", asy
   expect(html).not.toContain("Waiting for model");
 });
 
+const terminalWake = {
+  kind: "wake",
+  id: "monitor:8ebf655c-36ab-4efe-9910-b21bb56a9952:1",
+  title: "Monitor",
+  status: "terminal check",
+  at: 1000,
+} as const;
+
+test("user sees no empty timeline section for a successful terminal Monitor check", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [terminalWake],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toBe("");
+});
+
+test("user sees terminal Monitor output and notifications without the redundant wake heading", async () => {
+  const items: Item[] = [
+    terminalWake,
+    { kind: "assistant", id: "answer", text: "The check finished." },
+    { ...terminalWake, id: "monitor:trace:1", at: 2000 },
+    bash("trace"),
+    { ...terminalWake, id: "monitor:changed:1", status: "check changed", at: 3000 },
+    { ...terminalWake, id: "monitor:failed:1", reason: "Check failed", at: 4000 },
+    { ...terminalWake, id: "process:build:1", title: "Build", at: 5000 },
+  ];
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items,
+      notifications: [{ id: "finished", text: "Monitor notification", at: 1500 }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("The check finished.");
+  expect(html).toContain('aria-label="Notification"');
+  expect(html).toContain("Monitor notification");
+  expect(html).toContain("Internal trace (silent)");
+  expect(html).toContain("Monitor</span> · check changed");
+  expect(html).toContain("Monitor</span> · terminal check: Check failed");
+  expect(html).toContain("Build</span> · terminal check");
+  expect(html.indexOf("The check finished.")).toBeLessThan(html.indexOf("Monitor notification"));
+  expect(html.indexOf("Monitor notification")).toBeLessThan(html.indexOf("Internal trace (silent)"));
+  expect(html).not.toContain("Monitor</span> · terminal check</h3>");
+});
+
 test("user sees a silent Process trace folded under its wake", async () => {
   const items: Item[] = [
     { kind: "wake", id: "r1", title: "Build", status: "timed_out", reason: "Time limit" },

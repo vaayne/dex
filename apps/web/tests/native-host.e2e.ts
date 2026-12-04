@@ -71,6 +71,53 @@ for (const path of ["/settings", "/settings/general"]) {
   });
 }
 
+test("Android Settings centers its cards without widening them in landscape", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 755, height: 520 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+    });
+  });
+  await app.open("/settings");
+  const general = screen.getByRole("link", "General", { exact: true });
+
+  await expect(general).toBeVisible();
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+  );
+  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
+
+  const bounds = () =>
+    browser.evaluate(() => {
+      const pane = document.querySelector(".dex-pane-body")!.getBoundingClientRect();
+      const link = document.querySelector('a[aria-label="General"]')!;
+      const card = link.parentElement!.getBoundingClientRect();
+      const row = link.getBoundingClientRect();
+
+      const gutters = (rect: DOMRect) => [
+        Math.round(rect.left - pane.left),
+        Math.round(pane.right - rect.right),
+      ];
+
+      return { pane: pane.width, card: gutters(card), link: gutters(row) };
+    });
+
+  expect(await bounds()).toEqual({ pane: 755, card: [24, 24], link: [24, 24] });
+  await browser.setViewport({ width: 1132, height: 520 });
+  expect(await bounds()).toEqual({ pane: 1132, card: [182, 182], link: [182, 182] });
+
+  await general.click();
+  await expect(browser).toHaveURL("/settings/general");
+  await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
+  await screen.getByRole("link", "Back to Settings").click();
+  await expect(browser).toHaveURL("/settings");
+  await expect(general).toBeVisible();
+});
+
 test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {
   await browser.emulateMedia({ colorScheme: "light" });
   await browser.addInitScript(() => {
