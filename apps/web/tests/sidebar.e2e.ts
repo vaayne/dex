@@ -1,0 +1,137 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+const separatorSelector = '[aria-label="Resize sidebar"]';
+
+test("resizes the desktop sidebar and keeps its icon rail out of the mobile drawer", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/b/default");
+  const sidebar = screen.getByRole("complementary", "Sidebar");
+  const separator = sidebar.getByRole("separator", "Resize sidebar");
+  const show = screen.getByRole("button", /^Show sidebar/);
+
+  const expectWidth = (width: number) =>
+    expect
+      .poll(() =>
+        browser.evaluate(() => document.querySelector(".dex-shell > aside")?.getBoundingClientRect().width),
+      )
+      .toBe(width);
+
+  const beginDrag = async () => {
+    const { x, y } = await browser.evaluate((selector) => {
+      const rect = document.querySelector(selector)!.getBoundingClientRect();
+
+      return { x: rect.x + rect.width / 2, y: rect.y + 70 };
+    }, separatorSelector);
+
+    await browser.mouse.move(x, y);
+    await browser.mouse.down();
+
+    return y;
+  };
+
+  const dragTo = async (width: number) => {
+    const y = await beginDrag();
+    await browser.mouse.move(width, y);
+    await browser.mouse.up();
+  };
+
+  await expect(separator).toBeVisible();
+  await expectWidth(260);
+  await dragTo(320);
+  await expectWidth(320);
+  await app.open("/b/default");
+  await expectWidth(320);
+  await dragTo(120);
+  await expectWidth(56);
+  const expandY = await beginDrag();
+  await browser.mouse.move(210, expandY);
+  await expectWidth(210);
+  await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("320");
+  await browser.mouse.up();
+  await expectWidth(210);
+
+  const cancelY = await beginDrag();
+  await browser.mouse.move(430, cancelY);
+  await expectWidth(380);
+  await browser.mouse.move(120, cancelY);
+  await expectWidth(56);
+  await browser.evaluate((selector) => {
+    document
+      .querySelector(selector)!
+      .dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1, isPrimary: true }));
+  }, separatorSelector);
+  await browser.mouse.up();
+  await expectWidth(210);
+  await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("210");
+
+  await dragTo(139);
+  await expectWidth(56);
+  await separator.dblclick();
+  await expectWidth(260);
+  await dragTo(150);
+  await expectWidth(180);
+  await separator.press("ArrowLeft");
+  await expectWidth(56);
+  await separator.press("ArrowRight");
+  await expectWidth(180);
+  await separator.press("ArrowRight");
+  await expectWidth(200);
+  await separator.press("End");
+  await expectWidth(380);
+  await separator.press("Home");
+  await expectWidth(56);
+  await separator.press("Enter");
+  await expect(show).toBeVisible();
+  await expect
+    .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
+    .toMatch(/^Show sidebar/);
+  await show.click();
+  await expectWidth(380);
+  await expect
+    .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
+    .toBe("Hide sidebar");
+  await dragTo(120);
+  await expect
+    .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
+    .toBe("Hide sidebar");
+  await sidebar.getByRole("button", "Hide sidebar").click();
+  await expect(show).toBeVisible();
+  await show.click();
+  await expectWidth(380);
+  await dragTo(120);
+
+  await sidebar.getByRole("button", "Search bots and sessions").click();
+  const search = screen.getByRole("dialog", "Search bots and sessions");
+  await expect(search).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await sidebar.getByRole("button", "New bot").click();
+  await expect(screen.getByRole("dialog", "Create bot")).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await sidebar.getByRole("link", /^Board(?:,|$)/).click();
+  await expect(browser).toHaveURL("/board");
+  await sidebar.getByRole("link", "Integrations", { exact: true }).click();
+  await expect(browser).toHaveURL("/integrations");
+  await sidebar.getByRole("link", /^Settings(?:,|$)/).click();
+  await expect(browser).toHaveURL("/settings/general");
+  await sidebar.getByRole("link", /^Dex(?:,|$)/).click();
+  await expect(browser).toHaveURL("/b/default");
+
+  await app.open("/b/default");
+  await expectWidth(56);
+  await browser.setViewport({ width: 1023, height: 800 });
+  await screen.getByRole("button", /^Open navigation/).click();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("New bot", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Dex", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Integrations", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("separator", "Resize sidebar")).toHaveCount(0);
+  await browser.setViewport({ width: 1024, height: 800 });
+  await expect(drawer).toBeHidden();
+  await expectWidth(56);
+});

@@ -263,6 +263,32 @@ html.dex-macos-vibrancy body,
   padding: 0 0.5rem 0.5rem;
 }
 
+.dex-macos-chrome .dex-sidebar {
+  --dex-sidebar-rail-width: max(56px, var(--dex-titlebar-left, 0px));
+}
+
+.dex-macos-chrome .dex-sidebar-resize {
+  top: 3rem;
+}
+
+.dex-macos-chrome .dex-sidebar[data-compact] .dex-sidebar-titlebar {
+  position: relative;
+  margin-bottom: 2.5rem;
+  padding: 0;
+}
+
+.dex-macos-chrome .dex-sidebar[data-compact] .dex-sidebar-titlebar > button {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin: 0;
+  translate: -50% 0;
+}
+
+.dex-macos-chrome .dex-sidebar[data-compact] .dex-sidebar-search {
+  justify-content: center;
+}
+
 .dex-macos-chrome .dex-shell:not([data-sidebar-open]) .dex-pane-titlebar {
   padding-left: calc(var(--dex-titlebar-left) + 0.75rem);
 }
