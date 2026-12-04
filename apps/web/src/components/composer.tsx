@@ -378,7 +378,9 @@ export function Composer({
                 ref={picker}
                 type="file"
                 multiple
-                hidden
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
                 onChange={(e) => {
                   files.add([...(e.target.files ?? [])]);
                   // The same file can be picked again after a remove.
