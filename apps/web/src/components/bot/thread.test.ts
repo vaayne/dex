@@ -291,6 +291,30 @@ test("user sees a silent Process trace folded under its wake", async () => {
   expect(html).not.toContain("View session");
 });
 
+test("user sees a silent dispatch between folded tool traces at its original position", async () => {
+  const items: Item[] = [
+    { kind: "wake", id: "wake", title: "Monitor" },
+    bash("before"),
+    created("dispatch", 7, "Verify the build"),
+    { ...bash("after"), name: "tool_search", args: { query: "notes" } },
+    { kind: "session_result", id: "report", title: "Verify the build", childSessionId: 7, status: "done" },
+  ];
+
+  const html = await render(
+    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+  );
+
+  const card = html.indexOf('aria-label="Child session: Verify the build"');
+
+  expect(html).toMatch(/<details[^>]*>(?:(?!<\/details>).)*Ran a command(?:(?!<\/details>).)*<\/details>/);
+  expect(html.indexOf("</details>")).toBeLessThan(card);
+  expect(card).toBeLessThan(html.lastIndexOf("<details"));
+  expect(html.lastIndexOf("</details>")).toBeLessThan(html.indexOf("Verify the build</span> completed"));
+  expect(html.match(/View session/g)).toHaveLength(1);
+  expect(html).not.toContain("echo before");
+  expect(html).not.toContain("echo after");
+});
+
 test("user can open the Board from a Task wake", async () => {
   const items: Item[] = [{ kind: "task_wake", id: "board", title: "Task wake" }];
 
@@ -381,8 +405,9 @@ test("user sees a child report to its parent as a step, never as a thread line",
   expect(threadCall(malformed)?.kind).toBe("send");
   expect(dispatchHtml).not.toContain("Reported to parent");
   expect(malformedHtml).not.toContain("Reported to parent");
-  // A parent dispatch in a System Turn does not stop the trace from folding.
-  expect(dispatchHtml).toContain("Internal trace (silent)");
+  // The first successful send is itself the entry point, even in a silent turn.
+  expect(dispatchHtml).not.toContain("Internal trace (silent)");
+  expect(malformedHtml).toContain("Internal trace (silent)");
 });
 
 test("user sees a Task alert on Main with the Task title", async () => {

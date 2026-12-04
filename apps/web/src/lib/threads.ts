@@ -63,7 +63,6 @@ export function threadState(state?: ThreadState, connected = true): ThreadState 
 
 export type ChildRound = {
   reports: SessionResultItem[];
-  outcome?: SessionResultItem;
   hasFinalReport?: boolean;
 };
 
@@ -110,11 +109,7 @@ export function childThreads(items: Item[]) {
       const round = child.rounds.get(key) ?? { reports: [] };
 
       if (isFoldedChildReport(result)) round.reports.push(result);
-      else {
-        if (!result.queued) round.outcome = result;
-
-        if (result.reportKind === "final") round.hasFinalReport = true;
-      }
+      else if (result.reportKind === "final") round.hasFinalReport = true;
 
       child.rounds.set(key, round);
     }

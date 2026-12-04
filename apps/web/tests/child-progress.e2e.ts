@@ -91,6 +91,20 @@ test("keeps live child progress in one card through reload and a narrow-screen r
     await expect
       .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
       .toBe("Close child session");
+
+    const focusEntry = () =>
+      browser.evaluate(() => {
+        const opener = [...document.querySelectorAll("button")].find(
+          (button) => button.textContent === "View session",
+        );
+
+        opener?.focus();
+
+        return document.activeElement === opener;
+      });
+
+    // The desktop panel does not take ownership of the rest of the page.
+    expect(await focusEntry()).toBe(true);
     await close.press("Enter");
     await expect(panel).toHaveCount(0);
     await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("View session");
@@ -106,16 +120,34 @@ test("keeps live child progress in one card through reload and a narrow-screen r
 
     await Promise.all(reports.map((report) => expect(card.getByText(report, { exact: true })).toBeVisible()));
     await expect.poll(() => browser.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await view.tap();
-    await expect(panel.getByText("Child run complete.", { exact: true })).toBeVisible();
+    await view.press("Enter");
+    const overlay = screen.getByRole("dialog", "Child session");
     await expect
       .poll(() =>
         browser.evaluate(
-          () => document.querySelector('aside[aria-label="Child session"]')?.getBoundingClientRect().width,
+          () => document.querySelector('[aria-label="Child session"]')?.getBoundingClientRect().width,
         ),
       )
       .toBe(390);
-    await panel.getByRole("button", "Close child session").tap();
+    const activeLabel = () => browser.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+
+    await expect.poll(activeLabel).toBe("Close child session");
+    expect(await focusEntry()).toBe(false);
+    await expect(overlay.getByText("Child run complete.", { exact: true })).toBeVisible();
+    await overlay.getByRole("link", "Open as a session page").press("Shift+Tab");
+    await expect
+      .poll(() => browser.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')))
+      .toBe(true);
+    await browser.keyboard.press("Tab");
+    await expect.poll(activeLabel).toBe("Open as a session page");
+    await browser.keyboard.press("Escape");
+    await expect(overlay).toHaveCount(0);
+    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("View session");
+
+    await view.tap();
+    await overlay.getByRole("button", "Close child session").tap();
+    await expect(overlay).toHaveCount(0);
+    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("View session");
 
     // Rerun the same ID. A deliberate final report stays at the end of the conversation.
     const { data: sessions } = await listSessions({ client, path: { botId: bot.id }, throwOnError: true });
@@ -138,6 +170,30 @@ test("keeps live child progress in one card through reload and a narrow-screen r
     await expect(screen.getByText(concludingText, { exact: true })).toBeVisible();
     await expect(screen.getByText(concludingText, { exact: true })).toHaveCount(1);
     await expect(card.getByText("Idle", { exact: true })).toBeVisible();
+    await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(1);
+    await expect(card).toHaveCount(1);
+    await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
+    await expect(card.getByText(/^Last result:/)).toHaveCount(0);
+
+    await app.open("/");
+    await app.open(mainPath);
+    const five = card.getByText("5 progress reports", { exact: true });
+    await expect(five).toBeVisible();
+    await expect(first).not.toBeVisible();
+    await five.press("Enter");
+    await expect(card.getByText("Run 2", { exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate((childTitle) => {
+          const childCard = [...document.querySelectorAll("section")].find(
+            (section) => section.getAttribute("aria-label") === `Child session: ${childTitle}`,
+          );
+
+          return [...(childCard?.querySelectorAll("h4, li p") ?? [])].map((element) => element.textContent);
+        }, title),
+      )
+      .toEqual(["Run 1", ...reports, "Run 2", "Rechecked the preview."]);
+    await expect(screen.getByText(concludingText, { exact: true })).toHaveCount(1);
     await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(1);
     await expect(card).toHaveCount(1);
     await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);

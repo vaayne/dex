@@ -19,7 +19,7 @@ import { Badge } from "../ui/badge";
 
 /** The page that shows the thread panel provides this. Without it, a thread opens as a session page. */
 export const ThreadContext = createContext<{
-  open?: (thread: ThreadRef) => void;
+  open?: (thread: ThreadRef, opener: HTMLButtonElement) => void;
   children?: Record<number, ThreadState>;
   connection?: "connecting" | "ready" | "error";
 } | null>(null);
@@ -41,7 +41,11 @@ function ThreadOpen({
 
   if (context?.open)
     return (
-      <button type="button" onClick={() => context.open?.(thread)} className={className}>
+      <button
+        type="button"
+        onClick={(event) => context.open?.(thread, event.currentTarget)}
+        className={className}
+      >
         {children}
       </button>
     );
@@ -93,7 +97,6 @@ const threadControl =
 export function ChildCard({ child }: { child: ChildThread }) {
   const botId = useBotId();
   const state = useThreadState(child.thread.sessionId);
-  const outcome = [...child.rounds.values()].at(-1)?.outcome;
   const rounds = [...child.rounds].filter(([, round]) => round.reports.length);
   const count = rounds.reduce((n, [, round]) => n + round.reports.length, 0);
   const legacy = rounds.some(([, round]) => round.reports.some((report) => report.reportKind === "legacy"));
@@ -122,11 +125,6 @@ export function ChildCard({ child }: { child: ChildThread }) {
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{other}</span>
         ) : null}
         <StateBadge state={state} />
-        {state === "idle" && outcome?.status ? (
-          <Badge variant={outcome.status === "failed" ? "destructive" : "outline"}>
-            Last result: {outcome.status === "done" ? "completed" : outcome.status}
-          </Badge>
-        ) : null}
         <ThreadOpen thread={thread.botId ? thread : undefined} className={cn(threadControl, "ml-auto")}>
           View session
         </ThreadOpen>

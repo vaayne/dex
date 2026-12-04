@@ -340,11 +340,13 @@ export function Steps({
   steps,
   memory,
   thinking = false,
+  silent = false,
   threads = childThreads(steps),
 }: {
   steps: Step[];
   memory?: string;
   thinking?: boolean;
+  silent?: boolean;
   threads?: Map<number, ChildThread>;
 }) {
   const parts: ({ id: string; call: ThreadCall; child?: ChildThread } | { rest: Step[] })[] = [];
@@ -364,21 +366,26 @@ export function Steps({
   if (!parts.length) return null;
 
   return (
-    <div className="flex w-full flex-col">
-      {parts.map((part, i) =>
-        "rest" in part ? (
-          <StepsRow
-            key={part.rest[0].id}
-            steps={part.rest}
-            memory={memory}
-            thinking={thinking && i === parts.length - 1}
-          />
-        ) : part.child ? (
-          <ChildCard key={part.id} child={part.child} />
-        ) : (
-          <DispatchLine key={part.id} call={part.call} />
-        ),
-      )}
+    <div className={cn("flex w-full flex-col", silent && "gap-3")}>
+      {parts.map((part, i) => {
+        if (!("rest" in part) && part.child) return <ChildCard key={part.id} child={part.child} />;
+
+        const id = "rest" in part ? part.rest[0].id : part.id;
+
+        const row =
+          "rest" in part ? (
+            <StepsRow
+              key={id}
+              steps={part.rest}
+              memory={memory}
+              thinking={thinking && i === parts.length - 1}
+            />
+          ) : (
+            <DispatchLine key={id} call={part.call} />
+          );
+
+        return silent ? <SilentTrace key={id}>{row}</SilentTrace> : row;
+      })}
     </div>
   );
 }
@@ -970,18 +977,22 @@ export function Transcript({
 
   const threads = childThreads(items);
 
-  function content(block: ContentBlock) {
+  function content(block: ContentBlock, silent = false) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
-    return block.kind === "steps" ? (
-      <Steps
-        key={block.key}
-        steps={block.steps}
-        threads={threads}
-        memory={memory}
-        thinking={running && block.last === items.length - 1 && block.steps.at(-1)?.kind === "thinking"}
-      />
-    ) : (
+    if (block.kind === "steps")
+      return (
+        <Steps
+          key={block.key}
+          steps={block.steps}
+          threads={threads}
+          memory={memory}
+          silent={silent}
+          thinking={running && block.last === items.length - 1 && block.steps.at(-1)?.kind === "thinking"}
+        />
+      );
+
+    const row = (
       <TranscriptItem
         key={block.item.id}
         item={block.item}
@@ -994,6 +1005,8 @@ export function Transcript({
         ending={!nextItem || isTurnStart(nextItem)}
       />
     );
+
+    return silent ? <SilentTrace key={block.item.id}>{row}</SilentTrace> : row;
   }
 
   const grouped = blocks(items);
@@ -1087,6 +1100,15 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
   return trace.length > 0 && !hasAssistant;
 }
 
+function SilentTrace({ children }: { children: ReactNode }) {
+  return (
+    <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+      <summary className="cursor-pointer select-none font-medium">Internal trace (silent)</summary>
+      <div className="mt-2 flex min-w-0 flex-col gap-3">{children}</div>
+    </details>
+  );
+}
+
 function SystemSection({
   block,
   child,
@@ -1095,7 +1117,7 @@ function SystemSection({
 }: {
   block: SystemBlock;
   child?: ChildThread;
-  content: (b: ContentBlock) => React.ReactNode;
+  content: (b: ContentBlock, silent: boolean) => ReactNode;
   streaming: boolean;
 }) {
   const silent = !streaming && isSilentSystemTrace(block.blocks);
@@ -1126,15 +1148,7 @@ function SystemSection({
       {card}
       {marker ? <TranscriptItem item={item} live={false} retry={() => {}} canRetry={false} /> : null}
       {body.length ? (
-        silent ? (
-          <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-            <summary className="cursor-pointer select-none font-medium">Internal trace (silent)</summary>
-            <div className="mt-2 flex min-w-0 flex-col gap-3">{body.map(content)}</div>
-          </details>
-        ) : (
-          /* The main bot answers the user here; indenting it made the reply read as background output. */
-          <div className="flex min-w-0 flex-col gap-3">{body.map(content)}</div>
-        )
+        <div className="flex min-w-0 flex-col gap-3">{body.map((part) => content(part, silent))}</div>
       ) : null}
     </section>
   );

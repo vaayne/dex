@@ -300,10 +300,14 @@ function Session({
   const setDraft = main ? app.setComposerText : setLocalDraft;
 
   const [jump, setJump] = useState(false);
-  const [thread, setThread] = useState<ThreadRef | null>(null);
+  const [thread, setThread] = useState<{ ref: ThreadRef; opener: HTMLButtonElement } | null>(null);
 
   const threads = useMemo(
-    () => ({ open: setThread, children: state.children, connection }),
+    () => ({
+      open: (ref: ThreadRef, opener: HTMLButtonElement) => setThread({ ref, opener }),
+      children: state.children,
+      connection,
+    }),
     [state.children, connection],
   );
 
@@ -951,7 +955,9 @@ function Session({
               </div>
             )}
           </div>
-          {thread ? <ThreadPanel thread={thread} onClose={() => setThread(null)} /> : null}
+          {thread ? (
+            <ThreadPanel thread={thread.ref} opener={thread.opener} onClose={() => setThread(null)} />
+          ) : null}
         </div>
       </ThreadContext.Provider>
       {status}
