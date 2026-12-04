@@ -19,7 +19,8 @@ run = "go mod download"
 description = "Format all files"
 run = ["dprint fmt", "golangci-lint fmt", "cd apps/web && bunx --no-install vp fmt"]
 
-# .github/workflows/check.yml runs these steps in parallel jobs; keep both lists equal.
+# Full Check (.github/workflows/check.yml) covers all these steps in parallel jobs.
+# Check (.github/workflows/check-fast.yml) runs only the lint, drift, and static jobs.
 [tasks.check]
 description = "Check formatting, lint, types, tests, and builds"
 run = [

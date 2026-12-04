@@ -36,7 +36,7 @@ if rg '^github\.com/recally-io/dex/internal/(mcptest|runner/runnertest)(/|$)' <<
   exit 1
 fi
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./apps/native/...
-# Apple client CI skips server-only PRs, so check here that the macOS client and its tests still compile.
+# Check that the macOS client and its tests compile even when Full Check runs without an Apple runner.
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./apps/native/...
 mkdir -p .local/native-builds
 for native_target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do

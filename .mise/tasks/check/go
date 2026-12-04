@@ -5,10 +5,18 @@ set -euo pipefail
 
 mode="${1:-all}"
 case "$mode" in
-  all|without-app|without-integration) ;;
-  *) echo "Usage: mise run check:go [all|without-app|without-integration]" >&2; exit 2 ;;
+  all|without-app|without-integration|static) ;;
+  *) echo "Usage: mise run check:go [all|without-app|without-integration|static]" >&2; exit 2 ;;
 esac
-# CI runs integration packages in separate jobs. The default still runs every package.
+
+golangci-lint fmt --diff
+golangci-lint run
+go build ./...
+if [[ "$mode" == static ]]; then
+  exit 0
+fi
+
+# Full Check runs integration packages in separate jobs. The default still runs every package.
 packages=()
 while IFS= read -r package; do
   if [[ "$package" == github.com/recally-io/dex/internal/app ]]; then continue; fi
@@ -21,9 +29,6 @@ while IFS= read -r package; do
   packages+=("$package")
 done <<< "$(go list ./...)"
 
-golangci-lint fmt --diff
-golangci-lint run
-go build ./...
 # internal/db tests historical SQLite migrations with modernc.org/sqlite, which is ~25x slower under
 # -race and has no package goroutines. Running it first also warms the shared fresh DB test template
 # in os.TempDir() without -race overhead before the race-instrumented packages run.

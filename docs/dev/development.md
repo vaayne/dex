@@ -67,10 +67,10 @@ Run `mise tasks` for the full list. The main tasks:
 | Task                | What it does                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------ |
 | `build`             | Builds `bin/dex` for this platform                                                               |
-| `check`             | All checks; CI runs its steps in jobs                                                            |
+| `check`             | All checks; Full Check runs them in parallel jobs                                                |
 | `check:quick`       | Pre-push checks and changed Go package tests; see [Workflow](../../.agents/rules/workflow.md)    |
 | `check:go`          | golangci-lint, `go build`, `go test -race`; `internal/db` and `internal/app` run without `-race` |
-| `check:app`         | The `internal/app` tests without the race detector; CI runs them in shards with `check:go-shard` |
+| `check:app`         | The `internal/app` tests without the race detector; Full Check uses `check:go-shard`             |
 | `check:native`      | Checks Go dependency boundaries and builds the server and native app with cgo off                |
 | `documd`            | Renders one figure: `mise run documd <source> <png>`                                             |
 | `generate:diagrams` | Renders all five tracked PlantUML figures                                                        |
