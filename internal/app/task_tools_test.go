@@ -155,3 +155,54 @@ func TestUserReadsTaskByKey(t *testing.T) {
 		t.Fatalf("task_read by key did not return the enclosed note: %+v", got)
 	}
 }
+
+func TestUserGetsTaskCreationGuidanceWhenSteeringAnAutomationRun(t *testing.T) {
+	t.Parallel()
+	const title = "Track release follow-up"
+	for _, call := range []struct {
+		name string
+		args any
+	}{
+		{"task_new", map[string]string{"title": title}},
+		{"codemode", map[string]string{"code": fmt.Sprintf(`return await tools.task_new({title: %q})`, title)}},
+	} {
+		t.Run(call.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an Automation running a gated tool step in a top-level Session.
+			d := startDex(t, t.TempDir(), "")
+			d.setModel(t, "tool")
+			id := d.newSession(t).ID
+			gate := newGatedRun(t, "automation")
+			prompt := "bash " + taskJSON(t, map[string]string{"command": gate.command})
+			var routine automationInfo
+			d.must(t, http.MethodPost, routinesPath, boundRoutine(id, prompt), &routine, http.StatusCreated)
+			d.runNow(t, routine.ID)
+			gate.waitStarted(t)
+
+			// When the user steers that run and also queues the same request for a new turn.
+			request := call.name + " " + taskJSON(t, call.args)
+			steer, queued := uuid.NewV7().String(), uuid.NewV7().String()
+			sendMode(t, d, id, steer, request, "steer", http.StatusAccepted)
+			sendMode(t, d, id, queued, request, "followUp", http.StatusAccepted)
+			w := d.watch(t, id)
+			w.until(t, "both messages queued", func(tr *transcript) bool {
+				return queuedSteer(steer)(tr) && queuedItem(queued)(tr)
+			})
+			gate.open()
+
+			// Then only the separate user turn can create the Task, and the denial explains how.
+			w.until(t, "queued request creates the Task", answeredWith(title))
+			var board api.TaskList
+			d.must(t, http.MethodGet, "/api/tasks", nil, &board)
+			if len(board.Tasks) != 1 || board.Tasks[0].Title != title {
+				t.Fatalf("only the queued request should create a Task: %+v", board.Tasks)
+			}
+			answers := assistantTexts(&w.tr)
+			if !slices.ContainsFunc(answers, func(answer string) bool {
+				return strings.HasPrefix(answer, "tool error:") && strings.Contains(answer, "use Queue instead of Steer")
+			}) {
+				t.Fatalf("task_new should explain how to start a separate turn: %q", answers)
+			}
+		})
+	}
+}

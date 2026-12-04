@@ -162,6 +162,9 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 		task, err := l.CreateTask(ctx, actor, origin, tasksvc.CreateTaskParams{
 			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status,
 		}, now)
+		if errors.Is(err, tasksvc.ErrForbidden) {
+			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main or a top-level Session; if a reply is running, use Queue instead of Steer", err)
+		}
 		return summary(task), err
 	})
 }
