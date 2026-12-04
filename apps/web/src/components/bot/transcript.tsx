@@ -12,6 +12,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import { useBotId } from "../../lib/bot-scope";
+import { useNativeBackOverlay } from "../../lib/native-host";
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -434,6 +435,8 @@ function StepsRow({
 // With other runners, Fork from here asks where the new session runs.
 function ForkAction({ actions, entryId }: { actions: MessageActions; entryId: number }) {
   const targets = actions.forkTargets ?? [];
+  const [open, setOpen] = useState(false);
+  useNativeBackOverlay(targets.length > 0 && open, () => setOpen(false));
 
   if (targets.length === 0)
     return (
@@ -447,7 +450,7 @@ function ForkAction({ actions, entryId }: { actions: MessageActions; entryId: nu
     );
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         aria-label="Fork from here"
         title="Fork from here"

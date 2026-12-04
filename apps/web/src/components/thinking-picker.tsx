@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandList, CommandItem } from "./ui/command";
 import type { ThinkingLevel } from "../api/generated/types.gen";
 import { thinkingNames } from "../lib/bot";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { Failure } from "./feedback";
 import { Mark } from "./model-picker";
 
@@ -26,6 +27,9 @@ export function ThinkingPicker({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const mutation = useMutation({ mutationFn: save, onSuccess: () => setOpen(false) });
+  useNativeBackOverlay(open, () => {
+    if (!mutation.isPending) setOpen(false);
+  });
   const pending = mutation.isPending ? mutation.variables : undefined;
   const current = value ?? "default";
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ChevronDown, CornerDownLeft, FileText, ListEnd, Plus, X } from "lucide-react";
 import { formatSize, type Attachments, type DraftFile } from "../lib/attachments";
+import { useNativeBackOverlay } from "../lib/native-host";
 import { Spinner } from "./feedback";
 import { Button } from "./ui/button";
 import {
@@ -156,6 +157,12 @@ export function Composer({
   const canSend = (!!text.trim() || !!files?.ready.length) && !blocked && !disabledReason && !pending;
 
   const hasDraft = !!text.trim() || !!files?.files.length;
+  const hasRunMenu = stoppable && hasDraft && !command;
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
+
+  if (!hasRunMenu && runMenuOpen) setRunMenuOpen(false);
+
+  useNativeBackOverlay(hasRunMenu && runMenuOpen, () => setRunMenuOpen(false));
   const sendMode: SendMode = running && !queueOnly ? mode : "followUp";
   const sendLabel = !running ? "Send message" : sendMode === "steer" ? "Steer this run" : "Queue message";
   const inputLabel = running ? (queueOnly ? "Queue a message…" : "Add to this run…") : placeholder;
@@ -395,7 +402,7 @@ export function Composer({
             >
               <span aria-hidden className="size-2.5 rounded-xs bg-current" />
             </Button>
-          ) : stoppable && !command ? (
+          ) : hasRunMenu ? (
             // While anything can be stopped, a draft gets a split button: the main part sends,
             // the menu picks the mode and keeps Stop in reach.
             <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-md bg-foreground text-card">
@@ -408,7 +415,7 @@ export function Composer({
               >
                 {sendIcon}
               </button>
-              <DropdownMenu>
+              <DropdownMenu open={runMenuOpen} onOpenChange={setRunMenuOpen}>
                 <DropdownMenuTrigger
                   aria-label={running && !queueOnly ? "Choose when to send" : "More run actions"}
                   className="flex w-6 items-center justify-center border-l border-card/20 text-card/70 hover:text-card"
