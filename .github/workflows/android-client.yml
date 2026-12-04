@@ -1,33 +1,8 @@
 name: Android client
 
 on:
-  pull_request:
-    paths:
-      - apps/native/**
-      - apps/assets/**
-      - apps/web/**
-      - internal/**
-      - plugins/**
-      - go.mod
-      - go.sum
-      - mise.toml
-      - .mise/tasks/android/**
-      - .github/workflows/android-client.yml
-      - .github/workflows/release.yml
-  push:
-    branches: [main]
-    paths:
-      - apps/native/**
-      - apps/assets/**
-      - apps/web/**
-      - internal/**
-      - plugins/**
-      - go.mod
-      - go.sum
-      - mise.toml
-      - .mise/tasks/android/**
-      - .github/workflows/android-client.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

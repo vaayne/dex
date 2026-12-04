@@ -1,21 +1,16 @@
-name: Check
+name: Full Check
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-  # The release workflow runs the checks before it builds.
   workflow_call:
 
 permissions:
   contents: read
 
-# A new push cancels a running PR check. A running main check finishes. The group does not use
-# github.workflow, which is the caller's name in a called workflow: the same group as the caller
-# would make the call wait for itself.
+# The prefix separates this group from the caller's group. The caller name and event keep
+# Release, scheduled Nightly, and manual runs separate.
 concurrency:
-  group: check-${{ github.ref }}
+  group: full-check-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # The jobs run every step of `mise run check`. App tests run without the race detector,

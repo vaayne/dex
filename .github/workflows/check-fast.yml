@@ -1,0 +1,70 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Cancel old PR checks. Let a running main check finish.
+concurrency:
+  group: check-fast-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lint:
+    name: Lint and drift
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.4.0
+        with:
+          install: true
+          cache: true
+      - run: mise run install
+      - run: prek validate-config prek.toml
+      - run: dprint check
+      - run: mise run check:testpolicy
+      - run: mise run check:db-drift
+      - run: mise run check:api-drift
+      - run: mise run check:plugin-drift
+      - run: git diff --check
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.4.0
+        with:
+          install: true
+          cache: true
+      - run: mise run install:web
+      - run: mise run check:web static
+
+  go:
+    name: Go lint and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.4.0
+        with:
+          install: true
+          cache: true
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ runner.os }}-
+      - run: mise run install
+      - run: mise run check:go static

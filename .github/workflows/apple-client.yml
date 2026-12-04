@@ -1,49 +1,14 @@
 name: Apple client
 
 on:
-  # macOS runners are scarce. PRs run this job only for Apple client build inputs, not for
-  # native docs or Android-only sources. All of apps/web stays: Tailwind scans every file there
-  # for the bundled CSS. For server-only PRs, check:native vets the macOS client on Linux; pushes
-  # to main and manual runs also cover internal/ and plugins/. Release packaging needs the
-  # update key and runs only in release.yml.
-  pull_request:
-    paths:
-      - apps/assets/**
-      - apps/native/**
-      - apps/web/**
-      - go.mod
-      - go.sum
-      - mise.toml
-      - .mise/tasks/apple/**
-      - .mise/tasks/install/**
-      - .github/workflows/apple-client.yml
-      # Exclusions must follow the includes.
-      - "!apps/native/README.md"
-      - "!apps/native/uitests/README.md"
-      - "!apps/native/android/**"
-      - "!apps/native/**/*_android.go"
-      - "!apps/native/uitests/android-smoke.py"
-  push:
-    branches: [main]
-    paths:
-      - apps/assets/**
-      - apps/native/**
-      - apps/web/**
-      - internal/**
-      - plugins/**
-      - go.mod
-      - go.sum
-      - mise.toml
-      - .mise/tasks/apple/**
-      - .mise/tasks/install/**
-      - .github/workflows/apple-client.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: apple-client-${{ github.ref }}
+  group: apple-client-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -57,4 +22,5 @@ jobs:
           install: false
       - run: mise run install
       - run: mise run apple:test
-      - run: mise run apple:build
+      # apple:test already ran build:web, the only dependency of apple:build.
+      - run: mise run --skip-deps apple:build

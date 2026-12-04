@@ -2,9 +2,16 @@
 
 ## CI checks
 
-[Check](../../.github/workflows/check.yml) runs on each push to `main` and each
-pull request. Its jobs run the steps of `mise run check` in parallel: lint and
-drift, web, Go lint and tests, and native checks and cross-builds.
+[Check](../../.github/workflows/check-fast.yml) runs for each pull request and
+push to `main`. It checks lint, generated file drift, and Web types and format.
+It also builds the Go packages on Linux. It does not run tests. To run the Web
+and Go static checks locally, use `mise run check:web static` and `mise run check:go static`.
+The Go task builds the embedded Web assets first. The Go job can restore the
+existing Full Check Go cache. It never saves that cache.
+
+[Full Check](../../.github/workflows/check.yml) covers `mise run check` in parallel
+jobs, including tests and cross-builds. Release calls it before publication.
+Run Full Check manually for test or cross-build results before the next Nightly.
 
 Three app jobs partition the `internal/app` tests and run them without the
 race detector, because it made them several times slower for little gain.
@@ -25,17 +32,24 @@ does not grow on each run.
 The native job builds the server for darwin and linux on amd64 and arm64
 without cgo. It also checks that the native app compiles on Linux amd64 and
 that the server does not link NSGo.
-When you add a step to `check` in `mise.toml`, add it to the workflow too.
+When you add a step to `check` in `mise.toml`, keep Full Check coverage in sync.
+
+[Nightly](../../.github/workflows/nightly.yml) runs daily at 19:17 UTC on the
+latest commit of the default branch. It calls Full Check and both client
+workflows in parallel, even when the commit has not changed. You can also start
+Nightly or either client workflow manually. For a manual Nightly run, select the
+ref to check.
+
+To see failures, open **Actions → Nightly** and select the run. **Re-run failed
+jobs** uses the original commit. To check the current commit of a selected ref,
+start a new manual run.
 
 The [Apple client workflow](../../.github/workflows/apple-client.yml) runs the
-client tests on macOS. It builds development apps for Apple silicon and iOS
-Simulator. It does not use signing credentials or publish apps. A pull request
-runs it only when client inputs change, because macOS runners are scarce. A push
-to `main` also runs it for server changes. For server-only pull requests,
-`check:native` compiles the macOS client and its tests on Linux.
-See the [native client guide](../../apps/native/README.md) for device and distribution builds.
-The [Android client workflow](../../.github/workflows/android-client.yml) builds
-and checks the debug ARM64 APK when Android client inputs change.
+client tests on macOS, then reuses the Web build to build development apps for
+Apple silicon and iOS Simulator. The [Android client workflow](../../.github/workflows/android-client.yml)
+builds and checks the debug ARM64 APK. Nightly passes no secrets and does not
+publish apps. See the [native client guide](../../apps/native/README.md) for
+device and distribution builds.
 
 ## Releases
 
@@ -59,7 +73,7 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 5. Push the updated release branch. Start
    [Release](../../.github/workflows/release.yml) with
    `gh workflow run release.yml --ref <release-branch>`. The workflow reads the
-   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then runs Check and packages the Apple silicon and Android ARM64 apps.
+   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then runs Full Check and packages the Apple silicon and Android ARM64 apps.
    Once all three jobs pass, it creates the `v<VERSION>` tag on the tested commit
    and runs [GoReleaser](../../.goreleaser.yaml) on Ubuntu.
 6. For fixes that are not yet on `main`, start a separate branch from `main`,

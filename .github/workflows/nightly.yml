@@ -1,0 +1,17 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+  apple:
+    uses: ./.github/workflows/apple-client.yml
+  android:
+    uses: ./.github/workflows/android-client.yml

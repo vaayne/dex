@@ -2,6 +2,13 @@
 #MISE description="Check web types, lint, format, and reducer tests"
 #MISE dir="apps/web"
 set -euo pipefail
+
+mode="${1:-all}"
+case "$mode" in
+  all|static) ;;
+  *) echo "Usage: mise run check:web [all|static]" >&2; exit 2 ;;
+esac
+
 if git grep -nE '(^|/)atoms/|(^|/)primitives/|@central-icons-react|@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/components/ui/'; then
   echo 'retired web UI import found' >&2
   exit 1
@@ -21,4 +28,6 @@ fi
 bunx --no-install tsc --noEmit
 bunx --no-install vp lint
 bunx --no-install vp fmt --check
-bunx --no-install vp test run
+if [[ "$mode" == all ]]; then
+  bunx --no-install vp test run
+fi

@@ -25,8 +25,9 @@ Read this for every task.
   It runs static checks, Go lint and build, and checks selected by changed
   paths. It tests changed Go packages without `-race` and skips `internal/app`.
   On macOS it runs Apple client checks when client inputs change.
-- CI runs the full `mise run check`, including the `internal/app` tests
-  without the race detector.
+- Check runs static checks on PRs and pushes to `main`. Nightly and Release
+  run Full Check, which covers `mise run check`. Run Full Check manually
+  when a PR needs test or cross-build results before the next Nightly.
   Mark a PR ready or merge it only when CI passes.
 - Do not amend or force-push unless the user asks. Use
   `git push --force-with-lease`, never `--force`.
