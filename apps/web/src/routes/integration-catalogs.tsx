@@ -219,6 +219,48 @@ const presetAuth = {
   "oauth-client": "OAuth client",
 };
 
+// Preset ID to an icon in apps/assets/mcp-presets/. See its README for the source and the rules.
+const presetIcons = new Map([
+  ["notion", "notion"],
+  ["atlassian", "atlassian"],
+  ["asana", "asana"],
+  ["intercom", "intercom"],
+  ["github", "github"],
+  ["linear", "linear"],
+  ["sentry", "sentry"],
+  ["vercel", "vercel"],
+  ["cloudflare", "cloudflare"],
+  ["cloudflare-docs", "cloudflare"],
+  ["supabase", "supabase"],
+  ["neon", "neon"],
+  ["gmail", "gmail"],
+  ["google-drive", "googledrive"],
+  ["google-docs", "googledocs"],
+  ["google-sheets", "googlesheets"],
+  ["google-slides", "googleslides"],
+  ["google-calendar", "googlecalendar"],
+  ["google-chat", "googlechat"],
+  ["google-tasks", "googletasks"],
+  ["huggingface", "huggingface"],
+  ["figma", "figma"],
+  ["stripe", "stripe"],
+  ["paypal", "paypal"],
+]);
+
+function PresetIcon({ name, title }: { name: string; title: string }) {
+  const icon = presetIcons.get(name);
+
+  if (!icon) return title[0];
+
+  // The mask paints the one-color icon in the text color of the tile, for each theme.
+  return (
+    <span
+      className="size-5 bg-current"
+      style={{ mask: `url(/assets/mcp-presets/${icon}.svg) center / contain no-repeat` }}
+    />
+  );
+}
+
 const mcpFilters = ["All", "Configured", ...mcpPresets.map(({ group }) => group)];
 
 type AddMcpPreset = (trigger: HTMLButtonElement, draft: McpDraft) => void;
@@ -337,7 +379,7 @@ export function McpCatalog({
                 {(preview ? matches.slice(0, 4) : matches).map((preset) => (
                   <li key={preset.name} className="flex min-w-0 items-center gap-3">
                     <span className={cn(iconTile, "font-mono text-sm font-medium")} aria-hidden>
-                      {preset.title[0]}
+                      <PresetIcon name={preset.name} title={preset.title} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">

@@ -453,6 +453,68 @@ test("switches directories without losing the target and searches all presets", 
   await screen.getByRole("heading", "MCP servers", { exact: true }).press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");
 
+  // Given official presets, when the Owner views the directory, then a known product shows its own
+  // local icon in the text color, and another preset keeps its initial. Both tiles are decorative.
+  const presetTile = (title: string) =>
+    browser.evaluate(async (name: string) => {
+      const tile = document
+        .querySelector(`button[aria-label="Add ${name}"]`)
+        ?.closest("li")?.firstElementChild;
+
+      if (!(tile instanceof HTMLElement)) return null;
+
+      const icon = [tile, ...tile.querySelectorAll("*")].find(
+        (node) => getComputedStyle(node).maskImage !== "none",
+      );
+
+      const tileStyle = getComputedStyle(tile);
+      const result = { hidden: tile.getAttribute("aria-hidden"), text: tile.textContent, src: "", image: "" };
+
+      if (!icon) return result;
+
+      const style = getComputedStyle(icon);
+      const src = /url\("?([^")]+)"?\)/.exec(style.maskImage)?.[1] ?? "";
+      const response = await fetch(src);
+      const svg = await response.text();
+      const image = new Image();
+
+      image.src = src;
+      await image.decode();
+
+      const box = icon.getBoundingClientRect();
+      const painted = box.width > 0 && box.height > 0 && style.backgroundColor === tileStyle.color;
+
+      return {
+        ...result,
+        src: src.replace(location.origin, ""),
+        image: [
+          response.status,
+          response.headers.get("content-type"),
+          /<title>(.+)<\/title>/.exec(svg)?.[1],
+          painted,
+        ].join(" "),
+      };
+    }, title);
+
+  await expect
+    .poll(() => presetTile("Gmail"))
+    .toEqual({
+      hidden: "true",
+      text: "",
+      src: "/assets/mcp-presets/gmail.svg",
+      image: "200 image/svg+xml Gmail true",
+    });
+  await expect
+    .poll(() => presetTile("Google Drive"))
+    .toEqual({
+      hidden: "true",
+      text: "",
+      src: "/assets/mcp-presets/googledrive.svg",
+      image: "200 image/svg+xml Google Drive true",
+    });
+  await expect.poll(() => presetTile("Context7")).toEqual({ hidden: "true", text: "C", src: "", image: "" });
+  await expect(screen.getByRole("button", "Add Gmail", { exact: true })).toBeVisible();
+
   const calendar = screen.getByRole("button", "Add Google Calendar", { exact: true });
   const search = screen.getByLabel("Search MCP Registry", { exact: true });
 
