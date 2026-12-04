@@ -1,9 +1,10 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createBot } from "../src/api/generated/sdk.gen";
+import { createBot, patchSessionSettings } from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
 
@@ -359,12 +360,46 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     await back();
     await expect(artifacts).toBeHidden();
     await expectNav("none", true, true);
-    await screen.getByRole("link", "Back to Dex").click();
+  } finally {
+    await Promise.all([fileName, renamedFile].map((name) => rm(join(artifactsDir, name), { force: true })));
+  }
+
+  // Given a running session and a draft in the composer.
+  await patchSessionSettings({
+    client: createClient({ baseUrl: new URL(await browser.url()).origin }),
+    path: { botId: "default", sessionId: Number(sessionPath.split("/").at(-1)) },
+    body: { provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+  await app.open(sessionPath);
+  await installToken("mobile-token");
+  await send("dex-native-mobile-tabs", true);
+  const gate = await mkdtemp(join(tmpdir(), "dex-back-e2e-"));
+
+  try {
+    await screen
+      .getByRole("textbox", "Message Dex")
+      .fill(
+        `bash ${JSON.stringify({ command: `deadline=$((SECONDS+45)); while test -d '${gate}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done` })}`,
+      );
+    await screen.getByRole("button", "Send message").tap();
+    const draft = screen.getByRole("textbox", "Add to this run…");
+    await draft.fill("Keep this draft");
+    await screen.getByRole("button", "Choose when to send").tap();
+    const queue = screen.getByRole("menuitemradio", /^Queue/);
+    await expect(queue).toBeVisible();
+
+    // When Android sends Back, then only the send menu closes.
+    await back();
+    await expect(browser).toHaveURL(sessionPath);
+    await expect(queue).toBeHidden();
+    await expect(draft).toHaveValue("Keep this draft");
+    await back();
     await expect(browser).toHaveURL("/b/default");
     await screen.getByRole("link", "Back to Bots").click();
     await expect(browser).toHaveURL("/bots");
   } finally {
-    await Promise.all([fileName, renamedFile].map((name) => rm(join(artifactsDir, name), { force: true })));
+    await rm(gate, { recursive: true, force: true });
   }
 });
 
