@@ -1,14 +1,14 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useId, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CornerDownRight, MessagesSquare } from "lucide-react";
-import type { SessionResultItem, ToolItem } from "../../api/generated/types.gen";
+import { ChevronRight, CornerDownRight, MessagesSquare } from "lucide-react";
+import type { SessionResultItem } from "../../api/generated/types.gen";
 import { listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../../lib/bot-scope";
 import { sessionBotId } from "../../lib/sessions";
 import {
-  threadCall,
   threadState,
+  type ChildThread,
   type ThreadCall,
   type ThreadRef,
   type ThreadState,
@@ -58,17 +58,10 @@ function ThreadOpen({
 }
 
 /** Cards consume only the parent's content-free execution stream. */
-function useThreadData(call: ThreadCall) {
+function useThreadState(id: number) {
   const context = useContext(ThreadContext);
-  const thread = call.thread;
 
-  return {
-    thread,
-    state: threadState(
-      thread ? context?.children?.[thread.sessionId] : undefined,
-      context?.connection === "ready",
-    ),
-  };
+  return threadState(context?.children?.[id], context?.connection === "ready");
 }
 
 const stateStyle: Record<ThreadState, "secondary" | "outline" | "destructive"> = {
@@ -94,115 +87,142 @@ export function StateBadge({ state }: { state: ThreadState }) {
   );
 }
 
-/** One child session that a call created, at the place of the call. */
-function ThreadCard({ call }: { call: ThreadCall }) {
+const threadControl =
+  "inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+
+export function ChildCard({ child }: { child: ChildThread }) {
   const botId = useBotId();
-  const data = useThreadData(call);
-  const other = call.bot && call.bot.id !== botId ? call.bot.name : undefined;
-  const title = call.title;
+  const state = useThreadState(child.thread.sessionId);
+  const outcome = [...child.rounds.values()].at(-1)?.outcome;
+  const rounds = [...child.rounds].filter(([, round]) => round.reports.length);
+  const count = rounds.reduce((n, [, round]) => n + round.reports.length, 0);
+  const legacy = rounds.some(([, round]) => round.reports.some((report) => report.reportKind === "legacy"));
+
+  const { data } = useQuery({
+    ...listSessionsOptions({ path: { botId } }),
+    enabled: !child.thread.botId,
+  });
+
+  const session = data?.sessions.find((entry) => entry.id === child.thread.sessionId);
+  const thread = session ? { ...child.thread, botId: sessionBotId(session, botId) } : child.thread;
+  const other = thread.botId && thread.botId !== botId ? (child.botName ?? thread.botId) : undefined;
+  const body = useId();
 
   return (
-    <section aria-label={`Child session: ${title}`} className="my-2 min-w-0 rounded-md border text-sm">
-      <ThreadOpen
-        thread={data.thread}
-        className={cn("block w-full rounded-md p-3 text-left", data.thread && "hover:bg-accent")}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <MessagesSquare aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
-          {other ? <span className="shrink-0 text-xs text-muted-foreground">{other}</span> : null}
-          {call.status === "running" ? (
-            <Badge variant="secondary">
-              <Spinner />
-              Preparing delegation
-            </Badge>
-          ) : call.status === "error" ? (
-            <Badge variant="destructive">not started</Badge>
-          ) : data.state ? (
-            <StateBadge state={data.state} />
-          ) : null}
+    <section
+      aria-label={`Child session: ${child.title}`}
+      className="my-2 min-w-0 rounded-md border px-3 py-2 text-sm"
+    >
+      <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex min-w-0 items-start gap-2">
+          <MessagesSquare aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <span className="font-medium [overflow-wrap:anywhere]">{child.title}</span>
         </span>
-        {call.error ? (
-          <span className="mt-1 block text-red [overflow-wrap:anywhere] whitespace-pre-wrap">
-            {call.error}
-          </span>
+        {other ? (
+          <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{other}</span>
         ) : null}
-      </ThreadOpen>
+        <StateBadge state={state} />
+        {state === "idle" && outcome?.status ? (
+          <Badge variant={outcome.status === "failed" ? "destructive" : "outline"}>
+            Last result: {outcome.status === "done" ? "completed" : outcome.status}
+          </Badge>
+        ) : null}
+        <ThreadOpen thread={thread.botId ? thread : undefined} className={cn(threadControl, "ml-auto")}>
+          View session
+        </ThreadOpen>
+      </header>
+      {count ? (
+        <details className="group/progress min-w-0">
+          <summary
+            aria-controls={body}
+            className={cn(
+              threadControl,
+              "-ml-2 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden",
+            )}
+          >
+            <ChevronRight aria-hidden className="size-4 shrink-0 group-open/progress:rotate-90" />
+            {count}
+            {legacy ? "" : " progress"} {count === 1 ? "report" : "reports"}
+          </summary>
+          <div id={body} className="mb-2 space-y-3 border-l pl-3">
+            {rounds.map(([turn, round], index) => (
+              <div key={turn ?? "legacy"}>
+                {rounds.length > 1 ? (
+                  <h4 className="mb-1 text-xs font-medium text-muted-foreground">
+                    {turn ? `Run ${index + 1}` : "Earlier reports"}
+                  </h4>
+                ) : null}
+                <ol className="space-y-2">
+                  {round.reports.map((report) => (
+                    <li key={report.id}>
+                      {report.at ? (
+                        <time
+                          dateTime={new Date(report.at).toISOString()}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {new Date(report.at).toLocaleString()}
+                        </time>
+                      ) : null}
+                      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{report.text}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }
 
-/** A message to a child session that exists. It opens the same thread as the card. */
-function ThreadLine({ call }: { call: ThreadCall }) {
-  const data = useThreadData(call);
-  const failed = call.status === "error";
+/** Waiting or failed tool calls have not yet identified a child that can open. */
+export function DispatchLine({ call }: { call: ThreadCall }) {
+  const send = call.kind === "send";
 
   return (
-    <p className="my-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+    <p className="my-1 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
       <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
-      <ThreadOpen
-        thread={call.thread}
-        className={cn("min-w-0 truncate", call.thread && "hover:text-foreground hover:underline")}
-      >
-        {failed
-          ? `Could not send to ${call.title}`
-          : call.status === "running"
-            ? "Sending a message"
-            : `Sent to ${call.title}`}
-      </ThreadOpen>
-      {call.status === "done" ? <StateBadge state={data.state} /> : null}
-      {failed && call.error ? <span className="min-w-0 truncate text-red">{call.error}</span> : null}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {send && call.status === "error" ? `Could not send to ${call.title}` : call.title}
+      </span>
+      {call.status === "running" ? (
+        <Badge variant="secondary">
+          <Spinner />
+          {send ? "Sending a message" : "Preparing delegation"}
+        </Badge>
+      ) : call.status === "error" && !send ? (
+        <Badge variant="destructive">not started</Badge>
+      ) : null}
+      {call.error ? (
+        <span className="min-w-0 text-red whitespace-pre-wrap [overflow-wrap:anywhere]">{call.error}</span>
+      ) : null}
     </p>
   );
 }
 
-/** The thread entry of a session tool call, or null for any other step. */
-export function ThreadEntry({ tool }: { tool: ToolItem }) {
-  const call = threadCall(tool);
-
-  if (!call) return null;
-
-  return call.kind === "send" ? <ThreadLine call={call} /> : <ThreadCard call={call} />;
-}
-
-/**
- * The result of a child turn, as one line. The answer is in the thread. A turn that did not finish
- * says why on the line. The session list gives the child its owning Bot.
- */
+/** A terminal event stays in the timeline. Its session opens from the child card. */
 export function ResultLine({ item }: { item: SessionResultItem }) {
-  const botId = useBotId();
-
-  const { data } = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    enabled: !!item.childSessionId,
-  });
-
-  const child = data?.sessions.find((session) => session.id === item.childSessionId);
   const done = !item.status || item.status === "done";
+  let label = item.status;
 
-  const label = (
-    <>
-      <span className="font-semibold text-foreground">{item.title}</span>{" "}
-      {done ? "replied" : `${item.status}${item.reason ? `: ${item.reason}` : ""}`}
-    </>
-  );
-
-  const link = "font-medium text-foreground decoration-ring underline-offset-3 hover:underline";
+  if (done) {
+    if (item.reportKind === "final") label = "sent a final report";
+    else if (item.reportKind === "progress") label = "reported progress";
+    else if (item.reportKind === "legacy" && item.text) label = "reported";
+    else label = "completed";
+  }
 
   return (
     <header className="flex min-w-0 items-start gap-2 text-sm leading-5 text-muted-foreground">
       <CornerDownRight size={16} aria-hidden className="mt-0.5 shrink-0" />
-      <h3 className="min-w-0 font-normal [overflow-wrap:anywhere]">
-        {label}
-        {child ? (
-          <>
-            {" · "}
-            <ThreadOpen thread={{ sessionId: child.id, botId: sessionBotId(child, botId) }} className={link}>
-              View session
-            </ThreadOpen>
-          </>
-        ) : null}
-      </h3>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <h3 className="font-normal">
+          <span className="font-semibold text-foreground">{item.title}</span> {label}
+          {item.reason ? `: ${item.reason}` : null}
+        </h3>
+        {item.text ? <p className="whitespace-pre-wrap text-foreground">{item.text}</p> : null}
+      </div>
     </header>
   );
 }

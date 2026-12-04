@@ -40,8 +40,15 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Spinner } from "../feedback";
-import { ResultLine, ThreadEntry } from "./thread";
-import { threadCall } from "../../lib/threads";
+import { ChildCard, DispatchLine, ResultLine } from "./thread";
+import {
+  childThreads,
+  isFinalReportAcknowledgment,
+  isFoldedChildReport,
+  threadCall,
+  type ChildThread,
+  type ThreadCall,
+} from "../../lib/threads";
 import { cn } from "../../lib/utils";
 
 const markdown: Components = {
@@ -333,33 +340,43 @@ export function Steps({
   steps,
   memory,
   thinking = false,
+  threads = childThreads(steps),
 }: {
   steps: Step[];
   memory?: string;
   thinking?: boolean;
+  threads?: Map<number, ChildThread>;
 }) {
-  const parts: ({ card: ToolItem } | { rest: Step[] })[] = [];
+  const parts: ({ id: string; call: ThreadCall; child?: ChildThread } | { rest: Step[] })[] = [];
 
   for (const step of steps) {
     const last = parts.at(-1);
+    const call = step.kind === "tool" ? threadCall(step) : undefined;
 
-    if (step.kind === "tool" && threadCall(step)) parts.push({ card: step });
-    else if (last && "rest" in last) last.rest.push(step);
+    if (call) {
+      const child = call.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
+
+      if (!child || child.anchor === step.id) parts.push({ id: step.id, call, child });
+    } else if (last && "rest" in last) last.rest.push(step);
     else parts.push({ rest: [step] });
   }
+
+  if (!parts.length) return null;
 
   return (
     <div className="flex w-full flex-col">
       {parts.map((part, i) =>
-        "card" in part ? (
-          <ThreadEntry key={part.card.id} tool={part.card} />
-        ) : (
+        "rest" in part ? (
           <StepsRow
             key={part.rest[0].id}
             steps={part.rest}
             memory={memory}
             thinking={thinking && i === parts.length - 1}
           />
+        ) : part.child ? (
+          <ChildCard key={part.id} child={part.child} />
+        ) : (
+          <DispatchLine key={part.id} call={part.call} />
         ),
       )}
     </div>
@@ -951,6 +968,8 @@ export function Transcript({
     items.flatMap((item) => (item.kind === "tool" && item.entryId ? [item.entryId] : [])),
   );
 
+  const threads = childThreads(items);
+
   function content(block: ContentBlock) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
@@ -958,6 +977,7 @@ export function Transcript({
       <Steps
         key={block.key}
         steps={block.steps}
+        threads={threads}
         memory={memory}
         thinking={running && block.last === items.length - 1 && block.steps.at(-1)?.kind === "thinking"}
       />
@@ -996,6 +1016,11 @@ export function Transcript({
         <SystemSection
           key={block.item.id}
           block={block}
+          child={
+            block.item.kind === "session_result" && block.item.childSessionId
+              ? threads.get(block.item.childSessionId)
+              : undefined
+          }
           content={content}
           streaming={running && index === grouped.length - 1}
         />
@@ -1064,15 +1089,30 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
 
 function SystemSection({
   block,
+  child,
   content,
   streaming,
 }: {
   block: SystemBlock;
+  child?: ChildThread;
   content: (b: ContentBlock) => React.ReactNode;
   streaming: boolean;
 }) {
   const silent = !streaming && isSilentSystemTrace(block.blocks);
   const { item } = block;
+  const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
+
+  const marker =
+    item.kind !== "session_result" ||
+    ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child));
+
+  const body = streaming
+    ? block.blocks
+    : block.blocks.filter(
+        (part) => part.kind !== "item" || part.item.kind !== "assistant" || !!part.item.text.trim(),
+      );
+
+  if (!marker && !card && !body.length) return null;
 
   const label =
     item.kind === "session_result"
@@ -1083,16 +1123,17 @@ function SystemSection({
 
   return (
     <section aria-label={label} className="mt-5 flex min-w-0 flex-col gap-3 first:mt-0">
-      <TranscriptItem item={block.item} live={false} retry={() => {}} canRetry={false} />
-      {block.blocks.length ? (
+      {card}
+      {marker ? <TranscriptItem item={item} live={false} retry={() => {}} canRetry={false} /> : null}
+      {body.length ? (
         silent ? (
           <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
             <summary className="cursor-pointer select-none font-medium">Internal trace (silent)</summary>
-            <div className="mt-2 flex min-w-0 flex-col gap-3">{block.blocks.map(content)}</div>
+            <div className="mt-2 flex min-w-0 flex-col gap-3">{body.map(content)}</div>
           </details>
         ) : (
           /* The main bot answers the user here; indenting it made the reply read as background output. */
-          <div className="flex min-w-0 flex-col gap-3">{block.blocks.map(content)}</div>
+          <div className="flex min-w-0 flex-col gap-3">{body.map(content)}</div>
         )
       ) : null}
     </section>

@@ -133,7 +133,7 @@ test("user sees two returned results as separate groups", async () => {
   );
 
   // Each result is one line. A turn that did not finish says why on its line.
-  expect(html).toContain("Access logs</span> replied");
+  expect(html).toContain("Access logs</span> completed");
   expect(html).toContain("Error logs</span> interrupted: Restarted");
   expect(html).not.toContain("View session");
 });

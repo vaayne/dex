@@ -1,4 +1,4 @@
-import type { ChildEvent, ToolItem } from "../api/generated/types.gen";
+import type { ChildEvent, Item, SessionResultItem, ToolItem } from "../api/generated/types.gen";
 import { arg } from "./tools";
 
 /** A child session. A missing botId means the bot of the open page. */
@@ -59,4 +59,80 @@ export type ThreadState = ChildEvent["state"];
 /** A card and a panel show current state, never the outcome of an old dispatch. */
 export function threadState(state?: ThreadState, connected = true): ThreadState {
   return connected ? (state ?? "unavailable") : "unavailable";
+}
+
+export type ChildRound = {
+  reports: SessionResultItem[];
+  outcome?: SessionResultItem;
+  hasFinalReport?: boolean;
+};
+
+export type ChildThread = {
+  anchor: string;
+  title: string;
+  thread: ThreadRef;
+  botName?: string;
+  rounds: Map<string | undefined, ChildRound>;
+};
+
+export function isFoldedChildReport(item: SessionResultItem) {
+  // Old tool receipts identify the sender, not whether the report ended its turn.
+  if (item.alert || item.status === "failed" || item.status === "interrupted") return false;
+
+  return item.reportKind === "progress" || (item.reportKind === "legacy" && !!item.text);
+}
+
+/** Build display state without changing the position of any input or its answer. */
+export function childThreads(items: Item[]) {
+  const children = new Map<number, ChildThread>();
+
+  for (const item of items) {
+    const call = item.kind === "tool" && item.status === "done" ? threadCall(item) : undefined;
+    const result = item.kind === "session_result" && !item.alert ? item : undefined;
+    const id = call?.thread?.sessionId ?? result?.childSessionId;
+
+    if (!id) continue;
+
+    const child = children.get(id) ?? {
+      anchor: item.id,
+      title: call?.title ?? result?.title ?? "Child session",
+      thread: { sessionId: id },
+      rounds: new Map<string | undefined, ChildRound>(),
+    };
+
+    if (call?.thread?.botId) {
+      child.thread = call.thread;
+      child.botName = call.bot?.name;
+    }
+
+    if (result) {
+      const key = result.childTurnId;
+      const round = child.rounds.get(key) ?? { reports: [] };
+
+      if (isFoldedChildReport(result)) round.reports.push(result);
+      else {
+        if (!result.queued) round.outcome = result;
+
+        if (result.reportKind === "final") round.hasFinalReport = true;
+      }
+
+      child.rounds.set(key, round);
+    }
+
+    children.set(id, child);
+  }
+
+  return children;
+}
+
+/** The final tool report already presents this successful completion. Keep failed outcomes and
+ * keep the parent's reply to every event, including this acknowledgment. */
+export function isFinalReportAcknowledgment(item: SessionResultItem, child?: ChildThread) {
+  return (
+    !item.alert &&
+    !item.reportKind &&
+    item.status === "done" &&
+    !!item.childTurnId &&
+    !!child?.rounds.get(item.childTurnId)?.hasFinalReport
+  );
 }

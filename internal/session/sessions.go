@@ -62,18 +62,27 @@ func (s *Service) ref(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Ref
 	return sessionRef(c, bot.Name, pending), err
 }
 
-// childOf returns the child of parent that the model named. The ownership rule is the parent
-// link.
+// childOf returns the child of parent that the model named.
 func (s *Service) childOf(ctx context.Context, q *sqlc.Queries, parent sqlc.Session, id string) (sqlc.Session, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return sqlc.Session{}, ErrSessionNotFound
 	}
-	c, err := q.GetSession(ctx, n)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!c.ParentID.Valid || c.ParentID.Int64 != parent.ID)) {
+	return childByID(ctx, q, parent.ID, n)
+}
+
+func childByID(ctx context.Context, q *sqlc.Queries, parentID, id int64) (sqlc.Session, error) {
+	c, err := q.GetSession(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!c.ParentID.Valid || c.ParentID.Int64 != parentID)) {
 		return c, ErrSessionNotFound
 	}
 	return c, err
+}
+
+// ChildBotID resolves a saved child reference that does not name its owning bot.
+func (s *Service) ChildBotID(ctx context.Context, parentID, id int64) (string, error) {
+	c, err := childByID(ctx, s.q, parentID, id)
+	return c.BotID, err
 }
 
 var errRepeatedTurn = errors.New("a call with this key stored its turn already")

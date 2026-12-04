@@ -1038,7 +1038,7 @@ export type UserItem = {
 };
 
 /**
- * Marks a child session result or report. The answer stays in the child session.
+ * Marks a child session result or an explicit report. Automatic answers stay in the child session.
  */
 export type SessionResultItem = {
     kind: 'session_result';
@@ -1050,6 +1050,18 @@ export type SessionResultItem = {
      * The child session ID, when the saved result includes it.
      */
     childSessionId?: number;
+    /**
+     * The child run that produced the result or report, when recorded.
+     */
+    childTurnId?: string;
+    /**
+     * Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+     */
+    reportKind?: 'progress' | 'final' | 'legacy';
+    /**
+     * The saved text of an explicit report.
+     */
+    text?: string;
     /**
      * The outcome of the child session turn.
      */

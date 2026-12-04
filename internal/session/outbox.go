@@ -249,8 +249,13 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	} else if archived != 0 {
 		return "", errors.New("parent session bot is archived")
 	}
+	report := "progress"
+	if boolDefaultTrue(a.Final) {
+		report = "final"
+	}
 	body := sessionResult{
 		Session: strconv.FormatInt(conv.ID, 10),
+		Report:  report,
 		Title:   conv.Title,
 		Turn:    source.ID,
 		Outcome: "done",

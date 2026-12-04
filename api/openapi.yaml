@@ -4423,7 +4423,7 @@ components:
 
     SessionResultItem:
       type: object
-      description: Marks a child session result or report. The answer stays in the child session.
+      description: Marks a child session result or an explicit report. Automatic answers stay in the child session.
       required: [kind, id, title]
       properties:
         kind: { type: string, enum: [session_result] }
@@ -4435,6 +4435,16 @@ components:
           type: integer
           format: int64
           description: The child session ID, when the saved result includes it.
+        childTurnId:
+          type: string
+          description: The child run that produced the result or report, when recorded.
+        reportKind:
+          type: string
+          enum: [progress, final, legacy]
+          description: Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+        text:
+          type: string
+          description: The saved text of an explicit report.
         status: {
           type: string,
           description: The outcome of the child session turn.,

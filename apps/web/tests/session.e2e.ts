@@ -78,7 +78,8 @@ describe("Sessions", () => {
     await expect(notice.getByText("Reviewed child conclusion", { exact: true })).toBeVisible();
     await expect(notice.getByText("Raw child data")).toHaveCount(0);
     const result = screen.getByRole("region", "Session result: Web notification fixture");
-    await expect(result.getByRole("button", "View session", { exact: true })).toBeVisible();
+    await expect(result.getByText("Web notification fixture completed")).toBeVisible();
+    await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
 
     await app.open("/b/default");
     await expect(notice).toHaveCount(0);

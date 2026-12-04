@@ -85,6 +85,17 @@ export function ThreadView({
   const bot = bots.data?.bots.find((item) => item.id === botId)?.name ?? botId;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const close = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement;
+
+    close.current?.focus({ preventScroll: true });
+
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, []);
 
   useEffect(() => {
     const container = scroller.current;
@@ -126,7 +137,7 @@ export function ThreadView({
         >
           <ExternalLink aria-hidden className="size-4" />
         </Link>
-        <IconButton label="Close child session" onClick={onClose}>
+        <IconButton ref={close} label="Close child session" onClick={onClose}>
           <X aria-hidden className="size-4" />
         </IconButton>
       </header>

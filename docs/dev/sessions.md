@@ -327,7 +327,8 @@ refuses a call from a conversation without a parent.
 
 A progress report (`final: false`) is a milestone and the turn continues.
 Progress reports and ordinary final reports write an internal `session_result`
-with the ID `report:<bot>/<tool task ID>` for the direct parent. This does not
+with the ID `report:<bot>/<tool task ID>` for the direct parent. Each report
+records whether it is progress or final. This does not
 notify the user or grant channel authority. A final report (the default) must
 be the sole tool call of its round and ends the child turn.
 
@@ -343,7 +344,7 @@ bot. Control keeps these rules, and a reviewer must check each new cross-bot pat
 against them:
 
 - Ownership is `child.parent_id = caller conversation`. It does not depend on the
-  bot of the child. `childOf` is the only check for `session_send`,
+  bot of the child. `childOf` checks ownership for `session_send`,
   `session_stop` and `session_fork`. A conversation that is not the parent, in
   any bot, gets "not found".
 - `session_new` with `bot` creates the conversation under the target bot. The
@@ -400,36 +401,37 @@ An ordinary result enters the parent's native Inbox while the parent is busy.
 Control never changes a settled submission back to pending. The parent reads the child's
 final answer from the result and can call `session_read` for a cut text.
 
-Control passes a trusted input kind, the turn ID and the child title to the
-engine. A `dex.session_result` entry projects as a `session_result` mark. The
-mark holds the title, outcome, and failure reason. It does not show answer
-text. A failed result reply cannot retry the user input before the mark.
+Control passes the input kind, turn ID and child title to the engine. A
+`dex.session_result` entry projects as a `session_result` mark. The mark holds
+the title, outcome, and failure reason. It carries text only for explicit
+reports. A failed result reply cannot retry the user input before the mark.
 Monitor and Process wakes use `dex.wake`. Task wakes use `dex.task_wake`.
 
-The web shows a child as a thread. The main
-transcript keeps one card at each `session_new` or `session_fork` call and one
-line at each `session_send` call. A `session_report` call shows as a
-"Reported to parent" step. That step keeps a
-System Turn trace unfolded. A result mark with a child Session ID has a
-"View session" action. The card, the line and the action open a read-only side panel that
-shows the child's own transcript with the usual session reads and stream. The web
-reads the child ID from the Session tool result or the `childSessionId` of a
-result mark. Channels have no thread, so a channel user sees only
-the reply of Main. Child
-sessions stay absent from dream inputs, and dream input selects only
-ordinary messages.
+The web places one card for each child Session ID at its first reference in
+loaded history. A completed session tool or a saved result can identify the
+child. The progress count opens a collapsed list of reports by child turn. The
+separate **View session** action opens the child's read-only transcript in the
+side panel or full-width view on narrow screens. Older receipts identify
+explicit reports but do not say if a report ended its turn. The web puts their
+text in the same list without guessing whether they are final.
 
-A card shows the child's current state, not the outcome of the dispatch that
-created it: waiting, running, idle, or unavailable. Idle does not mean success;
-result marks keep their recorded outcomes. The shared child activity watch
-wakes subscribers when native running changes. It remains open for queued
-inputs after the first input settles. Parent SSE subscribes to child IDs found
-in its current native window and sends only changed current states. It checks
-bot and parent ownership before it emits child metadata. It does not read all
-past dispatches, submissions, or child transcripts. Cards outside that window
-have unavailable status; opening the panel reads the child's own stream.
-Disconnect makes status unavailable. A reconnect reads the current snapshot
-and child states.
+Final reports and turn outcomes stay at their positions in the conversation.
+When an explicit final report precedes a successful result for the same child
+turn, the report also serves as the completion marker. The transcript keeps
+both engine events and any parent reply. Failures and alerts keep their own
+markers. In the child transcript, `session_report` remains a "Reported to
+parent" tool step and keeps its System Turn trace unfolded. Channels have no
+thread. Child sessions stay absent from dream inputs, and dream input selects
+only ordinary messages.
+
+The card shows current state: waiting, running, idle, or unavailable. Idle
+does not mean success. The shared child activity watch wakes subscribers when
+native running changes. It stays open for queued inputs after the first input
+settles. Parent SSE subscribes to child IDs in its current native window and
+checks bot and parent ownership before it emits a state. It does not read all
+past submissions or child transcripts. Cards with no reference in that window
+show unavailable status. On disconnect the state becomes unavailable. On
+reconnect the stream reads the current snapshot and child states.
 
 A child is writable on the web at any time. A user message goes to the child
 like to any Session and sends no result. On Main, the web composer uses Main's

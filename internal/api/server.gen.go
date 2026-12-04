@@ -679,6 +679,27 @@ func (e SessionResultItemKind) Valid() bool {
 	}
 }
 
+// Defines values for SessionResultItemReportKind.
+const (
+	Final    SessionResultItemReportKind = "final"
+	Legacy   SessionResultItemReportKind = "legacy"
+	Progress SessionResultItemReportKind = "progress"
+)
+
+// Valid indicates whether the value is a known member of the SessionResultItemReportKind enum.
+func (e SessionResultItemReportKind) Valid() bool {
+	switch e {
+	case Final:
+		return true
+	case Legacy:
+		return true
+	case Progress:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SkillScope.
 const (
 	SkillScopeAgent   SkillScope = "agent"
@@ -2450,17 +2471,20 @@ type SessionQuestionAction string
 // SessionQuestionStatus open waits for an answer. answered means the answer is saved and runs after the current reply.
 type SessionQuestionStatus string
 
-// SessionResultItem Marks a child session result or report. The answer stays in the child session.
+// SessionResultItem Marks a child session result or an explicit report. Automatic answers stay in the child session.
 type SessionResultItem struct {
 	// Alert True for a saved legacy Task alert.
 	Alert *bool  `json:"alert,omitempty"`
 	At    *int64 `json:"at,omitempty"`
 
 	// ChildSessionId The child session ID, when the saved result includes it.
-	ChildSessionId *int64                `json:"childSessionId,omitempty"`
-	EntryId        *int64                `json:"entryId,omitempty"`
-	Id             string                `json:"id"`
-	Kind           SessionResultItemKind `json:"kind"`
+	ChildSessionId *int64 `json:"childSessionId,omitempty"`
+
+	// ChildTurnId The child run that produced the result or report, when recorded.
+	ChildTurnId *string               `json:"childTurnId,omitempty"`
+	EntryId     *int64                `json:"entryId,omitempty"`
+	Id          string                `json:"id"`
+	Kind        SessionResultItemKind `json:"kind"`
 
 	// Queued True while the input waits for the Bot.
 	Queued *bool `json:"queued,omitempty"`
@@ -2468,13 +2492,22 @@ type SessionResultItem struct {
 	// Reason Why the turn failed or stopped.
 	Reason *string `json:"reason,omitempty"`
 
+	// ReportKind Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+	ReportKind *SessionResultItemReportKind `json:"reportKind,omitempty"`
+
 	// Status The outcome of the child session turn.
 	Status *string `json:"status,omitempty"`
-	Title  string  `json:"title"`
+
+	// Text The saved text of an explicit report.
+	Text  *string `json:"text,omitempty"`
+	Title string  `json:"title"`
 }
 
 // SessionResultItemKind defines model for SessionResultItem.Kind.
 type SessionResultItemKind string
+
+// SessionResultItemReportKind Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+type SessionResultItemReportKind string
 
 // SessionSettings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
 type SessionSettings = session.Settings
