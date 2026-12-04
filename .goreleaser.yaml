@@ -73,4 +73,4 @@ release:
     | Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_{{ .Tag }}_<os>_<arch>.tar.gz` |
     | Machine | Nothing. The Dex server installs `dex-agent` for you. |
 
-    The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. Both apps update themselves to the next stable release. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/recally-io/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each file.
+    The Mac and Android apps update to the next stable release. See the [native app guide](https://github.com/recally-io/dex/blob/main/apps/native/README.md) for Mac signing and iPhone TestFlight access. GitHub does not carry a TestFlight IPA. The macOS CLI archives still use ad hoc signatures. `checksums.txt` holds the SHA-256 of each file.

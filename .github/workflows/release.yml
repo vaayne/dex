@@ -67,7 +67,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -77,10 +77,28 @@ jobs:
           install: false
       - run: mise run install
       - run: mise run apple:test
-      - run: mise run release:mac-app "$RELEASE_TAG"
+      - name: Package with an ad hoc signature
+        if: vars.DEX_MAC_CERT_SHA256 == ''
+        run: mise run release:mac-app "$RELEASE_TAG"
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+      - uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1.0.1
+        if: vars.DEX_MAC_CERT_SHA256 != ''
+        with:
+          version: "7.12.0"
+      - name: Package with Developer ID and notarization
+        if: vars.DEX_MAC_CERT_SHA256 != ''
+        run: .github/scripts/with-apple-keychain.sh mise run release:mac-app "$RELEASE_TAG"
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+          DEX_APPLE_CERT_SHA256: ${{ vars.DEX_MAC_CERT_SHA256 }}
+          DEX_APPLE_P12_B64: ${{ secrets.DEX_MAC_P12_B64 }}
+          DEX_APPLE_P12_PASSWORD: ${{ secrets.DEX_MAC_P12_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.DEX_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.DEX_ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_B64: ${{ secrets.DEX_ASC_PRIVATE_KEY_B64 }}
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: mac-app
@@ -218,6 +236,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$archive" | grep -Fx "Signer #1 certificate SHA-256 digest: ${ANDROID_CERT_SHA256:?}"
       - name: Verify the Mac app from the draft release
         if: matrix.target == 'darwin_arm64'
+        env:
+          MAC_CERT_SHA256: ${{ vars.DEX_MAC_CERT_SHA256 }}
         run: |
           version=${RELEASE_TAG#v}
           version=${version%%-*}
@@ -225,11 +245,22 @@ jobs:
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern appcast-macos_arm64.xml
           awk -v name="$archive" '$2 == name' checksums.txt | shasum -a 256 -c
           grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
-          mount=$(mktemp -d)
+          work=$(mktemp -d)
+          mount="$work/mount"
+          mkdir "$mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
-          trap 'hdiutil detach "$mount"' EXIT
+          trap 'hdiutil detach "$mount" && rm -rf "$work"' EXIT
           app="$mount/Dex.app"
           codesign --verify --deep --strict "$app"
+          if [[ -n $MAC_CERT_SHA256 ]]; then
+            xcrun stapler validate "$archive"
+            codesign -d --extract-certificates="$work/cert" "$app"
+            printf '%s  %s\n' "$MAC_CERT_SHA256" "$work/cert0" | shasum -a 256 -c
+            codesign -dvv "$app" 2> "$work/signature"
+            grep -E 'flags=0x[[:xdigit:]]+\([^)]*runtime' "$work/signature"
+            codesign -d --xml --entitlements - "$app" > "$work/entitlements.plist"
+            test "$(plutil -extract 'com\.apple\.security\.cs\.allow-unsigned-executable-memory' raw -expect bool "$work/entitlements.plist")" = true
+          fi
           lipo "$app/Contents/MacOS/Dex" -verify_arch arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
           # Sparkle reads the feed and the key from Info.plist.
@@ -272,3 +303,45 @@ jobs:
           flags=()
           [[ $(printf '%s\n' "${latest#v}" "${RELEASE_TAG#v}" | sort -V | tail -1) == "${RELEASE_TAG#v}" ]] || flags=(--latest=false)
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"
+
+  ios-app:
+    name: Upload iPhone app to TestFlight
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.should_release == 'true' && vars.DEX_ASC_APP_ID != ''
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check TestFlight credentials
+        env:
+          DEX_IOS_CERT_SHA256: ${{ vars.DEX_IOS_CERT_SHA256 }}
+          HAVE_IOS_IDENTITY: ${{ secrets.DEX_IOS_P12_B64 != '' && secrets.DEX_IOS_P12_PASSWORD != '' }}
+          HAVE_ASC_KEY: ${{ secrets.DEX_ASC_KEY_ID != '' && secrets.DEX_ASC_ISSUER_ID != '' && secrets.DEX_ASC_PRIVATE_KEY_B64 != '' }}
+        run: |
+          : "${DEX_IOS_CERT_SHA256:?Set the Apple Distribution certificate SHA-256}"
+          if [[ $HAVE_IOS_IDENTITY != true || $HAVE_ASC_KEY != true ]]; then
+            echo 'Set the DEX_IOS_P12_* and DEX_ASC_* repository secrets for TestFlight.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+      - uses: jdx/mise-action@v5.4.0
+        with:
+          install: false
+      - uses: rudrankriyam/setup-asc@5358c70a27a3f0d1517604b0f1fdc43e70c1cc4d # v1.0.1
+        with:
+          version: "7.12.0"
+      - run: mise run install
+      - name: Build and upload the verified IPA
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          DEX_ASC_APP_ID: ${{ vars.DEX_ASC_APP_ID }}
+          DEX_IOS_TESTFLIGHT_GROUPS: ${{ vars.DEX_IOS_TESTFLIGHT_GROUPS }}
+          DEX_IOS_CERT_SHA256: ${{ vars.DEX_IOS_CERT_SHA256 }}
+          DEX_APPLE_P12_B64: ${{ secrets.DEX_IOS_P12_B64 }}
+          DEX_APPLE_P12_PASSWORD: ${{ secrets.DEX_IOS_P12_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.DEX_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.DEX_ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_B64: ${{ secrets.DEX_ASC_PRIVATE_KEY_B64 }}
+        run: DEX_APPLE_CERT_SHA256="$DEX_IOS_CERT_SHA256" .github/scripts/with-apple-keychain.sh mise run release:ios-app "$RELEASE_TAG"

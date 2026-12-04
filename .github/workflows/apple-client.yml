@@ -13,8 +13,6 @@ on:
       - mise.toml
       - .mise/tasks/apple/**
       - .github/workflows/apple-client.yml
-      - .github/workflows/release.yml
-      - .mise/tasks/release/mac-app
   push:
     branches: [main]
     paths:
@@ -28,8 +26,6 @@ on:
       - mise.toml
       - .mise/tasks/apple/**
       - .github/workflows/apple-client.yml
-      - .github/workflows/release.yml
-      - .mise/tasks/release/mac-app
   workflow_dispatch:
 
 permissions:
@@ -51,4 +47,3 @@ jobs:
       - run: mise run install
       - run: mise run apple:test
       - run: mise run apple:build
-      - run: mise run release:mac-app

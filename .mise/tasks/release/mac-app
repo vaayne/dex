@@ -14,19 +14,86 @@ fi
 # stable version in its name. Do not rename the files: the appcast names the disk image.
 version=${tag#v}
 version=${version%%-*}
-: "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the disk image and the appcast}"
+: "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the disk image for Sparkle}"
+if [[ -n ${DEX_APPLE_SIGN_IDENTITY:-} ]]; then
+  : "${ASC_KEY_ID:?Set the App Store Connect key ID}"
+  : "${ASC_ISSUER_ID:?Set the App Store Connect issuer ID}"
+  : "${ASC_PRIVATE_KEY_B64:?Set the base64 App Store Connect private key}"
+fi
 out="$PWD/.local/release/$tag"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+mount=
+cleanup() {
+  if [[ -n $mount ]]; then
+    hdiutil detach "$mount" || hdiutil detach -force "$mount" || return
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 bash .mise/tasks/release/notes "$tag" > "$work/notes.md"
 
-cd apps/native
-unset NSGO_NOTARY_KEY
-go tool nsgo build -target macos_arm64 \
-  -version "$version" -build-number "${GITHUB_RUN_NUMBER:-1}" -release-notes "$work/notes.md" \
-  -channel direct -installers=true -skip-installers= -open=false -sign=- -notarize= -output "$work/build"
+(
+  cd apps/native
+  unset NSGO_NOTARY_KEY
+  go tool nsgo build -target macos_arm64 \
+    -version "$version" -build-number "${GITHUB_RUN_NUMBER:-1}" -release-notes "$work/notes.md" \
+    -channel direct -installers=true -skip-installers= -open=false -sign=- -notarize= -output "$work/build"
+)
+app="$work/build/Dex-$version-macos_arm64/Dex.app"
+orig_dmg="$work/build/releases/dex-${version}-macos-arm64.dmg"
+final_dmg="$orig_dmg"
+appcast="$work/build/releases/appcast-macos_arm64.xml"
+
+if [[ -n ${DEX_APPLE_SIGN_IDENTITY:-} ]]; then
+  sign() {
+    codesign --force --options runtime --timestamp --sign "$DEX_APPLE_SIGN_IDENTITY" "$@"
+  }
+  shopt -s nullglob
+  for library in "$app/Contents/Frameworks/"*.dylib; do
+    sign "$library"
+  done
+  framework="$app/Contents/Frameworks/Sparkle.framework"
+  sparkle="$framework/Versions/Current"
+  sign --preserve-metadata=entitlements "$sparkle/XPCServices/Installer.xpc"
+  sign --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
+  sign "$sparkle/Autoupdate"
+  sign "$sparkle/Updater.app"
+  sign "$framework"
+  for extension in "$app/Contents/PlugIns/"*.appex; do
+    sign --preserve-metadata=entitlements "$extension"
+  done
+  plutil -create xml1 "$work/entitlements.plist"
+  plutil -insert 'com\.apple\.security\.cs\.allow-unsigned-executable-memory' -bool true "$work/entitlements.plist"
+  sign --entitlements "$work/entitlements.plist" "$app"
+  codesign --verify --deep --strict "$app"
+
+  # Keep the Finder layout in the NSGo disk image.
+  mkdir "$work/mount"
+  hdiutil attach -noautoopen -nobrowse -owners off -shadow "$work/dmg.shadow" -mountpoint "$work/mount" "$orig_dmg"
+  mount="$work/mount"
+  rm -rf "$mount/Dex.app"
+  ditto --noclone "$app" "$mount/Dex.app"
+  rm -rf "$mount/.fseventsd" "$mount/.Trashes"
+  hdiutil detach "$mount"
+  mount=
+  final_dmg="$work/${orig_dmg##*/}"
+  hdiutil convert "$orig_dmg" -shadow "$work/dmg.shadow" -format ULMO -o "$final_dmg"
+  codesign --force --timestamp --sign "$DEX_APPLE_SIGN_IDENTITY" "$final_dmg"
+  if ! asc notarization submit --file "$final_dmg" --wait --output json > "$work/notary.json" ||
+      ! jq -e '.data.attributes.status == "Accepted"' "$work/notary.json" > /dev/null; then
+    if id=$(jq -er '.data.id' "$work/notary.json"); then
+      asc notarization log --id "$id" --fetch >&2 || true
+    fi
+    echo 'Apple notarization did not succeed.' >&2
+    exit 1
+  fi
+  asc notarization staple --file "$final_dmg" --confirm
+fi
+
+public_key=$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")
+go run ./tools/release-appcast -appcast "$appcast" -dmg "$final_dmg" -tag "$tag" -public-key "$public_key"
 mkdir -p "$out"
-for file in "dex-${version}-macos-arm64.dmg" appcast-macos_arm64.xml; do
-  mv "$work/build/releases/$file" "$out/$file"
-  printf '%s\n' "$out/$file"
+for file in "$final_dmg" "$appcast"; do
+  mv "$file" "$out/"
+  printf '%s\n' "$out/${file##*/}"
 done
