@@ -376,18 +376,23 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 }
 
 func setDexAppleBackground(view objc.ID) {
-	var color objc.ID
-	if runtime.GOOS == "ios" {
-		color = dexIOSBackground(view)
-	} else {
+	colorClass, colorName := "NSColor", "clearColor"
+	if runtime.GOOS == "darwin" {
 		no := dexClass("NSNumber").Send(dexSel("numberWithBool:"), false)
 		view.Send(dexSel("setValue:forKey:"), no, dexNSString("drawsBackground"))
-		color = dexClass("NSColor").Send(dexSel("clearColor"))
+	} else {
+		// Use UIKit's adaptive color. purego can copy a block from a stale Go stack pointer.
+		colorClass, colorName = "UIColor", "systemBackgroundColor"
 	}
+	class, get := dexClass(colorClass), dexSel(colorName)
+	responds := dexSel("respondsToSelector:")
+	if class == 0 || !objc.Send[bool](class, responds, get) {
+		return
+	}
+	color := class.Send(get)
 	if color == 0 {
 		return
 	}
-	responds := dexSel("respondsToSelector:")
 	underPage := dexSel("setUnderPageBackgroundColor:")
 	if objc.Send[bool](view, responds, underPage) {
 		view.Send(underPage, color)
@@ -398,28 +403,6 @@ func setDexAppleBackground(view objc.ID) {
 			view.Send(background, color)
 		}
 	}
-}
-
-func dexIOSBackground(view objc.ID) objc.ID {
-	class := dexClass("UIColor")
-	responds := dexSel("respondsToSelector:")
-	style, rgb := dexSel("userInterfaceStyle"), dexSel("colorWithRed:green:blue:alpha:")
-	resolve := func(traits objc.ID) objc.ID {
-		// UIUserInterfaceStyleDark is 2. An unspecified style uses the light ground.
-		if traits != 0 && objc.Send[bool](traits, responds, style) && objc.Send[int](traits, style) == 2 {
-			return class.Send(rgb, 0x1a/255.0, 0x18/255.0, 0x14/255.0, 1.0)
-		}
-		return class.Send(rgb, 0xfc/255.0, 0xfa/255.0, 0xf6/255.0, 1.0)
-	}
-	dynamic := dexSel("colorWithDynamicProvider:")
-	if objc.Send[bool](class, responds, dynamic) {
-		provider := objc.NewBlock(func(_ objc.Block, traits objc.ID) objc.ID { return resolve(traits) })
-		defer provider.Release()
-		if color := class.Send(dynamic, provider); color != 0 {
-			return color
-		}
-	}
-	return resolve(view.Send(dexSel("traitCollection")))
 }
 
 func dexWebsiteStore(id uuid.UUID) (objc.ID, error) {
