@@ -66,6 +66,13 @@ final class AppleSmoke: XCTestCase {
         app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR placeholderValue == %@ OR identifier == %@", "Message Dex QA", "Message Dex QA", "Message Dex QA")).firstMatch
     }
 
+    private func openChat() {
+        let bot = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Dex QA")).firstMatch
+        wait(bot)
+        bot.tap()
+        wait(composer)
+    }
+
     private func send(_ message: String) {
         wait(composer)
         composer.tap()
@@ -134,8 +141,9 @@ final class AppleSmoke: XCTestCase {
         let marker = try await seedViewportChat()
         connect(try XCTUnwrap(fixture["primary"]))
         signIn(try XCTUnwrap(fixture["token"]))
+        openChat()
         wait(reply(to: marker))
-        checkChatViewport(in: app, dismissBeforeSend: true)
+        checkChatViewport(in: app, dismissBeforeSend: false)
     }
 
     @MainActor
@@ -178,6 +186,7 @@ final class AppleSmoke: XCTestCase {
         signIn("qa-invalid-token")
         wait(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "token is not correct")).firstMatch)
         signIn(try XCTUnwrap(fixture["token"]))
+        openChat()
         let marker = String(UUID().uuidString.prefix(8))
         let foreground = "Apple QA foreground " + marker
         send(foreground)
@@ -207,11 +216,14 @@ final class AppleSmoke: XCTestCase {
         capture("06-background-catch-up")
     }
 
-    private func switchWorkspaceFromSidebar() {
+    private func switchWorkspaceFromSettings() {
         XCTAssertFalse(control("Change address").exists, "Chat must not have a connection toolbar.")
-        let navigation = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Open navigation")).firstMatch
-        wait(navigation)
-        navigation.tap()
+        let back = app.webViews.links["Back to Bots"].firstMatch
+        wait(back)
+        back.tap()
+        let settings = app.tabBars.buttons["Settings"].firstMatch
+        wait(settings)
+        settings.tap()
         let switcher = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Switch workspace")).firstMatch
         wait(switcher)
         capture("16-workspace-switcher")
@@ -233,19 +245,19 @@ final class AppleSmoke: XCTestCase {
         XCTAssertFalse(control("Retry").exists)
         control("Back to workspace").tap()
         signIn(token)
-        wait(composer)
+        openChat()
         app.terminate()
         app.launch()
-        wait(composer)
+        openChat()
         XCTAssertFalse(signInTitle.exists)
 
-        switchWorkspaceFromSidebar()
+        switchWorkspaceFromSettings()
         connect(alternate)
         wait(signInTitle)
         capture("07-switched-sign-in")
         signIn(token)
-        wait(composer)
-        switchWorkspaceFromSidebar()
+        openChat()
+        switchWorkspaceFromSettings()
         control("Forget server").tap()
         XCTAssertTrue(control("Forget server").waitForNonExistence(timeout: 15))
         wait(address)
@@ -269,7 +281,7 @@ final class AppleSmoke: XCTestCase {
     func testUserAttachesAndSendsAnImage() async throws {
         connect(try XCTUnwrap(fixture["primary"]))
         signIn(try XCTUnwrap(fixture["token"]))
-        wait(composer)
+        openChat()
         app.webViews.buttons["Attach files"].tap()
         capture("10-attachment-menu")
         let library = control("Photo Library")
