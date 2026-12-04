@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
@@ -68,7 +69,22 @@ public final class WorkspaceView extends FrameLayout {
     private final AtomicLong requestID = new AtomicLong();
     private final Map<String, CompletableFuture<JSONObject>> requests = new ConcurrentHashMap<>();
 
-    public WorkspaceView(Context context) { super(context); }
+    public WorkspaceView(Context context) {
+        super(context);
+        applyBackground(getResources().getConfiguration());
+    }
+
+    @Override protected void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        applyBackground(configuration);
+    }
+
+    private void applyBackground(Configuration configuration) {
+        int color = (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            ? 0xFF1A1814 : 0xFFFCFAF6;
+        setBackgroundColor(color);
+        if (page != null) page.setBackgroundColor(color);
+    }
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
 
     public void setOrigin(String address) {
@@ -86,6 +102,7 @@ public final class WorkspaceView extends FrameLayout {
     private void mount() {
         if (page != null) return;
         page = new WebView(getContext());
+        applyBackground(getResources().getConfiguration());
         WebSettings prefs = page.getSettings();
         prefs.setJavaScriptEnabled(true);
         prefs.setDomStorageEnabled(true);

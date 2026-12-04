@@ -2,47 +2,44 @@ package main
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// dexTheme mirrors the teapot tokens in apps/web/src/styles.css by hand. Each field names its web
-// token: Background is --background, Surface is --card, SurfaceHover is --accent, SurfacePressed is
-// a step darker than --accent, Border is --border, Text is --foreground, TextMuted is
-// --muted-foreground, Accent and Focus are --primary, AccentText is --primary-foreground. Change
-// both when a token changes.
+// dexTheme uses sRGB values from the teapot theme in apps/web/src/styles.css.
+// Keep these values and the WebView launch colors in sync with the web theme.
 func dexTheme() *core.Theme {
 	theme := core.DefaultTheme().Clone()
 	theme.Light = core.Palette{
-		Background:     core.RGB(0xfef9f4),
+		Background:     core.RGB(0xfcfaf6),
 		Surface:        core.RGB(0xffffff),
-		SurfaceHover:   core.RGB(0xfce7d3),
-		SurfacePressed: core.RGB(0xf6dcc7),
-		Border:         core.RGB(0xeeded1),
-		Text:           core.RGB(0x372b26),
-		TextMuted:      core.RGB(0x75655c),
-		Accent:         core.RGB(0xbe5128),
-		AccentHover:    core.RGB(0xcc5e35),
-		AccentPressed:  core.RGB(0xad4216),
-		AccentText:     core.RGB(0xfffbf5),
+		SurfaceHover:   core.RGB(0xeee7db),
+		SurfacePressed: core.RGB(0xe3dbce),
+		Border:         core.RGB(0xe5e1d9),
+		Text:           core.RGB(0x2d2823),
+		TextMuted:      core.RGB(0x6e6860),
+		Accent:         core.RGB(0x327957),
+		AccentHover:    core.RGB(0x3e8562),
+		AccentPressed:  core.RGB(0x216a49),
+		AccentText:     core.RGB(0xfffbf4),
 		Danger:         core.RGB(0xc4242a),
 		Warning:        core.RGB(0xb45309),
 		Success:        core.RGB(0x2e7d32),
-		Focus:          core.RGB(0xbe5128),
+		Focus:          core.RGB(0x327957),
 		Colors:         theme.Light.Colors,
 	}
 	theme.Dark = core.Palette{
-		Background:     core.RGB(0x1f1916),
-		Surface:        core.RGB(0x2a221e),
-		SurfaceHover:   core.RGB(0x402e25),
-		SurfacePressed: core.RGB(0x4a392f),
-		Border:         core.RGB(0x403530),
-		Text:           core.RGB(0xefe6dd),
-		TextMuted:      core.RGB(0xb7a89b),
-		Accent:         core.RGB(0xe67e54),
-		AccentHover:    core.RGB(0xef8d67),
-		AccentPressed:  core.RGB(0xd46e45),
-		AccentText:     core.RGB(0x1e130e),
+		Background:     core.RGB(0x1a1814),
+		Surface:        core.RGB(0x24211d),
+		SurfaceHover:   core.RGB(0x352f28),
+		SurfacePressed: core.RGB(0x3f3a32),
+		Border:         core.RGB(0x383530),
+		Text:           core.RGB(0xebe7e0),
+		TextMuted:      core.RGB(0xaaa49a),
+		Accent:         core.RGB(0x76bd97),
+		AccentHover:    core.RGB(0x83caa4),
+		AccentPressed:  core.RGB(0x64aa85),
+		AccentText:     core.RGB(0x0e1913),
 		Danger:         core.RGB(0xe5566f),
 		Warning:        core.RGB(0xe0a25a),
 		Success:        core.RGB(0x3fc07a),
-		Focus:          core.RGB(0xe67e54),
+		Focus:          core.RGB(0x76bd97),
 		Colors:         theme.Dark.Colors,
 	}
 	for _, p := range []*core.Palette{&theme.Light, &theme.Dark} {
