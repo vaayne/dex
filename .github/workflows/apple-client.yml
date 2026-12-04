@@ -1,8 +1,11 @@
 name: Apple client
 
 on:
-  # macOS runners are scarce. PRs run this job only for client inputs; check:native
-  # compiles the macOS client for server changes, and pushes to main run the full job.
+  # macOS runners are scarce. PRs run this job only for Apple client build inputs, not for
+  # native docs or Android-only sources. All of apps/web stays: Tailwind scans every file there
+  # for the bundled CSS. For server-only PRs, check:native vets the macOS client on Linux; pushes
+  # to main and manual runs also cover internal/ and plugins/. Release packaging needs the
+  # update key and runs only in release.yml.
   pull_request:
     paths:
       - apps/assets/**
@@ -12,9 +15,14 @@ on:
       - go.sum
       - mise.toml
       - .mise/tasks/apple/**
+      - .mise/tasks/install/**
       - .github/workflows/apple-client.yml
-      - .github/workflows/release.yml
-      - .mise/tasks/release/mac-app
+      # Exclusions must follow the includes.
+      - "!apps/native/README.md"
+      - "!apps/native/uitests/README.md"
+      - "!apps/native/android/**"
+      - "!apps/native/**/*_android.go"
+      - "!apps/native/uitests/android-smoke.py"
   push:
     branches: [main]
     paths:
@@ -27,9 +35,8 @@ on:
       - go.sum
       - mise.toml
       - .mise/tasks/apple/**
+      - .mise/tasks/install/**
       - .github/workflows/apple-client.yml
-      - .github/workflows/release.yml
-      - .mise/tasks/release/mac-app
   workflow_dispatch:
 
 permissions:
@@ -51,4 +58,3 @@ jobs:
       - run: mise run install
       - run: mise run apple:test
       - run: mise run apple:build
-      - run: mise run release:mac-app
