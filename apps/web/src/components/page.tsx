@@ -27,7 +27,7 @@ export function MobileBackLink({ parent }: { parent: MobileParent }) {
     <Link
       to={parent.to}
       aria-label={`Back to ${parent.label}`}
-      className="flex h-10 min-w-0 items-center gap-0.5 rounded-md pr-2 text-sm font-medium hover:bg-accent"
+      className="flex h-11 min-w-0 items-center gap-0.5 rounded-md pr-2 text-sm font-medium hover:bg-accent active:bg-accent"
       onClick={() => playHaptic("selection")}
     >
       <ChevronLeft className="size-5 shrink-0" aria-hidden />

@@ -38,7 +38,7 @@ export function SearchDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open ? (
-        <DialogContent showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogContent instant showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-lg">
           <DialogTitle className="sr-only">Search bots and sessions</DialogTitle>
           <DialogDescription className="sr-only">Search bot names and conversation titles.</DialogDescription>
           <SearchResults close={() => onOpenChange(false)} />

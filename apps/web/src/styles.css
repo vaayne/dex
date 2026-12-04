@@ -205,8 +205,8 @@ html.dex-native body {
 }
 
 .dex-mobile :is(.dex-pane-titlebar, .dex-sidebar-header) button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 html.dex-macos-vibrancy,
