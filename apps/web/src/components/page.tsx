@@ -11,7 +11,7 @@ export const ShellContext = createContext<{
   mobileParent: MobileParent | null;
   attention: boolean;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
-  sidebar?: { open: boolean; toggle: () => void; attention: boolean };
+  sidebar?: { open: boolean; rail?: boolean; toggle: () => void; attention: boolean };
 }>({
   openDrawer: () => {},
   openSearch: () => {},
@@ -70,6 +70,17 @@ export function MenuButton() {
 
   return (
     <>
+      {sidebar && sidebar.rail ? (
+        <button
+          type="button"
+          aria-label="Hide sidebar"
+          title="Hide sidebar"
+          onClick={sidebar.toggle}
+          className="dex-macos-rail-toggle relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <PanelLeft size={16} />
+        </button>
+      ) : null}
       {sidebar && !sidebar.open ? (
         <button
           type="button"
@@ -124,7 +135,7 @@ export function MainPane({
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
       <PageHeader title={headerTitle} />
       {/* Keep the content mounted when the native host takes control of navigation. */}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </div>

@@ -47,7 +47,7 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await app.open("/b/default");
   await expectWidth(320);
   await dragTo(120);
-  await expectWidth(56);
+  await expectWidth(52);
   const expandY = await beginDrag();
   await browser.mouse.move(210, expandY);
   await expectWidth(210);
@@ -67,7 +67,7 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.mouse.move(430, cancelY);
   await expectWidth(380);
   await browser.mouse.move(120, cancelY);
-  await expectWidth(56);
+  await expectWidth(52);
   await browser.evaluate((selector) => {
     document
       .querySelector(selector)!
@@ -78,13 +78,13 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expect.poll(() => browser.evaluate(() => localStorage.getItem("dex-sidebar-width"))).toBe("210");
 
   await dragTo(139);
-  await expectWidth(56);
+  await expectWidth(52);
   await separator.dblclick();
   await expectWidth(260);
   await dragTo(150);
   await expectWidth(180);
   await separator.press("ArrowLeft");
-  await expectWidth(56);
+  await expectWidth(52);
   await separator.press("ArrowRight");
   await expectWidth(180);
   await separator.press("ArrowRight");
@@ -92,7 +92,7 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await separator.press("End");
   await expectWidth(380);
   await separator.press("Home");
-  await expectWidth(56);
+  await expectWidth(52);
   await separator.press("Enter");
   await expect(show).toBeVisible();
   await expect
@@ -130,7 +130,7 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expect(browser).toHaveURL("/b/default");
 
   await app.open("/b/default");
-  await expectWidth(56);
+  await expectWidth(52);
   await browser.setViewport({ width: 1023, height: 800 });
   await screen.getByRole("button", /^Open navigation/).click();
   const drawer = screen.getByRole("dialog", "Navigation");
@@ -141,5 +141,5 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expect(drawer.getByRole("separator", "Resize sidebar")).toHaveCount(0);
   await browser.setViewport({ width: 1024, height: 800 });
   await expect(drawer).toBeHidden();
-  await expectWidth(56);
+  await expectWidth(52);
 });
