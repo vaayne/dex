@@ -27,6 +27,7 @@ run = [
   "prek validate-config prek.toml",
   "dprint check",
   "mise run check:testpolicy",
+  "mise run check:repo",
   "mise run check:db-drift",
   "mise run check:api-drift",
   "mise run check:plugin-drift",
@@ -41,7 +42,7 @@ depends = ["build:web"]
 run = "go build -o bin/dex ./cmd/dex"
 
 [tasks."hooks:install"]
-description = "Install the prek-managed pre-push hook"
+description = "Install the prek-managed pre-push and commit-msg hooks"
 # Older clones have the pre-commit shim; remove it so commits stay fast.
 run = ["prek uninstall -t pre-commit", "prek install"]
 

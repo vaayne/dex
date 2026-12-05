@@ -1,5 +1,5 @@
 minimum_prek_version = "0.5.5"
-default_install_hook_types = ["pre-push"]
+default_install_hook_types = ["pre-push", "commit-msg"]
 
 [[repos]]
 repo = "local"
@@ -12,3 +12,10 @@ language = "system"
 pass_filenames = false
 always_run = true
 stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "commit-msg"
+name = "Commit message"
+entry = "mise run -q check:commit-msg"
+language = "system"
+stages = ["commit-msg"]

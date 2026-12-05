@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -72,7 +72,7 @@ func (h *handler) machinePair(w http.ResponseWriter, r *http.Request) {
 	h.runnerChanged(r.Context(), r.PathValue("id"))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"token": token, "protocol": outbound.Version})
+	_ = json.MarshalWrite(w, map[string]string{"token": token, "protocol": outbound.Version})
 }
 
 // machineConnect serves the session of one machine. The machine sends its token in the

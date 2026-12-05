@@ -1,7 +1,7 @@
 package outbound
 
 import (
-	jsonv1 "encoding/json"
+	jsonv1 "encoding/json" //nolint:depguard // The generated API decodes into json.RawMessage.
 	json "encoding/json/v2"
 )
 

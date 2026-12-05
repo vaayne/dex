@@ -46,7 +46,7 @@ Channel input enters Main. Separate Web Sessions and dedicated Automation
 transcripts have their own contexts. The composer is available in Main and
 writable Sessions, including children. Archiving a Session keeps its history
 and files and excludes it from empty-session reuse. Main cannot be archived.
-See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
+See [Web routes](../../apps/web/src/main.tsx) and
 [Channel setup](channels.md).
 
 ## Input and replies

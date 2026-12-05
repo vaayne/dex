@@ -3,7 +3,7 @@
 set -euo pipefail
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+trap 'status=$?; rm -rf "$tmp"; [[ $status -eq 0 ]] || echo "Generated API code differs. Edit api/openapi.yaml, then run mise run generate:api." >&2' EXIT
 # The output in the config wins over -o, so generate from a copy of the config.
 check() {
   local config="$1" out="$2"

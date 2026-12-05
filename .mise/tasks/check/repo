@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#MISE description="Check repository rules that lint does not cover: package docs, doc links, figures, and commit subjects"
+set -euo pipefail
+
+status=0
+fail() {
+  echo "$*" >&2
+  status=1
+}
+
+# Package docs are the module map: go list -f '{{.ImportPath}}: {{.Doc}}' ./...
+# Generated packages are exempt.
+while IFS= read -r pkg; do
+  [[ -z "$pkg" || "$pkg" == */internal/db/sqlc || "$pkg" == */apps/native/locales ]] && continue
+  fail "Add a package doc comment to $pkg; package docs are the module map."
+done < <(go list -e -f '{{if not .Doc}}{{.ImportPath}}{{end}}' ./...)
+
+# Relative links in Markdown must point to a file and heading that exist.
+# headings prints the GitHub anchor of each heading in a Markdown file.
+headings() {
+  rg --no-filename -r '$1' '^#{1,6}\s+(.+?)\s*$' "$1" |
+    tr '[:upper:]' '[:lower:]' | sed -E 's/[^[:alnum:] _-]//g; s/ /-/g'
+}
+while IFS= read -r doc; do
+  dir="$(dirname "$doc")"
+  while IFS= read -r target; do
+    target="${target%% *}"
+    [[ -z "$target" || "$target" =~ ^[a-z]+: ]] && continue
+    anchor=""
+    [[ "$target" == *#* ]] && anchor="${target#*#}"
+    target="${target%%#*}"
+    [[ -z "$target" ]] && target="$(basename "$doc")"
+    if [[ "$target" == /* ]]; then path=".$target"; else path="$dir/$target"; fi
+    if [[ ! -e "$path" ]]; then
+      fail "$doc links to $target, which does not exist."
+    elif [[ -n "$anchor" && "$path" == *.md ]] && ! headings "$path" | rg -qx -F "$anchor"; then
+      fail "$doc links to $target#$anchor, which has no such heading."
+    fi
+  done < <(rg -o --no-filename -r '$1' '\]\(([^)]+)\)' "$doc" || true)
+done < <(git ls-files '*.md' ':!CHANGELOG.md' ':!apps/web/tools/oxlint/**')
+
+# Each subsystem document is reachable from the architecture index or the bot instruction index.
+for doc in docs/dev/*.md; do
+  name="$(basename "$doc")"
+  [[ "$name" == architecture*.md ]] && continue
+  if ! rg -q -F "($name" docs/dev/architecture.md && ! rg -q -F "(docs/dev/$name" AGENTS.md; then
+    fail "Link $doc from docs/dev/architecture.md."
+  fi
+done
+
+# Each figure has its source in docs/assets/src and its rendered PNG in docs/assets.
+for src in docs/assets/src/*; do
+  name="$(basename "${src%.*}")"
+  [[ -f "docs/assets/$name.png" ]] || fail "Render $src to docs/assets/$name.png."
+done
+for png in docs/assets/*.png; do
+  name="$(basename "${png%.png}")"
+  compgen -G "docs/assets/src/$name.*" >/dev/null || fail "Commit the source of $png in docs/assets/src."
+done
+
+exit "$status"

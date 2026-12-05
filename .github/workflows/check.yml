@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # check:db-drift compares migrations with the latest release tag.
       - uses: jdx/mise-action@v5.4.0
         with:
           install: true
@@ -31,6 +33,7 @@ jobs:
       - run: prek validate-config prek.toml
       - run: dprint check
       - run: mise run check:testpolicy
+      - run: mise run check:repo
       - run: mise run check:db-drift
       - run: mise run check:api-drift
       - run: mise run check:plugin-drift

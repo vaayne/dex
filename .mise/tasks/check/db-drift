@@ -7,4 +7,18 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cp -R internal sqlc.yaml "$tmp/"
 (cd "$tmp" && rm -rf internal/db/sqlc && sqlc generate)
-diff -r internal/db/sqlc "$tmp/internal/db/sqlc"
+if ! diff -r internal/db/sqlc "$tmp/internal/db/sqlc"; then
+  echo "internal/db/sqlc is generated. Edit internal/db/queries/ or a migration, then run mise run generate:db." >&2
+  exit 1
+fi
+
+# Released builds applied these migrations on start, so a change cannot reach existing data.
+release="$(git tag -l 'v*' --sort=-v:refname | head -1)"
+if [[ -z "$release" ]]; then
+  echo "No release tag found; run git fetch --tags." >&2
+  exit 1
+fi
+if git diff --no-renames --name-only --diff-filter=MD "$release" -- internal/db/migrations | rg .; then
+  echo "$release ships these migrations. Add a new migration instead of changing them." >&2
+  exit 1
+fi

@@ -34,7 +34,7 @@ job() {
   names+=("$name")
 }
 
-job static bash -c 'prek validate-config prek.toml && dprint check && mise run check:testpolicy'
+job static bash -c 'prek validate-config prek.toml && dprint check && mise run check:testpolicy && mise run check:repo'
 if touched '^(sqlc\.yaml|internal/db/|plugins/[^/]+/(migrations|queries|store)/)'; then
   job db-drift mise run check:db-drift
 fi

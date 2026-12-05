@@ -7,7 +7,6 @@ require (
 	github.com/MichaelKinsy/PiG v0.9.0
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/purego v0.11.3
-	github.com/google/uuid v1.6.0
 	github.com/larksuite/oapi-sdk-go/v3 v3.14.0
 	github.com/nsgo-dev/nsgo v0.4.0
 	github.com/oapi-codegen/runtime v1.9.1
@@ -48,6 +47,7 @@ require (
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/licenseclassifier/v2 v2.0.0 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect

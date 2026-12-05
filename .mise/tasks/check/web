@@ -25,6 +25,13 @@ if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divi
   echo 'raw color found; use a semantic token from src/styles.css' >&2
   exit 1
 fi
+# A dialog outside the Shell must close on Android Back. The Shell owns search-dialog.tsx.
+for file in $(git grep -l 'ui/dialog"' -- src ':!src/components/ui/' ':!src/components/shell.tsx' ':!src/components/search-dialog.tsx'); do
+  if ! git grep -q useNativeBackOverlay -- "$file"; then
+    echo "$file opens a dialog without useNativeBackOverlay; use Modal from src/components/dialog.tsx" >&2
+    exit 1
+  fi
+done
 bunx --no-install tsc --noEmit
 bunx --no-install vp lint
 bunx --no-install vp fmt --check

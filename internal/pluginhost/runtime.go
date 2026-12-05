@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	jsonv1 "encoding/json" // PiG uses the original RawMessage type at its VM boundary.
+	jsonv1 "encoding/json" //nolint:depguard // PiG uses the original RawMessage type at its VM boundary.
 	"encoding/json/v2"
 	"errors"
 	"fmt"

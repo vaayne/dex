@@ -4,6 +4,7 @@ linters:
   enable:
     - bodyclose # HTTP response bodies are closed
     - contextcheck # functions pass on the context they receive
+    - depguard # package boundaries and preferred packages, see settings
     - errname # error types end in Error, sentinels start with Err
     - errorlint # errors.Is/As instead of == and type assertions
     - exhaustive # switch statements cover every enum value
@@ -20,6 +21,115 @@ linters:
     - unconvert
     - unparam
     - usestdlibvars # http.MethodGet instead of "GET"
+  settings:
+    depguard:
+      # A deny entry matches a package path prefix; a trailing $ matches the exact path.
+      # check:native checks the transitive boundaries that need `go list -deps`.
+      rules:
+        preferred-packages:
+          files: ["$all", "!$test"]
+          deny:
+            - pkg: encoding/json$
+              desc: use encoding/json/v2
+        std-uuid:
+          deny:
+            - pkg: github.com/google/uuid
+              desc: use the standard uuid package
+        channel-platforms:
+          # Outside the channel tree, only app, server, and the generated API use a platform.
+          files: [
+            "$all",
+            "!**/internal/app/**",
+            "!**/internal/server/**",
+            "!**/internal/api/**",
+            "!**/internal/channel/**",
+          ]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/channel/telegram
+              desc: only app, server, the API, and channel/pairing use a channel platform
+            - pkg: github.com/recally-io/dex/internal/channel/feishu
+              desc: only app, server, the API, and channel/pairing use a channel platform
+            - pkg: github.com/recally-io/dex/internal/channel/wechat
+              desc: only app, server, the API, and channel/pairing use a channel platform
+        channel-telegram-only-pairing:
+          files: [
+            "**/internal/channel/**",
+            "!**/internal/channel/pairing/**",
+            "!**/internal/channel/telegram/**",
+          ]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/channel/telegram
+              desc: inside the channel tree, only pairing uses a platform; platforms do not import each other
+        channel-feishu-only-pairing:
+          files: [
+            "**/internal/channel/**",
+            "!**/internal/channel/pairing/**",
+            "!**/internal/channel/feishu/**",
+          ]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/channel/feishu
+              desc: inside the channel tree, only pairing uses a platform; platforms do not import each other
+        channel-wechat-only-pairing:
+          files: [
+            "**/internal/channel/**",
+            "!**/internal/channel/pairing/**",
+            "!**/internal/channel/wechat/**",
+          ]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/channel/wechat
+              desc: inside the channel tree, only pairing uses a platform; platforms do not import each other
+        telegram-policy:
+          files: [
+            "$all",
+            "!**/internal/app/**",
+            "!**/internal/channel/telegram/policy/**",
+          ]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/channel/telegram/policy
+              desc: only app wires the Telegram policy; the transport does not import it
+        bot-session-no-channels:
+          files: ["**/internal/bot/**", "**/internal/session/**"]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/channel
+              desc: Bot and Session do not depend on channel packages
+        engine-session-no-http:
+          # The engine and session CI race shards do not build the web UI.
+          files: ["**/internal/engine/**", "**/internal/session/**"]
+          deny:
+            - pkg: github.com/recally-io/dex/internal/api
+              desc: use engine frontend types; the API package depends on the engine
+            - pkg: github.com/recally-io/dex/internal/server
+              desc: engine and session do not depend on HTTP
+            - pkg: github.com/recally-io/dex/apps/
+              desc: internal/ does not depend on apps/
+        pig-execution-in-engine:
+          # Only the engine runs PiG bot execution and opens execution storage.
+          files: ["$all", "!**/internal/engine/**"]
+          deny:
+            - pkg: github.com/MichaelKinsy/PiG/chord
+              desc: only internal/engine runs PiG bot execution
+            - pkg: github.com/MichaelKinsy/PiG/durable/storage
+              desc: only internal/engine opens execution storage
+            - pkg: github.com/MichaelKinsy/PiG/durable/tools
+              desc: only internal/engine registers PiG tools
+            - pkg: github.com/MichaelKinsy/PiG/durable/toolsearch
+              desc: only internal/engine registers PiG tools
+            - pkg: github.com/MichaelKinsy/PiG/durable/codemode
+              desc: only internal/engine runs model code mode
+            - pkg: github.com/MichaelKinsy/PiG/mcp
+              desc: only internal/engine connects MCP servers
+            - pkg: github.com/MichaelKinsy/PiG/ai/providers
+              desc: only internal/engine creates model providers
+        pig-codemode:
+          files: [
+            "$all",
+            "!**/internal/engine/**",
+            "!**/internal/pluginhost/**",
+            "!**/internal/vmbudget/**",
+          ]
+          deny:
+            - pkg: github.com/MichaelKinsy/PiG/codemode
+              desc: only the engine and pluginhost run PiG code mode
   exclusions:
     generated: strict # skips sqlc and other generated code
     # Some npm packages ship Go files without a go.mod (flatted), so Go sees them as root-module
