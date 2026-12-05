@@ -257,3 +257,9 @@ later Sessions; Git history records the edits.
 - [Skills and Integrations](skills-and-integrations.md): skills, MCP, vault, and reload.
 - [Automations](automations.md): schedules, runs, and results.
 - [Native Client](native-client.md): workspace hosting, Web contract, and OS services.
+
+## Reference
+
+- [Glossary](glossary.md): canonical domain terms.
+- [Development](development.md): local setup, tasks, and debug.
+- [Releasing](releasing.md): CI and the release workflow.

@@ -16,7 +16,7 @@
  * Direction: teapot. The ground is a warm cream and the one strong color is the sage of the teapot
  * mascot's background. The neutrals sit at hue 75 to 85: a lower hue reads pink. Orange stays free
  * for "needs you". Cards are white, text is warm ink, and separation is a 1px line or one tone step.
- * The tokens come from theme/dex-teapot.json (see apps/web/AGENTS.md).
+ * The tokens come from theme/dex-teapot.json.
  * ────────────────────────────────────────────────────────── */
 
 :root {

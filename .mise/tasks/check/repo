@@ -40,11 +40,11 @@ while IFS= read -r doc; do
   done < <(rg -o --no-filename -r '$1' '\]\(([^)]+)\)' "$doc" || true)
 done < <(git ls-files '*.md' ':!CHANGELOG.md' ':!apps/web/tools/oxlint/**')
 
-# Each subsystem document is reachable from the architecture index or the bot instruction index.
+# Each document in docs/dev is reachable from the architecture index.
 for doc in docs/dev/*.md; do
   name="$(basename "$doc")"
   [[ "$name" == architecture*.md ]] && continue
-  if ! rg -q -F "($name" docs/dev/architecture.md && ! rg -q -F "(docs/dev/$name" AGENTS.md; then
+  if ! rg -q -F "($name" docs/dev/architecture.md; then
     fail "Link $doc from docs/dev/architecture.md."
   fi
 done

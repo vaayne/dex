@@ -7,8 +7,7 @@ This document is for developers who build, run, and test dex.
 1. Install [mise](https://mise.jdx.dev).
 2. Run `mise install`.
 3. Run `mise run install`.
-4. Run `mise run skills:install`.
-5. Run `mise run hooks:install`.
+4. Run `mise run hooks:install`.
 
 Run `mise run build` to create `bin/dex`.
 
@@ -68,7 +67,7 @@ Run `mise tasks` for the full list. The main tasks:
 | ------------------- | ------------------------------------------------------------------------------------------------ |
 | `build`             | Builds `bin/dex` for this platform                                                               |
 | `check`             | All checks; Full Check runs them in parallel jobs                                                |
-| `check:quick`       | Pre-push checks and changed Go package tests; see [Workflow](../../.agents/rules/workflow.md)    |
+| `check:quick`       | Pre-push checks and changed Go package tests                                                     |
 | `check:go`          | golangci-lint, `go build`, `go test -race`; `internal/db` and `internal/app` run without `-race` |
 | `check:app`         | The `internal/app` tests without the race detector; Full Check uses `check:go-shard`             |
 | `check:native`      | Checks Go dependency boundaries and builds the server and native app with cgo off                |
@@ -84,14 +83,11 @@ Run `mise tasks` for the full list. The main tasks:
 
 ## Tests
 
-The rules are in [testing](../../.agents/rules/testing.md). Go tests run the
-native PiG engine with real SQLite stores. `internal/app` tests exercise HTTP,
-channels, and business receipts. `internal/engine` tests cover durable input,
+Go tests run the native PiG engine with real SQLite stores. `internal/app` tests
+exercise HTTP, channels, and business receipts. `internal/engine` tests cover durable input,
 tools, extensions, transcript projection, and direct subscriptions. The faux
 provider replaces only the model boundary. Platform tests use local HTTP or
 stdio servers. They do not call production services.
-
-See [Verification](../../.agents/rules/verification.md) to select checks.
 
 Run `mise run check:e2e` to run the browser end-to-end tests in `apps/web/tests/`.
 The suite builds `apps/web/dist`, starts `dex` with `DEX_FAKE_MODEL=1`, and
