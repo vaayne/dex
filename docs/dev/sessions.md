@@ -34,7 +34,9 @@ session creation, or input creation or settlement. List and detail use the
 same rule. The list excludes Main, dreams, and Sessions with no message. A child
 session is a row with `parentId`. While a session is busy, the list
 adds `lastActivityAt` and `toolStartedAt` from the engine. The web uses them to
-show a stalled hint. Detail does not carry them.
+show a **Stalled** hint: a tool has run for more than 30 minutes, or no tool
+runs and the last activity is more than 5 minutes old. The list checks every
+15 seconds. Detail does not carry them.
 
 The list of a bot also holds the children of its sessions that belong to another
 bot. Such a child has `botId` and `botName`, and its row opens under that bot.

@@ -3,8 +3,8 @@
 #USAGE arg "<file>" help="The commit message file, or a file with a PR title"
 set -euo pipefail
 
-subject="$(grep -v '^#' "$usage_file" | sed '/^[[:space:]]*$/d' | head -1)"
-case "$subject" in "Merge "* | "Revert \""* | "fixup! "* | "squash! "*) exit 0 ;; esac
+subject="$(awk '!/^#/ && NF {print; exit}' "$usage_file")"
+case "$subject" in "Merge "* | "Revert \""* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;; esac
 if ! rg -q '^[a-z0-9][a-z0-9/._-]*(, ?[a-z0-9][a-z0-9/._-]*)*: \S' <<<"$subject"; then
   echo "Write the subject as <scope>: <description>, where the scope is the changed area (control, web, db, docs, ci, treewide): $subject" >&2
   exit 1

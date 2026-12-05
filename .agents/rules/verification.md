@@ -6,6 +6,8 @@ Read this before you report work as complete.
   Before a PR, run `mise run check`.
 - `check:quick` skips `internal/app` tests and the race detector. When you
   change `internal/app` behavior, also run `go test ./internal/app -run <tests>`.
+- `check:quick` and PR CI skip `mise run check:native`. Run it when you
+  change dependencies, imports across packages, or the runtime.
 - For web UI interaction, navigation, or browser flow changes, also run
   `mise run check:e2e`.
 - Tests use the faux provider. A change to a provider or to model handling

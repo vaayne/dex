@@ -8,6 +8,8 @@ dprint = "0.63.0"
 prek = "0.5.5"
 "aqua:sqlc-dev/sqlc" = "1.31.1"
 "aqua:pressly/goose" = "3.29.0"
+# The check tasks use rg; GitHub runners do not ship it.
+"aqua:BurntSushi/ripgrep" = "16.0.0"
 goreleaser = "2.18.3"
 
 [tasks.install]
