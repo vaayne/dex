@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Check repository rules that lint does not cover: package docs, doc links, figures, and commit subjects"
 set -euo pipefail
+shopt -s nullglob
 
 status=0
 fail() {
