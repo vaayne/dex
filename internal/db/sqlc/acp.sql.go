@@ -72,15 +72,17 @@ func (q *Queries) ConfirmAcpCursor(ctx context.Context, arg ConfirmAcpCursorPara
 }
 
 const createAcpBinding = `-- name: CreateAcpBinding :exec
-INSERT INTO acp_bindings (session_id, provider_id, host_key, runner_id, cwd) VALUES (?, ?, ?, ?, ?)
+INSERT INTO acp_bindings (session_id, provider_id, host_key, runner_id, cwd, instructions_digest)
+VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type CreateAcpBindingParams struct {
-	SessionID  int64  `json:"session_id"`
-	ProviderID string `json:"provider_id"`
-	HostKey    string `json:"host_key"`
-	RunnerID   string `json:"runner_id"`
-	Cwd        string `json:"cwd"`
+	SessionID          int64  `json:"session_id"`
+	ProviderID         string `json:"provider_id"`
+	HostKey            string `json:"host_key"`
+	RunnerID           string `json:"runner_id"`
+	Cwd                string `json:"cwd"`
+	InstructionsDigest string `json:"instructions_digest"`
 }
 
 func (q *Queries) CreateAcpBinding(ctx context.Context, arg CreateAcpBindingParams) error {
@@ -90,6 +92,7 @@ func (q *Queries) CreateAcpBinding(ctx context.Context, arg CreateAcpBindingPara
 		arg.HostKey,
 		arg.RunnerID,
 		arg.Cwd,
+		arg.InstructionsDigest,
 	)
 	return err
 }
@@ -134,7 +137,7 @@ func (q *Queries) GetAcpAttempt(ctx context.Context, submissionID string) (AcpAt
 }
 
 const getAcpBinding = `-- name: GetAcpBinding :one
-SELECT session_id, provider_id, host_key, creation_started, external_id, process_group, runner_id, cwd, seen_task, needs_context FROM acp_bindings WHERE session_id = ?
+SELECT session_id, provider_id, host_key, creation_started, external_id, process_group, runner_id, cwd, seen_task, needs_context, instructions_digest FROM acp_bindings WHERE session_id = ?
 `
 
 func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBinding, error) {
@@ -151,6 +154,7 @@ func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBindin
 		&i.Cwd,
 		&i.SeenTask,
 		&i.NeedsContext,
+		&i.InstructionsDigest,
 	)
 	return i, err
 }

@@ -1,5 +1,6 @@
 -- name: CreateAcpBinding :exec
-INSERT INTO acp_bindings (session_id, provider_id, host_key, runner_id, cwd) VALUES (?, ?, ?, ?, ?);
+INSERT INTO acp_bindings (session_id, provider_id, host_key, runner_id, cwd, instructions_digest)
+VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: GetAcpBinding :one
 SELECT * FROM acp_bindings WHERE session_id = ?;
