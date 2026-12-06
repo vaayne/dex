@@ -78,12 +78,13 @@ func JSONTool[A, R any](botID, name, description string, schema map[string]any, 
 type ContextJSONTool struct {
 	name, description string
 	schema            map[string]any
+	jsonResult        bool
 	decode            func(any) (func(context.Context, TaskContext) (string, error), error)
 }
 
 // NewContextJSONTool binds a typed handler for native and explicitly allowed ACP calls.
 func NewContextJSONTool[A, R any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) ContextJSONTool {
-	return newContextTextTool(name, description, schema, present, func(ctx context.Context, source TaskContext, args A) (string, error) {
+	tool := newContextTextTool(name, description, schema, present, func(ctx context.Context, source TaskContext, args A) (string, error) {
 		result, err := invoke(ctx, source, args)
 		if err != nil {
 			return "", err
@@ -91,6 +92,8 @@ func NewContextJSONTool[A, R any](name, description string, schema map[string]an
 		data, err := json.Marshal(result)
 		return string(data), err
 	})
+	tool.jsonResult = true
+	return tool
 }
 
 func newContextTextTool[A any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (string, error)) ContextJSONTool {

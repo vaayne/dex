@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -202,13 +204,44 @@ func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source Tas
 	return func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		// The SDK masks HTTP request cancellation for the MCP versions this bridge uses.
 		text, err := a.call(turnCtx, tool, source, req)
-		if err != nil {
-			text = err.Error()
+		switch {
+		case err != nil:
+			text = secrets.Mask(err.Error())
+		case !tool.tool.jsonResult:
+			text = secrets.Mask(text)
+		case secrets.HasMask():
+			text, err = maskAcpJSON(text, secrets)
+			if err != nil {
+				// A JSON error can include part of the original result.
+				text = "Could not mask the JSON tool result."
+			}
 		}
 		return &mcp.CallToolResult{
 			IsError: err != nil,
-			Content: []mcp.Content{&mcp.TextContent{Text: secrets.Mask(text)}},
+			Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		}, nil
+	}
+}
+
+// Mask decoded strings because JSON escapes can hide parts of a Vault value.
+func maskAcpJSON(text string, secrets vault.Snapshot) (string, error) {
+	dec := jsontext.NewDecoder(strings.NewReader(text))
+	var out strings.Builder
+	enc := jsontext.NewEncoder(&out)
+	for {
+		token, err := dec.ReadToken()
+		if errors.Is(err, io.EOF) {
+			return strings.TrimSuffix(out.String(), "\n"), nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if token.Kind() == '"' {
+			token = jsontext.String(secrets.Mask(token.String()))
+		}
+		if err := enc.WriteToken(token); err != nil {
+			return "", err
+		}
 	}
 }
 

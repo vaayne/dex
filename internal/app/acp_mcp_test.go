@@ -66,7 +66,7 @@ func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
 	t.Parallel()
 	// Given a Task with text that contains a value in this Bot's Vault.
 	d := startDex(t, t.TempDir(), "")
-	const value = "acp-vault-test-fixture"
+	const value = `acp-vault-"test"-fixture`
 	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
 		"scope": "agent", "name": "ACP_TEST", "value": value,
 	}, nil)
@@ -81,9 +81,12 @@ func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
 	turn := d.send(t, id, "Read the fixture")
 	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 	result := callAcpTask(t, client, map[string]any{"id": task.Key})
+	var decoded struct {
+		Title string `json:"title"`
+	}
 	text := acpMCPText(t, result)
-	if result.IsError || strings.Contains(text, value) || !strings.Contains(text, "Fixture [vault:ACP_TEST]") {
-		t.Fatalf("expected a masked Task result: %s", text)
+	if err := json.Unmarshal([]byte(text), &decoded); result.IsError || err != nil || decoded.Title != "Fixture [vault:ACP_TEST]" {
+		t.Fatalf("expected a masked Task title, got %q (decode error: %v)", decoded.Title, err)
 	}
 	finishAcpMCP(t, release, d, turn)
 }
