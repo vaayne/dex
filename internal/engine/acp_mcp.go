@@ -30,6 +30,7 @@ const (
 
 // AcpMCPServer is an ACP stdio MCP server declaration.
 type AcpMCPServer struct {
+	Type    string         `json:"type"`
 	Name    string         `json:"name"`
 	Command string         `json:"command"`
 	Args    []string       `json:"args"`
@@ -93,6 +94,7 @@ func NewAcpMCP(endpoint string, timeout time.Duration, gate ToolGate, selectTool
 // Grant binds the bearer and its tool catalog to a claimed turn and its native session kind.
 func (a *AcpMCP) Grant(ctx context.Context, input Input, source TaskContext) ([]AcpMCPServer, func()) {
 	edit := a.selectTools(input)
+	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	var server *mcp.Server
 	for _, tool := range a.tools {
 		if !slices.ContainsFunc(tool.Extensions, func(name string) bool {
@@ -107,18 +109,18 @@ func (a *AcpMCP) Grant(ctx context.Context, input Input, source TaskContext) ([]
 			})
 		}
 		server.AddTool(&mcp.Tool{Name: tool.Tool.name, Description: tool.Tool.description, InputSchema: tool.Tool.schema,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, a.handlerFor(tool, source))
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, a.handlerFor(ctx, tool, source))
 	}
 	if server == nil {
+		cancel()
 		return nil, func() {}
 	}
 	random := make([]byte, 32)
 	_, _ = rand.Read(random)
 	token := AcpMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
 	hash := sha256.Sum256([]byte(token))
-	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	a.grants.Store(hash, acpMCPGrant{ctx: ctx, server: server})
-	return []AcpMCPServer{{Name: "dex", Command: a.executable, Args: []string{AcpMCPBridge}, Env: []acpMCPEnvVar{
+	return []AcpMCPServer{{Type: "stdio", Name: "dex", Command: a.executable, Args: []string{AcpMCPBridge}, Env: []acpMCPEnvVar{
 		{Name: "DEX_MCP_URL", Value: a.url}, {Name: "DEX_MCP_TOKEN", Value: token},
 	}}}, func() {
 		cancel()
@@ -136,16 +138,13 @@ func (a *AcpMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "An active ACP turn token is required.", http.StatusUnauthorized)
 		return
 	}
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	stop := context.AfterFunc(grant.ctx, cancel) //nolint:contextcheck // Revoke requests when the independent turn context ends.
-	defer stop()
-	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(ctx, acpMCPGrantKey{}, grant.server)))
+	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), acpMCPGrantKey{}, grant.server)))
 }
 
-func (a *AcpMCP) handlerFor(tool acpMCPTool, source TaskContext) mcp.ToolHandler {
-	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		text, err := a.call(ctx, tool, source, req)
+func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source TaskContext) mcp.ToolHandler {
+	return func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		// The SDK masks HTTP request cancellation for the MCP versions this bridge uses.
+		text, err := a.call(turnCtx, tool, source, req)
 		result := new(mcp.CallToolResult)
 		if err != nil {
 			result.SetError(err)
@@ -186,6 +185,9 @@ func (a *AcpMCP) call(ctx context.Context, tool acpMCPTool, source TaskContext, 
 	}
 	if block != "" {
 		return "", errors.New(block)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	return invoke(ctx, source)
 }

@@ -26,6 +26,12 @@ const acpSessionCLI = `#!/bin/sh
 set -eu
 [ "$*" = acp ]
 reply() { printf '%s\n' "$1"; }
+check_mcp_servers() {
+  case "$1" in
+    *'"mcpServers":[]'*|*'"mcpServers":[{'*'"type":"stdio"'*) ;;
+    *) printf '%s\n' '{"jsonrpc":"2.0","id":'"$2"',"error":{"code":-32602,"message":"MCP server requires type: stdio"}}'; return 1 ;;
+  esac
+}
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
 options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"configId":"fast","category":"speed","type":"boolean","currentValue":false},{"configId":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"configId":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
 model=default thinking=low mode=default phase=loaded next=2
@@ -38,6 +44,7 @@ while IFS= read -r request; do
       cwd=${request#*'"cwd":"'}
       cd "${cwd%%'"'*}"
       if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-new; fi
+      check_mcp_servers "$request" "$next" || continue
       printf '%s\n' new >> acp-creation
       if [ -f acp-login-required ]; then
         reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
@@ -52,6 +59,7 @@ while IFS= read -r request; do
     *'"method":"session/resume"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
       if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-resume; fi
+      check_mcp_servers "$request" "$next" || continue
       session=${request#*'"sessionId":"'}
       session=${session%%'"'*}
       [ -f "$session.acp" ]

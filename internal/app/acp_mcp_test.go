@@ -29,8 +29,9 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 
 	// When the CLI opens and resumes its first session, both requests advertise the same grant.
 	first := d.send(t, id, "first")
+	opened := awaitAcpMCP(t, project, "new")
 	active := awaitAcpMCP(t, project, "resume")
-	if opened := awaitAcpMCP(t, project, "new"); opened.Token != active.Token || opened.URL != active.URL {
+	if opened.Token != active.Token || opened.URL != active.URL {
 		t.Fatal("new and resume did not advertise the same turn grant")
 	}
 	client := connectAcpMCP(t, active)
@@ -133,6 +134,7 @@ func awaitAcpMCP(t *testing.T, project, method string) acpMCPCredentials {
 			SessionID string `json:"sessionId"`
 			Servers   []struct {
 				Name    string   `json:"name"`
+				Type    string   `json:"type"`
 				Command string   `json:"command"`
 				Args    []string `json:"args"`
 				Env     []struct {
@@ -150,6 +152,9 @@ func awaitAcpMCP(t *testing.T, project, method string) acpMCPCredentials {
 		t.Fatalf("ACP %s: expected one MCP server, got %d", method, len(p.Params.Servers))
 	}
 	s := p.Params.Servers[0]
+	if s.Type != "stdio" {
+		t.Fatalf("ACP %s: expected MCP server type stdio, got %q", method, s.Type)
+	}
 	exe, err := os.Executable()
 	if err != nil || s.Name != "dex" || s.Command != exe || !slices.Equal(s.Args, []string{"acp-mcp-bridge"}) {
 		t.Fatalf("ACP %s: expected Dex bridge with this executable", method)
