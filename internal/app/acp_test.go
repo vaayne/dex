@@ -17,6 +17,7 @@ import (
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner/runnertest"
 )
 
 const acpProviderID = "fixture-acp"
@@ -374,6 +375,52 @@ func TestUserAcpRoutineKeepsItsSessionWhenTheProjectChanges(t *testing.T) {
 		t.Fatal("routine did not reuse the Dex session")
 	}
 	d.watch(t, moved.SessionID).until(t, "routine handoff in new project", answeredWith("Assistant: loaded: inspect project"))
+}
+
+func TestUserKeepsUpgradedAcpRoutineOnTheSameRunner(t *testing.T) {
+	t.Parallel()
+	// Given a Routine that follows the Bot and has a Runner pinned by the old ACP code.
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	registerAcpProvider(t, d)
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.Provider, bot.ModelID = acpProviderID, "default"
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+	body := map[string]any{
+		"name": "Upgraded ACP routine", "prompt": "inspect project", "session": "reuse", "enabled": true,
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+	}
+	var routine automationInfo
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+	first := d.runNow(t, routine.ID)
+	d.watch(t, first.SessionID).until(t, "first Routine reply", answered("new: inspect project"))
+	settledRoutine(t, d, routine.ID, first.ID)
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "UPDATE sessions SET runner_id = ? WHERE id = ?", "local", first.SessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the Routine runs again on Local, it keeps its session and CLI context.
+	second := d.runNow(t, routine.ID)
+	if second.SessionID != first.SessionID {
+		t.Fatalf("same effective Runner retired session %d for %d", first.SessionID, second.SessionID)
+	}
+	d.watch(t, second.SessionID).until(t, "reused CLI session", answered("loaded: inspect project"))
+	settledRoutine(t, d, routine.ID, second.ID)
+
+	// Then an actual Runner change starts a separate session.
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Remote", "kind": "ssh", "config": map[string]string{"host": "routine.internal", "user": "dev"},
+	}, &remote, http.StatusCreated)
+	d.setModel(t, "echo")
+	body["runnerId"] = remote.ID
+	d.must(t, http.MethodPut, "/api/bots/default/automations/"+routine.ID, body, nil)
+	third := d.runNow(t, routine.ID)
+	if third.SessionID == first.SessionID {
+		t.Fatal("different Runner reused the old session")
+	}
+	d.watch(t, third.SessionID).until(t, "reply on the new Runner", answered("echo: inspect project"))
 }
 
 func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {

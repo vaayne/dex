@@ -105,14 +105,16 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 }
 
 // bindAutomationSession retains the old history when the Runner changes.
-func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, in AutomationInput, ranIn string) (sqlc.Session, error) {
+func bindAutomationSession(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session, in AutomationInput, ranIn string) (sqlc.Session, error) {
 	last, err := q.LastAutomationRunLocation(ctx, conv.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return conv, err
 	}
 	// Old runs without a stored Runner cannot prove that they ran on this Runner.
-	startNew := err == nil && last.RunnerID != ranIn
-	if !startNew && conv.RunnerID != in.RunnerID {
+	startNew := err == nil && (last.RunnerID != ranIn || effectiveRunner(bot, conv.RunnerID) != ranIn)
+	// A previous ACP run may have pinned the same Runner that the Routine inherits.
+	// Preserve the saved selection once the Session has run on that Runner.
+	if err != nil && conv.RunnerID != in.RunnerID {
 		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.RunnerID, ID: conv.ID, BotID: in.BotID})
 		if err != nil {
 			return conv, err
@@ -217,7 +219,7 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		if err != nil {
 			return AutomationInputResult{}, err
 		}
-		if conv, err = bindAutomationSession(ctx, q, conv, in, ranIn); err != nil {
+		if conv, err = bindAutomationSession(ctx, q, bot, conv, in, ranIn); err != nil {
 			return AutomationInputResult{}, err
 		}
 	}
