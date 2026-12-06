@@ -175,8 +175,9 @@ ACP messages accept plain text only. Dex keeps reply text and thinking as
 first streamed. If the CLI rewrites text that Dex already showed, Dex ignores
 the update. Tool cards show the calls that the CLI reports, including their
 status and any output it supplies. Tool cards do not show ACP v1 diff paths.
-The Session transcript keeps these steps after the turn. Dex limits reply text and thinking to 256 KiB each per turn.
-It limits tool input and output to 32 KiB each.
+The Session transcript keeps these steps after the turn. Dex limits reply text
+and thinking to 256 KiB each per turn. It limits tool input and output to 32 KiB
+each.
 The Dex server gives local CLIs the `dex` MCP server when the Session can
 use `task_read` in the native runtime. This is the only tool Dex exposes.
 The stdio bridge uses a bearer token that works only at `/api/acp/mcp` during
