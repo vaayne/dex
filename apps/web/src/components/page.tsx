@@ -102,7 +102,7 @@ export function MenuButton() {
         type="button"
         aria-label={attention ? "Open navigation, Board needs attention" : "Open navigation"}
         onClick={openDrawer}
-        className="relative -ml-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
+        className="relative -ml-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:hidden"
       >
         <Menu size={18} />
         {attention ? (
