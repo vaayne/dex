@@ -33,6 +33,7 @@ var (
 	errAcpTransport  = errors.New("ACP connection ended")
 	errAcpPermission = errors.New("ACP permission denied")
 	errAcpVersion    = errors.New("unsupported ACP protocol or capabilities")
+	errAcpChoice     = errors.New("ACP option is not available")
 )
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
@@ -288,6 +289,22 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 			continue
 		}
 		opt := acpOption(configOptions, selection.category)
+		if opt.ID == "" && (selection.category != "model" || selection.value == "default") {
+			continue
+		}
+		available := false
+		for choice := range opt.choices {
+			if choice.Value == selection.value {
+				available = true
+				break
+			}
+		}
+		if !available {
+			if selection.category == "thought_level" {
+				continue
+			}
+			return fmt.Errorf("%w: %s %q", errAcpChoice, selection.category, selection.value)
+		}
 		var current string
 		if len(opt.CurrentValue) != 0 {
 			if err := json.Unmarshal(opt.CurrentValue, &current); err != nil {
@@ -297,25 +314,19 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 		if current == selection.value {
 			continue
 		}
-		for choice := range opt.choices {
-			if choice.Value != selection.value {
-				continue
-			}
-			var result struct {
-				ConfigOptions []acpConfigOption `json:"configOptions"`
-			}
-			err := p.call(*nextID, "session/set_config_option", map[string]any{
-				"sessionId": sessionID, "configId": opt.ID, "type": "id", "value": selection.value,
-			}, &result, nil)
-			if err != nil {
-				return err
-			}
-			*nextID++
-			// A model change can change the available values for other options.
-			if result.ConfigOptions != nil {
-				configOptions = result.ConfigOptions
-			}
-			break
+		var result struct {
+			ConfigOptions []acpConfigOption `json:"configOptions"`
+		}
+		err := p.call(*nextID, "session/set_config_option", map[string]any{
+			"sessionId": sessionID, "configId": opt.ID, "type": "id", "value": selection.value,
+		}, &result, nil)
+		if err != nil {
+			return err
+		}
+		*nextID++
+		// A model change can change the available values for other options.
+		if result.ConfigOptions != nil {
+			configOptions = result.ConfigOptions
 		}
 	}
 	return nil
@@ -327,6 +338,8 @@ func acpFailure(err error, fallback string) string {
 		return "The ACP CLI requested permission. Dex denied it because this session cannot ask the owner for approval."
 	case errors.Is(err, errAcpVersion):
 		return acpUpgrade
+	case errors.Is(err, errAcpChoice):
+		return err.Error()
 	default:
 		return fallback
 	}
