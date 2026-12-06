@@ -95,7 +95,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	sessionID := turn.session.ID
 	s.signal(sessionID)
 	var revoke func()
-	turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, request)
+	turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, request, turn.pin)
 	defer revoke()
 	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.content, stream,
 		func(ctx context.Context, prior, next int) error {
@@ -195,7 +195,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		}
 		// Slow host and context reads stay outside the control writer. Only the
 		// active native task may claim this input, and it is the only binding writer.
-		pin, err = s.engine.PinAcpTurn(ctx, ref.BotID, target.Cwd)
+		pin, err = s.engine.PinAcpTurn(ctx, ref.BotID, request.Cwd)
 		if err != nil {
 			failure = "The local ACP host or project directory is unavailable."
 			if binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
@@ -211,7 +211,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
 				failure = engine.AcpPreviousProcess
 			case replace || binding.NeedsContext != 0:
-				turn.content = history.Prompt(request.Text)
+				turn.content = history.Prompt(request)
 			default:
 				turn.content = request.Text
 				if request.SystemUpdates != "" {

@@ -60,10 +60,14 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	env := make(map[string]string, len(a.BaseEnv)+len(a.Env))
 	maps.Copy(env, a.BaseEnv)
 	maps.Copy(env, a.Env)
+	defaultCwd := cmp.Or(conv.Cwd, a.Workspace)
+	if project, ok := engine.AcpProjectForTool(ctx); ok {
+		defaultCwd = project.Cwd
+	}
 	row, err := s.background.Start(ctx, background.StartParams{
 		CallKey: r.Key, BotID: conv.BotID, SessionID: conv.ID, SourceRequestID: r.SourceRequestID,
 		Command: a.Command, Wake: a.Wake, Timeout: time.Duration(a.Timeout) * time.Second, Cwd: a.Cwd,
-		DefaultCwd: cmp.Or(conv.Cwd, a.Workspace), Label: a.Label, RunnerID: a.RunnerID, Env: env,
+		DefaultCwd: defaultCwd, Label: a.Label, RunnerID: a.RunnerID, Env: env,
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	})
 	if err != nil {

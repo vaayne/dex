@@ -156,6 +156,14 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if err != nil {
 		return MonitorInfo{}, err
 	}
+	if project, ok := engine.AcpProjectForTool(ctx); script != "" && ok {
+		// Persist the session selection for the normal check at fire time.
+		// An alias is not an exact match for the pinned directory.
+		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
+		if targetEnv != project.RunnerID || !sameProject {
+			return MonitorInfo{}, errors.New("monitor check target does not match this ACP turn; set it in the next turn after selecting the project")
+		}
+	}
 	if err := checkMonitorCapacity(ctx, q, conv.ID); err != nil {
 		return MonitorInfo{}, err
 	}

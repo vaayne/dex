@@ -232,8 +232,13 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, agent *harness.AgentState, keepAcpConfig bool) (string, error) {
 	if input.ACP {
-		if input.Kind != "message" || input.WhenBusy == "steer" || len(input.Attachments) != 0 {
-			return "", fmt.Errorf("%w: ACP accepts only text messages without steering", ErrInvalidInput)
+		switch input.Kind {
+		case "message", "wake", "task_wake", "session_result":
+		default:
+			return "", fmt.Errorf("%w: this input kind is not supported by ACP", ErrInvalidInput)
+		}
+		if input.WhenBusy == "steer" || len(input.Attachments) != 0 {
+			return "", fmt.Errorf("%w: ACP accepts only text inputs without steering", ErrInvalidInput)
 		}
 		if input.Model.ModelID == "" || !a.Catalog.IsACP(input.Model.Provider) {
 			return "", ErrNoModel

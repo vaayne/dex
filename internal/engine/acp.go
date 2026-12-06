@@ -43,6 +43,7 @@ type AcpRequest struct {
 	TaskID                                 int64
 	InputID                                int64
 	Target                                 *AcpTarget
+	Cwd, EntryKind                         string
 	Text, SystemPrompt, InstructionsDigest string
 	SystemUpdates                          string
 	tools                                  map[string]acpMCPTool
@@ -114,7 +115,8 @@ func (a *Bots) configureAcpInput(ctx context.Context, ref Ref, conv harness.Conv
 
 const acpToolInstructions = "Use Bash, Read, Edit, and Write for shell and file work. Dex instructions call these tools bash, read, edit, and write. " +
 	"Dex tools are named mcp__dex__<tool>. For delegation, use mcp__dex__session_*. For background work, use mcp__dex__process_start. " +
-	"For schedules, use mcp__dex__automation_*. Do not set run_in_background in Bash. The CLI process ends with the turn. " +
+	"For session reminders or checks, use mcp__dex__monitor_set. For routines, use mcp__dex__automation_*. " +
+	"Do not set run_in_background in Bash. The CLI process ends with the turn. " +
 	"Use only the tools listed for this turn."
 
 func (a *Bots) acpExtension(botID string, catalog *acpCatalog) *Extension {
@@ -130,12 +132,12 @@ func (a *Bots) acpExtension(botID string, catalog *acpCatalog) *Extension {
 				if err != nil || agent == nil || agent.Model == nil || agent.Cwd == nil || !a.Catalog.IsACP(agent.Model.Provider) {
 					return replacement, nil //nolint:nilerr // PiG discards the replacement when the hook returns an error.
 				}
-				request, err := acpInput(ctx, api)
+				request, err := a.acpInput(ctx, botID, api)
 				if err != nil || request.Target == nil {
 					return replacement, nil //nolint:nilerr // PiG discards the replacement when the hook returns an error.
 				}
 				request.Ref = Ref{BotID: botID, ID: int64(id)}
-				request.Target.Cwd = *agent.Cwd
+				request.Cwd = *agent.Cwd
 				request.SystemPrompt = ai.GetCurrentSystemPrompt(frozen.Messages) + "\n\n" + acpToolInstructions
 				instructions := ""
 				if agent.Instructions != nil {
@@ -152,19 +154,34 @@ func (a *Bots) acpExtension(botID string, catalog *acpCatalog) *Extension {
 	}}
 }
 
-func acpInput(ctx context.Context, api harness.HookApi) (AcpRequest, error) {
-	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
-	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) != 1 || live.Run.First == nil {
+func (a *Bots) acpInput(ctx context.Context, botID string, api harness.HookApi) (AcpRequest, error) {
+	id := api.ConversationId()
+	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
+	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) != 1 {
 		return AcpRequest{}, err
 	}
-	entry, err := api.Entry(ctx, *live.Run.First)
-	if err != nil || entry == nil || entry.Kind != "dex.user" {
+	a.mu.Lock()
+	resource := a.resources[botID]
+	a.mu.Unlock()
+	if resource == nil {
+		return AcpRequest{}, ErrClosed
+	}
+	// Run.First can be a context write that precedes the placed input.
+	sub, err := resource.store.Submission(ctx, live.Run.Inputs[0])
+	if err != nil || sub == nil || sub.ConversationId != id || sub.Entry == nil || sub.RequestId == nil || *sub.RequestId == "" {
+		return AcpRequest{}, err
+	}
+	entry, err := api.Entry(ctx, *sub.Entry)
+	if err != nil || entry == nil || entry.ConversationId != id || !isDexInputEntry(entry.Kind) {
 		return AcpRequest{}, err
 	}
 	m := metadata(entry.Data)
+	if m.ACP == nil || m.RequestID != *sub.RequestId {
+		return AcpRequest{}, nil
+	}
 	for _, message := range entry.Model {
 		if input, ok := message.(ai.UserMessage); ok {
-			return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP, Text: userText(input.Content)}, nil
+			return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP, EntryKind: entry.Kind, Text: userText(input.Content)}, nil
 		}
 	}
 	return AcpRequest{}, nil
