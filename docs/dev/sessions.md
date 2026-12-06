@@ -185,9 +185,15 @@ each.
 For local `claude-agent-acp` and `claude-code-acp`, Dex sends a tool deny list
 on `session/new` and `session/resume`. The list covers Claude's delegation,
 schedule, background, worktree, cross-project, notification, and host-specific
-workflow tools. Claude keeps its normal instructions and settings. Its built-in
-file, shell, and search tools remain available. Use Dex `process_start` for
-background work because the CLI process ends with the turn.
+workflow tools. Dex also appends the Bot's own instructions and a short note
+about Dex tools to the Claude Code preset. It does not add project `AGENTS.md`
+or other Dex prompt sections. Dex saves the Bot instructions with the input at
+admission. Changed instructions apply when a new CLI session starts. Resuming
+an existing CLI session does not replace its instructions.
+
+Claude keeps its own settings. Its built-in file, shell, and search tools
+remain available. Use Dex `process_start` for background work because the CLI
+process ends with the turn.
 
 The Dex server gives local CLIs a `dex` MCP server for the current turn.
 Claude can call its tools as `mcp__dex__<tool>`.
@@ -218,6 +224,7 @@ The local MCP server supports these tools when the native selection permits them
   turn's frozen project as its default. An absolute `cwd` sets the directory
   directly. A relative `cwd` resolves from the frozen project. A Monitor check
   command requires the Session's current Runner and project to match the turn.
+  Use the canonical project path without symbolic links.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its
 response is lost. MCP writes do not have exactly-once delivery. Do not retry a

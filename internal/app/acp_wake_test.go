@@ -150,7 +150,11 @@ func TestUserDelegatesFromAcpAndReceivesEachChildResult(t *testing.T) {
 func TestUserReceivesAcpMonitorWakeFromItsBoundProject(t *testing.T) {
 	t.Parallel()
 	// Given an active ACP grant in the only project that can pass a Monitor check.
-	dir, project, other := t.TempDir(), t.TempDir(), t.TempDir()
+	dir, other := t.TempDir(), t.TempDir()
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: 100 * time.Millisecond})
 	registerAcpProvider(t, d)
 	writeFile(t, filepath.Join(project, "note.txt"), "private check output\n")

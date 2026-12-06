@@ -161,7 +161,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		// An alias is not an exact match for the pinned directory.
 		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
 		if targetEnv != project.RunnerID || !sameProject {
-			return MonitorInfo{}, errors.New("monitor check target does not match this ACP turn; set it in the next turn after selecting the project")
+			return MonitorInfo{}, errors.New("monitor check target does not match this ACP turn; select the canonical project path and set the check in the next turn")
 		}
 	}
 	if err := checkMonitorCapacity(ctx, q, conv.ID); err != nil {

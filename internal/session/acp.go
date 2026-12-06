@@ -240,6 +240,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	pin.Command, pin.RunnerID = provider.Command, target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
+	pin.Instructions = target.Instructions
 	turn.pin = pin
 
 	s.writeMu.Lock()

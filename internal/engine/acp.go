@@ -30,6 +30,7 @@ type AcpTarget struct {
 	Cwd           string   `json:"cwd"`
 	ThinkingLevel string   `json:"thinkingLevel"`
 	Mode          string   `json:"mode"`
+	Instructions  string   `json:"instructions,omitempty"`
 }
 
 // AcpRequest identifies one placed input and its generation task.

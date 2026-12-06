@@ -34,6 +34,10 @@ const acpDisallowedTools = "Agent ListAgents SendMessage " + // Use Dex sessions
 	"EnterWorktree ExitWorktree SendToProject SendToProjectContext PushNotification " + // Use Dex to select projects and send notifications.
 	"Skill McpTaskCheck ReportFindings DesignSync EnterPlanMode ExitPlanMode" // These tools are specific to the Claude host.
 
+const acpClaudeToolNote = "Dex tools are named mcp__dex__<tool>. Use mcp__dex__session_new, mcp__dex__session_send, and mcp__dex__session_fork for delegation. " +
+	"Use mcp__dex__process_start for background commands and Dex automation tools for schedules. " +
+	"Do not use Bash run_in_background. The CLI process ends with the turn."
+
 var (
 	errAcpTransport  = errors.New("ACP connection ended")
 	errAcpPermission = errors.New("ACP permission denied")
@@ -50,6 +54,7 @@ type AcpBinding struct {
 	CreationStarted                        bool
 	ProcessGroup                           int
 	MCPServers                             []AcpMCPServer
+	Instructions                           string
 }
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
@@ -190,6 +195,13 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			params["_meta"] = map[string]any{"claudeCode": map[string]any{
 				"options": map[string]any{"disallowedTools": strings.Fields(acpDisallowedTools)},
 			}}
+			text := acpClaudeToolNote
+			if binding.Instructions != "" {
+				text = binding.Instructions + "\n\n" + text
+			}
+			params["systemPrompt"] = map[string]any{
+				"mode": "append", "content": []map[string]string{{"type": "text", "text": text}},
+			}
 		}
 	}
 	id := binding.ExternalID
