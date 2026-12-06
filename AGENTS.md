@@ -24,6 +24,7 @@ below for product scope and engineering references.
   document per subsystem in `docs/dev/`, such as [Plugins](docs/dev/plugins.md).
 - [Development](docs/dev/development.md): local setup, tasks, tests, and debug.
 - [Releasing](docs/dev/releasing.md): CI shards and release workflow.
+- [Design System](DESIGN.md): Teapot Precision visual language, Bot-First + Board IA, and cross-platform rules.
 - [Web UI](apps/web/AGENTS.md): frontend routes, state, and shadcn conventions.
 
 Follow the [documentation rule](.agents/rules/documentation.md#architecture-docs)
@@ -31,6 +32,7 @@ for design ownership and updates.
 
 ## Skills
 
-Repository skills live in `.agents/skills/`. Run `mise run skills:install` to
+Repository skills live in `.agents/skills/` (including the tracked
+[dex-design](.agents/skills/dex-design/SKILL.md) skill for UI work). Run `mise run skills:install` to
 install the upstream skills. Read a skill when a rule links to it. If a skill
 conflicts with a rule, the rule wins.
