@@ -20,6 +20,7 @@ build:
 licenses:
   allow:
     - github.com/recally-io/dex # First-party code.
+    - github.com/segmentio/asm # NSGo does not classify MIT-0.
     - modernc.org/memory # NSGo does not classify LICENSE-LOGO.
     - modernc.org/sqlite # NSGo does not classify the SQLite public-domain notice.
 
