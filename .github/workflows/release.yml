@@ -81,11 +81,33 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+      # Verify here, not in a later job that can wait for another macOS runner.
+      - name: Verify the Mac app and write its checksum
+        working-directory: .local/release/${{ needs.prepare.outputs.tag }}
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          version=${RELEASE_TAG#v}
+          version=${version%%-*}
+          archive="dex-${version}-macos-arm64.dmg"
+          grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Dex.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/Dex" -verify_arch arm64
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          # Sparkle reads the feed and the key from Info.plist.
+          plutil -extract SUFeedURL raw "$app/Contents/Info.plist" | grep -q '/releases/latest/download/appcast-macos_arm64.xml$'
+          plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist"
+          shasum -a 256 "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: mac-app
           path: |
             .local/release/${{ needs.prepare.outputs.tag }}/*.dmg
+            .local/release/${{ needs.prepare.outputs.tag }}/*.sha256
             .local/release/${{ needs.prepare.outputs.tag }}/appcast-macos_arm64.xml
           include-hidden-files: true
           if-no-files-found: error
@@ -120,25 +142,32 @@ jobs:
           printf '%s' "${KEYSTORE_B64:?Missing release key}" | base64 --decode > "$DEX_ANDROID_KEYSTORE"
           unset KEYSTORE_B64
           mise run android:build "$RELEASE_TAG"
+      # android:build verified the signature, the certificate, the ABI and the version.
+      - name: Verify the appcast and write the checksum
+        working-directory: .local/release/${{ needs.prepare.outputs.tag }}
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          archive="dex-${RELEASE_TAG#v}-android-arm64.apk"
+          grep -F "/$archive\"" appcast-android_arm64.xml | grep -q 'sparkle:edSignature='
+          sha256sum "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: android-app
           path: |
             .local/release/${{ needs.prepare.outputs.tag }}/*.apk
+            .local/release/${{ needs.prepare.outputs.tag }}/*.sha256
             .local/release/${{ needs.prepare.outputs.tag }}/appcast-android_arm64.xml
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
 
-  goreleaser:
-    name: GoReleaser
-    needs: [prepare, check, mac-app, android-app]
+  server:
+    name: Build server
+    needs: prepare
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      actions: read
-      contents: write
+    timeout-minutes: 15
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
@@ -146,95 +175,49 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - name: Ensure release tag exists
-        run: |
-          if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
-            git push origin "$RELEASE_TAG"
-          fi
+      # This tag stays on the runner. The publish job pushes the real tag after the checks pass.
+      - run: git rev-parse -q --verify "refs/tags/$RELEASE_TAG" || git tag "$RELEASE_TAG"
       - uses: jdx/mise-action@v5.4.0
         with:
           install: true
           cache: true
       - run: mise run install
-      - name: Get the Mac app from this workflow run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name mac-app --dir ".local/release/$RELEASE_TAG"
-      - name: Get the verified Android APK from this workflow run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name android-app --dir ".local/release/$RELEASE_TAG"
-      - name: Extract release notes from CHANGELOG.md
-        run: bash .mise/tasks/release/notes "$RELEASE_TAG" > /tmp/release-notes.md
-      # The release is a draft until the smoke tests pass.
-      - name: Run GoReleaser
-        run: goreleaser release --clean --release-notes=/tmp/release-notes.md
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - run: goreleaser release --clean --skip=publish
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: server
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error
+          compression-level: 0
 
-  smoke:
+  # Smoke-test Linux (amd64/arm64) and macOS arm64 on their own platforms. No job runs darwin_amd64.
+  smoke-linux:
     name: Smoke ${{ matrix.target }}
-    needs: [prepare, goreleaser]
-    if: needs.prepare.outputs.should_release == 'true'
-    # Smoke-test Linux (amd64/arm64) and macOS arm64 on their own platforms.
-    # darwin_amd64 is still cross-built by GoReleaser on Ubuntu without waiting on an Intel macOS runner.
+    needs: [prepare, server]
     strategy:
       fail-fast: false
       matrix:
         include:
           - { runner: ubuntu-24.04, target: linux_amd64 }
           - { runner: ubuntu-24.04-arm, target: linux_arm64 }
-          - { runner: macos-26, target: darwin_arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
-    # Only a token with write access can read a draft release.
     permissions:
-      contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-    steps:
+      TARGET: ${{ matrix.target }}
+    steps: &smoke
       - name: Download
         run: |
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "dex_${RELEASE_TAG}_${{ matrix.target }}.tar.gz" \
-            --pattern "dex-agent_${RELEASE_TAG}_${{ matrix.target }}.tar.gz" --pattern checksums.txt
-          grep " dex_${RELEASE_TAG}_${{ matrix.target }}.tar.gz$" checksums.txt | shasum -a 256 -c
-          grep " dex-agent_${RELEASE_TAG}_${{ matrix.target }}.tar.gz$" checksums.txt | shasum -a 256 -c
-          tar -xzf dex_*.tar.gz dex
-          tar -xzf dex-agent_*.tar.gz dex-agent
-      - name: Verify the Android APK from the draft release
-        if: matrix.target == 'linux_amd64'
-        env:
-          ANDROID_CERT_SHA256: ${{ vars.DEX_ANDROID_CERT_SHA256 }}
-        run: |
-          archive="dex-${RELEASE_TAG#v}-android-arm64.apk"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern appcast-android_arm64.xml
-          awk -v name="$archive" '$2 == name' checksums.txt | sha256sum -c -
-          grep -F "/$archive\"" appcast-android_arm64.xml | grep -q 'sparkle:edSignature='
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$archive" | grep -Fx "Signer #1 certificate SHA-256 digest: ${ANDROID_CERT_SHA256:?}"
-      - name: Verify the Mac app from the draft release
-        if: matrix.target == 'darwin_arm64'
-        run: |
-          version=${RELEASE_TAG#v}
-          version=${version%%-*}
-          archive="dex-${version}-macos-arm64.dmg"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern appcast-macos_arm64.xml
-          awk -v name="$archive" '$2 == name' checksums.txt | shasum -a 256 -c
-          grep -F "/$archive\"" appcast-macos_arm64.xml | grep -q 'sparkle:edSignature='
-          mount=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$archive"
-          trap 'hdiutil detach "$mount"' EXIT
-          app="$mount/Dex.app"
-          codesign --verify --deep --strict "$app"
-          lipo "$app/Contents/MacOS/Dex" -verify_arch arm64
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
-          # Sparkle reads the feed and the key from Info.plist.
-          plutil -extract SUFeedURL raw "$app/Contents/Info.plist" | grep -q '/releases/latest/download/appcast-macos_arm64.xml$'
-          plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name server
+          grep " dex_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
+          grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
+          tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
+          tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
       - name: Smoke test
         run: |
           test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
@@ -253,22 +236,82 @@ jobs:
           page="$(curl -fsS http://127.0.0.1:18787/)"
           grep -q '<div id="root">' <<<"$page"
 
-  publish:
-    name: Publish
-    needs: [prepare, smoke]
-    if: needs.prepare.outputs.should_release == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  # A separate job, so that a candidate does not wait for a macOS runner.
+  smoke-mac:
+    name: Smoke darwin_arm64
+    needs: [prepare, server]
+    runs-on: macos-26
+    timeout-minutes: 10
     permissions:
-      contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-    steps:
-      # The apps update from the latest release, so an older maintenance release must not become
-      # latest: the updaters compare build numbers and would install it over a newer version.
+      TARGET: darwin_arm64
+    steps: *smoke
+
+  # A stable release becomes the latest release, and the installed apps read their appcasts from
+  # it. Publish it only when every file is ready.
+  publish-stable:
+    name: Publish stable release
+    needs: [prepare, check, smoke-linux, smoke-mac, mac-app, android-app]
+    if: "!contains(needs.prepare.outputs.tag, '-')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: &publish-permissions
+      actions: read
+      contents: write
+    env: &publish-env
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps: &publish
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Publish the files that are ready
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          names=(--name server)
+          [[ $RELEASE_TAG == *-* ]] || names+=(--name mac-app --name android-app)
+          files="$RUNNER_TEMP/release"
+          gh run download "$GITHUB_RUN_ID" "${names[@]}" --dir "$files"
+          find "$files" -type f -print0 | xargs -0 bash .mise/tasks/release/publish "$RELEASE_TAG"
+
+  # A candidate is never the latest release. Publish its server first and add each app when ready.
+  publish-candidate:
+    name: Publish candidate server
+    needs: [prepare, check, smoke-linux]
+    if: contains(needs.prepare.outputs.tag, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *publish-permissions
+    env: *publish-env
+    steps: *publish
+
+  candidate-android:
+    name: Add Android app to candidate
+    needs: [prepare, publish-candidate, android-app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: *publish-permissions
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      APP: android-app
+    steps: &add-app
       - run: |
-          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-          flags=()
-          [[ $(printf '%s\n' "${latest#v}" "${RELEASE_TAG#v}" | sort -V | tail -1) == "${RELEASE_TAG#v}" ]] || flags=(--latest=false)
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$APP" --dir app
+          gh release upload "$RELEASE_TAG" app/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  candidate-mac:
+    name: Add Mac app to candidate
+    needs: [prepare, publish-candidate, mac-app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: *publish-permissions
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      APP: mac-app
+    steps: *add-app

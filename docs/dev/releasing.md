@@ -73,26 +73,25 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 5. Push the updated release branch. Start
    [Release](../../.github/workflows/release.yml) with
    `gh workflow run release.yml --ref <release-branch>`. The workflow reads the
-   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then runs Full Check and packages the Apple silicon and Android ARM64 apps.
-   Once all three jobs pass, it creates the `v<VERSION>` tag on the tested commit
-   and runs [GoReleaser](../../.goreleaser.yaml) on Ubuntu.
+   branch's `VERSION` and requires a nonempty changelog section for the exact tag. For a stable tag, it also checks `origin/main` for matching notes and a stable version at least as new. It then runs Full Check, builds the server with [GoReleaser](../../.goreleaser.yaml), and packages the Apple silicon and Android ARM64 apps in parallel. See [Publication order](#publication-order).
 6. For fixes that are not yet on `main`, start a separate branch from `main`,
    cherry-pick the fix commits with `git cherry-pick -x`, and open a pull request
    to `main`. Reconcile the notes in step 4 so that these fixes do not appear twice.
 
+### Publication order
+
+[`release:publish`](../../.mise/tasks/release/publish) pushes the `v<VERSION>` tag on the tested commit and creates the GitHub release.
+
+- **Stable release**: the workflow publishes all files together after Full Check, all smoke tests, and both app jobs pass. If one fails, there is no tag and no release.
+- **Release candidate**: the workflow publishes the server after Full Check and the Linux smoke tests pass. It adds each app when that app is ready. It does not wait for the macOS smoke test. If an app job or the macOS smoke test fails, the candidate stays public without that app or with the untested macOS server. For a temporary failure, use **Re-run failed jobs**. For a code fix, publish the next candidate.
+
 ### Release artifacts
 
-GoReleaser builds `dex` for Linux and macOS, x64 and arm64, and uploads a
-draft release with `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for each platform, `checksums.txt`, and the matching release notes from [CHANGELOG.md](../../CHANGELOG.md). GoReleaser builds the
-web UI once and embeds it in each Go binary. Smoke tests start the Linux
-(amd64 and arm64) and macOS arm64 binaries on their own platforms. When all
-smoke tests pass, the workflow publishes the draft. dex reads its version from
-the tag. The workflow also accepts a `v*` tag push. Use the release-branch
-procedure above for planned releases and patches.
+GoReleaser builds `dex_<tag>_<os>_<arch>.tar.gz` and `dex-agent_<tag>_<os>_<arch>.tar.gz` for Linux and macOS on x64 and arm64, and `checksums.txt` for these archives. It builds the web UI once and embeds it in each `dex` binary. It does not publish. Smoke tests start the Linux (amd64 and arm64) and macOS arm64 binaries on their own platforms. The release notes come from [CHANGELOG.md](../../CHANGELOG.md). dex reads its version from the tag, so the build job makes a local tag that it does not push. The workflow also accepts a `v*` tag push. Use the release-branch procedure above for planned releases and patches.
 
-Stable and candidate releases include `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml`. A candidate's disk image has only the stable version in its name, because Apple's short version holds only numbers. GoReleaser adds both files to the draft and includes their SHA-256 in `checksums.txt`. The Mac smoke job downloads them, verifies the checksum and the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and update feed of `Dex.app` before publication. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
+Stable and candidate releases include `dex-<X.Y.Z>-macos-arm64.dmg`, its `.sha256` file, and `appcast-macos_arm64.xml`. A candidate's disk image has only the stable version in its name, because Apple's short version holds only numbers. The Mac job verifies the appcast signature entry, mounts the disk image, and checks the code signature, architecture, version, and update feed of `Dex.app` before it passes the files on. The app uses an ad hoc signature; the release does not need Apple credentials. This workflow does not publish iPhone or simulator builds.
 
-Each release includes `dex-<version>-android-arm64.apk` and `appcast-android_arm64.xml`. GoReleaser includes both in `checksums.txt`. Before it creates the tag, the workflow checks the APK signature, certificate digest, ABI, version name, and build number. Before publication it downloads the APK from the draft and verifies its checksum and signature again.
+Each release includes `dex-<version>-android-arm64.apk`, its `.sha256` file, and `appcast-android_arm64.xml`. The Android job checks the APK signature, certificate digest, ABI, version name, build number, and appcast signature entry before it passes the files on.
 
 Keep the Android distribution key and a recovery copy outside Git. Updates must use the same key. Configure repository secrets `DEX_ANDROID_KEYSTORE_B64` (base64 of a single-key RSA PKCS#12 file) and `DEX_ANDROID_KEYSTORE_PASSWORD` (store and key password). Set the repository variable `DEX_ANDROID_CERT_SHA256` to the signing certificate's lowercase SHA-256 digest without separators. The release task stops if any value is missing or the certificate does not match. It never uses the debug key for release. The release workflow run number supplies the Android `versionCode` and the Mac build number, which the updaters compare; do not reset it across upgrades.
 
