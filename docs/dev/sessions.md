@@ -102,11 +102,12 @@ Dex does not send environment variables. Dex does not use a shell, base URL,
 or API key.
 
 Select **Load models** to check the CLI. Dex requires ACP v2 with session
-support. If the CLI does not support ACP v2, update the CLI or its ACP adapter.
-For example, `claude-agent-acp` 0.114.1-preview.1 supports ACP v2. Update the
-command under the same provider ID to keep existing Session bindings. Automatic
-detection does not change a saved command. A CLI session created with an ACP v1
-adapter might not resume with an ACP v2 adapter.
+support or ACP v1 with `session/resume`. For example, `claude-agent-acp`
+0.114.1-preview.1 supports ACP v2, and `agy` 1.5.24 supports ACP v1 with resume.
+If the CLI does not meet these requirements, update the CLI or its ACP adapter.
+Update the command under the same provider ID to keep existing Session
+bindings. Automatic detection does not change a saved command. A CLI session
+created with an ACP v1 adapter might not resume with an ACP v2 adapter.
 
 With **All models** enabled, saving runs the same check and opens a CLI session
 in a temporary directory on the Runner. Dex reads models, thinking levels,
@@ -126,8 +127,10 @@ uses the Bot's workspace. For Local, the path is
 `workspaces/<bot-id>/workspace` next to the workspace that the agent reports.
 
 A Dex Session keeps one CLI session at a time. Dex starts a new CLI process
-for each turn and calls `session/resume` before it sends a prompt, including
-on the first turn. Dex sends the prompt only when the CLI session is `idle`.
+for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
+including on the first turn. Dex sends the prompt only when the CLI session is
+`idle`. With ACP v1, Dex uses `session/new` options on the first turn. It calls
+`session/resume` on later turns and does not wait for a state update.
 Dex does not request history replay. If the CLI loses a session or cannot
 confirm an answer, send a new message to start another CLI session. If the
 CLI requires login, log in on its Runner first. An offline Machine blocks
@@ -158,19 +161,23 @@ Dex uses one connection for each turn. If that connection ends, Dex does not
 reattach to the CLI. If the outcome of an earlier prompt is unknown, Dex does
 not replay it. Check the project before sending a new message.
 
-Dex waits for the CLI to accept the prompt and for the CLI session to return to
-`idle` from `running` or `requires_action`. The order of the two signals can
-change. Only the `end_turn` stop reason indicates success. A different or
-missing stop reason causes the turn to fail. Dex reports that the prompt was
-not inserted only if the CLI rejects it. If the connection ends or the
-30-minute timeout expires without both signals, Dex reports an unknown outcome.
+With ACP v2, Dex waits for the CLI to accept the prompt and for the session to
+return to `idle` from `running` or `requires_action`. The order of the two
+signals can change. With ACP v1, the `session/prompt` response ends the turn
+and contains the stop reason. Only the `end_turn` stop reason indicates success.
+A different or missing stop reason causes the turn to fail.
+If a prompt returns an RPC error on ACP v2, Dex reports that the CLI did not
+insert the prompt. On ACP v1, Dex reports an unknown outcome. Dex also reports
+an unknown outcome if the connection ends or the 30-minute timeout expires
+before it can confirm the prompt outcome.
 
 ACP messages accept plain text only. Dex keeps reply text and thinking as
 first streamed. If the CLI rewrites text that Dex already showed, Dex ignores
 the update. Tool cards show the calls that the CLI reports, including their
-status and any output it supplies. The Session transcript keeps these steps
-after the turn. Dex limits reply text and thinking to 256 KiB each per turn.
-It limits tool input and output to 32 KiB each.
+status and any output it supplies. Tool cards do not show ACP v1 diff paths.
+The Session transcript keeps these steps after the turn. Dex limits reply text
+and thinking to 256 KiB each per turn. It limits tool input and output to 32 KiB
+each.
 Dex does not run the reported calls. It does not pass its tools or MCP
 servers to the CLI. There is no permission approval UI. If the CLI requests
 approval, Dex denies it and ends the turn.
