@@ -15,7 +15,6 @@ import (
 	"sync"
 	"unicode/utf16"
 
-	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
 	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
@@ -127,7 +126,7 @@ const (
 	memorySearchMax     = 200
 )
 
-func (m *memoryRepo) Extension(botID string, source func(context.Context, durable.ConversationId) (string, error)) *durable.Extension {
+func (m *memoryRepo) Extension(botID string, acpTools AcpTools, source func(context.Context, durable.ConversationId) (string, error)) *durable.Extension {
 	return &durable.Extension{
 		Name: "memory",
 		Sections: []*durable.PromptSection{
@@ -151,7 +150,7 @@ func (m *memoryRepo) Extension(botID string, source func(context.Context, durabl
 				return loadMemory(filepath.Join(m.Dir, "agents", botID, "MEMORY.md"))
 			}},
 		},
-		Tools: m.tools(botID),
+		Tools: m.tools(botID, acpTools),
 	}
 }
 
@@ -162,11 +161,15 @@ type memoryToolAPI struct {
 
 func (a memoryToolAPI) Env() durableenv.ExecutionEnv { return a.env }
 
-func (m *memoryRepo) tools(botID string) []*durable.ToolRegistration {
-	searchTool := &durable.ToolRegistration{
-		Name:        "memory_search",
-		Description: "Search files inside dex's long-term memory folder. Searches shared memory and this bot's agents/<botId>/ files; cannot access .git, symlinks, or other bots' folders.",
-		Parameters: map[string]any{
+func (m *memoryRepo) tools(botID string, acpTools AcpTools) []*durable.ToolRegistration {
+	type searchArgs struct {
+		Query         string `json:"query"`
+		Path          string `json:"path"`
+		CaseSensitive bool   `json:"caseSensitive"`
+		MaxResults    int    `json:"maxResults"`
+	}
+	search := newContextTextTool("memory_search", "Search files inside dex's long-term memory folder. Searches shared memory and this bot's agents/<botId>/ files; cannot access .git, symlinks, or other bots' folders.",
+		map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
 			"required":             []string{"query"},
@@ -176,27 +179,12 @@ func (m *memoryRepo) tools(botID string) []*durable.ToolRegistration {
 				"caseSensitive": map[string]any{"type": "boolean", "description": "Whether matching is case-sensitive (default false)."},
 				"maxResults":    map[string]any{"type": "integer", "minimum": 1, "maximum": memorySearchMax, "description": "Maximum matching lines to return (default 50)."},
 			},
-		},
-		Replay: durable.ReplaySafe,
-		Execute: func(_ context.Context, raw any, _ durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-			args, err := durable.FromJsonValue[struct {
-				Query         string `json:"query"`
-				Path          string `json:"path"`
-				CaseSensitive bool   `json:"caseSensitive"`
-				MaxResults    int    `json:"maxResults"`
-			}](raw)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			text, err := m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}}, nil
-		},
-	}
+		}, true, func(_ context.Context, _ TaskContext, args searchArgs) (string, error) {
+			return m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
+		})
+	native := search.native(func(context.Context, durable.ToolExecutionApi) (TaskContext, error) { return TaskContext{}, nil })
 	return []*durable.ToolRegistration{
-		searchTool,
+		acpTools.Expose(native, search, true),
 		m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe),
 		m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe),
 		m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe),

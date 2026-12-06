@@ -33,12 +33,12 @@ func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 	const id = "bot"
 	runtime := engine.ExtensionRuntime{BotID: id}
 	extensions := append(engine.BuiltInSchemaExtensions(),
-		session.CheckExtension(id, nil), automation.ToolExtension(id, automation.ToolHandlers{}),
-		session.Extension(id, session.Handlers{}), session.ReadExtension(id, session.Handlers{}),
+		session.CheckExtension(id, nil), automation.ToolExtension(id, nil, automation.ToolHandlers{}),
+		session.Extension(id, nil, session.Handlers{}), session.ReadExtension(id, nil, session.Handlers{}),
 		session.WorkLoopExtension(), artifact.Extension(runtime, nil), session.FrontDeskExtension(),
 		session.OutboxExtension(id, session.OutboxTools{}), session.ChildOutboxExtension(id, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
-		session.AskUserExtension(id, nil), bot.ReadExtension(id, bot.Handlers{}), bot.ManageExtension(id, bot.Handlers{}),
-		tasktools.TaskExtension(id, tasktools.TaskTools{}),
+		session.AskUserExtension(id, nil), bot.ReadExtension(id, nil, bot.Handlers{}), bot.ManageExtension(id, nil, bot.Handlers{}),
+		tasktools.TaskExtension(id, nil, tasktools.TaskTools{}),
 		session.ChildExtension(), session.DreamMessageExtension(id, nil), session.RoutineCheckInstructions(),
 	)
 	extensions = append(extensions, pairing.ChannelExtensions(id, pairing.ChannelTools{})...)

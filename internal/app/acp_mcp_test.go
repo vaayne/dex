@@ -3,6 +3,7 @@ package app_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/recally-io/dex/internal/api"
@@ -35,10 +37,6 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 		t.Fatal("new and resume did not advertise the same turn grant")
 	}
 	client := connectAcpMCP(t, active)
-	list, err := client.ListTools(t.Context(), nil)
-	if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "task_read" {
-		t.Fatalf("expected only task_read: %v, %v", list, err)
-	}
 	// Then validated calls read the Task. Invalid arguments return MCP tool errors.
 	for _, args := range []map[string]any{{}, {"id": task.Key, "afterSeq": -1}, {"id": task.Key, "extra": true}} {
 		if result := callAcpTask(t, client, args); !result.IsError {
@@ -64,11 +62,40 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 	finishAcpMCP(t, release, d, second)
 }
 
-func TestUserApprovesOneAcpTaskRead(t *testing.T) {
+func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
+	t.Parallel()
+	// Given a Task with text that contains a value in this Bot's Vault.
+	d := startDex(t, t.TempDir(), "")
+	const value = `acp-vault-"test"-fixture`
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
+		"scope": "agent", "name": "ACP_TEST", "value": value,
+	}, nil)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Fixture " + value}, &task, http.StatusCreated)
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	release := holdAcpMCP(t, project)
+	id := newMachineACPSession(t, d, "", project)
+
+	// When the CLI reads the Task, Dex masks the value before returning the text.
+	turn := d.send(t, id, "Read the fixture")
+	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+	result := callAcpTask(t, client, map[string]any{"id": task.Key})
+	var decoded struct {
+		Title string `json:"title"`
+	}
+	text := acpMCPText(t, result)
+	if err := json.Unmarshal([]byte(text), &decoded); result.IsError || err != nil || decoded.Title != "Fixture [vault:ACP_TEST]" {
+		t.Fatalf("expected a masked Task title, got %q (decode error: %v)", decoded.Title, err)
+	}
+	finishAcpMCP(t, release, d, turn)
+}
+
+func TestUserApprovesOneAcpTaskWrite(t *testing.T) {
 	t.Parallel()
 	// Given an ACP Session whose Task policy asks the Owner.
 	d := startDex(t, t.TempDir(), "")
-	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["task_read"]`, 1)
+	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["task_new"]`, 1)
 	in := api.PluginPackageInput{Package: new(zipForPluginTest(t, manifest, guardScript, false))}
 	var preview struct {
 		Digest      string         `json:"digest"`
@@ -77,20 +104,33 @@ func TestUserApprovesOneAcpTaskRead(t *testing.T) {
 	d.must(t, http.MethodPost, pluginSettings+"/inspect", in, &preview)
 	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: in.Package, Digest: preview.Digest, Permissions: preview.Permissions}, nil)
 	d.must(t, http.MethodPut, pluginSettings+"/guard/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
-	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Approval fixture"}, &task, http.StatusCreated)
 	registerAcpProvider(t, d)
 	project := t.TempDir()
 	release := holdAcpMCP(t, project)
 	id := newMachineACPSession(t, d, "", project)
-	args := map[string]any{"id": task.Key}
+	const title = "Approval fixture"
+	args := map[string]any{"title": title}
+	assertCount := func(want int) {
+		var board api.TaskList
+		d.must(t, http.MethodGet, "/api/tasks", nil, &board)
+		count := 0
+		for _, task := range board.Tasks {
+			if task.Title == title {
+				count++
+			}
+		}
+		if count != want {
+			t.Fatalf("found %d Tasks titled %q, want %d", count, title, want)
+		}
+	}
 
 	// When the CLI calls the tool, it gets an error and the Owner gets a Question.
-	first := d.send(t, id, "first")
+	first := d.send(t, id, "Create a Task")
 	active := awaitAcpMCP(t, project, "resume")
-	if result := callAcpTask(t, connectAcpMCP(t, active), args); !result.IsError || !strings.Contains(acpMCPText(t, result), "asked the Owner") {
+	if result := callAcpTool(t, connectAcpMCP(t, active), "task_new", args); !result.IsError || !strings.Contains(acpMCPText(t, result), "asked the Owner") {
 		t.Fatalf("expected a request for Owner approval: %v", result)
 	}
+	assertCount(0)
 	finishAcpMCP(t, release, d, first)
 	q := d.awaitQuestion(t, id, "open")
 	if err := os.Remove(filepath.Join(project, "acp-mcp-resume")); err != nil {
@@ -98,14 +138,175 @@ func TestUserApprovesOneAcpTaskRead(t *testing.T) {
 	}
 
 	// Then the Owner's answer allows exactly one matching call on the next turn.
-	second := d.answer(t, id, q.ID, "Allow task_read once", http.StatusAccepted)
+	second := d.answer(t, id, q.ID, "Allow task_new once", http.StatusAccepted)
 	next := awaitAcpMCP(t, project, "resume")
 	client := connectAcpMCP(t, next)
-	assertAcpTask(t, client, task)
-	if duplicate := callAcpTask(t, client, args); !duplicate.IsError {
+	if result := callAcpTool(t, client, "task_new", args); result.IsError {
+		t.Fatalf("approved call failed: %s", acpMCPText(t, result))
+	}
+	assertCount(1)
+	if duplicate := callAcpTool(t, client, "task_new", args); !duplicate.IsError {
 		t.Fatal("a second call used the same approval")
 	}
+	assertCount(1)
 	finishAcpMCP(t, release, d, second)
+}
+
+func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"Main", "Web", "Child", "Child with Task", "Automation"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			d := startDex(t, t.TempDir(), "")
+			registerAcpProvider(t, d)
+			project := t.TempDir()
+			release := holdAcpMCP(t, project)
+			start := acpToolListTurn(t, d, kind)
+
+			// Given the tools a native model actually receives for this Session kind.
+			native := start("faux", "tool-names", t.TempDir())()
+			want := slices.DeleteFunc(strings.Split(native, ","), deferredAcpTool)
+			slices.Sort(want)
+			taskRead := kind == "Main" || kind == "Web" || kind == "Child with Task"
+			if !slices.Contains(want, "secret_list") || slices.Contains(want, "task_read") != taskRead {
+				t.Fatalf("unexpected native fixture for %s: %q", kind, native)
+			}
+
+			// When the CLI lists tools, it gets the same set minus the deferred tools.
+			finish := start(acpProviderID, "default", project)
+			client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+			list, err := client.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(list.Tools))
+			for _, tool := range list.Tools {
+				got = append(got, tool.Name)
+				readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+				if tool.Name == "secret_list" && !readOnly || tool.Name == "task_new" && readOnly {
+					t.Errorf("wrong read-only hint for %s", tool.Name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("ACP tools = %v\nwant %v", got, want)
+			}
+			if _, err := release.WriteString("release\n"); err != nil {
+				t.Fatal(err)
+			}
+			finish()
+		})
+	}
+}
+
+func deferredAcpTool(name string) bool {
+	switch name {
+	case "ask_user", "bot_delete", "notify_user", "session_report", "process_start", "monitor_set",
+		"session_new", "session_send", "session_fork", "skill_read", "skill_list", "skill_write", "skill_edit", "skill_delete", "skill_import",
+		"memory_read", "memory_write", "memory_edit", "memory_source_read", "task_dispatch_external", "automation_report",
+		"bash", "read", "write", "edit", "codemode", "tool_search", "deliver_file":
+		return true
+	}
+	return strings.HasPrefix(name, "channel_") || strings.HasPrefix(name, "mcp_server_")
+}
+
+func acpToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, project string) func() string {
+	t.Helper()
+	const prompt = "List tool names"
+	switch kind {
+	case "Main", "Web":
+		return func(provider, model, project string) func() string {
+			id := d.mainSession(t)
+			if kind == "Web" {
+				id = d.newSession(t).ID
+			}
+			path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+			d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": provider, "modelId": model}, nil)
+			d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+			turn := d.send(t, id, prompt)
+			return func() string { return waitAnswer(t, d, turn) }
+		}
+	case "Automation":
+		return func(provider, model, project string) func() string {
+			var bot apiBot
+			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+			bot.Provider, bot.ModelID = provider, model
+			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+			var routine automationInfo
+			d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
+				"name": "Tool catalog", "prompt": prompt, "cwd": project, "timeZone": "UTC", "session": "new", "enabled": true,
+				"schedule": map[string]any{"kind": "daily", "time": "09:00"},
+			}, &routine, http.StatusCreated)
+			run := d.runNow(t, routine.ID)
+			return func() string {
+				settledRoutine(t, d, routine.ID, run.ID)
+				var answer string
+				d.watch(t, run.SessionID).until(t, "Automation answer", func(tr *transcript) bool {
+					for _, entry := range tr.items {
+						if entry.Kind == "assistant" && !tr.running {
+							answer = entry.Text
+							return true
+						}
+					}
+					return false
+				})
+				return answer
+			}
+		}
+	default:
+		d.setModel(t, "tool")
+		parent := d.mainSession(t)
+		var task api.TaskSummary
+		if kind == "Child with Task" {
+			d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Linked Task"}, &task, http.StatusCreated)
+		}
+		return func(provider, model, project string) func() string {
+			args := taskJSON(t, map[string]string{"title": "Tool catalog child", "message": prompt, "provider": provider, "modelId": model, "cwd": project})
+			turn := uuid.NewV7().String()
+			body := map[string]string{"id": turn, "text": "session_new " + args}
+			if task.Id != "" {
+				body["taskId"] = task.Id
+			}
+			d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", parent), body, nil, http.StatusAccepted)
+			var child childRef
+			answer := waitAnswer(t, d, turn)
+			data, ok := strings.CutPrefix(answer, "tool: ")
+			if !ok || json.Unmarshal([]byte(data), &child) != nil || child.ID == "" {
+				t.Fatalf("session_new failed: %s", answer)
+			}
+			return func() string { return waitDoneChildTurns(t, sessionDB(t, d), child.conversation(t), 1)[0].answer }
+		}
+	}
+}
+
+func TestUserChangesProjectForLaterAcpInputs(t *testing.T) {
+	t.Parallel()
+	// Given a local ACP Session with two project directories.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	oldProject, newProject := t.TempDir(), t.TempDir()
+	oldRelease, newRelease := holdAcpMCP(t, oldProject), holdAcpMCP(t, newProject)
+	id := newMachineACPSession(t, d, "", oldProject)
+
+	// When the CLI changes the project, Dex saves the new directory for later inputs.
+	first := d.send(t, id, "Change project")
+	active := awaitAcpMCP(t, oldProject, "resume")
+	result := callAcpTool(t, connectAcpMCP(t, active), "set_project", map[string]any{"path": newProject})
+	if text := acpMCPText(t, result); result.IsError || !strings.Contains(text, "inputs admitted after this change") {
+		t.Fatalf("set_project failed: %s", text)
+	}
+	finishAcpMCP(t, oldRelease, d, first)
+
+	// Then the next input runs in the new directory in a new CLI session.
+	second := d.send(t, id, "Use the new project")
+	next := awaitAcpMCP(t, newProject, "resume")
+	if next.SessionID == active.SessionID {
+		t.Fatal("the CLI session did not change")
+	}
+	finishAcpMCP(t, newRelease, d, second)
+	if got := waitTaskFile(t, filepath.Join(newProject, "acp-prompts")); !strings.Contains(got, "Use the new project") {
+		t.Fatalf("new project did not receive the second input: %q", got)
+	}
 }
 
 func holdAcpMCP(t *testing.T, project string) *os.File {
@@ -219,7 +420,12 @@ func connectAcpMCP(t *testing.T, c acpMCPCredentials) *mcp.ClientSession {
 
 func callAcpTask(t *testing.T, session *mcp.ClientSession, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
-	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "task_read", Arguments: args})
+	return callAcpTool(t, session, "task_read", args)
+}
+
+func callAcpTool(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatal(err)
 	}

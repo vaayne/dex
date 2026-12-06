@@ -342,9 +342,6 @@ func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
 
 	// When a native parent creates an ACP child, the result returns to the parent.
 	project := t.TempDir()
-	if err := os.WriteFile(filepath.Join(project, "acp-capture-mcp"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	var child childRef
 	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
 		"title": "ACP child", "message": "child", "provider": acpProviderID, "modelId": "default", "cwd": project,
@@ -352,11 +349,6 @@ func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
 	rows := waitResults(t, taskResultDB(t, dir), parent, 1)
 	if body := resultBody(t, rows[0].content); body["session"] != child.ID || body["answer"] != "new: child" {
 		t.Fatalf("ACP child result: %v", body)
-	}
-	// Then a child without a Task has no Dex MCP server to call.
-	data, err := os.ReadFile(filepath.Join(project, "acp-mcp-new"))
-	if err != nil || !strings.Contains(string(data), `"mcpServers":[]`) {
-		t.Fatalf("an unlinked child must have an empty MCP server list: %v", err)
 	}
 }
 

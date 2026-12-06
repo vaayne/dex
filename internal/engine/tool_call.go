@@ -78,11 +78,25 @@ func JSONTool[A, R any](botID, name, description string, schema map[string]any, 
 type ContextJSONTool struct {
 	name, description string
 	schema            map[string]any
+	jsonResult        bool
 	decode            func(any) (func(context.Context, TaskContext) (string, error), error)
 }
 
 // NewContextJSONTool binds a typed handler for native and explicitly allowed ACP calls.
 func NewContextJSONTool[A, R any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) ContextJSONTool {
+	tool := newContextTextTool(name, description, schema, present, func(ctx context.Context, source TaskContext, args A) (string, error) {
+		result, err := invoke(ctx, source, args)
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(result)
+		return string(data), err
+	})
+	tool.jsonResult = true
+	return tool
+}
+
+func newContextTextTool[A any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (string, error)) ContextJSONTool {
 	return ContextJSONTool{name: name, description: description, schema: schema, decode: func(raw any) (func(context.Context, TaskContext) (string, error), error) {
 		if !present {
 			return nil, errors.New("session service is unavailable")
@@ -92,18 +106,23 @@ func NewContextJSONTool[A, R any](name, description string, schema map[string]an
 			return nil, err
 		}
 		return func(ctx context.Context, source TaskContext) (string, error) {
-			result, err := invoke(ctx, source, args)
-			if err != nil {
-				return "", err
-			}
-			data, err := json.Marshal(result)
-			return string(data), err
+			return invoke(ctx, source, args)
 		}, nil
 	}}
 }
 
 // Native registers this tool with the native engine.
 func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
+	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
+		requestID, err := taskSource(ctx, api)
+		if err != nil {
+			return TaskContext{}, err
+		}
+		return TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, nil
+	})
+}
+
+func (t ContextJSONTool) native(sourceFor func(context.Context, durable.ToolExecutionApi) (TaskContext, error)) *durable.ToolRegistration {
 	return &durable.ToolRegistration{
 		Name: t.name, Description: t.description, Parameters: t.schema, Replay: durable.ReplaySafe,
 		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
@@ -111,11 +130,10 @@ func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			requestID, err := taskSource(ctx, api)
+			source, err := sourceFor(ctx, api)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			source := TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}
 			text, err := invoke(ctx, source)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err

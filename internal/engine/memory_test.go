@@ -18,7 +18,7 @@ func TestUserMemoryRecoversChangesAndRefreshesPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	from := "dex:a/chat/one"
-	ext := repo.Extension("a", func(context.Context, durable.ConversationId) (string, error) { return from, nil })
+	ext := repo.Extension("a", nil, func(context.Context, durable.ConversationId) (string, error) { return from, nil })
 	if err := os.WriteFile(filepath.Join(repo.Dir, "MEMORY.md"), []byte("remember today"), 0600); err != nil {
 		t.Fatal(err)
 	}

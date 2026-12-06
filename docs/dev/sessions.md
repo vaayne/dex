@@ -178,16 +178,61 @@ status and any output it supplies. Tool cards do not show ACP v1 diff paths.
 The Session transcript keeps these steps after the turn. Dex limits reply text
 and thinking to 256 KiB each per turn. It limits tool input and output to 32 KiB
 each.
-The Dex server gives local CLIs the `dex` MCP server when the Session can
-use `task_read` in the native runtime. This is the only tool Dex exposes.
+The Dex server gives local CLIs a `dex` MCP server for the current turn.
+Dex starts with the Bot's native default extensions and applies the additions
+and removals for the input. Only tools with an ACP registration are available.
 The stdio bridge uses a bearer token that works only at `/api/acp/mcp` during
-one turn. Dex validates tool arguments and applies the same tool policies and
-Owner approvals as it does for native calls. The bridge uses the MCP
-`initialize` handshake through protocol version `2025-11-25`. Outbound
-Runners, catalog probes, and the embedded App do not receive the bridge.
+one turn. Dex validates arguments and applies the native tool policies, source
+checks, and Owner approvals. Dex masks Vault values in result text and errors.
+The bridge uses the MCP `initialize` handshake through protocol version
+`2025-11-25`. Catalog probes and the embedded App do not receive the bridge.
 
-Dex still denies ACP permission requests and ends the turn. A CLI that
-requires this ACP permission exchange cannot use the Dex MCP tool.
+The local MCP server supports these tools when the native selection permits them:
+
+- Tasks: `task_read`, `task_post`, `task_split`, `task_assign`, `task_my_workload`,
+  `task_list`, `task_new`, `task_update`, `task_review`. A child with a Task has
+  only `task_read` and `task_post`. A child without a Task has no Task tools.
+- Sessions and projects: `session_list`, `session_read`, `session_search`,
+  `session_stop`, `runner_list`, `set_project`. A project change applies to inputs
+  admitted after the change. The active CLI keeps its current directory.
+- Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
+  `secret_list`, `memory_search`.
+- Automation management: `automation_list`, `automation_get`, `automation_create`,
+  `automation_update`, `automation_run`. This does not add ACP run reporting.
+- Processes and Monitors: `process_list`, `process_stop`, `monitor_list`,
+  `monitor_cancel`.
+
+Dex gives each MCP call a new operation key. A write can succeed even if its
+response is lost. MCP writes do not have exactly-once delivery. Do not retry a
+write automatically. If the outcome is unknown, check the stored object or
+receipt before you call the tool again.
+
+Dex still denies ACP permission requests and ends the turn. This exchange is
+separate from the Dex Owner approval for an MCP tool call.
+
+The following tools and runtimes are outside the local MCP catalog:
+
+- `ask_user` and `bot_delete`: they must end the turn after they record an approval or question.
+- `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
+- `session_report`: final reports require turn control.
+- `process_start` and `monitor_set`: ACP does not consume the wake inputs they can produce.
+- `session_new`, `session_send`, and `session_fork`: ACP parents cannot consume child results.
+- `channel_*`: ACP tool cards do not hide sensitive arguments for these tools.
+- `skill_write`, `skill_edit`, and `skill_delete`: they require change notifications and skill history commits.
+- `skill_import`: it requires source file access and the skill write follow-up steps.
+- `memory_write` and `memory_edit`: ACP settlement does not commit memory history.
+- `memory_read` and `skill_read`: these tools can return images, which the bridge does not support.
+- `skill_list`: it uses the native Session skill environment to list paths.
+- `mcp_server_*`: server management needs Bot reload and configuration masking support.
+- `task_dispatch_external`: it requires an Outbound Runner.
+- `automation_report`: the ACP prompt does not supply the required reporting instructions.
+- User MCP tools: their results require separate OAuth masking and content handling.
+- Plugin tools: permission checks require a native tool call to pin the plugin.
+- Remote Runners: they do not have a bridge that can reach the Dex endpoint.
+- PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
+- PiG `codemode` and `tool_search`: they depend on the native tool runtime.
+- `memory_source_read`: it applies only to Dream sessions.
+- `deliver_file`: it is a legacy native tool.
 
 ## Web notifications
 

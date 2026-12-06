@@ -162,12 +162,12 @@ type TaskDetail struct {
 	HasMore         bool               `json:"hasMore"`
 }
 
-func TaskExtension(botID string, handlers TaskTools) *durable.Extension {
-	return taskExtension(botID, handlers, false)
+func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durable.Extension {
+	return taskExtension(botID, acp, handlers, false)
 }
 
-func ChildTaskExtension(botID string, handlers TaskTools) *durable.Extension {
-	return taskExtension(botID, handlers, true)
+func ChildTaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durable.Extension {
+	return taskExtension(botID, acp, handlers, true)
 }
 
 func taskIDSchema() map[string]any {
@@ -178,8 +178,7 @@ func taskEnum(values ...string) map[string]any {
 	return map[string]any{"type": "string", "enum": values}
 }
 
-// ReadTool supplies the same handler and schema to native and ACP tool calls.
-func ReadTool(handlers TaskTools) engine.ContextJSONTool {
+func readTool(handlers TaskTools) engine.ContextJSONTool {
 	return engine.NewContextJSONTool("task_read", "Read Task details and Timeline entries. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. Use includeUpstream for a compact read of the direct parent and dependencies. External entries have no text.",
 		engine.ObjectSchema([]string{"id"}, map[string]any{
 			"includeUpstream": map[string]any{"type": "boolean"},
@@ -189,16 +188,16 @@ func ReadTool(handlers TaskTools) engine.ContextJSONTool {
 		}), handlers.Read != nil, handlers.Read)
 }
 
-func taskExtension(botID string, handlers TaskTools, child bool) *durable.Extension {
+func taskExtension(botID string, acp engine.AcpTools, handlers TaskTools, child bool) *durable.Extension {
 	str := map[string]any{"type": "string", "minLength": 1}
 	id := taskIDSchema()
 	enum := taskEnum
 	statuses := []string{"backlog", "ready", "in_progress", "in_review", "done", "cancelled"}
 	tags := enum("brief", "decision", "handoff", "update")
 	tools := []*durable.ToolRegistration{
-		ReadTool(handlers).Native(botID),
-		engine.JSONTool(botID, "task_post", "Add a Timeline entry to a Task on a user turn, Task wake, or child Session result. The default kind is note. Use kind artifact for a Task deliverable note or reference. To publish a file for the entry, use notify_user with path and publishOnly=true.",
-			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post),
+		readTool(handlers).AcpNative(botID, acp, true),
+		engine.NewContextJSONTool("task_post", "Add a Timeline entry to a Task on a user turn, Task wake, or child Session result. The default kind is note. Use kind artifact for a Task deliverable note or reference. To publish a file for the entry, use notify_user with path and publishOnly=true.",
+			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
 	}
 	if child {
 		return &durable.Extension{Name: "child-tasks", Tools: tools, Sections: []*durable.PromptSection{
@@ -214,33 +213,33 @@ func taskExtension(botID string, handlers TaskTools, child bool) *durable.Extens
 				"id": id, "harness": enum("claude-code", "codex", "opencode", "custom"), "workspace": str,
 				"command": str, "server": str, "resume": str, "externalSessionId": str,
 			}), handlers.Dispatch != nil, handlers.Dispatch),
-		engine.JSONTool(botID, "task_split", "Create a subtask of a user-authorized Task from its Assignee's Main. Dependencies must be siblings. Delegation to another Bot defaults to review by this Bot.",
+		engine.NewContextJSONTool("task_split", "Create a subtask of a user-authorized Task from its Assignee's Main. Dependencies must be siblings. Delegation to another Bot defaults to review by this Bot.",
 			engine.ObjectSchema([]string{"parentId", "title"}, map[string]any{
 				"parentId": id, "title": str, "assigneeBotId": str, "note": str, "status": enum(statuses[:3]...),
 				"dependsOn": map[string]any{"type": "array", "items": id}, "reviewer": reviewer,
-			}), handlers.Split != nil, handlers.Split),
-		engine.JSONTool(botID, "task_assign", "Hand off an open Task from Main. The Task changes Assignee, but its existing Sessions keep their parents.",
+			}), handlers.Split != nil, handlers.Split).AcpNative(botID, acp, false),
+		engine.NewContextJSONTool("task_assign", "Hand off an open Task from Main. The Task changes Assignee, but its existing Sessions keep their parents.",
 			engine.ObjectSchema([]string{"id", "assigneeBotId"}, map[string]any{
 				"id": id, "assigneeBotId": str, "note": str, "reviewer": reviewer,
-			}), handlers.Assign != nil, handlers.Assign),
-		engine.JSONTool(botID, "task_my_workload", "List open Tasks where this Bot is the Assignee or Reviewer. Tasks awaiting your review come first.",
-			engine.ObjectSchema(nil, map[string]any{}), handlers.Workload != nil, handlers.Workload),
-		engine.JSONTool(botID, "task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",
-			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List),
-		engine.JSONTool(botID, "task_new", "Create a Task on the Owner's Board. It does not start a Session. Use it only when the user asks to track the work or agrees to it. The default status is ready.",
-			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "status": enum(statuses[:3]...)}), handlers.New != nil, handlers.New),
-		engine.JSONTool(botID, "task_update", "Change a Task; omitted fields stay. Assignee Main sets status on user turns or Task wakes, or only done/in_review on a done child turn result (not session_report); lifecycle rules apply. Only the Owner cancels or reopens.",
+			}), handlers.Assign != nil, handlers.Assign).AcpNative(botID, acp, false),
+		engine.NewContextJSONTool("task_my_workload", "List open Tasks where this Bot is the Assignee or Reviewer. Tasks awaiting your review come first.",
+			engine.ObjectSchema(nil, map[string]any{}), handlers.Workload != nil, handlers.Workload).AcpNative(botID, acp, true),
+		engine.NewContextJSONTool("task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",
+			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
+		engine.NewContextJSONTool("task_new", "Create a Task on the Owner's Board. It does not start a Session. Use it only when the user asks to track the work or agrees to it. The default status is ready.",
+			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "status": enum(statuses[:3]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
+		engine.NewContextJSONTool("task_update", "Change a Task; omitted fields stay. Assignee Main sets status on user turns or Task wakes, or only done/in_review on a done child turn result (not session_report); lifecycle rules apply. Only the Owner cancels or reopens.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id": id, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status":  enum(statuses...),
 				"session": map[string]any{"type": "string", "minLength": 1, "description": "The ID of a direct child Session. It can belong to another Bot."},
 				"primary": map[string]any{"type": "boolean", "description": "Make the linked Session primary. Requires session."},
-			}), handlers.Update != nil, handlers.Update),
-		engine.JSONTool(botID, "task_review", "Review a Task as its Bot Reviewer. For approve, give the current reviewSeq from task_read. For request_changes, give a note.",
+			}), handlers.Update != nil, handlers.Update).AcpNative(botID, acp, false),
+		engine.NewContextJSONTool("task_review", "Review a Task as its Bot Reviewer. For approve, give the current reviewSeq from task_read. For request_changes, give a note.",
 			engine.ObjectSchema([]string{"id", "decision"}, map[string]any{
 				"id": id, "decision": enum("approve", "request_changes"),
 				"reviewSeq": map[string]any{"type": "integer", "minimum": 1}, "note": str,
-			}), handlers.Review != nil, handlers.Review),
+			}), handlers.Review != nil, handlers.Review).AcpNative(botID, acp, false),
 	)
 	text := taskRules
 	return &durable.Extension{Name: "tasks", Tools: tools, Sections: []*durable.PromptSection{

@@ -2,12 +2,10 @@ package automation
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 
 	"github.com/recally-io/dex/internal/engine"
 
-	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
 )
@@ -85,7 +83,7 @@ type ToolHandlers struct {
 	Run    func(context.Context, engine.TaskContext, string) (ToolRun, error)
 }
 
-func ToolExtension(botID string, handlers ToolHandlers) *engine.Extension {
+func ToolExtension(botID string, acp engine.AcpTools, handlers ToolHandlers) *engine.Extension {
 	str := func() map[string]any { return map[string]any{"type": "string"} }
 	variant := func(kind string, props map[string]any, required ...string) map[string]any {
 		props["kind"] = map[string]any{"type": "string", "enum": []string{kind}}
@@ -106,29 +104,11 @@ func ToolExtension(botID string, handlers ToolHandlers) *engine.Extension {
 	update := map[string]any{"type": "object", "properties": updateProps, "required": []string{"id"}, "additionalProperties": false}
 	idSchema := map[string]any{"type": "object", "properties": map[string]any{"id": str()}, "required": []string{"id"}, "additionalProperties": false}
 	var tools []*durable.ToolRegistration
-	add := func(name, desc string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) {
-		tools = append(tools, &durable.ToolRegistration{Name: name, Description: desc, Parameters: schema, Replay: durable.ReplaySafe, Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
-			request, err := invocation.Source(ctx)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			args, err := durable.FromJsonValue[ToolPatch](raw)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			result, err := invoke(ctx, engine.TaskContext{BotID: botID, ConversationID: invocation.ConversationID(), SourceRequestID: request, Key: invocation.Key()}, args)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			data, err := json.Marshal(result)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: string(data)}}}, nil
-		})})
+	add := func(readOnly bool, name, desc string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) {
+		tools = append(tools, engine.NewContextJSONTool(name, desc, schema, true, invoke).AcpNative(botID, acp, readOnly))
 	}
 	unavailable := errors.New("automation service is unavailable")
-	add("automation_list", "List this bot's automations and latest results. Resolve an existing automation before changing it.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {
+	add(true, "automation_list", "List this bot's automations and latest results. Resolve an existing automation before changing it.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {
 		if handlers.List == nil {
 			return nil, unavailable
 		}
@@ -137,25 +117,25 @@ func ToolExtension(botID string, handlers ToolHandlers) *engine.Extension {
 			Automations []ToolInfo `json:"automations"`
 		}{rows}, err
 	})
-	add("automation_get", "Read an existing automation, recent run results, and chatId transcript references.", idSchema, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(true, "automation_get", "Read an existing automation, recent run results, and chatId transcript references.", idSchema, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Get == nil {
 			return nil, unavailable
 		}
 		return handlers.Get(ctx, c, a.ID)
 	})
-	add("automation_create", "Create an automation only when the user requests one. Defaults: enabled, new session, current conversation directory. Return the saved schedule and next execution times.", create, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_create", "Create an automation only when the user requests one. Defaults: enabled, new session, current conversation directory. Return the saved schedule and next execution times.", create, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Create == nil {
 			return nil, unavailable
 		}
 		return handlers.Create(ctx, c, a)
 	})
-	add("automation_update", "Partially update an existing automation. Use enabled=false to pause, enabled=true to resume. Omitted fields stay unchanged. Resolve its ID with automation_list/automation_get; never recreate it.", update, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_update", "Partially update an existing automation. Use enabled=false to pause, enabled=true to resume. Omitted fields stay unchanged. Resolve its ID with automation_list/automation_get; never recreate it.", update, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Update == nil {
 			return nil, unavailable
 		}
 		return handlers.Update(ctx, c, a)
 	})
-	add("automation_run", "Run an existing automation now when the user requests it, including a paused automation. Does not change its schedule. Inspect returned status and reason.", idSchema, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
+	add(false, "automation_run", "Run an existing automation now when the user requests it, including a paused automation. Does not change its schedule. Inspect returned status and reason.", idSchema, func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 		if handlers.Run == nil {
 			return nil, unavailable
 		}

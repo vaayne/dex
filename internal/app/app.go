@@ -243,9 +243,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	gate := toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions })
 	var acpMCP *engine.AcpMCP
 	if cfg.AcpMCPURL != "" {
-		acpMCP, err = engine.NewAcpMCP(cfg.AcpMCPURL, cfg.AcpTimeout, gate, inputExtensions,
-			engine.AcpReadTool{Tool: tasktools.ReadTool(taskTools), Extensions: []string{"tasks", "child-tasks"}},
-		)
+		acpMCP, err = engine.NewAcpMCP(cfg.AcpMCPURL, cfg.AcpTimeout, gate)
 		if err != nil {
 			cancel()
 			jobs.Close()
@@ -290,7 +288,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
 				session.FrontDeskExtension(), session.OutboxExtension(id, outbox), session.ChildOutboxExtension(id, outbox),
-				session.AskUserExtension(id, sessions.ToolAskUser), bot.ReadExtension(id, botHandlers), bot.ManageExtension(id, botHandlers),
+				session.AskUserExtension(id, sessions.ToolAskUser), bot.ReadExtension(id, rt.AcpTools, botHandlers), bot.ManageExtension(id, rt.AcpTools, botHandlers),
 			}
 			optional = append(optional, pairing.ChannelExtensions(id, pairing.ChannelTools{
 				Read: func(ctx context.Context, c engine.TaskContext, view, bot string) (any, error) {
@@ -304,18 +302,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			mainTaskTools.Dispatch = func(ctx context.Context, c engine.TaskContext, args tasktools.DispatchArgs) (tasktools.DispatchResult, error) {
 				return taskToolService.DispatchExternal(ctx, c, args, rt, sessions.ToolProcessStart)
 			}
-			optional = append(optional, tasktools.TaskExtension(id, mainTaskTools), session.ChildExtension(),
-				tasktools.ChildTaskExtension(id, taskTools),
+			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(),
+				tasktools.ChildTaskExtension(id, rt.AcpTools, taskTools),
 				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
 				session.ArtifactPublishingExtension(id, outbox))
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, sessions.ToolReportCheck)},
 					"vault": {
-						automation.ToolExtension(id, automation.ToolHandlers{
+						automation.ToolExtension(id, rt.AcpTools, automation.ToolHandlers{
 							List: routineTools.List, Get: routineTools.Get, Create: routineTools.Create, Update: routineTools.Update, Run: routineTools.Run,
 						}),
-						session.Extension(id, sessionHandlers), session.ReadExtension(id, sessionHandlers),
+						session.Extension(id, rt.AcpTools, sessionHandlers), session.ReadExtension(id, rt.AcpTools, sessionHandlers),
 						session.MonitorExtension(rt, session.MonitorTools{
 							StartProcess: sessions.ToolProcessStart, ListProcesses: sessions.ToolProcessList, StopProcess: sessions.ToolProcessStop,
 							Set: sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Cancel: sessions.ToolMonitorCancel,

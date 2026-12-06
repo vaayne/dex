@@ -101,7 +101,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		if err == nil {
 			input.Origin = turn.origin
 			var revoke func()
-			turn.pin.MCPServers, revoke = s.acpMCP.Grant(ctx, input, engine.TaskContext{
+			turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, engine.TaskContext{
 				BotID: request.Ref.BotID, ConversationID: request.Ref.ID,
 				SourceRequestID: id, RunInputIDs: []string{id},
 			})
