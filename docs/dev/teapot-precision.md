@@ -1,9 +1,8 @@
 # Teapot Precision
 
-Teapot Precision applies one warm taupe theme to the workspace and the native
-surfaces around it. Use high-contrast text and one sage accent for primary
-actions and focus. Use status colors for status. Keep one workspace UI
-across all hosts.
+[Teapot Precision](../../DESIGN.md) defines the visual rules for the shared
+workspace and its native surfaces. This guide maps the work to source files
+and shows which checks each host can run.
 
 ## Starting point
 
@@ -37,22 +36,15 @@ it does not demonstrate read state or selection.
 
 ## File map and change order
 
-1. **Design rules.** Put the visual rules in `DESIGN.md`. Put review steps in
-   `.agents/skills/dex-design/SKILL.md` and link them from both `AGENTS.md`
-   files. The skill is private to this project; the installer handles only
-   the ignored upstream skills. Cover alignment, extreme states, keyboard and
-   focus, chat and tools, Board, Quick Ask, and connection states. Use system
-   sans with tight headings. Reserve JetBrains Mono for commands, tool
-   arguments, logs, code, and timestamps. Use tabular figures for aligned
-   numbers, compact desktop controls, and 44 × 44 CSS px mobile targets.
+1. **Design rules.** Both `AGENTS.md` files link to the visual rules and the
+   [Dex Design checklist](../../.agents/skills/dex-design/SKILL.md). Git tracks
+   the checklist with this project. The installer handles only the ignored
+   upstream skills.
 2. **Theme and host.** Add mise generation and drift tasks. Generate Web CSS
    and `apps/native/internal/theme/tokens_gen.go` from `dex-teapot.json`.
-   Keep `styles.css` responsible for shared layout. Use `background`, `card`,
-   and `popover` for the canvas, surface, and elevated layer. Use quiet 1 px
-   borders. Do not add nested cards, decorative gradients, or token aliases.
-   Use the stock font and radius scales. Do not add palette utilities, raw
-   colors in components, arbitrary pixel sizes, or lint exceptions. Update
-   `workspace-settings.tsx`, `native-host.ts`, `host.go`, and the WebView
+   Keep `styles.css` responsible for shared layout. Follow the visual rules
+   and the [Web component rules](../../apps/web/AGENTS.md#components-and-theme).
+   Update `workspace-settings.tsx`, `native-host.ts`, `host.go`, and the WebView
    adapters for `data-host`, `data-window-focused`, and native inset and
    keyboard variables. Apply the same light, dark, or system appearance to
    the host and WebView. Keep the transport and origin checks. Update the

@@ -25,6 +25,7 @@ below for product scope and engineering references.
 - [Development](docs/dev/development.md): local setup, tasks, tests, and debug.
 - [Releasing](docs/dev/releasing.md): CI shards and release workflow.
 - [Web UI](apps/web/AGENTS.md): frontend routes, state, and shadcn conventions.
+- [Teapot Precision](DESIGN.md): visual rules for Web and native UI.
 
 Follow the [documentation rule](.agents/rules/documentation.md#architecture-docs)
 for design ownership and updates.
@@ -34,3 +35,6 @@ for design ownership and updates.
 Repository skills live in `.agents/skills/`. Run `mise run skills:install` to
 install the upstream skills. Read a skill when a rule links to it. If a skill
 conflicts with a rule, the rule wins.
+
+Use the project-local [Dex Design skill](.agents/skills/dex-design/SKILL.md)
+when you change or review the UI.

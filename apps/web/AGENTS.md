@@ -119,6 +119,9 @@ Do not notify for initial data. See the
 
 ## Components and theme
 
+Follow [Teapot Precision](../../DESIGN.md) for visual rules. Use the
+[Dex Design skill](../../.agents/skills/dex-design/SKILL.md) to review UI changes.
+
 Compose the stock shadcn components in `src/components/ui/` in domain
 components. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
