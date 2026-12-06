@@ -251,8 +251,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		},
 		AcpTimeout: cfg.AcpTimeout,
 		AcpRunners: envs.Runners(),
-		AcpTurn: func(ctx context.Context, ref engine.Ref, requestID string, stream engine.AcpStream) (string, string) {
-			return sessions.RunAcpTurn(ctx, ref, requestID, stream)
+		AcpTurn: func(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (string, string) {
+			return sessions.RunAcpTurn(ctx, request, stream)
 		},
 		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard) },
 		FakeModel:          cfg.FakeModel,

@@ -363,8 +363,8 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 }
 
 const createFork = `-- name: CreateFork :one
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode
 `
 
@@ -375,6 +375,7 @@ type CreateForkParams struct {
 	ModelProvider string        `json:"model_provider"`
 	ModelID       string        `json:"model_id"`
 	ThinkingLevel string        `json:"thinking_level"`
+	AcpMode       string        `json:"acp_mode"`
 	Cwd           string        `json:"cwd"`
 	RunnerID      string        `json:"runner_id"`
 	ExecutionID   sql.NullInt64 `json:"execution_id"`
@@ -393,6 +394,7 @@ func (q *Queries) CreateFork(ctx context.Context, arg CreateForkParams) (Session
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.ThinkingLevel,
+		arg.AcpMode,
 		arg.Cwd,
 		arg.RunnerID,
 		arg.ExecutionID,

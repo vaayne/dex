@@ -15,11 +15,11 @@ import (
 	"github.com/recally-io/dex/internal/runner"
 )
 
-// ErrAcpLocked rejects changes that can break the CLI session binding.
-var ErrAcpLocked = errors.New("this session is locked to its ACP provider; start a new session to change the binding")
-
 // ErrAcpRunner rejects ACP input on a Runner other than the provider's Runner.
 var ErrAcpRunner = errors.New("local ACP providers require the local Runner")
+
+// ErrAcpAction rejects actions that cannot start an ACP turn without a new message.
+var ErrAcpAction = errors.New("switch to an API model to continue or compact this session")
 
 type acpRunnerMismatchError string
 
@@ -30,40 +30,25 @@ const acpNotRun = "Local ACP did not run this input."
 
 var errAcpNotRun = errors.New("ACP turn not claimed")
 
-func lockedProvider(ctx context.Context, q *sqlc.Queries, id int64) (string, error) {
-	binding, err := q.GetAcpBinding(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return binding.ProviderID, err
-}
-
-func requireAcpUnlocked(ctx context.Context, q *sqlc.Queries, id int64) error {
-	provider, err := lockedProvider(ctx, q, id)
-	if err == nil && provider != "" {
-		return ErrAcpLocked
-	}
-	return err
-}
-
 func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session) (engine.Options, error) {
 	options := sessionOptions(bot, conv)
-	provider, err := lockedProvider(ctx, q, conv.ID)
-	if err != nil {
-		return options, err
+	p, err := q.GetProvider(ctx, options.Model.Provider)
+	options.ACP = p.Api == "acp"
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
 	}
-	if provider != "" && provider != options.Model.Provider {
-		return options, ErrAcpLocked
+	return options, err
+}
+
+func checkConfiguredAcpRunner(ctx context.Context, q *sqlc.Queries, options engine.Options) error {
+	if !options.ACP {
+		return nil
 	}
 	p, err := q.GetProvider(ctx, options.Model.Provider)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return options, err
+	if err != nil {
+		return err
 	}
-	options.ACP = provider != "" || p.Api == "acp"
-	if options.ACP {
-		return options, checkAcpRunner(ctx, q, effectiveRunner(bot, conv.RunnerID), cmp.Or(p.RunnerID, runner.LocalID))
-	}
-	return options, nil
+	return checkAcpRunner(ctx, q, options.RunnerID, cmp.Or(p.RunnerID, runner.LocalID))
 }
 
 func checkAcpRunner(ctx context.Context, q *sqlc.Queries, selected, required string) error {
@@ -89,8 +74,9 @@ type acpTurn struct {
 
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
-func (s *Service) RunAcpTurn(ctx context.Context, ref engine.Ref, id string, stream engine.AcpStream) (answer, failure string) {
-	turn, err := s.claimAcpTurn(ctx, ref, id)
+func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (answer, failure string) {
+	turn, err := s.claimAcpTurn(ctx, request)
+	id := request.RequestID
 	if err != nil {
 		if !errors.Is(err, errAcpNotRun) && ctx.Err() == nil {
 			receiptTrace(turn.sessionID, id).WarnContext(ctx, "claim ACP turn", "err", err)
@@ -126,45 +112,113 @@ func (s *Service) RunAcpTurn(ctx context.Context, ref engine.Ref, id string, str
 	} else if ctx.Err() != nil {
 		return "", engine.AcpUnknownOutcome
 	}
-	if err := acpWrite(s.q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
-		SubmissionID: id,
-		Answer:       sql.NullString{String: answer, Valid: failure == ""},
-		Failure:      sql.NullString{String: failure, Valid: failure != ""},
-	})); err != nil {
+	if err := s.finishAcpTurn(ctx, request, turn.sessionID, answer, failure); err != nil {
 		receiptTrace(turn.sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
 		return "", engine.AcpUnknownOutcome
 	}
 	return answer, failure
 }
 
-func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (acpTurn, error) {
-	lookup := sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}}
-	before, err := s.q.GetSessionByExecution(ctx, lookup)
+func (s *Service) finishAcpTurn(ctx context.Context, request engine.AcpRequest, sessionID int64, answer, failure string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := acpWrite(q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
+		SubmissionID: request.RequestID,
+		Answer:       sql.NullString{String: answer, Valid: failure == ""},
+		Failure:      sql.NullString{String: failure, Valid: failure != ""},
+	})); err != nil {
+		return err
+	}
+	if failure == "" {
+		if err := acpWrite(q.ConfirmAcpCursor(ctx, sqlc.ConfirmAcpCursorParams{SessionID: sessionID, SeenTask: request.TaskID})); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (acpTurn, error) {
+	ref, id := request.Ref, request.RequestID
+	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
 	if err != nil {
 		return acpTurn{}, err
 	}
-	turn := acpTurn{sessionID: before.ID}
-	// Pin outside the control writer. The claim checks the Runner and path again.
+	turn := acpTurn{sessionID: conv.ID}
+	p, err := s.q.GetSubmission(ctx, id)
+	if err != nil {
+		return turn, err
+	}
+	if p.SessionID != conv.ID {
+		return turn, errAcpNotRun
+	}
+	// Read the receipt before any host or history work, including after a restart.
+	if receipt, err := s.q.GetAcpAttempt(ctx, id); err == nil {
+		turn.receipt = &receipt
+		return turn, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return turn, err
+	}
+	if request.Target == nil || p.Status != "pending" || p.StopRequested != 0 {
+		return turn, errAcpNotRun
+	}
+	target := *request.Target
+	provider, err := s.q.GetProvider(ctx, target.Model.Provider)
+	if err != nil || provider.Api != "acp" {
+		return turn, cmp.Or(err, errAcpNotRun)
+	}
+	var failure string
 	var pin engine.AcpBinding
-	var pinErr error
-	var pinProvider, pinRunner string
-	if _, err := s.q.GetAcpBinding(ctx, before.ID); errors.Is(err, sql.ErrNoRows) {
-		bot, err := s.q.GetBot(ctx, before.BotID)
-		if err != nil {
+	var replace bool
+	if err := checkAcpRunner(ctx, s.q, target.RunnerID, cmp.Or(provider.RunnerID, runner.LocalID)); err != nil {
+		if !errors.Is(err, ErrAcpRunner) {
 			return turn, err
 		}
-		pinProvider = sessionOptions(bot, before).Model.Provider
-		provider, err := s.q.GetProvider(ctx, pinProvider)
+		failure = err.Error()
+	} else {
+		binding, err := s.q.GetAcpBinding(ctx, conv.ID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return turn, err
 		}
-		pinRunner = effectiveRunner(bot, before.RunnerID)
-		if provider.Api == "acp" && pinRunner == cmp.Or(provider.RunnerID, runner.LocalID) {
-			pin, pinErr = s.engine.PinAcpTurn(ctx, pinRunner, before.BotID, before.Cwd)
+		// Slow host and context reads stay outside the control writer. Only the
+		// active native task may claim this input, and it is the only binding writer.
+		pin, err = s.engine.PinAcpTurn(ctx, target.RunnerID, ref.BotID, target.Cwd)
+		if err != nil {
+			switch {
+			case binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
+				failure = engine.AcpPreviousProcess
+			case target.RunnerID == runner.LocalID:
+				failure = "The local ACP host or project directory is unavailable."
+			default:
+				failure = err.Error()
+			}
+		} else {
+			history, err := s.engine.AcpHistory(ctx, ref, request.InputID)
+			if err != nil {
+				return turn, err
+			}
+			replace = !matchesAcpBinding(binding, target, pin) || !history.Continuous(binding.SeenTask)
+			switch {
+			case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
+				failure = engine.AcpPreviousProcess
+			case replace || binding.NeedsContext != 0:
+				turn.content = history.Prompt(p.Content)
+			default:
+				turn.content = p.Content
+			}
+			if !replace {
+				pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
+				pin.CreationStarted = binding.CreationStarted != 0
+			}
 		}
-	} else if err != nil {
-		return turn, err
 	}
+	pin.Command, pin.RunnerID = provider.Command, target.RunnerID
+	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
+	turn.pin = pin
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -173,99 +227,79 @@ func (s *Service) claimAcpTurn(ctx context.Context, ref engine.Ref, id string) (
 		return turn, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	conv, err := q.GetSessionByExecution(ctx, lookup)
-	if err != nil {
-		return turn, err
-	}
-	bot, err := q.GetBot(ctx, conv.BotID)
-	if err != nil {
-		return turn, err
-	}
-	p, err := q.GetSubmission(ctx, id)
-	if err != nil {
-		return turn, err
-	}
-	if p.SessionID != conv.ID || p.Status != "pending" || p.StopRequested != 0 {
-		return turn, errAcpNotRun
-	}
 	if receipt, err := q.GetAcpAttempt(ctx, id); err == nil {
 		turn.receipt = &receipt
 		return turn, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
-	if err := db.RequireActive(ctx, q, bot.ID); err != nil {
+	if err := s.checkAdmissionIn(ctx, q, id); err != nil {
 		return turn, err
 	}
-	opts := sessionOptions(bot, conv)
-	model := opts.Model
-	provider, err := q.GetProvider(ctx, model.Provider)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := db.RequireActive(ctx, q, ref.BotID); err != nil {
 		return turn, err
 	}
-	if provider.Api != "acp" {
-		return turn, errAcpNotRun
-	}
-	reject := func(reason string) error {
-		failure := sql.NullString{String: reason, Valid: true}
-		if err := q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id, Failure: failure}); err != nil {
-			return err
+	if failure == "" {
+		if replace {
+			if err := q.DeleteAcpBinding(ctx, conv.ID); err != nil {
+				return turn, err
+			}
+			if err := q.CreateAcpBinding(ctx, sqlc.CreateAcpBindingParams{SessionID: conv.ID, ProviderID: target.Model.Provider, RunnerID: target.RunnerID, HostKey: pin.HostKey, Cwd: pin.Cwd}); err != nil {
+				return turn, err
+			}
 		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		turn.receipt = &sqlc.AcpAttempt{Failure: failure}
-		return nil
-	}
-	selected := effectiveRunner(bot, conv.RunnerID)
-	if err := checkAcpRunner(ctx, q, selected, cmp.Or(provider.RunnerID, runner.LocalID)); err != nil {
-		if errors.Is(err, ErrAcpRunner) {
-			err = reject(err.Error())
-		}
-		return turn, err
-	}
-	binding, err := q.GetAcpBinding(ctx, conv.ID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		if conv.Cwd != before.Cwd || conv.ID != before.ID || model.Provider != pinProvider || selected != pinRunner {
-			return turn, errAcpNotRun
-		}
-		if pinErr != nil && selected != runner.LocalID {
-			err := reject(pinErr.Error())
+		// A crash or Stop after this commit cannot leave a reusable cursor.
+		if err := acpWrite(q.InvalidateAcpCursor(ctx, conv.ID)); err != nil {
 			return turn, err
 		}
-		if pinErr != nil || pin.HostKey == "" {
-			return turn, cmp.Or(pinErr, errAcpNotRun)
-		}
-		if err := q.CreateAcpBinding(ctx, sqlc.CreateAcpBindingParams{SessionID: conv.ID, ProviderID: model.Provider, HostKey: pin.HostKey}); err != nil {
-			return turn, err
-		}
-		if err := q.PinAcpSession(ctx, sqlc.PinAcpSessionParams{
-			SessionID: conv.ID, ProviderID: model.Provider, ModelID: model.ModelID, RunnerID: selected, Cwd: pin.Cwd,
-		}); err != nil {
-			return turn, err
-		}
-	case err != nil:
-		return turn, err
-	default:
-		if binding.ProviderID != model.Provider {
-			err := reject(ErrAcpLocked.Error())
-			return turn, err
-		}
-		pin = engine.AcpBinding{HostKey: binding.HostKey, Cwd: conv.Cwd, ExternalID: binding.ExternalID.String,
-			CreationStarted: binding.CreationStarted != 0, ProcessGroup: int(binding.ProcessGroup)}
 	}
-	if err := q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id}); err != nil {
+	attempt := sqlc.ClaimAcpAttemptParams{SubmissionID: id, Failure: sql.NullString{String: failure, Valid: failure != ""}}
+	if err := q.ClaimAcpAttempt(ctx, attempt); err != nil {
 		return turn, err
 	}
-	pin.Command, pin.RunnerID = provider.Command, selected
-	pin.ModelID, pin.ThinkingLevel, pin.Mode = model.ModelID, opts.ThinkingLevel, conv.AcpMode
-	turn.pin, turn.content = pin, p.Content
 	if err := tx.Commit(); err != nil {
 		return turn, err
 	}
+	if failure != "" {
+		turn.receipt = &sqlc.AcpAttempt{Failure: attempt.Failure}
+	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return turn, nil
+}
+
+// AcpHandoffHint predicts a handoff from saved settings and native history.
+// Claim checks the actual host and canonical directory before reusing a binding.
+func (s *Service) AcpHandoffHint(ctx context.Context, c Session, botID string) bool {
+	if !c.Writable || c.ExecutionID == 0 {
+		return false
+	}
+	bot, err := s.q.GetBot(ctx, botID)
+	if err != nil {
+		return false
+	}
+	providerID := bot.ModelProvider
+	if c.Settings.ModelID != "" {
+		providerID = c.Settings.Provider
+	}
+	provider, err := s.q.GetProvider(ctx, providerID)
+	if err != nil || provider.Api != "acp" {
+		return false
+	}
+	binding, err := s.q.GetAcpBinding(ctx, c.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	history, err := s.engine.AcpHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
+	if err != nil {
+		return false
+	}
+	changedTarget := binding.ProviderID != provider.ID || binding.RunnerID != effectiveRunner(bot, c.RunnerID) || c.Cwd != history.LastProject()
+	return (changedTarget || !c.Busy && !history.Continuous(binding.SeenTask)) && history.HasContext()
+}
+
+func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding) bool {
+	return binding.ProviderID == target.Model.Provider && binding.RunnerID == target.RunnerID &&
+		binding.HostKey == pin.HostKey && binding.Cwd == pin.Cwd && binding.ExternalID.Valid
 }
 
 func acpWrite(rows int64, err error) error {
@@ -278,7 +312,7 @@ func acpWrite(rows int64, err error) error {
 func (s *Service) acpTurnFailure(ctx context.Context, id string) (string, error) {
 	receipt, err := s.q.GetAcpAttempt(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return acpNotRun, nil
+		return "", nil
 	}
 	if err != nil {
 		return "", err

@@ -17,6 +17,7 @@ import (
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner/runnertest"
 )
 
 const acpProviderID = "fixture-acp"
@@ -37,20 +38,25 @@ while IFS= read -r request; do
       cwd=${request#*'"cwd":"'}
       cd "${cwd%%'"'*}"
       printf '%s\n' new >> acp-creation
-      [ ! -f acp-session ]
       if [ -f acp-login-required ]; then
         reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
         continue
       fi
       session=fixture-$$
       printf '%s\n' "$session" > acp-session
+      : > "$session.acp"
       phase=new
       next=3
       printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s","configOptions":%s}}\n' "$session" "$options" ;;
     *'"method":"session/resume"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
-      read -r session < acp-session
-      case "$request" in *'"sessionId":"'"$session"'"'*) ;; *) exit 1 ;; esac
+      session=${request#*'"sessionId":"'}
+      session=${session%%'"'*}
+      [ -f "$session.acp" ]
+      if [ -f acp-default-only ]; then
+        options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]'
+      fi
+      if [ -f acp-no-options ]; then options='[]'; fi
       if [ -f acp-forgot-session ]; then
         reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32002,"message":"private session detail"}}'
         continue
@@ -74,6 +80,7 @@ while IFS= read -r request; do
       text=${request#*'"text":"'}
       text=${text%%'"'*}
       printf '%s\n' "$text" >> acp-prompts
+      printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
       printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"
       update '{"sessionUpdate":"state_update","state":"running","background":[]}'
       case "$text" in
@@ -91,6 +98,13 @@ while IFS= read -r request; do
           update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","name":"temporary_tool","status":"completed","content":[]}'
           update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
           continue ;;
+        tool-only)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","name":"Inspect project","kind":"read","status":"completed","rawInput":{"path":"private-input.txt"},"rawOutput":"private tool output"}'
+          update '{"sessionUpdate":"agent_thought_chunk","messageId":"answer","content":{"type":"text","text":"private reasoning"}}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          continue ;;
+        disconnect)
+          exit 0 ;;
         hold-*)
           printf '%s\n' "$$" > "$text.pid"
           if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
@@ -183,7 +197,33 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 	}
 }
 
-func TestUserChatsWithAcpProviderAndSessionLocks(t *testing.T) {
+func TestUserSwitchesAcpProviderInMain(t *testing.T) {
+	t.Parallel()
+	// Given Main has a completed turn on provider A.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	registerAcpProvider(t, d)
+	id := d.mainSession(t)
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	d.send(t, id, "first question")
+	w := d.watch(t, id)
+	w.until(t, "answer from A", answered("new: first question"))
+
+	// When the user switches the provider without clearing Main.
+	program := filepath.Join(t.TempDir(), "other-cli")
+	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, "/api/settings/providers/fixture-acp-b", map[string]string{"api": "acp", "command": program}, nil)
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": "fixture-acp-b", "modelId": "default"}, nil)
+	d.send(t, id, "second question")
+
+	// Then B starts a new CLI session and receives A's answer and the new question.
+	w.until(t, "B sees A's answer", answered("new: Context from earlier in this Dex session:\nUser: first question\nAssistant: new: first question\n\nUser message:\nsecond question"))
+}
+
+func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 	t.Parallel()
 	// Given a separate Web session with a local ACP model and project.
 	dir, home := t.TempDir(), t.TempDir()
@@ -204,10 +244,7 @@ func TestUserChatsWithAcpProviderAndSessionLocks(t *testing.T) {
 	d.send(t, session.Id, "first")
 	w := d.watch(t, session.Id)
 	w.until(t, "ACP first reply", answered("new: first"))
-	d.must(t, http.MethodGet, path, nil, &session)
-	if session.LockedProvider == nil || *session.LockedProvider != acpProviderID {
-		t.Fatalf("session lock: %+v", session.LockedProvider)
-	}
+	d.waitSettled(t, session.Id)
 	d.stop()
 	d = startDexHome(t, app.Config{DataDir: dir}, home)
 	eventually(t, "ACP model ready after restart", func() (bool, any) {
@@ -216,32 +253,10 @@ func TestUserChatsWithAcpProviderAndSessionLocks(t *testing.T) {
 	})
 	d.send(t, session.Id, "second")
 	d.watch(t, session.Id).until(t, "ACP continuity reply after restart", answered("loaded: second"))
-	var list struct {
-		Sessions []api.Session `json:"sessions"`
-	}
-	d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
-	if !slices.ContainsFunc(list.Sessions, func(c api.Session) bool {
-		return c.Id == session.Id && c.LockedProvider != nil && *c.LockedProvider == acpProviderID
-	}) {
-		t.Fatal("session list does not show the ACP lock")
-	}
-
-	// Then the user cannot change the binding or rewrite its history.
-	for _, change := range []struct {
-		method, route string
-		body          any
-	}{
-		{http.MethodPut, "/settings", map[string]string{"provider": "faux", "modelId": "echo"}},
-		{http.MethodPut, "/settings", map[string]string{}},
-		{http.MethodPut, "/runner", map[string]string{"runnerId": "local"}},
-		{http.MethodPut, "/project", map[string]string{"cwd": t.TempDir()}},
-		{http.MethodPost, "/fork", map[string]int{"entryId": 1}},
-		{http.MethodPost, "/clear", map[string]string{"id": uuid.NewV7().String()}},
-		{http.MethodPost, "/continue", map[string]string{"id": uuid.NewV7().String()}},
-		{http.MethodPost, "/compact", nil},
-	} {
-		d.must(t, change.method, path+change.route, change.body, nil, http.StatusForbidden)
-	}
+	// An already started session still cannot change its Runner.
+	d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": "local"}, nil, http.StatusConflict)
+	d.must(t, http.MethodPost, path+"/continue", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusForbidden)
+	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusForbidden)
 
 	// A new session can select another Runner, but ACP input requires the local Runner.
 	var remote apiRunner
@@ -253,7 +268,7 @@ func TestUserChatsWithAcpProviderAndSessionLocks(t *testing.T) {
 	d.must(t, http.MethodPost, remotePath+"/messages", map[string]string{"id": uuid.NewV7().String(), "text": "remote"}, nil, http.StatusForbidden)
 }
 
-func TestUserSwitchesModelAndModeWithinLockedAcpSession(t *testing.T) {
+func TestUserSwitchesModelAndModeWithinAnAcpSession(t *testing.T) {
 	t.Parallel()
 	// Given a session that ran its first turn with Model A and the default mode.
 	d := startDex(t, t.TempDir(), "")
@@ -273,9 +288,6 @@ func TestUserSwitchesModelAndModeWithinLockedAcpSession(t *testing.T) {
 	// When the user changes the model, thinking level, and mode without changing providers.
 	var got api.Session
 	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "model-b", "thinkingLevel": "high", "acpMode": "auto"}, &got)
-	if got.LockedProvider == nil || *got.LockedProvider != acpProviderID {
-		t.Fatalf("session lock: %v", got.LockedProvider)
-	}
 	d.must(t, http.MethodGet, path, nil, &got)
 	if got.Settings.Provider != acpProviderID || got.Settings.ModelID != "model-b" || got.Settings.ThinkingLevel != "high" || got.Settings.AcpMode != "auto" {
 		t.Fatalf("saved settings: %+v", got.Settings)
@@ -289,8 +301,6 @@ func TestUserSwitchesModelAndModeWithinLockedAcpSession(t *testing.T) {
 	if !slices.ContainsFunc(list.Sessions, func(c api.Session) bool { return c.Id == id && c.Settings.AcpMode == "auto" }) {
 		t.Fatal("session list does not show the saved ACP mode")
 	}
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": "faux", "modelId": "echo"}, nil, http.StatusForbidden)
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": "", "modelId": ""}, nil, http.StatusForbidden)
 }
 
 func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
@@ -313,10 +323,11 @@ func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
 		t.Fatalf("workspace prompt: %q", got)
 	}
 
-	// Then Main keeps its original binding even after the bot default changes.
+	// Then Main follows the bot defaults when it has no override.
 	parent := newParent(t, d)
+	d.setModel(t, "echo")
 	d.send(t, main, "main again")
-	d.watch(t, main).until(t, "ACP reply after default model change", answered("loaded: main again"))
+	d.watch(t, main).until(t, "API reply after default model change", answered("echo: main again"))
 
 	// When a native parent creates an ACP child, the result returns to the parent.
 	var child childRef
@@ -329,7 +340,7 @@ func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
 	}
 }
 
-func TestUserAcpRoutineKeepsItsSessionUntilTheProjectChanges(t *testing.T) {
+func TestUserAcpRoutineKeepsItsSessionWhenTheProjectChanges(t *testing.T) {
 	t.Parallel()
 	// Given a reusable Routine with an ACP model and a local project.
 	d := startDex(t, t.TempDir(), "")
@@ -356,14 +367,97 @@ func TestUserAcpRoutineKeepsItsSessionUntilTheProjectChanges(t *testing.T) {
 	d.watch(t, second.SessionID).until(t, "second routine reply", answered("loaded: inspect project"))
 	settledRoutine(t, d, routine.ID, second.ID)
 
-	// Then a different project gets a new session instead of moving the original one.
+	// Then a different project replaces only the CLI session.
 	body["cwd"] = t.TempDir()
 	d.must(t, http.MethodPut, "/api/bots/default/automations/"+routine.ID, body, nil)
 	moved := d.runNow(t, routine.ID)
-	if moved.SessionID == first.SessionID {
-		t.Fatal("routine moved the bound ACP session")
+	if moved.SessionID != first.SessionID {
+		t.Fatal("routine did not reuse the Dex session")
 	}
-	d.watch(t, moved.SessionID).until(t, "routine reply in new project", answered("new: inspect project"))
+	d.watch(t, moved.SessionID).until(t, "routine handoff in new project", answeredWith("Assistant: loaded: inspect project"))
+}
+
+func TestUserKeepsUpgradedAcpRoutineOnTheSameRunner(t *testing.T) {
+	t.Parallel()
+	// Given a Routine that follows the Bot and has a Runner pinned by the old ACP code.
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	registerAcpProvider(t, d)
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.Provider, bot.ModelID = acpProviderID, "default"
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+	body := map[string]any{
+		"name": "Upgraded ACP routine", "prompt": "inspect project", "session": "reuse", "enabled": true,
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+	}
+	var routine automationInfo
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+	first := d.runNow(t, routine.ID)
+	d.watch(t, first.SessionID).until(t, "first Routine reply", answered("new: inspect project"))
+	settledRoutine(t, d, routine.ID, first.ID)
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "UPDATE sessions SET runner_id = ? WHERE id = ?", "local", first.SessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the Routine runs again on Local, it keeps its session and CLI context.
+	second := d.runNow(t, routine.ID)
+	if second.SessionID != first.SessionID {
+		t.Fatalf("same effective Runner retired session %d for %d", first.SessionID, second.SessionID)
+	}
+	d.watch(t, second.SessionID).until(t, "reused CLI session", answered("loaded: inspect project"))
+	settledRoutine(t, d, routine.ID, second.ID)
+
+	// Then an actual Runner change starts a separate session.
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Remote", "kind": "ssh", "config": map[string]string{"host": "routine.internal", "user": "dev"},
+	}, &remote, http.StatusCreated)
+	d.setModel(t, "echo")
+	body["runnerId"] = remote.ID
+	d.must(t, http.MethodPut, "/api/bots/default/automations/"+routine.ID, body, nil)
+	third := d.runNow(t, routine.ID)
+	if third.SessionID == first.SessionID {
+		t.Fatal("different Runner reused the old session")
+	}
+	d.watch(t, third.SessionID).until(t, "reply on the new Runner", answered("echo: inspect project"))
+}
+
+func TestUserPinsARoutineBeforeChangingTheBotRunner(t *testing.T) {
+	t.Parallel()
+	// Given a reusable Routine that has run on the Bot's default Local Runner.
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "echo")
+	body := map[string]any{
+		"name": "Pinned Routine", "prompt": "check project", "session": "reuse", "enabled": true,
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+	}
+	var routine automationInfo
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+	first := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, first.ID)
+
+	// When the owner pins the Routine to Local and moves the Bot to an SSH Runner.
+	body["runnerId"] = "local"
+	d.must(t, http.MethodPut, "/api/bots/default/automations/"+routine.ID, body, nil)
+	pinned := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, pinned.ID)
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Remote", "kind": "ssh", "config": map[string]any{"host": "routine.internal", "user": "dev"},
+	}, &remote, http.StatusCreated)
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.RunnerID = remote.ID
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+
+	// Then the Routine keeps the Local Session it started when pinned.
+	next := d.runNow(t, routine.ID)
+	if next.SessionID != pinned.SessionID || pinned.SessionID == first.SessionID {
+		t.Fatalf("expected a new pinned session that survives the Bot move; inherited=%d pinned=%d next=%d", first.SessionID, pinned.SessionID, next.SessionID)
+	}
+	d.watch(t, next.SessionID).until(t, "pinned Routine reply", answered("echo: check project"))
 }
 
 func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
@@ -375,6 +469,9 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	path := newAcpSession(t, d, project)
 	var session api.Session
 	d.must(t, http.MethodGet, path, nil, &session)
+	d.send(t, session.Id, "known answer")
+	d.watch(t, session.Id).until(t, "first answer before interruption", answered("new: known answer"))
+	d.waitSettled(t, session.Id)
 	id := d.send(t, session.Id, "hold-interrupted")
 	waitTaskFile(t, filepath.Join(project, "hold-interrupted.pid"))
 
@@ -382,25 +479,41 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	d.stop()
 	d = startDexHome(t, app.Config{DataDir: dir}, home)
 	q := sqlc.New(sessionDB(t, d))
+	if attempt, err := q.GetAcpAttempt(t.Context(), id); err != nil || attempt.Answer.Valid || attempt.Failure.Valid {
+		t.Fatalf("expected a claim without a finish after restart: %+v, %v", attempt, err)
+	}
 	eventually(t, "interrupted ACP receipt", func() (bool, any) {
 		receipt, err := q.GetSubmission(t.Context(), id)
 		return err == nil && receipt.Status == "unanswered" && receipt.Reason.String == engine.AcpUnknownOutcome, receipt
 	})
 
-	// Then the interrupted prompt ran once, and new input loads the original CLI session.
-	d.send(t, session.Id, "after restart")
-	d.watch(t, session.Id).until(t, "ACP reply after an interrupted turn", answered("loaded: after restart"))
-	log, err := os.ReadFile(filepath.Join(project, "acp-prompts"))
-	if err != nil || strings.TrimSpace(string(log)) != "hold-interrupted\nafter restart" {
-		t.Fatalf("fixture prompts: %q, %v", log, err)
+	// Then the same input is never re-sent and a new input uses another CLI session.
+	d.must(t, http.MethodPost, path+"/messages", map[string]string{"id": id, "text": "hold-interrupted"}, nil, http.StatusAccepted)
+	next := d.send(t, session.Id, "after restart")
+	d.waitSettled(t, session.Id)
+	r, err := q.GetSubmission(t.Context(), next)
+	if err != nil || r.Status != "done" {
+		t.Fatalf("new message did not finish: %+v, %v", r, err)
+	}
+	log := waitTaskFile(t, filepath.Join(project, "acp-prompt-sessions"))
+	lines := strings.Split(strings.TrimSpace(log), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected three prompts: %q", log)
+	}
+	firstCLI, _, _ := strings.Cut(lines[0], " ")
+	blockedCLI, blocked, _ := strings.Cut(lines[1], " ")
+	newCLI, handoff, _ := strings.Cut(lines[2], " ")
+	if firstCLI != blockedCLI || firstCLI == newCLI || blocked != "hold-interrupted" ||
+		!strings.Contains(handoff, "Assistant: new: known answer") || !strings.HasSuffix(handoff, `User message:\nafter restart`) {
+		t.Fatalf("expected no replay and a new CLI with the confirmed answer: %q", log)
 	}
 }
 
 func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, marker, prompt, failure string }{
-		{"first turn login", "acp-login-required", "first", "Log in to the CLI on the Dex host. Then start a new Dex Session."},
-		{"lost binding", "acp-forgot-session", "second", "The CLI could not find the original ACP session. Start a new session."},
+		{"first turn login", "acp-login-required", "first", "Log in to the CLI on the Dex host. Then send a new message."},
+		{"lost binding", "acp-forgot-session", "second", "The CLI could not find the original ACP session. Send a new message to try again."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -427,11 +540,7 @@ func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
 				r, err := q.GetSubmission(t.Context(), id)
 				return err == nil && r.Status == "unanswered" && !r.Answer.Valid && r.Reason.String == tc.failure, r
 			})
-			// Then the session remains locked, and Dex does not replace a saved CLI session.
-			d.must(t, http.MethodGet, path, nil, &session)
-			if session.LockedProvider == nil || *session.LockedProvider != acpProviderID {
-				t.Fatalf("missing ACP lock: %+v", session.LockedProvider)
-			}
+			// Then Dex does not automatically retry the same input.
 			if tc.marker == "acp-login-required" {
 				binding, err := q.GetAcpBinding(t.Context(), session.Id)
 				if err != nil || binding.CreationStarted == 0 || binding.ExternalID.Valid {

@@ -3822,9 +3822,9 @@ components:
         busy:
           type: boolean
           description: True while a message of the session has no answer yet.
-        lockedProvider:
-          type: string
-          description: The ACP provider this session is pinned to after its first turn. Absent for unlocked sessions.
+        acpHandoff:
+          type: boolean
+          description: The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
         archivedAt:
           type: integer
           format: int64

@@ -564,9 +564,9 @@ export type Session = {
      */
     busy: boolean;
     /**
-     * The ACP provider this session is pinned to after its first turn. Absent for unlocked sessions.
+     * The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
      */
-    lockedProvider?: string;
+    acpHandoff?: boolean;
     /**
      * When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
      */

@@ -1,19 +1,17 @@
 -- name: CreateAcpBinding :exec
-INSERT INTO acp_bindings (session_id, provider_id, host_key) VALUES (?, ?, ?);
+INSERT INTO acp_bindings (session_id, provider_id, host_key, runner_id, cwd) VALUES (?, ?, ?, ?, ?);
 
 -- name: GetAcpBinding :one
 SELECT * FROM acp_bindings WHERE session_id = ?;
 
--- name: ListAcpBindingsByBot :many
-SELECT b.session_id, b.provider_id
-FROM acp_bindings b JOIN sessions s ON s.id = b.session_id
-LEFT JOIN sessions p ON p.id = s.parent_id
-WHERE s.bot_id = @bot_id OR p.bot_id = @bot_id;
+-- name: DeleteAcpBinding :exec
+DELETE FROM acp_bindings WHERE session_id = ?;
 
--- name: PinAcpSession :exec
--- Save explicit settings so a later edit of the bot defaults cannot move this session.
-UPDATE sessions SET model_provider = @provider_id, model_id = @model_id, runner_id = @runner_id, cwd = @cwd
-WHERE id = @session_id;
+-- name: InvalidateAcpCursor :execrows
+UPDATE acp_bindings SET seen_task = 0 WHERE session_id = ?;
+
+-- name: ConfirmAcpCursor :execrows
+UPDATE acp_bindings SET seen_task = @seen_task, needs_context = 0 WHERE session_id = @session_id;
 
 -- name: ClaimAcpCreation :execrows
 UPDATE acp_bindings SET creation_started = 1 WHERE session_id = ? AND creation_started = 0;

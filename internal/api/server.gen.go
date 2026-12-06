@@ -2360,6 +2360,9 @@ type SentMessage struct {
 
 // Session defines model for Session.
 type Session struct {
+	// AcpHandoff The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
+	AcpHandoff *bool `json:"acpHandoff,omitempty"`
+
 	// ArchivedAt When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
 	ArchivedAt *int64 `json:"archivedAt,omitempty"`
 
@@ -2388,9 +2391,6 @@ type Session struct {
 
 	// LastActivityAt The latest engine observation of activity. Only the session list sets it, and only while the session is busy.
 	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
-
-	// LockedProvider The ACP provider this session is pinned to after its first turn. Absent for unlocked sessions.
-	LockedProvider *string `json:"lockedProvider,omitempty"`
 
 	// Main This is the bot's main timeline.
 	Main bool `json:"main"`

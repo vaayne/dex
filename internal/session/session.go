@@ -29,8 +29,6 @@ import (
 // Session is one conversation on one channel.
 type Session struct {
 	Cwd string
-	// LockedProvider is the ACP provider fixed by the first turn, or empty before binding.
-	LockedProvider string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
 	RunnerID   string
 	ID         int64
@@ -434,6 +432,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err != nil {
 			return 0, err
 		}
+		if err := checkConfiguredAcpRunner(ctx, q, options); err != nil {
+			return 0, err
+		}
 		if options.ACP {
 			if len(m.Attachments) != 0 {
 				return 0, fmt.Errorf("%w: ACP sessions currently accept plain text only", engine.ErrInvalidInput)
@@ -707,21 +708,12 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 		}
 		stoppedByParent[id] = reached
 	}
-	bindings, err := s.q.ListAcpBindingsByBot(ctx, botID)
-	if err != nil {
-		return nil, err
-	}
-	providers := make(map[int64]string, len(bindings))
-	for _, binding := range bindings {
-		providers[binding.SessionID] = binding.ProviderID
-	}
 	sessions := make([]Session, len(rows))
 	for i, r := range rows {
 		sessions[i] = Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
 			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID], StoppedByParent: stoppedByParent[r.ID],
-			LockedProvider: providers[r.ID],
 		}
 		if r.BotID != botID {
 			sessions[i].BotID, sessions[i].BotName = r.BotID, r.BotName
@@ -793,13 +785,8 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	if err != nil {
 		return Session{}, err
 	}
-	provider, err := lockedProvider(ctx, s.q, id)
-	if err != nil {
-		return Session{}, err
-	}
 	c := Session{
-		LockedProvider: provider,
-		Cwd:            r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
 		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom: forkOrigin(r),
@@ -892,7 +879,12 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err = json.Unmarshal([]byte(p.Attachments), &attachments); err != nil {
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
-	input := engine.Input{RequestID: p.ID, Content: p.Content, Kind: p.Kind, Origin: p.Origin, Source: source(p), Attachments: attachments, Options: options, Child: conv.ParentID.Valid, Automation: strings.HasPrefix(p.ChannelKey, "automation:"), Main: p.ChannelKey == MainKey, WhenBusy: p.WhenBusy}
+	input, err := s.inputForSession(ctx, conv, options)
+	if err != nil {
+		return err
+	}
+	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
+	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
 	}
@@ -940,14 +932,6 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if input.Child {
 		input.Changed = func() { s.signal(conv.ID) }
-		if !input.ACP && Writable(conv.ChannelKey) {
-			input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{
-				SessionID: conv.ID, BotID: p.BotID,
-			})
-			if err != nil {
-				return err
-			}
-		}
 	}
 	sub, err := s.engine.Submit(ctx, ref, input)
 	if errors.Is(err, engine.ErrAcpQueueFull) {
@@ -993,7 +977,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return nil
 	}
 	started := s.startWorker(func() {
-		err := s.settleNative(p.SessionID, p.ID, sub, input.ACP)
+		err := s.settleNative(p.SessionID, p.ID, sub, sub.ACP)
 		s.waiting.Delete(p.ID)
 		if err != nil && s.ctx.Err() == nil {
 			receiptTrace(p.SessionID, p.ID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
@@ -1012,7 +996,11 @@ var errInputSettled = errors.New("input is no longer pending")
 // A cascading Stop can update this receipt during remote preparation. Check again
 // before the native commit, without holding the control writer across either store.
 func (s *Service) checkAdmission(ctx context.Context, id string) error {
-	source, err := s.q.GetSubmission(ctx, id)
+	return s.checkAdmissionIn(ctx, s.q, id)
+}
+
+func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id string) error {
+	source, err := q.GetSubmission(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -1027,7 +1015,7 @@ func (s *Service) checkAdmission(ctx context.Context, id string) error {
 
 // sessionOptions are the run settings of a session: its own model and thinking level, else the bot's.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
-	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions}
+	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID), AcpMode: conv.AcpMode}
 	if conv.ModelID != "" {
 		options.Model = engine.ModelRef{Provider: conv.ModelProvider, ModelID: conv.ModelID}
 	}
@@ -1043,20 +1031,30 @@ func (s *Service) recordAdmission(ctx context.Context, q *sqlc.Queries, id strin
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) || errors.Is(err, ErrAcpRunner) || errors.Is(err, ErrAcpLocked) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) || errors.Is(err, ErrAcpRunner) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err
 }
 
-// source names a submission's session in memory: dex:<bot ID>/chat/<session ID>, or
-// dex:<bot ID>/dream/<dream ID> for a
-// dream, whose entries cite the sessions that it read.
-func source(p sqlc.ListPendingSubmissionsRow) string {
-	if id, ok := strings.CutPrefix(p.ChannelKey, dream.Channel); ok {
-		return "dex:" + p.BotID + "/dream/" + id
+// inputForSession supplies the session kind and scope used to select API extensions.
+func (s *Service) inputForSession(ctx context.Context, conv sqlc.Session, options engine.Options) (engine.Input, error) {
+	input := engine.Input{
+		Options: options, Child: conv.ParentID.Valid, Main: conv.ChannelKey == MainKey,
+		Automation: strings.HasPrefix(conv.ChannelKey, "automation:"),
 	}
-	return fmt.Sprintf("dex:%s/chat/%d", p.BotID, p.SessionID)
+	// Dream entries cite the sessions they read instead of using the chat source.
+	if id, ok := strings.CutPrefix(conv.ChannelKey, dream.Channel); ok {
+		input.Source = "dex:" + conv.BotID + "/dream/" + id
+	} else {
+		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
+	}
+	if input.Child && !input.ACP && Writable(conv.ChannelKey) {
+		var err error
+		input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{SessionID: conv.ID, BotID: conv.BotID})
+		return input, err
+	}
+	return input, nil
 }
 
 // settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt
@@ -1079,10 +1077,14 @@ func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submissio
 	if err != nil {
 		return err
 	}
-	if acp && (event.Reason == "model_error" || event.Reason == "interrupted") {
-		event.Reason, err = s.acpTurnFailure(s.ctx, id)
+	if event.Reason == "model_error" || event.Reason == "interrupted" {
+		// An ACP receipt can predate native target metadata on a workspace upgrade.
+		reason, err := s.acpTurnFailure(s.ctx, id)
 		if err != nil {
 			return err
+		}
+		if acp || reason != "" {
+			event.Reason = cmp.Or(reason, acpNotRun)
 		}
 	}
 	return s.settle(s.ctx, id, event)

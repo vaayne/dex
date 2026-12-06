@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	acpPreviousProcess = "The previous ACP process has not exited. Check the project and the original process before sending a new message."
+	AcpPreviousProcess = "The previous ACP process has not exited. Check the project and the original process before sending a new message."
 	acpRemoteHostGone  = "The original ACP host, home, or project directory is unavailable."
 	acpRunnerOffline   = "Runner is offline"
 )
@@ -92,7 +92,25 @@ func (c *Catalog) remoteAcpLauncher(ctx context.Context, id string) (*remoteAcpL
 	return &remoteAcpLauncher{client: client}, nil
 }
 
-// PinAcpTurn pins a first turn and keeps the verified connection for its launch.
+// AcpProcessGone checks a recorded process on its original host. Failure to reach or
+// identify that host does not prove that the group exited.
+func (a *Bots) AcpProcessGone(ctx context.Context, runnerID, hostKey string, group int) bool {
+	if runnerID == runner.LocalID {
+		key, err := acpproc.HostKey(a.config.Home)
+		return err == nil && key == hostKey && !acpproc.GroupExists(group)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	launcher, err := a.Catalog.remoteAcpLauncher(ctx, runnerID)
+	if err != nil || launcher.client.Info().AcpHostKey != hostKey {
+		return false
+	}
+	var result outbound.AcpGroupResult
+	err = launcher.client.Call(ctx, outbound.MethodAcpGroupExists, &outbound.AcpGroupParams{Group: group}, &result)
+	return err == nil && !result.Exists
+}
+
+// PinAcpTurn resolves the host and directory and keeps the verified connection for launch.
 func (a *Bots) PinAcpTurn(ctx context.Context, runnerID, botID, cwd string) (AcpBinding, error) {
 	if runnerID == runner.LocalID {
 		if cwd == "" {
@@ -186,7 +204,7 @@ func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpP
 
 func remoteAcpStartFailure(err error) string {
 	if failure, ok := errors.AsType[*env.FileError](err); ok && failure.Code == outbound.CodeProcessRunning {
-		return acpPreviousProcess
+		return AcpPreviousProcess
 	}
 	return remoteAcpPathError(err, "Could not start the ACP CLI on the Runner. Check the command on the Runner.").Error()
 }

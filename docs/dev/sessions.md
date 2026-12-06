@@ -125,26 +125,30 @@ uses the Bot's workspace. For Local, the path is
 `<data dir>/agents/<bot-id>/workspace`. For a Machine, the path is
 `workspaces/<bot-id>/workspace` next to the workspace that the agent reports.
 
-The first ACP turn binds the Dex Session to one CLI Session and pins the
-provider, Runner, and canonical project path. Dex calls `session/resume`
-to check the state of the new session before sending a prompt. Later turns
-start a new CLI process and resume the saved ID on the same host and user home.
-Dex does not request history replay, including after a restart.
-If resume reports a state other than `idle`, Dex does not send the prompt.
-If the CLI cannot find the original session, Dex keeps the binding. Start a
-new Dex Session in this case. If the CLI requires login on the first turn,
-log in on the Runner and then start a new Dex Session. An offline Machine
-blocks its ACP turns.
-Dex does not use a different Runner or recreate a missing bound directory.
+A Dex Session keeps one CLI session at a time. Dex starts a new CLI process
+for each turn and calls `session/resume` before it sends a prompt, including
+on the first turn. Dex sends the prompt only when the CLI session is `idle`.
+Dex does not request history replay. If the CLI loses a session or cannot
+confirm an answer, send a new message to start another CLI session. If the
+CLI requires login, log in on its Runner first. An offline Machine blocks
+its ACP turns.
 
-In the Web composer, use the model picker to change the model or thinking level. If the provider
-reports modes, use the mode menu to select one. These controls stay available
-after the Session locks. Start a new Session to change providers. Before each
-prompt, Dex sends these choices if the CLI offers them as session configuration
-options. Dex does not check the session state again after it sends these
-choices. The locked Session does not support Clear, Compact, Fork, or Retry.
-One follow-up can wait in the native queue while the CLI runs. ACP does not
-support steering an active turn.
+Use the model picker to change the model, provider, or thinking level. If the
+provider reports modes, use the mode menu to select one. Dex saves changes
+at once. A running or queued ACP message keeps the settings it had when Dex
+admitted it. An input that switches between ACP providers or between ACP and
+an API model waits for native work to end. One follow-up can wait in the native
+queue while the CLI runs. ACP does not support steering an active turn. If the
+CLI lists a model or mode option, it must offer the selected value before Dex
+sends the prompt. An unavailable thinking level does not block the prompt.
+
+A new provider, host, project, or context boundary can start a new CLI
+session. Dex sends up to 64 KiB of earlier context with the next message.
+The handoff keeps text and short tool records. It omits thinking and
+attachments. The new CLI session does not retain private state from the old
+one. An API model reads the Dex transcript and sees CLI tool calls as text.
+Clear and Fork are available with ACP models. Continue and manual Compact
+require an API model. The Runner of a started Session cannot change.
 
 Dex saves the CLI process group before it sends requests. On a Machine, Dex
 keeps the group record if the agent cannot confirm that the group is gone. Dex

@@ -146,6 +146,15 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		return nil, err
 	}
 	switch req.Method {
+	case MethodAcpGroupExists:
+		var params AcpGroupParams
+		if err := decode(req.Params, &params); err != nil {
+			return nil, err
+		}
+		if params.Group <= 0 {
+			return nil, errors.New("expected a positive ACP process group")
+		}
+		return AcpGroupResult{Exists: acpproc.GroupExists(params.Group)}, nil
 	case MethodSpawn:
 		var params SpawnParams
 		if err := decode(req.Params, &params); err != nil {

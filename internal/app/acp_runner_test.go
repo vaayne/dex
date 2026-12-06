@@ -270,7 +270,7 @@ func TestUserMustUpdateAnOldAgentToUseAcp(t *testing.T) {
 	waitACPFailure(t, d, d.send(t, id, "old agent"), "Update dex-agent on Laptop to use ACP")
 }
 
-func TestUserCannotResumeAcpOnAChangedHost(t *testing.T) {
+func TestUserRebuildsAcpOnAChangedHost(t *testing.T) {
 	t.Parallel()
 	d, m := machineACP(t)
 	id := newMachineACPSession(t, d, m.envID, "")
@@ -280,11 +280,9 @@ func TestUserCannotResumeAcpOnAChangedHost(t *testing.T) {
 	m.waitOnline(d, false)
 
 	connectACPAgent(t, d, m, "changed-host", "")
-	waitACPFailure(t, d, d.send(t, id, "wrong host"), "The original ACP host, home, or project directory is unavailable.")
-	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
-	if err != nil || string(log) != "first\n" {
-		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
-	}
+	d.send(t, id, "changed host")
+	d.watch(t, id).until(t, "new CLI session on the changed host", answered("new: Context from earlier in this Dex session:\nUser: first\nAssistant: new: first\n\nUser message:\nchanged host"))
+	assertAcpReplaced(t, m.botWorkspace("default"), "first", "changed host")
 }
 
 func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
@@ -316,7 +314,8 @@ func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
 		t.Fatalf("save leftover process group: %d rows, %v", rows, err)
 	}
 
-	// The next turn refuses to run and leaves the group alive.
+	// A project change needs a replacement, but the old host still has a live group.
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": t.TempDir()}, nil)
 	waitACPFailure(t, d, d.send(t, id, "blocked"), "The previous ACP process has not exited. Check the project and the original process before sending a new message.")
 	if _, err := fmt.Fprintln(stdin, "release"); err != nil {
 		t.Fatal(err)
@@ -333,5 +332,5 @@ func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
 		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
 	}
 	d.send(t, id, "after exit")
-	d.watch(t, id).until(t, "resumed after group exit", answered("loaded: after exit"))
+	d.watch(t, id).until(t, "replaced after group exit", answeredWith("Assistant: new: first"))
 }

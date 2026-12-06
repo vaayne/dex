@@ -201,7 +201,7 @@ func admissionRetryReason(err error) string {
 		return "canceled"
 	case errors.Is(err, outbound.ErrOffline):
 		return "environment_offline"
-	case errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrOriginBusy), errors.Is(err, engine.ErrAcpQueueFull):
+	case errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrOriginBusy), errors.Is(err, engine.ErrAcpQueueFull), errors.Is(err, engine.ErrAcpTargetBusy):
 		return "session_busy"
 	case errors.Is(err, engine.ErrStaleRunTarget):
 		return "stale_target"

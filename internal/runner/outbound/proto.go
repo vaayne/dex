@@ -27,6 +27,8 @@ const (
 	// MethodCancel stops the call with the same tag.
 	MethodCancel = "cancel"
 
+	MethodAcpGroupExists = "acp-group-exists"
+
 	MethodSpawn   = "spawn"
 	MethodSpawned = "spawned"
 	MethodStdout  = "stdout"
@@ -97,6 +99,15 @@ type SpawnParams struct {
 	Command    string `json:"command"`
 	Cwd        string `json:"cwd"`
 	BlockGroup int    `json:"blockGroup,omitzero"`
+}
+
+type AcpGroupParams struct {
+	Identity
+	Group int `json:"group"`
+}
+
+type AcpGroupResult struct {
+	Exists bool `json:"exists"`
 }
 
 type SpawnedParams struct {

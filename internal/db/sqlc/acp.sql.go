@@ -54,18 +54,52 @@ func (q *Queries) ConfirmAcpCreation(ctx context.Context, arg ConfirmAcpCreation
 	return result.RowsAffected()
 }
 
+const confirmAcpCursor = `-- name: ConfirmAcpCursor :execrows
+UPDATE acp_bindings SET seen_task = ?1, needs_context = 0 WHERE session_id = ?2
+`
+
+type ConfirmAcpCursorParams struct {
+	SeenTask  int64 `json:"seen_task"`
+	SessionID int64 `json:"session_id"`
+}
+
+func (q *Queries) ConfirmAcpCursor(ctx context.Context, arg ConfirmAcpCursorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, confirmAcpCursor, arg.SeenTask, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createAcpBinding = `-- name: CreateAcpBinding :exec
-INSERT INTO acp_bindings (session_id, provider_id, host_key) VALUES (?, ?, ?)
+INSERT INTO acp_bindings (session_id, provider_id, host_key, runner_id, cwd) VALUES (?, ?, ?, ?, ?)
 `
 
 type CreateAcpBindingParams struct {
 	SessionID  int64  `json:"session_id"`
 	ProviderID string `json:"provider_id"`
 	HostKey    string `json:"host_key"`
+	RunnerID   string `json:"runner_id"`
+	Cwd        string `json:"cwd"`
 }
 
 func (q *Queries) CreateAcpBinding(ctx context.Context, arg CreateAcpBindingParams) error {
-	_, err := q.db.ExecContext(ctx, createAcpBinding, arg.SessionID, arg.ProviderID, arg.HostKey)
+	_, err := q.db.ExecContext(ctx, createAcpBinding,
+		arg.SessionID,
+		arg.ProviderID,
+		arg.HostKey,
+		arg.RunnerID,
+		arg.Cwd,
+	)
+	return err
+}
+
+const deleteAcpBinding = `-- name: DeleteAcpBinding :exec
+DELETE FROM acp_bindings WHERE session_id = ?
+`
+
+func (q *Queries) DeleteAcpBinding(ctx context.Context, sessionID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteAcpBinding, sessionID)
 	return err
 }
 
@@ -100,7 +134,7 @@ func (q *Queries) GetAcpAttempt(ctx context.Context, submissionID string) (AcpAt
 }
 
 const getAcpBinding = `-- name: GetAcpBinding :one
-SELECT session_id, provider_id, host_key, creation_started, external_id, process_group FROM acp_bindings WHERE session_id = ?
+SELECT session_id, provider_id, host_key, creation_started, external_id, process_group, runner_id, cwd, seen_task, needs_context FROM acp_bindings WHERE session_id = ?
 `
 
 func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBinding, error) {
@@ -113,68 +147,24 @@ func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBindin
 		&i.CreationStarted,
 		&i.ExternalID,
 		&i.ProcessGroup,
+		&i.RunnerID,
+		&i.Cwd,
+		&i.SeenTask,
+		&i.NeedsContext,
 	)
 	return i, err
 }
 
-const listAcpBindingsByBot = `-- name: ListAcpBindingsByBot :many
-SELECT b.session_id, b.provider_id
-FROM acp_bindings b JOIN sessions s ON s.id = b.session_id
-LEFT JOIN sessions p ON p.id = s.parent_id
-WHERE s.bot_id = ?1 OR p.bot_id = ?1
+const invalidateAcpCursor = `-- name: InvalidateAcpCursor :execrows
+UPDATE acp_bindings SET seen_task = 0 WHERE session_id = ?
 `
 
-type ListAcpBindingsByBotRow struct {
-	SessionID  int64  `json:"session_id"`
-	ProviderID string `json:"provider_id"`
-}
-
-func (q *Queries) ListAcpBindingsByBot(ctx context.Context, botID string) ([]ListAcpBindingsByBotRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAcpBindingsByBot, botID)
+func (q *Queries) InvalidateAcpCursor(ctx context.Context, sessionID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, invalidateAcpCursor, sessionID)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer rows.Close()
-	items := []ListAcpBindingsByBotRow{}
-	for rows.Next() {
-		var i ListAcpBindingsByBotRow
-		if err := rows.Scan(&i.SessionID, &i.ProviderID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const pinAcpSession = `-- name: PinAcpSession :exec
-UPDATE sessions SET model_provider = ?1, model_id = ?2, runner_id = ?3, cwd = ?4
-WHERE id = ?5
-`
-
-type PinAcpSessionParams struct {
-	ProviderID string `json:"provider_id"`
-	ModelID    string `json:"model_id"`
-	RunnerID   string `json:"runner_id"`
-	Cwd        string `json:"cwd"`
-	SessionID  int64  `json:"session_id"`
-}
-
-// Save explicit settings so a later edit of the bot defaults cannot move this session.
-func (q *Queries) PinAcpSession(ctx context.Context, arg PinAcpSessionParams) error {
-	_, err := q.db.ExecContext(ctx, pinAcpSession,
-		arg.ProviderID,
-		arg.ModelID,
-		arg.RunnerID,
-		arg.Cwd,
-		arg.SessionID,
-	)
-	return err
+	return result.RowsAffected()
 }
 
 const setAcpProcessGroup = `-- name: SetAcpProcessGroup :execrows

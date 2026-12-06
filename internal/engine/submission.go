@@ -21,6 +21,7 @@ import (
 // Cancelling Wait does not cancel the admitted execution.
 type Submission struct {
 	ID      int64
+	ACP     bool
 	native  durable.Submission
 	done    chan struct{}
 	outcome Outcome
@@ -72,10 +73,34 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	}
 	// Replay must not change settings or reclassify an existing execution.
 	var existing *durable.SubmissionRecord
+	var agent *harness.AgentState
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
 		existing, err = tx.SubmissionByRequest(conversation.Id(), input.RequestID)
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, conversation.Id())
+		if err != nil {
+			return nil, err
+		}
+		agent, err = durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			input.ACP = hasAcpExtension(agent)
+			if existing.Entry != nil {
+				entry, err := tx.Entry(*existing.Entry)
+				if err != nil {
+					return nil, err
+				}
+				if entry != nil {
+					input.ACP = metadata(entry.Data).ACP != nil
+				}
+			}
+		}
+		return nil, nil
 	})
 	if err != nil {
 		return nil, err
@@ -91,7 +116,19 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	} else {
-		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input)
+		keepAcpConfig := false
+		if input.ACP || hasAcpExtension(agent) {
+			err := a.checkIdle(ctx, conversation)
+			if errors.Is(err, ErrBusy) {
+				if !input.ACP || !hasAcpExtension(agent) || agent.Model == nil || agent.Model.Provider != input.Model.Provider {
+					return nil, ErrAcpTargetBusy
+				}
+				keepAcpConfig = true
+			} else if err != nil {
+				return nil, err
+			}
+		}
+		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input, keepAcpConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -162,6 +199,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				input.Content = content
 			}
 			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
+			if input.ACP {
+				metadata.ACP = &AcpTarget{Model: input.Model, RunnerID: input.RunnerID, Cwd: input.Cwd, ThinkingLevel: input.ThinkingLevel, Mode: input.AcpMode}
+			}
 			data, err := durable.ToJsonValue(metadata)
 			if err != nil {
 				return nil, err
@@ -187,7 +227,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
-func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) (string, error) {
+func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepAcpConfig bool) (string, error) {
 	if input.ACP {
 		if input.Kind != "message" || input.WhenBusy == "steer" || len(input.Attachments) != 0 {
 			return "", fmt.Errorf("%w: ACP accepts only text messages without steering", ErrInvalidInput)
@@ -197,6 +237,9 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		}
 		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
 			return "", err
+		}
+		if keepAcpConfig {
+			return "", nil
 		}
 		return "", conversation.Configure(ctx, acpChange(input.Model))
 	}
@@ -225,18 +268,10 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
 		return "", err
 	}
-	options := input.Options
 	if target.Files != nil {
-		options.Instructions = target.Files.instructionsContext(ctx, options.Cwd, options.Instructions)
+		input.Instructions = target.Files.instructionsContext(ctx, input.Cwd, input.Instructions)
 	}
-	var edit ExtensionEdit
-	if a.config.InputExtensions != nil {
-		edit = a.config.InputExtensions(input)
-		if edit.Plugins {
-			edit.Add = append(edit.Add, a.pluginExtensions(ref.BotID)...)
-		}
-	}
-	if err := configureInput(ctx, conversation, botChange(options), edit); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input, true); err != nil {
 		return "", err
 	}
 	h := target.Handle
@@ -259,9 +294,47 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	return inputDirectory, nil
 }
 
-func configureInput(ctx context.Context, conversation harness.Conversation, change harness.AgentChange, edit ExtensionEdit) error {
+func (a *Bots) inputExtensionEdit(botID string, input Input) ExtensionEdit {
+	if a.config.InputExtensions == nil {
+		return ExtensionEdit{}
+	}
+	edit := a.config.InputExtensions(input)
+	if edit.Plugins {
+		edit.Add = append(edit.Add, a.pluginExtensions(botID)...)
+	}
+	return edit
+}
+
+// configureAPI applies the API configuration. An action keeps the saved tool
+// selection unless it switches from ACP, which has no API tool selection.
+func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
+	var change harness.AgentChange
+	var edit ExtensionEdit
+	if admitting {
+		change = botChange(input.Options)
+		edit = a.inputExtensionEdit(ref.BotID, input)
+	} else {
+		change = a.botChange(ctx, ref, input.Options)
+	}
 	id := conversation.Id()
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
+		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
+		if err != nil {
+			return nil, err
+		}
+		state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
+		if err != nil {
+			return nil, err
+		}
+		if hasAcpExtension(state) {
+			if err := checkIdleIn(tx, id); err != nil {
+				return nil, err
+			}
+			change.Extensions = harness.Cleared[harness.ExtensionChange]()
+			if !admitting {
+				edit = a.inputExtensionEdit(ref.BotID, input)
+			}
+		}
 		if len(edit.RemoveWhenIdle) != 0 {
 			live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
 			if err != nil {
@@ -271,14 +344,6 @@ func configureInput(ctx context.Context, conversation harness.Conversation, chan
 			if live.Has("run") {
 				// PiG resolves a recovered call against the current agent, including
 				// extensions inherited from the old default list.
-				doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
-				if err != nil {
-					return nil, err
-				}
-				state, err := durable.DecodeDoc[harness.AgentState](doc.Snapshot())
-				if err != nil {
-					return nil, err
-				}
 				retire = nil
 				if selected := state.Extensions; selected != nil {
 					for _, name := range edit.RemoveWhenIdle {
@@ -300,7 +365,7 @@ func configureInput(ctx context.Context, conversation harness.Conversation, chan
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
 	var err error
-	result := &Submission{ID: int64(native.Id()), native: native, done: make(chan struct{})}
+	result := &Submission{ID: int64(native.Id()), ACP: input.ACP, native: native, done: make(chan struct{})}
 	var stopActivity func()
 	if input.Child {
 		stopActivity, err = a.startActivityWatch(ctx, ref, conversation, input)

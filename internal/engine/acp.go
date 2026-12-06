@@ -20,6 +20,35 @@ const acpExtensionName = "dex-local-acp"
 // ErrAcpQueueFull means a follow-up already occupies the ACP queue slot.
 var ErrAcpQueueFull = errors.New("the ACP follow-up slot is occupied")
 
+// ErrAcpTargetBusy means that changing the execution target must wait for native work to settle.
+var ErrAcpTargetBusy = errors.New("the session is still using another execution target")
+
+// AcpTarget is the configuration saved with an ACP input at native admission.
+type AcpTarget struct {
+	Model         ModelRef `json:"model"`
+	RunnerID      string   `json:"runnerId"`
+	Cwd           string   `json:"cwd"`
+	ThinkingLevel string   `json:"thinkingLevel"`
+	Mode          string   `json:"mode"`
+}
+
+// AcpRequest identifies one placed input and its generation task.
+type AcpRequest struct {
+	Ref       Ref
+	RequestID string
+	TaskID    int64
+	InputID   int64
+	Target    *AcpTarget
+}
+
+func hasAcpExtension(agent *harness.AgentState) bool {
+	if agent == nil {
+		return false
+	}
+	selected := agent.Extensions
+	return selected != nil && selected.Exact && len(selected.Names) == 1 && selected.Names[0] == acpExtensionName
+}
+
 func acpChange(model ModelRef) harness.AgentChange {
 	return harness.AgentChange{
 		Model:        harness.SetTo(durable.ModelRef{Provider: model.Provider, ModelId: model.ModelID}),
@@ -44,10 +73,14 @@ func (a *Bots) acpExtension(botID string) *Extension {
 				}
 				// PiG passes this request-only message to StreamSimple without serializing it.
 				// Keep the ticket in the request, so a skipped stream leaves no state to clean up.
+				request, err := acpInput(ctx, api)
+				if err != nil {
+					return nil, err
+				}
+				request.Ref = Ref{BotID: botID, ID: int64(id)}
 				ticket := &acpTicket{
-					owner: a, ref: Ref{BotID: botID, ID: int64(id)}, requestID: acpRequestID(ctx, api),
-					model:  ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelId},
-					taskID: api.TaskId(),
+					owner: a, request: request,
+					routing: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelId},
 				}
 				return &harness.GenerationRequest{Messages: []ai.Message{ticket}}, nil
 			},
@@ -55,26 +88,25 @@ func (a *Bots) acpExtension(botID string) *Extension {
 	}}
 }
 
-func acpRequestID(ctx context.Context, api harness.HookApi) string {
+func acpInput(ctx context.Context, api harness.HookApi) (AcpRequest, error) {
 	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
 	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) != 1 || live.Run.First == nil {
-		return ""
+		return AcpRequest{}, err
 	}
 	entry, err := api.Entry(ctx, *live.Run.First)
 	if err != nil || entry == nil || entry.Kind != "dex.user" {
-		return ""
+		return AcpRequest{}, err
 	}
-	return metadata(entry.Data).RequestID
+	m := metadata(entry.Data)
+	return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP}, nil
 }
 
 type acpTicket struct {
 	ai.UserMessage
-	owner     *Bots
-	ref       Ref
-	requestID string
-	model     ModelRef
-	taskID    durable.TaskId
-	used      atomic.Bool
+	owner   *Bots
+	request AcpRequest
+	routing ModelRef
+	used    atomic.Bool
 }
 
 func isAcpModel(model *ai.Model) bool {
@@ -88,12 +120,22 @@ func rejectAcpRequest(model *ai.Model) *ai.AssistantMessageEventStream {
 }
 
 func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, ticket *acpTicket) *ai.AssistantMessageEventStream {
-	if !isAcpModel(model) || ticket == nil || ticket.owner != a || ticket.ref.BotID != botID ||
-		ticket.model.Provider != model.ProviderID() || ticket.model.ModelID != model.ID ||
-		ticket.requestID == "" || a.config.AcpTurn == nil || !ticket.used.CompareAndSwap(false, true) {
+	if !isAcpModel(model) || ticket == nil || ticket.owner != a || ticket.request.Ref.BotID != botID ||
+		ticket.routing != (ModelRef{Provider: model.ProviderID(), ModelID: model.ID}) || ticket.request.TaskID == 0 ||
+		ticket.request.RequestID == "" || a.config.AcpTurn == nil || !ticket.used.CompareAndSwap(false, true) {
 		return rejectAcpRequest(model)
 	}
+	// While a provider is busy, the agent's model keeps routing its requests to ACP.
+	// Each admitted input can select a different model of that same provider.
+	if target := ticket.request.Target; target != nil {
+		if target.Model.Provider != model.ProviderID() || target.Model.ModelID == "" {
+			return rejectAcpRequest(model)
+		}
+	}
 	response := newAcpResponse(model)
+	if target := ticket.request.Target; target != nil {
+		response.msg.Model = target.Model.ModelID
+	}
 	a.Catalog.mu.Lock()
 	defer a.Catalog.mu.Unlock()
 	if a.Catalog.closed || ctx.Err() != nil {
@@ -104,10 +146,10 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 	// this work so process cleanup and the final receipt can still use storage.
 	a.Catalog.work.Go(func() {
 		_ = response.stream.Push(ai.StartEvent{Partial: &response.msg})
-		answer, failure := a.config.AcpTurn(ctx, ticket.ref, ticket.requestID, AcpStream{
+		answer, failure := a.config.AcpTurn(ctx, ticket.request, AcpStream{
 			OnText:     func(delta string) { response.chunk(delta, false) },
 			OnThinking: func(delta string) { response.chunk(delta, true) },
-			OnTool:     func(update AcpToolUpdate) { response.tool(ticket.taskID, update) },
+			OnTool:     func(update AcpToolUpdate) { response.tool(durable.TaskId(ticket.request.TaskID), update) },
 		})
 		// An existing receipt can supply a confirmed answer without any deltas.
 		if failure == "" && answer != "" && !response.hasText {

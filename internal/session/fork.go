@@ -107,9 +107,6 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
-	if err := requireAcpUnlocked(ctx, s.q, conv.ID); err != nil {
-		return sqlc.Session{}, err
-	}
 	if !conv.ExecutionID.Valid {
 		return sqlc.Session{}, fmt.Errorf("%w: entry %d is not in this session", engine.ErrInvalidInput, entryID)
 	}
@@ -150,9 +147,6 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 		return sqlc.Session{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := requireAcpUnlocked(ctx, q, conv.ID); err != nil {
-		return sqlc.Session{}, err
-	}
 	// The notice and the cwd depend on the environment of the bot, which can change meanwhile.
 	if bot, err = q.GetBot(ctx, conv.BotID); err != nil {
 		return sqlc.Session{}, err
@@ -162,7 +156,7 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	}
 	fork, err := q.CreateFork(ctx, sqlc.CreateForkParams{
 		BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
-		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID,
+		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, AcpMode: conv.AcpMode, Cwd: cwd, RunnerID: runnerID,
 		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
 		CreatedAt: s.now().UnixMilli(),
 	})

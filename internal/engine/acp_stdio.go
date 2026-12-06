@@ -33,6 +33,8 @@ var (
 	errAcpTransport  = errors.New("ACP connection ended")
 	errAcpPermission = errors.New("ACP permission denied")
 	errAcpVersion    = errors.New("unsupported ACP protocol or capabilities")
+	errAcpChoice     = errors.New("ACP option is not available")
+	errAcpCreation   = "ACP session creation was not confirmed. Send a new message to try again."
 )
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
@@ -100,7 +102,7 @@ type AcpStream struct {
 // calling PromptAcp. Creation and process records must be durable before use.
 func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, stream AcpStream, setGroup func(context.Context, int, int) error, claimCreation func(context.Context) error, confirmCreation func(context.Context, string) error) (answer, failure string) {
 	if binding.ExternalID == "" && binding.CreationStarted {
-		return "", "ACP session creation was not confirmed. Start a new session."
+		return "", errAcpCreation
 	}
 	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
 	var launcher acpLauncher
@@ -117,7 +119,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if old := binding.ProcessGroup; old != 0 {
 			if acpproc.GroupExists(old) {
-				return "", acpPreviousProcess
+				return "", AcpPreviousProcess
 			}
 			if err := setGroup(ctx, old, 0); err != nil {
 				return "", "Could not clear the previous ACP process record."
@@ -182,9 +184,9 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
-				return "", acpLoginMessage(remote) + " Then start a new Dex Session."
+				return "", acpLoginMessage(remote) + " Then send a new message."
 			}
-			return "", acpFailure(err, "ACP session creation was not confirmed. Start a new session.")
+			return "", acpFailure(err, errAcpCreation)
 		}
 		if err := confirmCreation(ctx, session.ID); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
@@ -207,7 +209,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			return "", acpFailure(err, "The CLI could not resume the new ACP session.") + " No prompt was sent."
 		}
 		if acpErrorCode(err) == -32002 {
-			return "", "The CLI could not find the original ACP session. Start a new session."
+			return "", "The CLI could not find the original ACP session. Send a new message to try again."
 		}
 		return "", acpFailure(err, "The CLI could not resume the original ACP session. No replacement was created.")
 	}
@@ -288,6 +290,22 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 			continue
 		}
 		opt := acpOption(configOptions, selection.category)
+		if opt.ID == "" && (selection.category != "model" || selection.value == "default") {
+			continue
+		}
+		available := false
+		for choice := range opt.choices {
+			if choice.Value == selection.value {
+				available = true
+				break
+			}
+		}
+		if !available {
+			if selection.category == "thought_level" {
+				continue
+			}
+			return fmt.Errorf("%w: %s %q", errAcpChoice, selection.category, selection.value)
+		}
 		var current string
 		if len(opt.CurrentValue) != 0 {
 			if err := json.Unmarshal(opt.CurrentValue, &current); err != nil {
@@ -297,25 +315,19 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 		if current == selection.value {
 			continue
 		}
-		for choice := range opt.choices {
-			if choice.Value != selection.value {
-				continue
-			}
-			var result struct {
-				ConfigOptions []acpConfigOption `json:"configOptions"`
-			}
-			err := p.call(*nextID, "session/set_config_option", map[string]any{
-				"sessionId": sessionID, "configId": opt.ID, "type": "id", "value": selection.value,
-			}, &result, nil)
-			if err != nil {
-				return err
-			}
-			*nextID++
-			// A model change can change the available values for other options.
-			if result.ConfigOptions != nil {
-				configOptions = result.ConfigOptions
-			}
-			break
+		var result struct {
+			ConfigOptions []acpConfigOption `json:"configOptions"`
+		}
+		err := p.call(*nextID, "session/set_config_option", map[string]any{
+			"sessionId": sessionID, "configId": opt.ID, "type": "id", "value": selection.value,
+		}, &result, nil)
+		if err != nil {
+			return err
+		}
+		*nextID++
+		// A model change can change the available values for other options.
+		if result.ConfigOptions != nil {
+			configOptions = result.ConfigOptions
 		}
 	}
 	return nil
@@ -327,6 +339,8 @@ func acpFailure(err error, fallback string) string {
 		return "The ACP CLI requested permission. Dex denied it because this session cannot ask the owner for approval."
 	case errors.Is(err, errAcpVersion):
 		return acpUpgrade
+	case errors.Is(err, errAcpChoice):
+		return err.Error()
 	default:
 		return fallback
 	}

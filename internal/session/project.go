@@ -70,9 +70,6 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
 		return "", ErrProjectForbidden
 	}
-	if err := requireAcpUnlocked(ctx, s.q, id); err != nil {
-		return "", err
-	}
 	path, err = s.resolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {
 		return "", err
@@ -84,9 +81,6 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := requireAcpUnlocked(ctx, q, id); err != nil {
-		return "", err
-	}
 	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID}); err != nil {
 		return "", err
 	}

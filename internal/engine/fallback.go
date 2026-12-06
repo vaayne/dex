@@ -60,6 +60,7 @@ func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request a
 	if isAcpModel(model) {
 		return rejectAcpRequest(model)
 	}
+	request.Messages = apiHistory(request.Messages)
 	fbRef := m.fallback(ctx)
 	if model == nil || fbRef.ModelID == "" || (model.ProviderID() == fbRef.Provider && model.ID == fbRef.ModelID) {
 		return m.Models.StreamSimple(ctx, model, request, options...)
@@ -80,6 +81,65 @@ func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request a
 	})
 	m.catalog.mu.Unlock()
 	return out
+}
+
+// apiHistory converts CLI-owned tool records before a provider can interpret them
+// as native tool calls. It leaves the recorded transcript unchanged.
+func apiHistory(messages []ai.Message) []ai.Message {
+	var result []ai.Message
+	var cliCalls map[string]bool
+	for i, message := range messages {
+		changed := false
+		switch msg := message.(type) {
+		case ai.AssistantMessage:
+			if msg.API == "acp" {
+				for _, block := range msg.Content {
+					if call, ok := block.(ai.ToolCall); ok && call.Namespace == acpToolNamespace {
+						if cliCalls == nil {
+							cliCalls = make(map[string]bool)
+						}
+						cliCalls[call.ID] = true
+					}
+				}
+				msg.Content = acpTextBlocks(msg.Content)
+				message, changed = msg, true
+				if len(msg.Content) == 0 {
+					message = nil
+				}
+			}
+		case ai.ToolResultMessage:
+			if cliCalls[msg.ToolCallID] {
+				message, changed = nil, true
+			}
+		}
+		if changed && result == nil {
+			result = append(make([]ai.Message, 0, len(messages)), messages[:i]...)
+		}
+		if result != nil && message != nil {
+			result = append(result, message)
+		}
+	}
+	if result == nil {
+		return messages
+	}
+	return result
+}
+
+func acpTextBlocks(content []ai.AssistantContentBlock) []ai.AssistantContentBlock {
+	var text []ai.AssistantContentBlock
+	for _, block := range content {
+		switch block := block.(type) {
+		case ai.TextContent:
+			if block.Text != "" {
+				text = append(text, ai.TextContent{Text: block.Text})
+			}
+		case ai.ToolCall:
+			if block.Namespace == acpToolNamespace {
+				text = append(text, ai.TextContent{Text: acpToolLine(block)})
+			}
+		}
+	}
+	return text
 }
 
 func (m *botModels) streamWithFallback(
