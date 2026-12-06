@@ -7,7 +7,7 @@ import { getWorkspaceInfo, WorkspaceSwitcher } from "../components/workspace-set
 
 export function SettingsIndexPage() {
   return (
-    <FramedPage headerTitle="Settings" title="Settings">
+    <FramedPage headerTitle="Settings" title="Settings" contentClassName="mx-auto">
       {getWorkspaceInfo() ? (
         <Section title="Workspace">
           <Panel>

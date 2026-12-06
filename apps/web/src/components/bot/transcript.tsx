@@ -1128,9 +1128,16 @@ function SystemSection({
   const { item } = block;
   const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
 
+  const terminalMonitorWake =
+    item.kind === "wake" &&
+    item.id.startsWith("monitor:") &&
+    item.status === "terminal check" &&
+    !item.reason;
+
   const marker =
-    item.kind !== "session_result" ||
-    ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child));
+    !terminalMonitorWake &&
+    (item.kind !== "session_result" ||
+      ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child)));
 
   const body = streaming
     ? block.blocks
