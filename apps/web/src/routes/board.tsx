@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,12 +14,50 @@ import { FramedPage } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
+import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
 import { isClosed, statusLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
   const [showCompleted, setShowCompleted] = useState(false);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || isEditableTarget(event.target)) return;
+
+      const key = event.key.toLowerCase();
+
+      if (key === "n") {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]');
+
+        if (input) {
+          event.preventDefault();
+          input.focus();
+        }
+
+        return;
+      }
+
+      if (key !== "j" && key !== "k") return;
+
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-board-row]")];
+
+      const active =
+        document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement) : -1;
+
+      const next = nextBoardFocusIndex(active, rows.length, key === "j" ? 1 : -1);
+
+      if (next >= 0) {
+        event.preventDefault();
+        rows[next]?.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
   const botList = useQuery(listBotsOptions());
   const summary = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
@@ -75,12 +113,17 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
       headerTitle="Board"
       title="Board"
       actions={
-        bot ? (
-          <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
-            <span>{botOf(bot).name}</span>
-            <X className="size-3.5" aria-hidden />
-          </Button>
-        ) : null
+        <div className="flex items-center gap-2">
+          <span className="hidden font-mono text-xs text-muted-foreground lg:inline">
+            J/K navigate · N new
+          </span>
+          {bot ? (
+            <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
+              <span>{botOf(bot).name}</span>
+              <X className="size-3.5" aria-hidden />
+            </Button>
+          ) : null}
+        </div>
       }
     >
       <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} />
@@ -477,7 +520,8 @@ function TaskRow({
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
-        className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50 active:bg-accent/70"
+        data-board-row
+        className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2.5 transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring active:bg-accent/70"
       >
         <span aria-hidden className={taskStatusDotClass(task)} />
         <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
