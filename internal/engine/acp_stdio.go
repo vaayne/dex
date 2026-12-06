@@ -25,8 +25,10 @@ import (
 const AcpUnknownOutcome = "ACP prompt outcome is unknown. Check the project before sending a new message."
 
 const (
-	acpLoginRequired = "Log in to the CLI on the Dex host."
-	acpUpgrade       = "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."
+	acpLoginRequired      = "Log in to the CLI on the Dex host."
+	acpUpgrade            = "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."
+	acpClaudeVersion      = "0.114.1-preview.1"
+	acpAdapterUnsupported = AcpDexModeUnsupported + " Use local claude-agent-acp " + acpClaudeVersion + "."
 )
 
 const acpDisallowedTools = "Agent ListAgents SendMessage " + // Use Dex sessions for delegation.
@@ -166,7 +168,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		return "", acpFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.")
 	}
 	if !p.dexMode {
-		return "", AcpDexModeUnsupported + " Use the verified local Claude Agent ACP adapter."
+		return "", acpAdapterUnsupported
 	}
 	params := map[string]any{
 		"cwd": binding.Cwd, "mcpServers": binding.MCPServers,
@@ -411,7 +413,7 @@ func (p *acpRPC) initialize() error {
 					} `json:"mode"`
 				} `json:"systemPrompt"`
 			}
-			p.dexMode = hello.Info.Name == "@agentclientprotocol/claude-agent-acp" && hello.Info.Version == "0.114.1-preview.1" &&
+			p.dexMode = hello.Info.Name == "@agentclientprotocol/claude-agent-acp" && hello.Info.Version == acpClaudeVersion &&
 				json.Unmarshal(hello.Caps.Session, &session) == nil && session.SystemPrompt.Mode.Override.Kind() == '{'
 			return nil
 		}

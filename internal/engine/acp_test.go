@@ -474,7 +474,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ marker, failure string }{
-		{"legacy", AcpDexModeUnsupported + " Use the verified local Claude Agent ACP adapter."},
+		{"legacy", acpAdapterUnsupported},
 		{"busy", "The CLI session is not idle yet."},
 	} {
 		t.Run(tc.marker, func(t *testing.T) {

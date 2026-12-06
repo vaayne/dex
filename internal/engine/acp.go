@@ -115,6 +115,7 @@ func (a *Bots) configureAcpInput(ctx context.Context, ref Ref, conv harness.Conv
 
 const acpToolInstructions = "Use Bash, Read, Edit, and Write for shell and file work. Dex instructions call these tools bash, read, edit, and write. " +
 	"Dex tools are named mcp__dex__<tool>. For delegation, use mcp__dex__session_*. For background work, use mcp__dex__process_start. " +
+	"Its default cwd is the turn's frozen project. An explicit cwd follows the native tool's path rules. " +
 	"For session reminders or checks, use mcp__dex__monitor_set. For routines, use mcp__dex__automation_*. " +
 	"Do not set run_in_background in Bash. The CLI process ends with the turn. " +
 	"Use only the tools listed for this turn."

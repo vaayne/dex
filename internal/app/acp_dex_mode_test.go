@@ -154,23 +154,32 @@ func dexModeSetup(t *testing.T, project, method string) string {
 
 func TestUserCannotSendDexPromptWithoutVerifiedAdapterAndBridge(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"unverified", "no bridge"} {
+	for _, mode := range []string{"unverified", "other-version", "no bridge"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			// Given an unverified adapter or an embedded app without a local bridge.
 			d := startDexWithBridge(t, app.Config{DataDir: t.TempDir()}, t.TempDir(), mode != "no bridge")
 			registerAcpProvider(t, d)
 			project := t.TempDir()
-			if mode == "unverified" {
-				writeFile(t, filepath.Join(project, "acp-unverified"), "")
+			if mode != "no bridge" {
+				writeFile(t, filepath.Join(project, "acp-"+mode), "")
 			}
 			id := newMachineACPSession(t, d, "", project)
 			// When the user sends input, Dex rejects it before session/prompt.
 			turn := d.send(t, id, "Do not send this input")
 			q := sqlc.New(sessionDB(t, d))
-			eventually(t, "Dex mode rejection", func() (bool, any) {
+			eventually(t, "Dex mode receipt", func() (bool, any) {
 				receipt, err := q.GetSubmission(t.Context(), turn)
-				return err == nil && receipt.Status == "unanswered" && strings.Contains(receipt.Reason.String, "not supported in Dex mode"), receipt
+				if err != nil || receipt.Status == "pending" {
+					return false, receipt
+				}
+				if receipt.Status != "unanswered" || !strings.Contains(receipt.Reason.String, "not supported in Dex mode") {
+					t.Fatalf("expected Dex mode rejection: %+v", receipt)
+				}
+				if mode == "other-version" && !strings.Contains(receipt.Reason.String, "claude-agent-acp 0.114.1-preview.1") {
+					t.Fatalf("rejection did not identify the supported version: %s", receipt.Reason.String)
+				}
+				return true, receipt
 			})
 			if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !os.IsNotExist(err) {
 				t.Fatalf("CLI received a prompt: %v", err)
