@@ -17,6 +17,7 @@ This candidate covers changes since `v0.21.0-rc.5`.
 - **Wake-ups in local ACP sessions**: Local ACP sessions receive wake-ups and child session results, and can delegate and start background work through Dex tools. Local Claude sessions no longer get the Claude built-in tools that conflict with Dex (#506).
 - **Antigravity**: Use Antigravity (`agy`) as a Local CLI provider. Dex accepts ACP v1 for this CLI. Other CLIs still need ACP v2 (#499).
 - **Live Activity**: The Bot header shows running and stalled background sessions and opens them from a list (#504, #505).
+- **Board shortcuts**: On desktop, press `J` or `K` to move between Tasks and `N` to add a Task (#510).
 
 ### Changed
 
