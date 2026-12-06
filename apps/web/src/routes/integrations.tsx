@@ -15,7 +15,7 @@ import {
   sendMessage,
 } from "../api/generated/sdk.gen";
 import type { McpServerInput, SharedIntegrations, SkillCatalogEntry } from "../api/generated/types.gen";
-import { Modal } from "../components/dialog";
+import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Input, RadioSegments, Select } from "../components/form";
 import { MarkdownBody } from "../components/markdown-body";
@@ -343,7 +343,7 @@ function InstallSkillDialog({
   const failedSession = install.isError ? attempt : undefined;
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title={`Install ${skill.name}`}
       description="A Bot reviews the source in a new Session. Follow the review and the install result there."
       pending={install.isPending}
@@ -390,7 +390,7 @@ function InstallSkillDialog({
           </Failure>
         ) : null}
       </form>
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -532,7 +532,7 @@ function AddMcpServerDialog({
   }
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Add MCP server"
       finalFocus={finalFocus}
       description="Add a Streamable HTTP server for all Bots or for one Bot."
@@ -731,7 +731,7 @@ function AddMcpServerDialog({
         ) : null}
         {saveError ? <Failure title="Could not add the MCP server" error={saveError} /> : null}
       </form>
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -863,7 +863,7 @@ function AddedMcpServer({
   const canAuthorize = !!server?.oauth && server.state !== "disabled";
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title={`Added ${added.name}`}
       finalFocus={finalFocus}
       description={
@@ -953,6 +953,6 @@ function AddedMcpServer({
       ) : (
         <Failure title="The saved server is not in the list" retry={() => void integrations.refetch()} />
       )}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

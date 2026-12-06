@@ -28,7 +28,7 @@ import type {
   PluginSourceSettings,
 } from "../api/generated/types.gen";
 import { Confirm } from "../components/confirm";
-import { Modal } from "../components/dialog";
+import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Select } from "../components/form";
 import { Note, Panel, Section } from "../components/page";
@@ -580,7 +580,7 @@ function EditDialog({
   children: ReactNode;
 }) {
   return (
-    <Modal
+    <AdaptiveOverlay
       title={title}
       description={description}
       pending={pending}
@@ -598,7 +598,7 @@ function EditDialog({
     >
       {children}
       {error ? <Failure title="Could not save" error={error} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 

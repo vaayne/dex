@@ -10,7 +10,7 @@ import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
 import { ProviderModels } from "./provider-models";
@@ -248,7 +248,7 @@ export function ProviderDialog({
   const failure = save.error ? errorText(save.error) : "";
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title={existing ? `Edit ${existing.name}` : "Add provider"}
       description={existing ? `Provider ID ${existing.id} is fixed.` : undefined}
       pending={save.isPending}
@@ -570,6 +570,6 @@ export function ProviderDialog({
           error={save.variables?.body.apiKey ? `${failure} Enter the API key again to retry.` : failure}
         />
       ) : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

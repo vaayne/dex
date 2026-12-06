@@ -4,7 +4,7 @@ import { createRunner } from "../api/generated/sdk.gen";
 import { useApp } from "../lib/app-state";
 import { formatResolvedSshHost } from "../lib/runners";
 import { refreshRunners } from "../lib/queries";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -65,7 +65,7 @@ export function ImportSshConfigDialog({
   }
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Import from ~/.ssh/config"
       description="Selected aliases stay linked to ~/.ssh/config so ProxyJump, IdentityAgent, and defaults keep working."
       pending={pending}
@@ -145,6 +145,6 @@ export function ImportSshConfigDialog({
       </ul>
 
       {error ? <Failure title="Could not import SSH hosts" error={error} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

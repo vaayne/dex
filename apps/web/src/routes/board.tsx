@@ -95,7 +95,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
       {!loading ? (
         <div className="mt-6 space-y-7">
           {needsYouCount > 0 ? (
-            <BoardSection title="Needs you" count={needsYouCount}>
+            <BoardSection title="Needs you" count={needsYouCount} emphasis="needs">
               <ul className="divide-y divide-border">
                 {questions.map(({ session, question }) => (
                   <QuestionRow
@@ -344,24 +344,52 @@ function BoardUpdates({
 function BoardSection({
   title,
   count,
+  emphasis,
   action,
   children,
 }: {
   title: string;
   count: number;
+  emphasis?: "needs";
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const isNeeds = emphasis === "needs";
+
   return (
     <section aria-label={title}>
-      <div className="mb-1 flex items-center justify-between gap-2 border-b border-border pb-2">
+      <div
+        className={
+          isNeeds
+            ? "mb-2 flex items-center justify-between gap-2 pb-1"
+            : "mb-1 flex items-center justify-between gap-2 border-b border-border pb-2"
+        }
+      >
         <div className="flex items-center gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
-          <span className="font-mono text-xs text-muted-foreground">{count}</span>
+          <h2
+            className={
+              isNeeds ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"
+            }
+          >
+            {title}
+          </h2>
+          <span
+            className={
+              isNeeds
+                ? "rounded-full bg-primary/10 px-1.5 font-mono text-xs font-semibold text-primary tabular-nums"
+                : "font-mono text-xs text-muted-foreground tabular-nums"
+            }
+          >
+            {count}
+          </span>
         </div>
         {action}
       </div>
-      {children}
+      {isNeeds ? (
+        <div className="rounded-lg border border-primary/25 bg-card px-3.5 shadow-card">{children}</div>
+      ) : (
+        children
+      )}
     </section>
   );
 }
@@ -449,7 +477,7 @@ function TaskRow({
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
-        className="flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50 active:bg-accent/70"
+        className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-accent/50 active:bg-accent/70"
       >
         <span aria-hidden className={taskStatusDotClass(task)} />
         <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>

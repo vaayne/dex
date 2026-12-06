@@ -47,7 +47,7 @@ import type {
   TaskWait,
 } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
-import { Modal } from "../components/dialog";
+import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Select } from "../components/form";
 import { MarkdownBody } from "../components/markdown-body";
@@ -1207,7 +1207,7 @@ function RenameDialog({
   const [title, setTitle] = useState(task.title);
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Rename task"
       pending={pending}
       onClose={onClose}
@@ -1236,7 +1236,7 @@ function RenameDialog({
           />
         )}
       </Field>
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -1257,7 +1257,7 @@ function ReviewerDialog({
   const [botId, setBotId] = useState(task.reviewerId || bots[0]?.id || "");
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Set reviewer"
       pending={pending}
       onClose={onClose}
@@ -1305,7 +1305,7 @@ function ReviewerDialog({
           )}
         </Field>
       ) : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -1331,7 +1331,7 @@ function SubtaskDialog({
   });
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Add subtask"
       pending={split.isPending}
       onClose={onClose}
@@ -1359,7 +1359,7 @@ function SubtaskDialog({
         )}
       </Field>
       {split.error ? <Failure title="Could not add subtask" error={split.error} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -1399,7 +1399,7 @@ function DependencyDialog({
   });
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Add dependency"
       description="This task waits for incomplete tasks in its dependency list."
       pending={add.isPending}
@@ -1432,6 +1432,6 @@ function DependencyDialog({
         <p className="text-sm text-muted-foreground">No available sibling tasks to depend on.</p>
       )}
       {add.error ? <Failure title="Could not add dependency" error={add.error} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

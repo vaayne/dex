@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "./ui/button";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 
 export function Confirm({
@@ -23,7 +23,7 @@ export function Confirm({
   error?: unknown;
 }) {
   return (
-    <Modal
+    <AdaptiveOverlay
       title={title}
       description={description}
       pending={pending}
@@ -45,6 +45,6 @@ export function Confirm({
           {error ? <Failure title="Could not complete this action" error={error} /> : null}
         </>
       ) : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
