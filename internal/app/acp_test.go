@@ -423,6 +423,43 @@ func TestUserKeepsUpgradedAcpRoutineOnTheSameRunner(t *testing.T) {
 	d.watch(t, third.SessionID).until(t, "reply on the new Runner", answered("echo: inspect project"))
 }
 
+func TestUserPinsARoutineBeforeChangingTheBotRunner(t *testing.T) {
+	t.Parallel()
+	// Given a reusable Routine that has run on the Bot's default Local Runner.
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	d.setModel(t, "echo")
+	body := map[string]any{
+		"name": "Pinned Routine", "prompt": "check project", "session": "reuse", "enabled": true,
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+	}
+	var routine automationInfo
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+	first := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, first.ID)
+
+	// When the owner pins the Routine to Local and moves the Bot to an SSH Runner.
+	body["runnerId"] = "local"
+	d.must(t, http.MethodPut, "/api/bots/default/automations/"+routine.ID, body, nil)
+	pinned := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, pinned.ID)
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "Remote", "kind": "ssh", "config": map[string]any{"host": "routine.internal", "user": "dev"},
+	}, &remote, http.StatusCreated)
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.RunnerID = remote.ID
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+
+	// Then the Routine keeps the Local Session it started when pinned.
+	next := d.runNow(t, routine.ID)
+	if next.SessionID != pinned.SessionID || pinned.SessionID == first.SessionID {
+		t.Fatalf("expected a new pinned session that survives the Bot move; inherited=%d pinned=%d next=%d", first.SessionID, pinned.SessionID, next.SessionID)
+	}
+	d.watch(t, next.SessionID).until(t, "pinned Routine reply", answered("echo: check project"))
+}
+
 func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	t.Parallel()
 	// Given an ACP turn whose prompt reached the CLI but did not finish.
