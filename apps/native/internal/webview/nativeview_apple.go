@@ -27,11 +27,14 @@ import (
 // Options returns the NSGo registration for the workspace view.
 func Options() []nsgo.Option {
 	return []nsgo.Option{nsgo.Component(dexWebComponent, func(cx *core.NativeContext) core.NativeComponent {
-		class := "NSView"
-		if runtime.GOOS == "ios" {
-			class = "UIView"
+		class := dexClass("UIView")
+		if runtime.GOOS == "darwin" {
+			class = dexClass("NSView")
+			if tracked, err := dexFocusContainerClass(); err == nil {
+				class = objc.ID(tracked)
+			}
 		}
-		return &dexWorkspaceHost{container: dexClass(class).Send(dexSel("new")), emit: cx.Emit}
+		return &dexWorkspaceHost{container: class.Send(dexSel("new")), emit: cx.Emit}
 	})}
 }
 
@@ -258,6 +261,12 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 	page.view.Send(dexSel("setAutoresizingMask:"), uint(flexibleWidthAndHeight))
 	page.view.Send(dexSel("setFrame:"), objc.Send[dexRect](h.container, dexSel("bounds")))
 	h.container.Send(dexSel("addSubview:"), page.view)
+	if runtime.GOOS == "darwin" {
+		if class, err := dexFocusContainerClass(); err == nil && h.container.Class() == class {
+			dexFocusContainers[h.container] = page
+			page.observeWindow(h.container.Send(dexSel("window")))
+		}
+	}
 	page.load(address, http.MethodGet)
 }
 
@@ -268,6 +277,7 @@ func (h *dexWorkspaceHost) Command(name string, value any) {
 }
 
 func (h *dexWorkspaceHost) Close() {
+	delete(dexFocusContainers, h.container)
 	if h.page != nil {
 		h.page.close()
 	}
@@ -286,6 +296,7 @@ type dexAppleWebView struct {
 	openPanel    objc.ID
 	pickingFiles bool
 
+	focusWindow       objc.ID
 	eventMonitor      objc.ID
 	eventMonitorBlock objc.Block
 	lastMouseDown     objc.ID
@@ -329,9 +340,10 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		}},
 	}
 	if runtime.GOOS == "darwin" {
-		methods = append(methods, objc.MethodDef{
-			Cmd: dexSel("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"), Fn: dexRunOpenPanel,
-		})
+		methods = append(methods,
+			objc.MethodDef{Cmd: dexSel("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"), Fn: dexRunOpenPanel},
+			objc.MethodDef{Cmd: dexSel("dexKeyWindowChanged:"), Fn: dexKeyWindowChanged},
+		)
 	}
 	return objc.RegisterClass("DexWorkspaceNavigationDelegate", objc.GetClass("NSObject"), nil, nil, methods)
 })
@@ -447,6 +459,7 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
+	w.stopObservingWindow()
 	w.finishOpenPanel(nil)
 	if w.eventMonitor != 0 {
 		dexClass("NSEvent").Send(dexSel("removeMonitor:"), w.eventMonitor)

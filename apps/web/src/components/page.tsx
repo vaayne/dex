@@ -51,7 +51,10 @@ function PageHeader({ title }: { title: ReactNode }) {
       ) : (
         <>
           <MenuButton />
-          <span className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none">
+          <span
+            data-no-drag
+            className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none"
+          >
             {title}
           </span>
         </>

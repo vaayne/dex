@@ -1,12 +1,92 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("This test supplies system events to the headless host.")
+	}
+	for _, platform := range []core.OS{core.OSMacOS, core.OSIOS, core.OSAndroid} {
+		t.Run(string(platform), func(t *testing.T) {
+			t.Setenv("DEX_DATA_DIR", t.TempDir())
+			env := core.Environment{OS: platform, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 47, Bottom: 34, Left: 11.5}}
+			if platform == core.OSMacOS {
+				env.Idiom = core.IdiomDesktop
+			}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				if err := cx.Storage().SetItem(savedOriginKey, localWorkspaceTarget); err != nil {
+					t.Fatal(err)
+				}
+				return root(cx)
+			}, nsgotest.Environment(env))
+			const web = "id:dex-workspace"
+			app.WaitFor(web, 15*time.Second)
+			contextEvents := func() []string {
+				var events []string
+				for _, command := range app.Find(web).NativeCommands {
+					var event struct {
+						Name   string `json:"name"`
+						Detail any    `json:"detail"`
+					}
+					if raw, ok := command.Args.(string); ok && json.Unmarshal([]byte(raw), &event) == nil &&
+						(event.Name == "dex-native-window-focus" || event.Name == "dex-native-geometry") {
+						detail, err := json.Marshal(event.Detail, json.Deterministic(true))
+						if err != nil {
+							t.Fatal(err)
+						}
+						events = append(events, event.Name+" "+string(detail))
+					}
+				}
+				return events
+			}
+			assertEvents := func(want ...string) {
+				t.Helper()
+				if got := contextEvents(); !slices.Equal(got, want) {
+					t.Fatalf("Web context = %v, want %v", got, want)
+				}
+			}
+			focus := func(value any) { app.Emit(web, "windowFocus", value) }
+			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","chrome":true}`) }
+
+			// Given a page that has not announced readiness, keep system events native.
+			focus(true)
+			assertEvents()
+			ready()
+			var want []string
+			if platform == core.OSMacOS {
+				want = append(want, "dex-native-window-focus true")
+				assertEvents(want...)
+				focus(false)
+				focus(nil)
+				want = append(want, "dex-native-window-focus false", "dex-native-window-focus null")
+			} else {
+				want = append(want, `dex-native-geometry {"bottom":34,"keyboard":0,"left":11.5,"right":0,"top":47}`)
+				assertEvents(want...)
+				env.KeyboardHeight = 291
+				app.SetEnvironment(env)
+				want = append(want, `dex-native-geometry {"bottom":34,"keyboard":291,"left":11.5,"right":0,"top":47}`)
+			}
+			assertEvents(want...)
+
+			// A navigation resets readiness; the next ready page gets the current snapshot.
+			app.Emit(web, "hostReset", nil)
+			focus(true)
+			env.KeyboardHeight = 0
+			app.SetEnvironment(env)
+			assertEvents(want...)
+			ready()
+			assertEvents(append(want, want[0])...)
+		})
+	}
+}
 
 func TestUserGetsPendingShareOnlyForReadyWorkspace(t *testing.T) {
 	t.Parallel()

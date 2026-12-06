@@ -9,9 +9,8 @@ and shows which checks each host can run.
 - [Web foundation](../../apps/web/components.json): shadcn base-luma, taupe,
   Base UI, Tailwind v4, and Lucide. [Page layout](../../apps/web/src/components/page.tsx)
   uses `FramedPage` and `MainPane`. [Theme JSON](../../apps/web/theme/dex-teapot.json)
-  and [Web CSS](../../apps/web/src/styles.css) repeat palette values. Native
-  [theme](../../apps/native/theme.go), [Android launch colors](../../apps/native/android/WorkspaceView.java),
-  and [widget accent](../../apps/native/widgets.go) have separate literals.
+  generates the [Web colors](../../apps/web/theme/tokens.gen.css) and the
+  [native colors](../../apps/native/internal/theme/tokens_gen.go).
 - [Modal](../../apps/web/src/components/dialog.tsx) already checks for a
   pending save and handles native Back. At small widths it moves the same
   Dialog to the bottom. It has no swipe to close.
@@ -40,15 +39,11 @@ it does not demonstrate read state or selection.
    [Dex Design checklist](../../.agents/skills/dex-design/SKILL.md). Git tracks
    the checklist with this project. The installer handles only the ignored
    upstream skills.
-2. **Theme and host.** Add mise generation and drift tasks. Generate Web CSS
-   and `apps/native/internal/theme/tokens_gen.go` from `dex-teapot.json`.
-   Keep `styles.css` responsible for shared layout. Follow the visual rules
-   and the [Web component rules](../../apps/web/AGENTS.md#components-and-theme).
-   Update `workspace-settings.tsx`, `native-host.ts`, `host.go`, and the WebView
-   adapters for `data-host`, `data-window-focused`, and native inset and
-   keyboard variables. Apply the same light, dark, or system appearance to
-   the host and WebView. Keep the transport and origin checks. Update the
-   native client contract with bridge changes.
+2. **Theme and host.** Edit `dex-teapot.json` and run `mise run generate:theme`
+   to update Web CSS and native sRGB tokens. `mise run check:theme-drift` checks
+   both artifacts without rewriting them. `styles.css` owns shared layout.
+   The [native client contract](native-client.md#phase-2-os-services) defines
+   the platform, focus, geometry, and appearance signals.
 3. **Interaction.** Add `AdaptiveOverlay` at `components/dialog.tsx`. Keep
    Dialog and anchored Popover where they fit on desktop. Use the installed
    Base UI Drawer for a mobile sheet through the existing UI wrapper. Keep
@@ -61,10 +56,8 @@ it does not demonstrate read state or selection.
    `/board`. Use existing unread results, time, visible focus, and keyboard
    controls. Batch-select only results with existing read and dismiss actions.
    Leave question answers and Task approval as individual actions. Keep cmdk
-   for search. Use generated values in `theme.go` for `main.go`, `desktop.go`,
-   `mobile.go`, and `quickask.go`, and replace the widget accent literal.
-   `core.Notification` has no color field. Keep system styling and the existing
-   permission and routing behavior in `notifications.go`.
+   for search. Keep OS styling and the existing permission and routing behavior
+   in `notifications.go`.
 4. **Browser review.** Extend `apps/web/scripts/screenshots.mjs` and the
    existing browser tests under `apps/web/tests/`. Run the same synthetic
    fixtures against the unchanged base and the revised UI. Capture empty chat,

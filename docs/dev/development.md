@@ -76,11 +76,13 @@ Run `mise tasks` for the full list. The main tasks:
 | `generate:diagrams` | Renders all five tracked PlantUML figures                                                        |
 | `generate:db`       | Regenerates `internal/db/sqlc` and plugin stores                                                 |
 | `generate:api`      | Regenerates the Go server and the TS client from `api/openapi.yaml`                              |
+| `generate:theme`    | Regenerates Teapot Web CSS and native sRGB tokens from `apps/web/theme/dex-teapot.json`          |
 | `build:web`         | Builds the web UI into `apps/web/dist`                                                           |
 | `check:web`         | `tsc`, `vp lint`, `vp fmt --check`, `vp test` in `apps/web/`                                     |
 | `dev:screenshots`   | Seeded UI screenshots: `mise run dev:screenshots -- <out-dir> [<before-dir>]`                    |
 | `check:e2e`         | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                  |
 | `check:api-drift`   | Fails when the generated API code differs from the contract                                      |
+| `check:theme-drift` | Checks generated Teapot colors without rewriting artifacts                                       |
 
 ## Tests
 

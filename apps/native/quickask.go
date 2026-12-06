@@ -45,7 +45,9 @@ func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow
 		})
 		openMain := func() { showWindow(); w.Hide() }
 		return core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
-			return core.Style{Background: panelCX.Palette().Background}
+			palette := panelCX.Palette()
+			background, _ := palette.Color("popover")
+			return core.Style{Background: cmp.Or(background, palette.Background)}
 		}, Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
 			state := workspace()
 			// Watch workspace changes even while the composer is unmounted.

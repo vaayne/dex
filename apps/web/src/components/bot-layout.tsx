@@ -108,7 +108,7 @@ function BotPane({ settings }: { settings: Settings }) {
           <div className="flex min-w-0 items-center gap-1">
             {mobileParent ? <MobileBackLink parent={mobileParent} /> : <MenuButton />}
           </div>
-          <div className="flex min-w-0 items-center justify-center gap-2">
+          <div data-no-drag className="flex min-w-0 items-center justify-center gap-2">
             <span title={settings.bot.name} className="shrink-0">
               <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
             </span>

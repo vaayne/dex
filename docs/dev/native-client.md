@@ -32,7 +32,8 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
      WebKit accepts messages only from the main frame at the workspace origin.
      Android puts a new token in the top document at that origin after each load.
      Android accepts messages only with the live WebView and its current token.
-     The host uses named JSON events to return data. Only local workspaces can
+     The host returns named JSON events at the workspace origin. On Android each
+     event also checks the receiving page token. Only local workspaces can
      use `dexLocal` or the native `eval` command.
 
 Do not copy React state into the native host. The Shell publishes a small OS
@@ -51,9 +52,13 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
 - **Apple WebView background:** On macOS, Dex turns off `drawsBackground` and
   sets `underPageBackgroundColor` to clear. The Web page controls whether the
   window material shows through. On iOS, the WebView stays opaque and uses
-  `UIColor.systemBackgroundColor` for both backgrounds.
-- **Web shell styles:** When Web detects `DexWorkspace/1`, it adds `dex-native`
-  to the root element. `overscroll-behavior: none` prevents rubber-band
+  `UIColor.systemBackgroundColor` for both backgrounds. Before Web paints on
+  Android, the transparent WebView shows the native workspace canvas. The OS
+  still owns the Android startup splash.
+- **Web shell styles:** Web sets `data-host` before React renders. It uses the
+  `DexWorkspace/1` and `DexPlatform` tokens to identify `macos`, `ios`, and
+  `android`. A browser or unknown platform reports `web`. When Web detects
+  `DexWorkspace/1`, it adds `dex-native` to the root element. `overscroll-behavior: none` prevents rubber-band
   overscroll. Navigation (`nav`), tabs (`role="tab"`), and stock UI buttons
   (`data-slot="button"`) do not allow text selection. Commands and file paths
   in transcript tool-step buttons remain selectable, as do messages, code
@@ -96,8 +101,13 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   Web waits for `dex-native-titlebar` with `merged: true`. The event supplies
   `left` for the control inset and `material` for sidebar transparency. The
   host sends the current values on readiness and when they change.
+- **macOS key-window focus:** `dex-native-window-focus` reports the WebView's
+  attached AppKit window on readiness, after attachment changes, and when the
+  window becomes or resigns key. The Shell reflects it in `data-window-focused`.
+  Quick Ask can take key focus while Dex remains active. An older host or detached
+  view leaves the attribute unset. In that case Web uses document focus.
 - **macOS Web title bar gestures:** The Web header sends drag and double-click
-  requests on mouse-down. Controls and content in portals are excluded. A
+  requests on mouse-down. Controls, selectable titles, and portals are excluded. A
   local `NSEvent` monitor gives AppKit the original mouse-down for drag, only
   while the left button stays down. The double-click action follows NSGo:
   `Minimize` minimizes the window, `None` does nothing, and other values zoom
@@ -130,11 +140,20 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   Board. A saving dialog takes Back without closing. On a top-level page with
   no overlay, Android performs its default action. On a Settings sub-page,
   the visible Back link and Android Back return to `/settings`.
+- **Mobile geometry:** `dex-native-geometry` reports `top`, `right`, `bottom`,
+  `left`, and `keyboard` on readiness and when NSGo's measurements change.
+  Web exposes the values as `--dex-native-safe-area-{top,right,bottom,left}`
+  and `--dex-native-keyboard-height`, in CSS px. These are measurements, not
+  CSS padding. Native still sizes and insets the WebView.
 - **Native appearance:** The ready Shell sends `{op: "appearance", value}`
   with `light`, `dark`, or `system`. It sends the choice again when the Owner
   changes it or Android installs the page token. Dex applies the choice to
-  native chrome and Quick Ask. Dex returns to the system appearance when the
-  workspace changes, is forgotten, or the WebView resets.
+  native chrome and Quick Ask. Web applies the same choice to its palette and
+  CSS color scheme. Dex returns to the system appearance when the workspace
+  changes, is forgotten, or the WebView resets. The connection screen, native
+  app surfaces, and widget accent use generated colors from the
+  [Teapot theme](../../apps/web/theme/dex-teapot.json). The widget follows its
+  OS surface appearance. System title material and notifications keep OS styling.
 - **Notifications:** The first new notice or question requests OS permission.
   Board attention covers open `ask_user` questions in active sessions. It excludes
   archived sessions and automation runs. Dex does not notify for questions already

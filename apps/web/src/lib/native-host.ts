@@ -118,17 +118,28 @@ export function isNativeWorkspace(userAgent?: string): boolean {
   return agentTokens(userAgent).includes("DexWorkspace/1");
 }
 
+export function hostPlatform(userAgent?: string): "macos" | "ios" | "android" | "web" {
+  const tokens = agentTokens(userAgent);
+
+  if (tokens.includes("DexWorkspace/1")) {
+    if (tokens.includes("DexPlatform/macOS")) return "macos";
+
+    if (tokens.includes("DexPlatform/iOS")) return "ios";
+
+    if (tokens.includes("DexPlatform/Android")) return "android";
+  }
+
+  return "web";
+}
+
 export function isNativeMac(userAgent?: string): boolean {
-  return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexPlatform/macOS");
+  return hostPlatform(userAgent) === "macos";
 }
 
 export function isNativeMobile(userAgent?: string): boolean {
-  const tokens = agentTokens(userAgent);
+  const host = hostPlatform(userAgent);
 
-  return (
-    tokens.includes("DexWorkspace/1") &&
-    (tokens.includes("DexPlatform/iOS") || tokens.includes("DexPlatform/Android"))
-  );
+  return host === "ios" || host === "android";
 }
 
 export function supportsNativeMobileTabs(userAgent?: string): boolean {
@@ -223,7 +234,24 @@ export function nativeStatus(summary: Pick<BoardAttention, "sessions"> | undefin
 }
 
 export function documentInBackground() {
-  return !document.hasFocus() || document.hidden;
+  const focus = document.documentElement.dataset.windowFocused;
+
+  return document.hidden || focus === "false" || (focus !== "true" && !document.hasFocus());
+}
+
+// Measured by the host, which already insets and resizes the WebView.
+const geometryProperties = [
+  "--dex-native-safe-area-top",
+  "--dex-native-safe-area-right",
+  "--dex-native-safe-area-bottom",
+  "--dex-native-safe-area-left",
+  "--dex-native-keyboard-height",
+];
+
+// eslint-disable-next-line anti-slop/no-unknown-parameters
+function isNativeLength(value: unknown): value is number {
+  // eslint-disable-next-line anti-slop/no-runtime-typeof
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 function isText(value: unknown): value is string {
@@ -276,7 +304,49 @@ export function listenToNativeShell(
   }
 
   const mac = isNativeMac();
+  const mobileHost = isNativeMobile();
   const mobile = supportsNativeMobileTabs();
+
+  function windowFocus(event: Event) {
+    if (!ready || !mac || !(event instanceof CustomEvent)) return;
+    const root = document.documentElement;
+    const detail: unknown = event.detail;
+
+    if (detail === null) delete root.dataset.windowFocused;
+    else if (detail === true || detail === false) root.dataset.windowFocused = String(detail);
+  }
+
+  function geometry(event: Event) {
+    if (!ready || !mobileHost || !(event instanceof CustomEvent)) return;
+    const detail: unknown = event.detail;
+
+    if (
+      !(
+        detail instanceof Object &&
+        "top" in detail &&
+        "right" in detail &&
+        "bottom" in detail &&
+        "left" in detail &&
+        "keyboard" in detail
+      )
+    )
+      return;
+
+    const values = [detail.top, detail.right, detail.bottom, detail.left, detail.keyboard];
+
+    if (values.every(isNativeLength)) {
+      const { style } = document.documentElement;
+
+      geometryProperties.forEach((property, index) => style.setProperty(property, `${values[index]}px`));
+    }
+  }
+
+  function clearGeometry() {
+    if (!mobileHost || !globalThis.document) return;
+    const { style } = document.documentElement;
+
+    geometryProperties.forEach((property) => style.removeProperty(property));
+  }
 
   function mobileTabs(event: Event) {
     if (!ready || !mobile || !(event instanceof CustomEvent)) return;
@@ -322,6 +392,7 @@ export function listenToNativeShell(
 
   function hostReady() {
     if (!ready) return;
+    clearGeometry();
     announceReady();
     handlers.hostReady();
   }
@@ -331,6 +402,8 @@ export function listenToNativeShell(
   window.addEventListener("dex-native-command", command);
   window.addEventListener("dex-native-command-host", commandHost);
   window.addEventListener("dex-native-titlebar", titleBar);
+  window.addEventListener("dex-native-window-focus", windowFocus);
+  window.addEventListener("dex-native-geometry", geometry);
   window.addEventListener("dex-native-mobile-tabs", mobileTabs);
   window.addEventListener("dex-native-tab", mobileTab);
   window.addEventListener("dex-native-back", mobileBack);
@@ -344,6 +417,8 @@ export function listenToNativeShell(
     window.removeEventListener("dex-native-command", command);
     window.removeEventListener("dex-native-command-host", commandHost);
     window.removeEventListener("dex-native-titlebar", titleBar);
+    window.removeEventListener("dex-native-window-focus", windowFocus);
+    window.removeEventListener("dex-native-geometry", geometry);
     window.removeEventListener("dex-native-mobile-tabs", mobileTabs);
     window.removeEventListener("dex-native-tab", mobileTab);
     window.removeEventListener("dex-native-back", mobileBack);
@@ -352,7 +427,14 @@ export function listenToNativeShell(
     if (ready) {
       handlers.commandHost(false);
 
-      if (mac && globalThis.document) applyMacTitleBar(document.documentElement);
+      if (mac && globalThis.document) {
+        const root = document.documentElement;
+
+        delete root.dataset.windowFocused;
+        applyMacTitleBar(root);
+      }
+
+      clearGeometry();
 
       if (mobile) {
         if (globalThis.document) applyMobileTabsClass(document.documentElement, false);

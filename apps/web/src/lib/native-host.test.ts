@@ -6,6 +6,7 @@ import {
   mobileTabRoutes,
   supportsNativeMobileTabs,
   decodeNativeShare,
+  documentInBackground,
   nativeStatus,
   listenToNativeShell,
   type NativeCommand,
@@ -138,6 +139,9 @@ test("only the ready native Shell accepts menu commands and releases shortcut ow
   const commands: NativeCommand[] = [];
   const ownership: boolean[] = [];
   const routes: string[] = [];
+  const root = { dataset: {}, classList: { toggle: () => {} }, style: { removeProperty: () => {} } };
+
+  vi.stubGlobal("document", { documentElement: root, hasFocus: () => true, hidden: false });
 
   const handlers = {
     ...mobileHandlers,
@@ -155,6 +159,9 @@ test("only the ready native Shell accepts menu commands and releases shortcut ow
 
   send("dex-native-command", "settings");
   send("dex-native-command-host", true);
+  send("dex-native-window-focus", false);
+  expect(root.dataset).toEqual({});
+  expect(documentInBackground()).toBe(false);
   expect(commands).toEqual([]);
   expect(ownership).toEqual([]);
   signingIn?.();
@@ -164,6 +171,8 @@ test("only the ready native Shell accepts menu commands and releases shortcut ow
   send("dex-native-command-host", "true");
   expect(ownership).not.toContain(true);
   send("dex-native-command-host", true);
+  send("dex-native-window-focus", false);
+  expect(documentInBackground()).toBe(true);
 
   for (const command of ["settings", "board", "search", "toggleSidebar", "/settings/general"])
     send("dex-native-command", command);
@@ -171,6 +180,9 @@ test("only the ready native Shell accepts menu commands and releases shortcut ow
   send("dex-native-navigate", "/settings/general");
   ready?.();
   send("dex-native-command", "board");
+  send("dex-native-window-focus", false);
+  expect(root.dataset).toEqual({});
+  expect(documentInBackground()).toBe(false);
   expect(commands).toEqual(["settings", "board", "search", "toggleSidebar"]);
   expect(routes).toEqual([]);
   expect(ownership.slice(-2)).toEqual([true, false]);
@@ -206,13 +218,15 @@ test("the ready mobile Shell takes validated tab and Back events and clears nati
   const { page } = androidHost();
   const events: Array<string | boolean> = [];
   const classes = new Set<string>();
+  const styles = new Map<string, string>();
 
   vi.stubGlobal("document", {
     documentElement: {
+      dataset: {},
       classList: {
         toggle: (name: string, active: boolean) => (active ? classes.add(name) : classes.delete(name)),
       },
-      style: { removeProperty: () => {} },
+      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
     },
   });
 
@@ -230,7 +244,17 @@ test("the ready mobile Shell takes validated tab and Back events and clears nati
   const send = (name: string, detail: string | boolean) =>
     page.dispatchEvent(new CustomEvent(`dex-native-${name}`, { detail }));
 
+  const geometry = () =>
+    page.dispatchEvent(
+      new CustomEvent("dex-native-geometry", {
+        detail: { top: 0, right: 24, bottom: 0, left: 0, keyboard: 300 },
+      }),
+    );
+
   const signingIn = listenToNativeShell(false, handlers);
+
+  geometry();
+  expect(styles.size).toBe(0);
   send("mobile-tabs", true);
   send("tab", "chat");
   send("back", true);
@@ -261,9 +285,17 @@ test("the ready mobile Shell takes validated tab and Back events and clears nati
   expect(events).toEqual([]);
   send("mobile-tabs", true);
   expect(classes.has("dex-mobile-tabs")).toBe(true);
+  geometry();
+  expect(styles.get("--dex-native-keyboard-height")).toBe("300px");
+  page.dispatchEvent(new Event("dex-host-ready"));
+  expect(styles.size).toBe(0);
+  geometry();
+  expect(styles.get("--dex-native-safe-area-right")).toBe("24px");
   send("tab", "board");
   send("back", true);
   ready?.();
+  geometry();
+  expect(styles.size).toBe(0);
   send("tab", "chat");
   expect(classes.has("dex-mobile-tabs")).toBe(false);
   expect(events).toEqual([true, "board", "back", false]);

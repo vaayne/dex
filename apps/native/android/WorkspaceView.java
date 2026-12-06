@@ -9,8 +9,8 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
@@ -71,20 +71,8 @@ public final class WorkspaceView extends FrameLayout {
 
     public WorkspaceView(Context context) {
         super(context);
-        applyBackground(getResources().getConfiguration());
     }
 
-    @Override protected void onConfigurationChanged(Configuration configuration) {
-        super.onConfigurationChanged(configuration);
-        applyBackground(configuration);
-    }
-
-    private void applyBackground(Configuration configuration) {
-        int color = (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            ? 0xFF1A1814 : 0xFFFCFAF6;
-        setBackgroundColor(color);
-        if (page != null) page.setBackgroundColor(color);
-    }
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
 
     public void setOrigin(String address) {
@@ -102,7 +90,8 @@ public final class WorkspaceView extends FrameLayout {
     private void mount() {
         if (page != null) return;
         page = new WebView(getContext());
-        applyBackground(getResources().getConfiguration());
+        // Until the page paints, show the NSGo workspace canvas behind this view.
+        page.setBackgroundColor(Color.TRANSPARENT);
         WebSettings prefs = page.getSettings();
         prefs.setJavaScriptEnabled(true);
         prefs.setDomStorageEnabled(true);
@@ -258,7 +247,8 @@ public final class WorkspaceView extends FrameLayout {
 
     public void hostEvent(String json) {
         if (page == null || hostToken == null) return;
-        String script = "const {name, detail} = JSON.parse(" + JSONObject.quote(json) + ");" +
+        String script = "if (window.__dexHostToken !== " + JSONObject.quote(hostToken) + ") return;" +
+            "const {name, detail} = JSON.parse(" + JSONObject.quote(json) + ");" +
             "window.dispatchEvent(new CustomEvent(name, {detail}));";
         evaluateHost(page, script);
     }

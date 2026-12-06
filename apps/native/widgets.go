@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
+	teapot "github.com/recally-io/dex/apps/native/internal/theme"
 )
 
 const statusOpenURL = "dex-workspace://open"
@@ -83,7 +84,7 @@ func publishStatusWidget(s workspaceStatus, link string) {
 			title = "Needs attention"
 		}
 	}
-	accent := widget.RGB(0x327957).Dark(widget.RGB(0x76bd97))
+	accent := widget.RGB(teapot.Light().Primary).Dark(widget.RGB(teapot.Dark().Primary))
 	counts := fmt.Sprintf("%d working · %d attention", s.Working, s.Attention)
 	header := widget.Text{Content: "DEX STATUS", Style: widget.Style{TextStyle: widget.Caption2, FontWeight: ui.Bold, Color: accent}}
 	titleText := widget.Text{Content: title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 2}}

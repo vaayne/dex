@@ -22,8 +22,18 @@ const SettingsURL = "dex-workspace://settings"
 // HostController connects the mounted workspace to native OS services.
 type HostController struct {
 	Send      func(name string, detail any)
+	SetReady  func(bool)
 	OnMessage func(string)
 	OnReset   func()
+}
+
+// mobileGeometry reports native measurements, not space for CSS to reserve.
+type mobileGeometry struct {
+	Top      core.Points `json:"top"`
+	Right    core.Points `json:"right"`
+	Bottom   core.Points `json:"bottom"`
+	Left     core.Points `json:"left"`
+	Keyboard core.Points `json:"keyboard"`
 }
 
 // View opens a workspace. Only LocalTarget uses the local handler.
@@ -41,6 +51,34 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 		}{name, detail})
 		if err == nil {
 			ref.Command("hostEvent", string(raw))
+		}
+	}
+	mac := cx.Env().OS() == core.OSMacOS
+	mobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
+	var focused *bool
+	var ready bool
+	publishFocus := func() {
+		if ready && mac {
+			host.Send("dex-native-window-focus", focused)
+		}
+	}
+	publishGeometry := func() {
+		// Track both signals even while the Shell is unready.
+		insets, keyboard := cx.Env().SafeArea(), cx.Env().KeyboardHeight()
+		if ready {
+			host.Send("dex-native-geometry", mobileGeometry{insets.Top, insets.Right, insets.Bottom, insets.Left, keyboard})
+		}
+	}
+	if mobile {
+		cx.Effect(publishGeometry)
+	}
+	host.SetReady = func(next bool) {
+		ready = next
+		if ready {
+			publishFocus()
+			if mobile {
+				publishGeometry()
+			}
 		}
 	}
 	var local *bridge.Bridge
@@ -74,6 +112,17 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 				return
 			case "hostReset":
 				host.OnReset()
+				return
+			case "windowFocus":
+				switch value := data.(type) {
+				case bool:
+					focused = new(value)
+				case nil:
+					focused = nil
+				default:
+					return
+				}
+				publishFocus()
 				return
 			case "openPanel":
 				multiple, _ := data.(bool)
