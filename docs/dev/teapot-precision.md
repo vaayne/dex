@@ -11,16 +11,17 @@ and shows which checks each host can run.
   uses `FramedPage` and `MainPane`. [Theme JSON](../../apps/web/theme/dex-teapot.json)
   generates the [Web colors](../../apps/web/theme/tokens.gen.css) and the
   [native colors](../../apps/native/internal/theme/tokens_gen.go).
-- [Modal](../../apps/web/src/components/dialog.tsx) already checks for a
-  pending save and handles native Back. At small widths it moves the same
-  Dialog to the bottom. It has no swipe to close.
+- [Modal](../../apps/web/src/components/dialog.tsx) checks for a pending
+  save and handles native Back. The Automation form uses `AdaptiveOverlay`:
+  Dialog on desktop and Drawer on narrow screens. A form keeps its chosen
+  presentation until it closes.
 - [Transcript](../../apps/web/src/components/bot/transcript.tsx) groups tools,
   shows a running command in collapsed rows, and fetches full output on open.
   [Session](../../apps/web/src/routes/session.tsx) owns the live announcement.
   [Board](../../apps/web/src/routes/board.tsx) separates Needs you, Updates,
   and Tasks. [Result rows](../../apps/web/src/components/board-results.tsx)
   use server read state and group runs by Automation. Board can dismiss one
-  group or all updates. There is no selected subset.
+  group or all updates, or select exact runs for read and done actions.
 - The [native client](native-client.md) owns the connection screen, OS chrome,
   and Quick Ask. The [host bridge](../../apps/web/src/lib/native-host.ts)
   uses user agent tokens for platform identity and a ready signal for OS

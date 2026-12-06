@@ -1,0 +1,301 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+import { chromium } from "playwright-core";
+import { createClient } from "../src/api/generated/client";
+import {
+  createAutomation,
+  createBot,
+  listAutomationResults,
+  runAutomation,
+} from "../src/api/generated/sdk.gen";
+
+test("selected Board updates affect only those runs and keep a failed run selected for retry", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Batch fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const name = `检查 ${"LongUnbrokenTitle".repeat(4)} ${crypto.randomUUID().slice(0, 6)}`;
+
+  const { data: automation } = await createAutomation({
+    client,
+    path: { botId: bot.id },
+    body: {
+      name,
+      prompt: `automation_report ${JSON.stringify({ outcome: "changed", summary: "Review the synthetic release queue" })}`,
+      schedule: { kind: "daily", time: "09:00" },
+      timeZone: "UTC",
+      session: "new",
+      enabled: false,
+      notification: { mode: "none" },
+    },
+    throwOnError: true,
+  });
+
+  const results = async () =>
+    (
+      await listAutomationResults({ client, query: { includeDismissed: true }, throwOnError: true })
+    ).data.results.filter((item) => item.automationId === automation.id);
+
+  for (const count of [1, 2, 3]) {
+    // One Automation can have only one active run. Wait for its result before starting another.
+    // eslint-disable-next-line no-await-in-loop
+    await runAutomation({ client, path: { botId: bot.id, automationId: automation.id }, throwOnError: true });
+    // eslint-disable-next-line no-await-in-loop
+    await expect.poll(results, { timeout: 15000 }).toHaveLength(count);
+  }
+
+  const [latest, middle, oldest] = await results();
+
+  if (!latest || !middle || !oldest) throw new Error("Three runs must be available");
+  await app.open(`/board?bot=${bot.id}`);
+  const updates = screen.getByRole("region", "Updates", { exact: true });
+  await updates.getByRole("button", new RegExp(`^${name}`)).tap();
+  const select = (id: string) => browser.locator(`input[data-run-id="${id}"]`);
+  await expect(select(middle.runId)).toBeVisible();
+  await expect(updates.getByText("Unread", { exact: true })).not.toHaveCount(0);
+
+  // Opening a group reads its latest run as before. Select exactly one of the older two.
+  await select(middle.runId).press("Space");
+  await expect(select(middle.runId)).toBeChecked();
+  await updates.getByRole("button", "Mark selected read").tap();
+  await expect
+    .poll(async () => (await results()).find((item) => item.runId === middle.runId)?.read)
+    .toBe(true);
+  await expect(select(middle.runId)).not.toBeChecked();
+  expect((await results()).find((item) => item.runId === oldest.runId)?.read).toBe(false);
+
+  let loseRequest = true;
+  await browser.route(`**/api/automations/results/${middle.runId}/dismiss`, (route) => {
+    if (loseRequest) return route.abort();
+
+    return route.continue();
+  });
+  await select(latest.runId).tap();
+  await select(middle.runId).tap();
+  await updates.getByRole("button", "Mark selected done").tap();
+  await expect(updates.getByText("Could not mark 1 update done", { exact: true })).toBeVisible();
+  await expect(select(latest.runId)).toHaveCount(0);
+  await expect(select(middle.runId)).toBeChecked();
+  await expect(select(oldest.runId)).not.toBeChecked();
+
+  loseRequest = false;
+  await updates.getByRole("button", "Mark selected done").tap();
+  await expect(select(middle.runId)).toHaveCount(0);
+  await expect(updates.getByText("Could not mark 1 update done", { exact: true })).toHaveCount(0);
+  await expect(select(oldest.runId)).toBeVisible();
+  const remaining = await results();
+  expect(remaining.filter((item) => !item.dismissed).map((item) => item.runId)).toEqual([oldest.runId]);
+});
+
+test("the Automation sheet keeps its draft, blocks dismissal while saving, and supports touch dismissal", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Drawer fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const chromiumBrowser = await chromium.launch();
+
+  try {
+    const context = await chromiumBrowser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+      });
+    });
+    const page = await context.newPage();
+    await page.goto(`${origin}/b/${bot.id}/automations`);
+    const trigger = page.getByRole("button", { name: "New automation", exact: true });
+    await trigger.tap();
+    const sheet = page.getByRole("dialog", { name: "New automation" });
+    const name = sheet.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("Synthetic pending Automation");
+    await sheet.getByRole("textbox", { name: "Prompt" }).fill("Review the local fixture");
+    await expect.poll(() => sheet.getAttribute("data-slot")).toBe("drawer-content");
+    await page.setViewportSize({ width: 860, height: 555 });
+    expect(await name.inputValue()).toBe("Synthetic pending Automation");
+    expect(await sheet.getAttribute("data-slot")).toBe("drawer-content");
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const cdp = await context.newCDPSession(page);
+
+    const swipeDown = async () => {
+      const handle = await sheet.locator('[data-slot="drawer-handle"]').boundingBox();
+
+      if (!handle) throw new Error("The drawer must show a swipe handle");
+      const x = handle.x + handle.width / 2;
+      const y = handle.y + handle.height / 2;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+
+      for (const distance of [12, 70, 165, 340]) {
+        // The device must deliver touch moves in order, not concurrently.
+        // eslint-disable-next-line no-await-in-loop
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: y + distance }],
+        });
+      }
+
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+
+    const saveGate = Promise.withResolvers<void>();
+    await page.route(`**/api/bots/${bot.id}/automations`, async (route) => {
+      if (route.request().method() === "POST") {
+        await saveGate.promise;
+      }
+
+      await route.continue();
+    });
+
+    try {
+      const saving = page.waitForRequest(
+        (request) => request.method() === "POST" && request.url().endsWith(`/bots/${bot.id}/automations`),
+      );
+
+      await sheet.getByRole("button", { name: "Save automation" }).tap();
+      await saving;
+      await sheet.getByRole("button", { name: "Saving…" }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true })));
+      await page.touchscreen.tap(5, 5);
+      await swipeDown();
+      expect(await sheet.isVisible()).toBe(true);
+      expect(await name.inputValue()).toBe("Synthetic pending Automation");
+      expect(await sheet.getByRole("button", { name: "Cancel" }).isDisabled()).toBe(true);
+    } finally {
+      saveGate.resolve();
+    }
+
+    await sheet.waitFor({ state: "hidden" });
+    await page.getByRole("link", { name: /Synthetic pending Automation/ }).waitFor();
+    await trigger.tap();
+    await sheet.waitFor();
+    await swipeDown();
+    await sheet.waitFor({ state: "hidden" });
+    await expect.poll(() => trigger.evaluate((node) => node === document.activeElement)).toBe(true);
+  } finally {
+    await chromiumBrowser.close();
+  }
+});
+
+test("the transcript keeps live commands legible and distinguishes a failed invocation from completed details", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Trace fixture", provider: "faux", modelId: "bash", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.emulateMedia({ reducedMotion: "reduce" });
+  await app.open(`/b/${bot.id}`);
+  const messages = screen.getByRole("textbox", `Message ${bot.name}`);
+  const gate = await mkdtemp(join(tmpdir(), "dex-trace-"));
+  const long = `路径${"unchunked-path".repeat(14)}`;
+  const command = `deadline=$((SECONDS+30)); while test -d '${gate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done; printf '%s' '${long}'; printf '%03000d' 0; printf ' end-of-tool-output'`;
+
+  try {
+    await messages.fill(command);
+    await screen.getByRole("button", "Send message").tap();
+    const running = screen.getByRole("button", /Running bash.*unchunked-path/);
+    await expect(running).toHaveAttribute("aria-expanded", "false");
+
+    const dimensions = await browser.evaluate(() => {
+      const row = [...document.querySelectorAll<HTMLButtonElement>(".dex-pane-body button")].find((button) =>
+        button.textContent?.includes("Running bash"),
+      )!;
+
+      return { height: row.getBoundingClientRect().height, wraps: row.scrollWidth <= row.clientWidth };
+    });
+
+    expect(dimensions.height).toBeGreaterThanOrEqual(44);
+    expect(dimensions.wraps).toBe(true);
+  } finally {
+    await rm(gate, { recursive: true, force: true });
+  }
+
+  const completed = screen.getByRole("button", /Completed.*Ran a command/);
+  await expect(completed).toHaveAttribute("aria-expanded", "false");
+  await completed.press("Enter");
+  await expect(completed).toHaveAttribute("aria-expanded", "true");
+  const outputGate = Promise.withResolvers<void>();
+
+  await browser.route("**/api/bots/*/sessions/*/items/*", async (route) => {
+    await outputGate.promise;
+    await route.continue();
+  });
+
+  try {
+    await screen.getByRole("button", /^Completed Run .*unchunked-path/).press("Enter");
+    await expect(screen.getByText("Loading the output…", { exact: true })).toBeVisible();
+  } finally {
+    outputGate.resolve();
+  }
+
+  await expect(browser.locator("[data-tool] pre").filter({ hasText: "end-of-tool-output" })).toBeVisible();
+  await expect(screen.getByRole("button", "Copy command")).toBeVisible();
+  await completed.press("Enter");
+  await expect(completed).toHaveAttribute("aria-expanded", "false");
+
+  await messages.fill("printf 'synthetic tool failure reason' >&2; exit 23");
+  await screen.getByRole("button", "Send message").tap();
+  const failed = screen.getByRole("button", /1 failed/);
+  await expect(failed).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    browser.locator("[data-tool] pre").filter({ hasText: "synthetic tool failure reason" }),
+  ).toBeVisible();
+  await failed.press("Enter");
+  await expect(failed).toHaveAttribute("aria-expanded", "false");
+  await expect(failed).toHaveText(/1 failed.*synthetic tool failure reason/);
+
+  const stopGate = await mkdtemp(join(tmpdir(), "dex-trace-abort-"));
+
+  try {
+    await messages.fill(
+      `deadline=$((SECONDS+30)); while test -d '${stopGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done`,
+    );
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByRole("button", /Running bash.*dex-trace-abort/)).toBeVisible();
+    await screen.getByRole("button", "Stop run", { exact: true }).tap();
+    await expect(screen.getByText("Run stopped", { exact: true })).toBeVisible();
+    const interrupted = browser.locator("[data-tool]").filter({ hasText: "dex-trace-abort" });
+
+    await expect(interrupted.getByRole("img", "Failed", { exact: true })).toBeVisible();
+    await expect(interrupted.getByRole("img", "Completed", { exact: true })).toHaveCount(0);
+  } finally {
+    await rm(stopGate, { recursive: true, force: true });
+  }
+});

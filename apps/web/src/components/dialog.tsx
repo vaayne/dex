@@ -1,5 +1,6 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { useNativeBackOverlay } from "../lib/native-host";
+import { cn } from "../lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -8,17 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/drawer";
 
-/** A modal dialog for forms and confirmations. It does not close while a save is pending. */
-export function Modal({
-  title,
-  description,
-  pending = false,
-  onClose,
-  finalFocus,
-  footer,
-  children,
-}: {
+type ModalProps = {
   title: string;
   description?: ReactNode;
   pending?: boolean;
@@ -26,42 +19,92 @@ export function Modal({
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   footer: ReactNode;
   children?: ReactNode;
-}) {
+};
+
+/** A modal dialog for forms and confirmations. It does not close while a save is pending. */
+export function Modal(props: ModalProps) {
+  return <ModalFrame {...props} presentation="legacy" />;
+}
+
+/** Choose a presentation once per open form so rotating never replaces its content or focus. */
+export function AdaptiveOverlay(props: ModalProps) {
+  const [sheet] = useState(() => globalThis.matchMedia?.("(width < 40rem)").matches ?? false);
+
+  return <ModalFrame {...props} presentation={sheet ? "sheet" : "dialog"} />;
+}
+
+function ModalFrame({
+  title,
+  description,
+  pending = false,
+  onClose,
+  finalFocus,
+  footer,
+  children,
+  presentation,
+}: ModalProps & { presentation: "legacy" | "dialog" | "sheet" }) {
   function close() {
     if (!pending) onClose();
   }
 
+  function onOpenChange(open: boolean, event: { cancel(): void }) {
+    if (open) return;
+
+    if (pending) event.cancel();
+    else close();
+  }
+
   useNativeBackOverlay(true, close);
 
+  const sheet = presentation === "sheet";
+  const Title = sheet ? DrawerTitle : DialogTitle;
+  const Description = sheet ? DrawerDescription : DialogDescription;
+
+  const content = (
+    <>
+      <DialogHeader className="border-b border-border px-5 pt-5 pb-4">
+        <Title className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">{title}</Title>
+        {description ? (
+          <Description className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {description}
+          </Description>
+        ) : null}
+      </DialogHeader>
+      {children ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
+          {children}
+        </div>
+      ) : null}
+      <DialogFooter
+        className={cn(
+          "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3",
+          sheet && "[&_button]:min-h-11",
+        )}
+      >
+        {footer}
+      </DialogFooter>
+    </>
+  );
+
+  if (sheet)
+    return (
+      <Drawer open onOpenChange={onOpenChange} disablePointerDismissal={pending}>
+        <DrawerContent finalFocus={finalFocus}>{content}</DrawerContent>
+      </Drawer>
+    );
+
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
+    <Dialog open onOpenChange={onOpenChange} disablePointerDismissal={pending}>
       <DialogContent
-        // Cancel closes the dialog, so it needs no corner button.
         showCloseButton={false}
         finalFocus={finalFocus}
-        className="flex max-h-[92dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-xl bg-card p-0 shadow-raised max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:duration-200 max-sm:data-open:slide-in-from-bottom-6 max-sm:data-open:zoom-in-100 max-sm:data-closed:slide-out-to-bottom-6 max-sm:data-closed:zoom-out-100 sm:max-w-[520px]"
+        className={cn(
+          "flex max-h-[92dvh] w-full max-w-[min(520px,calc(100%-2rem))] flex-col overflow-hidden rounded-xl bg-popover p-0 shadow-raised sm:max-w-[520px]",
+          presentation === "legacy" &&
+            "max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:duration-200 max-sm:data-open:slide-in-from-bottom-6 max-sm:data-open:zoom-in-100 max-sm:data-closed:slide-out-to-bottom-6 max-sm:data-closed:zoom-out-100",
+        )}
       >
-        <DialogHeader className="border-b border-border px-5 pt-5 pb-4">
-          <DialogTitle className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">
-            {title}
-          </DialogTitle>
-          {description ? (
-            <DialogDescription className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {description}
-            </DialogDescription>
-          ) : null}
-        </DialogHeader>
-        {children ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">{children}</div>
-        ) : null}
-        <DialogFooter className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3">
-          {footer}
-        </DialogFooter>
+        {content}
       </DialogContent>
     </Dialog>
   );

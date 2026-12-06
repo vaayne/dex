@@ -14,7 +14,7 @@ import { refreshAutomations } from "../lib/queries";
 import { runTime, weekdays } from "../lib/automations";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/switch";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, Select, Textarea } from "./form";
 
@@ -143,7 +143,7 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
   ];
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title={existing ? "Edit automation" : "New automation"}
       description="Set a prompt and a schedule, and choose where the automation runs."
       pending={pending}
@@ -450,6 +450,6 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
         </section>
         {error ? <Failure title="Could not save automation" error={error} /> : null}
       </form>
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

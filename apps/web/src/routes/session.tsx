@@ -891,7 +891,9 @@ function Session({
                         setJump(false);
                         scroller.current?.scrollTo({
                           top: scroller.current.scrollHeight,
-                          behavior: "smooth",
+                          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+                            ? "auto"
+                            : "smooth",
                         });
                       }}
                     >

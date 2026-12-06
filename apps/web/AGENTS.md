@@ -44,7 +44,9 @@ in memory. Shared files do not go into session storage.
 each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
-Main can keep its composer mounted while hidden. Browser tests must skip
+The shared transcript groups consecutive tool calls. It shows current work
+in a closed group and loads full output when the Owner opens a step. Main
+can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
@@ -128,7 +130,10 @@ components. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
-for focus, Escape, and navigation behavior. Use the stock Tailwind font size
+for focus, Escape, and navigation behavior. Automation forms use `AdaptiveOverlay`:
+Dialog on desktop, the stock Base UI Drawer on narrow screens. Choose the
+presentation when the form opens. A pending save blocks all dismissal paths.
+Use the stock Tailwind font size
 and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
 tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
 such as `text-[#fff]` outside `ui/`; `check:web` rejects them.

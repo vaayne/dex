@@ -66,6 +66,8 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   On iOS and Android, Web also adds `dex-mobile`. This sets a 16px font for
   text fields, increases header touch targets, and hides the Search shortcut
   hint. At narrow widths, Web forms and confirmations open at the bottom.
+  The Automation form uses a drawer that supports swipe to close. It keeps
+  its presentation when the viewport changes and blocks dismissal while saving.
 - **macOS title bar:** Dex puts the window controls in a single 48pt bar. On
   the connection screen, a native drag area reserves space for the controls.
   In a compatible workspace, the controls sit over the Web header. Remote

@@ -5,14 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
-import type { Bot, TaskSummary } from "../api/generated/types.gen";
+import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { QuestionRow, ResultGroupRow, TaskReviewRow, groupResults } from "../components/board-results";
 import { Failure, Loading } from "../components/feedback";
 import { HeldEventRows } from "../components/held-events";
 import { FramedPage } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
-import { useDismissResults } from "../lib/automation-results";
+import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { invalidateTasks } from "../lib/change-stream";
 import { isClosed, statusLabel } from "../lib/tasks";
@@ -39,8 +39,6 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     needsYouCount,
     count,
   } = attentionItems(summary.data, held.data, bot);
-
-  const resultGroups = groupResults(results);
 
   const allTasks = tasks.data?.tasks ?? [];
   const blockedTasks: TaskSummary[] = [];
@@ -69,8 +67,6 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     activeTasks.length > 0 ||
     laterTasks.length > 0 ||
     completedTasks.length > 0;
-
-  const dismissAll = useDismissResults();
 
   const loading = tasks.isPending && summary.isPending;
 
@@ -174,31 +170,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
             </BoardSection>
           ) : null}
 
-          {resultGroups.length > 0 ? (
-            <BoardSection
-              title="Updates"
-              count={results.length}
-              action={
-                results.length > 1 ? (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    disabled={dismissAll.isPending}
-                    onClick={() => dismissAll.mutate(results.map((result) => result.runId))}
-                  >
-                    Mark all done
-                  </Button>
-                ) : null
-              }
-            >
-              {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
-              <ul className="divide-y divide-border">
-                {resultGroups.map((group) => (
-                  <ResultGroupRow key={group.automationId} group={group} bot={botOf(group.botId)} />
-                ))}
-              </ul>
-            </BoardSection>
-          ) : null}
+          <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
 
           {laterTasks.length > 0 ? (
             <BoardSection title="Later" count={laterTasks.length}>
@@ -242,6 +214,122 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         </div>
       ) : null}
     </FramedPage>
+  );
+}
+
+function BoardUpdates({
+  results,
+  botOf,
+}: {
+  results: AutomationResultSummary[];
+  botOf: (id: string) => Pick<Bot, "id" | "name">;
+}) {
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  const selected = new Set(results.filter((run) => selection.has(run.runId)).map((run) => run.runId));
+  const batch = useBatchResults();
+  const dismissAll = useDismissResults();
+  const pending = batch.isPending || dismissAll.isPending;
+
+  function select(runId: string, checked: boolean) {
+    batch.reset();
+    const next = new Set(selected);
+
+    if (checked) next.add(runId);
+    else next.delete(runId);
+    setSelection(next);
+  }
+
+  async function apply(action: "read" | "done") {
+    try {
+      await batch.mutateAsync({ action, ids: [...selected] });
+      setSelection(new Set());
+    } catch (error) {
+      if (error instanceof ResultUpdateError) setSelection(new Set(error.runIds));
+    }
+  }
+
+  if (!results.length) return null;
+  const failed = batch.error instanceof ResultUpdateError ? batch.error.runIds.length : selected.size;
+  const failedAction = batch.variables?.action === "read" ? "read" : "done";
+
+  return (
+    <BoardSection
+      title="Updates"
+      count={results.length}
+      action={
+        results.length > 1 && !selected.size ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={pending}
+            onClick={() => dismissAll.mutate(results.map((run) => run.runId))}
+          >
+            Mark all done
+          </Button>
+        ) : null
+      }
+    >
+      {selected.size ? (
+        <div
+          className="flex flex-wrap items-center gap-2 border-b border-border py-2"
+          role="group"
+          aria-label="Selected updates"
+        >
+          <span className="mr-auto text-xs font-medium tabular-nums" role="status">
+            {selected.size} selected
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={pending}
+            onClick={() => void apply("read")}
+          >
+            Mark selected read
+          </Button>
+          <Button
+            size="sm"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={pending}
+            onClick={() => void apply("done")}
+          >
+            Mark selected done
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={pending}
+            onClick={() => {
+              batch.reset();
+              setSelection(new Set());
+            }}
+          >
+            Clear selection
+          </Button>
+        </div>
+      ) : null}
+      {batch.error ? (
+        <Failure
+          title={`Could not mark ${failed} ${failed === 1 ? "update" : "updates"} ${failedAction}`}
+          error={batch.error}
+        />
+      ) : null}
+      {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
+      <ul className="divide-y divide-border">
+        {groupResults(results).map((group) => (
+          <ResultGroupRow
+            key={group.automationId}
+            group={group}
+            bot={botOf(group.botId)}
+            selected={selected}
+            onSelect={select}
+            pending={pending}
+          />
+        ))}
+      </ul>
+    </BoardSection>
   );
 }
 

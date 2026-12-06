@@ -173,8 +173,8 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
     ).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    await screen.getByRole("button", "Used ACP: Check notes", { exact: true }).tap();
-    await screen.getByRole("button", "Done ACP: Check notes notes.txt", { exact: true }).tap();
+    await screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true }).tap();
+    await screen.getByRole("button", "Completed ACP: Check notes notes.txt", { exact: true }).tap();
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
     // Then the owner can change options without changing the provider or losing the CLI session.

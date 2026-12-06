@@ -131,6 +131,7 @@ export function QuestionRow({
             key={choice}
             size="sm"
             variant="secondary"
+            className={`${controlSize} h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]`}
             disabled={answer.isPending}
             onClick={() => answer.mutate(choice)}
           >
@@ -213,11 +214,16 @@ export function TaskReviewRow({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-9">
-        <Button size="sm" disabled={approve.isPending} onClick={() => approve.mutate()}>
+        <Button
+          size="sm"
+          className={controlSize}
+          disabled={approve.isPending}
+          onClick={() => approve.mutate()}
+        >
           Approve
         </Button>
         <Link
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
+          className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
           to="/board/$taskKey"
           params={{ taskKey: task.key }}
         >
@@ -233,7 +239,68 @@ export function TaskReviewRow({
   );
 }
 
-export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<Bot, "id" | "name"> }) {
+const controlSize = "max-sm:min-h-11 pointer-coarse:min-h-11";
+
+const resultDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+function ResultTime({ at }: { at: number }) {
+  return (
+    <time
+      dateTime={new Date(at).toISOString()}
+      title={shortTime(at)}
+      className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+    >
+      {resultDate.format(at)}
+    </time>
+  );
+}
+
+function SelectResult({
+  runId,
+  label,
+  checked,
+  disabled,
+  onSelect,
+}: {
+  runId: string;
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onSelect: (runId: string, checked: boolean) => void;
+}) {
+  return (
+    <label className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-accent sm:size-8 pointer-coarse:size-11">
+      <input
+        type="checkbox"
+        data-run-id={runId}
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        className="size-4 cursor-pointer accent-primary disabled:opacity-50"
+        onChange={(event) => onSelect(runId, event.currentTarget.checked)}
+      />
+    </label>
+  );
+}
+
+export function ResultGroupRow({
+  group,
+  bot,
+  selected,
+  onSelect,
+  pending,
+}: {
+  group: ResultGroup;
+  bot: Pick<Bot, "id" | "name">;
+  selected: ReadonlySet<string>;
+  onSelect: (runId: string, checked: boolean) => void;
+  pending: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
   const latest = group.runs[0];
   const earlier = group.runs.slice(1);
@@ -246,7 +313,7 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
     const opening = !expanded;
     setExpanded(opening);
 
-    if (opening && latest && !latest.read && !read.isPending) {
+    if (opening && latest && !latest.read && !read.isPending && !pending && !selected.size) {
       read.mutate(latest.runId);
     }
   };
@@ -254,32 +321,33 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
   if (!latest) return null;
 
   const preview = firstLine(latest.summary);
-  const busy = dismiss.isPending || next.isPending;
+  const busy = pending || dismiss.isPending || next.isPending;
+  const selecting = selected.size > 0;
 
   return (
     <li className="py-1">
-      <div className="group flex items-start gap-2 rounded-md px-1.5 py-2.5 transition-colors hover:bg-accent/50">
+      <div className="flex items-start gap-1 rounded-md py-1 hover:bg-accent/50">
+        <SelectResult
+          runId={latest.runId}
+          label={`Select latest result for ${group.automationName}`}
+          checked={selected.has(latest.runId)}
+          disabled={busy}
+          onSelect={onSelect}
+        />
         <button
           type="button"
           aria-expanded={expanded}
           onClick={toggle}
-          className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+          className={`flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-2 text-left ${controlSize}`}
         >
-          <span
-            aria-hidden
-            className={
-              group.hasFailure
-                ? "mt-2 size-1.5 shrink-0 rounded-full bg-red"
-                : group.hasUnread
-                  ? "mt-2 size-1.5 shrink-0 rounded-full bg-orange"
-                  : "mt-2 size-1.5 shrink-0 rounded-full border border-muted-foreground/40"
-            }
-          />
           <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <span className="truncate text-sm font-medium text-foreground">{group.automationName}</span>
+                <span className="min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+                  {group.automationName}
+                </span>
+                {group.hasUnread ? <span className="text-xs font-medium text-orange">Unread</span> : null}
                 {group.runs.length > 1 ? (
                   <span className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                     ×{group.runs.length}
@@ -291,15 +359,12 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
                   </span>
                 ) : null}
               </div>
-              <time
-                dateTime={new Date(latest.createdAt).toISOString()}
-                className="shrink-0 text-xs text-muted-foreground"
-              >
-                {shortTime(latest.createdAt)}
-              </time>
+              <ResultTime at={latest.createdAt} />
             </div>
             {!expanded && preview ? (
-              <p className="mt-0.5 truncate text-sm text-muted-foreground">{preview}</p>
+              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                {preview}
+              </p>
             ) : null}
           </div>
           {expanded ? (
@@ -312,33 +377,34 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label={`Mark ${group.automationName} done`}
             title="Done"
-            disabled={busy}
-            className="mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            disabled={busy || selecting}
+            className={`${controlSize} shrink-0 max-sm:min-w-11 pointer-coarse:min-w-11`}
             onClick={dismissGroup}
           >
-            <Check className="size-3.5" />
+            <Check className="size-4" />
           </Button>
         ) : null}
       </div>
 
       {expanded ? (
-        <div className="space-y-3 pb-3 pl-10 pr-2">
+        <div className="min-w-0 space-y-3 px-2 pb-3 sm:pl-10">
           {latest.summary ? (
             <MarkdownBody content={latest.summary} />
           ) : (
             <p className="text-sm text-muted-foreground">No summary.</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={busy} onClick={dismissGroup}>
+            <Button size="sm" className={controlSize} disabled={busy || selecting} onClick={dismissGroup}>
               {group.runs.length > 1 ? `Done (${group.runs.length})` : "Done"}
             </Button>
             {latest.sessionId ? (
               <Button
                 size="sm"
                 variant="secondary"
+                className={controlSize}
                 disabled={busy}
                 onClick={() => next.mutate({ result: latest })}
               >
@@ -349,7 +415,7 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
               <Link
                 to="/b/$botId/s/$sessionId"
                 params={{ botId: latest.botId, sessionId: String(latest.sessionId) }}
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
+                className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
               >
                 Run transcript
                 <ExternalLink className="size-3" />
@@ -358,7 +424,7 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
             <Link
               to="/b/$botId/automations/$automationId"
               params={{ botId: latest.botId, automationId: latest.automationId }}
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
             >
               Automation
             </Link>
@@ -375,34 +441,40 @@ export function ResultGroupRow({ group, bot }: { group: ResultGroup; bot: Pick<B
           {earlier.length > 0 ? (
             <div className="border-t border-border pt-2.5">
               <p className="mb-1.5 text-xs font-medium text-muted-foreground">Earlier ({earlier.length})</p>
-              <ul className="space-y-1.5">
-                {earlier.map((run) => (
-                  <li
-                    key={run.runId}
-                    className="flex items-start justify-between gap-2 text-xs text-muted-foreground"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <span className="mr-2 font-mono text-xs">{shortTime(run.createdAt)}</span>
-                      {run.outcome === "failed" ? (
-                        <span className="mr-1.5 font-medium text-red">Failed</span>
-                      ) : null}
-                      <Link
-                        to="/board/results/$runId"
-                        params={{ runId: run.runId }}
-                        className="text-foreground/85 hover:underline [overflow-wrap:anywhere]"
-                      >
+              <ul className="divide-y divide-border">
+                {earlier.map((run, index) => (
+                  <li key={run.runId} className="flex items-start gap-1 py-1">
+                    <SelectResult
+                      runId={run.runId}
+                      label={`Select earlier result ${index + 1} for ${group.automationName}`}
+                      checked={selected.has(run.runId)}
+                      disabled={busy}
+                      onSelect={onSelect}
+                    />
+                    <Link
+                      to="/board/results/$runId"
+                      params={{ runId: run.runId }}
+                      className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md px-1 py-2 text-sm hover:bg-accent ${controlSize}`}
+                    >
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
                         {firstLine(run.summary) || "View result"}
-                      </Link>
-                    </div>
+                      </span>
+                      {!run.read ? <span className="text-xs font-medium text-orange">Unread</span> : null}
+                      {run.outcome === "failed" ? (
+                        <span className="text-xs font-medium text-red">Failed</span>
+                      ) : null}
+                      <ResultTime at={run.createdAt} />
+                    </Link>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       aria-label="Dismiss earlier run"
-                      disabled={busy}
+                      className={`${controlSize} shrink-0 max-sm:min-w-11 pointer-coarse:min-w-11`}
+                      disabled={busy || selecting}
                       onClick={() => dismiss.mutate(run.runId)}
                     >
-                      <Check className="size-3" />
+                      <Check className="size-4" />
                     </Button>
                   </li>
                 ))}
