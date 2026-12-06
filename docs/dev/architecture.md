@@ -189,14 +189,14 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. ACP discovery accepts
 ACP v2 with session support or ACP v1 with session resume. It reads the CLI
-session options on the provider's Runner, which can be an Outbound Machine.
-
-The Dex server runs ACP turns only on the Local Runner. Each turn starts a new
-process with the verified Claude adapter. Dex saves the process group before
-sending the first ACP request and projects the reply into the native transcript.
-See [local ACP CLI providers](sessions.md#local-acp-cli-providers) for supported
-adapters and compatibility limits.
-
+session options on the provider's Runner. Dex runs each ACP turn in a new CLI
+process on Local or an Outbound Machine. Dex projects the reply into the native
+transcript. On a Machine, Dex checks the reported host key and project path
+before it uses `spawn`.
+The same outbound connection carries ACP stdin and stdout. Dex saves the
+process group before it sends the first ACP request. ACP turns can also receive
+wakes and child results. Dex requests a tool deny list in local Claude sessions.
+See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during
 discovery. A cold Bot cannot open during discovery, so its receipts can stay
@@ -225,14 +225,14 @@ Changes made directly to artifact files appear on the next query fetch.
 ## Security
 
 The Local Runner, control-host stdio MCP servers, and local ACP commands
-run as the Dex user. They can read files that user can read. The Dex server
-gives the local CLI an MCP bearer token for one turn. The token grants access
-only to the Dex tools exposed for that turn, including write tools when the
-native selection permits them. Dex checks MCP calls against native tool policies
-and Owner approvals. The CLI's built-in tools run outside the Dex MCP gate.
-Dex denies ACP permission requests. See the
-[ACP tool set and its limits](sessions.md#local-acp-cli-providers),
-[Runner selection](sessions.md#session-runners), and
+run as the Dex user. They can read files that user can read. On a Machine,
+`dex-agent` uses `spawn` to start the ACP CLI with the Machine account's
+permissions and login. Dex does not pass its environment, tools, or MCP servers
+to that CLI. The server host gives a local CLI a bearer token for the
+[Dex MCP tools](sessions.md#local-acp-cli-providers) selected for one turn.
+Dex checks MCP calls against native tool policies and Owner approvals. The
+CLI's own tools run outside this gate. Dex denies ACP permission requests.
+See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 
 The HTTP API checks access tokens on non-loopback listeners and uses

@@ -1050,7 +1050,7 @@ func (s *Service) inputForSession(ctx context.Context, conv sqlc.Session, option
 	} else {
 		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	}
-	if input.Child && Writable(conv.ChannelKey) {
+	if input.Child && !input.ACP && Writable(conv.ChannelKey) {
 		var err error
 		input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{SessionID: conv.ID, BotID: conv.BotID})
 		return input, err

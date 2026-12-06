@@ -128,10 +128,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				return nil, err
 			}
 		}
-		if input.ACP && input.RunnerID == "" {
-			input.RunnerID = runner.LocalID
-		}
-		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input, agent, keepAcpConfig)
+		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input, keepAcpConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +227,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
-func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, agent *harness.AgentState, keepAcpConfig bool) (string, error) {
+func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepAcpConfig bool) (string, error) {
 	if input.ACP {
 		switch input.Kind {
 		case "message", "wake", "task_wake", "session_result":
@@ -246,7 +243,10 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
 			return "", err
 		}
-		return "", a.configureAcpInput(ctx, ref, conversation, input, agent, keepAcpConfig)
+		if keepAcpConfig {
+			return "", nil
+		}
+		return "", conversation.Configure(ctx, acpChange(input.Model))
 	}
 	envs := a.environments(ref.BotID)
 	if envs == nil {
@@ -310,8 +310,8 @@ func (a *Bots) inputExtensionEdit(botID string, input Input) ExtensionEdit {
 	return edit
 }
 
-// configureAPI applies the API configuration. On a switch from ACP, discard the
-// exact Dex mode selection so the native defaults and plugins apply again.
+// configureAPI applies the API configuration. An action keeps the saved tool
+// selection unless it switches from ACP, which has no API tool selection.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
 	var change harness.AgentChange
 	var edit ExtensionEdit

@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/runner/outbound"
@@ -165,18 +166,66 @@ func TestUserListsAcpModelsAfterMachineReconnectsAtStartup(t *testing.T) {
 	})
 }
 
-func TestUserCannotSendDexPromptToAnAcpMachine(t *testing.T) {
+func TestUserStreamsAcpTextFromAMachine(t *testing.T) {
 	t.Parallel()
-	// Given a verified adapter on a Machine, discovery still works.
+	// Given a CLI that pauses after its first text update.
 	d, m := machineACP(t)
 	project := t.TempDir()
+	gate := filepath.Join(project, "acp-release")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release.Close()
 	id := newMachineACPSession(t, d, m.envID, project)
-	// When the user sends a message, Dex rejects the turn before a remote prompt.
-	assertACPRequestError(t, d, http.MethodPost, sessionPath(id, "messages"), map[string]string{
-		"id": uuid.NewV7().String(), "text": "blocked",
-	}, http.StatusBadRequest, "not supported in Dex mode")
-	if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !os.IsNotExist(err) {
-		t.Fatalf("unexpected Machine prompts: %v", err)
+
+	// When the user sends a prompt, text arrives before the CLI finishes.
+	w := d.watch(t, id)
+	d.send(t, id, "stream")
+	w.until(t, "live text from the Machine", func(tr *transcript) bool {
+		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "assistant" && it.Text == "Found "
+		})
+	})
+	if _, err := fmt.Fprint(release, "release\nrelease\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(t, "confirmed answer from the Machine", answered("Found a note."))
+}
+
+func TestUserResumesAcpSessionOnAMachine(t *testing.T) {
+	t.Parallel()
+	// Given a completed turn in the bot workspace on a Machine.
+	d, m := machineACP(t)
+	workspace := m.botWorkspace("default")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "acp-capture-mcp"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := newMachineACPSession(t, d, m.envID, "")
+	w := d.watch(t, id)
+	d.send(t, id, "first")
+	w.until(t, "first reply", answered("new: first"))
+	for _, method := range []string{"new", "resume"} {
+		data, err := os.ReadFile(filepath.Join(workspace, "acp-mcp-"+method))
+		if err != nil || !strings.Contains(string(data), `"mcpServers":[]`) {
+			t.Fatalf("remote ACP %s must have an empty MCP server list: %v", method, err)
+		}
+	}
+
+	// When the agent reconnects, the next turn resumes the same CLI session.
+	m.disconnect()
+	m.connect(d)
+	d.send(t, id, "second")
+	w.until(t, "resumed reply", answered("loaded: second"))
+	log, err := os.ReadFile(filepath.Join(workspace, "acp-prompts"))
+	if err != nil || string(log) != "first\nsecond\n" {
+		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
 	}
 }
 
@@ -205,13 +254,54 @@ func TestUserCannotUseAnAcpProviderOnTheWrongRunner(t *testing.T) {
 	}, http.StatusBadRequest, "ACP is not supported on this Runner")
 }
 
+func TestUserSeesOfflineAcpRunnerOnFirstTurn(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	m.disconnect()
+	m.waitOnline(d, false)
+	waitACPFailure(t, d, d.send(t, id, "offline"), "Runner is offline")
+}
+
+func TestUserMustUpdateAnOldAgentToUseAcp(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	m.disconnect()
+	m.waitOnline(d, false)
+	ws, err := m.dial(d, m.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	// An old agent sends Ready without the spawn capability.
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"ready","params":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	m.waitOnline(d, true)
+	waitACPFailure(t, d, d.send(t, id, "old agent"), "Update dex-agent on Laptop to use ACP")
+}
+
+func TestUserRebuildsAcpOnAChangedHost(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "first answer", answered("new: first"))
+	m.disconnect()
+	m.waitOnline(d, false)
+
+	connectACPAgent(t, d, m, "changed-host", "")
+	d.send(t, id, "changed host")
+	d.watch(t, id).until(t, "new CLI session on the changed host", answered("new: Context from earlier in this Dex session:\nUser: first\nAssistant: new: first\n\nUser message:\nchanged host"))
+	assertAcpReplaced(t, m.botWorkspace("default"), "first", "changed host")
+}
+
 func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
 	t.Parallel()
-	// Given a local Session with a saved process group that outlived its turn.
-	d := startDex(t, t.TempDir(), "")
-	registerAcpProvider(t, d)
-	project := t.TempDir()
-	id := newMachineACPSession(t, d, "", project)
+	// Given a Session with a saved group that outlived its agent.
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, m.envID, "")
 	d.send(t, id, "first")
 	d.watch(t, id).until(t, "first answer", answered("new: first"))
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", "read -r release && test \"$release\" = release")
@@ -249,9 +339,9 @@ func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
 	if err != nil || binding.ProcessGroup != int64(pgid) {
 		t.Fatalf("saved group after blocked turn: %d, %v", binding.ProcessGroup, err)
 	}
-	log, err := os.ReadFile(filepath.Join(project, "acp-prompts"))
+	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
 	if err != nil || string(log) != "first\n" {
-		t.Fatalf("Project prompts: %q, %v", log, err)
+		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
 	}
 	d.send(t, id, "after exit")
 	d.watch(t, id).until(t, "replaced after group exit", answeredWith("Assistant: new: first"))

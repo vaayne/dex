@@ -6,21 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/MichaelKinsy/PiG/durable/harness"
 )
 
 const acpFixture = `#!/bin/sh
@@ -59,7 +54,7 @@ while IFS= read -r request; do
         case "$request" in *'"protocolVersion":2'*) ;; *) exit 1 ;; esac
         reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
       else
-        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"info":{"name":"@agentclientprotocol/claude-agent-acp","version":"0.114.1-preview.1"},"capabilities":{"session":{"systemPrompt":{"mode":{"override":{}}}}}}}'
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
       fi ;;
     *'"method":"session/new"'*)
       [ ! -e saved-session ]
@@ -257,8 +252,6 @@ func newACPFixture(t *testing.T) (*Bots, AcpBinding) {
 		t.Fatal(err)
 	}
 	binding.Command = program
-	binding.SystemPrompt = "Fixture system prompt."
-	binding.MCPServers = []AcpMCPServer{{Type: "stdio", Name: "dex"}}
 	return a, binding
 }
 
@@ -422,15 +415,75 @@ func newACPv1Fixture(t *testing.T) (*Bots, AcpBinding) {
 	return a, binding
 }
 
-func TestUserCannotPromptAcpV1InDexMode(t *testing.T) {
+func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 	t.Parallel()
+	// Given an ACP v1 CLI that reports neither state nor message IDs.
 	a, binding := newACPv1Fixture(t)
+	binding.ModelID, binding.ThinkingLevel, binding.Mode = "two", "high", "plan"
+	// When the user sends two messages in the same session.
+	for i, want := range []string{"fixture new: two high plan", "fixture resumed: two high plan"} {
+		var text, thinking strings.Builder
+		response := newAcpResponse(nil)
+		answer, failure := runACPFixtureStream(t.Context(), a, &binding, "question", AcpStream{
+			OnText:     func(delta string) { text.WriteString(delta) },
+			OnThinking: func(delta string) { thinking.WriteString(delta) },
+			OnTool:     func(update AcpToolUpdate) { response.tool(1, update) },
+		})
+		// Then the second process uses the original ID and applies the choices again.
+		if answer != want || text.String() != want || thinking.String() != "Inspecting the project" || failure != "" || binding.ExternalID != "fixture-session" {
+			t.Fatalf("turn %d: answer=%q, text=%q, thinking=%q, failure=%q, session=%q", i+1, answer, text.String(), thinking.String(), failure, binding.ExternalID)
+		}
+		// The tool card keeps the initial title and input when the CLI updates its status.
+		response.finish(failure)
+		items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
+		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "ACP: Inspect project" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
+			t.Fatalf("turn %d: tool cards=%+v", i+1, items)
+		}
+	}
+}
+
+func TestUserCannotPromptAcpV1WithAnUnknownMode(t *testing.T) {
+	t.Parallel()
+	// Given a mode that is absent from the CLI's options.
+	a, binding := newACPv1Fixture(t)
+	binding.Mode = "missing"
+	// When the user sends a message, Dex rejects the mode before sending it.
 	answer, failure := runACPFixture(t, a, &binding, "blocked")
-	if answer != "" || !strings.Contains(failure, AcpDexModeUnsupported) || binding.CreationStarted {
-		t.Fatalf("answer=%q, failure=%q, binding=%+v", answer, failure, binding)
+	if answer != "" || failure != `ACP option is not available: mode "missing"` {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that returns a prompt error after it starts a tool call.
+	a, binding := newACPv1Fixture(t)
+	var tools []AcpToolUpdate
+	// When the user sends a message, the CLI reports the call before the error.
+	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "rpc-error", AcpStream{
+		OnTool: func(update AcpToolUpdate) { tools = append(tools, update) },
+	})
+	// Then Dex warns that the prompt may have changed the project.
+	if answer != "" || failure != AcpUnknownOutcome || len(tools) != 1 || tools[0].ID != "inspect" {
+		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
+	}
+}
+
+func TestUserGetsUnknownOutcomeAfterAcpV1Disconnect(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that sends partial text and disconnects without a result.
+	a, binding := newACPv1Fixture(t)
+	var text strings.Builder
+	// When the user sends a message, Dex streams the available text.
+	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "disconnect", AcpStream{
+		OnText: func(delta string) { text.WriteString(delta) },
+	})
+	// Then Dex reports an unknown outcome and does not return a confirmed answer.
+	if text.String() != "Partial reply" || answer != "" || failure != AcpUnknownOutcome {
+		t.Fatalf("text=%q, answer=%q, failure=%q", text.String(), answer, failure)
 	}
 }
 
@@ -474,7 +527,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ marker, failure string }{
-		{"legacy", acpAdapterUnsupported},
+		{"legacy", "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."},
 		{"busy", "The CLI session is not idle yet."},
 	} {
 		t.Run(tc.marker, func(t *testing.T) {
@@ -738,43 +791,6 @@ func TestAcpPromptProcessGroupGuard(t *testing.T) {
 	}
 	if got, err := bufio.NewReader(stdout).ReadString('\n'); got != "alive\n" || err != nil {
 		t.Fatalf("saved process did not reply: %q, %v", got, err)
-	}
-}
-
-func TestUserAcpRejectionDoesNotCallAPI(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	// Given a persisted ACP hook whose provider now resolves to an API model.
-	var requests atomic.Int32
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer provider.Close()
-	fallback := coreOptions("echo").Model
-	a := coreEngine(t, Config{FallbackModel: func(context.Context, string) ModelRef { return fallback }})
-	_, err := a.Catalog.ConfigureAsync(ctx, []ProviderSettings{{ID: "replaced", API: "openai-responses", BaseURL: provider.URL, APIKey: "fixture", Models: []string{"model"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := coreCreate(t, a, "alpha", Options{ACP: true, Model: ModelRef{Provider: "replaced", ModelID: "model"}})
-	conv, err := a.conversation(ctx, ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := conv.Configure(ctx, harness.AgentChange{Cwd: harness.SetTo(t.TempDir())}); err != nil {
-		t.Fatal(err)
-	}
-	// When native execution places an input without an eligible ACP ticket,
-	// neither the replacement API nor the fallback may receive it.
-	sub, err := conv.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeInput, Content: ai.UserText("Do not send this input to the API.")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := sub.Wait(ctx)
-	if err != nil || result.Status != durable.SubmissionUnanswered || requests.Load() != 0 {
-		t.Fatalf("result=%+v, err=%v, API requests=%d", result, err, requests.Load())
 	}
 }
 

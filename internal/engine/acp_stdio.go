@@ -25,10 +25,8 @@ import (
 const AcpUnknownOutcome = "ACP prompt outcome is unknown. Check the project before sending a new message."
 
 const (
-	acpLoginRequired      = "Log in to the CLI on the Dex host."
-	acpUpgrade            = "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."
-	acpClaudeVersion      = "0.114.1-preview.1"
-	acpAdapterUnsupported = AcpDexModeUnsupported + " Use local claude-agent-acp " + acpClaudeVersion + "."
+	acpLoginRequired = "Log in to the CLI on the Dex host."
+	acpUpgrade       = "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."
 )
 
 const acpDisallowedTools = "Agent ListAgents SendMessage " + // Use Dex sessions for delegation.
@@ -47,8 +45,8 @@ var (
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
 	Command, HostKey, Cwd, ExternalID      string
-	SystemPrompt                           string
 	ModelID, ThinkingLevel, Mode, RunnerID string
+	remote                                 *remoteAcpLauncher
 	CreationStarted                        bool
 	ProcessGroup                           int
 	MCPServers                             []AcpMCPServer
@@ -109,39 +107,53 @@ type AcpStream struct {
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
 // calling PromptAcp. Creation and process records must be durable before use.
 func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, stream AcpStream, setGroup func(context.Context, int, int) error, claimCreation func(context.Context) error, confirmCreation func(context.Context, string) error) (answer, failure string) {
-	if binding.RunnerID != "" && binding.RunnerID != runner.LocalID || len(binding.MCPServers) != 1 || binding.SystemPrompt == "" {
-		return "", AcpDexModeUnsupported + " A local Dex tool bridge and system prompt are required."
-	}
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", errAcpCreation
 	}
-	pin, err := a.PinAcp(ctx, binding.Cwd)
-	if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
-		return "", "The original local ACP host, home, or project directory is unavailable."
-	}
-	if old := binding.ProcessGroup; old != 0 {
-		if acpproc.GroupExists(old) {
-			return "", AcpPreviousProcess
+	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
+	var launcher acpLauncher
+	if remote {
+		verified, err := a.verifyRemoteAcpTurn(ctx, binding)
+		if err != nil {
+			return "", err.Error()
 		}
-		if err := setGroup(ctx, old, 0); err != nil {
-			return "", "Could not clear the previous ACP process record."
+		launcher = verified
+	} else {
+		pin, err := a.PinAcp(ctx, binding.Cwd)
+		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
+			return "", "The original local ACP host, home, or project directory is unavailable."
 		}
-		binding.ProcessGroup = 0
-	}
-	launcher, err := a.localAcpLauncher(binding)
-	if err != nil {
-		return "", "ACP executable not found. Check the CLI path on the Dex host."
+		if old := binding.ProcessGroup; old != 0 {
+			if acpproc.GroupExists(old) {
+				return "", AcpPreviousProcess
+			}
+			if err := setGroup(ctx, old, 0); err != nil {
+				return "", "Could not clear the previous ACP process record."
+			}
+			binding.ProcessGroup = 0
+		}
+		local, err := a.localAcpLauncher(binding)
+		if err != nil {
+			return "", "ACP executable not found. Check the CLI path on the Dex host."
+		}
+		launcher = local
 	}
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.config.AcpTimeout, acpDefaultTimeout))
 	defer cancel()
 	proc, err := launcher.start(ctx, binding)
 	if err != nil {
+		if remote {
+			return "", remoteAcpStartFailure(err)
+		}
 		return "", "Could not start the local ACP CLI."
 	}
 	group := proc.pgid
 	// A crash before this write leaves no process that saw an ACP request.
 	if err := setGroup(ctx, binding.ProcessGroup, group); err != nil {
 		proc.stop(false)
+		if remote {
+			return "", "Could not save the ACP process record. No prompt was sent."
+		}
 		return "", "Could not save the local ACP process record. No prompt was sent."
 	}
 	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
@@ -164,18 +176,21 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			_ = setGroup(cleanup, group, 0)
 		}
 	}()
-	if err := p.initialize(); err != nil && !errors.Is(err, errAcpVersion) {
+	if err := p.initialize(); err != nil {
 		return "", acpFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.")
 	}
-	if !p.dexMode {
-		return "", acpAdapterUnsupported
+	servers := binding.MCPServers
+	if remote || servers == nil {
+		servers = []AcpMCPServer{}
 	}
-	params := map[string]any{
-		"cwd": binding.Cwd, "mcpServers": binding.MCPServers,
-		"systemPrompt": map[string]any{"mode": "override", "content": []map[string]string{{"type": "text", "text": binding.SystemPrompt}}},
-		"_meta": map[string]any{"claudeCode": map[string]any{
-			"options": map[string]any{"settingSources": []string{}, "strictMcpConfig": true, "disallowedTools": strings.Fields(acpDisallowedTools)},
-		}},
+	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}
+	if !remote {
+		switch filepath.Base(binding.Command) {
+		case "claude-agent-acp", "claude-code-acp":
+			params["_meta"] = map[string]any{"claudeCode": map[string]any{
+				"options": map[string]any{"disallowedTools": strings.Fields(acpDisallowedTools)},
+			}}
+		}
 	}
 	id := binding.ExternalID
 	creating := id == ""
@@ -187,7 +202,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
-				return "", acpLoginRequired + " Then send a new message."
+				return "", acpLoginMessage(remote) + " Then send a new message."
 			}
 			return "", acpFailure(err, errAcpCreation)
 		}
@@ -360,21 +375,16 @@ func acpFailure(err error, fallback string) string {
 }
 
 type acpRPC struct {
-	in      *bufio.Reader
-	out     io.Writer
-	cancel  context.CancelFunc
-	v1      bool
-	dexMode bool
+	in     *bufio.Reader
+	out    io.Writer
+	cancel context.CancelFunc
+	v1     bool
 }
 
 func (p *acpRPC) initialize() error {
 	var hello struct {
 		Version int `json:"protocolVersion"`
-		Info    struct {
-			Name    string `json:"name"`
-			Version string `json:"version"`
-		} `json:"info"`
-		Caps struct {
+		Caps    struct {
 			Session jsontext.Value `json:"session"`
 		} `json:"capabilities"`
 		AgentCaps jsontext.Value `json:"agentCapabilities"`
@@ -406,15 +416,6 @@ func (p *acpRPC) initialize() error {
 		}
 	case 2:
 		if hello.Caps.Session.Kind() == '{' {
-			var session struct {
-				SystemPrompt struct {
-					Mode struct {
-						Override jsontext.Value `json:"override"`
-					} `json:"mode"`
-				} `json:"systemPrompt"`
-			}
-			p.dexMode = hello.Info.Name == "@agentclientprotocol/claude-agent-acp" && hello.Info.Version == acpClaudeVersion &&
-				json.Unmarshal(hello.Caps.Session, &session) == nil && session.SystemPrompt.Mode.Override.Kind() == '{'
 			return nil
 		}
 	}

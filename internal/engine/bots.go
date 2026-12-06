@@ -471,8 +471,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
-	var acp acpCatalog
-	app.Optional = append(slices.Clone(app.Optional), a.acpExtension(botID, &acp))
+	app.Optional = append(slices.Clone(app.Optional), a.acpExtension(botID))
 	extensions, plugins, err := app.install(registry, builtins)
 	if err != nil {
 		return nil, err
@@ -480,7 +479,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err := acpTools.compile(); err != nil {
 		return nil, err
 	}
-	acp = acpCatalog{tools: acpTools, defaults: extensions, registry: registry.Snapshot()}
+	acp := acpCatalog{tools: acpTools, defaults: extensions, registry: registry.Snapshot()}
 	store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
 	if err != nil {
 		return nil, err
@@ -497,19 +496,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
 			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationId)
-			if err != nil {
+			if err != nil || (agent != nil && agent.Model != nil && a.Catalog.IsACP(agent.Model.Provider)) {
 				return nil, err
 			}
-			var s sessionEnv
-			if hasAcpExtension(agent) {
-				// The legacy ACP-only selection did not pin a local environment.
-				if target.Cwd == nil || len(agent.Extensions.Names) == 1 {
-					return nil, nil
-				}
-				s, err = envs.byID(envCtx, runner.LocalID)
-			} else {
-				s, err = envs.session(envCtx, int64(target.ConversationId))
-			}
+			s, err := envs.session(envCtx, int64(target.ConversationId))
 			if err != nil {
 				return nil, err
 			}
@@ -577,6 +567,9 @@ func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation,
 }
 
 func botChange(options Options) harness.AgentChange {
+	if options.ACP {
+		return acpChange(options.Model)
+	}
 	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.Cleared[durable.CompactionSettings]()}
 	if options.Cwd != "" {
 		change.Cwd = harness.SetTo(options.Cwd)
@@ -591,7 +584,7 @@ func botChange(options Options) harness.AgentChange {
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
 	if options.ACP {
-		return acpChange(options.Model)
+		return botChange(options)
 	}
 	files := a.files(ref.BotID, nil)
 	if envs := a.environments(ref.BotID); envs != nil {
@@ -618,9 +611,6 @@ func (a *Bots) Create(ctx context.Context, botID string, options Options) (Ref, 
 	// The first input reads instructions in the Session's selected environment.
 	// At creation the Session does not yet have a native ID or an environment binding.
 	change := botChange(options)
-	if options.ACP {
-		change = acpChange(options.Model)
-	}
 	conversation, err := h.CreateConversation(ctx, harness.ConversationCreateOptions{Ownership: durable.ConversationOwnership{Kind: durable.ConversationOwnerless}, Agent: &change})
 	if err != nil {
 		return Ref{}, err

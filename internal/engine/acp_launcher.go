@@ -18,6 +18,7 @@ import (
 
 const (
 	AcpPreviousProcess = "The previous ACP process has not exited. Check the project and the original process before sending a new message."
+	acpRemoteHostGone  = "The original ACP host, home, or project directory is unavailable."
 	acpRunnerOffline   = "Runner is offline"
 )
 
@@ -109,12 +110,31 @@ func (a *Bots) AcpProcessGone(ctx context.Context, runnerID, hostKey string, gro
 	return err == nil && !result.Exists
 }
 
-// PinAcpTurn resolves the local host and the canonical turn directory.
-func (a *Bots) PinAcpTurn(ctx context.Context, botID, cwd string) (AcpBinding, error) {
-	if cwd == "" {
-		return a.PinAcpWorkspace(ctx, botID)
+// PinAcpTurn resolves the host and directory and keeps the verified connection for launch.
+func (a *Bots) PinAcpTurn(ctx context.Context, runnerID, botID, cwd string) (AcpBinding, error) {
+	if runnerID == runner.LocalID {
+		if cwd == "" {
+			return a.PinAcpWorkspace(ctx, botID)
+		}
+		return a.PinAcp(ctx, cwd)
 	}
-	return a.PinAcp(ctx, cwd)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	launcher, err := a.Catalog.remoteAcpLauncher(ctx, runnerID)
+	if err != nil {
+		return AcpBinding{}, err
+	}
+	if cwd == "" {
+		cwd, err = runner.PrepareMachineBotWorkspace(ctx, launcher.client, botID)
+		if err != nil {
+			return AcpBinding{}, remoteAcpPathError(err, "The bot workspace is unavailable on the Runner.")
+		}
+	}
+	cwd, err = launcher.directory(ctx, cwd)
+	if err != nil {
+		return AcpBinding{}, remoteAcpPathError(err, "The ACP project directory is unavailable on the Runner.")
+	}
+	return AcpBinding{RunnerID: runnerID, HostKey: launcher.client.Info().AcpHostKey, Cwd: cwd, remote: launcher}, nil
 }
 
 func (l *remoteAcpLauncher) directory(ctx context.Context, cwd string) (string, error) {
@@ -143,6 +163,29 @@ func remoteAcpPathError(err error, message string) error {
 		message = acpRunnerOffline
 	}
 	return &privateError{message: message, cause: err}
+}
+
+func (a *Bots) verifyRemoteAcpTurn(ctx context.Context, binding AcpBinding) (*remoteAcpLauncher, error) {
+	if binding.remote != nil {
+		return binding.remote, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	launcher, err := a.Catalog.remoteAcpLauncher(ctx, binding.RunnerID)
+	if err != nil {
+		return nil, err
+	}
+	if launcher.client.Info().AcpHostKey != binding.HostKey {
+		return nil, &privateError{message: acpRemoteHostGone}
+	}
+	cwd, err := launcher.directory(ctx, binding.Cwd)
+	if err != nil {
+		return nil, remoteAcpPathError(err, acpRemoteHostGone)
+	}
+	if cwd != binding.Cwd {
+		return nil, &privateError{message: acpRemoteHostGone}
+	}
+	return launcher, nil
 }
 
 func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
