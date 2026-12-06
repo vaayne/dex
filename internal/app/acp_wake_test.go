@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +27,15 @@ func TestUserGetsProcessExitInTheSameAcpSession(t *testing.T) {
 	registerAcpProvider(t, d)
 	project, other := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(project, "note.txt"), "project A output\n")
+	processGate := filepath.Join(project, "process-release")
+	if err := syscall.Mkfifo(processGate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	processRelease, err := os.OpenFile(processGate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer processRelease.Close()
 	release := holdAcpMCP(t, project)
 	id := newMachineACPSession(t, d, "", project)
 	first := d.send(t, id, "Start a process")
@@ -37,13 +47,17 @@ func TestUserGetsProcessExitInTheSameAcpSession(t *testing.T) {
 		args map[string]any
 	}{
 		{"set_project", map[string]any{"path": other}},
-		{"process_start", map[string]any{"command": "test -f note.txt && cat note.txt"}},
+		{"process_start", map[string]any{"command": "read -r release < process-release && cat note.txt"}},
 		{"set_project", map[string]any{"path": project}},
 	} {
 		result := callAcpTool(t, client, step.tool, step.args)
 		if result.IsError {
 			t.Fatalf("%s: %s", step.tool, acpMCPText(t, result))
 		}
+	}
+	// End the process after restoring A, so the wake also selects A at admission.
+	if _, err := processRelease.WriteString("release\n"); err != nil {
+		t.Fatal(err)
 	}
 	conn := sessionDB(t, d)
 	eventually(t, "a Process exit in the queue", func() (bool, any) {
