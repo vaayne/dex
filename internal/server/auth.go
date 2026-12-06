@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -19,6 +20,15 @@ const signIn = "sign in with the access token; run `dex token` on the dex host t
 func requireToken(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.URL.Path == engine.AcpMCPPath {
+			// The MCP handler authenticates every request with its turn grant.
+			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, engine.AcpMCPTokenPrefix) && !authorized(r, token) {
+			writeError(w, http.StatusUnauthorized, signIn)
+			return
+		}
 		if taskExternalPath(r) {
 			w.Header().Set("Cache-Control", "no-store")
 			if !strings.HasPrefix(bearer, tasksvc.TaskTokenPrefix) {

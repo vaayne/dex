@@ -26,6 +26,12 @@ const acpSessionCLI = `#!/bin/sh
 set -eu
 [ "$*" = acp ]
 reply() { printf '%s\n' "$1"; }
+check_mcp_servers() {
+  case "$1" in
+    *'"mcpServers":[]'*|*'"mcpServers":[{'*'"type":"stdio"'*) ;;
+    *) printf '%s\n' '{"jsonrpc":"2.0","id":'"$2"',"error":{"code":-32602,"message":"MCP server requires type: stdio"}}'; return 1 ;;
+  esac
+}
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
 options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"configId":"fast","category":"speed","type":"boolean","currentValue":false},{"configId":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"configId":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
 model=default thinking=low mode=default phase=loaded next=2
@@ -37,6 +43,8 @@ while IFS= read -r request; do
     *'"method":"session/new"'*)
       cwd=${request#*'"cwd":"'}
       cd "${cwd%%'"'*}"
+      if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-new; fi
+      check_mcp_servers "$request" "$next" || continue
       printf '%s\n' new >> acp-creation
       if [ -f acp-login-required ]; then
         reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
@@ -50,6 +58,8 @@ while IFS= read -r request; do
       printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s","configOptions":%s}}\n' "$session" "$options" ;;
     *'"method":"session/resume"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
+      if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-resume; fi
+      check_mcp_servers "$request" "$next" || continue
       session=${request#*'"sessionId":"'}
       session=${session%%'"'*}
       [ -f "$session.acp" ]
@@ -83,6 +93,7 @@ while IFS= read -r request; do
       printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
       printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"
       update '{"sessionUpdate":"state_update","state":"running","background":[]}'
+      if [ -f acp-capture-mcp ] && [ -p acp-release ]; then read -r release < acp-release; fi
       case "$text" in
         stream)
           update '{"sessionUpdate":"agent_thought_chunk","messageId":"answer","content":{"type":"text","text":"Inspecting the project"}}'
@@ -330,13 +341,22 @@ func TestUserUsesAcpProviderInMainAndChildSession(t *testing.T) {
 	d.watch(t, main).until(t, "API reply after default model change", answered("echo: main again"))
 
 	// When a native parent creates an ACP child, the result returns to the parent.
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "acp-capture-mcp"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var child childRef
 	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
-		"title": "ACP child", "message": "child", "provider": acpProviderID, "modelId": "default", "cwd": t.TempDir(),
+		"title": "ACP child", "message": "child", "provider": acpProviderID, "modelId": "default", "cwd": project,
 	}), &child)
 	rows := waitResults(t, taskResultDB(t, dir), parent, 1)
 	if body := resultBody(t, rows[0].content); body["session"] != child.ID || body["answer"] != "new: child" {
 		t.Fatalf("ACP child result: %v", body)
+	}
+	// Then a child without a Task has no Dex MCP server to call.
+	data, err := os.ReadFile(filepath.Join(project, "acp-mcp-new"))
+	if err != nil || !strings.Contains(string(data), `"mcpServers":[]`) {
+		t.Fatalf("an unlinked child must have an empty MCP server list: %v", err)
 	}
 }
 

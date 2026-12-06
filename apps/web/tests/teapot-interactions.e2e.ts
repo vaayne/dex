@@ -70,7 +70,20 @@ test("selected Board updates affect only those runs and keep a failed run select
   // Opening a group reads its latest run as before. Select exactly one of the older two.
   await select(middle.runId).press("Space");
   await expect(select(middle.runId)).toBeChecked();
-  await updates.getByRole("button", "Mark selected read").tap();
+
+  const visibleFocus = await browser.evaluate((runId) => {
+    const input = document.querySelector(`[data-run-id="${runId}"]`)!;
+
+    return (
+      document.activeElement === input &&
+      input.matches(":focus-visible") &&
+      getComputedStyle(input).boxShadow !== "none"
+    );
+  }, middle.runId);
+
+  expect(visibleFocus).toBe(true);
+  await updates.getByRole("button", "Mark selected read").press("Enter");
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.id)).toBe("main");
   await expect
     .poll(async () => (await results()).find((item) => item.runId === middle.runId)?.read)
     .toBe(true);
@@ -98,6 +111,13 @@ test("selected Board updates affect only those runs and keep a failed run select
   await expect(select(oldest.runId)).toBeVisible();
   const remaining = await results();
   expect(remaining.filter((item) => !item.dismissed).map((item) => item.runId)).toEqual([oldest.runId]);
+  await select(oldest.runId).press("Space");
+  await updates.getByRole("button", "Clear selection").press("Enter");
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.id)).toBe("main");
+  await select(oldest.runId).press("Space");
+  await updates.getByRole("button", "Mark selected done").press("Enter");
+  await expect(updates).toHaveCount(0);
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.id)).toBe("main");
 });
 
 test("the Automation sheet keeps its draft, blocks dismissal while saving, and supports touch dismissal", async ({
@@ -128,9 +148,28 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
       Object.defineProperty(navigator, "userAgent", {
         value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
       });
+      Object.assign(window, {
+        webkit: {
+          messageHandlers: {
+            dexHost: {
+              postMessage(raw: string) {
+                if (JSON.parse(raw).op === "ready")
+                  queueMicrotask(() =>
+                    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+                  );
+              },
+            },
+          },
+        },
+      });
     });
     const page = await context.newPage();
     await page.goto(`${origin}/b/${bot.id}/automations`);
+    await page.locator("html.dex-mobile-tabs").waitFor({ state: "attached" });
+
+    const back = () =>
+      page.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true })));
+
     const trigger = page.getByRole("button", { name: "New automation", exact: true });
     await trigger.tap();
     const sheet = page.getByRole("dialog", { name: "New automation" });
@@ -182,8 +221,10 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
       await sheet.getByRole("button", { name: "Save automation" }).tap();
       await saving;
       await sheet.getByRole("button", { name: "Saving…" }).waitFor();
+      expect(await name.isDisabled()).toBe(true);
+      expect(await sheet.getByRole("textbox", { name: "Prompt" }).isDisabled()).toBe(true);
       await page.keyboard.press("Escape");
-      await page.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true })));
+      await back();
       await page.touchscreen.tap(5, 5);
       await swipeDown();
       expect(await sheet.isVisible()).toBe(true);
@@ -198,6 +239,11 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
     await trigger.tap();
     await sheet.waitFor();
     await swipeDown();
+    await sheet.waitFor({ state: "hidden" });
+    await expect.poll(() => trigger.evaluate((node) => node === document.activeElement)).toBe(true);
+    await trigger.tap();
+    await sheet.waitFor();
+    await back();
     await sheet.waitFor({ state: "hidden" });
     await expect.poll(() => trigger.evaluate((node) => node === document.activeElement)).toBe(true);
   } finally {

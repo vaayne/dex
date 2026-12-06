@@ -187,11 +187,12 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 ## Startup and shutdown
 
 Startup registers saved provider credentials and static models before HTTP
-starts. Dynamic model discovery runs in the background. ACP discovery checks
-for ACP v2 session support and reads the CLI session options on the provider's
-Runner. Dex runs each ACP turn in a new CLI process on Local or an Outbound
-Machine. Dex projects the reply into the native transcript. On a Machine,
-Dex checks the reported host key and project path before it uses `spawn`.
+starts. Dynamic model discovery runs in the background. ACP discovery accepts
+ACP v2 with session support or ACP v1 with session resume. It reads the CLI
+session options on the provider's Runner. Dex runs each ACP turn in a new CLI
+process on Local or an Outbound Machine. Dex projects the reply into the native
+transcript. On a Machine, Dex checks the reported host key and project path
+before it uses `spawn`.
 The same outbound connection carries ACP stdin and stdout. Dex saves the
 process group before it sends the first ACP request.
 See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
@@ -226,7 +227,9 @@ The Local Runner, control-host stdio MCP servers, and local ACP commands
 run as the Dex user. They can read files that user can read. On a Machine,
 `dex-agent` uses `spawn` to start the ACP CLI with the Machine account's
 permissions and login. Dex does not pass its environment, tools, or MCP servers
-to that CLI. Dex denies CLI permission requests.
+to that CLI. The server host can give a local CLI the read-only `task_read` tool.
+Its MCP bearer token grants access to that tool for one turn only. Dex applies
+native tool policies and denies all ACP permission requests.
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

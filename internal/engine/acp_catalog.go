@@ -88,7 +88,7 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 		m.DisplayName = cmp.Or(name, id)
 		models = append(models, m)
 	}
-	model := acpOption(session.ConfigOptions, "model")
+	model := acpOption(session.ConfigOptions, "model", session.v1)
 	if model.ID == "" {
 		addModel("default", cmp.Or(p.Name, p.ID)+" CLI")
 	}
@@ -100,7 +100,7 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 		ai.ThinkingHigh: nil, ai.ThinkingXHigh: nil, ai.ThinkingMax: nil,
 	}
 	reasoning := false
-	for opt := range acpOption(session.ConfigOptions, "thought_level").choices {
+	for opt := range acpOption(session.ConfigOptions, "thought_level", session.v1).choices {
 		level := ai.ModelThinkingLevel(opt.Value)
 		if _, valid := levels[level]; valid {
 			levels[level] = new(opt.Value)
@@ -114,7 +114,7 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 		}
 	}
 	var modes []ACPMode
-	for opt := range acpOption(session.ConfigOptions, "mode").choices {
+	for opt := range acpOption(session.ConfigOptions, "mode", session.v1).choices {
 		modes = append(modes, ACPMode{ID: opt.Value, Name: cmp.Or(opt.Name, opt.Value), Description: opt.Description})
 	}
 	return models, modes, nil
@@ -212,6 +212,7 @@ func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBindi
 	case !session.validID():
 		return session, errors.New("invalid ACP session ID in model discovery response")
 	default:
+		session.v1 = p.v1
 		return session, nil
 	}
 }

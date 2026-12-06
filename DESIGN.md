@@ -1,44 +1,111 @@
-# Teapot Precision
+# Dex Design System (`Teapot Precision`)
 
-Use these visual rules for the shared workspace and the native UI around it.
-Follow the [Web component rules](apps/web/AGENTS.md#components-and-theme) and
-[Native Client boundaries](docs/dev/native-client.md#boundaries).
+This document defines the visual direction, design roles, and cross-platform
+review criteria for `dex` across Web (`apps/web`) and native clients
+(`apps/native` on macOS, iOS, and Android via `nsgo`).
 
-## Color and layers
+Shipped contracts remain authoritative:
 
-Use warm taupe neutrals in light and dark. Use sage for the primary action
-and focus. Give one action or active area the strongest emphasis. Keep
-success, warning, and error colors for status. Pair each status color with
-text or an icon with an accessible name.
+- Routes, state, shadcn/Base UI foundation, and lint guards:
+  [apps/web/AGENTS.md](apps/web/AGENTS.md)
+- Native shell handshakes and mobile tabs (`DexMobileTabs/1`: Bots, Board,
+  Integrations, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
+- Interactive reference-only proposal (in-memory mock, not normative over
+  shipped routes): [docs/design/prototype.html](docs/design/prototype.html)
 
-Use `background` for the canvas, `card` for a surface on it, and `popover`
-for an elevated overlay. These are existing token roles. Separate adjacent
-areas with one tone change or a quiet 1 px border. Use rows and rules inside
-a surface. Do not nest cards or use decorative gradients.
+## 1. Information architecture
 
-Text needs at least 4.5:1 contrast against its background, or 3:1 for large
-text. Controls and focus indicators need at least 3:1 contrast when the
-edge or indicator identifies their state. Quiet separators do not replace
-visible focus.
+`dex` uses a **Bot-First, Board-Auxiliary** mental model with full capability
+parity across Desktop and Mobile.
 
-## Type and layout
+- **Primary workspace — Bots**: Each Bot is an autonomous workspace with its
+  own identity (`BotAvatar`), Main view (`/b/$botId`), Session tree
+  (`/b/$botId/s/$sessionId`), Automations, and settings.
+- **Auxiliary control tower — Board**: `/board` aggregates cross-bot tasks and
+  attention. Shipped Board links open `/board/$taskKey` (or
+  `/board/results/$runId`). Proposal patterns in `docs/design/prototype.html`
+  explore tighter lane grouping and session jump flows without overriding
+  existing routes.
+- **Progressive disclosure**: Keep the main pane calm. Place secondary context
+  (Bot metadata, raw tool traces, full diffs) in on-demand drawers or overlays
+  rather than crowding the default view.
 
-Use platform system sans for UI text and prose. Use JetBrains Mono only for
-commands, tool arguments, logs, code, and timestamps. Use tabular figures
-for times and counts that align or change. Use tight heading line height and
-slightly tight tracking for Latin headings. Keep default tracking for CJK.
-Give prose more line space than controls.
+## 2. Aesthetic direction: Teapot Precision
 
-Align text edges and icon centers across adjacent rows. Use the space scale
-for gaps. Keep desktop controls compact. On touch layouts, give each control
-at least a 44 × 44 CSS px target, or 44 × 44 points for native controls. A
-small icon can sit in a large target.
+`dex` uses a warm, utilitarian aesthetic: warm ceramic taupe surfaces, crisp
+`1px` structural borders, high-contrast ink typography, and a single
+kiln-terracotta primary accent reserved for primary actions and human decisions.
 
-## Motion
+### Core rules (Do / Don't)
 
-Use motion to show where an overlay opens or what changed. Keep text and
-controls in place while a stream or count updates. With reduced motion,
-remove decorative movement and keep the same content, feedback, and actions.
+- **Do** separate hierarchy with three conceptual surface roles mapped to
+  shipped semantic tokens: **canvas** (`bg-sidebar`), **surface**
+  (`bg-background`), and **elevated** (`bg-card` / `bg-popover`). Do not create
+  literal `canvas` or `surface` token aliases in `apps/web`.
+- **Do** keep one primary focal anchor per screen. Reserve `primary` for
+  primary actions and human-in-the-loop approvals.
+- **Do** collapse completed tool calls into compact single-line summaries and
+  promote only human-approval steps into bordered focal cards.
+- **Don't** nest cards inside cards, add decorative gradients, or introduce
+  arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
+- **Don't** treat Mobile as a shrunk Desktop sidebar. Respect
+  `DexMobileTabs/1` (Bots, Board, Integrations, Settings) and touch-first
+  ergonomics.
 
-Use the [Dex Design checklist](.agents/skills/dex-design/SKILL.md) to review
-changes against these rules.
+## 3. Color and surface tokens
+
+[`dex-teapot.json`](apps/web/theme/dex-teapot.json) owns shared semantic colors
+and the two native-only primary fills. `mise run generate:theme` produces
+[Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
+Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
+
+| Design role    | Shipped Web token     | Light (`Porcelain & Taupe`)         | Dark (`Cast Iron`)                 |
+| :------------- | :-------------------- | :---------------------------------- | :--------------------------------- |
+| Canvas         | `sidebar`             | `oklch(0.965 0.01 80)` (`#f5f2eb`)  | `oklch(0.19 0.008 75)` (`#161411`) |
+| Surface        | `background`          | `oklch(0.985 0.006 85)` (`#fcfaf6`) | `oklch(0.21 0.008 75)` (`#1a1814`) |
+| Elevated       | `card` / `popover`    | `oklch(1 0 0)` (`#ffffff`)          | `oklch(0.25 0.009 75)` (`#24211d`) |
+| Subtle         | `secondary` / `muted` | `oklch(0.955 0.012 80)` (`#f2efe8`) | `oklch(0.29 0.01 75)` (`#2e2a25`)  |
+| Primary ink    | `foreground`          | `oklch(0.28 0.012 70)` (`#2d2823`)  | `oklch(0.93 0.01 85)` (`#ebe7e0`)  |
+| Metadata ink   | `muted-foreground`    | `oklch(0.52 0.015 75)` (`#6e6860`)  | `oklch(0.72 0.015 80)` (`#aaa49a`) |
+| Primary accent | `primary`             | `oklch(0.515 0.145 36)` (`#aa4124`) | `oklch(0.72 0.138 36)` (`#ed8366`) |
+| On-primary ink | `primary-foreground`  | `oklch(0.99 0.01 85)` (`#fffbf4`)   | `oklch(0.16 0.02 36)` (`#150a07`)  |
+| Running / Warn | `--orange`            | `#b45309`                           | `#e0a25a`                          |
+| Healthy / Done | `--green`             | `#2e7d32`                           | `#3fc07a`                          |
+| Destructive    | `--red`               | `#c4242a`                           | `#e5566f`                          |
+
+All text and interactive controls must meet WCAG AA contrast (`>= 4.5:1` for
+body and metadata text, `>= 3:1` for large text and UI boundaries).
+
+## 4. Typography and density
+
+- **Dual-track typography**:
+  - Use the native platform sans-serif stack (`SF Pro` on macOS/iOS, `Roboto`
+    on Android, system sans on Web) for prose, navigation, and headings.
+  - Use local `JetBrains Mono Variable` for commands, tool names, logs, code,
+    shortcuts, host status, and timestamps.
+  - Apply `tabular-nums` to counts, durations, and timestamps.
+- **Scale and density**: Use stock Tailwind font-size and radius tokens only.
+  Keep Desktop compact and ensure Mobile primary touch targets are `>= 44×44px`.
+
+## 5. Cross-platform shell parity
+
+- **macOS (`dex-native-titlebar`)**: Clear window traffic lights in the 48px
+  merged header, use `titleBarDragProps()` on non-interactive chrome only, and
+  keep main panes opaque.
+- **iOS / Android (`dex-mobile`, `DexMobileTabs/1`)**: Keep the shipped
+  four-tab native structure (Bots, Board, Integrations, Settings), respect safe
+  areas and `useNativeBackOverlay`, and adapt complex Desktop dialogs to
+  mobile-friendly sheets when updating mobile overlays.
+- **Quick Ask (`nsgo/ui`)**: Keep instant task dispatch visually aligned with
+  `apps/native/theme.go`.
+
+## 6. Motion and verification
+
+- Motion must communicate spatial continuity or state change only. Avoid
+  decorative entrance animations. Respect `prefers-reduced-motion`.
+- Run `mise run check:web` for every Web change.
+- Run `mise run dev:screenshots -- <out-dir> [<before-dir>]` for Web
+  before/after visual diffs (it captures six Web views, including one 390px
+  light viewport, without native UA or focus simulation). For Dark mode and
+  native shells, use the [design capture matrix](docs/dev/teapot-precision.md#browser-capture).
+  Also run targeted native-host and keyboard checks when those behaviors change.

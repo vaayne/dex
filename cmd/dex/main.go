@@ -17,6 +17,7 @@ import (
 
 	"github.com/recally-io/dex/apps/web"
 	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/host/service"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/host/update"
@@ -66,6 +67,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		TelegramAPIURL:  telegramURL,
 		SkillCatalogURL: catalogURL,
 		McpRegistryURL:  catalogURL,
+		AcpMCPURL:       cfg.URL() + engine.AcpMCPPath,
 		DataDir:         cfg.DataDir,
 		FakeModel:       testFakeModel(),
 		Version:         version(),

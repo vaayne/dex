@@ -2,7 +2,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const source = "apps/web/theme/dex-teapot.json";
-const { cssVars } = JSON.parse(readFileSync(source, "utf8"));
+
+const {
+  cssVars,
+  meta: { native },
+} = JSON.parse(readFileSync(source, "utf8"));
+
 const { light, dark } = cssVars;
 
 const roles = [
@@ -71,12 +76,13 @@ function cssBlock(selector, colors) {
 }
 
 const field = (role) => role.replace(/(^|-)([a-z])/g, (_, _prefix, letter) => letter.toUpperCase());
-const padding = Math.max(...roles.map((role) => field(role).length));
+const nativeRoles = [...roles, "primary-hover", "primary-pressed"];
+const padding = Math.max(...nativeRoles.map((role) => field(role).length));
 
 function goPalette(appearance, colors) {
   return `func ${appearance}() Colors {
 \treturn Colors{
-${roles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role])},`).join("\n")}
+${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role])},`).join("\n")}
 \t}
 }`;
 }
@@ -91,12 +97,12 @@ package theme
 
 // Colors holds the Teapot roles consumed by the native UI, in sRGB.
 type Colors struct {
-${roles.map((role) => `\t${field(role).padEnd(padding + 1)}uint32`).join("\n")}
+${nativeRoles.map((role) => `\t${field(role).padEnd(padding + 1)}uint32`).join("\n")}
 }
 
-${goPalette("Light", light)}
+${goPalette("Light", { ...light, ...native.light })}
 
-${goPalette("Dark", dark)}
+${goPalette("Dark", { ...dark, ...native.dark })}
 `,
 };
 

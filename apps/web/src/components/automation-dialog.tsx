@@ -169,7 +169,6 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
     >
       <form
         id={formId}
-        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -194,260 +193,268 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
           else create.mutate({ path: { botId }, body });
         }}
       >
-        <Field label="Name">
-          {({ id }) => (
-            <Input id={id} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-          )}
-        </Field>
-        <Field label="Prompt" hint="Sent to the bot as a user message on each run.">
-          {({ id, describedBy }) => (
-            <Textarea
-              id={id}
-              aria-describedby={describedBy}
-              required
-              rows={3}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Tell the bot what to do."
-            />
-          )}
-        </Field>
-        {!bound && (choices.length > 0 || runnerId) ? (
-          <Field
-            label="Runner"
-            hint="Runs use only this Runner. A run is skipped when it is removed or unreachable. Changing it clears the project directory."
-          >
-            {({ id, describedBy }) => (
-              <Select
-                id={id}
-                aria-describedby={describedBy}
-                value={runnerId}
-                onChange={(event) => {
-                  // A project path belongs to one machine, so another environment starts without one.
-                  if (event.target.value !== runnerId) setCwd("");
-                  setRunnerId(event.target.value);
-                }}
-              >
-                <option value="">Follow bot ({own?.name ?? "default"})</option>
-                {choices.map((env) => (
-                  <option key={env.id} value={env.id}>
-                    {env.name}
-                  </option>
-                ))}
-                {kept ? <option value={runnerId}>{keptName}</option> : null}
-              </Select>
-            )}
-          </Field>
-        ) : null}
-        {!bound ? (
-          <Field
-            label="Project directory"
-            hint="Use an absolute directory on the automation's Runner. Leave empty to use its workspace."
-          >
-            {({ id, describedBy }) => (
+        <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
+          <Field label="Name">
+            {({ id }) => (
               <Input
                 id={id}
-                aria-describedby={describedBy}
-                value={cwd}
-                onChange={(e) => setCwd(e.target.value)}
+                required
+                maxLength={100}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
               />
             )}
           </Field>
-        ) : null}
-        <Field
-          label="Send result to"
-          hint="Notifications go only to an authorized recipient. The primary channel is configured on the Channels page."
-        >
-          {({ id, describedBy }) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              value={notification}
-              onChange={(event) => setNotification(event.target.value)}
+          <Field label="Prompt" hint="Sent to the bot as a user message on each run.">
+            {({ id, describedBy }) => (
+              <Textarea
+                id={id}
+                aria-describedby={describedBy}
+                required
+                rows={3}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Tell the bot what to do."
+              />
+            )}
+          </Field>
+          {!bound && (choices.length > 0 || runnerId) ? (
+            <Field
+              label="Runner"
+              hint="Runs use only this Runner. A run is skipped when it is removed or unreachable. Changing it clears the project directory."
             >
-              <option value="none">No notification</option>
-              <option value="default">Primary channel</option>
-              {targets.data?.targets.map((target) => (
-                <option key={target.id} value={`target:${target.id}`}>
-                  {target.platform}: {target.peer}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <div className="flex flex-col gap-1.5">
-          <span aria-hidden className="text-xs font-medium text-foreground">
-            Repeat
-          </span>
-          <RadioSegments label="Repeat" options={kinds} value={kind} onChange={setKind} />
-        </div>
-        {kind === "every" ? (
-          <Field label="Minutes between runs" hint="Minimum: 5 minutes.">
-            {({ id, describedBy }) => (
-              <Input
-                id={id}
-                aria-describedby={describedBy}
-                type="number"
-                min={5}
-                step={1}
-                required
-                className="max-w-40 font-mono tabular-nums"
-                value={Number.isNaN(minutes) ? "" : minutes}
-                onChange={(e) => setMinutes(e.target.valueAsNumber)}
-              />
-            )}
-          </Field>
-        ) : kind === "once" ? (
-          <Field label="Date and time" hint={`Enter the time in your browser time zone: ${browserZone}.`}>
-            {({ id, describedBy }) => (
-              <Input
-                id={id}
-                aria-describedby={describedBy}
-                type="datetime-local"
-                required
-                className="max-w-60 font-mono tabular-nums"
-                value={at}
-                onChange={(e) => setAt(e.target.value)}
-              />
-            )}
-          </Field>
-        ) : (
-          <Field label="Time">
-            {({ id }) => (
-              <Input
-                id={id}
-                type="time"
-                required
-                className="max-w-40 font-mono tabular-nums"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-              />
-            )}
-          </Field>
-        )}
-        {kind === "weekly" ? (
-          <fieldset>
-            <legend className="mb-1.5 text-xs font-medium text-foreground">Days of the week</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {weekdays.map((day, i) => (
-                <label
-                  key={day}
-                  className="flex h-7 cursor-pointer items-center rounded-full bg-card px-3 text-xs font-medium text-muted-foreground shadow-card transition-colors has-[:checked]:bg-foreground has-[:checked]:text-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={runnerId}
+                  onChange={(event) => {
+                    // A project path belongs to one machine, so another environment starts without one.
+                    if (event.target.value !== runnerId) setCwd("");
+                    setRunnerId(event.target.value);
+                  }}
                 >
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={days.includes(i + 1)}
-                    onChange={() =>
-                      setDays((current) =>
-                        current.includes(i + 1)
-                          ? current.filter((value) => value !== i + 1)
-                          : [...current, i + 1],
-                      )
-                    }
-                  />
-                  {day}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Time zone">
-            {({ id }) => (
-              <Select id={id} value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
-                {zones.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+                  <option value="">Follow bot ({own?.name ?? "default"})</option>
+                  {choices.map((env) => (
+                    <option key={env.id} value={env.id}>
+                      {env.name}
+                    </option>
+                  ))}
+                  {kept ? <option value={runnerId}>{keptName}</option> : null}
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          {!bound ? (
+            <Field
+              label="Project directory"
+              hint="Use an absolute directory on the automation's Runner. Leave empty to use its workspace."
+            >
+              {({ id, describedBy }) => (
+                <Input
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={cwd}
+                  onChange={(e) => setCwd(e.target.value)}
+                />
+              )}
+            </Field>
+          ) : null}
           <Field
-            label="Session for each run"
-            hint={
-              session === "reuse"
-                ? "The bot sees earlier runs. The session grows with each run. When the session is busy, the run is skipped."
-                : bound
-                  ? "Runs join the selected session as follow-ups, using its Runner and project."
-                  : "Each run starts fresh."
-            }
+            label="Send result to"
+            hint="Notifications go only to an authorized recipient. The primary channel is configured on the Channels page."
           >
             {({ id, describedBy }) => (
               <Select
                 id={id}
                 aria-describedby={describedBy}
-                value={session}
-                onChange={(e) =>
-                  setSession(
-                    e.target.value === "session" ? "session" : e.target.value === "reuse" ? "reuse" : "new",
-                  )
-                }
+                value={notification}
+                onChange={(event) => setNotification(event.target.value)}
               >
-                <option value="new">New session each run</option>
-                <option value="reuse">One session for this automation</option>
-                <option value="session">Existing session</option>
-              </Select>
-            )}
-          </Field>
-        </div>
-        {bound ? (
-          <Field label="Target session" hint="Only writable, unarchived sessions of this bot are listed.">
-            {({ id, describedBy }) => (
-              <Select
-                id={id}
-                aria-describedby={describedBy}
-                value={validTarget ? targetId : 0}
-                onChange={(e) => setTargetId(Number(e.target.value))}
-              >
-                <option value={0}>
-                  {sessions.isPending
-                    ? "Loading sessions…"
-                    : targetId
-                      ? "Saved target is unavailable — choose a session"
-                      : "Choose a session"}
-                </option>
-                {targetsForRoutine.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.main ? "Main" : `${target.title || "Untitled session"} · #${target.id}`}
+                <option value="none">No notification</option>
+                <option value="default">Primary channel</option>
+                {targets.data?.targets.map((target) => (
+                  <option key={target.id} value={`target:${target.id}`}>
+                    {target.platform}: {target.peer}
                   </option>
                 ))}
               </Select>
             )}
           </Field>
-        ) : null}
-        {bound && sessions.isError ? (
-          <Failure title="Could not load sessions" error={sessions.error} />
-        ) : null}
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium text-foreground">Enabled</span>
-          <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Enabled" />
-        </div>
-        <section
-          aria-live="polite"
-          className="rounded-md bg-muted px-3.5 py-3 text-xs text-muted-foreground shadow-card"
-        >
-          <h3 className="mb-1 font-medium text-foreground">Next runs · {timeZone}</h3>
-          {!validSchedule ? (
-            <p>Complete the schedule to see the next runs.</p>
-          ) : previewInput !== input || preview.isPending ? (
-            <p>Loading preview…</p>
-          ) : preview.isError ? (
-            <Failure title="Could not preview schedule" error={preview.error} />
-          ) : preview.data.nextRuns.length ? (
-            <ol className="flex flex-col gap-0.5 font-mono text-xs tabular-nums">
-              {preview.data.nextRuns.map((next) => (
-                <li key={next}>{runTime(next, timeZone)}</li>
-              ))}
-            </ol>
+          <div className="flex flex-col gap-1.5">
+            <span aria-hidden className="text-xs font-medium text-foreground">
+              Repeat
+            </span>
+            <RadioSegments label="Repeat" options={kinds} value={kind} onChange={setKind} />
+          </div>
+          {kind === "every" ? (
+            <Field label="Minutes between runs" hint="Minimum: 5 minutes.">
+              {({ id, describedBy }) => (
+                <Input
+                  id={id}
+                  aria-describedby={describedBy}
+                  type="number"
+                  min={5}
+                  step={1}
+                  required
+                  className="max-w-40 font-mono tabular-nums"
+                  value={Number.isNaN(minutes) ? "" : minutes}
+                  onChange={(e) => setMinutes(e.target.valueAsNumber)}
+                />
+              )}
+            </Field>
+          ) : kind === "once" ? (
+            <Field label="Date and time" hint={`Enter the time in your browser time zone: ${browserZone}.`}>
+              {({ id, describedBy }) => (
+                <Input
+                  id={id}
+                  aria-describedby={describedBy}
+                  type="datetime-local"
+                  required
+                  className="max-w-60 font-mono tabular-nums"
+                  value={at}
+                  onChange={(e) => setAt(e.target.value)}
+                />
+              )}
+            </Field>
           ) : (
-            <p>No future runs.</p>
+            <Field label="Time">
+              {({ id }) => (
+                <Input
+                  id={id}
+                  type="time"
+                  required
+                  className="max-w-40 font-mono tabular-nums"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                />
+              )}
+            </Field>
           )}
-          {!enabled ? (
-            <p className="mt-2 text-xs">This automation is paused. Enable it to run on this schedule.</p>
+          {kind === "weekly" ? (
+            <fieldset>
+              <legend className="mb-1.5 text-xs font-medium text-foreground">Days of the week</legend>
+              <div className="flex flex-wrap gap-1.5">
+                {weekdays.map((day, i) => (
+                  <label
+                    key={day}
+                    className="flex h-7 cursor-pointer items-center rounded-full bg-card px-3 text-xs font-medium text-muted-foreground shadow-card transition-colors has-[:checked]:bg-foreground has-[:checked]:text-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"
+                  >
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={days.includes(i + 1)}
+                      onChange={() =>
+                        setDays((current) =>
+                          current.includes(i + 1)
+                            ? current.filter((value) => value !== i + 1)
+                            : [...current, i + 1],
+                        )
+                      }
+                    />
+                    {day}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           ) : null}
-        </section>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Time zone">
+              {({ id }) => (
+                <Select id={id} value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
+                  {zones.map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field
+              label="Session for each run"
+              hint={
+                session === "reuse"
+                  ? "The bot sees earlier runs. The session grows with each run. When the session is busy, the run is skipped."
+                  : bound
+                    ? "Runs join the selected session as follow-ups, using its Runner and project."
+                    : "Each run starts fresh."
+              }
+            >
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={session}
+                  onChange={(e) =>
+                    setSession(
+                      e.target.value === "session" ? "session" : e.target.value === "reuse" ? "reuse" : "new",
+                    )
+                  }
+                >
+                  <option value="new">New session each run</option>
+                  <option value="reuse">One session for this automation</option>
+                  <option value="session">Existing session</option>
+                </Select>
+              )}
+            </Field>
+          </div>
+          {bound ? (
+            <Field label="Target session" hint="Only writable, unarchived sessions of this bot are listed.">
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={validTarget ? targetId : 0}
+                  onChange={(e) => setTargetId(Number(e.target.value))}
+                >
+                  <option value={0}>
+                    {sessions.isPending
+                      ? "Loading sessions…"
+                      : targetId
+                        ? "Saved target is unavailable — choose a session"
+                        : "Choose a session"}
+                  </option>
+                  {targetsForRoutine.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      {target.main ? "Main" : `${target.title || "Untitled session"} · #${target.id}`}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          {bound && sessions.isError ? (
+            <Failure title="Could not load sessions" error={sessions.error} />
+          ) : null}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-foreground">Enabled</span>
+            <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Enabled" />
+          </div>
+          <section
+            aria-live="polite"
+            className="rounded-md bg-muted px-3.5 py-3 text-xs text-muted-foreground shadow-card"
+          >
+            <h3 className="mb-1 font-medium text-foreground">Next runs · {timeZone}</h3>
+            {!validSchedule ? (
+              <p>Complete the schedule to see the next runs.</p>
+            ) : previewInput !== input || preview.isPending ? (
+              <p>Loading preview…</p>
+            ) : preview.isError ? (
+              <Failure title="Could not preview schedule" error={preview.error} />
+            ) : preview.data.nextRuns.length ? (
+              <ol className="flex flex-col gap-0.5 font-mono text-xs tabular-nums">
+                {preview.data.nextRuns.map((next) => (
+                  <li key={next}>{runTime(next, timeZone)}</li>
+                ))}
+              </ol>
+            ) : (
+              <p>No future runs.</p>
+            )}
+            {!enabled ? (
+              <p className="mt-2 text-xs">This automation is paused. Enable it to run on this schedule.</p>
+            ) : null}
+          </section>
+        </fieldset>
         {error ? <Failure title="Could not save automation" error={error} /> : null}
       </form>
     </AdaptiveOverlay>

@@ -23,17 +23,17 @@ const gatePin = "dex.toolGate"
 // The gate never parks a call.
 type ToolGate func(ctx context.Context, call GateCall) (block string, err error)
 
-// GateCall is one tool call at the gate. Arguments are the effective arguments: PiG validates them
-// before the gate, and no other hook can change them, so the tool gets the same arguments.
+// GateCall carries the validated arguments that the tool receives if the gate allows the call.
 type GateCall struct {
 	Tool      string
 	Arguments map[string]any
 	// Digest is ArgumentsDigest of Arguments.
 	Digest string
 	// Nested is a call from a code mode script.
-	Nested bool
-	api    callAPI
-	botID  string
+	Nested  bool
+	api     callAPI
+	botID   string
+	context func(context.Context) (TaskContext, error)
 }
 
 // BotID is the Bot of the call.
@@ -41,12 +41,15 @@ func (c GateCall) BotID() string { return c.botID }
 
 // Context names the source input, the run inputs, and the operation key of the call.
 func (c GateCall) Context(ctx context.Context) (TaskContext, error) {
-	return toolCall(ctx, c.api, c.botID)
+	return c.context(ctx)
 }
 
 // Pin saves the state that the gate allowed the call for. The tool can compare it with its state
 // when it starts. A call that runs its gate again after a restart must pin the same state.
 func (c GateCall) Pin(ctx context.Context, state string) error {
+	if c.api == nil {
+		return errors.New("ACP tool calls cannot pin plugin state")
+	}
 	winner, err := c.api.MemoCandidate(ctx, gatePin, state)
 	if err != nil {
 		return err
@@ -111,7 +114,11 @@ func toolGateExtension(botID string, gate ToolGate) *Extension {
 			if err != nil {
 				return nil, err
 			}
-			reason, err := gate(ctx, GateCall{Tool: call.Name, Arguments: call.Arguments, Digest: digest, Nested: call.Parent != nil, api: hookCallAPI{runtime}, botID: botID})
+			callAPI := hookCallAPI{runtime}
+			reason, err := gate(ctx, GateCall{
+				Tool: call.Name, Arguments: call.Arguments, Digest: digest, Nested: call.Parent != nil, api: callAPI, botID: botID,
+				context: func(ctx context.Context) (TaskContext, error) { return toolCall(ctx, callAPI, botID) },
+			})
 			if err != nil {
 				return nil, err
 			}

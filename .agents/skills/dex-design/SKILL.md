@@ -1,49 +1,69 @@
 ---
 name: dex-design
-description: Review and implement Teapot Precision UI in Dex. Use for changes to Web layout, overlays, chat and tool traces, the Attention Inbox on Board, native Quick Ask, or workspace connection screens.
+description: Design and visual quality workflow for vaayne/dex across Web (apps/web) and native clients (apps/native via nsgo). Use when designing, building, refactoring, or auditing any Dex UI screen, component, theme token, or native shell interaction.
 ---
 
-# Dex Design
+# Dex Design Skill
 
-Read [Teapot Precision](../../../DESIGN.md) for visual rules. Read the
-[Web UI rules](../../../apps/web/AGENTS.md) or the
-[Native Client contract](../../../docs/dev/native-client.md) for the area
-that changes. Use this checklist on the affected views.
+Use this skill for UI design, component work, theme updates, and visual reviews
+in `vaayne/dex`. If this skill conflicts with a repository rule in
+`.agents/rules/` or `apps/web/AGENTS.md`, the repository rule wins.
 
-## Layout and accessibility
+## Source of truth
 
-- Compare light and dark at desktop and narrow widths. Check that titles,
-  content, and actions align across rows. Check that icons look centered
-  next to labels, even when a label wraps.
-- Use synthetic fixtures for long Chinese and English text, an unbroken
-  path, and empty, loading, and error states. Check wrapping and clipping.
-  Check that the main action stays in reach and that loading does not move it.
-- Use Tab and Shift+Tab to check order and visible focus. Use Enter or Space
-  to activate controls. Check that Escape or platform Back closes one overlay
-  and returns focus. A pending save must not dismiss the overlay.
-- Check names for icon controls and status announcements. Turn on reduced
-  motion. Check that actions stay in reach at 200% zoom. Check the composer
-  with the mobile keyboard open. Verify that users can still select content.
+Read these files before changing any UI:
 
-## Surface checks
+1. [apps/web/AGENTS.md](../../../apps/web/AGENTS.md) — authoritative routes,
+   shadcn/Base UI foundation, `oxlint/anti-slop` guards, and native host
+   contracts.
+2. [DESIGN.md](../../../DESIGN.md) — `Teapot Precision` visual direction,
+   WCAG AA token mapping, and cross-platform review rules.
+3. [docs/design/prototype.html](../../../docs/design/prototype.html) —
+   in-memory reference-only proposal for visual exploration (never overrides
+   shipped routes or host handshakes).
 
-- **Chat and tools:** Check paragraph spacing and the composer edge while a
-  reply streams. Expand and collapse tool details with the keyboard. A
-  collapsed call still shows live status. Copy the command and check that a
-  failure gives a reason without relying on color.
-- **Attention Inbox (`/board`):** Compare unread and read rows. Check that
-  time and row actions stay visible next to a long title. Use the keyboard to
-  select more than one result, apply one batch action, and verify that it
-  affects only the selected results. Open a question and a Task review to
-  check that their actions still work on their own.
-- **Quick Ask:** Open the native panel and check composer focus. Check an
-  empty Session, a long reply, and a disconnect. Verify that Reconnect and
-  Open in Dex remain in reach. Check Escape and focus return on macOS.
-- **Connection:** Try connecting, an offline server, a sign-in requirement,
-  and recovery. Different states must show different text. Check that Retry
-  and Switch Workspace do what their labels say and that busy controls do
-  not start a second attempt.
+## Non-negotiable constraints
 
-Use the [verification matrix](../../../docs/dev/teapot-precision.md#verification-matrix)
-for evidence. Report what you checked in Chromium and what still needs a
-native device or runner.
+- **Foundation**: Compose existing components in `apps/web/src/components/ui/`
+  (`shadcn/ui` on `@base-ui/react` + Tailwind v4). Do not add new UI libraries,
+  icon packages, or literal `canvas`/`surface` token aliases.
+- **Containers**: Place pages inside `FramedPage` or `MainPane` from
+  `apps/web/src/components/page.tsx`.
+- **Tokens**: Use shipped semantic color tokens (`sidebar`, `background`,
+  `card`, `primary`, `muted-foreground`) and stock Tailwind font-size and radius
+  scales only.
+- **Primary accent**: Use kiln terracotta (`#aa4124` light / `#ed8366` dark)
+  with AA-compliant `primary-foreground` (`#fffbf4` light / `#150a07` dark)
+  strictly for primary actions and human-in-the-loop approvals.
+
+## Implementation workflow
+
+1. **Respect shipped contracts first**: Verify existing routes (`/bots`,
+   `/b/$botId`, `/board/$taskKey`, `DexMobileTabs/1` 4 tabs) and native bridges
+   before proposing layout changes.
+2. **Apply visual hierarchy**: Map conceptual tiers to `bg-sidebar` (canvas),
+   `bg-background` (surface), and `bg-card` (elevated) with `1px` borders.
+   Collapse completed tool calls into compact rows; highlight only human
+   approvals as focal cards.
+3. **Verify**:
+   - Run `mise run check:web`.
+   - Run `mise run dev:screenshots -- <out-dir> [<before-dir>]` for Web
+     before/after comparison, plus targeted Dark/mobile/native and keyboard
+     checks when those surfaces change.
+
+## Visual self-critique checklist
+
+- [ ] **Focal discipline**: One primary focal anchor per screen.
+- [ ] **Contrast (WCAG AA)**: Body, metadata, primary buttons (rest + hover),
+  and tinted badges meet `>= 4.5:1` in Light and Dark modes.
+- [ ] **Typography & wrapping**: Long CJK + English titles and paths wrap or
+  truncate cleanly without clipping or horizontal overflow.
+- [ ] **Edge states & keyboard**: Empty, loading, running, and error states are
+  legible; focus rings and Escape handling work cleanly. Check focus return,
+  pending saves, and the selected run IDs after a partial Board retry.
+- [ ] **Motion and reach**: Compare reduced motion and 200% zoom. Keep the
+  composer and actions reachable and text selectable. Check real mobile IME
+  and native Quick Ask focus separately from Chromium.
+
+See the [capture and verification matrix](../../../docs/dev/teapot-precision.md#browser-capture)
+for fixture and device coverage.

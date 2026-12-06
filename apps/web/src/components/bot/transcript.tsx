@@ -848,7 +848,12 @@ function TranscriptItem({
               ) : null}
             </span>
           ) : actionable || origin || item.at ? (
-            <footer className="flex h-7 items-center gap-0.5 text-xs text-muted-foreground">
+            <footer
+              className={cn(
+                "flex min-h-7 items-center gap-0.5 text-xs text-muted-foreground",
+                actionable && "max-sm:min-h-11 pointer-coarse:min-h-11",
+              )}
+            >
               {actionable ? (
                 <span className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
                   {item.text ? <CopyText text={item.text} label="Copy message" /> : null}
@@ -1162,9 +1167,16 @@ function SystemSection({
   const { item } = block;
   const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
 
+  const terminalMonitorWake =
+    item.kind === "wake" &&
+    item.id.startsWith("monitor:") &&
+    item.status === "terminal check" &&
+    !item.reason;
+
   const marker =
-    item.kind !== "session_result" ||
-    ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child));
+    !terminalMonitorWake &&
+    (item.kind !== "session_result" ||
+      ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child)));
 
   const body = streaming
     ? block.blocks

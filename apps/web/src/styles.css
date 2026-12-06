@@ -183,28 +183,24 @@ html.dex-macos-vibrancy body,
 /* In macOS icon-rail mode, merge the 48px top bar across the whole window so traffic lights and
  * the sidebar toggle sit together above a slim 52px rail and an inset rounded content card. */
 @media (width >= 64rem) {
-  .dex-macos-chrome
-    .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact]))
-    > aside[aria-label="Sidebar"] {
+  /* The hidden Pad rail is compact too. Only the active desktop rail merges here. */
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] > aside[aria-label="Sidebar"] {
     border-right-width: 0;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-sidebar-header {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-header {
     padding-block: 0;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-sidebar-titlebar {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-titlebar {
     padding: 0;
   }
 
-  .dex-macos-chrome
-    .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact]))
-    .dex-sidebar-titlebar
-    > button {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-titlebar > button {
     display: none;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-sidebar-search {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-search {
     justify-content: center;
     padding: 0.25rem 0;
   }
@@ -213,20 +209,20 @@ html.dex-macos-vibrancy body,
     display: flex;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) main > section {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] main > section {
     background-color: var(--sidebar);
   }
 
-  .dex-macos-vibrancy .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) main > section {
+  .dex-macos-vibrancy .dex-shell[data-sidebar-rail] main > section {
     background-color: color-mix(in oklch, var(--sidebar) 60%, transparent);
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-pane-titlebar {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-pane-titlebar {
     border-bottom-width: 0;
     padding-left: calc(max(0px, var(--dex-titlebar-left, 0px) - 52px) + 0.5rem);
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-pane-body {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-pane-body {
     background-color: var(--background);
     border-top: 1px solid var(--border);
     border-left: 1px solid var(--border);

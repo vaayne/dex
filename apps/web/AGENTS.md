@@ -122,8 +122,11 @@ Do not notify for initial data. See the
 
 ## Components and theme
 
-Follow [Teapot Precision](../../DESIGN.md) for visual rules. Use the
-[Dex Design skill](../../.agents/skills/dex-design/SKILL.md) to review UI changes.
+Use [DESIGN.md](../../DESIGN.md) and the
+[dex-design](../../.agents/skills/dex-design/SKILL.md) skill for visual
+direction and review criteria; [docs/design/prototype.html](../../docs/design/prototype.html)
+is an in-memory, reference-only proposal. The routes, host handshakes, and
+component contracts in this file remain authoritative.
 
 Compose the stock shadcn components in `src/components/ui/` in domain
 components. Keep route logic outside `ui/`. Do not add new primitives,
@@ -141,7 +144,8 @@ such as `text-[#fff]` outside `ui/`; `check:web` rejects them.
 For a PR that changes how the UI looks, take screenshots on the base branch and
 on the PR branch. Run `mise run dev:screenshots -- <out-dir> [<before-dir>]`.
 The task seeds a faux server and writes six PNGs. With `<before-dir>`, it also
-writes `compare-<name>.png` files. Attach the compare images to the PR.
+writes `compare-<name>.png` files. Use the [design capture matrix](../../docs/dev/teapot-precision.md#browser-capture)
+for simulated native hosts. Attach the comparison images to the PR.
 
 `BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
 The default Bot shows the teapot (`dex-avatar.png`). Read

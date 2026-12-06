@@ -105,7 +105,7 @@ export function MenuButton() {
         type="button"
         aria-label={attention ? "Open navigation, Board needs attention" : "Open navigation"}
         onClick={openDrawer}
-        className="relative -ml-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
+        className="relative -ml-1 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:hidden"
       >
         <Menu size={18} />
         {attention ? (
@@ -158,6 +158,7 @@ type PageProps = {
   sideNavigation?: ReactNode;
   /** A page with two columns needs the wide measure. Single-column pages stay narrow to read. */
   wide?: boolean;
+  contentClassName?: string;
   children?: ReactNode;
 };
 
@@ -178,13 +179,20 @@ export function FramedPage(props: PageProps) {
     toolbar,
     sideNavigation,
     wide,
+    contentClassName,
     children,
     headerTitle = "Settings",
   } = props;
 
   return (
     <MainPane headerTitle={headerTitle} sideNavigation={sideNavigation}>
-      <div className={cn("w-full px-4 py-5 sm:px-6 sm:py-8", wide ? "max-w-[1120px]" : "max-w-[816px]")}>
+      <div
+        className={cn(
+          "w-full px-4 py-5 sm:px-6 sm:py-8",
+          wide ? "max-w-[1120px]" : "max-w-[816px]",
+          contentClassName,
+        )}
+      >
         <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
             {eyebrow ? <div className="mb-2 text-xs text-muted-foreground">{eyebrow}</div> : null}
@@ -217,10 +225,22 @@ export function FramedPage(props: PageProps) {
  * A page inside the bot pane. The tab already names the group, so the title is smaller here; the
  * page still opens with its own heading and one line of description.
  */
-function PanePage({ eyebrow, title, description, badge, actions, toolbar, wide, children }: PageProps) {
+function PanePage({
+  eyebrow,
+  title,
+  description,
+  badge,
+  actions,
+  toolbar,
+  wide,
+  contentClassName,
+  children,
+}: PageProps) {
   return (
     <MainPane>
-      <div className={cn("w-full px-6 pt-6 pb-10", wide ? "max-w-[1120px]" : "max-w-[816px]")}>
+      <div
+        className={cn("w-full px-6 pt-6 pb-10", wide ? "max-w-[1120px]" : "max-w-[816px]", contentClassName)}
+      >
         <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             {eyebrow ? <div className="mb-2 text-xs text-muted-foreground">{eyebrow}</div> : null}

@@ -71,6 +71,53 @@ for (const path of ["/settings", "/settings/general"]) {
   });
 }
 
+test("Android Settings centers its cards without widening them in landscape", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 755, height: 520 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+    });
+  });
+  await app.open("/settings");
+  const general = screen.getByRole("link", "General", { exact: true });
+
+  await expect(general).toBeVisible();
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+  );
+  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
+
+  const bounds = () =>
+    browser.evaluate(() => {
+      const pane = document.querySelector(".dex-pane-body")!.getBoundingClientRect();
+      const link = document.querySelector('a[aria-label="General"]')!;
+      const card = link.parentElement!.getBoundingClientRect();
+      const row = link.getBoundingClientRect();
+
+      const gutters = (rect: DOMRect) => [
+        Math.round(rect.left - pane.left),
+        Math.round(pane.right - rect.right),
+      ];
+
+      return { pane: pane.width, card: gutters(card), link: gutters(row) };
+    });
+
+  expect(await bounds()).toEqual({ pane: 755, card: [24, 24], link: [24, 24] });
+  await browser.setViewport({ width: 1132, height: 520 });
+  expect(await bounds()).toEqual({ pane: 1132, card: [182, 182], link: [182, 182] });
+
+  await general.click();
+  await expect(browser).toHaveURL("/settings/general");
+  await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
+  await screen.getByRole("link", "Back to Settings").click();
+  await expect(browser).toHaveURL("/settings");
+  await expect(general).toBeVisible();
+});
+
 test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {
   await browser.emulateMedia({ colorScheme: "light" });
   await browser.addInitScript(() => {
@@ -180,7 +227,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   const search = screen.getByRole("dialog", "Search bots and sessions");
 
   await menu.click();
-  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(drawer.getByRole("navigation", "Board").getByRole("link", /^Board/)).toBeVisible();
   await expect(workspace.getByRole("link", "Settings")).toBeVisible();
   await drawer.getByRole("button", "Close navigation").click();
   expect(await operations()).toBe("");
@@ -666,7 +713,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   ).toBe(86);
   expect(
     await browser.evaluate(() => {
-      const sidebar = document.querySelector(".dex-shell > aside")!;
+      const sidebar = document.getElementById("desktop-sidebar")!;
       const bar = sidebar.querySelector(".dex-sidebar-titlebar")!;
       const hide = bar.querySelector("button")!.getBoundingClientRect();
       const search = sidebar.querySelector(".dex-sidebar-search button")!.getBoundingClientRect();
@@ -698,7 +745,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
     opaquePane: true,
   });
 
-  expect(await press(".dex-sidebar-titlebar", 1)).toBe(false);
+  expect(await press("#desktop-sidebar .dex-sidebar-titlebar", 1)).toBe(false);
   expect(await press(".dex-pane-titlebar", 2)).toBe(false);
   expect(await press(".dex-pane-titlebar h1", 1)).toBe(true);
   expect(await press(".dex-pane-titlebar button", 2)).toBe(true);
@@ -722,7 +769,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
 
   const rail = () =>
     browser.evaluate(() => {
-      const sidebar = document.querySelector(".dex-shell > aside")!;
+      const sidebar = document.getElementById("desktop-sidebar")!;
       const band = sidebar.querySelector(".dex-sidebar-titlebar")!.getBoundingClientRect();
 
       const hide = document
@@ -792,7 +839,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   ).toBe(false);
   await sendTitleBar(78, true, true);
   await screen.getByRole("button", /^Show sidebar/).click();
-  await browser.setViewport({ width: 1023, height: 760 });
+  await browser.setViewport({ width: 390, height: 760 });
   expect(await panePadding()).toBe("90px");
   await screen.getByRole("button", /^Open navigation/).click();
   await expect(screen.getByRole("button", "Close navigation")).toBeVisible();
@@ -817,6 +864,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
 });
 
 test("waits for sign-in before a native share can reach Main", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript((key) => {
     Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/Android" });
     Object.assign(window, {
@@ -901,6 +949,23 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   await expect(browser).toHaveURL(main);
   await expect(composer).toHaveValue("Existing draft\n\nhttps://example.com/shared");
   await expect(screen.getByRole("list", "Attached files").getByText("native-share.pdf")).toBeVisible();
+  await screen.getByRole("button", "Send message").tap();
+  const attachment = browser.locator('main .dex-pane-body a[download="native-share.pdf"]');
+
+  await expect(attachment).toBeVisible();
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const file = document.querySelector('main .dex-pane-body a[download="native-share.pdf"]');
+        const copy = file?.closest("div.group")?.querySelector('button[aria-label="Copy message"]');
+
+        if (!file || !copy) return null;
+        const bounds = copy.getBoundingClientRect();
+
+        return { tall: bounds.height >= 44, separate: file.getBoundingClientRect().bottom <= bounds.top };
+      }),
+    )
+    .toEqual({ tall: true, separate: true });
 });
 
 for (const [agent, host] of [

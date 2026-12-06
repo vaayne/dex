@@ -25,9 +25,8 @@ func applyTeapot(p *core.Palette, c teapot.Colors) {
 
 	p.SurfaceHover = core.RGB(c.Accent)
 	p.SurfacePressed = p.Text.Faded(0.08).Over(p.SurfaceHover)
-	// Move the fill away from the button label's tone, not toward it.
-	p.AccentHover = p.Text.Faded(0.06).Over(p.Accent)
-	p.AccentPressed = p.Text.Faded(0.14).Over(p.Accent)
+	p.AccentHover = core.RGB(c.PrimaryHover)
+	p.AccentPressed = core.RGB(c.PrimaryPressed)
 	p.Selection = p.Accent.Faded(0.22)
 	p.Scrollbar = p.Text.Faded(0.30)
 	p.SetColor("popover", core.RGB(c.Popover))

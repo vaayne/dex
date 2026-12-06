@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -239,7 +239,14 @@ function BoardUpdates({
     setSelection(next);
   }
 
-  async function apply(action: "read" | "done") {
+  // The toolbar can disappear after the last selected result is handled.
+  function returnKeyboardFocus(event: MouseEvent) {
+    if (event.detail === 0) document.getElementById("main")?.focus({ preventScroll: true });
+  }
+
+  async function apply(action: "read" | "done", event: MouseEvent) {
+    returnKeyboardFocus(event);
+
     try {
       await batch.mutateAsync({ action, ids: [...selected] });
       setSelection(new Set());
@@ -284,7 +291,7 @@ function BoardUpdates({
             variant="secondary"
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
-            onClick={() => void apply("read")}
+            onClick={(event) => void apply("read", event)}
           >
             Mark selected read
           </Button>
@@ -292,7 +299,7 @@ function BoardUpdates({
             size="sm"
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
-            onClick={() => void apply("done")}
+            onClick={(event) => void apply("done", event)}
           >
             Mark selected done
           </Button>
@@ -301,7 +308,8 @@ function BoardUpdates({
             variant="ghost"
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
-            onClick={() => {
+            onClick={(event) => {
+              returnKeyboardFocus(event);
               batch.reset();
               setSelection(new Set());
             }}

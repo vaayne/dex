@@ -281,7 +281,7 @@ function SelectResult({
         aria-label={label}
         checked={checked}
         disabled={disabled}
-        className="size-4 cursor-pointer accent-primary disabled:opacity-50"
+        className="size-4 cursor-pointer accent-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
         onChange={(event) => onSelect(runId, event.currentTarget.checked)}
       />
     </label>

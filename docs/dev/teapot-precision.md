@@ -69,6 +69,24 @@ it does not demonstrate read state or selection.
    out of Git. Add user interaction tests before changing behavior. Run the
    [verification tasks](../../.agents/rules/verification.md).
 
+## Browser capture
+
+Run `mise run dev:screenshots -- --design <out-dir> [<before-dir>]` for the
+simulated-host matrix. Run the same driver on the base and the branch. For a
+base without the driver, copy only `.mise/tasks/dev/screenshots` and
+`apps/web/scripts/screenshots*.mjs` into an isolated baseline build. Do not
+change its application source. The task checks the loopback server's temporary
+data path and uses a fresh faux workspace. It captures 20 PNGs at DPR 1:
+1440 × 900 (`DexPlatform/macOS`) and 390 × 844 (`DexPlatform/iOS`), both modes,
+five cases per mode. With `<before-dir>`, it also writes four comparison sheets.
+
+The capture driver acknowledges the native title bar and mobile tabs through
+the existing ready bridge. Chromium does not draw the native tab bar, traffic
+lights, or window material. The baseline can lack `data-host` and run selection;
+do not fabricate them. `browser-evidence.json` records the actual viewport,
+image dimensions, controls, keyboard focus, and rendered contrast samples.
+The default screenshot task still takes the six ordinary Web views.
+
 ## Host geometry and focus
 
 NSGo 0.4.0 exposes `desktop.TitleBar`, `Env.SafeArea`, and `Env.KeyboardHeight`.
