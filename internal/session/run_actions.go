@@ -53,18 +53,10 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	if err != nil {
 		return err
 	}
-	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	input, err := s.apiActionInput(ctx, bot, conv)
 	if err != nil {
 		return err
 	}
-	if options.ACP {
-		return ErrAcpAction
-	}
-	input, err := s.inputForSession(ctx, conv, options)
-	if err != nil {
-		return err
-	}
-	input.Kind, input.Origin = "message", "web"
 	err = s.engine.Continue(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, requestID, input)
 	if err == nil {
 		s.signal(sessionID)
@@ -110,12 +102,9 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 	if err != nil {
 		return err
 	}
-	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	input, err := s.apiActionInput(ctx, bot, conv)
 	if err != nil {
 		return err
-	}
-	if options.ACP {
-		return ErrAcpAction
 	}
 	if requestID != "" {
 		created, err := s.q.CreateCompactReceipt(ctx, sqlc.CreateCompactReceiptParams{ID: requestID, SessionID: sessionID, Instructions: instructions})
@@ -132,9 +121,22 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 			}
 		}
 	}
-	err = s.engine.Compact(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, instructions, requestID, options)
+	err = s.engine.Compact(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, instructions, requestID, input)
 	if err == nil {
 		s.signal(sessionID)
 	}
 	return err
+}
+
+func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Session) (engine.Input, error) {
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return engine.Input{}, err
+	}
+	if options.ACP {
+		return engine.Input{}, ErrAcpAction
+	}
+	input, err := s.inputForSession(ctx, conv, options)
+	input.Kind, input.Origin = "message", "web"
+	return input, err
 }

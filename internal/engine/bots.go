@@ -851,11 +851,10 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 // stopped run. A request ID that exists already starts nothing. It returns ErrBusy while a run is
 // active. A context that ends in an answer gives a run that fails with nothing_to_answer.
 func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input Input) error {
-	options := input.Options
 	if requestID == "" {
 		return fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
-	if options.Model.ModelID == "" {
+	if input.Model.ModelID == "" {
 		return ErrNoModel
 	}
 	if err := a.begin(ref.BotID); err != nil {
@@ -872,14 +871,7 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 		return err
 	}
 	// The user can choose another model after a model error; the continued run uses it.
-	// Only an ACP-to-API transition needs a new tool selection.
-	selectExtensions := func(fromACP bool) ExtensionEdit {
-		if fromACP {
-			return a.inputExtensionEdit(ref.BotID, input)
-		}
-		return ExtensionEdit{}
-	}
-	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), selectExtensions); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
 		return err
 	}
 	_, err = conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
@@ -892,8 +884,8 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 // Compact starts a manual compaction and returns its native task ID. It runs beside an active run;
 // a summary made during a run joins the context at the run's next boundary. Instructions tell the
 // summary what to keep.
-func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID string, options Options) error {
-	if options.Model.ModelID == "" {
+func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID string, input Input) error {
+	if input.Model.ModelID == "" {
 		return ErrNoModel
 	}
 	if err := a.begin(ref.BotID); err != nil {
@@ -910,7 +902,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		return err
 	}
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), nil); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
 		return err
 	}
 	h, err := a.harness(ctx, ref.BotID)

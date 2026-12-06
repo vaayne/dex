@@ -144,8 +144,10 @@ func TestUserContinuesAnAcpChildWithItsAPIToolScope(t *testing.T) {
 	})
 	d.waitSettled(t, id)
 
-	// When the owner switches to an API model and continues without sending a new message.
+	// When the owner switches to an API model, compacts, and continues without a new message.
 	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "acp-test-api", "modelId": "test-api"}, nil)
+	d.must(t, http.MethodPost, sessionPath(id, "compact"), nil, nil, http.StatusAccepted)
+	w.until(t, "short context needs no compaction", compaction("nothing"))
 	d.must(t, http.MethodPost, sessionPath(id, "continue"), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
 
 	// Then the API model gets the child rules and tools, without top-level tools.

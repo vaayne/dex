@@ -12,13 +12,14 @@ func TestUserNativeCompactReceiptRunsAndReplaysOnce(t *testing.T) {
 	a := coreEngine(t, config)
 	ref := coreCreate(t, a, "alpha", coreOptions("echo"))
 	coreWait(t, coreSubmit(t, a, ref, "input", "hello", "echo"))
-	if err := a.Compact(t.Context(), ref, "keep", "same", coreOptions("echo")); err != nil {
+	input := Input{Options: coreOptions("echo")}
+	if err := a.Compact(t.Context(), ref, "keep", "same", input); err != nil {
 		t.Fatalf("first compact: %v", err)
 	}
-	if err := a.Compact(t.Context(), ref, "keep", "same", coreOptions("echo")); err != nil {
+	if err := a.Compact(t.Context(), ref, "keep", "same", input); err != nil {
 		t.Fatalf("replay compact: %v", err)
 	}
-	if err := a.Compact(t.Context(), ref, "changed", "same", coreOptions("echo")); err == nil {
+	if err := a.Compact(t.Context(), ref, "changed", "same", input); err == nil {
 		t.Fatal("changed instructions reused the native compact ID")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -49,7 +50,7 @@ func TestUserNativeCompactReceiptRunsAndReplaysOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := coreEngine(t, config)
-	if err := reopened.Compact(t.Context(), ref, "keep", "same", coreOptions("echo")); err != nil {
+	if err := reopened.Compact(t.Context(), ref, "keep", "same", input); err != nil {
 		t.Fatalf("restart replay compact: %v", err)
 	}
 	history, err := reopened.History(t.Context(), ref, 1<<60, 100)

@@ -268,12 +268,10 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
 		return "", err
 	}
-	options := input.Options
 	if target.Files != nil {
-		options.Instructions = target.Files.instructionsContext(ctx, options.Cwd, options.Instructions)
+		input.Instructions = target.Files.instructionsContext(ctx, input.Cwd, input.Instructions)
 	}
-	edit := a.inputExtensionEdit(ref.BotID, input)
-	if err := configureInput(ctx, conversation, botChange(options), func(bool) ExtensionEdit { return edit }); err != nil {
+	if err := a.configureAPI(ctx, ref, conversation, input, true); err != nil {
 		return "", err
 	}
 	h := target.Handle
@@ -307,7 +305,17 @@ func (a *Bots) inputExtensionEdit(botID string, input Input) ExtensionEdit {
 	return edit
 }
 
-func configureInput(ctx context.Context, conversation harness.Conversation, change harness.AgentChange, selectExtensions func(fromACP bool) ExtensionEdit) error {
+// configureAPI applies the API configuration. An action keeps the saved tool
+// selection unless it switches from ACP, which has no API tool selection.
+func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
+	var change harness.AgentChange
+	var edit ExtensionEdit
+	if admitting {
+		change = botChange(input.Options)
+		edit = a.inputExtensionEdit(ref.BotID, input)
+	} else {
+		change = a.botChange(ctx, ref, input.Options)
+	}
 	id := conversation.Id()
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		doc, err := durable.TxDoc[harness.AgentState](tx, harness.AgentDoc, id)
@@ -318,16 +326,14 @@ func configureInput(ctx context.Context, conversation harness.Conversation, chan
 		if err != nil {
 			return nil, err
 		}
-		fromACP := hasAcpExtension(state)
-		if fromACP {
+		if hasAcpExtension(state) {
 			if err := checkIdleIn(tx, id); err != nil {
 				return nil, err
 			}
 			change.Extensions = harness.Cleared[harness.ExtensionChange]()
-		}
-		var edit ExtensionEdit
-		if selectExtensions != nil {
-			edit = selectExtensions(fromACP)
+			if !admitting {
+				edit = a.inputExtensionEdit(ref.BotID, input)
+			}
 		}
 		if len(edit.RemoveWhenIdle) != 0 {
 			live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
