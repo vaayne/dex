@@ -171,14 +171,32 @@ insert the prompt. On ACP v1, Dex reports an unknown outcome. Dex also reports
 an unknown outcome if the connection ends or the 30-minute timeout expires
 before it can confirm the prompt outcome.
 
-ACP messages accept plain text only. Dex keeps reply text and thinking as
-first streamed. If the CLI rewrites text that Dex already showed, Dex ignores
+ACP accepts plain text inputs, including Task wakes, Process and Monitor wakes,
+and child results. Each placed input starts one CLI turn. A Task wake waits
+for Main to become idle. A continuous wake or child result resumes the same
+CLI session.
+
+Dex keeps reply text and thinking as first streamed. If the CLI rewrites text that Dex already showed, Dex ignores
 the update. Tool cards show the calls that the CLI reports, including their
 status and any output it supplies. Tool cards do not show ACP v1 diff paths.
 The Session transcript keeps these steps after the turn. Dex limits reply text
 and thinking to 256 KiB each per turn. It limits tool input and output to 32 KiB
 each.
+For local `claude-agent-acp` and `claude-code-acp`, Dex sends a tool deny list
+on `session/new` and `session/resume`. The list covers Claude's delegation,
+schedule, background, worktree, cross-project, notification, and host-specific
+workflow tools. Dex also appends the Bot's own instructions and a short note
+about Dex tools to the Claude Code preset. It does not add project `AGENTS.md`
+or other Dex prompt sections. Dex saves the Bot instructions with the input at
+admission. Changed instructions apply when a new CLI session starts. Resuming
+an existing CLI session does not replace its instructions.
+
+Claude keeps its own settings. Its built-in file, shell, and search tools
+remain available. Use Dex `process_start` for background work because the CLI
+process ends with the turn.
+
 The Dex server gives local CLIs a `dex` MCP server for the current turn.
+Claude can call its tools as `mcp__dex__<tool>`.
 Dex starts with the Bot's native default extensions and applies the additions
 and removals for the input. Only tools with an ACP registration are available.
 The stdio bridge uses a bearer token that works only at `/api/acp/mcp` during
@@ -192,15 +210,21 @@ The local MCP server supports these tools when the native selection permits them
 - Tasks: `task_read`, `task_post`, `task_split`, `task_assign`, `task_my_workload`,
   `task_list`, `task_new`, `task_update`, `task_review`. A child with a Task has
   only `task_read` and `task_post`. A child without a Task has no Task tools.
-- Sessions and projects: `session_list`, `session_read`, `session_search`,
-  `session_stop`, `runner_list`, `set_project`. A project change applies to inputs
-  admitted after the change. The active CLI keeps its current directory.
+- Sessions and projects: `session_new`, `session_send`, `session_fork`,
+  `session_list`, `session_read`, `session_search`, `session_stop`, `runner_list`,
+  `set_project`. An ACP child queues a message sent with `mode: steer`. A project
+  change applies to inputs admitted after the change. The active CLI keeps its
+  current directory.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
   `automation_update`, `automation_run`. This does not add ACP run reporting.
-- Processes and Monitors: `process_list`, `process_stop`, `monitor_list`,
-  `monitor_cancel`.
+- Processes and Monitors: `process_start`, `process_list`, `process_stop`,
+  `monitor_set`, `monitor_list`, `monitor_cancel`. `process_start` uses the
+  turn's frozen project as its default. An absolute `cwd` sets the directory
+  directly. A relative `cwd` resolves from the frozen project. A Monitor check
+  command requires the Session's current Runner and project to match the turn.
+  Use the canonical project path without symbolic links.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its
 response is lost. MCP writes do not have exactly-once delivery. Do not retry a
@@ -215,8 +239,6 @@ The following tools and runtimes are outside the local MCP catalog:
 - `ask_user` and `bot_delete`: they must end the turn after they record an approval or question.
 - `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
 - `session_report`: final reports require turn control.
-- `process_start` and `monitor_set`: ACP does not consume the wake inputs they can produce.
-- `session_new`, `session_send`, and `session_fork`: ACP parents cannot consume child results.
 - `channel_*`: ACP tool cards do not hide sensitive arguments for these tools.
 - `skill_write`, `skill_edit`, and `skill_delete`: they require change notifications and skill history commits.
 - `skill_import`: it requires source file access and the skill write follow-up steps.

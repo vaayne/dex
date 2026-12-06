@@ -88,7 +88,7 @@ while IFS= read -r request; do
     *'"method":"session/prompt"'*'"sessionId":"'"$session"'"'*)
       case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
       text=${request#*'"text":"'}
-      text=${text%%'"'*}
+      text=${text%'","type":"text"}],'*}
       printf '%s\n' "$text" >> acp-prompts
       printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
       printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"

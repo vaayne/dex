@@ -100,11 +100,12 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
 		if err == nil {
 			input.Origin = turn.origin
+			input.Cwd = request.Target.Cwd
 			var revoke func()
 			turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, engine.TaskContext{
 				BotID: request.Ref.BotID, ConversationID: request.Ref.ID,
 				SourceRequestID: id, RunInputIDs: []string{id},
-			})
+			}, turn.pin)
 			defer revoke()
 		} else if ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
@@ -227,9 +228,9 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
 				failure = engine.AcpPreviousProcess
 			case replace || binding.NeedsContext != 0:
-				turn.content = history.Prompt(p.Content)
+				turn.content = history.Prompt(request)
 			default:
-				turn.content = p.Content
+				turn.content = request.Text
 			}
 			if !replace {
 				pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
@@ -239,6 +240,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	pin.Command, pin.RunnerID = provider.Command, target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
+	pin.Instructions = target.Instructions
 	turn.pin = pin
 
 	s.writeMu.Lock()

@@ -15,7 +15,8 @@ import (
 const (
 	acpHandoffHeader = "Context from earlier in this Dex session:\n"
 	acpHandoffInput  = "\nUser message:\n"
-	acpHandoffBudget = (64 << 10) - len(acpHandoffHeader) - len(acpHandoffInput)
+	acpHandoffSystem = "\nCurrent input:\n"
+	acpHandoffBudget = (64 << 10) - len(acpHandoffHeader) - max(len(acpHandoffInput), len(acpHandoffSystem))
 )
 
 // AcpHistory is the effective context immediately before an ACP input.
@@ -76,7 +77,7 @@ func (h AcpHistory) Continuous(seenTask int64) bool {
 // LastProject returns the saved project selection, before host canonicalization.
 func (h AcpHistory) LastProject() string {
 	for _, entry := range slices.Backward(h.view.Entries) {
-		if entry.Kind == "dex.user" {
+		if isDexInputEntry(entry.Kind) {
 			if target := metadata(entry.Data).ACP; target != nil {
 				return target.Cwd
 			}
@@ -89,11 +90,11 @@ func (h AcpHistory) LastProject() string {
 // HasContext reports whether a replacement can carry earlier messages.
 func (h AcpHistory) HasContext() bool { return len(h.lines()) != 0 }
 
-// Prompt adds the effective transcript to the first message of a new CLI session.
-func (h AcpHistory) Prompt(text string) string {
+// Prompt adds the effective transcript to the first input of a new CLI session.
+func (h AcpHistory) Prompt(request AcpRequest) string {
 	lines := h.lines()
 	if len(lines) == 0 {
-		return text
+		return request.Text
 	}
 	var size int
 	for _, line := range lines {
@@ -181,8 +182,12 @@ func (h AcpHistory) Prompt(text string) string {
 	if cut > 0 {
 		fmt.Fprintf(&out, "[%d bytes of earlier context omitted.]\n", cut)
 	}
-	out.WriteString(acpHandoffInput)
-	out.WriteString(text)
+	if request.EntryKind == "dex.user" {
+		out.WriteString(acpHandoffInput)
+	} else {
+		out.WriteString(acpHandoffSystem)
+	}
+	out.WriteString(request.Text)
 	return out.String()
 }
 
@@ -207,12 +212,14 @@ func (h AcpHistory) lines() []handoffLine {
 						lines = append(lines, handoffLine{text: text})
 					}
 				default:
-					if isDexInputEntry(entry.Kind) {
-						text = metadata(entry.Data).Content // The native prompt may include attachment paths.
+					if entry.Kind == "dex.user" {
+						if m := metadata(entry.Data); len(m.Attachments) > 0 {
+							text = m.Content // The native prompt contains attachment paths.
+						}
 					}
 					if text != "" {
 						turn++
-						lines = append(lines, handoffLine{text: "User: " + text, turn: turn, user: true})
+						lines = append(lines, handoffLine{text: acpInputLabel(entry.Kind) + text, turn: turn, user: true})
 					}
 				}
 			case ai.AssistantMessage:
@@ -257,6 +264,19 @@ func (h AcpHistory) lines() []handoffLine {
 		}
 	}
 	return lines
+}
+
+func acpInputLabel(kind string) string {
+	switch kind {
+	case "dex.task_wake":
+		return "Task wake: "
+	case "dex.wake":
+		return "Wake: "
+	case "dex.session_result", legacyResultEntry:
+		return "Session result: "
+	default:
+		return "User: "
+	}
 }
 
 func acpToolLine(call ai.ToolCall) string {

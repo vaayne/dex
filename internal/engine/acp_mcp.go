@@ -129,6 +129,19 @@ type AcpMCP struct {
 }
 
 type acpMCPGrantKey struct{}
+type acpToolProjectKey struct{}
+
+// AcpToolProject is the verified local location bound to an ACP tool grant.
+type AcpToolProject struct {
+	RunnerID, Cwd    string
+	DefaultWorkspace bool
+}
+
+// AcpProjectForTool returns the location pinned by the grant, if this is an ACP call.
+func AcpProjectForTool(ctx context.Context) (AcpToolProject, bool) {
+	project, ok := ctx.Value(acpToolProjectKey{}).(AcpToolProject)
+	return project, ok
+}
 
 // NewAcpMCP creates the local ACP grant endpoint.
 func NewAcpMCP(endpoint string, timeout time.Duration, gate ToolGate) (*AcpMCP, error) {
@@ -144,7 +157,7 @@ func NewAcpMCP(endpoint string, timeout time.Duration, gate ToolGate) (*AcpMCP, 
 }
 
 // GrantAcpMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
-func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source TaskContext) ([]AcpMCPServer, func()) {
+func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source TaskContext, pin AcpBinding) ([]AcpMCPServer, func()) {
 	b.mu.Lock()
 	resource := b.resources[source.BotID]
 	b.mu.Unlock()
@@ -155,6 +168,7 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source T
 	if b.config.InputExtensions != nil {
 		edit = b.config.InputExtensions(input)
 	}
+	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
 	return a.grant(ctx, resource.acp.selectTools(edit), source, resource.loaded.Vault)
 }
 

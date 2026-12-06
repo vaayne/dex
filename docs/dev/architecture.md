@@ -194,7 +194,8 @@ process on Local or an Outbound Machine. Dex projects the reply into the native
 transcript. On a Machine, Dex checks the reported host key and project path
 before it uses `spawn`.
 The same outbound connection carries ACP stdin and stdout. Dex saves the
-process group before it sends the first ACP request.
+process group before it sends the first ACP request. ACP turns can also receive
+wakes and child results. Dex requests a tool deny list in local Claude sessions.
 See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during
@@ -227,9 +228,10 @@ The Local Runner, control-host stdio MCP servers, and local ACP commands
 run as the Dex user. They can read files that user can read. On a Machine,
 `dex-agent` uses `spawn` to start the ACP CLI with the Machine account's
 permissions and login. Dex does not pass its environment, tools, or MCP servers
-to that CLI. The server host can give a local CLI the read-only `task_read` tool.
-Its MCP bearer token grants access to that tool for one turn only. Dex applies
-native tool policies and denies all ACP permission requests.
+to that CLI. The server host gives a local CLI a bearer token for the
+[Dex MCP tools](sessions.md#local-acp-cli-providers) selected for one turn.
+Dex checks MCP calls against native tool policies and Owner approvals. The
+CLI's own tools run outside this gate. Dex denies ACP permission requests.
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

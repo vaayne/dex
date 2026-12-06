@@ -459,7 +459,14 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		app = a.config.Extensions(ctx, ExtensionRuntime{
 			BotID: botID, BotDir: dir, Secrets: loaded.Vault, AcpTools: acpTools,
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
-				s, err := envs.session(ctx, id)
+				var s sessionEnv
+				var err error
+				if project, ok := AcpProjectForTool(ctx); ok {
+					s, err = envs.byID(ctx, project.RunnerID)
+					s.ID = project.RunnerID
+				} else {
+					s, err = envs.session(ctx, id)
+				}
 				return ToolEnvironment{ID: s.ID, Vars: s.Vars, Inherit: s.Inherit, Handle: s.Handle}, err
 			},
 		})

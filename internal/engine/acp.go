@@ -30,6 +30,7 @@ type AcpTarget struct {
 	Cwd           string   `json:"cwd"`
 	ThinkingLevel string   `json:"thinkingLevel"`
 	Mode          string   `json:"mode"`
+	Instructions  string   `json:"instructions,omitempty"`
 }
 
 // AcpRequest identifies one placed input and its generation task.
@@ -39,6 +40,8 @@ type AcpRequest struct {
 	TaskID    int64
 	InputID   int64
 	Target    *AcpTarget
+	EntryKind string
+	Text      string
 }
 
 func hasAcpExtension(agent *harness.AgentState) bool {
@@ -73,7 +76,7 @@ func (a *Bots) acpExtension(botID string) *Extension {
 				}
 				// PiG passes this request-only message to StreamSimple without serializing it.
 				// Keep the ticket in the request, so a skipped stream leaves no state to clean up.
-				request, err := acpInput(ctx, api)
+				request, err := a.acpInput(ctx, botID, api)
 				if err != nil {
 					return nil, err
 				}
@@ -88,17 +91,37 @@ func (a *Bots) acpExtension(botID string) *Extension {
 	}}
 }
 
-func acpInput(ctx context.Context, api harness.HookApi) (AcpRequest, error) {
-	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
-	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) != 1 || live.Run.First == nil {
+func (a *Bots) acpInput(ctx context.Context, botID string, api harness.HookApi) (AcpRequest, error) {
+	id := api.ConversationId()
+	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
+	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) != 1 {
 		return AcpRequest{}, err
 	}
-	entry, err := api.Entry(ctx, *live.Run.First)
-	if err != nil || entry == nil || entry.Kind != "dex.user" {
+	a.mu.Lock()
+	resource := a.resources[botID]
+	a.mu.Unlock()
+	if resource == nil {
+		return AcpRequest{}, ErrClosed
+	}
+	// Run.First can be a context write that precedes the placed input.
+	sub, err := resource.store.Submission(ctx, live.Run.Inputs[0])
+	if err != nil || sub == nil || sub.ConversationId != id || sub.Entry == nil || sub.RequestId == nil || *sub.RequestId == "" {
+		return AcpRequest{}, err
+	}
+	entry, err := api.Entry(ctx, *sub.Entry)
+	if err != nil || entry == nil || entry.ConversationId != id || !isDexInputEntry(entry.Kind) {
 		return AcpRequest{}, err
 	}
 	m := metadata(entry.Data)
-	return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP}, nil
+	if m.ACP == nil || m.RequestID != *sub.RequestId {
+		return AcpRequest{}, nil
+	}
+	for _, message := range entry.Model {
+		if input, ok := message.(ai.UserMessage); ok {
+			return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP, EntryKind: entry.Kind, Text: userText(input.Content)}, nil
+		}
+	}
+	return AcpRequest{}, nil
 }
 
 type acpTicket struct {
