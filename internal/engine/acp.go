@@ -3,8 +3,11 @@ package engine
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -13,6 +16,7 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/recally-io/dex/internal/runner"
 )
 
 const acpExtensionName = "dex-local-acp"
@@ -34,11 +38,14 @@ type AcpTarget struct {
 
 // AcpRequest identifies one placed input and its generation task.
 type AcpRequest struct {
-	Ref       Ref
-	RequestID string
-	TaskID    int64
-	InputID   int64
-	Target    *AcpTarget
+	Ref                                    Ref
+	RequestID                              string
+	TaskID                                 int64
+	InputID                                int64
+	Target                                 *AcpTarget
+	Text, SystemPrompt, InstructionsDigest string
+	SystemUpdates                          string
+	tools                                  map[string]acpMCPTool
 }
 
 func hasAcpExtension(agent *harness.AgentState) bool {
@@ -46,7 +53,7 @@ func hasAcpExtension(agent *harness.AgentState) bool {
 		return false
 	}
 	selected := agent.Extensions
-	return selected != nil && selected.Exact && len(selected.Names) == 1 && selected.Names[0] == acpExtensionName
+	return selected != nil && (slices.Contains(selected.Names, acpExtensionName) || slices.Contains(selected.Add, acpExtensionName))
 }
 
 func acpChange(model ModelRef) harness.AgentChange {
@@ -58,31 +65,88 @@ func acpChange(model ModelRef) harness.AgentChange {
 	}
 }
 
-func (a *Bots) acpExtension(botID string) *Extension {
+// AcpDexModeUnsupported is the user-facing failure for unsupported ACP execution targets.
+const AcpDexModeUnsupported = "This ACP target is not supported in Dex mode."
+
+func (a *Bots) configureAcpInput(ctx context.Context, ref Ref, conv harness.Conversation, input Input, agent *harness.AgentState, busy bool) error {
+	if input.RunnerID != runner.LocalID {
+		return fmt.Errorf("%w: remote Runners are not supported in Dex mode; use the local Runner", ErrInvalidInput)
+	}
+	pin, err := a.PinAcpTurn(ctx, ref.BotID, input.Cwd)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	resource := a.resources[ref.BotID]
+	a.mu.Unlock()
+	if resource == nil {
+		return ErrClosed
+	}
+	env, err := resource.envs.byID(ctx, runner.LocalID)
+	if err != nil {
+		return err
+	}
+	input.Cwd = pin.Cwd
+	input.Instructions = env.Files.instructionsContext(ctx, pin.Cwd, input.Instructions)
+	var edit ExtensionEdit
+	if a.config.InputExtensions != nil {
+		edit = a.config.InputExtensions(input)
+	}
+	extensions, names := resource.acp.extensions(edit)
+	if busy {
+		// An input can use the native follow-up slot only if it can render
+		// with the active turn's configuration. The business queue holds
+		// other inputs until this configuration can be replaced safely.
+		if agent.Cwd != nil && *agent.Cwd == pin.Cwd &&
+			*cmp.Or(agent.Instructions, new("")) == input.Instructions && slices.Equal(agent.Extensions.Names, names) {
+			return nil
+		}
+		if input.WhenBusy == "reject" {
+			return ErrBusy
+		}
+		return ErrAcpQueueFull
+	}
+	change := botChange(input.Options)
+	change.Extensions = harness.SetTo(harness.ExtensionChange{List: extensions})
+	change.Compaction = harness.SetTo(durable.CompactionSettings{Enabled: new(false)})
+	return conv.Configure(ctx, change)
+}
+
+const acpToolInstructions = "Use Bash, Read, Edit, and Write for shell and file work. Dex instructions call these tools bash, read, edit, and write. " +
+	"Dex tools are named mcp__dex__<tool>. For delegation, use mcp__dex__session_*. For background work, use mcp__dex__process_start. " +
+	"For schedules, use mcp__dex__automation_*. Do not set run_in_background in Bash. The CLI process ends with the turn. " +
+	"Use only the tools listed for this turn."
+
+func (a *Bots) acpExtension(botID string, catalog *acpCatalog) *Extension {
 	return &Extension{Name: acpExtensionName, Hooks: []durable.HookRegistration{
 		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
-			BeforeRequest: func(ctx context.Context, _ harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
+			BeforeRequest: func(ctx context.Context, frozen harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
+				// A hook error does not stop PiG from streaming. Always replace the
+				// request, even when StreamSimple must reject an invalid ticket.
+				ticket := &acpTicket{owner: a}
+				replacement := &harness.GenerationRequest{Messages: []ai.Message{ticket}}
 				id := api.ConversationId()
 				agent, err := durable.Snapshot(ctx, api, harness.AgentDoc, id)
-				if err != nil {
-					return nil, err
+				if err != nil || agent == nil || agent.Model == nil || agent.Cwd == nil || !a.Catalog.IsACP(agent.Model.Provider) {
+					return replacement, nil //nolint:nilerr // PiG discards the replacement when the hook returns an error.
 				}
-				// A deleted or replaced provider must not send this session to an LLM.
-				if agent == nil || agent.Model == nil || !a.Catalog.IsACP(agent.Model.Provider) {
-					return nil, errors.New("the ACP provider is unavailable")
-				}
-				// PiG passes this request-only message to StreamSimple without serializing it.
-				// Keep the ticket in the request, so a skipped stream leaves no state to clean up.
 				request, err := acpInput(ctx, api)
-				if err != nil {
-					return nil, err
+				if err != nil || request.Target == nil {
+					return replacement, nil //nolint:nilerr // PiG discards the replacement when the hook returns an error.
 				}
 				request.Ref = Ref{BotID: botID, ID: int64(id)}
-				ticket := &acpTicket{
-					owner: a, request: request,
-					routing: ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelId},
+				request.Target.Cwd = *agent.Cwd
+				request.SystemPrompt = ai.GetCurrentSystemPrompt(frozen.Messages) + "\n\n" + acpToolInstructions
+				instructions := ""
+				if agent.Instructions != nil {
+					instructions = *agent.Instructions
 				}
-				return &harness.GenerationRequest{Messages: []ai.Message{ticket}}, nil
+				request.InstructionsDigest = fmt.Sprintf("dex-mode-v1:%x", sha256.Sum256([]byte(instructions)))
+				request.SystemUpdates = acpSystemUpdates(frozen.Messages)
+				request.tools = catalog.requestTools(agent, frozen.Messages)
+				ticket.request = request
+				ticket.routing = ModelRef{Provider: agent.Model.Provider, ModelID: agent.Model.ModelId}
+				return replacement, nil
 			},
 		}),
 	}}
@@ -98,7 +162,30 @@ func acpInput(ctx context.Context, api harness.HookApi) (AcpRequest, error) {
 		return AcpRequest{}, err
 	}
 	m := metadata(entry.Data)
-	return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP}, nil
+	for _, message := range entry.Model {
+		if input, ok := message.(ai.UserMessage); ok {
+			return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP, Text: userText(input.Content)}, nil
+		}
+	}
+	return AcpRequest{}, nil
+}
+
+// Continuity checks that the last answer is also the CLI's confirmed answer.
+// Updates are used only when that check permits a resume without handoff.
+func acpSystemUpdates(messages []ai.Message) string {
+	var updates []string
+	for _, message := range slices.Backward(messages) {
+		switch m := message.(type) {
+		case ai.AssistantMessage:
+			slices.Reverse(updates)
+			return strings.Join(updates, "\n\n")
+		case ai.SystemMessage:
+			if text := ai.RenderSystemMessageUpdate(m); text != "" {
+				updates = append(updates, text)
+			}
+		}
+	}
+	return ""
 }
 
 type acpTicket struct {

@@ -75,6 +75,11 @@ func startDexWith(t *testing.T, cfg app.Config) *dex {
 // startDexHome starts dex with an explicit home directory.
 func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 	t.Helper()
+	return startDexWithBridge(t, cfg, home, true)
+}
+
+func startDexWithBridge(t *testing.T, cfg app.Config, home string, bridge bool) *dex {
+	t.Helper()
 	cfg.Home = home
 	cfg.ToolEnv = map[string]string{"PATH": os.Getenv("PATH"), "HOME": home, "DEX_DATA_DIR": cfg.DataDir}
 	cfg.FakeModel = true
@@ -83,7 +88,9 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 		cfg.BuiltinPlugins = builtin.Packages()
 	}
 	srv := httptest.NewUnstartedServer(nil)
-	cfg.AcpMCPURL = "http://" + srv.Listener.Addr().String() + engine.AcpMCPPath
+	if bridge {
+		cfg.AcpMCPURL = "http://" + srv.Listener.Addr().String() + engine.AcpMCPPath
+	}
 	a, err := app.Start(t.Context(), cfg)
 	if err != nil {
 		srv.Close()

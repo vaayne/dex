@@ -39,7 +39,11 @@ while IFS= read -r request; do
   case "$request" in
     *'"method":"initialize"'*)
       case "$request" in *'"capabilities":{}'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
-      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}' ;;
+      if [ -f acp-unverified ]; then
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{"mode":{"override":{}}}}}}}'
+      else
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"info":{"name":"@agentclientprotocol/claude-agent-acp","version":"0.114.1-preview.1"},"capabilities":{"session":{"systemPrompt":{"mode":{"override":{}}}}}}}'
+      fi ;;
     *'"method":"session/new"'*)
       cwd=${request#*'"cwd":"'}
       cd "${cwd%%'"'*}"
@@ -87,8 +91,9 @@ while IFS= read -r request; do
       next=$((next + 1)) ;;
     *'"method":"session/prompt"'*'"sessionId":"'"$session"'"'*)
       case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
+      if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-prompt; fi
       text=${request#*'"text":"'}
-      text=${text%%'"'*}
+      text=${text%'","type":"text"}],'*}
       printf '%s\n' "$text" >> acp-prompts
       printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
       printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"

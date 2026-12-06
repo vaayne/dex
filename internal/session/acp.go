@@ -69,7 +69,6 @@ type acpTurn struct {
 	session sqlc.Session
 	pin     engine.AcpBinding
 	content string
-	origin  string
 	receipt *sqlc.AcpAttempt
 }
 
@@ -95,21 +94,9 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
-	if s.acpMCP != nil && turn.pin.RunnerID == runner.LocalID {
-		// Use the native tool selection for this Session kind, not the ACP-only extension.
-		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
-		if err == nil {
-			input.Origin = turn.origin
-			var revoke func()
-			turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, engine.TaskContext{
-				BotID: request.Ref.BotID, ConversationID: request.Ref.ID,
-				SourceRequestID: id, RunInputIDs: []string{id},
-			})
-			defer revoke()
-		} else if ctx.Err() == nil {
-			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
-		}
-	}
+	var revoke func()
+	turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, request)
+	defer revoke()
 	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.content, stream,
 		func(ctx context.Context, prior, next int) error {
 			return acpWrite(s.q.SetAcpProcessGroup(ctx, sqlc.SetAcpProcessGroupParams{
@@ -176,7 +163,6 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if p.SessionID != conv.ID {
 		return turn, errAcpNotRun
 	}
-	turn.origin = p.Origin
 	// Read the receipt before any host or history work, including after a restart.
 	if receipt, err := s.q.GetAcpAttempt(ctx, id); err == nil {
 		turn.receipt = &receipt
@@ -195,7 +181,9 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	var failure string
 	var pin engine.AcpBinding
 	var replace bool
-	if err := checkAcpRunner(ctx, s.q, target.RunnerID, cmp.Or(provider.RunnerID, runner.LocalID)); err != nil {
+	if target.RunnerID != runner.LocalID || s.acpMCP == nil {
+		failure = engine.AcpDexModeUnsupported + " A local Dex tool bridge is required."
+	} else if err := checkAcpRunner(ctx, s.q, target.RunnerID, cmp.Or(provider.RunnerID, runner.LocalID)); err != nil {
 		if !errors.Is(err, ErrAcpRunner) {
 			return turn, err
 		}
@@ -207,29 +195,28 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		}
 		// Slow host and context reads stay outside the control writer. Only the
 		// active native task may claim this input, and it is the only binding writer.
-		pin, err = s.engine.PinAcpTurn(ctx, target.RunnerID, ref.BotID, target.Cwd)
+		pin, err = s.engine.PinAcpTurn(ctx, ref.BotID, target.Cwd)
 		if err != nil {
-			switch {
-			case binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
+			failure = "The local ACP host or project directory is unavailable."
+			if binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
 				failure = engine.AcpPreviousProcess
-			case target.RunnerID == runner.LocalID:
-				failure = "The local ACP host or project directory is unavailable."
-			default:
-				failure = err.Error()
 			}
 		} else {
 			history, err := s.engine.AcpHistory(ctx, ref, request.InputID)
 			if err != nil {
 				return turn, err
 			}
-			replace = !matchesAcpBinding(binding, target, pin) || !history.Continuous(binding.SeenTask)
+			replace = !matchesAcpBinding(binding, target, pin, request.InstructionsDigest) || !history.Continuous(binding.SeenTask)
 			switch {
 			case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
 				failure = engine.AcpPreviousProcess
 			case replace || binding.NeedsContext != 0:
-				turn.content = history.Prompt(p.Content)
+				turn.content = history.Prompt(request.Text)
 			default:
-				turn.content = p.Content
+				turn.content = request.Text
+				if request.SystemUpdates != "" {
+					turn.content = request.SystemUpdates + "\n\n" + turn.content
+				}
 			}
 			if !replace {
 				pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
@@ -239,6 +226,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	pin.Command, pin.RunnerID = provider.Command, target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
+	pin.SystemPrompt = request.SystemPrompt
 	turn.pin = pin
 
 	s.writeMu.Lock()
@@ -265,7 +253,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			if err := q.DeleteAcpBinding(ctx, conv.ID); err != nil {
 				return turn, err
 			}
-			if err := q.CreateAcpBinding(ctx, sqlc.CreateAcpBindingParams{SessionID: conv.ID, ProviderID: target.Model.Provider, RunnerID: target.RunnerID, HostKey: pin.HostKey, Cwd: pin.Cwd}); err != nil {
+			if err := q.CreateAcpBinding(ctx, sqlc.CreateAcpBindingParams{SessionID: conv.ID, ProviderID: target.Model.Provider, RunnerID: target.RunnerID, HostKey: pin.HostKey, Cwd: pin.Cwd, InstructionsDigest: request.InstructionsDigest}); err != nil {
 				return turn, err
 			}
 		}
@@ -314,13 +302,13 @@ func (s *Service) AcpHandoffHint(ctx context.Context, c Session, botID string) b
 	if err != nil {
 		return false
 	}
-	changedTarget := binding.ProviderID != provider.ID || binding.RunnerID != effectiveRunner(bot, c.RunnerID) || c.Cwd != history.LastProject()
+	changedTarget := binding.InstructionsDigest == "" || binding.ProviderID != provider.ID || binding.RunnerID != effectiveRunner(bot, c.RunnerID) || c.Cwd != history.LastProject()
 	return (changedTarget || !c.Busy && !history.Continuous(binding.SeenTask)) && history.HasContext()
 }
 
-func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding) bool {
+func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding, digest string) bool {
 	return binding.ProviderID == target.Model.Provider && binding.RunnerID == target.RunnerID &&
-		binding.HostKey == pin.HostKey && binding.Cwd == pin.Cwd && binding.ExternalID.Valid
+		binding.HostKey == pin.HostKey && binding.Cwd == pin.Cwd && binding.ExternalID.Valid && binding.InstructionsDigest == digest
 }
 
 func acpWrite(rows int64, err error) error {

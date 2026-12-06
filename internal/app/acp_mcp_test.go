@@ -285,6 +285,8 @@ func TestUserChangesProjectForLaterAcpInputs(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	registerAcpProvider(t, d)
 	oldProject, newProject := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(oldProject, "AGENTS.md"), "Follow the first project's rules.")
+	writeFile(t, filepath.Join(newProject, "AGENTS.md"), "Follow the second project's rules.")
 	oldRelease, newRelease := holdAcpMCP(t, oldProject), holdAcpMCP(t, newProject)
 	id := newMachineACPSession(t, d, "", oldProject)
 
@@ -295,13 +297,16 @@ func TestUserChangesProjectForLaterAcpInputs(t *testing.T) {
 	if text := acpMCPText(t, result); result.IsError || !strings.Contains(text, "inputs admitted after this change") {
 		t.Fatalf("set_project failed: %s", text)
 	}
+	second := d.send(t, id, "Use the new project")
 	finishAcpMCP(t, oldRelease, d, first)
 
-	// Then the next input runs in the new directory in a new CLI session.
-	second := d.send(t, id, "Use the new project")
+	// Then the queued input runs in the new directory in a new CLI session.
 	next := awaitAcpMCP(t, newProject, "resume")
 	if next.SessionID == active.SessionID {
 		t.Fatal("the CLI session did not change")
+	}
+	if system := dexModeSetup(t, newProject, "new"); !strings.Contains(system, "Follow the second project's rules.") || strings.Contains(system, "Follow the first project's rules.") {
+		t.Fatal("the queued input did not render the new project's rules")
 	}
 	finishAcpMCP(t, newRelease, d, second)
 	if got := waitTaskFile(t, filepath.Join(newProject, "acp-prompts")); !strings.Contains(got, "Use the new project") {

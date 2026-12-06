@@ -19,9 +19,12 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/MichaelKinsy/PiG/durable/harness"
 	"github.com/MichaelKinsy/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/vault"
 )
 
@@ -87,28 +90,24 @@ func (tools AcpTools) compile() error {
 	return nil
 }
 
-func (c acpCatalog) selectTools(edit ExtensionEdit) map[string]acpMCPTool {
-	names := make([]string, 0, len(c.defaults)+len(edit.Add))
-	for _, extension := range c.defaults {
+func (c acpCatalog) extensions(edit ExtensionEdit) ([]*Extension, []string) {
+	state := &harness.AgentState{Extensions: &harness.ExtensionSelection{Add: edit.Add, Remove: slices.Concat(edit.Remove, edit.RemoveWhenIdle)}}
+	agent := harness.ResolveAgent(state, c.registry, durable.Settings{Extensions: c.defaults}, func(error, string) {})
+	agent.Extensions = append(agent.Extensions, c.registry.Extension(acpExtensionName))
+	names := make([]string, 0, len(agent.Extensions))
+	for _, extension := range agent.Extensions {
 		names = append(names, extension.Name)
 	}
-	names = append(names, edit.Add...)
-	seen := make(map[string]bool, len(names))
+	return agent.Extensions, names
+}
+
+func (c acpCatalog) requestTools(state *harness.AgentState, messages []ai.Message) map[string]acpMCPTool {
+	agent := harness.ResolveAgent(state, c.registry, durable.Settings{Extensions: c.defaults}, func(error, string) {})
+	offered := ai.GetCurrentTools(messages)
 	selected := make(map[string]acpMCPTool)
-	for _, name := range names {
-		if seen[name] || slices.Contains(edit.Remove, name) || slices.Contains(edit.RemoveWhenIdle, name) {
-			continue
-		}
-		seen[name] = true
-		if extension := c.registry.Extension(name); extension != nil {
-			for _, native := range extension.Tools {
-				if tool, ok := c.tools[native]; ok {
-					selected[native.Name] = tool
-				} else {
-					// A later extension replaces the native tool, even without an ACP descriptor.
-					delete(selected, native.Name)
-				}
-			}
+	for _, registration := range agent.Tools {
+		if tool, ok := c.tools[registration]; ok && slices.ContainsFunc(offered, func(s ai.ToolSchema) bool { return s.Name == registration.Name }) {
+			selected[registration.Name] = tool
 		}
 	}
 	return selected
@@ -144,18 +143,15 @@ func NewAcpMCP(endpoint string, timeout time.Duration, gate ToolGate) (*AcpMCP, 
 }
 
 // GrantAcpMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
-func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source TaskContext) ([]AcpMCPServer, func()) {
+func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, request AcpRequest) ([]AcpMCPServer, func()) {
 	b.mu.Lock()
-	resource := b.resources[source.BotID]
+	resource := b.resources[request.Ref.BotID]
 	b.mu.Unlock()
-	if resource == nil {
+	if resource == nil || request.Target == nil || request.Target.RunnerID != runner.LocalID {
 		return nil, func() {}
 	}
-	var edit ExtensionEdit
-	if b.config.InputExtensions != nil {
-		edit = b.config.InputExtensions(input)
-	}
-	return a.grant(ctx, resource.acp.selectTools(edit), source, resource.loaded.Vault)
+	source := TaskContext{BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: request.RequestID, RunInputIDs: []string{request.RequestID}}
+	return a.grant(ctx, request.tools, source, resource.loaded.Vault)
 }
 
 func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source TaskContext, secrets vault.Snapshot) ([]AcpMCPServer, func()) {
