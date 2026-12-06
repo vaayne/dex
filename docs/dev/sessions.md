@@ -211,8 +211,10 @@ The local MCP server supports these tools when the native selection permits them
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
   `automation_update`, `automation_run`. This does not add ACP run reporting.
 - Processes and Monitors: `process_start`, `process_list`, `process_stop`,
-  `monitor_set`, `monitor_list`, `monitor_cancel`. A Process starts in the
-  CLI turn's directory by default, even if the turn changed the project.
+  `monitor_set`, `monitor_list`, `monitor_cancel`. `process_start` uses the
+  turn's frozen project as its default, even if the turn changes the project.
+  An explicit `cwd` follows the native tool's path rules. An absolute path sets
+  the directory directly. A relative path resolves from the frozen project.
   A Monitor with a check command requires the Session's current project and
   Runner to match the turn. Change the project in one turn and set the check
   in the next turn.
