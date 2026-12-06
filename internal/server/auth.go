@@ -25,7 +25,7 @@ func requireToken(token string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, engine.AcpMCPTokenPrefix) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, engine.AcpMCPTokenPrefix) && !authorized(r, token) {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
 		}
