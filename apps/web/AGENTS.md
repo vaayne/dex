@@ -119,11 +119,11 @@ Do not notify for initial data. See the
 
 ## Components and theme
 
-Follow [DESIGN.md](../../DESIGN.md), the
-[dex-design](../../.agents/skills/dex-design/SKILL.md) skill, and the
-reference [prototype](../../docs/design/prototype.html) for visual
-hierarchy, kiln-terracotta primary accent, and cross-platform interaction
-parity.
+Use [DESIGN.md](../../DESIGN.md) and the
+[dex-design](../../.agents/skills/dex-design/SKILL.md) skill for visual
+direction and review criteria; [docs/design/prototype.html](../../docs/design/prototype.html)
+is an in-memory, reference-only proposal. The routes, host handshakes, and
+component contracts in this file remain authoritative.
 
 Compose the stock shadcn components in `src/components/ui/` in domain
 components. Keep route logic outside `ui/`. Do not add new primitives,

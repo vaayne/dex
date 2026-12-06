@@ -7,7 +7,7 @@
   <style>
     /* =========================================================
        TEAPOT PRECISION — CROSS-PLATFORM DESIGN TOKENS
-       Single Source of Truth: teapot.json -> Web CSS + nsgo/ui
+       Reference-only proposal; shipped tokens live in apps/web/theme/dex-teapot.json & apps/native/theme.go
        ========================================================= */
     :root {
       --bg-stage: #EAE6DF;
@@ -23,10 +23,10 @@
 
       --text-primary: #1C1917;
       --text-secondary: #57524C;
-      --text-muted: #8C857D;
+      --text-muted: #6E6860;
 
-      --accent: #B8502B;
-      --accent-hover: #9E4120;
+      --accent: #AA4124;
+      --accent-hover: #8C2C10;
       --accent-soft: rgba(184, 80, 43, 0.10);
       --accent-border: rgba(184, 80, 43, 0.28);
 
@@ -53,6 +53,7 @@
     }
 
     [data-theme="dark"] {
+      --accent-fg: #150A07;
       --bg-stage: #0D0C0B;
       --bg-canvas: #141311;
       --bg-surface: #1B1917;
@@ -66,10 +67,10 @@
 
       --text-primary: #F3EFEA;
       --text-secondary: #B5AEA6;
-      --text-muted: #7C756D;
+      --text-muted: #AAA49A;
 
-      --accent: #E06D44;
-      --accent-hover: #EB7D55;
+      --accent: #ED8366;
+      --accent-hover: #F89276;
       --accent-soft: rgba(224, 109, 68, 0.15);
       --accent-border: rgba(224, 109, 68, 0.34);
 
@@ -182,7 +183,7 @@
     .btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
     .btn-subtle { background: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border-subtle); }
     .btn-subtle:hover { border-color: var(--border-strong); }
-    .btn-primary { background: var(--accent); color: #FFFFFF; }
+    .btn-primary { background: var(--accent); color: var(--accent-fg, #FFFBF4); }
     .btn-primary:hover { background: var(--accent-hover); }
     .btn-danger-ghost { color: var(--status-danger); }
     .btn-danger-ghost:hover { background: var(--status-danger-soft); }
@@ -1522,7 +1523,7 @@
               `}
             </div>
             <div class="qa-footer">
-              <span class="mono">nsgo/ui · tokens_gen.go</span>
+              <span class="mono">nsgo/ui · apps/native/theme.go</span>
               <span><span class="kbd">↵</span> 派发 · 点击右侧切换 Bot</span>
             </div>
           </div>
@@ -1538,7 +1539,7 @@
         { name: '--bg-canvas', val: state.theme === 'light' ? '#F5F3EF' : '#141311', role: '底层画布 / 侧边栏 / Board 列底' },
         { name: '--bg-surface', val: state.theme === 'light' ? '#FCFBFA' : '#1B1917', role: '主工作区 / 移动端顶底导航' },
         { name: '--bg-elevated', val: state.theme === 'light' ? '#FFFFFF' : '#23201D', role: 'Board 卡片 / 审批卡片 / Bottom Sheet' },
-        { name: '--accent', val: state.theme === 'light' ? '#B8502B' : '#E06D44', role: '唯一焦点色（待人工确认与主操作）' }
+        { name: '--accent', val: state.theme === 'light' ? '#AA4124' : '#ED8366', role: '唯一焦点色（待人工确认与主操作）' }
       ];
       return `
         <div class="tokens-sheet">
