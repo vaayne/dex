@@ -850,7 +850,8 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 // Continue starts a run on the current context without new input, for example after a failed or
 // stopped run. A request ID that exists already starts nothing. It returns ErrBusy while a run is
 // active. A context that ends in an answer gives a run that fails with nothing_to_answer.
-func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, options Options) error {
+func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input Input) error {
+	options := input.Options
 	if requestID == "" {
 		return fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
@@ -871,7 +872,14 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, options 
 		return err
 	}
 	// The user can choose another model after a model error; the continued run uses it.
-	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), ExtensionEdit{}); err != nil {
+	// Only an ACP-to-API transition needs a new tool selection.
+	selectExtensions := func(fromACP bool) ExtensionEdit {
+		if fromACP {
+			return a.inputExtensionEdit(ref.BotID, input)
+		}
+		return ExtensionEdit{}
+	}
+	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), selectExtensions); err != nil {
 		return err
 	}
 	_, err = conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
@@ -902,7 +910,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		return err
 	}
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), ExtensionEdit{}); err != nil {
+	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), nil); err != nil {
 		return err
 	}
 	h, err := a.harness(ctx, ref.BotID)

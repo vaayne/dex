@@ -126,6 +126,37 @@ func TestUserContinuesAnUnansweredAcpTurnWithAnAPIModel(t *testing.T) {
 	d.watch(t, c.Id).until(t, "API model answers the ACP input", answered("echo: disconnect"))
 }
 
+func TestUserContinuesAnAcpChildWithItsAPIToolScope(t *testing.T) {
+	t.Parallel()
+	// Given a child session whose first ACP prompt did not finish.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	requests := registerAcpTestAPI(t, d, nil)
+	parent := newParent(t, d)
+	var child childRef
+	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
+		"title": "ACP child", "message": "disconnect", "provider": acpProviderID, "modelId": "default", "cwd": t.TempDir(),
+	}), &child)
+	id := child.conversation(t)
+	w := d.watch(t, id)
+	w.until(t, "failed ACP turn", func(tr *transcript) bool {
+		return !tr.running && slices.ContainsFunc(tr.items, func(it item) bool { return it.Failure == "model_error" })
+	})
+	d.waitSettled(t, id)
+
+	// When the owner switches to an API model and continues without sending a new message.
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "acp-test-api", "modelId": "test-api"}, nil)
+	d.must(t, http.MethodPost, sessionPath(id, "continue"), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+
+	// Then the API model gets the child rules and tools, without top-level tools.
+	request := awaitAcpTestAPI(t, requests)
+	if !strings.Contains(request, "This is a child session.") || !strings.Contains(request, `"name":"session_report"`) ||
+		strings.Contains(request, `"name":"session_new"`) || strings.Contains(request, `"name":"automation_list"`) {
+		t.Fatalf("Continue did not restore the child tool scope: %.4000s", request)
+	}
+	w.until(t, "continued child reply", answered("API reply"))
+}
+
 func TestUserKeepsQueuedAcpTargetsWhenChangingSettings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

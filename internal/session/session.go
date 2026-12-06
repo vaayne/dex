@@ -879,7 +879,12 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err = json.Unmarshal([]byte(p.Attachments), &attachments); err != nil {
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
-	input := engine.Input{RequestID: p.ID, Content: p.Content, Kind: p.Kind, Origin: p.Origin, Source: source(p), Attachments: attachments, Options: options, Child: conv.ParentID.Valid, Automation: strings.HasPrefix(p.ChannelKey, "automation:"), Main: p.ChannelKey == MainKey, WhenBusy: p.WhenBusy}
+	input, err := s.inputForSession(ctx, conv, options)
+	if err != nil {
+		return err
+	}
+	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
+	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
 	}
@@ -927,14 +932,6 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if input.Child {
 		input.Changed = func() { s.signal(conv.ID) }
-		if !input.ACP && Writable(conv.ChannelKey) {
-			input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{
-				SessionID: conv.ID, BotID: p.BotID,
-			})
-			if err != nil {
-				return err
-			}
-		}
 	}
 	sub, err := s.engine.Submit(ctx, ref, input)
 	if errors.Is(err, engine.ErrAcpQueueFull) {
@@ -1040,14 +1037,24 @@ func (s *Service) admissionError(ctx context.Context, id string, err error) erro
 	return err
 }
 
-// source names a submission's session in memory: dex:<bot ID>/chat/<session ID>, or
-// dex:<bot ID>/dream/<dream ID> for a
-// dream, whose entries cite the sessions that it read.
-func source(p sqlc.ListPendingSubmissionsRow) string {
-	if id, ok := strings.CutPrefix(p.ChannelKey, dream.Channel); ok {
-		return "dex:" + p.BotID + "/dream/" + id
+// inputForSession supplies the session kind and scope used to select API extensions.
+func (s *Service) inputForSession(ctx context.Context, conv sqlc.Session, options engine.Options) (engine.Input, error) {
+	input := engine.Input{
+		Options: options, Child: conv.ParentID.Valid, Main: conv.ChannelKey == MainKey,
+		Automation: strings.HasPrefix(conv.ChannelKey, "automation:"),
 	}
-	return fmt.Sprintf("dex:%s/chat/%d", p.BotID, p.SessionID)
+	// Dream entries cite the sessions they read instead of using the chat source.
+	if id, ok := strings.CutPrefix(conv.ChannelKey, dream.Channel); ok {
+		input.Source = "dex:" + conv.BotID + "/dream/" + id
+	} else {
+		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
+	}
+	if input.Child && !input.ACP && Writable(conv.ChannelKey) {
+		var err error
+		input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{SessionID: conv.ID, BotID: conv.BotID})
+		return input, err
+	}
+	return input, nil
 }
 
 // settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt
