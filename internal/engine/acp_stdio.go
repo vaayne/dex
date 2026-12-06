@@ -234,13 +234,14 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 type acpSessionResult struct {
 	ID            string            `json:"sessionId"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
+	v1            bool
 }
 
 func (s acpSessionResult) validID() bool { return s.ID != "" && len(s.ID) <= 4096 }
 
 type acpConfigOption struct {
 	ID           string         `json:"configId"`
-	V1ID         string         `json:"id"`
+	V1ID         jsontext.Value `json:"id"`
 	Type         string         `json:"type"`
 	Category     string         `json:"category"`
 	CurrentValue jsontext.Value `json:"currentValue"`
@@ -255,11 +256,16 @@ type acpChoice struct {
 	Options     []acpChoice `json:"options"`
 }
 
-func acpOption(options []acpConfigOption, category string) acpConfigOption {
+func acpOption(options []acpConfigOption, category string, v1 bool) acpConfigOption {
 	var fallback acpConfigOption
 	for _, opt := range options {
-		opt.ID = cmp.Or(opt.ID, opt.V1ID)
-		if opt.ID == "" || opt.Type != "select" {
+		if opt.Type != "select" {
+			continue
+		}
+		if v1 && opt.ID == "" && opt.V1ID.Kind() == '"' {
+			_ = json.Unmarshal(opt.V1ID, &opt.ID)
+		}
+		if opt.ID == "" {
 			continue
 		}
 		if opt.Category == category {
@@ -293,7 +299,7 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 		if selection.value == "" {
 			continue
 		}
-		opt := acpOption(configOptions, selection.category)
+		opt := acpOption(configOptions, selection.category, p.v1)
 		if opt.ID == "" && (selection.category != "model" || selection.value == "default") {
 			continue
 		}
@@ -363,11 +369,7 @@ func (p *acpRPC) initialize() error {
 		Caps    struct {
 			Session jsontext.Value `json:"session"`
 		} `json:"capabilities"`
-		AgentCaps struct {
-			Session struct {
-				Resume jsontext.Value `json:"resume"`
-			} `json:"sessionCapabilities"`
-		} `json:"agentCapabilities"`
+		AgentCaps jsontext.Value `json:"agentCapabilities"`
 	}
 	version := "(devel)"
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -385,7 +387,12 @@ func (p *acpRPC) initialize() error {
 	}
 	switch hello.Version {
 	case 1:
-		if hello.AgentCaps.Session.Resume.Kind() == '{' {
+		var caps struct {
+			Session struct {
+				Resume jsontext.Value `json:"resume"`
+			} `json:"sessionCapabilities"`
+		}
+		if json.Unmarshal(hello.AgentCaps, &caps) == nil && caps.Session.Resume.Kind() == '{' {
 			p.v1 = true
 			return nil
 		}

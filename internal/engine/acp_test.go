@@ -121,6 +121,9 @@ while IFS= read -r request; do
           *'"text":"rpc-error"'*)
             response '"error":{"code":-32603,"message":"private execution detail"}'
             continue ;;
+          *'"text":"disconnect"'*)
+            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Partial reply"}}'
+            exit 0 ;;
         esac
         update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Project inspected"}}]}'
         update '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Inspecting "}}'
@@ -291,7 +294,7 @@ func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
 	}{
 		{
 			name:     "config options",
-			response: `{"sessionId":"discovery","configOptions":[{"configId":"mode","category":"other","type":"select","options":[{"value":"wrong"}]},{"configId":"model","type":"select","options":[{"value":"fallback"}]},{"configId":"llm","category":"model","type":"select","options":[{"groupId":"recommended","name":"Recommended","options":[{"value":"one","name":"Model One"},{"value":"two"}]}]},{"configId":"fast","type":"boolean","currentValue":false},{"configId":"thought_level","type":"select","options":[{"value":"low"},{"value":"high"},{"value":"xhigh"},{"value":"unknown"}]},{"configId":"execution","category":"mode","type":"select","options":[{"value":"plan","name":"Plan","description":"Review changes"}]}]}`,
+			response: `{"sessionId":"discovery","configOptions":[{"configId":"mode","category":"other","type":"select","options":[{"value":"wrong"}]},{"configId":"model","type":"select","options":[{"value":"fallback"}]},{"id":"legacy","category":"model","type":"select","options":[{"value":"wrong"}]},{"configId":"llm","id":42,"category":"model","type":"select","options":[{"groupId":"recommended","name":"Recommended","options":[{"value":"one","name":"Model One"},{"value":"two"}]}]},{"configId":"fast","type":"boolean","currentValue":false},{"configId":"thought_level","type":"select","options":[{"value":"low"},{"value":"high"},{"value":"xhigh"},{"value":"unknown"}]},{"configId":"execution","category":"mode","type":"select","options":[{"value":"plan","name":"Plan","description":"Review changes"}]}]}`,
 			ids:      []string{"one", "two"}, names: []string{"Model One", "two"},
 			levels: []ai.ModelThinkingLevel{ai.ThinkingLow, ai.ThinkingHigh, ai.ThinkingXHigh},
 			modes:  []ACPMode{{ID: "plan", Name: "Plan", Description: "Review changes"}},
@@ -318,12 +321,12 @@ func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
 			script := `#!/bin/sh
 set -eu
 IFS= read -r request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}},"agentCapabilities":false}}'
 IFS= read -r request
 case "$request" in *'"method":"session/new"'*'dex-acp-probe-'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
 `
 			if tc.v1 {
-				script = strings.Replace(script, `"protocolVersion":2,"capabilities":{"session":{}}`, `"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}`, 1)
+				script = strings.Replace(script, `"protocolVersion":2,"capabilities":{"session":{}},"agentCapabilities":false`, `"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}`, 1)
 			}
 			if tc.response != "" {
 				script += "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":" + tc.response + "}'\n"
@@ -466,6 +469,21 @@ func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
 	// Then Dex warns that the prompt may have changed the project.
 	if answer != "" || failure != AcpUnknownOutcome || len(tools) != 1 || tools[0].ID != "inspect" {
 		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
+	}
+}
+
+func TestUserGetsUnknownOutcomeAfterAcpV1Disconnect(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that sends partial text and disconnects without a result.
+	a, binding := newACPv1Fixture(t)
+	var text strings.Builder
+	// When the user sends a message, Dex streams the available text.
+	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "disconnect", AcpStream{
+		OnText: func(delta string) { text.WriteString(delta) },
+	})
+	// Then Dex reports an unknown outcome and does not return a confirmed answer.
+	if text.String() != "Partial reply" || answer != "" || failure != AcpUnknownOutcome {
+		t.Fatalf("text=%q, answer=%q, failure=%q", text.String(), answer, failure)
 	}
 }
 
