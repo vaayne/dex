@@ -7,103 +7,16 @@
  * below build on those values so the whole app picks up the smooth shadows. */
 @import "tw-animate-css";
 @import "@fontsource-variable/jetbrains-mono";
+@import "../theme/tokens.gen.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ──────────────────────────────────────────────────────────
- * dex design tokens
- *
- * Direction: teapot precision. The ground is a warm ceramic taupe and the single strong color is
- * kiln terracotta (#aa4124 light / #ed8366 dark) for primary actions and human-in-the-loop focus.
- * Neutrals sit at hue 75 to 85: a lower hue reads pink. Separation is a 1px line or one tone step.
- * The tokens come from theme/dex-teapot.json (see apps/web/AGENTS.md).
- * ────────────────────────────────────────────────────────── */
-
 :root {
-  --background: oklch(0.985 0.006 85);
-  --foreground: oklch(0.28 0.012 70);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.28 0.012 70);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.28 0.012 70);
-  --primary: oklch(0.515 0.145 36);
-  --primary-foreground: oklch(0.99 0.01 85);
-  --secondary: oklch(0.955 0.012 80);
-  --secondary-foreground: oklch(0.33 0.015 70);
-  --muted: oklch(0.955 0.01 80);
-  --muted-foreground: oklch(0.52 0.015 75);
-  --accent: oklch(0.93 0.018 80);
-  --accent-foreground: oklch(0.28 0.012 70);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.012 80);
-  --input: oklch(0.91 0.012 80);
-  --ring: oklch(0.515 0.145 36);
-  --chart-1: oklch(0.7357 0.1641 34.7091);
-  --chart-2: oklch(0.8278 0.1131 57.9984);
-  --chart-3: oklch(0.8773 0.0763 54.9314);
-  --chart-4: oklch(0.82 0.1054 40.8859);
-  --chart-5: oklch(0.6368 0.1306 32.0721);
   --radius: 0.625rem;
-  --sidebar: oklch(0.965 0.01 80);
-  --sidebar-foreground: oklch(0.28 0.012 70);
-  --sidebar-primary: oklch(0.515 0.145 36);
-  --sidebar-primary-foreground: oklch(0.99 0.01 85);
-  --sidebar-accent: oklch(0.925 0.02 80);
-  --sidebar-accent-foreground: oklch(0.28 0.012 70);
-  --sidebar-border: oklch(0.91 0.012 80);
-  --sidebar-ring: oklch(0.515 0.145 36);
-}
-
-.dark {
-  --background: oklch(0.21 0.008 75);
-  --foreground: oklch(0.93 0.01 85);
-  --card: oklch(0.25 0.009 75);
-  --card-foreground: oklch(0.93 0.01 85);
-  --popover: oklch(0.25 0.009 75);
-  --popover-foreground: oklch(0.93 0.01 85);
-  --primary: oklch(0.72 0.138 36);
-  --primary-foreground: oklch(0.16 0.02 36);
-  --secondary: oklch(0.29 0.01 75);
-  --secondary-foreground: oklch(0.93 0.01 85);
-  --muted: oklch(0.27 0.008 75);
-  --muted-foreground: oklch(0.72 0.015 80);
-  --accent: oklch(0.31 0.015 75);
-  --accent-foreground: oklch(0.93 0.01 85);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(0.33 0.01 75);
-  --input: oklch(0.33 0.01 75);
-  --ring: oklch(0.72 0.138 36);
-  --chart-1: oklch(0.7357 0.1641 34.7091);
-  --chart-2: oklch(0.8278 0.1131 57.9984);
-  --chart-3: oklch(0.8773 0.0763 54.9314);
-  --chart-4: oklch(0.82 0.1054 40.8859);
-  --chart-5: oklch(0.6368 0.1306 32.0721);
-  --sidebar: oklch(0.19 0.008 75);
-  --sidebar-foreground: oklch(0.93 0.01 85);
-  --sidebar-primary: oklch(0.72 0.138 36);
-  --sidebar-primary-foreground: oklch(0.16 0.02 36);
-  --sidebar-accent: oklch(0.29 0.015 75);
-  --sidebar-accent-foreground: oklch(0.93 0.01 85);
-  --sidebar-border: oklch(0.33 0.01 75);
-  --sidebar-ring: oklch(0.72 0.138 36);
-}
-
-/* Named status tokens keep clear success, warning and error meaning. */
-:root {
-  --green: #2e7d32;
-  --green-tint: #e8f3e9;
-  --orange: #b45309;
-  --orange-tint: #fdf3e3;
-  --red: #c4242a;
-  --red-tint: #ffedea;
+  color-scheme: light;
 }
 .dark {
-  --green: #3fc07a;
-  --green-tint: #172a1d;
-  --orange: #e0a25a;
-  --orange-tint: #2b2114;
-  --red: #e5566f;
-  --red-tint: #2c1a20;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -270,28 +183,24 @@ html.dex-macos-vibrancy body,
 /* In macOS icon-rail mode, merge the 48px top bar across the whole window so traffic lights and
  * the sidebar toggle sit together above a slim 52px rail and an inset rounded content card. */
 @media (width >= 64rem) {
-  .dex-macos-chrome
-    .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact]))
-    > aside[aria-label="Sidebar"] {
+  /* The hidden Pad rail is compact too. Only the active desktop rail merges here. */
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] > aside[aria-label="Sidebar"] {
     border-right-width: 0;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-sidebar-header {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-header {
     padding-block: 0;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-sidebar-titlebar {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-titlebar {
     padding: 0;
   }
 
-  .dex-macos-chrome
-    .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact]))
-    .dex-sidebar-titlebar
-    > button {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-titlebar > button {
     display: none;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-sidebar-search {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-sidebar-search {
     justify-content: center;
     padding: 0.25rem 0;
   }
@@ -300,20 +209,20 @@ html.dex-macos-vibrancy body,
     display: flex;
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) main > section {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] main > section {
     background-color: var(--sidebar);
   }
 
-  .dex-macos-vibrancy .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) main > section {
+  .dex-macos-vibrancy .dex-shell[data-sidebar-rail] main > section {
     background-color: color-mix(in oklch, var(--sidebar) 60%, transparent);
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-pane-titlebar {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-pane-titlebar {
     border-bottom-width: 0;
     padding-left: calc(max(0px, var(--dex-titlebar-left, 0px) - 52px) + 0.5rem);
   }
 
-  .dex-macos-chrome .dex-shell:is([data-sidebar-rail], :has(> aside[data-compact])) .dex-pane-body {
+  .dex-macos-chrome .dex-shell[data-sidebar-rail] .dex-pane-body {
     background-color: var(--background);
     border-top: 1px solid var(--border);
     border-left: 1px solid var(--border);

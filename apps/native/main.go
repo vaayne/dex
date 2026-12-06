@@ -494,6 +494,7 @@ func root(cx *core.Scope) core.Node {
 				view.Cleanup(func() {
 					if id == mount {
 						host.send = nil
+						host.onContext = nil
 						host.reset()
 					}
 				})
@@ -511,6 +512,7 @@ func root(cx *core.Scope) core.Node {
 				}
 				node := webview.View(view, target, localHandler, func() { leave(offline) }, func() { leave(switchWorkspace) }, controller)
 				host.send = controller.Send
+				host.onContext = controller.SetReady
 				return node
 			},
 			Else: func(*core.Scope) core.Node {

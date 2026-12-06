@@ -224,7 +224,7 @@ describe("Sessions", () => {
     await expect(screen.getByText("Forked from", { exact: false })).toBeVisible();
     await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
     expect(new URL(await browser.url()).pathname).not.toBe(source);
-    await browser.locator(`a[href="${source}"]`).tap();
+    await browser.locator(`main a[href="${source}"]:not([inert] *)`).tap();
     await expect(browser).toHaveURL(source);
 
     await composer.fill("/clear");
@@ -237,7 +237,12 @@ describe("Sessions", () => {
 
     await screen.getByRole("button", /^Bot menu/).tap();
     await screen.getByRole("menuitem", "Sessions", { exact: true }).tap();
-    const row = screen.getByRole("listitem").filter({ has: browser.locator(`a[href="${source}"]`) });
+
+    const row = screen
+      .getByRole("main")
+      .getByRole("listitem")
+      .filter({ has: browser.locator(`a[href="${source}"]`) });
+
     await row.getByRole("button", "Archive", { exact: true }).tap();
     await expect(row).toHaveCount(0);
     await screen.getByRole("button", "Show archived", { exact: true }).tap();

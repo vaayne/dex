@@ -30,10 +30,19 @@ run = [
   "mise run check:db-drift",
   "mise run check:api-drift",
   "mise run check:plugin-drift",
+  "mise run check:theme-drift",
   "mise run check:web",
   "mise run check:go",
   "mise run check:native",
 ]
+
+[tasks."generate:theme"]
+description = "Generate Web CSS and native sRGB tokens from the Teapot theme"
+run = "bun apps/web/theme/generate.mjs"
+
+[tasks."check:theme-drift"]
+description = "Check Teapot theme artifacts without rewriting them"
+run = "bun apps/web/theme/generate.mjs --check"
 
 [tasks.build]
 description = "Build bin/dex with the native bot runtime and web UI"

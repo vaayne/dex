@@ -1,6 +1,7 @@
 import {
   Check,
   ChevronRight,
+  CircleAlert,
   Clock3,
   CodeXml,
   Copy,
@@ -21,6 +22,7 @@ import type { Attachment, Item, Retry, TimelineNotification, ToolItem } from "..
 import { getSessionItemOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { formatSize, isImage } from "../../lib/attachments";
 import {
+  arg,
   blocks,
   describeTool,
   isParentReport,
@@ -53,7 +55,7 @@ import {
 import { cn } from "../../lib/utils";
 
 const markdown: Components = {
-  p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
+  p: ({ children }) => <p className="my-3.5 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => (
     <h3 className="mt-6 mb-2 text-xl leading-snug font-semibold text-foreground first:mt-0">{children}</h3>
   ),
@@ -116,7 +118,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
 
   return (
     <figure className="my-2 max-w-full overflow-hidden rounded-md bg-muted shadow-card">
-      <figcaption className="flex h-8 items-center justify-between border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
+      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <CodeXml className="size-3.5" />
           {language || "Code"}
@@ -125,6 +127,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
           type="button"
           variant="ghost"
           size="xs"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
           onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
@@ -132,7 +135,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
         </Button>
       </figcaption>
       <pre className="overflow-auto py-2 font-mono text-xs leading-relaxed text-foreground">
-        <code className="grid grid-cols-[auto_1fr]">
+        <code className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)]">
           {text.split("\n").map((line, index) => (
             // Lines have no identity of their own; the listing never reorders them.
             // oxlint-disable-next-line react/no-array-index-key
@@ -140,7 +143,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
               <span aria-hidden className="pr-3 pl-3 text-right text-muted-foreground select-none">
                 {index + 1}
               </span>
-              <span className="pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{line || " "}</span>
+              <span className="min-w-0 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{line || " "}</span>
             </span>
           ))}
         </code>
@@ -186,7 +189,7 @@ function Trace({ children }: { children: ReactNode }) {
   );
 }
 
-// Tool output is plain text, failed or not. The row's red dot marks a failed call.
+// Tool output stays plain text, including the reason returned by a failed call.
 const outputBox =
   "overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]";
 
@@ -222,9 +225,15 @@ function Output({ tool: brief }: { tool: ToolItem }) {
   const { step: tool, loading, failed } = useFull(brief);
   // The command or the path is the target of the row. The other arguments show here.
   const extra = Object.entries(tool.args).filter(([key]) => key !== "command" && key !== "path");
+  const command = arg(tool, "command");
 
   return (
-    <div className="mb-1 ml-6 flex animate-[fade-up_240ms_var(--ease-out-strong)_both] flex-col gap-2">
+    <div className="mb-1 flex min-w-0 flex-col gap-2 pl-2 sm:pl-6" aria-busy={loading}>
+      {command ? (
+        <div className="flex justify-end">
+          <CopyText text={command} label="Copy command" />
+        </div>
+      ) : null}
       {extra.length ? (
         <pre className={cn(outputBox, "max-h-48 text-muted-foreground")}>
           {extra.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}
@@ -235,7 +244,12 @@ function Output({ tool: brief }: { tool: ToolItem }) {
           ? "Loading the output…"
           : failed
             ? "Could not load the output. Close and open the step to try again."
-            : tool.output || (tool.status === "running" ? "Waiting for tool output…" : "No output.")}
+            : tool.output ||
+              (tool.status === "running"
+                ? "Waiting for tool output…"
+                : tool.status === "error"
+                  ? "The tool ended without a result."
+                  : "No output.")}
       </pre>
     </div>
   );
@@ -250,12 +264,12 @@ function ToolStatus({ status }: { status: ToolItem["status"] }) {
     );
 
   if (status === "error")
-    return <span role="img" aria-label="Failed" className="mx-[3px] size-2 shrink-0 rounded-full bg-red" />;
+    return <CircleAlert role="img" aria-label="Failed" className="size-3.5 shrink-0 text-red" />;
 
   return (
     <Check
       role="img"
-      aria-label="Done"
+      aria-label="Completed"
       strokeWidth={2.5}
       className="size-3.5 shrink-0 text-muted-foreground"
     />
@@ -301,7 +315,7 @@ function StepLine({
         aria-expanded={shown}
         onClick={onToggle}
         className={cn(
-          "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors duration-150",
+          "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors max-sm:min-h-11 pointer-coarse:min-h-11",
           shown ? "bg-muted" : "hover:bg-accent",
         )}
       >
@@ -315,7 +329,7 @@ function StepLine({
           className={cn(
             "min-w-0 flex-1 text-xs text-muted-foreground",
             !thought && "font-mono",
-            shown && !thought ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
+            thought ? "truncate" : "whitespace-pre-wrap [overflow-wrap:anywhere]",
           )}
           title={target}
         >
@@ -375,7 +389,7 @@ export function Steps({
 
         const row =
           "rest" in part ? (
-            <StepsRow
+            <ToolCallBlock
               key={id}
               steps={part.rest}
               memory={memory}
@@ -395,7 +409,7 @@ export function Steps({
  * Consecutive thoughts and tool calls, as one collapsed row. The row opens by itself
  * only when a call failed. thinking is true while the last step is a thought that streams.
  */
-function StepsRow({
+function ToolCallBlock({
   steps,
   memory,
   thinking = false,
@@ -404,7 +418,8 @@ function StepsRow({
   memory?: string;
   thinking?: boolean;
 }) {
-  const failedId = steps.find((step) => step.kind === "tool" && step.status === "error")?.id;
+  const failed = steps.find((step) => step.kind === "tool" && step.status === "error");
+  const failedId = failed?.id;
   const [open, setOpen] = useState<boolean | null>(null);
   // Until the user picks a line, the first failed call shows its output. A call can fail after
   // the row first shows, so this is not an initial state.
@@ -414,29 +429,48 @@ function StepsRow({
   const title = stepTitle(steps, memory, thinking);
   // Tools run without a sandbox, so a closed row still shows what runs now.
   const running = steps.find((step) => step.kind === "tool" && step.status === "running");
+  const hasTools = steps.some((step) => step.kind === "tool");
+  const complete = hasTools && !failed && !title.active;
+
+  const reason =
+    failed?.kind === "tool"
+      ? failed.output?.trim().split("\n", 1)[0] || "The tool ended without a result."
+      : null;
 
   return (
-    <div className="flex w-full flex-col">
+    <div className="flex w-full min-w-0 flex-col">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setOpen(!expanded)}
-        className="-mx-1.5 flex w-fit max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-sm text-muted-foreground transition-colors duration-100 hover:bg-accent hover:text-foreground"
+        className={cn(
+          "flex w-fit max-w-full min-h-8 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent max-sm:min-h-11 pointer-coarse:min-h-11",
+          expanded ? "bg-muted text-foreground" : "text-muted-foreground",
+        )}
       >
         {title.active ? (
           <Spinner />
-        ) : failedId ? (
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red" />
+        ) : failed ? (
+          <CircleAlert aria-hidden className="size-4 shrink-0 text-red" />
+        ) : complete ? (
+          <Check aria-hidden className="size-4 shrink-0" />
         ) : null}
-        <span className={cn("max-w-full shrink-0 truncate", !title.active && failedId && "text-red")}>
-          {title.active ?? title.done}
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          <span className={failed ? "font-medium text-red" : "font-medium"}>
+            {complete ? "Completed · " : null}
+            {title.active ?? title.done}
+            {title.active && failed ? " · Earlier step failed" : null}
+          </span>
+          {running?.kind === "tool" ? (
+            <span className="block font-mono text-xs text-muted-foreground">
+              {describeTool(running, memory).target}
+            </span>
+          ) : null}
+          {!expanded && reason ? <span className="block text-xs text-foreground">{reason}</span> : null}
         </span>
-        {running?.kind === "tool" ? (
-          <span className="min-w-0 truncate font-mono text-xs">{describeTool(running, memory).target}</span>
-        ) : null}
         <ChevronRight
           aria-hidden
-          className={cn("size-3.5 shrink-0 transition-transform duration-200", expanded && "rotate-90")}
+          className={cn("size-3.5 shrink-0 motion-safe:transition-transform", expanded && "rotate-90")}
         />
       </button>
       {expanded ? (
@@ -518,7 +552,7 @@ function MessageAction({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+      className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:size-11 pointer-coarse:size-11"
     >
       {children}
     </button>
@@ -771,7 +805,7 @@ function TranscriptItem({
           {item.text ? (
             <div
               className={cn(
-                "rounded-3xl bg-muted px-4 py-2.5 text-base leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
+                "max-w-full rounded-3xl bg-muted px-4 py-3 text-base leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
                 item.queued && "opacity-70",
               )}
             >
@@ -814,9 +848,14 @@ function TranscriptItem({
               ) : null}
             </span>
           ) : actionable || origin || item.at ? (
-            <footer className="flex h-7 items-center gap-0.5 text-xs text-muted-foreground">
+            <footer
+              className={cn(
+                "flex min-h-7 items-center gap-0.5 text-xs text-muted-foreground",
+                actionable && "max-sm:min-h-11 pointer-coarse:min-h-11",
+              )}
+            >
               {actionable ? (
-                <span className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
+                <span className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
                   {item.text ? <CopyText text={item.text} label="Copy message" /> : null}
                   {actions ? (
                     <MessageAction
@@ -880,7 +919,7 @@ function TranscriptItem({
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
-            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 pointer-fine:absolute pointer-fine:inset-x-0 pointer-fine:top-full">
+            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 sm:pointer-fine:absolute sm:pointer-fine:inset-x-0 sm:pointer-fine:top-full">
               {item.model ? (
                 // The last segment names the model; the provider path is in the tooltip.
                 <span title={item.model} className="min-w-0 truncate">

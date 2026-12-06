@@ -19,6 +19,7 @@ type workspaceHost struct {
 	onCommands   func(bool)
 	onChrome     func(bool)
 	onTitleBar   func()
+	onContext    func(ready bool)
 	onAppearance func(core.Appearance)
 	mobile       *core.Signal[mobileNavigation]
 	route        string
@@ -51,6 +52,9 @@ func (h *workspaceHost) openRoute(route string) {
 
 func (h *workspaceHost) setReady(ready bool) {
 	h.ready = ready
+	if h.onContext != nil {
+		h.onContext(ready)
+	}
 	if !ready {
 		h.setCommands(false)
 		h.setChrome(false)

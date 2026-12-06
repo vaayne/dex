@@ -1,4 +1,10 @@
-import { applyMacTitleBar, isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
+import {
+  applyMacTitleBar,
+  hostPlatform,
+  isNativeMac,
+  isNativeMobile,
+  isNativeWorkspace,
+} from "../lib/native-host";
 import { ChevronsUpDown, Globe, Laptop } from "lucide-react";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
@@ -11,6 +17,7 @@ export function applyNativeShellClass(root?: HTMLElement, userAgent?: string): b
   const native = isNativeWorkspace(userAgent);
   const html = root ?? globalThis.document?.documentElement;
 
+  if (html) html.dataset.host = hostPlatform(userAgent);
   html?.classList.toggle("dex-native", native);
   html?.classList.toggle("dex-mobile", isNativeMobile(userAgent));
 

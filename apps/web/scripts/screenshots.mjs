@@ -1,10 +1,13 @@
-// Usage: node scripts/screenshots.mjs <origin> <out-dir> [<before-dir>]
+// Usage: node scripts/screenshots.mjs [--design] <origin> <out-dir> [<before-dir>]
 // Seeds a dev server that uses the faux provider, then takes the review screenshots.
 import { chromium } from "playwright-core";
 /* eslint-disable no-await-in-loop -- seeding and shots must run in order */
 import fs from "node:fs";
+import { captureDesign, poll } from "./screenshots-design.mjs";
 
-const [origin, out, before] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const design = args[0] === "--design";
+const [origin, out, before] = design ? args.slice(1) : args;
 
 const j = async (method, path, body) => {
   const r = await fetch(origin + path, {
@@ -45,7 +48,11 @@ async function seed() {
     main,
     "帮我整理一下本周的计划：\n\n1. 完成 **Board** 重构\n2. 回复 PR #471 的评论\n3. 准备周五的 demo",
   );
-  await new Promise((r) => setTimeout(r, 1500));
+  await poll(async () =>
+    (await j("GET", `/api/bots/default/sessions/${main}/history?before=9007199254740991`)).items.some(
+      (item) => item.kind === "assistant" && item.text.includes("本周的计划"),
+    ),
+  );
   await say(
     "default",
     main,
@@ -86,34 +93,48 @@ const shots = [
   ["mobile-chat", "/b/default", "light", { width: 390, height: 844 }],
 ];
 
-await seed();
+if (design) await captureDesign({ origin, out, before, request: j, say });
+else await stock();
 
-const browser = await chromium.launch();
+async function stock() {
+  await seed();
 
-for (const [name, path, theme, viewport] of shots) {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
-  await ctx.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
-  const page = await ctx.newPage();
-  await page.goto(origin + path, { waitUntil: "networkidle" });
-  await page.waitForTimeout(1200);
-  await page.screenshot({ path: `${out}/${name}.png` });
-  await ctx.close();
-}
+  const browser = await chromium.launch();
 
-if (before) {
-  const page = await browser.newPage({ viewport: { width: 2000, height: 600 } });
+  try {
+    for (const [name, path, theme, viewport] of shots) {
+      const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
+      await ctx.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
+      const page = await ctx.newPage();
+      await page.goto(origin + path);
+      await page.getByRole("main").waitFor();
 
-  const img = (dir, name) =>
-    `<img src="data:image/png;base64,${fs.readFileSync(`${dir}/${name}.png`).toString("base64")}">`;
+      if (path === "/b/default") await page.getByText(/echo: Summarize the/).waitFor();
+      else
+        await page
+          .getByRole("heading", { name: name === "board" ? "Board" : "General", exact: true })
+          .waitFor();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.screenshot({ path: `${out}/${name}.png` });
+      await ctx.close();
+    }
 
-  for (const [name] of shots) {
-    if (!fs.existsSync(`${before}/${name}.png`)) continue;
-    await page.setContent(
-      `<style>body{margin:0;display:flex;gap:8px;background:#ddd;font:600 18px sans-serif}figure{flex:1;margin:0}img{width:100%;border:1px solid #999}figcaption{padding:4px}</style>` +
-        `<figure><figcaption>before</figcaption>${img(before, name)}</figure><figure><figcaption>after</figcaption>${img(out, name)}</figure>`,
-    );
-    await page.screenshot({ path: `${out}/compare-${name}.png`, fullPage: true });
+    if (before) {
+      const page = await browser.newPage({ viewport: { width: 2000, height: 600 } });
+
+      const img = (dir, name) =>
+        `<img src="data:image/png;base64,${fs.readFileSync(`${dir}/${name}.png`).toString("base64")}">`;
+
+      for (const [name] of shots) {
+        if (!fs.existsSync(`${before}/${name}.png`)) continue;
+        await page.setContent(
+          `<style>body{margin:0;display:flex;gap:8px;background:#ddd;font:600 18px sans-serif}figure{flex:1;margin:0}img{width:100%;border:1px solid #999}figcaption{padding:4px}</style>` +
+            `<figure><figcaption>before</figcaption>${img(before, name)}</figure><figure><figcaption>after</figcaption>${img(out, name)}</figure>`,
+        );
+        await page.screenshot({ path: `${out}/compare-${name}.png`, fullPage: true });
+      }
+    }
+  } finally {
+    await browser.close();
   }
 }
-
-await browser.close();

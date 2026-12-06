@@ -462,7 +462,7 @@ export function Composer({
                 "shrink-0 rounded-md transition-[background-color,border-color,color,box-shadow,translate] duration-200 pointer-coarse:size-11",
                 // A disabled button is gray, so the accent color always means "you can send".
                 canSend || command
-                  ? "bg-primary text-primary-foreground hover:bg-primary/85"
+                  ? "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/85"
                   : "bg-muted text-muted-foreground disabled:opacity-100",
               )}
             >

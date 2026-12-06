@@ -25,12 +25,42 @@ export function refreshAutomationResults(client = queryClient) {
   ]);
 }
 
-async function updateResults(update: (runId: string) => Promise<{ data: Ok }>, runIds: string | string[]) {
+export class ResultUpdateError extends Error {
+  constructor(
+    readonly runIds: string[],
+    cause: unknown,
+  ) {
+    super("Some updates could not be saved. Retry the selected updates.", { cause });
+  }
+}
+
+async function updateResults(
+  update: (runId: string) => Promise<{ data: Ok }>,
+  runIds: string | string[],
+  reportFailedRuns = false,
+) {
   const ids = Array.isArray(runIds) ? runIds : [runIds];
   const outcomes = await Promise.allSettled(ids.map(update));
-  const failed = outcomes.find((result) => result.status === "rejected");
+  const failed = outcomes.flatMap((result, index) => (result.status === "rejected" ? [ids[index]!] : []));
 
-  if (failed) throw failed.reason;
+  if (!failed.length) return;
+  const first = outcomes.find((result) => result.status === "rejected");
+
+  if (reportFailedRuns) throw new ResultUpdateError(failed, first?.reason);
+  throw first?.reason;
+}
+
+export function useBatchResults() {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ action, ids }: { action: "read" | "done"; ids: string[] }) => {
+      const request = action === "read" ? readAutomationResult : dismissAutomationResult;
+
+      return updateResults((runId) => request({ path: { runId }, throwOnError: true }), ids, true);
+    },
+    onSettled: () => refreshAutomationResults(client),
+  });
 }
 
 export function useReadResults() {

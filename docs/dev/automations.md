@@ -135,6 +135,10 @@ not add notification entries to the Main timeline.
 
 ## Results
 
+On Board, **Updates** groups results by Automation. Select individual runs to
+mark a subset read or done. If part of a batch fails, Dex keeps only the failed
+runs selected for retry. These actions do not answer questions or approve Tasks.
+
 `automation_runs.read_at` and `dismissed_at` hold result state. `GET /api/automations/results`
 uses one query across all Bots. It joins runs, Automations, Bots, and inputs.
 Settled failed runs and non-duplicate changed runs qualify.

@@ -104,7 +104,8 @@ test("user sees which child session returned after a topic change", async () => 
   expect(html).toContain("Session result");
   expect(html).toContain("检查日志写入");
   expect(html).not.toContain("result-1");
-  expect(html).not.toContain("Completed");
+  expect(html).toContain("检查日志写入</span> completed</h3>");
+  expect(html.match(/<h3\b/g)).toHaveLength(1);
 });
 
 test("user sees two returned results as separate groups", async () => {

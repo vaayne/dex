@@ -44,7 +44,9 @@ in memory. Shared files do not go into session storage.
 each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
-Main can keep its composer mounted while hidden. Browser tests must skip
+The shared transcript groups consecutive tool calls. It shows current work
+in a closed group and loads full output when the Owner opens a step. Main
+can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
@@ -69,10 +71,11 @@ workspace switching through `dex-workspace://settings`; `DexWorkspace/1` in
 the user agent controls display. The link opens the connection screen and
 does not select a server or clear a login.
 
-Before React renders, `src/main.tsx` adds `dex-native` to the root element
-when `navigator.userAgent` contains the `DexWorkspace/1` token. It also adds
-`dex-mobile` for native iOS and Android. Keep native shell styles under
-`.dex-native` or `.dex-mobile` in `src/styles.css`.
+Before React renders, `src/main.tsx` sets root `data-host` to `macos`, `ios`,
+`android`, or `web` from the existing user agent tokens. Keep the `dex-native`
+and `dex-mobile` classes and their Shell styles in `src/styles.css`. The ready
+bridge sets macOS key-window focus and mobile geometry. Do not use the geometry
+variables to reserve space the host already owns.
 
 `src/lib/native-host.ts` owns access to `dexHost`. Check `DexPlatform` tokens
 for platform UI. Gate Finder and Quick Look on macOS and a local workspace.
@@ -130,7 +133,10 @@ components. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
-for focus, Escape, and navigation behavior. Use the stock Tailwind font size
+for focus, Escape, and navigation behavior. Automation forms use `AdaptiveOverlay`:
+Dialog on desktop, the stock Base UI Drawer on narrow screens. Choose the
+presentation when the form opens. A pending save blocks all dismissal paths.
+Use the stock Tailwind font size
 and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
 tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
 such as `text-[#fff]` outside `ui/`; `check:web` rejects them.
@@ -138,14 +144,15 @@ such as `text-[#fff]` outside `ui/`; `check:web` rejects them.
 For a PR that changes how the UI looks, take screenshots on the base branch and
 on the PR branch. Run `mise run dev:screenshots -- <out-dir> [<before-dir>]`.
 The task seeds a faux server and writes six PNGs. With `<before-dir>`, it also
-writes `compare-<name>.png` files. Attach the compare images to the PR.
+writes `compare-<name>.png` files. Use the [design capture matrix](../../docs/dev/teapot-precision.md#browser-capture)
+for simulated native hosts. Attach the comparison images to the PR.
 
 `BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
 The default Bot shows the teapot (`dex-avatar.png`). Read
 `apps/assets/bots/README.md` before you add a mascot.
 
-`src/styles.css` owns semantic tokens and shared styles. Use its tokens and
-the local JetBrains Mono font. `src/components/theme.tsx` applies the system
+`src/styles.css` owns shared styles and imports generated semantic colors. Use
+its tokens and the local JetBrains Mono font. `src/components/theme.tsx` applies the system
 theme until the Owner chooses a theme. The ready native Shell also sends
 `appearance` with the saved `light`, `dark`, or `system` choice. Send it again
 when the choice changes or Android installs the page token.
@@ -156,7 +163,6 @@ updating the foundation. Use the official CLI from `apps/web/`:
 ```sh
 bunx --bun shadcn@latest apply b4XKfdbOnQ -y
 bunx --bun shadcn@latest add button badge switch toggle-group dialog popover command tooltip skeleton input textarea label -y
-bunx --bun shadcn@latest add ./theme/dex-teapot.json -y
 ```
 
 The apply step adds packages and rewrites `src/lib/utils.ts`, the `cn`
@@ -164,9 +170,10 @@ imports, and the fonts in `src/styles.css`. Revert those changes: restore
 `package.json`, `bun.lock`, and `src/lib/utils.ts`, and remove the
 `shadcn/tailwind.css` import. Keep the `anchor` prop of `PopoverContent` and
 the `data-[selected=true]` styles in `command.tsx` (marked `dex:`). Put the `/* oxlint-disable */` header back
-at the top of each `src/components/ui/` file, then run `bunx --no-install vp fmt`. The last command applies the Dex colors from
-`theme/dex-teapot.json`. It has no `radius` and no `destructive`, so the preset
-owns the radius and Dex keeps its red.
+at the top of each `src/components/ui/` file, then run `bunx --no-install vp fmt`.
+Keep the stock radius in `src/styles.css`. Do not copy preset colors into it.
 
-Review the generated diff. Run `mise run check:web`; it includes the import,
-token, color, and font size and radius guards.
+Edit `theme/dex-teapot.json` to change shared colors. Run `mise run generate:theme`
+from the repository root and review the generated Web CSS and native sRGB tokens.
+Run `mise run check:theme-drift` to check both outputs without rewriting them.
+Run `mise run check:web` for the import, token, color, and font size and radius guards.

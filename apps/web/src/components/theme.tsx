@@ -19,8 +19,12 @@ function isDarkFor(next: ThemeChoice) {
 }
 
 function applyColors(dark: boolean) {
-  document.documentElement.classList.toggle("dark", dark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1a1814" : "#fcfaf6");
+  const root = document.documentElement;
+
+  root.classList.toggle("dark", dark);
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", getComputedStyle(root).getPropertyValue("--background").trim());
 }
 
 // main.tsx calls this before React renders, avoiding a light flash for dark/system users.

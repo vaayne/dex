@@ -54,10 +54,10 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
 
 ## 3. Color and surface tokens
 
-Web semantic tokens live in `apps/web/theme/dex-teapot.json` and
-`apps/web/src/styles.css`. Native `nsgo/ui` chrome (`apps/native/theme.go`) and
-status widgets (`apps/native/widgets.go`) mirror the same sRGB values in Light
-and Dark modes.
+[`dex-teapot.json`](apps/web/theme/dex-teapot.json) owns shared semantic colors
+and the two native-only primary fills. `mise run generate:theme` produces
+[Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
+Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
 | Design role    | Shipped Web token     | Light (`Porcelain & Taupe`)         | Dark (`Cast Iron`)                 |
 | :------------- | :-------------------- | :---------------------------------- | :--------------------------------- |
@@ -106,6 +106,6 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 - Run `mise run check:web` for every Web change.
 - Run `mise run dev:screenshots -- <out-dir> [<before-dir>]` for Web
   before/after visual diffs (it captures six Web views, including one 390px
-  light viewport, without native UA or focus simulation). When a change touches
-  Dark mode, mobile/native shells, or keyboard focus, run targeted Dark,
-  native-host, and keyboard checks as well.
+  light viewport, without native UA or focus simulation). For Dark mode and
+  native shells, use the [design capture matrix](docs/dev/teapot-precision.md#browser-capture).
+  Also run targeted native-host and keyboard checks when those behaviors change.

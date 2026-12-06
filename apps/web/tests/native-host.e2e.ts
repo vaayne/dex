@@ -127,17 +127,29 @@ test("matches the browser theme color to the effective appearance", async ({ app
   });
   await app.open("/settings/about");
 
-  const themeColor = () =>
-    browser.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute("content"));
+  const appearance = () =>
+    browser.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      const meta = document.querySelector('meta[name="theme-color"]');
 
-  await expect.poll(themeColor).toBe("#1a1814");
+      return {
+        scheme: style.colorScheme,
+        canvas: getComputedStyle(document.body).backgroundColor,
+        themeColorMatches: meta?.getAttribute("content") === style.getPropertyValue("--background").trim(),
+      };
+    });
+
+  const light = { scheme: "light", canvas: "oklch(0.985 0.006 85)", themeColorMatches: true };
+  const dark = { scheme: "dark", canvas: "oklch(0.21 0.008 75)", themeColorMatches: true };
+
+  await expect.poll(appearance).toEqual(dark);
   await screen.getByRole("button", "Light mode").click();
-  await expect.poll(themeColor).toBe("#fcfaf6");
+  await expect.poll(appearance).toEqual(light);
   await screen.getByRole("button", "System mode").click();
   await browser.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(themeColor).toBe("#1a1814");
+  await expect.poll(appearance).toEqual(dark);
   await browser.emulateMedia({ colorScheme: "light" });
-  await expect.poll(themeColor).toBe("#fcfaf6");
+  await expect.poll(appearance).toEqual(light);
 });
 
 test("keeps a provider draft when the native tab bar takes over", async ({ app, browser, screen }) => {
@@ -215,7 +227,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   const search = screen.getByRole("dialog", "Search bots and sessions");
 
   await menu.click();
-  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(drawer.getByRole("navigation", "Board").getByRole("link", /^Board/)).toBeVisible();
   await expect(workspace.getByRole("link", "Settings")).toBeVisible();
   await drawer.getByRole("button", "Close navigation").click();
   expect(await operations()).toBe("");
@@ -701,7 +713,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   ).toBe(86);
   expect(
     await browser.evaluate(() => {
-      const sidebar = document.querySelector(".dex-shell > aside")!;
+      const sidebar = document.getElementById("desktop-sidebar")!;
       const bar = sidebar.querySelector(".dex-sidebar-titlebar")!;
       const hide = bar.querySelector("button")!.getBoundingClientRect();
       const search = sidebar.querySelector(".dex-sidebar-search button")!.getBoundingClientRect();
@@ -733,8 +745,10 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
     opaquePane: true,
   });
 
-  expect(await press(".dex-sidebar-titlebar", 1)).toBe(false);
+  expect(await press("#desktop-sidebar .dex-sidebar-titlebar", 1)).toBe(false);
   expect(await press(".dex-pane-titlebar", 2)).toBe(false);
+  expect(await press(".dex-pane-titlebar h1", 1)).toBe(true);
+  expect(await press(".dex-pane-titlebar button", 2)).toBe(true);
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
@@ -755,7 +769,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
 
   const rail = () =>
     browser.evaluate(() => {
-      const sidebar = document.querySelector(".dex-shell > aside")!;
+      const sidebar = document.getElementById("desktop-sidebar")!;
       const band = sidebar.querySelector(".dex-sidebar-titlebar")!.getBoundingClientRect();
 
       const hide = document
@@ -825,7 +839,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   ).toBe(false);
   await sendTitleBar(78, true, true);
   await screen.getByRole("button", /^Show sidebar/).click();
-  await browser.setViewport({ width: 1023, height: 760 });
+  await browser.setViewport({ width: 390, height: 760 });
   expect(await panePadding()).toBe("90px");
   await screen.getByRole("button", /^Open navigation/).click();
   await expect(screen.getByRole("button", "Close navigation")).toBeVisible();
@@ -850,6 +864,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
 });
 
 test("waits for sign-in before a native share can reach Main", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript((key) => {
     Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/Android" });
     Object.assign(window, {
@@ -934,4 +949,104 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   await expect(browser).toHaveURL(main);
   await expect(composer).toHaveValue("Existing draft\n\nhttps://example.com/shared");
   await expect(screen.getByRole("list", "Attached files").getByText("native-share.pdf")).toBeVisible();
+  await screen.getByRole("button", "Send message").tap();
+  const attachment = browser.locator('main .dex-pane-body a[download="native-share.pdf"]');
+
+  await expect(attachment).toBeVisible();
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const file = document.querySelector('main .dex-pane-body a[download="native-share.pdf"]');
+        const copy = file?.closest("div.group")?.querySelector('button[aria-label="Copy message"]');
+
+        if (!file || !copy) return null;
+        const bounds = copy.getBoundingClientRect();
+
+        return { tall: bounds.height >= 44, separate: file.getBoundingClientRect().bottom <= bounds.top };
+      }),
+    )
+    .toEqual({ tall: true, separate: true });
 });
+
+for (const [agent, host] of [
+  ["DexWorkspace/1 DexPlatform/macOS", "macos"],
+  ["DexWorkspace/1 DexPlatform/iOS", "ios"],
+  ["DexWorkspace/1 DexPlatform/Android DexMobileTabs/1", "android"],
+  ["DexPlatform/iOS", "web"],
+] as const) {
+  test(`reports ${host} and only applies its own native context`, async ({ app, browser, screen }) => {
+    await browser.addInitScript((value) => {
+      Object.defineProperty(navigator, "userAgent", { value });
+    }, agent);
+    await app.open("/b/default");
+    await expect(screen.getByRole("button", "Bot menu: Dex")).toBeVisible();
+
+    const context = () =>
+      browser.evaluate(() => {
+        const root = document.documentElement;
+        const style = getComputedStyle(root);
+
+        return {
+          host: root.dataset.host,
+          focus: root.getAttribute("data-window-focused"),
+          geometry: [
+            "safe-area-top",
+            "safe-area-right",
+            "safe-area-bottom",
+            "safe-area-left",
+            "keyboard-height",
+          ].map((key) => style.getPropertyValue(`--dex-native-${key}`)),
+        };
+      });
+
+    const send = (name: string, detail: boolean | string | null | Record<string, number>) =>
+      browser.evaluate(
+        (event) => window.dispatchEvent(new CustomEvent(event.name, { detail: event.detail })),
+        {
+          name,
+          detail,
+        },
+      );
+
+    const focus = (detail: boolean | string | null) => send("dex-native-window-focus", detail);
+
+    const geometry = (keyboard: number) =>
+      send("dex-native-geometry", { top: 47, right: 0, bottom: 34, left: 11.5, keyboard });
+
+    const mobile = host === "ios" || host === "android";
+    const empty = ["", "", "", "", ""];
+
+    const paneHeight = () =>
+      browser.evaluate(() => document.querySelector(".dex-pane-body")!.getBoundingClientRect().height);
+
+    const initialHeight = await paneHeight();
+
+    // Older hosts and ordinary browser focus do not establish AppKit key-window state.
+    expect(await context()).toEqual({ host, focus: null, geometry: empty });
+    await focus(true);
+    await geometry(291);
+    const expectedGeometry = mobile ? ["47px", "0px", "34px", "11.5px", "291px"] : empty;
+    await expect
+      .poll(context)
+      .toEqual({ host, focus: host === "macos" ? "true" : null, geometry: expectedGeometry });
+    expect(await paneHeight()).toBe(initialHeight);
+    await send("dex-native-geometry", { top: -2 });
+    await focus("false");
+    expect(await context()).toEqual({
+      host,
+      focus: host === "macos" ? "true" : null,
+      geometry: expectedGeometry,
+    });
+    await focus(false); // Quick Ask can steal key focus without blurring the application.
+    await geometry(0);
+    const afterKeyboard = mobile ? ["47px", "0px", "34px", "11.5px", "0px"] : empty;
+
+    expect(await context()).toEqual({
+      host,
+      focus: host === "macos" ? "false" : null,
+      geometry: afterKeyboard,
+    });
+    await focus(null); // Detached WebView.
+    expect(await context()).toEqual({ host, focus: null, geometry: afterKeyboard });
+  });
+}

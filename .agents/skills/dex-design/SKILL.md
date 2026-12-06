@@ -59,4 +59,11 @@ Read these files before changing any UI:
 - [ ] **Typography & wrapping**: Long CJK + English titles and paths wrap or
   truncate cleanly without clipping or horizontal overflow.
 - [ ] **Edge states & keyboard**: Empty, loading, running, and error states are
-  legible; focus rings and Escape handling work cleanly.
+  legible; focus rings and Escape handling work cleanly. Check focus return,
+  pending saves, and the selected run IDs after a partial Board retry.
+- [ ] **Motion and reach**: Compare reduced motion and 200% zoom. Keep the
+  composer and actions reachable and text selectable. Check real mobile IME
+  and native Quick Ask focus separately from Chromium.
+
+See the [capture and verification matrix](../../../docs/dev/teapot-precision.md#browser-capture)
+for fixture and device coverage.

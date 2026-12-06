@@ -45,6 +45,7 @@ test("applies native shell styles only when the user agent has the native token"
 
   vi.stubGlobal("document", {
     documentElement: {
+      dataset: {},
       classList: {
         toggle: (token: string, enabled: boolean) => {
           if (enabled) classes.add(token);
@@ -79,6 +80,7 @@ test.each([
   vi.stubGlobal("window", { location: new URL(url) });
   vi.stubGlobal("document", {
     documentElement: {
+      dataset: {},
       classList: { toggle: classes.set.bind(classes) },
       style: { setProperty: styles.set.bind(styles) },
     },

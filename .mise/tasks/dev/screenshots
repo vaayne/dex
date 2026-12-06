@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Take seeded UI screenshots: dev:screenshots -- <out-dir> [<before-dir>]"
+#MISE description="Take seeded UI screenshots: dev:screenshots -- [--design] <out-dir> [<before-dir>]"
 #MISE depends=["build:web"]
 set -euo pipefail
 
 root="$(pwd)"
+mode=()
+if [[ "${1:-}" == --design ]]; then
+  mode=(--design)
+  shift
+fi
 out="${1:-$root/apps/web/.screenshots/latest}"
 before="${2:-}"
 mkdir -p "$out"
@@ -17,7 +22,7 @@ data="$(mktemp -d)"
 set -m
 DEX_FAKE_MODEL=1 go run -tags dex_e2e ./cmd/dex serve --host 127.0.0.1 --port "$port" --data-dir "$data" >"$data/server.log" 2>&1 &
 pid=$!
-trap 'kill -- -"$pid" 2>/dev/null || true; rm -rf "$data"' EXIT
+trap 'kill -- -"$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$data"' EXIT
 
 for _ in $(seq 120); do
   curl -fs "http://127.0.0.1:$port/api/bots/default" >/dev/null && break
@@ -28,4 +33,4 @@ curl -fs "http://127.0.0.1:$port/api/bots/default" >/dev/null || { cat "$data/se
 cd apps/web
 # The first run downloads the Chromium that the e2e suite uses; later runs skip it.
 bunx --no-install @e2e-dev/web install chromium
-node scripts/screenshots.mjs "http://127.0.0.1:$port" "$out" $before
+DEX_SCREENSHOT_DATA="$data" node scripts/screenshots.mjs "${mode[@]}" "http://127.0.0.1:$port" "$out" "$before"

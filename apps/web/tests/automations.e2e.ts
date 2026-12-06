@@ -22,7 +22,7 @@ describe("Automation run history", () => {
     await app.open(`/b/${bot.id}/automations`);
     await screen.getByRole("button", "New automation", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "New automation");
-    const name = "Check the release queue";
+    const name = `Check the release queue ${crypto.randomUUID().slice(0, 8)}`;
     const summary = "One release needs a follow-up";
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog
@@ -54,7 +54,13 @@ describe("Automation run history", () => {
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     expect(new URL(await browser.url()).pathname).not.toBe(`/b/${bot.id}/s/${result.sessionId}`);
     await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeVisible();
-    await expect(screen.getByText(/^Follow up on [\s\S]+Run transcript: \/b\//)).toBeVisible();
+
+    const message = browser
+      .locator(".dex-pane-body div.rounded-3xl.whitespace-pre-wrap:not([inert] *)")
+      .filter({ hasText: `Follow up on the ${name} result (changed).` })
+      .filter({ hasText: `Run transcript: /b/${bot.id}/s/${result.sessionId} (run ${result.runId})` });
+
+    await expect(message).toBeVisible();
 
     await app.open(resultPath);
     await screen.getByRole("button", "Done", { exact: true }).tap();

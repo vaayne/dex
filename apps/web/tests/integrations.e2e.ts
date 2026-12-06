@@ -138,7 +138,7 @@ async function createBot(dex: string, name: string, modelId = "echo") {
   return id;
 }
 
-test("keeps Board, Integrations, and Settings in a fixed navigation footer", async ({
+test("keeps Board above Bots and Integrations and Settings in the fixed footer", async ({
   app,
   browser,
   screen,
@@ -147,28 +147,31 @@ test("keeps Board, Integrations, and Settings in a fixed navigation footer", asy
   await browser.setViewport({ width: 1280, height: 360 });
   await app.open("/b/default");
 
-  // Then the footer lists Board, Integrations, and Settings in this order, inside the window.
+  // Board is at the top of the shell; Integrations and Settings stay in the footer.
   const footer = screen.getByRole("navigation", "Workspace", { exact: true });
 
-  await expect(footer.getByRole("link", /^Board/)).toBeVisible();
+  await expect(
+    screen.getByRole("navigation", "Board", { exact: true }).getByRole("link", /^Board/),
+  ).toBeVisible();
 
   const layout = await browser.evaluate(() => {
-    const nav = document.querySelector('aside nav[aria-label="Workspace"]');
-    const bots = document.querySelector('aside nav[aria-label="Bots"]');
+    const sidebar = document.getElementById("desktop-sidebar");
+    const nav = sidebar?.querySelector('nav[aria-label="Workspace"]');
+    const bots = sidebar?.querySelector('nav[aria-label="Bots"]');
+    const board = sidebar?.querySelector('nav[aria-label="Board"]');
 
     return {
       labels: [...(nav?.querySelectorAll("a") ?? [])].map((link) => link.textContent?.trim() ?? ""),
       bottom: nav?.getBoundingClientRect().bottom ?? Infinity,
       height: window.innerHeight,
       botsScroll: bots ? getComputedStyle(bots).overflowY : "",
+      boardAboveBots:
+        (board?.getBoundingClientRect().bottom ?? Infinity) <= (bots?.getBoundingClientRect().top ?? 0),
     };
   });
 
-  expect(layout.labels.map((label) => label.replace(/\d+$/, ""))).toEqual([
-    "Board",
-    "Integrations",
-    "Settings",
-  ]);
+  expect(layout.labels).toEqual(["Integrations", "Settings"]);
+  expect(layout.boardAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);
   expect(layout.botsScroll).toBe("auto");
 
@@ -188,14 +191,14 @@ test("keeps Board, Integrations, and Settings in a fixed navigation footer", asy
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", /^Bot menu/)).toHaveCount(0);
 
-  // When the window is narrow, then the drawer has the same footer.
+  // On a phone the drawer keeps Board separate from the footer too.
   await browser.setViewport({ width: 390, height: 640 });
   await app.open("/b/default");
   await screen.getByRole("button", /^Open navigation/).tap();
 
   const drawer = screen.getByRole("dialog", "Navigation");
 
-  await expect(drawer.getByRole("navigation", "Workspace").getByRole("link", /^Board/)).toBeVisible();
+  await expect(drawer.getByRole("navigation", "Board").getByRole("link", /^Board/)).toBeVisible();
   await expect(drawer.getByRole("link", "Integrations", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("link", "Settings", { exact: true })).toBeVisible();
 
