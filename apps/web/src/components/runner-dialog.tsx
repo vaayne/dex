@@ -10,7 +10,7 @@ import {
 import { useApp } from "../lib/app-state";
 import { refreshRunners } from "../lib/queries";
 import { cn } from "../lib/utils";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { SandboxRunnerFields, useSandboxRunnerForm } from "./runner-sandbox-fields";
 import { SshRunnerFields, useSshRunnerForm } from "./runner-ssh-fields";
 import { Failure, Spinner } from "./feedback";
@@ -173,7 +173,7 @@ export function RunnerDialog({
   }
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title={existing ? `Edit ${existing.name}` : "Add Runner"}
       description={
         existing
@@ -363,6 +363,6 @@ export function RunnerDialog({
         />
       ) : null}
       {mutationError ? <Failure title="Could not save Runner" error={mutationError} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

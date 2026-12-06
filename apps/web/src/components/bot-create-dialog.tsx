@@ -11,7 +11,7 @@ import {
 import { findModel } from "../lib/bot";
 import { runnerOptionLabel } from "../lib/runners";
 import { queryClient } from "../lib/queries";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Field, Input, Select } from "./form";
 import { Button } from "./ui/button";
 import { Failure, Loading } from "./feedback";
@@ -33,9 +33,9 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     />
   ) : (
-    <Modal title="Create bot" onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
+    <AdaptiveOverlay title="Create bot" onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
       {error ? <Failure error={error} /> : <Loading />}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -86,7 +86,7 @@ function CreateForm({
     (fallback.modelId ? findModel(fallback.provider, fallback.modelId, models).label : "None");
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Create bot"
       description="Each bot has its own timeline, instructions and model."
       pending={create.isPending}
@@ -205,6 +205,6 @@ function CreateForm({
         ) : null}
         {create.isError ? <Failure title="Could not create bot" error={create.error} /> : null}
       </form>
-    </Modal>
+    </AdaptiveOverlay>
   );
 }

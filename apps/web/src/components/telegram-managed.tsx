@@ -10,7 +10,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
 import { refreshSettings } from "../lib/queries";
-import { Modal } from "./dialog";
+import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Field, Input } from "./form";
 import { Mono, Note, Section } from "./page";
@@ -53,7 +53,7 @@ function ManagerDialog({ configured, onClose }: { configured: boolean; onClose: 
   });
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Configure Telegram manager"
       description="Enable Bot Management Mode for a dedicated bot in the BotFather Mini App. Do not use this bot as a channel or with another poller or webhook."
       pending={save.isPending}
@@ -103,7 +103,7 @@ function ManagerDialog({ configured, onClose }: { configured: boolean; onClose: 
         </Field>
       </form>
       {save.isError ? <Failure title="Manager not saved" error={save.error} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 
@@ -174,7 +174,7 @@ function SetupDialog({
   }
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title="Create a Telegram bot"
       description={
         replacing
@@ -225,7 +225,7 @@ function SetupDialog({
       )}
       {setup.isError ? <Failure title="Could not read setup status" error={setup.error} /> : null}
       {cancel.isError ? <Failure title="Could not cancel setup" error={cancel.error} /> : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 

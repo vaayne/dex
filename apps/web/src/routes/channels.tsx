@@ -17,7 +17,7 @@ import { errorText, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { WechatChannel } from "../components/wechat-channel";
 import { Confirm } from "../components/confirm";
-import { Modal } from "../components/dialog";
+import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Input, SavedSecret, Select, Textarea } from "../components/form";
 import { Facts, FramedPage, Mono, Note, Panel, Section } from "../components/page";
@@ -403,7 +403,7 @@ function TelegramDialog({
   }
 
   return (
-    <Modal
+    <AdaptiveOverlay
       title={saved ? "Edit Telegram" : "Connect Telegram"}
       description="Create a bot with @BotFather. Save the token, then use a pairing link to allow your account."
       pending={save.isPending}
@@ -497,7 +497,7 @@ function TelegramDialog({
           }
         />
       ) : null}
-    </Modal>
+    </AdaptiveOverlay>
   );
 }
 

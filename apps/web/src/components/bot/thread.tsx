@@ -114,7 +114,10 @@ export function ChildCard({ child }: { child: ChildThread }) {
   return (
     <section
       aria-label={`Child session: ${child.title}`}
-      className="my-2 min-w-0 rounded-md border px-3 py-2 text-sm"
+      className={cn(
+        "my-2 min-w-0 rounded-lg border bg-card px-3.5 py-2.5 text-sm shadow-card transition-colors",
+        state === "running" ? "border-primary/30" : "border-border",
+      )}
     >
       <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="inline-flex min-w-0 items-start gap-2">
