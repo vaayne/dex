@@ -1,4 +1,14 @@
 // Package session owns business receipts and native execution admission.
+//
+// Native admission is the execution authority; a business receipt alone does not prove that
+// input was admitted. Reconcile failed admission and failed receipt writes with the same
+// request ID. This package owns global source deduplication (ReceivedSource) and keeps reply
+// Outbox writes in the settlement transaction. Input and command checks use the queries of the
+// original write transaction; they do not open a new transaction or call the network.
+//
+// Each Session has one delivery gate. Never hold two Session gates, or hold the control writer
+// across a native call. The global receipt gate orders receipt commits and maintenance
+// confirmation.
 package session
 
 import (

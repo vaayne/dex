@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/recally-io/dex/internal/app"
 )
 
@@ -231,7 +231,7 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	d.must(t, http.MethodGet, "/api/bots/"+created.ID+"/sessions/main", nil, &writerMain)
 	gate := t.TempDir()
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/messages", created.ID, writerMain.ID),
-		map[string]string{"id": uuid.NewString(), "text": taskGate(t, gate, "main")}, nil, http.StatusAccepted)
+		map[string]string{"id": uuid.NewV7().String(), "text": taskGate(t, gate, "main")}, nil, http.StatusAccepted)
 	waitTaskFile(t, filepath.Join(gate, "main.output"))
 	got = taskTool(t, d, session, "bot_list", map[string]string{})
 	if err := os.WriteFile(filepath.Join(gate, "main.gate"), nil, 0o600); err != nil {

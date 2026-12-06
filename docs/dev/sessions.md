@@ -34,7 +34,9 @@ session creation, or input creation or settlement. List and detail use the
 same rule. The list excludes Main, dreams, and Sessions with no message. A child
 session is a row with `parentId`. While a session is busy, the list
 adds `lastActivityAt` and `toolStartedAt` from the engine. The web uses them to
-show a stalled hint. Detail does not carry them.
+show a **Stalled** hint: a tool has run for more than 30 minutes, or no tool
+runs and the last activity is more than 5 minutes old. The list checks every
+15 seconds. Detail does not carry them.
 
 The list of a bot also holds the children of its sessions that belong to another
 bot. Such a child has `botId` and `botName`, and its row opens under that bot.
@@ -46,7 +48,7 @@ Channel input enters Main. Separate Web Sessions and dedicated Automation
 transcripts have their own contexts. The composer is available in Main and
 writable Sessions, including children. Archiving a Session keeps its history
 and files and excludes it from empty-session reuse. Main cannot be archived.
-See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
+See [Web routes](../../apps/web/src/main.tsx) and
 [Channel setup](channels.md).
 
 ## Input and replies

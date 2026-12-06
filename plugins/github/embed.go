@@ -1,3 +1,4 @@
+// Package github embeds the built-in GitHub JS plugin package.
 package github
 
 import _ "embed"

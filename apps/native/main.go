@@ -1,3 +1,4 @@
+// Command native runs the Dex desktop and mobile app: the native shell, theme, and workspace selection.
 package main
 
 import (

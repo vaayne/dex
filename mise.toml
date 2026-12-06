@@ -8,6 +8,8 @@ dprint = "0.63.0"
 prek = "0.5.5"
 "aqua:sqlc-dev/sqlc" = "1.31.1"
 "aqua:pressly/goose" = "3.29.0"
+# The check tasks use rg; GitHub runners do not ship it.
+"aqua:BurntSushi/ripgrep" = "16.0.0"
 goreleaser = "2.18.3"
 
 [tasks.install]
@@ -27,6 +29,7 @@ run = [
   "prek validate-config prek.toml",
   "dprint check",
   "mise run check:testpolicy",
+  "mise run check:repo",
   "mise run check:db-drift",
   "mise run check:api-drift",
   "mise run check:plugin-drift",
@@ -41,7 +44,7 @@ depends = ["build:web"]
 run = "go build -o bin/dex ./cmd/dex"
 
 [tasks."hooks:install"]
-description = "Install the prek-managed pre-push hook"
+description = "Install the prek-managed pre-push and commit-msg hooks"
 # Older clones have the pre-commit shim; remove it so commits stay fast.
 run = ["prek uninstall -t pre-commit", "prek install"]
 
