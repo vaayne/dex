@@ -83,7 +83,10 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
         headerTitle="Board"
         title={taskKey}
         eyebrow={
-          <Link className="hover:text-foreground" to="/board">
+          <Link
+            className="inline-flex min-h-9 items-center hover:text-foreground max-sm:min-h-11"
+            to="/board"
+          >
             ← Board
           </Link>
         }
@@ -99,7 +102,10 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
         headerTitle="Board"
         title={taskKey}
         eyebrow={
-          <Link className="hover:text-foreground" to="/board">
+          <Link
+            className="inline-flex min-h-9 items-center hover:text-foreground max-sm:min-h-11"
+            to="/board"
+          >
             ← Board
           </Link>
         }
@@ -161,7 +167,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
       headerTitle="Board"
       title={task.title}
       eyebrow={
-        <Link className="hover:text-foreground" to="/board">
+        <Link className="inline-flex min-h-9 items-center hover:text-foreground max-sm:min-h-11" to="/board">
           ← Board
         </Link>
       }
