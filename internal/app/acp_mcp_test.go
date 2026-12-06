@@ -64,6 +64,32 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 	finishAcpMCP(t, release, d, second)
 }
 
+func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
+	t.Parallel()
+	// Given a Task with text that contains a value in this Bot's Vault.
+	d := startDex(t, t.TempDir(), "")
+	const value = "acp-vault-test-fixture"
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
+		"scope": "agent", "name": "ACP_TEST", "value": value,
+	}, nil)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Fixture " + value}, &task, http.StatusCreated)
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	release := holdAcpMCP(t, project)
+	id := newMachineACPSession(t, d, "", project)
+
+	// When the CLI reads the Task, Dex masks the value before returning the text.
+	turn := d.send(t, id, "Read the fixture")
+	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+	result := callAcpTask(t, client, map[string]any{"id": task.Key})
+	text := acpMCPText(t, result)
+	if result.IsError || strings.Contains(text, value) || !strings.Contains(text, "Fixture [vault:ACP_TEST]") {
+		t.Fatalf("expected a masked Task result: %s", text)
+	}
+	finishAcpMCP(t, release, d, turn)
+}
+
 func TestUserApprovesOneAcpTaskRead(t *testing.T) {
 	t.Parallel()
 	// Given an ACP Session whose Task policy asks the Owner.

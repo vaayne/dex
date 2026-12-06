@@ -19,6 +19,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/recally-io/dex/internal/vault"
 )
 
 const (
@@ -91,8 +92,18 @@ func NewAcpMCP(endpoint string, timeout time.Duration, gate ToolGate, selectTool
 	return a, nil
 }
 
-// Grant binds the bearer and its tool catalog to a claimed turn and its native session kind.
-func (a *AcpMCP) Grant(ctx context.Context, input Input, source TaskContext) ([]AcpMCPServer, func()) {
+// GrantAcpMCP binds the bearer and the Bot's Vault snapshot to a claimed turn.
+func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source TaskContext) ([]AcpMCPServer, func()) {
+	b.mu.Lock()
+	resource := b.resources[source.BotID]
+	b.mu.Unlock()
+	if resource == nil {
+		return nil, func() {}
+	}
+	return a.grant(ctx, input, source, resource.loaded.Vault)
+}
+
+func (a *AcpMCP) grant(ctx context.Context, input Input, source TaskContext, secrets vault.Snapshot) ([]AcpMCPServer, func()) {
 	edit := a.selectTools(input)
 	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	var server *mcp.Server
@@ -109,7 +120,7 @@ func (a *AcpMCP) Grant(ctx context.Context, input Input, source TaskContext) ([]
 			})
 		}
 		server.AddTool(&mcp.Tool{Name: tool.Tool.name, Description: tool.Tool.description, InputSchema: tool.Tool.schema,
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, a.handlerFor(ctx, tool, source))
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, a.handlerFor(ctx, tool, source, secrets))
 	}
 	if server == nil {
 		cancel()
@@ -141,17 +152,17 @@ func (a *AcpMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), acpMCPGrantKey{}, grant.server)))
 }
 
-func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source TaskContext) mcp.ToolHandler {
+func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source TaskContext, secrets vault.Snapshot) mcp.ToolHandler {
 	return func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		// The SDK masks HTTP request cancellation for the MCP versions this bridge uses.
 		text, err := a.call(turnCtx, tool, source, req)
-		result := new(mcp.CallToolResult)
 		if err != nil {
-			result.SetError(err)
-		} else {
-			result.Content = []mcp.Content{&mcp.TextContent{Text: text}}
+			text = err.Error()
 		}
-		return result, nil
+		return &mcp.CallToolResult{
+			IsError: err != nil,
+			Content: []mcp.Content{&mcp.TextContent{Text: secrets.Mask(text)}},
+		}, nil
 	}
 }
 
