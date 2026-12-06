@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -60,6 +62,13 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 	var settled, running, waiting []recoveredInput
 	interrupted := false
 	for _, p := range pending {
+		// An ACP claim can recover its result without replaying the CLI prompt.
+		// A past ACP binding does not change recovery of a later API turn.
+		if _, err := s.q.GetAcpAttempt(ctx, p.ID); err == nil {
+			continue
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		recovered, err := s.engine.RecoveryOutcome(ctx, ref, p.ID)
 		if err != nil {
 			return err

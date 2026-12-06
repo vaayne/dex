@@ -30,7 +30,6 @@ func sessionView(c session.Session) api.Session {
 	out := api.Session{
 		Id: c.ID, Channel: api.SessionChannelWeb, Title: c.Title, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Busy: c.Busy,
 		Cwd: c.Cwd, RunnerId: optional(c.RunnerID), Settings: c.Settings, Main: c.ChannelKey == session.MainKey, ReadOnly: !c.Writable,
-		LockedProvider: optional(c.LockedProvider),
 	}
 	if strings.HasPrefix(c.ChannelKey, "telegram:") {
 		out.Channel = api.SessionChannelTelegram
@@ -136,7 +135,11 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	return api.GetSession200JSONResponse(sessionView(c)), nil
+	out := sessionView(c)
+	if h.Sessions.AcpHandoffHint(ctx, c, botID(ctx)) {
+		out.AcpHandoff = new(true)
+	}
+	return api.GetSession200JSONResponse(out), nil
 }
 
 // message validates a message from the client. The text can be empty when the message has an

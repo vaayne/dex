@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { ChevronDown, Lock, Shield } from "lucide-react";
+import { ChevronDown, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { Session, SessionSettingsInput } from "../api/generated/types.gen";
@@ -40,8 +40,7 @@ export function SessionSettings({
   const [pending, setPending] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
-  const lockedProvider = session.lockedProvider;
-  const provider = lockedProvider || own.provider || settings.bot.provider;
+  const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
   const modes = settings.providers.find((p) => p.id === provider)?.acpModes ?? [];
@@ -75,7 +74,7 @@ export function SessionSettings({
       aria-label="Task settings"
       className="flex min-w-0 items-center gap-0.5 overflow-hidden"
     >
-      {!lockedProvider && !session.main ? (
+      {!session.main ? (
         <>
           <SessionRunner session={session} started={started} />
           <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
@@ -84,7 +83,6 @@ export function SessionSettings({
       <SessionActivity sessionId={session.id} writable={!session.readOnly} />
       <ModelPicker
         side="top"
-        lockedProvider={lockedProvider}
         thinking={{
           value: own.thinkingLevel ?? null,
           defaultValue: settings.bot.thinkingLevel,
@@ -111,7 +109,6 @@ export function SessionSettings({
             disabled={disabled}
             title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
           >
-            {lockedProvider ? <Lock className="size-3 shrink-0 text-muted-foreground" aria-hidden /> : null}
             <span className="truncate">
               {effective.label}
               {effective.model?.reasoning ? ` · ${thinking}` : ""}

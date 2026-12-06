@@ -557,7 +557,7 @@ func botChange(options Options) harness.AgentChange {
 	if options.ACP {
 		return acpChange(options.Model)
 	}
-	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string]()}
+	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.Cleared[durable.CompactionSettings]()}
 	if options.Cwd != "" {
 		change.Cwd = harness.SetTo(options.Cwd)
 	}
@@ -752,7 +752,7 @@ func finishedAnswer(entry durable.EntryRecord) bool {
 		return false
 	}
 	for _, block := range answer.Content {
-		if _, ok := block.(ai.ToolCall); ok {
+		if call, ok := block.(ai.ToolCall); ok && (answer.API != "acp" || answer.StopReason != ai.StopReasonStop || call.Namespace != acpToolNamespace) {
 			return false
 		}
 	}
@@ -761,28 +761,28 @@ func finishedAnswer(entry durable.EntryRecord) bool {
 
 func (a *Bots) checkIdle(ctx context.Context, conversation harness.Conversation) error {
 	_, err := conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
-		live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, conversation.Id())
-		if err != nil {
-			return nil, err
-		}
-		inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, conversation.Id())
-		if err != nil {
-			return nil, err
-		}
-		state, err := durable.DecodeDoc[harness.LiveState](live.Snapshot())
-		if err != nil {
-			return nil, err
-		}
-		queue, err := durable.DecodeDoc[harness.InboxState](inbox.Snapshot())
-		if err != nil {
-			return nil, err
-		}
-		if state.Run != nil || len(queue.Items) > 0 {
-			return nil, ErrBusy
-		}
-		return nil, nil
+		return nil, checkIdleIn(tx, conversation.Id())
 	})
 	return err
+}
+
+func checkIdleIn(tx durable.Tx, id durable.ConversationId) error {
+	live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
+	if err != nil {
+		return err
+	}
+	inbox, err := durable.TxDoc[harness.InboxState](tx, harness.InboxDoc, id)
+	if err != nil {
+		return err
+	}
+	queue, err := durable.DecodeDoc[harness.InboxState](inbox.Snapshot())
+	if err != nil {
+		return err
+	}
+	if live.Has("run") || len(queue.Items) > 0 {
+		return ErrBusy
+	}
+	return nil
 }
 
 func (a *Bots) CheckIdle(ctx context.Context, ref Ref) error {
@@ -871,7 +871,7 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, options 
 		return err
 	}
 	// The user can choose another model after a model error; the continued run uses it.
-	if err := conversation.Configure(ctx, a.botChange(ctx, ref, options)); err != nil {
+	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), ExtensionEdit{}); err != nil {
 		return err
 	}
 	_, err = conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
@@ -902,7 +902,7 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 		return err
 	}
 	// The summary uses the conversation model, so it must be the chat's current choice.
-	if err := conversation.Configure(ctx, a.botChange(ctx, ref, options)); err != nil {
+	if err := configureInput(ctx, conversation, a.botChange(ctx, ref, options), ExtensionEdit{}); err != nil {
 		return err
 	}
 	h, err := a.harness(ctx, ref.BotID)

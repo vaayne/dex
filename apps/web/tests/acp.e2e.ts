@@ -71,7 +71,7 @@ test("the owner selects a Machine for a CLI provider and sees it again when edit
   }
 });
 
-test("the owner changes models, thinking, and mode in a locked CLI session", async ({
+test("the owner changes CLI models and switches to an API model in one session", async ({
   app,
   browser,
   screen,
@@ -137,7 +137,7 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
     throwOnError: true,
   });
 
-  // When the owner sends the first turn with Model A, the session locks to the provider.
+  // When the owner sends the first turn with Model A, Dex starts a CLI session.
   const dir = await mkdtemp(join(tmpdir(), "dex-acp-e2e-"));
 
   try {
@@ -179,12 +179,9 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
 
     // Then the owner can change options without changing the provider or losing the CLI session.
     await picker.tap();
-    await expect(
-      screen.getByText(`Locked to ${name}. Start a new session to switch providers.`),
-    ).toBeVisible();
-    await expect(screen.getByRole("navigation", "Model providers")).toHaveCount(0);
-    await expect(screen.getByRole("option", /^Use default/)).toHaveCount(0);
-    await expect(screen.getByRole("option")).toHaveCount(2);
+    await expect(screen.getByRole("navigation", "Model providers")).toBeVisible();
+    await expect(screen.getByRole("option", /^Use default/)).toBeVisible();
+    await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
     await screen.getByRole("option", "Model B", { exact: true }).tap();
     await expect(picker).toContainText("Model B");
     const thinking = screen.getByRole("region", "Thinking level");
@@ -206,6 +203,31 @@ test("the owner changes models, thinking, and mode in a locked CLI session", asy
     await expect(
       screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
     ).toBeVisible();
+
+    // Switch to an API model and back on the same Session URL.
+    const url = await browser.url();
+    await picker.tap();
+    await screen
+      .getByRole("navigation", "Model providers")
+      .getByRole("button", "faux", { exact: true })
+      .tap();
+    await screen.getByRole("option", "echo", { exact: true }).tap();
+    await expect(picker).toContainText("echo");
+    await screen.getByRole("combobox", "Search models").press("Escape");
+    await expect(mode).toHaveCount(0);
+    await expect(screen.getByRole("button", "Attach files")).toBeVisible();
+    await composer.fill("API turn");
+    await send.tap();
+    await expect(screen.getByText("echo: API turn", { exact: true })).toBeVisible();
+    await picker.tap();
+    await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
+    await screen.getByRole("option", "Model A", { exact: true }).tap();
+    await expect(picker).toContainText("Model A");
+    await screen.getByRole("combobox", "Search models").press("Escape");
+    await expect(
+      screen.getByText("The next message starts a new CLI session with this conversation as context."),
+    ).toBeVisible();
+    await expect(browser).toHaveURL(url);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

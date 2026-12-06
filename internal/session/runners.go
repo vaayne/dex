@@ -86,9 +86,6 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
 		return Session{}, ErrProjectForbidden
 	}
-	if err := requireAcpUnlocked(ctx, q, id); err != nil {
-		return Session{}, err
-	}
 	if runnerID != "" {
 		if err := checkRunner(ctx, q, runnerID); err != nil {
 			return Session{}, err

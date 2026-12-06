@@ -118,8 +118,12 @@ func (s *Service) admitsIn(ctx context.Context, botID, runnerID string, id int64
 		return false, err
 	}
 	bot.RunnerID = runnerID
-	_, err = s.admissionOptions(ctx, s.q, bot, conv)
-	if errors.Is(err, ErrAcpRunner) || errors.Is(err, ErrAcpLocked) {
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return false, err
+	}
+	err = checkConfiguredAcpRunner(ctx, s.q, options)
+	if errors.Is(err, ErrAcpRunner) {
 		return false, nil
 	}
 	return err == nil, err

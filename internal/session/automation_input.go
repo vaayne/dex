@@ -104,8 +104,7 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 	return out, nil
 }
 
-// bindAutomationSession retains the old history when the Runner changes. ACP
-// also needs a new session when the Automation selects a different project.
+// bindAutomationSession retains the old history when the Runner changes.
 func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, in AutomationInput, ranIn string) (sqlc.Session, error) {
 	last, err := q.LastAutomationRunLocation(ctx, conv.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -113,23 +112,12 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Sessi
 	}
 	// Old runs without a stored Runner cannot prove that they ran on this Runner.
 	startNew := err == nil && last.RunnerID != ranIn
-	if !startNew {
-		provider, err := lockedProvider(ctx, q, conv.ID)
+	if !startNew && conv.RunnerID != in.RunnerID {
+		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.RunnerID, ID: conv.ID, BotID: in.BotID})
 		if err != nil {
 			return conv, err
 		}
-		if provider != "" {
-			if last.Cwd == in.Cwd {
-				return conv, nil // Preserve the canonical project and explicit local Runner.
-			}
-			startNew = true
-		} else if conv.RunnerID != in.RunnerID {
-			n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.RunnerID, ID: conv.ID, BotID: in.BotID})
-			if err != nil {
-				return conv, err
-			}
-			startNew = n != 1
-		}
+		startNew = n != 1
 	}
 	if startNew {
 		if err := q.RetireAutomationSession(ctx, sqlc.RetireAutomationSessionParams{ChannelKey: in.ChannelKey + ":" + in.Run.ID, ID: conv.ID}); err != nil {

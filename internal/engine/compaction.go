@@ -75,6 +75,15 @@ func compactText(message ai.Message) (role, text string) {
 			}
 		}
 	case ai.AssistantMessage:
+		if message.API == "acp" {
+			var lines []string
+			for _, block := range acpTextBlocks(message.Content) {
+				if text, ok := block.(ai.TextContent); ok {
+					lines = append(lines, text.Text)
+				}
+			}
+			return "assistant", strings.Join(lines, "\n")
+		}
 		for _, block := range message.Content {
 			if text, ok := block.(ai.TextContent); ok && strings.TrimSpace(text.Text) != "" {
 				return "assistant", strings.TrimSpace(text.Text)

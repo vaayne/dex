@@ -36,9 +36,6 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	if err := requireAcpUnlocked(ctx, s.q, sessionID); err != nil {
-		return err
-	}
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
@@ -56,7 +53,14 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	if err != nil {
 		return err
 	}
-	err = s.engine.Continue(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, requestID, sessionOptions(bot, conv))
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return err
+	}
+	if options.ACP {
+		return ErrAcpAction
+	}
+	err = s.engine.Continue(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, requestID, options)
 	if err == nil {
 		s.signal(sessionID)
 	}
@@ -84,9 +88,6 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	if err := requireAcpUnlocked(ctx, s.q, sessionID); err != nil {
-		return err
-	}
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
@@ -104,6 +105,13 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 	if err != nil {
 		return err
 	}
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return err
+	}
+	if options.ACP {
+		return ErrAcpAction
+	}
 	if requestID != "" {
 		created, err := s.q.CreateCompactReceipt(ctx, sqlc.CreateCompactReceiptParams{ID: requestID, SessionID: sessionID, Instructions: instructions})
 		if err != nil {
@@ -119,7 +127,7 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 			}
 		}
 	}
-	err = s.engine.Compact(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, instructions, requestID, sessionOptions(bot, conv))
+	err = s.engine.Compact(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, instructions, requestID, options)
 	if err == nil {
 		s.signal(sessionID)
 	}

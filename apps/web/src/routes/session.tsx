@@ -354,11 +354,9 @@ function Session({
     models.data?.models,
   );
 
-  const isAcpLocked = Boolean(session.data?.lockedProvider);
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
-
-  const isAcp =
-    isAcpLocked || settings.providers.some((p) => p.id === effectiveModelProvider && p.api === "acp");
+  const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
+  const isAcp = Boolean(acpProvider);
 
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
   const modelReady = model.ok || (!isAcp && fallback.ok);
@@ -449,8 +447,8 @@ function Session({
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
       : (runnerBlock ??
-        (!isAcpLocked && isAcp && effectiveRunner !== "local"
-          ? "Select the local Runner to use a local ACP provider."
+        (acpProvider && effectiveRunner !== (acpProvider.runnerId || "local")
+          ? "Select the Runner that this ACP provider uses."
           : undefined));
 
   const continueRun = useMutation({
@@ -516,6 +514,28 @@ function Session({
   const error = send.error ?? abort.error ?? continueRun.error ?? compact.error ?? fork.error;
   const empty = !hasContext(items);
 
+  const compactCommand: SlashCommand = {
+    name: "compact",
+    args: "[what to keep]",
+    help: "Summarize older messages to free context. Text after the command says what to keep.",
+    // The composer is disabled without an available model, so that case never reaches here.
+    unavailable: empty ? "There is nothing to compact yet." : undefined,
+    run: async (instructions) => {
+      const prior = failedCompact.current;
+
+      const id = prior?.sessionId === sessionId && prior.instructions === instructions ? prior.id : newId();
+      failedCompact.current = { sessionId, instructions, id };
+
+      await compact.mutateAsync({
+        path: { botId, sessionId },
+        body: { id, instructions },
+      });
+      failedCompact.current = null;
+
+      return true;
+    },
+  };
+
   const commands: SlashCommand[] = [
     {
       name: "clear",
@@ -525,27 +545,7 @@ function Session({
       unavailable: empty ? "The context is already empty." : undefined,
       run: (handoff) => clear.submit(handoff),
     },
-    {
-      name: "compact",
-      args: "[what to keep]",
-      help: "Summarize older messages to free context. Text after the command says what to keep.",
-      // The composer is disabled without an available model, so that case never reaches here.
-      unavailable: empty ? "There is nothing to compact yet." : undefined,
-      run: async (instructions) => {
-        const prior = failedCompact.current;
-
-        const id = prior?.sessionId === sessionId && prior.instructions === instructions ? prior.id : newId();
-        failedCompact.current = { sessionId, instructions, id };
-
-        await compact.mutateAsync({
-          path: { botId, sessionId },
-          body: { id, instructions },
-        });
-        failedCompact.current = null;
-
-        return true;
-      },
-    },
+    ...(isAcp ? [] : [compactCommand]),
   ];
 
   async function sendText(
@@ -682,20 +682,22 @@ function Session({
           <Failure title="Could not clear context" error={clear.error} />
         </div>
       ) : null}
+      {isAcp && session.data?.acpHandoff ? (
+        <p className="mb-2 px-2 text-xs text-muted-foreground">
+          The next message starts a new CLI session with this conversation as context.
+        </p>
+      ) : null}
       <Composer
         controls={
           <div className="flex min-w-0 items-center gap-1">
-            {session.data &&
-              (session.data.main && !isAcp && !own?.modelId ? (
-                <SessionActivity sessionId={session.data.id} writable={!session.data.readOnly} />
-              ) : (
-                <SessionSettings session={session.data} settings={settings} started={!blank} />
-              ))}
+            {session.data ? (
+              <SessionSettings session={session.data} settings={settings} started={!blank} />
+            ) : null}
           </div>
         }
-        commands={isAcpLocked ? undefined : commands}
+        commands={commands}
         fix={
-          modelReady || isAcpLocked ? null : settings.providers.length ? (
+          modelReady ? null : settings.providers.length ? (
             <ModelPicker
               trigger={
                 <button type="button" className="font-medium text-primary underline">
@@ -797,12 +799,12 @@ function Session({
           notifications={state.notifications?.entries}
           running={running}
           retry={retryText}
-          canRetry={!readOnly && !isAcpLocked && !reason && !pending}
+          canRetry={!readOnly && !isAcp && !reason && !pending}
           memory={memory}
           queuedActions={readOnly ? undefined : queuedActions}
-          messageActions={readOnly || isAcpLocked ? undefined : messageActions}
+          messageActions={readOnly ? undefined : messageActions}
         />
-        {state.retry && !isAcpLocked ? <RetryNotice retry={state.retry} /> : null}
+        {state.retry && !isAcp ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&
         !items.some((item) => item.kind === "tool" && item.status === "running") &&
@@ -829,11 +831,7 @@ function Session({
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
       {readOnly && session.data ? (
         <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
-          {isAcpLocked ? (
-            <SessionSettings session={session.data} settings={settings} started />
-          ) : (
-            <SessionActivity sessionId={session.data.id} writable={false} />
-          )}
+          <SessionActivity sessionId={session.data.id} writable={false} />
         </div>
       ) : null}
       <ThreadContext.Provider value={threads}>

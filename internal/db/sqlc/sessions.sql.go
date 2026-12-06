@@ -401,7 +401,6 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND s.parent_request_id IS NOT NULL
     AND c.parent_id IS NOT NULL AND c.execution_id IS NOT NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
-    AND NOT EXISTS (SELECT 1 FROM acp_bindings b WHERE b.session_id = c.id)
 ORDER BY c.id
 `
 

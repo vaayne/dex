@@ -663,7 +663,8 @@ func TestAcpProjectionThroughBots(t *testing.T) {
 	started, release := make(chan Ref, 1), make(chan struct{})
 	a := coreEngine(t, Config{
 		FallbackModel: func(context.Context, string) ModelRef { return coreOptions("echo").Model },
-		AcpTurn: func(ctx context.Context, ref Ref, requestID string, stream AcpStream) (string, string) {
+		AcpTurn: func(ctx context.Context, request AcpRequest, stream AcpStream) (string, string) {
+			ref, requestID := request.Ref, request.RequestID
 			wait := func() bool {
 				select {
 				case <-release:

@@ -46,6 +46,8 @@ type Options struct {
 	Model         ModelRef
 	ThinkingLevel string
 	Instructions  string
+	RunnerID      string
+	AcpMode       string
 }
 type Attachment struct {
 	ID       string `json:"id"`
@@ -98,8 +100,9 @@ type inputMetadata struct {
 	Source      string       `json:"source"`
 	Attachments []Attachment `json:"attachments"`
 	// Keep the saved metadata key for the labels of old inputs.
-	Title  string `json:"taskTitle,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Title  string     `json:"taskTitle,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+	ACP    *AcpTarget `json:"acp,omitempty"`
 }
 type Outcome struct {
 	Status, Answer, Reason string
@@ -142,7 +145,7 @@ type Config struct {
 	AcpTimeout      time.Duration
 	AcpRunners      *runner.Runners
 	// AcpTurn runs or recovers the claimed ACP turn for one admitted request.
-	AcpTurn func(ctx context.Context, ref Ref, requestID string, stream AcpStream) (answer, failure string)
+	AcpTurn func(ctx context.Context, request AcpRequest, stream AcpStream) (answer, failure string)
 	// Extensions supplies application extensions at bot open and reload. ctx ends with the open.
 	Extensions func(ctx context.Context, rt ExtensionRuntime) ExtensionSet
 	// InputExtensions selects application extensions before each fresh admission.

@@ -34,6 +34,7 @@ var (
 	errAcpPermission = errors.New("ACP permission denied")
 	errAcpVersion    = errors.New("unsupported ACP protocol or capabilities")
 	errAcpChoice     = errors.New("ACP option is not available")
+	errAcpCreation   = "ACP session creation was not confirmed. Send a new message to try again."
 )
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
@@ -101,7 +102,7 @@ type AcpStream struct {
 // calling PromptAcp. Creation and process records must be durable before use.
 func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, stream AcpStream, setGroup func(context.Context, int, int) error, claimCreation func(context.Context) error, confirmCreation func(context.Context, string) error) (answer, failure string) {
 	if binding.ExternalID == "" && binding.CreationStarted {
-		return "", "ACP session creation was not confirmed. Start a new session."
+		return "", errAcpCreation
 	}
 	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
 	var launcher acpLauncher
@@ -118,7 +119,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if old := binding.ProcessGroup; old != 0 {
 			if acpproc.GroupExists(old) {
-				return "", acpPreviousProcess
+				return "", AcpPreviousProcess
 			}
 			if err := setGroup(ctx, old, 0); err != nil {
 				return "", "Could not clear the previous ACP process record."
@@ -183,9 +184,9 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
 			if acpErrorCode(err) == -32000 {
-				return "", acpLoginMessage(remote) + " Then start a new Dex Session."
+				return "", acpLoginMessage(remote) + " Then send a new message."
 			}
-			return "", acpFailure(err, "ACP session creation was not confirmed. Start a new session.")
+			return "", acpFailure(err, errAcpCreation)
 		}
 		if err := confirmCreation(ctx, session.ID); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
@@ -208,7 +209,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			return "", acpFailure(err, "The CLI could not resume the new ACP session.") + " No prompt was sent."
 		}
 		if acpErrorCode(err) == -32002 {
-			return "", "The CLI could not find the original ACP session. Start a new session."
+			return "", "The CLI could not find the original ACP session. Send a new message to try again."
 		}
 		return "", acpFailure(err, "The CLI could not resume the original ACP session. No replacement was created.")
 	}

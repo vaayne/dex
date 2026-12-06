@@ -154,6 +154,11 @@ func metadata(value any) inputMetadata {
 	m := inputMetadata{RequestID: text("requestId"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle")}
 	flag, _ := obj.Get("hasTask")
 	m.HasTask, _ = flag.(bool)
+	if raw, ok := obj.Get("acp"); ok {
+		if target, err := durable.FromJsonValue[AcpTarget](raw); err == nil {
+			m.ACP = &target
+		}
+	}
 	raw, _ := obj.Get("attachments")
 	if list, ok := raw.([]any); ok {
 		for _, v := range list {

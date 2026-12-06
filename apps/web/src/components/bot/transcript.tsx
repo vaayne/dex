@@ -972,10 +972,11 @@ export function Transcript({
   queuedActions?: QueuedActions;
   messageActions?: MessageActions;
 }) {
-  // An answer that called tools shares its entry with the tool items. A fork after it would copy
-  // calls whose results never come.
-  const withTools = new Set(
-    items.flatMap((item) => (item.kind === "tool" && item.entryId ? [item.entryId] : [])),
+  // CLI tool records use Dex's acp: ID prefix. Only native tool calls require a later result.
+  const withNativeCalls = new Set(
+    items.flatMap((item) =>
+      item.kind === "tool" && item.entryId && !item.id.startsWith("acp:") ? [item.entryId] : [],
+    ),
   );
 
   const threads = childThreads(items);
@@ -1004,7 +1005,7 @@ export function Transcript({
         canRetry={canRetry && retryable(items, block.index)}
         queuedActions={queuedActions}
         actions={messageActions}
-        forkable={!!block.item.entryId && !withTools.has(block.item.entryId)}
+        forkable={!!block.item.entryId && !withNativeCalls.has(block.item.entryId)}
         ending={!nextItem || isTurnStart(nextItem)}
       />
     );
