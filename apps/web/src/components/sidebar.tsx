@@ -3,11 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
-import {
-  getSettingsOptions,
-  listBotsOptions,
-  listSessionsOptions,
-} from "../api/generated/@tanstack/react-query.gen";
+import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
@@ -236,13 +232,7 @@ export function Sidebar({
       >
         {(bots.data?.bots ?? []).map((bot) => (
           <BotContext.Provider key={bot.id} value={bot.id!}>
-            <BotGroup
-              bot={bot}
-              path={path}
-              status={statuses.get(bot.id!)}
-              open={bot.id === openBot}
-              compact={compact}
-            />
+            <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
           </BotContext.Provider>
         ))}
         <button
@@ -415,102 +405,52 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
   );
 }
 
-const maxInlineSessions = 3;
-
 function BotGroup({
   bot,
-  path,
   status,
   open,
   compact,
 }: {
   bot: Bot;
-  path: string;
   status: BotStatus;
   open: boolean;
   compact: boolean;
 }) {
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
-  const botId = bot.id!;
-  const activeSession = path.match(/^\/b\/[^/]+\/s\/([^/]+)/)?.[1];
-
-  const sessions = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    enabled: open && !compact,
-  });
-
-  const recentSessions = (sessions.data?.sessions ?? []).filter((s) => !s.archivedAt && !s.main);
-  const shownSessions = recentSessions.slice(0, maxInlineSessions);
 
   const label = [bot.name, dirty ? "instructions draft" : "", status ? statusLabel[status] : ""]
     .filter(Boolean)
     .join(", ");
 
   return (
-    <div className={cn("flex flex-col", compact && "items-center")}>
-      <Link
-        to="/b/$botId"
-        params={{ botId }}
-        aria-current={open && !activeSession ? "page" : undefined}
-        aria-label={label}
-        title={label}
-        className={cn(
-          "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
-          current,
-          open ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
-          compact && "relative size-9 justify-center p-0",
-        )}
-      >
-        <BotAvatar bot={bot} className={compact ? "size-6 rounded-md text-xs" : "size-5 text-xs"} />
-        {compact ? null : <span className="min-w-0 flex-1 truncate">{bot.name}</span>}
-        {status ? (
-          <span
-            role="img"
-            aria-label={statusLabel[status]}
-            title={statusLabel[status]}
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              compact && "absolute top-1 right-1",
-              status === "needs" ? "bg-orange" : "bg-primary",
-            )}
-          />
-        ) : null}
-      </Link>
-      {open && !compact && shownSessions.length > 0 ? (
-        <div className="mt-0.5 mb-1 ml-4 flex flex-col gap-0.5 border-l border-border pl-2">
-          {shownSessions.map((session) => {
-            const sid = String(session.id);
-            const isCurrent = activeSession === sid;
-            const title = session.title?.trim() || `Session #${sid}`;
-
-            return (
-              <Link
-                key={sid}
-                to="/b/$botId/s/$sessionId"
-                params={{ botId, sessionId: sid }}
-                aria-current={isCurrent ? "page" : undefined}
-                title={title}
-                className={cn(
-                  "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
-                  current,
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">{title}</span>
-              </Link>
-            );
-          })}
-          {recentSessions.length > maxInlineSessions ? (
-            <Link
-              to="/b/$botId/sessions"
-              params={{ botId }}
-              className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              All sessions ({recentSessions.length})
-            </Link>
-          ) : null}
-        </div>
+    <Link
+      to="/b/$botId"
+      params={{ botId: bot.id! }}
+      aria-current={open ? "page" : undefined}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
+        current,
+        open ? "font-semibold" : "font-medium text-muted-foreground",
+        compact && "relative size-9 justify-center p-0",
+      )}
+    >
+      <BotAvatar bot={bot} className={compact ? "size-6 rounded-md text-xs" : "size-5 text-xs"} />
+      {compact ? null : <span className="min-w-0 flex-1 truncate">{bot.name}</span>}
+      {status ? (
+        <span
+          role="img"
+          aria-label={statusLabel[status]}
+          title={statusLabel[status]}
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            compact && "absolute top-1 right-1",
+            status === "needs" ? "bg-orange" : "bg-primary",
+          )}
+        />
       ) : null}
-    </div>
+    </Link>
   );
 }
