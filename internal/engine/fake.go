@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 
 func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry"} {
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
 	}
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000})
@@ -44,6 +45,19 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 				return ai.AssistantMessage{}, err
 			}
 			return fakeText(strings.Join(pattern.FindAllString(string(body), -1), ",")), nil
+		case "tool-names":
+			names := map[string]bool{}
+			for _, message := range t.Messages() {
+				if system, ok := message.(ai.SystemMessage); ok {
+					for _, tool := range system.ToolsRemoved {
+						delete(names, tool.Name)
+					}
+					for _, tool := range system.ToolsAdded {
+						names[tool.Name] = true
+					}
+				}
+			}
+			return fakeText(strings.Join(slices.Sorted(maps.Keys(names)), ",")), nil
 		case "context":
 			users := []ai.UserContent{}
 			for _, message := range t.Messages() {

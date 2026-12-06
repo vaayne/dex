@@ -20,6 +20,7 @@ type ExtensionRuntime struct {
 	BotID, BotDir string
 	Environment   func(context.Context, int64) (ToolEnvironment, error)
 	Secrets       vault.Snapshot
+	AcpTools      AcpTools
 }
 
 type ToolEnvironment struct {

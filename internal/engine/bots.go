@@ -45,6 +45,7 @@ type botResources struct {
 	loaded    *loadedExtensions
 	execStamp string
 	envs      *environments
+	acp       acpCatalog
 	// plugins names the installed plugin extensions of the Bot.
 	plugins []string
 }
@@ -442,10 +443,11 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		return nil, err
 	}
 	registry := harness.CreateRegistry()
+	acpTools := make(AcpTools)
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
-		codingTools(session, a.config.BashTimeout, loaded.Vault), vaultExtension(botID, loaded.Vault),
-		a.memory.Extension(botID, func(ctx context.Context, id durable.ConversationId) (string, error) {
+		codingTools(session, a.config.BashTimeout, loaded.Vault), vaultExtension(botID, loaded.Vault, acpTools),
+		a.memory.Extension(botID, acpTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
 		}), files.skillExtension(), durablecode.CreateExtension(durablecode.ToolOptions{Sandbox: a.codeSandbox, Models: new(false)}),
 		loaded.Extension, {Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
@@ -455,7 +457,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	var app ExtensionSet
 	if a.config.Extensions != nil {
 		app = a.config.Extensions(ctx, ExtensionRuntime{
-			BotID: botID, BotDir: dir, Secrets: loaded.Vault,
+			BotID: botID, BotDir: dir, Secrets: loaded.Vault, AcpTools: acpTools,
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
 				s, err := envs.session(ctx, id)
 				return ToolEnvironment{ID: s.ID, Vars: s.Vars, Inherit: s.Inherit, Handle: s.Handle}, err
@@ -467,6 +469,10 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err != nil {
 		return nil, err
 	}
+	if err := acpTools.compile(); err != nil {
+		return nil, err
+	}
+	acp := acpCatalog{tools: acpTools, defaults: extensions, registry: registry.Snapshot()}
 	store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
 	if err != nil {
 		return nil, err
@@ -507,7 +513,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err != nil {
 		return nil, err
 	}
-	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs, plugins: plugins}, nil
+	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs, acp: acp, plugins: plugins}, nil
 }
 
 // Withdrawal and abort marks commit before the paused Harness can run saved work.

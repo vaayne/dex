@@ -148,7 +148,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					}
 					return tools.StartProcess(ctx, source, args)
 				}),
-			engine.JSONTool(runtime.BotID, "process_list", "List active and recent Processes in this session, with output files and exit status when available. Use file tools to read the output.", engine.ObjectSchema(nil, map[string]any{}), tools.ListProcesses != nil,
+			engine.NewContextJSONTool("process_list", "List active and recent Processes in this session, with output files and exit status when available. Use file tools to read the output.", engine.ObjectSchema(nil, map[string]any{}), tools.ListProcesses != nil,
 				func(ctx context.Context, source engine.TaskContext, _ struct{}) (struct {
 					Processes []ProcessInfo `json:"processes"`
 				}, error) {
@@ -156,16 +156,16 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					return struct {
 						Processes []ProcessInfo `json:"processes"`
 					}{Processes: list}, err
-				}),
-			engine.JSONTool(runtime.BotID, "process_stop", "Stop a Process in this session without a wake-up. Send SIGTERM, then SIGKILL after 5 seconds if needed.",
+				}).AcpNative(runtime.BotID, runtime.AcpTools, true),
+			engine.NewContextJSONTool("process_stop", "Stop a Process in this session without a wake-up. Send SIGTERM, then SIGKILL after 5 seconds if needed.",
 				engine.ObjectSchema([]string{"id"}, map[string]any{
 					"id": map[string]any{"type": "string", "minLength": 1, "description": "ID from process_start or process_list."},
 				}), tools.StopProcess != nil, func(ctx context.Context, source engine.TaskContext, args struct {
 					ID string `json:"id"`
 				}) (ProcessInfo, error) {
 					return tools.StopProcess(ctx, source, args.ID)
-				}),
-			engine.JSONTool(runtime.BotID, "monitor_list", "List scheduled and check Monitors in this session.",
+				}).AcpNative(runtime.BotID, runtime.AcpTools, false),
+			engine.NewContextJSONTool("monitor_list", "List scheduled and check Monitors in this session.",
 				engine.ObjectSchema([]string{}, map[string]any{}), tools.List != nil, func(ctx context.Context, source engine.TaskContext, _ struct{}) (struct {
 					Monitors []MonitorInfo `json:"monitors"`
 				}, error) {
@@ -173,15 +173,15 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					return struct {
 						Monitors []MonitorInfo `json:"monitors"`
 					}{Monitors: list}, err
-				}),
-			engine.JSONTool(runtime.BotID, "monitor_cancel", "Cancel a scheduled or check Monitor in this session.",
+				}).AcpNative(runtime.BotID, runtime.AcpTools, true),
+			engine.NewContextJSONTool("monitor_cancel", "Cancel a scheduled or check Monitor in this session.",
 				engine.ObjectSchema([]string{"id"}, map[string]any{
 					"id": map[string]any{"type": "string", "minLength": 1, "description": "ID from monitor_set or monitor_list."},
 				}), tools.Cancel != nil, func(ctx context.Context, source engine.TaskContext, args struct {
 					ID string `json:"id"`
 				}) (MonitorInfo, error) {
 					return tools.Cancel(ctx, source, args.ID)
-				}),
+				}).AcpNative(runtime.BotID, runtime.AcpTools, false),
 		},
 	}
 }

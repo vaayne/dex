@@ -60,7 +60,7 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 		}}
 		outbox := OutboxTools{NotifyUser: service.ToolNotifyUser, ReportParent: report}
 		return engine.ExtensionSet{
-			Before:   map[string][]*engine.Extension{"vault": {Extension(id, handlers), ReadExtension(id, handlers)}},
+			Before:   map[string][]*engine.Extension{"vault": {Extension(id, nil, handlers), ReadExtension(id, nil, handlers)}},
 			Optional: []*engine.Extension{OutboxExtension(id, outbox), ChildOutboxExtension(id, outbox), DreamMessageExtension(id, service.ToolReadDreamMessage)},
 		}
 	}, InputExtensions: func(input engine.Input) engine.ExtensionEdit {
