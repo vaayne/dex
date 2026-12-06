@@ -61,6 +61,8 @@ type Config struct {
 	FakeModel bool
 	// AcpTimeout limits one local CLI turn. Zero uses the engine default.
 	AcpTimeout time.Duration
+	// AcpMCPURL is the local server endpoint for ACP tools. An embedded App has no endpoint.
+	AcpMCPURL string
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string
 	// SkillCatalogURL and McpRegistryURL set catalog origins for tests.
@@ -238,6 +240,18 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	// The plugin host starts after the engine. A Bot opens only after Start returns.
 	var pluginHost *pluginhost.Service
+	gate := toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions })
+	var acpMCP *engine.AcpMCP
+	if cfg.AcpMCPURL != "" {
+		acpMCP, err = engine.NewAcpMCP(cfg.AcpMCPURL, cfg.AcpTimeout, gate, inputExtensions,
+			engine.AcpReadTool{Tool: tasktools.ReadTool(taskTools), Extensions: []string{"tasks", "child-tasks"}},
+		)
+		if err != nil {
+			cancel()
+			jobs.Close()
+			return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
+		}
+	}
 	native, err := engine.New(engine.Config{
 		MCPServers: engine.NewMCPStore(conn),
 		Vault:      secrets,
@@ -316,7 +330,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		},
 		InputExtensions:   inputExtensions,
 		HideToolArguments: pairing.IsChannelTool,
-		ToolGate:          toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions }),
+		ToolGate:          gate,
 		FallbackModel: func(ctx context.Context, botID string) engine.ModelRef {
 			row, err := q.GetBot(ctx, botID)
 			if err != nil {
@@ -536,7 +550,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		forRunnerBots(runCtx, id, func(botID string) { native.MarkRestorable(runCtx, botID) })
 		sessions.RetryNow()
 	})
+	sessions.ConfigureAcpMCP(acpMCP)
 	a.handler = server.New(server.Config{
+		AcpMCP:          acpMCP,
 		WebHandler:      cfg.WebHandler,
 		ChannelWebhooks: http.HandlerFunc(bots.webhook),
 		Pairing:         pairings,

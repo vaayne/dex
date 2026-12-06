@@ -124,6 +124,7 @@ const titleLength = 60
 type Service struct {
 	q                    *sqlc.Queries
 	engine               *engine.Bots
+	acpMCP               *engine.AcpMCP
 	now                  func() time.Time
 	notify               func(origin string)
 	publishArtifact      func(context.Context, engine.TaskContext, string) (PublishedArtifact, error)

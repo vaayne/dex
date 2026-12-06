@@ -71,13 +71,43 @@ func (c ToolCall) SetCwd(ctx context.Context, path string) error {
 
 // JSONTool binds a typed operation to its source input and encodes the result.
 func JSONTool[A, R any](botID, name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) *durable.ToolRegistration {
-	return &durable.ToolRegistration{
-		Name: name, Description: description, Parameters: schema, Replay: durable.ReplaySafe,
-		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-			if !present {
-				return durable.ToolExecutionResult{}, errors.New("session service is unavailable")
+	return NewContextJSONTool(name, description, schema, present, invoke).Native(botID)
+}
+
+// ContextJSONTool is a JSON tool that needs only the trusted context of its input.
+type ContextJSONTool struct {
+	name, description string
+	schema            map[string]any
+	decode            func(any) (func(context.Context, TaskContext) (string, error), error)
+}
+
+// NewContextJSONTool binds a typed handler for native and explicitly allowed ACP calls.
+func NewContextJSONTool[A, R any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) ContextJSONTool {
+	return ContextJSONTool{name: name, description: description, schema: schema, decode: func(raw any) (func(context.Context, TaskContext) (string, error), error) {
+		if !present {
+			return nil, errors.New("session service is unavailable")
+		}
+		args, err := durable.FromJsonValue[A](raw)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, source TaskContext) (string, error) {
+			result, err := invoke(ctx, source, args)
+			if err != nil {
+				return "", err
 			}
-			args, err := durable.FromJsonValue[A](raw)
+			data, err := json.Marshal(result)
+			return string(data), err
+		}, nil
+	}}
+}
+
+// Native registers this tool with the native engine.
+func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
+	return &durable.ToolRegistration{
+		Name: t.name, Description: t.description, Parameters: t.schema, Replay: durable.ReplaySafe,
+		Execute: func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+			invoke, err := t.decode(raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -86,15 +116,11 @@ func JSONTool[A, R any](botID, name, description string, schema map[string]any, 
 				return durable.ToolExecutionResult{}, err
 			}
 			source := TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}
-			result, err := invoke(ctx, source, args)
+			text, err := invoke(ctx, source)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			data, err := json.Marshal(result)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: string(data)}}}, nil
+			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}}, nil
 		},
 	}
 }

@@ -44,6 +44,7 @@ type AcpBinding struct {
 	remote                                 *remoteAcpLauncher
 	CreationStarted                        bool
 	ProcessGroup                           int
+	MCPServers                             []AcpMCPServer
 }
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
@@ -132,7 +133,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		launcher = local
 	}
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.config.AcpTimeout, 30*time.Minute))
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.config.AcpTimeout, acpDefaultTimeout))
 	defer cancel()
 	proc, err := launcher.start(ctx, binding)
 	if err != nil {
@@ -173,7 +174,11 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	if err := p.initialize(); err != nil {
 		return "", acpFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.")
 	}
-	params := map[string]any{"cwd": binding.Cwd, "mcpServers": []any{}}
+	servers := binding.MCPServers
+	if remote || servers == nil {
+		servers = []AcpMCPServer{}
+	}
+	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}
 	id := binding.ExternalID
 	creating := id == ""
 	nextID := 2

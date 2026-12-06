@@ -170,20 +170,33 @@ func ChildTaskExtension(botID string, handlers TaskTools) *durable.Extension {
 	return taskExtension(botID, handlers, true)
 }
 
+func taskIDSchema() map[string]any {
+	return map[string]any{"type": "string", "minLength": 1, "description": "A Task UUID or key such as T-42."}
+}
+
+func taskEnum(values ...string) map[string]any {
+	return map[string]any{"type": "string", "enum": values}
+}
+
+// ReadTool supplies the same handler and schema to native and ACP tool calls.
+func ReadTool(handlers TaskTools) engine.ContextJSONTool {
+	return engine.NewContextJSONTool("task_read", "Read Task details and Timeline entries. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. Use includeUpstream for a compact read of the direct parent and dependencies. External entries have no text.",
+		engine.ObjectSchema([]string{"id"}, map[string]any{
+			"includeUpstream": map[string]any{"type": "boolean"},
+			"id":              taskIDSchema(), "afterSeq": map[string]any{"type": "integer", "minimum": 0},
+			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+			"tags":  map[string]any{"type": "array", "items": taskEnum("brief", "decision", "handoff", "update")},
+		}), handlers.Read != nil, handlers.Read)
+}
+
 func taskExtension(botID string, handlers TaskTools, child bool) *durable.Extension {
 	str := map[string]any{"type": "string", "minLength": 1}
-	id := map[string]any{"type": "string", "minLength": 1, "description": "A Task UUID or key such as T-42."}
-	enum := func(values ...string) map[string]any { return map[string]any{"type": "string", "enum": values} }
+	id := taskIDSchema()
+	enum := taskEnum
 	statuses := []string{"backlog", "ready", "in_progress", "in_review", "done", "cancelled"}
 	tags := enum("brief", "decision", "handoff", "update")
 	tools := []*durable.ToolRegistration{
-		engine.JSONTool(botID, "task_read", "Read Task details and Timeline entries. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. Use includeUpstream for a compact read of the direct parent and dependencies. External entries have no text.",
-			engine.ObjectSchema([]string{"id"}, map[string]any{
-				"includeUpstream": map[string]any{"type": "boolean"},
-				"id":              id, "afterSeq": map[string]any{"type": "integer", "minimum": 0},
-				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
-				"tags":  map[string]any{"type": "array", "items": tags},
-			}), handlers.Read != nil, handlers.Read),
+		ReadTool(handlers).Native(botID),
 		engine.JSONTool(botID, "task_post", "Add a Timeline entry to a Task on a user turn, Task wake, or child Session result. The default kind is note. Use kind artifact for a Task deliverable note or reference. To publish a file for the entry, use notify_user with path and publishOnly=true.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post),
 	}

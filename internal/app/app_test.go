@@ -21,6 +21,7 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/mcptest"
 	"github.com/recally-io/dex/internal/runner/runnertest"
 	"github.com/recally-io/dex/plugins/builtin"
@@ -39,6 +40,13 @@ type dex struct {
 
 func TestMain(m *testing.M) {
 	runnertest.DispatchHelperMain()
+	if len(os.Args) == 2 && os.Args[1] == engine.AcpMCPBridge {
+		if err := engine.RunAcpMCPBridge(context.Background(), os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	// The tests start this binary as a stdio MCP server; see mcpServer.
 	if dir := os.Getenv("DEX_TEST_MCP_DIR"); dir != "" {
 		if err := (&mcptest.Server{Dir: dir, Prefix: os.Getenv("DEX_TEST_MCP_PREFIX"),
@@ -74,11 +82,16 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 		// As in cmd/dex.
 		cfg.BuiltinPlugins = builtin.Packages()
 	}
+	srv := httptest.NewUnstartedServer(nil)
+	cfg.AcpMCPURL = "http://" + srv.Listener.Addr().String() + engine.AcpMCPPath
 	a, err := app.Start(t.Context(), cfg)
 	if err != nil {
+		srv.Close()
 		t.Fatal(err)
 	}
-	d := &dex{app: a, srv: httptest.NewServer(a.Handler())}
+	srv.Config.Handler = a.Handler()
+	srv.Start()
+	d := &dex{app: a, srv: srv}
 	t.Cleanup(d.stop)
 	return d
 }
