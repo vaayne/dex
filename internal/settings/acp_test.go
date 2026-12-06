@@ -111,7 +111,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private
 	}
 
 	// Then replacing only the command runs discovery again and shows the cause of failures.
-	const upgrade = "The CLI must support ACP v2. Update the CLI or its ACP adapter."
+	const upgrade = "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."
 	for _, test := range []struct{ command, want string }{
 		{bad, upgrade}, {unsupported, upgrade}, {login, "Log in to the CLI on the Dex host."}, {missing, "executable"},
 	} {

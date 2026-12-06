@@ -35,7 +35,11 @@ permission() {
     *) exit 1 ;;
   esac
 }
-created=
+created= resumed=
+model=one thinking=low mode=default
+v1Session() {
+  printf '"result":{"sessionId":"fixture-session","configOptions":[{"id":"model","type":"select","currentValue":"%s","options":[{"value":"one"},{"value":"two"}]},{"id":"thought_level","type":"select","currentValue":"%s","options":[{"value":"low"},{"value":"high"}]},{"id":"mode","type":"select","currentValue":"%s","options":[{"value":"default"},{"value":"plan"}]}]}' "$model" "$thinking" "$mode"
+}
 while IFS= read -r request; do
   request_id=${request#*'"id":'}
   request_id=${request_id%%,*}
@@ -46,20 +50,43 @@ while IFS= read -r request; do
       reply '{"jsonrpc":"1.0"}'
       if [ -e legacy ]; then
         reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+      elif [ -e v1 ]; then
+        case "$request" in *'"protocolVersion":2'*) ;; *) exit 1 ;; esac
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}'
       else
         reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
       fi ;;
     *'"method":"session/new"'*)
       [ ! -e saved-session ]
       created=yes
+      if [ -e v1 ]; then
+        response "$(v1Session)"
+        continue
+      fi
       reply '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}}'
       if [ -e new-busy ]; then
         update '{"sessionUpdate":"state_update","state":"running"}'
       fi ;;
-    *'"method":"session/set_config_option"'*'"type":"id"'*'"value":"two"'*)
-      response '"error":{"code":-32602,"message":"fixture rejected the selection"}' ;;
+    *'"method":"session/set_config_option"'*'"sessionId":"fixture-session"'*'"type":"id"'*)
+      if [ -e v1 ]; then
+        case "$request" in
+          *'"configId":"model"'*'"value":"two"'*) model=two ;;
+          *'"configId":"thought_level"'*'"value":"high"'*) thinking=high ;;
+          *'"configId":"mode"'*'"value":"plan"'*) mode=plan ;;
+          *) exit 1 ;;
+        esac
+        response "$(v1Session)"
+      else
+        response '"error":{"code":-32602,"message":"fixture rejected the selection"}'
+      fi ;;
     *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
+      if [ -e v1 ]; then
+        [ -z "$created" ] && [ -e saved-session ] || exit 1
+        resumed=yes
+        response "$(v1Session)"
+        continue
+      fi
       if [ -n "$created" ]; then
         if [ -e new-resume-failure ]; then
           response '"error":{"code":-32002,"message":"fixture rejected resume"}'
@@ -86,6 +113,23 @@ while IFS= read -r request; do
       fi ;;
     *'"method":"session/prompt"'*)
       : > prompted
+      if [ -e v1 ]; then
+        case "$request" in *'"sessionId":"fixture-session"'*) ;; *) exit 1 ;; esac
+        [ -n "$created$resumed" ] || exit 1
+        update '{"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
+        case "$request" in
+          *'"text":"rpc-error"'*)
+            response '"error":{"code":-32603,"message":"private execution detail"}'
+            continue ;;
+        esac
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Project inspected"}}]}'
+        update '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Inspecting "}}'
+        update '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"the project"}}'
+        update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"fixture "}}'
+        printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s: %s %s %s"}}}}\n' "${created:+new}${resumed:+resumed}" "$model" "$thinking" "$mode"
+        response '"result":{"stopReason":"end_turn"}'
+        continue
+      fi
       case "$request" in
         *'"text":"snapshot"'*) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
         *'"text":"rejected"'*)
@@ -240,6 +284,7 @@ func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, response string
+		v1             bool
 		ids, names     []string
 		levels         []ai.ModelThinkingLevel
 		modes          []ACPMode
@@ -250,6 +295,13 @@ func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
 			ids:      []string{"one", "two"}, names: []string{"Model One", "two"},
 			levels: []ai.ModelThinkingLevel{ai.ThinkingLow, ai.ThinkingHigh, ai.ThinkingXHigh},
 			modes:  []ACPMode{{ID: "plan", Name: "Plan", Description: "Review changes"}},
+		},
+		{
+			name: "v1 option IDs", v1: true,
+			response: `{"sessionId":"discovery","configOptions":[{"id":"llm","category":"model","type":"select","options":[{"value":"one","name":"Model One"}]},{"id":"thought_level","type":"select","options":[{"value":"high"}]},{"id":"mode","type":"select","options":[{"value":"plan","name":"Plan"}]}]}`,
+			ids:      []string{"one"}, names: []string{"Model One"},
+			levels: []ai.ModelThinkingLevel{ai.ThinkingHigh},
+			modes:  []ACPMode{{ID: "plan", Name: "Plan"}},
 		},
 		{
 			name:     "ignore legacy lists",
@@ -270,6 +322,9 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabiliti
 IFS= read -r request
 case "$request" in *'"method":"session/new"'*'dex-acp-probe-'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
 `
+			if tc.v1 {
+				script = strings.Replace(script, `"protocolVersion":2,"capabilities":{"session":{}}`, `"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}`, 1)
+			}
 			if tc.response != "" {
 				script += "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":" + tc.response + "}'\n"
 			}
@@ -348,6 +403,72 @@ func TestAcpPromptCreatesAndLoadsSession(t *testing.T) {
 	}
 }
 
+func newACPv1Fixture(t *testing.T) (*Bots, AcpBinding) {
+	t.Helper()
+	a, binding := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "v1"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return a, binding
+}
+
+func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
+	t.Parallel()
+	// Given an ACP v1 CLI that reports neither state nor message IDs.
+	a, binding := newACPv1Fixture(t)
+	binding.ModelID, binding.ThinkingLevel, binding.Mode = "two", "high", "plan"
+	// When the user sends two messages in the same session.
+	for i, want := range []string{"fixture new: two high plan", "fixture resumed: two high plan"} {
+		var text, thinking strings.Builder
+		response := newAcpResponse(nil)
+		answer, failure := runACPFixtureStream(t.Context(), a, &binding, "question", AcpStream{
+			OnText:     func(delta string) { text.WriteString(delta) },
+			OnThinking: func(delta string) { thinking.WriteString(delta) },
+			OnTool:     func(update AcpToolUpdate) { response.tool(1, update) },
+		})
+		// Then the second process uses the original ID and applies the choices again.
+		if answer != want || text.String() != want || thinking.String() != "Inspecting the project" || failure != "" || binding.ExternalID != "fixture-session" {
+			t.Fatalf("turn %d: answer=%q, text=%q, thinking=%q, failure=%q, session=%q", i+1, answer, text.String(), thinking.String(), failure, binding.ExternalID)
+		}
+		// The tool card keeps the initial title and input when the CLI updates its status.
+		response.finish(failure)
+		items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
+		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "ACP: Inspect project" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
+			t.Fatalf("turn %d: tool cards=%+v", i+1, items)
+		}
+	}
+}
+
+func TestUserCannotPromptAcpV1WithAnUnknownMode(t *testing.T) {
+	t.Parallel()
+	// Given a mode that is absent from the CLI's options.
+	a, binding := newACPv1Fixture(t)
+	binding.Mode = "missing"
+	// When the user sends a message, Dex rejects the mode before sending it.
+	answer, failure := runACPFixture(t, a, &binding, "blocked")
+	if answer != "" || failure != `ACP option is not available: mode "missing"` {
+		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected prompt: %v", err)
+	}
+}
+
+func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that returns a prompt error after it starts a tool call.
+	a, binding := newACPv1Fixture(t)
+	var tools []AcpToolUpdate
+	// When the user sends a message, the CLI reports the call before the error.
+	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "rpc-error", AcpStream{
+		OnTool: func(update AcpToolUpdate) { tools = append(tools, update) },
+	})
+	// Then Dex warns that the prompt may have changed the project.
+	if answer != "" || failure != AcpUnknownOutcome || len(tools) != 1 || tools[0].ID != "inspect" {
+		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
+	}
+}
+
 func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ prompt, answer, failure string }{
@@ -388,12 +509,12 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ marker, failure string }{
-		{"legacy", "The CLI must support ACP v2. Update the CLI or its ACP adapter."},
+		{"legacy", "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."},
 		{"busy", "The CLI session is not idle yet."},
 	} {
 		t.Run(tc.marker, func(t *testing.T) {
 			t.Parallel()
-			// Given a v1-only CLI or a saved session that requires action.
+			// Given a v1 CLI without resume or a saved session that requires action.
 			a, binding := newACPFixture(t)
 			if err := os.WriteFile(filepath.Join(binding.Cwd, tc.marker), nil, 0o600); err != nil {
 				t.Fatal(err)
