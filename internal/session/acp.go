@@ -66,11 +66,15 @@ func checkAcpRunner(ctx context.Context, q *sqlc.Queries, selected, required str
 }
 
 type acpTurn struct {
-	sessionID int64
-	pin       engine.AcpBinding
-	content   string
-	receipt   *sqlc.AcpAttempt
+	session sqlc.Session
+	pin     engine.AcpBinding
+	content string
+	origin  string
+	receipt *sqlc.AcpAttempt
 }
+
+// ConfigureAcpMCP enables tool grants for the server host before it starts processing inputs.
+func (s *Service) ConfigureAcpMCP(mcp *engine.AcpMCP) { s.acpMCP = mcp }
 
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
@@ -79,7 +83,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	id := request.RequestID
 	if err != nil {
 		if !errors.Is(err, errAcpNotRun) && ctx.Err() == nil {
-			receiptTrace(turn.sessionID, id).WarnContext(ctx, "claim ACP turn", "err", err)
+			receiptTrace(turn.session.ID, id).WarnContext(ctx, "claim ACP turn", "err", err)
 		}
 		return "", acpNotRun
 	}
@@ -89,19 +93,35 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 		return "", cmp.Or(r.Failure.String, engine.AcpUnknownOutcome)
 	}
-	s.signal(turn.sessionID)
+	sessionID := turn.session.ID
+	s.signal(sessionID)
+	if s.acpMCP != nil && turn.pin.RunnerID == runner.LocalID {
+		// Use the native tool selection for this Session kind, not the ACP-only extension.
+		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
+		if err == nil {
+			input.Origin = turn.origin
+			var revoke func()
+			turn.pin.MCPServers, revoke = s.acpMCP.Grant(ctx, input, engine.TaskContext{
+				BotID: request.Ref.BotID, ConversationID: request.Ref.ID,
+				SourceRequestID: id, RunInputIDs: []string{id},
+			})
+			defer revoke()
+		} else if ctx.Err() == nil {
+			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
+		}
+	}
 	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.content, stream,
 		func(ctx context.Context, prior, next int) error {
 			return acpWrite(s.q.SetAcpProcessGroup(ctx, sqlc.SetAcpProcessGroupParams{
-				SessionID: turn.sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
+				SessionID: sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
 			}))
 		},
 		func(ctx context.Context) error {
-			return acpWrite(s.q.ClaimAcpCreation(ctx, turn.sessionID))
+			return acpWrite(s.q.ClaimAcpCreation(ctx, sessionID))
 		},
 		func(ctx context.Context, externalID string) error {
 			return acpWrite(s.q.ConfirmAcpCreation(ctx, sqlc.ConfirmAcpCreationParams{
-				SessionID: turn.sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
+				SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
 			}))
 		},
 	)
@@ -112,8 +132,8 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	} else if ctx.Err() != nil {
 		return "", engine.AcpUnknownOutcome
 	}
-	if err := s.finishAcpTurn(ctx, request, turn.sessionID, answer, failure); err != nil {
-		receiptTrace(turn.sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
+	if err := s.finishAcpTurn(ctx, request, sessionID, answer, failure); err != nil {
+		receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
 		return "", engine.AcpUnknownOutcome
 	}
 	return answer, failure
@@ -148,7 +168,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if err != nil {
 		return acpTurn{}, err
 	}
-	turn := acpTurn{sessionID: conv.ID}
+	turn := acpTurn{session: conv}
 	p, err := s.q.GetSubmission(ctx, id)
 	if err != nil {
 		return turn, err
@@ -156,6 +176,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if p.SessionID != conv.ID {
 		return turn, errAcpNotRun
 	}
+	turn.origin = p.Origin
 	// Read the receipt before any host or history work, including after a restart.
 	if receipt, err := s.q.GetAcpAttempt(ctx, id); err == nil {
 		turn.receipt = &receipt

@@ -227,7 +227,9 @@ The Local Runner, control-host stdio MCP servers, and local ACP commands
 run as the Dex user. They can read files that user can read. On a Machine,
 `dex-agent` uses `spawn` to start the ACP CLI with the Machine account's
 permissions and login. Dex does not pass its environment, tools, or MCP servers
-to that CLI. Dex denies CLI permission requests.
+to that CLI. The server host can give a local CLI the read-only `task_read` tool.
+Its MCP bearer token grants access to that tool for one turn only. Dex applies
+native tool policies and denies all ACP permission requests.
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

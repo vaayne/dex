@@ -200,11 +200,23 @@ func TestUserResumesAcpSessionOnAMachine(t *testing.T) {
 	t.Parallel()
 	// Given a completed turn in the bot workspace on a Machine.
 	d, m := machineACP(t)
+	workspace := m.botWorkspace("default")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "acp-capture-mcp"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	id := newMachineACPSession(t, d, m.envID, "")
 	w := d.watch(t, id)
 	d.send(t, id, "first")
 	w.until(t, "first reply", answered("new: first"))
-	workspace := m.botWorkspace("default")
+	for _, method := range []string{"new", "resume"} {
+		data, err := os.ReadFile(filepath.Join(workspace, "acp-mcp-"+method))
+		if err != nil || !strings.Contains(string(data), `"mcpServers":[]`) {
+			t.Fatalf("remote ACP %s must have an empty MCP server list: %v", method, err)
+		}
+	}
 
 	// When the agent reconnects, the next turn resumes the same CLI session.
 	m.disconnect()
