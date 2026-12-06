@@ -119,6 +119,12 @@ Do not notify for initial data. See the
 
 ## Components and theme
 
+Follow [DESIGN.md](../../DESIGN.md), the
+[dex-design](../../.agents/skills/dex-design/SKILL.md) skill, and the
+reference [prototype](../../docs/design/prototype.html) for visual
+hierarchy, kiln-terracotta primary accent, and cross-platform interaction
+parity.
+
 Compose the stock shadcn components in `src/components/ui/` in domain
 components. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
