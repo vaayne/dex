@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -30,8 +31,10 @@ import (
 const AcpUnknownOutcome = "ACP prompt outcome is unknown. Check the project before sending a new message."
 
 const (
-	acpDefaultTimeout   = 30 * time.Minute
-	acpIdleLimitMessage = "The CLI sent no output for 30 minutes. Dex stopped it. Send a message to continue."
+	acpDefaultTimeout = 30 * time.Minute
+	// PiG retries errors by their text. Keep words such as "timed out" out of these two messages.
+	acpIdleLimitMessage = "The CLI sent no output for 30 minutes. Dex stopped it. Earlier work may have changed the project. Check the project before sending a new message."
+	acpPromptError      = "The CLI returned an error for the prompt. Earlier work may have changed the project. Check the project before sending a new message."
 	acpLoginRequired    = "Log in to the CLI on the Dex host."
 	acpUpgrade          = "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."
 )
@@ -138,6 +141,7 @@ type AcpTurnHooks struct {
 	Commands        func() []ACPCommand
 	OnMetadata      func(AcpMetadata)
 	Revoke          func()
+	Log             *slog.Logger
 }
 
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
@@ -179,13 +183,15 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	procCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
 	limit := cmp.Or(a.config.AcpTimeout, acpDefaultTimeout)
 	idle := time.AfterFunc(limit, func() { stopTurn(errAcpIdleLimit) })
+	p := acpRPC{ctx: ctx, cancel: kill, autoApprove: binding.AutoApprove, onLine: func() { idle.Reset(limit) }}
 	defer func() {
 		idle.Stop()
 		if errors.Is(context.Cause(ctx), errAcpIdleLimit) {
 			answer, failure = "", acpIdleLimitMessage
 		}
+		hooks.Log.InfoContext(ctx, "ACP turn", "v1", p.v1, "outcome", acpOutcome(ctx, failure),
+			"last_message", p.lastType, "last_message_at", p.lastAt)
 	}()
-	p := acpRPC{ctx: ctx, cancel: kill, autoApprove: binding.AutoApprove, onLine: func() { idle.Reset(limit) }}
 	var prompted atomic.Pointer[string]
 	stopDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
@@ -354,6 +360,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	if err != nil {
 		return "", AcpUnknownOutcome
 	}
+	hooks.Log.InfoContext(ctx, "ACP prompt written", "v1", p.v1)
 	answer, failure, rejected := p.prompt(nextID, stream)
 	idle.Stop()
 	if ctx.Err() != nil && failure == "" {
@@ -547,6 +554,40 @@ type acpRPC struct {
 	autoApprove bool
 	sessionID   string
 	onMetadata  func(AcpMetadata)
+	lastType    string
+	lastAt      time.Time
+}
+
+// saw records the last CLI message before Stop or the idle limit for the turn log.
+// The CLI controls the type, so the log keeps only known values.
+func (p *acpRPC) saw(kind string) {
+	if p.ctx.Err() != nil {
+		return
+	}
+	switch kind {
+	case "response", "session/request_permission", "state_update", "agent_message", "agent_message_chunk",
+		"agent_thought", "agent_thought_chunk", "tool_call", "tool_call_update", "tool_call_content_chunk", "usage_update":
+	default:
+		kind = "other"
+	}
+	p.lastType, p.lastAt = kind, time.Now()
+}
+
+func acpOutcome(ctx context.Context, failure string) string {
+	switch {
+	case failure == "":
+		return "done"
+	case failure == acpIdleLimitMessage:
+		return "idle_limit"
+	case ctx.Err() != nil:
+		return "stopped"
+	case failure == acpPromptError:
+		return "cli_error"
+	case failure == AcpUnknownOutcome:
+		return "unknown"
+	default:
+		return "failed"
+	}
 }
 
 func (p *acpRPC) initialize() error {
@@ -675,7 +716,10 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream) (answer, failure string
 		}
 		return false
 	})
-	if _, ok := errors.AsType[acpRPCError](err); ok && !p.v1 {
+	if _, ok := errors.AsType[acpRPCError](err); ok {
+		if p.v1 {
+			return "", acpPromptError, false
+		}
 		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true
 	}
 	if err != nil {
@@ -977,6 +1021,7 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		if len(line) == 0 || json.Unmarshal(line, &packet) != nil || packet.Version != "2.0" {
 			continue
 		}
+		p.saw(cmp.Or(packet.Method, "response"))
 		if packet.Method == "" {
 			if result == nil || string(packet.ID) != strconv.Itoa(id) {
 				continue
@@ -1004,6 +1049,7 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		if len(packet.ID) == 0 {
 			if packet.Method == "session/update" && p.sessionID != "" {
 				u := acpSessionUpdate(packet.Params, p.sessionID)
+				p.saw(u.Type)
 				if denied == nil && p.onMetadata != nil {
 					if metadata := u.metadata(); metadata.Usage != nil || metadata.Commands != nil {
 						p.onMetadata(metadata)

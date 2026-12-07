@@ -212,8 +212,9 @@ signals can change. With ACP v1, the `session/prompt` response ends the turn
 and contains the stop reason. Only the `end_turn` stop reason indicates success.
 A different or missing stop reason causes the turn to fail.
 If a prompt returns an RPC error on ACP v2, Dex reports that the CLI did not
-insert the prompt. On ACP v1, Dex reports an unknown outcome. Dex also reports
-an unknown outcome if the connection ends before it can confirm the result.
+insert the prompt. On ACP v1, Dex reports that the CLI returned an error and
+that earlier work may have changed the project. Dex reports an unknown outcome
+if the connection ends before it can confirm the result.
 
 Dex stops a turn if the CLI sends no output line for 30 minutes. An active
 turn has no total time limit. On Stop or at the idle limit, Dex revokes access
@@ -221,6 +222,11 @@ to its MCP tools at once. If Dex sent a prompt, it sends `session/cancel` and
 gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
+
+Dex logs `ACP prompt written` after it sends the prompt and `ACP turn` at the
+end. Both entries have the Session ID and the request hash. The last entry has
+the outcome and the type and time of the last CLI message before Stop or the
+idle limit. The entries contain no prompts, replies, tool data, or CLI errors.
 
 ACP accepts messages, Task wakes, Process and Monitor wakes, and child results.
 The CLI gets the paths of attached files and reads them with its own tools. Dex

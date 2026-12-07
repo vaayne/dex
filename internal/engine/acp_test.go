@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -332,6 +333,7 @@ func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text
 			return nil
 		},
 		SetInput: func(context.Context, int64) error { return nil },
+		Log:      slog.New(slog.DiscardHandler),
 		Revoke:   func() {},
 	})
 }
@@ -531,7 +533,7 @@ func TestUserCannotPromptAcpV1WithAnUnknownMode(t *testing.T) {
 	}
 }
 
-func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
+func TestUserSeesCliErrorAfterAcpV1PromptError(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that returns a prompt error after it starts a tool call.
 	a, binding := newACPv1Fixture(t)
@@ -541,7 +543,7 @@ func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
 		OnTool: func(update AcpToolUpdate) { tools = append(tools, update) },
 	})
 	// Then Dex warns that the prompt may have changed the project.
-	if answer != "" || failure != AcpUnknownOutcome || len(tools) != 1 || tools[0].ID != "inspect" {
+	if answer != "" || failure != acpPromptError || len(tools) != 1 || tools[0].ID != "inspect" {
 		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
 	}
 }
