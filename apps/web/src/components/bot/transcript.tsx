@@ -429,15 +429,8 @@ function ToolCallBlock({
   const selected = picked === undefined ? (failedId ?? null) : picked;
   const expanded = open ?? !!failedId;
   const title = stepTitle(steps, memory, thinking);
-  // Tools run without a sandbox, so a closed row still shows what runs now.
-  const running = steps.find((step) => step.kind === "tool" && step.status === "running");
   const hasTools = steps.some((step) => step.kind === "tool");
   const complete = hasTools && !failed && !title.active;
-
-  const reason =
-    failed?.kind === "tool"
-      ? failed.output?.trim().split("\n", 1)[0] || "The tool ended without a result."
-      : null;
 
   return (
     <div className="flex w-full min-w-0 flex-col">
@@ -463,12 +456,9 @@ function ToolCallBlock({
             {title.active ?? title.done}
             {title.active && failed ? " · Earlier step failed" : null}
           </span>
-          {running?.kind === "tool" ? (
-            <span className="block font-mono text-xs text-muted-foreground">
-              {describeTool(running, memory).target}
-            </span>
+          {!expanded && failed ? (
+            <span className="block text-xs text-foreground">Open the trace for details.</span>
           ) : null}
-          {!expanded && reason ? <span className="block text-xs text-foreground">{reason}</span> : null}
         </span>
         <ChevronRight
           aria-hidden

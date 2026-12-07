@@ -45,14 +45,39 @@ test("thoughts and tool calls between two answers make one collapsed row", async
   expect(html).not.toContain("printf one");
   expect(html).not.toContain("Look at the files");
 
-  // A row that runs stays closed and shows the command that runs now.
+  // A running command stays closed and does not show its arguments.
   const running = await render(createElement(Steps, { steps: [first[0], tool("t4", "running", "now")] }));
-  expect(running).toContain("Running bash");
-  expect(running).toContain("printf now");
+  expect(running).toContain(">Running a command<");
+  expect(running).not.toContain("printf now");
   expect(running).toContain('aria-expanded="false"');
 
   const thinking = await render(createElement(Steps, { steps: [first[0]], thinking: true }));
   expect(thinking).toContain(">Thinking<");
+});
+
+test.each([
+  ["matching command", "printf private-command", { command: "printf private-command" }],
+  ["no arguments", "Read private-file", {}],
+])("user sees a generic closed CLI tool group with %s", async (_, title, args) => {
+  const step: ToolItem = {
+    ...tool("cli", "running", "private-output"),
+    name: `ACP: ${title} ${"long-title-".repeat(35)}\nprivate continuation`,
+    args,
+  };
+
+  const running = await render(createElement(Steps, { steps: [step] }));
+  const done = await render(createElement(Steps, { steps: [{ ...step, status: "done" }] }));
+
+  expect(running).toContain(">Running a tool<");
+  expect(done).toContain(">Completed · Ran a tool<");
+
+  for (const html of [running, done]) {
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain(title);
+    expect(html).not.toContain("long-title-");
+    expect(html).not.toContain("private continuation");
+    expect(html).not.toContain("private-output");
+  }
 });
 
 test("user sees the failed call of a step, with its command, time and output", async () => {

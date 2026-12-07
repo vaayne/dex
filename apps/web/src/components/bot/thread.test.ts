@@ -511,7 +511,7 @@ test("user sees a child report to its parent as a step, never as a thread line",
 
   // A rejected report does not claim that it reached the parent.
   expect(await transcript(report("rejected", { content: "Batched" }, "error"))).toContain(
-    "Used session_report · 1 failed",
+    "Report to parent · 1 failed",
   );
 
   // A streaming call without arguments yet is still the report of a child.

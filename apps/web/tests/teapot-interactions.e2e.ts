@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -251,7 +252,7 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
   }
 });
 
-test("the transcript keeps live commands legible and distinguishes a failed invocation from completed details", async ({
+test("the transcript shows compact command summaries and keeps full output in the trace", async ({
   app,
   browser,
   screen,
@@ -276,12 +277,12 @@ test("the transcript keeps live commands legible and distinguishes a failed invo
   try {
     await messages.fill(command);
     await screen.getByRole("button", "Send message").tap();
-    const running = screen.getByRole("button", /Running bash.*unchunked-path/);
+    const running = screen.getByRole("button", "Running a command", { exact: true });
     await expect(running).toHaveAttribute("aria-expanded", "false");
 
     const dimensions = await browser.evaluate(() => {
-      const row = [...document.querySelectorAll<HTMLButtonElement>(".dex-pane-body button")].find((button) =>
-        button.textContent?.includes("Running bash"),
+      const row = [...document.querySelectorAll<HTMLButtonElement>(".dex-pane-body button")].find(
+        (button) => button.textContent === "Running a command",
       )!;
 
       return { height: row.getBoundingClientRect().height, wraps: row.scrollWidth <= row.clientWidth };
@@ -316,25 +317,33 @@ test("the transcript keeps live commands legible and distinguishes a failed invo
   await completed.press("Enter");
   await expect(completed).toHaveAttribute("aria-expanded", "false");
 
-  await messages.fill("printf 'synthetic tool failure reason' >&2; exit 23");
+  const reason = `synthetic tool failure reason ${"diagnostic".repeat(18)}`;
+  await messages.fill(`printf '\\n  \\n%s\\n%s' '${reason}' 'end-of-failure-output' >&2; exit 23`);
   await screen.getByRole("button", "Send message").tap();
   const failed = screen.getByRole("button", /1 failed/);
   await expect(failed).toHaveAttribute("aria-expanded", "true");
-  await expect(
-    browser.locator("[data-tool] pre").filter({ hasText: "synthetic tool failure reason" }),
-  ).toBeVisible();
+  const diagnostic = browser.locator("[data-tool] pre").filter({ hasText: "end-of-failure-output" });
+
+  await expect(diagnostic).toBeVisible();
   await failed.press("Enter");
   await expect(failed).toHaveAttribute("aria-expanded", "false");
-  await expect(failed).toHaveText(/1 failed.*synthetic tool failure reason/);
+  await expect(failed).toHaveText(/^Ran a command · 1 failed\s*Open the trace for details\.$/);
+  await expect(diagnostic).toHaveCount(0);
+  await failed.press("Enter");
+  await expect(diagnostic).toBeVisible();
+  await failed.press("Enter");
 
   const stopGate = await mkdtemp(join(tmpdir(), "dex-trace-abort-"));
 
   try {
+    const started = join(stopGate, "started");
+
     await messages.fill(
-      `deadline=$((SECONDS+30)); while test -d '${stopGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done`,
+      `: > '${started}'; deadline=$((SECONDS+30)); while test -d '${stopGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done`,
     );
     await screen.getByRole("button", "Send message").tap();
-    await expect(screen.getByRole("button", /Running bash.*dex-trace-abort/)).toBeVisible();
+    await expect(screen.getByRole("button", "Running a command", { exact: true })).toBeVisible();
+    await expect.poll(() => existsSync(started)).toBe(true);
     await screen.getByRole("button", "Stop run", { exact: true }).tap();
     await expect(screen.getByText("Run stopped", { exact: true })).toBeVisible();
     const interrupted = browser.locator("[data-tool]").filter({ hasText: "dex-trace-abort" });
