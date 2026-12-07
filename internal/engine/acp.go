@@ -213,9 +213,11 @@ func (r *acpRun) advance() (AcpRequest, bool) {
 	r.response = newAcpResponse(nil)
 	select {
 	case s := <-r.next:
-		// Updates for an earlier tool call have no card in this response.
+		// Tool calls stay with the earlier response. A CLI plan can keep changing.
 		for id := range prior.tools {
-			s.response.tools[id] = -1
+			if !id.plan {
+				s.response.tools[id] = -1
+			}
 		}
 		r.attach(s)
 		return s.request, true
@@ -364,8 +366,12 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 	id := prefix + strconv.FormatInt(int64(taskID), 10) + ":" + update.ID
 	key := acpToolKey{id: update.ID, plan: update.plan}
 	index, exists := r.tools[key]
-	if index < 0 || (update.plan && !exists && update.Output == nil) {
+	if index < 0 {
 		return
+	}
+	if update.plan && !exists && update.Output == nil {
+		// A removal can be the first update after a steer or resume.
+		update.Output = new("Plan removed.")
 	}
 	call := ai.ToolCall{ID: id, Namespace: acpToolNamespace}
 	if exists {

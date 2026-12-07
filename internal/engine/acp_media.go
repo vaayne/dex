@@ -16,7 +16,7 @@ type acpImageContent struct {
 	MimeType string `json:"mimeType"`
 }
 
-// acpPromptContent replaces only the staged paths for images sent in this prompt.
+// acpPromptContent replaces staged image paths with filenames and native blocks.
 // The stored transcript and handoff keep their text and attachment references.
 func (a *Bots) acpPromptContent(prompt AcpPrompt, supportsImages bool) []any {
 	text := acpTextContent{Type: "text", Text: prompt.Text}
@@ -29,6 +29,7 @@ func (a *Bots) acpPromptContent(prompt AcpPrompt, supportsImages bool) []any {
 	}
 	blocks := []any{text}
 	paths := lines[:0]
+	var labels []string
 	remaining := acpImagesLimit
 	for i, attachment := range prompt.Attachments {
 		image := a.acpImage(prompt.BotID, attachment.ID, min(acpImageLimit, remaining))
@@ -38,15 +39,20 @@ func (a *Bots) acpPromptContent(prompt AcpPrompt, supportsImages bool) []any {
 		}
 		remaining -= len(image.Data)
 		blocks = append(blocks, *image)
+		labels = append(labels, "- "+attachment.Name)
+	}
+	if len(labels) == 0 {
+		return blocks
 	}
 	if len(paths) > 0 {
 		text.Text = head + "Attached files:\n" + strings.Join(paths, "\n")
 	} else {
 		text.Text = strings.TrimRight(head, " \t\r\n")
 	}
-	if text.Text == "" {
-		return blocks[1:]
+	if text.Text != "" {
+		text.Text += "\n\n"
 	}
+	text.Text += "Attached images:\n" + strings.Join(labels, "\n")
 	blocks[0] = text
 	return blocks
 }

@@ -288,13 +288,16 @@ Dex keeps reply text and thinking as first streamed. If the CLI rewrites text th
 the update. Tool cards show the calls that the CLI reports, including their
 kind, primary path and line, status, and output. ACP v2 diffs show the patch
 text or a list of file operations. ACP v1 diffs show before and after text.
+An omitted location list preserves the reported location. A null or empty
+list clears it. Dex can still show a path from a diff.
 Dex limits tool input and output to 32 KiB each. It limits reply text and
 thinking to 256 KiB each per turn.
 
 The Session transcript keeps these steps after the turn. Dex shows CLI plans
-as checklist or Markdown text in the trace. Within a turn, updates to the same
-plan replace the contents of its step. A removal marks the plan complete.
-Notices are transient and never enter the transcript or the handoff.
+as checklist or Markdown text in the trace. Within a response, updates to the
+same plan replace its step. After Steer starts another response, later updates
+appear in that response and the earlier step stays in history. A removal
+marks the plan complete. Notices never enter the transcript or the handoff.
 For `claude-agent-acp` and `claude-code-acp` on Local or a Machine, Dex sends
 a tool deny list during session setup. The list blocks schedule, background,
 worktree, cross-project, notification, and host-specific workflow tools. If Dex
@@ -327,7 +330,8 @@ record delivery.
 
 Dex detects image support from `capabilities.session.prompt.image` on ACP v2
 and `agentCapabilities.promptCapabilities.image` on ACP v1. If the CLI supports
-images, Dex sends PNG, JPEG, GIF, and WebP as native image blocks. Dex detects
+images, Dex sends PNG, JPEG, GIF, and WebP as native image blocks. The prompt
+lists their filenames in block order, without the host paths. Dex detects
 the type when it opens the Bot upload. The limit is 8 MiB per image and
 16 MiB per prompt. Other attachments, images over either limit, and images
 for a CLI without image support stay as staged paths. Dex stores attachment

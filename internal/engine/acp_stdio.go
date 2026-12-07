@@ -1230,7 +1230,7 @@ type acpNotification struct {
 	Content       jsontext.Value    `json:"content"`
 	RawInput      jsontext.Value    `json:"rawInput"`
 	RawOutput     jsontext.Value    `json:"rawOutput"`
-	Locations     []acpToolLocation `json:"locations"`
+	Locations     jsontext.Value    `json:"locations"`
 	Plan          acpPlan           `json:"plan"`
 	PlanID        string            `json:"planId"`
 	PlanEntries   []acpPlanEntry    `json:"entries"`
@@ -1266,9 +1266,10 @@ func (u acpNotification) toolUpdate(out *acpToolOutput) (update AcpToolUpdate) {
 			update.location = new(location)
 		}
 	}()
-	if u.Locations != nil {
+	var locations []acpToolLocation
+	if len(u.Locations) != 0 && json.Unmarshal(u.Locations, &locations) == nil {
 		out.location = acpToolLocation{}
-		for _, loc := range u.Locations {
+		for _, loc := range locations {
 			if loc.Path != "" {
 				out.location = acpToolLocation{Path: acpPrefix(loc.Path, 4096), Line: max(0, loc.Line)}
 				break

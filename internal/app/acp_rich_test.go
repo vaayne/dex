@@ -108,6 +108,78 @@ func TestUserSeesAcpDiffsAndUpdatingPlansInLiveAndSavedTranscript(t *testing.T) 
 	}
 }
 
+func TestUserSeesAcpPlanChangesAfterSteer(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	fixture := strings.NewReplacer(
+		`        steer-*)`, `        steer-*)
+          update '{"sessionUpdate":"plan_update","plan":{"planId":"same","type":"markdown","content":"Original plan"}}'
+          update '{"sessionUpdate":"plan_update","plan":{"planId":"second","type":"markdown","content":"Plan to remove"}}'`,
+		`          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'`,
+		`          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'
+          update '{"sessionUpdate":"plan_update","plan":{"planId":"same","type":"markdown","content":"Updated plan after steer"}}'
+          update '{"sessionUpdate":"plan_removed","planId":"same"}'
+          update '{"sessionUpdate":"plan_removed","planId":"second"}'`,
+	).Replace(acpSessionCLI)
+	registerAcpFixtureCLI(t, d, "steered-plan-cli", fixture)
+	id := newMachineACPSession(t, d, "", t.TempDir())
+	d.send(t, id, "steer-now")
+	w := d.watch(t, id)
+	w.until(t, "initial CLI plan", func(tr *transcript) bool {
+		return tr.running && lastItem(tr).Text == "Working." && acpToolOfKind(tr.items, "plan").Output == "Original plan"
+	})
+	original := acpToolOfKind(w.tr.items, "plan")
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{
+		"id": uuid.NewV7().String(), "text": "change", "mode": "steer",
+	}, nil, http.StatusAccepted)
+	w.until(t, "same CLI handled the steer", answeredWith("steered "))
+	var saved struct {
+		Items []item `json:"items"`
+	}
+	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d/history?before=9007199254740991", id), nil, &saved)
+	for _, items := range [][]item{w.tr.items, saved.Items} {
+		for _, want := range []string{"Updated plan after steer", "Plan removed."} {
+			if !slices.ContainsFunc(items, func(it item) bool {
+				return it.Kind == "tool" && it.Args["kind"] == "plan" && it.ID != original.ID && it.Output == want && it.Status == "done"
+			}) {
+				t.Fatalf("missing completed plan %q in the steered response: %+v", want, items)
+			}
+		}
+	}
+}
+
+func TestUserSeesAcpToolLocationsClearOnNullOrEmpty(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	fixture := strings.Replace(acpSessionCLI, `        stream)`, `        clear-location)
+          for tool in null empty omitted; do
+            update '{"sessionUpdate":"tool_call_update","toolCallId":"'"$tool"'","title":"'"$tool"'","kind":"read","locations":[{"path":"/project/old.txt","line":17}]}'
+          done
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"null","locations":null,"status":"completed"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"empty","locations":[],"status":"completed"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"omitted","status":"completed"}' ;;
+        stream)`, 1)
+	registerAcpFixtureCLI(t, d, "location-cli", fixture)
+	id := newMachineACPSession(t, d, "", t.TempDir())
+	d.send(t, id, "clear-location")
+	w := d.watch(t, id)
+	w.until(t, "location changes applied", answered("new: clear-location"))
+	for _, name := range []string{"null", "empty", "omitted"} {
+		i := slices.IndexFunc(w.tr.items, func(it item) bool { return it.Kind == "tool" && it.Name == "ACP: "+name })
+		if i < 0 {
+			t.Fatalf("tool %s missing", name)
+		}
+		got := w.tr.items[i]
+		if name == "omitted" {
+			if got.Args["path"] != "/project/old.txt" || got.Args["line"] != float64(17) {
+				t.Fatalf("omission must keep the location: %+v", got)
+			}
+		} else if got.Args["path"] != nil || got.Args["line"] != nil {
+			t.Fatalf("%s must clear the location: %+v", name, got)
+		}
+	}
+}
+
 func acpToolOfKind(items []item, kind string) item {
 	if i := slices.IndexFunc(items, func(it item) bool { return it.Kind == "tool" && it.Args["kind"] == kind }); i >= 0 {
 		return items[i]
@@ -128,6 +200,8 @@ func TestUserSendsNativeAcpImagesWithPathFallback(t *testing.T) {
 			pic := d.mustUpload(t, "photo.bin", png)
 			note := d.mustUpload(t, "note.txt", []byte("text fallback"))
 			attachments := []string{pic.ID, note.ID}
+			wantLabels := "Attached images:\n- " + pic.Name
+			var exactPath string
 			if version == 2 {
 				// One large image still fits beside the small image. The next exceeds the total cap.
 				large := make([]byte, 8<<20)
@@ -136,6 +210,8 @@ func TestUserSendsNativeAcpImagesWithPathFallback(t *testing.T) {
 				capped := d.mustUpload(t, "total-cap.png", large)
 				oversized := d.mustUpload(t, "oversized.png", append(large, 0))
 				attachments = append(attachments, exact.ID, capped.ID, oversized.ID)
+				wantLabels += "\n- " + exact.Name
+				exactPath = exact.Path
 			}
 			d.must(t, http.MethodPost, sessionPath(id, "messages"), api.MessageInput{
 				Id: uuid.NewV7().String(), Text: "look", Attachments: &attachments,
@@ -155,9 +231,12 @@ func TestUserSendsNativeAcpImagesWithPathFallback(t *testing.T) {
 				!bytes.Equal(blocks[1].Data, png) || strings.Contains(blocks[0].Text, pic.Path) {
 				t.Fatal("expected the native PNG, not its staged path")
 			}
+			if !strings.HasSuffix(blocks[0].Text, wantLabels) {
+				t.Fatalf("expected filenames in image block order: %q", blocks[0].Text)
+			}
 			if version == 2 && (len(blocks) != 3 || len(blocks[2].Data) != 8<<20 ||
 				!strings.Contains(blocks[0].Text, "total-cap.png") || !strings.Contains(blocks[0].Text, "oversized.png") ||
-				strings.Contains(blocks[0].Text, "exact.png")) {
+				strings.Contains(blocks[0].Text, exactPath)) {
 				t.Fatal("both byte caps must keep the rejected images as staged paths")
 			}
 		})
