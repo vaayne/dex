@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#MISE description="Push the release tag and publish a GitHub release with the given files"
+set -euo pipefail
+
+tag=${1:?Usage: mise run release:publish vX.Y.Z[-prerelease] <file>...}
+shift
+[[ $# -gt 0 ]] || { echo 'Expected at least one release file.' >&2; exit 2; }
+version=${tag#v}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Do not rename any asset. Self-update, install.sh and Machine installs fetch the dex_ and
+# dex-agent_ archives by name, and the appcasts name the app files.
+sed -e "s/@TAG@/$tag/g" -e "s/@VERSION@/$version/g" -e "s/@STABLE@/${version%%-*}/g" > "$work/notes.md" <<'EOF'
+## Downloads
+
+| To install | Download |
+| --- | --- |
+| Mac app, Apple silicon, macOS 14 or later | `dex-@STABLE@-macos-arm64.dmg` |
+| Android app, 64-bit ARM, Android 9 or later | `dex-@VERSION@-android-arm64.apk` |
+| Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_@TAG@_<os>_<arch>.tar.gz` |
+| Machine | Nothing. The Dex server installs `dex-agent` for you. |
+
+The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. Both apps update themselves to the next stable release. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/recally-io/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each `dex` and `dex-agent` archive. The `.sha256` file next to each app holds the SHA-256 of that app.
+
+EOF
+if [[ $version == *-* ]]; then
+  printf 'The apps of a release candidate can appear some minutes after the server.\n\n' >> "$work/notes.md"
+  flags=(--prerelease)
+else
+  # The apps update from the latest release, so an older maintenance release must not become
+  # latest: the updaters compare build numbers and would install it over a newer version.
+  latest=$(gh release view --json tagName -q .tagName)
+  newest=$(printf '%s\n' "${latest#v}" "$version" | sort -V | tail -1)
+  if [[ $newest == "$version" ]]; then flags=(--latest); else flags=(--latest=false); fi
+fi
+bash .mise/tasks/release/notes "$tag" >> "$work/notes.md"
+
+if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+  git tag -a "$tag" -m "Release $tag"
+  git push origin "refs/tags/$tag"
+fi
+if [[ $(git rev-parse "refs/tags/$tag^{commit}") != $(git rev-parse HEAD) ]]; then
+  echo "Tag $tag does not point to the tested commit." >&2
+  exit 1
+fi
+# gh uploads the files to a draft and publishes it after the last upload.
+gh release create "$tag" --verify-tag --title "$tag" --notes-file "$work/notes.md" "${flags[@]}" "$@"
