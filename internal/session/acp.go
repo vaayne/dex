@@ -206,6 +206,11 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	})
 	safeFailure := false
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id), OnSafeFailure: func() { safeFailure = true }}
+	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) {
+		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
+			return s.waitAcpInteraction(ctx, request.Ref.BotID, sessionID, ask)
+		}
+	}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input, err := s.inputForSession(ctx, turn.session, engine.Options{})

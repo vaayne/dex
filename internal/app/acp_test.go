@@ -41,7 +41,7 @@ while IFS= read -r request; do
   request_id=${request_id%%,*}
   case "$request" in
     *'"method":"initialize"'*)
-      case "$request" in *'"capabilities":{}'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
+      case "$request" in *'"capabilities":'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
       reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{},"mcp":{"stdio":{}}}}}}' ;;
     *'"method":"session/new"'*)
       cwd=${request#*'"cwd":"'}

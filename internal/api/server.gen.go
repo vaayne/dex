@@ -31,6 +31,33 @@ import (
 	"github.com/recally-io/dex/internal/session"
 )
 
+// Defines values for AcpFieldType.
+const (
+	Array   AcpFieldType = "array"
+	Boolean AcpFieldType = "boolean"
+	Integer AcpFieldType = "integer"
+	Number  AcpFieldType = "number"
+	String  AcpFieldType = "string"
+)
+
+// Valid indicates whether the value is a known member of the AcpFieldType enum.
+func (e AcpFieldType) Valid() bool {
+	switch e {
+	case Array:
+		return true
+	case Boolean:
+		return true
+	case Integer:
+		return true
+	case Number:
+		return true
+	case String:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppendEventType.
 const (
 	Append AppendEventType = "append"
@@ -1354,6 +1381,35 @@ type ACPMode = engine.ACPMode
 // ACPUsage defines model for ACPUsage.
 type ACPUsage = engine.ACPUsage
 
+// AcpField defines model for AcpField.
+type AcpField struct {
+	Choices *[]struct {
+		Label string `json:"label"`
+		Value string `json:"value"`
+	} `json:"choices,omitempty"`
+	Description *string      `json:"description,omitempty"`
+	Format      *string      `json:"format,omitempty"`
+	Label       string       `json:"label"`
+	MaxItems    *int         `json:"maxItems,omitempty"`
+	MaxLength   *int         `json:"maxLength,omitempty"`
+	Maximum     *float32     `json:"maximum,omitempty"`
+	MinItems    *int         `json:"minItems,omitempty"`
+	MinLength   *int         `json:"minLength,omitempty"`
+	Minimum     *float32     `json:"minimum,omitempty"`
+	Name        string       `json:"name"`
+	Required    *bool        `json:"required,omitempty"`
+	Type        AcpFieldType `json:"type"`
+}
+
+// AcpFieldType defines model for AcpField.Type.
+type AcpFieldType string
+
+// AcpInteraction defines model for AcpInteraction.
+type AcpInteraction = engine.AcpInteraction
+
+// AcpInteractionAnswer defines model for AcpInteractionAnswer.
+type AcpInteractionAnswer = engine.AcpInteractionAnswer
+
 // AppendEvent Appends text to the text of the item with this ID.
 type AppendEvent struct {
 	Id   string          `json:"id"`
@@ -2398,8 +2454,9 @@ type Session struct {
 	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
 
 	// AcpHandoff The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
-	AcpHandoff *bool     `json:"acpHandoff,omitempty"`
-	AcpUsage   *ACPUsage `json:"acpUsage,omitempty"`
+	AcpHandoff     *bool           `json:"acpHandoff,omitempty"`
+	AcpInteraction *AcpInteraction `json:"acpInteraction,omitempty"`
+	AcpUsage       *ACPUsage       `json:"acpUsage,omitempty"`
 
 	// ArchivedAt When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
 	ArchivedAt *int64 `json:"archivedAt,omitempty"`
@@ -3513,6 +3570,9 @@ type SetBotPluginsJSONRequestBody = BotPluginSelection
 // SetPrimaryNotificationTargetJSONRequestBody defines body for SetPrimaryNotificationTarget for application/json ContentType.
 type SetPrimaryNotificationTargetJSONRequestBody SetPrimaryNotificationTargetJSONBody
 
+// ResolveAcpInteractionJSONRequestBody defines body for ResolveAcpInteraction for application/json ContentType.
+type ResolveAcpInteractionJSONRequestBody = AcpInteractionAnswer
+
 // ClearContextJSONRequestBody defines body for ClearContext for application/json ContentType.
 type ClearContextJSONRequestBody ClearContextJSONBody
 
@@ -4404,6 +4464,9 @@ type ServerInterface interface {
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/abort)
 	AbortSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, params AbortSessionParams)
+
+	// (POST /api/bots/{botId}/sessions/{sessionId}/acp-interaction)
+	ResolveAcpInteraction(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/archive)
 	UnarchiveSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -6191,6 +6254,41 @@ func (siw *ServerInterfaceWrapper) AbortSession(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AbortSession(w, r, botId, sessionId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveAcpInteraction operation middleware
+func (siw *ServerInterfaceWrapper) ResolveAcpInteraction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveAcpInteraction(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9107,6 +9205,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/history", wrapper.GetSessionHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/acp-interaction", wrapper.ResolveAcpInteraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.CancelSessionMonitor)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/outbox", wrapper.ListSessionOutbox)
@@ -11948,6 +12047,103 @@ type AbortSessiondefaultJSONResponse struct {
 }
 
 func (response AbortSessiondefaultJSONResponse) VisitAbortSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAcpInteractionRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	Body      *ResolveAcpInteractionJSONRequestBody
+}
+
+type ResolveAcpInteractionResponseObject interface {
+	VisitResolveAcpInteractionResponse(w http.ResponseWriter) error
+}
+
+type ResolveAcpInteraction200JSONResponse Ok
+
+func (response ResolveAcpInteraction200JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAcpInteraction400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ResolveAcpInteraction400JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAcpInteraction403JSONResponse Error
+
+func (response ResolveAcpInteraction403JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAcpInteraction404JSONResponse Error
+
+func (response ResolveAcpInteraction404JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAcpInteraction409JSONResponse Error
+
+func (response ResolveAcpInteraction409JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveAcpInteractiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ResolveAcpInteractiondefaultJSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -17342,6 +17538,9 @@ type StrictServerInterface interface {
 	// (POST /api/bots/{botId}/sessions/{sessionId}/abort)
 	AbortSession(ctx context.Context, request AbortSessionRequestObject) (AbortSessionResponseObject, error)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/acp-interaction)
+	ResolveAcpInteraction(ctx context.Context, request ResolveAcpInteractionRequestObject) (ResolveAcpInteractionResponseObject, error)
+
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/archive)
 	UnarchiveSession(ctx context.Context, request UnarchiveSessionRequestObject) (UnarchiveSessionResponseObject, error)
 
@@ -19169,6 +19368,40 @@ func (sh *strictHandler) AbortSession(w http.ResponseWriter, r *http.Request, bo
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AbortSessionResponseObject); ok {
 		if err := validResponse.VisitAbortSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveAcpInteraction operation middleware
+func (sh *strictHandler) ResolveAcpInteraction(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request ResolveAcpInteractionRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	var body ResolveAcpInteractionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResolveAcpInteraction(ctx, request.(ResolveAcpInteractionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveAcpInteraction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveAcpInteractionResponseObject); ok {
+		if err := validResponse.VisitResolveAcpInteractionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

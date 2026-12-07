@@ -49,6 +49,15 @@ while IFS= read -r request; do
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":$(config)}}" ;;
     *'"method":"session/prompt"'*'"sessionId":"browser-fixture"'*)
       case "$request" in
+        *'"text":"permission proof"'*)
+          reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"messageId\":\"user\"}}"
+          update '{"sessionUpdate":"state_update","state":"running"}'
+          reply '{"jsonrpc":"2.0","method":"session/request_permission","id":"approve","params":{"sessionId":"browser-fixture","title":"Read a project file?","subject":{"type":"tool_call","toolCall":{"toolCallId":"read","title":"Read notes.txt"}},"options":[{"optionId":"grant","name":"Allow read","kind":"allow_once"},{"optionId":"reject","name":"Decline read","kind":"reject_once"}]}}'
+          IFS= read -r decision
+          case "$decision" in *'"id":"approve"'*'"optionId":"grant","outcome":"selected"'*) ;; *) exit 1 ;; esac
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Owner approved the read"}}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          continue ;;
         *'retry proof'*)
           if [ ! -f retry-proof ]; then
             : > retry-proof

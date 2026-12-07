@@ -466,6 +466,18 @@ test("the owner changes CLI models and switches to an API model in one session",
     const attempts = history.items.filter((item) => item.kind === "user" && item.text === "retry proof");
     expect(new Set(attempts.map(({ id }) => id)).size).toBe(2);
 
+    await composer.fill("permission proof");
+    await send.tap();
+
+    const interaction = screen.getByRole("region", "CLI interaction");
+
+    await expect(interaction.getByText("Read a project file?", { exact: true })).toBeVisible();
+    await expect(interaction.getByText("Read notes.txt", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Stop run")).toBeVisible();
+    await interaction.getByRole("button", "Allow read", { exact: true }).tap();
+    await expect(screen.getByText("Owner approved the read", { exact: true })).toBeVisible();
+    await expect(interaction).toHaveCount(0);
+
     // The owner can clear a saved mode after the CLI stops listing modes.
     const url = await browser.url();
     await setProvider({
