@@ -140,10 +140,10 @@ func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
 	const before = "---\nname: acp-skill\ndescription: A skill from ACP\n---\nVersion one.\n"
 	after := strings.Replace(before, "Version one", "Version two", 1)
 	wantPath := filepath.Join(workspace, ".dex", "skills", "agent", rel)
-	verifyOnMachine := func(path, contents string) {
+	verifyOnMachine := func(path, expectedPath, contents string) {
 		t.Helper()
-		if path != wantPath {
-			t.Fatalf("skill path = %q, want %q", path, wantPath)
+		if path != expectedPath {
+			t.Fatalf("skill path = %q, want %q", path, expectedPath)
 		}
 		if _, err := fmt.Fprintln(release, path); err != nil {
 			t.Fatal(err)
@@ -153,10 +153,10 @@ func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
 			return err == nil && string(data) == contents, string(data)
 		})
 	}
-	verifyOnMachine(requireAcpToolText(t, client, "skill_write", map[string]any{"path": key, "content": before}), before)
+	verifyOnMachine(requireAcpToolText(t, client, "skill_write", map[string]any{"path": key, "content": before}), wantPath, before)
 	verifyOnMachine(requireAcpToolText(t, client, "skill_edit", map[string]any{
 		"path": key, "edits": []map[string]string{{"oldText": "Version one", "newText": "Version two"}},
-	}), after)
+	}), wantPath, after)
 	listed := requireAcpToolText(t, client, "skill_list", map[string]any{})
 	if !strings.Contains(listed, wantPath) {
 		t.Fatalf("skill_list does not show the Machine path: %s", listed)
@@ -165,7 +165,41 @@ func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
 		t.Fatalf("skill_read: %q", text)
 	}
 	repo := filepath.Join(dir, "agents", "default", ".agents", "skills")
-	verifyAcpImageRead(t, client, "skill_read", filepath.Join(repo, "acp-skill", "image.png"), "agent/acp-skill/image.png")
+	verifyAcpNonTextRead(t, client, "skill_read", filepath.Join(repo, "acp-skill"), "agent/acp-skill/")
+	if result := callAcpTool(t, client, "skill_write", map[string]any{
+		"path": "agent/acp-skill/.GiT/metadata", "content": "blocked",
+	}); !result.IsError {
+		t.Error("skill_write accepted a case variant of .git")
+	}
+
+	// A host Skill added after the lease opens is ready at its listed path.
+	const lateRel = "late-skill/SKILL.md"
+	late := strings.ReplaceAll(after, "acp-skill", "late-skill")
+	if err := os.MkdirAll(filepath.Join(repo, "late-skill"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repo, lateRel), late)
+	listed = requireAcpToolText(t, client, "skill_list", map[string]any{})
+	var catalog struct {
+		Skills []struct {
+			Name string `json:"name"`
+			Path string `json:"path"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal([]byte(listed), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	var returnedPath string
+	for _, skill := range catalog.Skills {
+		if skill.Name == "late-skill" {
+			returnedPath = skill.Path
+			break
+		}
+	}
+	if data, err := os.ReadFile(returnedPath); err != nil || string(data) != late {
+		t.Fatalf("newly listed Machine skill at %q: %q, %v", returnedPath, data, err)
+	}
+	verifyOnMachine(returnedPath, filepath.Join(workspace, ".dex", "skills", "agent", lateRel), late)
 	finishAcpMCP(t, release, d, turn)
 	assertAcpGitFile(t, repo, rel, after, fmt.Sprintf("Update skills from dex:default/chat/%d", id))
 
@@ -174,7 +208,7 @@ func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
 	}
 	turn = d.send(t, id, "Delete the skill")
 	client = connectAcpMCP(t, awaitAcpMCPFor(t, workspace, "resume", exe))
-	verifyOnMachine(requireAcpToolText(t, client, "skill_delete", map[string]any{"path": key}), "missing")
+	verifyOnMachine(requireAcpToolText(t, client, "skill_delete", map[string]any{"path": key}), wantPath, "missing")
 	finishAcpMCP(t, release, d, turn)
 }
 

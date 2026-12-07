@@ -83,7 +83,7 @@ func TestUserWritesAndCommitsMemoryThroughAcp(t *testing.T) {
 		t.Fatalf("memory read: %q", got)
 	}
 	repo := filepath.Join(dir, "memory")
-	verifyAcpImageRead(t, client, "memory_read", filepath.Join(repo, "image.png"), "image.png")
+	verifyAcpNonTextRead(t, client, "memory_read", repo, "")
 	if result := callAcpTool(t, client, "memory_write", map[string]any{"path": "agents/another-bot/note.md", "content": "blocked"}); !result.IsError {
 		t.Fatal("memory_write accepted a different Bot's path")
 	}
@@ -103,17 +103,28 @@ func assertAcpGitFile(t *testing.T, repo, rel, contents, subject string) {
 	})
 }
 
-func verifyAcpImageRead(t *testing.T, client *mcp.ClientSession, name, absolute, rel string) {
+func verifyAcpNonTextRead(t *testing.T, client *mcp.ClientSession, name, dir, prefix string) {
 	t.Helper()
-	if err := os.WriteFile(absolute, pngImage(t), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	result := callAcpTool(t, client, name, map[string]any{"path": rel})
-	if text := acpMCPText(t, result); !result.IsError || !strings.Contains(text, "cannot read images") {
-		t.Fatalf("%s image error: %q", name, text)
-	}
-	if err := os.Remove(absolute); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		file string
+		data []byte
+		want string
+	}{
+		{"image.png", pngImage(t), "cannot read images"},
+		{"invalid.bin", []byte("text\xff"), "binary files"},
+		{"nul.bin", []byte("text\x00"), "binary files"},
+	} {
+		target := filepath.Join(dir, tc.file)
+		if err := os.WriteFile(target, tc.data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		result := callAcpTool(t, client, name, map[string]any{"path": prefix + tc.file})
+		if text := acpMCPText(t, result); !result.IsError || !strings.Contains(text, tc.want) {
+			t.Errorf("%s %s: error=%t, text=%q, want error containing %q", name, tc.file, result.IsError, text, tc.want)
+		}
+		if err := os.Remove(target); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

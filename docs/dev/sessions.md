@@ -364,10 +364,12 @@ The MCP server supports these tools when the native selection permits them:
   current directory.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
-  Memory tools use the Bot's memory permissions. Reads return UTF-8 text only.
+  Memory tools use the Bot's memory permissions. Reads reject images and check
+  the file prefix for binary bytes before they decode text.
 - Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
-  Reads return UTF-8 text only. Skill paths refer to the Runner pinned to the
-  CLI. Writes, edits, and deletions sync to that Runner before the tool returns.
+  Reads use the same text check as Memory. Skill paths refer to the Runner pinned
+  to the CLI. Lists, writes, edits, and deletions sync to that Runner before the
+  tool returns.
   Dex commits changes to the Memory and Skill repositories in Git when the
   turn settles.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,

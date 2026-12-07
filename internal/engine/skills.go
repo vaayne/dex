@@ -222,7 +222,17 @@ func (a *botExtensions) skillSessionPath(base, scope, rel string) string {
 }
 
 func validSkillRel(rel string) bool {
-	return rel != "" && rel != "." && path.Clean(rel) == rel && !strings.ContainsAny(rel, "\\\x00") && filepath.IsLocal(filepath.FromSlash(rel)) && !slices.Contains(strings.Split(rel, "/"), ".git") && strings.SplitN(rel, "/", 2)[0] != ".manifest.json"
+	first, _, _ := strings.Cut(rel, "/")
+	if rel == "" || rel == "." || path.Clean(rel) != rel || strings.ContainsAny(rel, "\\\x00") ||
+		!filepath.IsLocal(filepath.FromSlash(rel)) || strings.EqualFold(first, ".manifest.json") {
+		return false
+	}
+	for part := range strings.SplitSeq(rel, "/") {
+		if strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *botExtensions) skillPath(raw string, whole bool) (scope, dir, rel string, err error) {
@@ -270,10 +280,15 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *d
 		Description: "List dex and bot skills, including overrides and warnings.",
 		Parameters:  skillObject([]string{}, map[string]any{}),
 		Replay:      durable.ReplaySafe,
-		Execute: func(_ context.Context, _ any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+		Execute: func(ctx context.Context, _ any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
 			target := a
 			if bound, ok := api.Env().(*sessionPromptEnv); ok {
 				target = bound.files
+				if _, acp := AcpProjectForTool(ctx); acp {
+					if err := target.syncRemoteSkills(ctx, bound); err != nil {
+						return durable.ToolExecutionResult{}, fmt.Errorf("sync skills before listing on the CLI Runner: %w", err)
+					}
+				}
 			}
 			skills, warnings := target.managedSkills()
 			data, err := json.Marshal(map[string]any{"skills": skills, "warnings": warnings})
