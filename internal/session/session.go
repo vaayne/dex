@@ -434,13 +434,8 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err != nil {
 			return 0, err
 		}
-		if options.ACP {
-			if len(m.Attachments) != 0 {
-				return 0, fmt.Errorf("%w: ACP sessions currently accept plain text only", engine.ErrInvalidInput)
-			}
-			if m.WhenBusy == "steer" {
-				m.WhenBusy = "followUp"
-			}
+		if options.ACP && m.WhenBusy == "steer" {
+			m.WhenBusy = "followUp"
 		}
 		if m.SpeechSource != "" || m.AlbumSource != "" {
 			if s.checkStagedInputIn == nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"uuid"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/MichaelKinsy/PiG/durable/env/node"
@@ -288,6 +289,18 @@ func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
 	if err != nil || string(log) != "Machine turn\n" {
 		t.Fatalf("Machine prompts: %q, %v", log, err)
+	}
+	d.waitSettled(t, id)
+
+	// A file goes to the Machine that runs the CLI, not to the Session's Runner.
+	file := d.mustUpload(t, "note.txt", []byte("Machine file"))
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), api.MessageInput{
+		Id: uuid.NewV7().String(), Text: "Read it", Attachments: new([]string{file.ID}),
+	}, nil, http.StatusAccepted)
+	staged := filepath.Join(m.botWorkspace("default"), file.Path)
+	d.watch(t, id).until(t, "reply with the Machine path", answered("loaded: Read it\n\nAttached files:\n- "+staged))
+	if data, err := os.ReadFile(staged); err != nil || string(data) != "Machine file" {
+		t.Fatalf("file on the Machine: %q, %v", data, err)
 	}
 
 	d.waitSettled(t, id)

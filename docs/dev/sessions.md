@@ -222,8 +222,10 @@ gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
 
-ACP accepts plain text inputs, including Task wakes, Process and Monitor wakes,
-and child results. Each placed input starts one CLI turn. A Task wake waits
+ACP accepts messages, Task wakes, Process and Monitor wakes, and child results.
+The CLI gets the paths of attached files and reads them with its own tools. Dex
+copies the files to the Bot workspace on the Runner of the CLI. If that Runner
+is offline, a message with files waits for it. Each placed input starts one CLI turn. A Task wake waits
 for Main to become idle. A continuous wake or child result resumes the same
 CLI session.
 
