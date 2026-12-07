@@ -4,7 +4,7 @@ The app can run a local Dex workspace or open a workspace on an existing Dex ser
 
 ## Download the Mac app
 
-Find `dex-<version>-macos-arm64.dmg` and `checksums.txt` on the same [GitHub Release](https://github.com/vaayne/dex/releases). A release candidate's disk image has the stable version in its name, for example `dex-0.21.0-macos-arm64.dmg` for `v0.21.0-rc.3`. The disk image contains `Dex.app` for Apple silicon and macOS 14 or later. Open the disk image and move `Dex.app` to Applications.
+Find `dex-<version>-macos-arm64.dmg` and its `.sha256` file on the same [GitHub Release](https://github.com/vaayne/dex/releases). A release candidate's disk image has the stable version in its name, for example `dex-0.21.0-macos-arm64.dmg` for `v0.21.0-rc.3`. The disk image contains `Dex.app` for Apple silicon and macOS 14 or later. Open the disk image and move `Dex.app` to Applications.
 
 The app has an ad hoc signature. Apple has not notarized it. macOS can block it on first launch because it cannot verify the developer. See [Apple's guide to opening downloaded apps](https://support.apple.com/en-us/102445). The release does not include an installable iPhone app.
 
@@ -21,7 +21,7 @@ See the [Native Client](../../docs/dev/native-client.md) for the client boundari
 
 ## Download the Android app
 
-On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` from the same GitHub Release as `checksums.txt`. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day. Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
+On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` and its `.sha256` file from the same GitHub Release. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day. Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
 
 The app uses Android System WebView. Keep it up to date; older versions can lack the browser features your server uses. There is no Play Store release.
 
