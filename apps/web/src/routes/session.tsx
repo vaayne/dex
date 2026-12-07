@@ -756,7 +756,7 @@ function Session({
             </Link>
           )
         }
-        files={isAcp ? undefined : files}
+        files={files}
         running={running}
         queueOnly={isAcp}
         stoppable={
@@ -771,7 +771,7 @@ function Session({
         disabledReason={reason}
         placeholder={`Message ${settings.bot.name}`}
         autoFocus
-        onSend={(text, mode) => sendText(text, isAcp ? [] : files.ready, undefined, mode)}
+        onSend={(text, mode) => sendText(text, files.ready, undefined, mode)}
         onStop={() => {
           if (!sessionId) return;
 

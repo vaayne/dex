@@ -341,16 +341,15 @@ func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 	var session api.Session
 	d.must(t, http.MethodGet, path, nil, &session)
 
-	// When the user sends an attachment, Dex rejects it before the CLI runs.
+	// When the user sends a file, the CLI gets its path on the Dex host.
 	file := d.mustUpload(t, "note.txt", []byte("plain text file"))
 	d.must(t, http.MethodPost, path+"/messages", api.MessageInput{
-		Id: uuid.NewV7().String(), Text: "with attachment", Attachments: new([]string{file.ID}),
-	}, nil, http.StatusBadRequest)
-
-	// When the user sends two text turns, the second CLI process loads the first session.
-	d.send(t, session.Id, "first")
+		Id: uuid.NewV7().String(), Text: "first", Attachments: new([]string{file.ID}),
+	}, nil, http.StatusAccepted)
 	w := d.watch(t, session.Id)
-	w.until(t, "ACP first reply", answered("new: first"))
+	w.until(t, "ACP first reply", answered("new: first\n\nAttached files:\n- "+filepath.Join(dir, "agents", "default", "workspace", file.Path)))
+
+	// When the user sends a second turn after a restart, the CLI process loads the first session.
 	d.waitSettled(t, session.Id)
 	d.stop()
 	d = startDexHome(t, app.Config{DataDir: dir}, home)

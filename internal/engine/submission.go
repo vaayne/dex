@@ -237,8 +237,8 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		default:
 			return "", fmt.Errorf("%w: this input kind is not supported by ACP", ErrInvalidInput)
 		}
-		if input.WhenBusy == "steer" || len(input.Attachments) != 0 {
-			return "", fmt.Errorf("%w: ACP accepts only text inputs without steering", ErrInvalidInput)
+		if input.WhenBusy == "steer" {
+			return "", fmt.Errorf("%w: ACP does not support steering", ErrInvalidInput)
 		}
 		if input.Model.ModelID == "" || !a.Catalog.IsACP(input.Model.Provider) {
 			return "", ErrNoModel
@@ -246,10 +246,29 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
 			return "", err
 		}
-		if keepAcpConfig {
-			return "", nil
+		var inputDirectory string
+		if len(input.Attachments) > 0 {
+			// The CLI reads the files on its own Runner, which can differ from the Session's.
+			envs := a.environments(ref.BotID)
+			if envs == nil {
+				return "", ErrClosed
+			}
+			target, err := envs.byID(ctx, input.RunnerID)
+			if err == nil && envs.status(ctx, input.RunnerID) == "offline" {
+				err = fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
+			}
+			if err != nil {
+				return "", err
+			}
+			inputDirectory = target.Handle.Workspace()
+			if err := a.stageAttachments(ctx, ref.BotID, target.Handle, input.Attachments); err != nil {
+				return "", err
+			}
 		}
-		return "", conversation.Configure(ctx, acpChange(input.Model))
+		if keepAcpConfig {
+			return inputDirectory, nil
+		}
+		return inputDirectory, conversation.Configure(ctx, acpChange(input.Model))
 	}
 	envs := a.environments(ref.BotID)
 	if envs == nil {
@@ -286,20 +305,29 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	if h == nil {
 		return "", nil
 	}
-	inputDirectory := h.Workspace()
-	if h.Kind() != runner.KindLocal && len(input.Attachments) > 0 {
-		remoteEnv, err := h.Env(ctx, inputDirectory, nil)
-		if err != nil {
-			return "", err
+	return h.Workspace(), a.stageAttachments(ctx, ref.BotID, h, input.Attachments)
+}
+
+// stageAttachments copies uploads to the workspace of a remote Runner.
+func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Handle, attachments []Attachment) error {
+	if h.Kind() == runner.KindLocal || len(attachments) == 0 {
+		return nil
+	}
+	remoteEnv, err := h.Env(ctx, h.Workspace(), nil)
+	if err != nil {
+		return err
+	}
+	localWorkspace := filepath.Join(a.config.DataDir, "agents", botID, "workspace")
+	for _, attachment := range attachments {
+		// A retry cannot fix this, and a waiting message blocks the Session.
+		if h.Kind() == runner.KindRunner && attachment.Size > outbound.MaxFileBytes {
+			return fmt.Errorf("%w: %s is too large for a Machine (limit 16 MiB)", ErrInvalidInput, attachment.Name)
 		}
-		localWorkspace := filepath.Join(a.config.DataDir, "agents", ref.BotID, "workspace")
-		for _, attachment := range input.Attachments {
-			if err := runner.StageUpload(ctx, remoteEnv, localWorkspace, inputDirectory, attachment.Path); err != nil {
-				return "", err
-			}
+		if err := runner.StageUpload(ctx, remoteEnv, localWorkspace, h.Workspace(), attachment.Path); err != nil {
+			return err
 		}
 	}
-	return inputDirectory, nil
+	return nil
 }
 
 func (a *Bots) inputExtensionEdit(botID string, input Input) ExtensionEdit {

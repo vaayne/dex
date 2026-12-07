@@ -313,7 +313,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(mode).toContainText("CLI default");
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
-    await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
+    await expect(screen.getByRole("button", "Attach files")).toBeVisible();
     await composer.fill("/");
     const options = screen.getByRole("listbox", "Commands").getByRole("option");
     await expect(options).toHaveCount(3);
@@ -448,7 +448,6 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("option", "Model A", { exact: true }).tap();
     await expect(picker).toContainText("Model A");
     await screen.getByRole("combobox", "Search models").press("Escape");
-    await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
     await expect(browser).toHaveURL(url);
 
     // A long command or CLI title wraps inside its row on a phone.
