@@ -39,10 +39,9 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if err != nil {
 		return Session{}, err
 	}
-	target := cmp.Or(runnerID, conv.RunnerID)
 	if requestID != "" {
 		if receipt, err := s.q.GetForkReceipt(ctx, requestID); err == nil {
-			return s.forkReplay(ctx, botID, receipt, sessionID, entryID, before, target)
+			return s.forkReplay(ctx, receipt, conv, entryID, before, runnerID)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return Session{}, err
 		}
@@ -69,7 +68,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 		if err != nil {
 			return Session{}, err
 		}
-		return s.forkReplay(ctx, botID, receipt, sessionID, entryID, before, target)
+		return s.forkReplay(ctx, receipt, conv, entryID, before, runnerID)
 	}
 	if err != nil {
 		return Session{}, err
@@ -83,18 +82,41 @@ var ErrOperationID = errors.New("the operation ID belongs to another request")
 var errRepeatedFork = errors.New("fork receipt already exists")
 
 // forkReplay returns the saved fork when its current Runner matches the retry.
-func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.ForkReceipt, sessionID, entryID int64, before bool, runnerID string) (Session, error) {
-	if receipt.SourceID != sessionID || receipt.EntryID != entryID || receipt.BeforeEntry != boolInt(before) {
+func (s *Service) forkReplay(ctx context.Context, receipt sqlc.ForkReceipt, source sqlc.Session, entryID int64, before bool, runnerID string) (Session, error) {
+	if receipt.SourceID != source.ID || receipt.EntryID != entryID || receipt.BeforeEntry != boolInt(before) {
 		return Session{}, ErrOperationID
 	}
 	fork, err := s.q.GetSession(ctx, receipt.ForkID)
 	if err != nil {
 		return Session{}, err
 	}
-	if fork.RunnerID != runnerID {
+	target, err := s.forkRunner(ctx, source, runnerID)
+	if errors.Is(err, ErrAcpRunner) {
 		return Session{}, ErrOperationID
 	}
-	return s.Get(ctx, botID, receipt.ForkID)
+	if err != nil {
+		return Session{}, err
+	}
+	if fork.RunnerID != target {
+		return Session{}, ErrOperationID
+	}
+	return s.Get(ctx, source.BotID, receipt.ForkID)
+}
+
+func (s *Service) forkRunner(ctx context.Context, source sqlc.Session, requested string) (string, error) {
+	provider, err := explicitAcpProvider(ctx, s.q, source.ModelProvider, source.ModelID)
+	if err != nil {
+		return "", err
+	}
+	if provider.Api != "acp" {
+		return cmp.Or(requested, source.RunnerID), nil
+	}
+	if requested != "" {
+		if err := checkAcpRunner(ctx, s.q, provider, requested); err != nil {
+			return "", err
+		}
+	}
+	return cmp.Or(provider.RunnerID, runner.LocalID), nil
 }
 
 // fork copies the history of conv into a new Session that has the parent of conv and runs in
@@ -123,19 +145,9 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
-	provider, err := explicitAcpProvider(ctx, s.q, conv.ModelProvider, conv.ModelID)
+	runnerID, err = s.forkRunner(ctx, conv, runnerID)
 	if err != nil {
 		return sqlc.Session{}, err
-	}
-	if provider.Api == "acp" {
-		if runnerID != "" {
-			if err := checkAcpRunner(ctx, s.q, provider, runnerID); err != nil {
-				return sqlc.Session{}, err
-			}
-		}
-		runnerID = cmp.Or(provider.RunnerID, runner.LocalID)
-	} else {
-		runnerID = cmp.Or(runnerID, conv.RunnerID)
 	}
 	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, runnerID)
 	cwd := conv.Cwd

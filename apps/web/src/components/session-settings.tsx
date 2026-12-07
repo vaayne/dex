@@ -4,14 +4,17 @@ import { ChevronDown, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { Session, SessionSettingsInput } from "../api/generated/types.gen";
-import { patchSessionSettings } from "../api/generated/sdk.gen";
-import { listBotRunnersOptions, listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  listBotRunnersOptions,
+  listModelsOptions,
+  patchSessionSettingsMutation,
+} from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { errorText, refreshSessions } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { SessionActivity } from "./session-activity";
-import { runnerMoveNotice, SessionRunner } from "./session-runner";
+import { runnerMoveNotice, SessionRunner, sessionSelectionSaveKey } from "./session-runner";
 import { SessionProject } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
@@ -30,7 +33,6 @@ export function SessionSettings({ session, settings }: { session: Session; setti
   const models = useQuery(listModelsOptions());
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const saving = useRef(false);
-  const [pending, setPending] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
@@ -42,26 +44,12 @@ export function SessionSettings({ session, settings }: { session: Session; setti
   const showMode = modes.length > 0 || modeId !== "";
   const modeName = modeId ? (modes.find(({ id }) => id === modeId)?.name ?? modeId) : "CLI default";
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
-  const disabled = pending || session.readOnly;
   useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
 
-  const saveMode = useMutation({
-    mutationFn: (acpMode: string) => change({ acpMode }),
-    onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
-  });
-
-  async function change(next: SessionSettingsInput) {
-    if (saving.current) throw new Error("Session settings are saving. Try again.");
-    saving.current = true;
-    setPending(true);
-
-    try {
-      const { data: saved } = await patchSessionSettings({
-        path: { botId, sessionId: session.id },
-        body: next,
-        throwOnError: true,
-      });
-
+  const save = useMutation({
+    ...patchSessionSettingsMutation(),
+    mutationKey: sessionSelectionSaveKey,
+    onSuccess: async (saved) => {
       const defaultId = settings.bot.runnerId || "local";
 
       const notice = runnerMoveNotice(
@@ -73,9 +61,25 @@ export function SessionSettings({ session, settings }: { session: Session; setti
       if (notice) notify(notice);
 
       await refreshSessions(botId);
+    },
+  });
+
+  const pending = save.isPending;
+  const disabled = pending || session.readOnly;
+
+  const saveMode = useMutation({
+    mutationFn: (acpMode: string) => change({ acpMode }),
+    onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
+  });
+
+  async function change(next: SessionSettingsInput) {
+    if (saving.current) throw new Error("Session settings are saving. Try again.");
+    saving.current = true;
+
+    try {
+      await save.mutateAsync({ path: { botId, sessionId: session.id }, body: next });
     } finally {
       saving.current = false;
-      setPending(false);
     }
   }
 

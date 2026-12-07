@@ -319,7 +319,23 @@ func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 		return slices.Contains(models, acpProviderID+"/default"), models
 	})
 	d.send(t, session.Id, "second")
-	d.watch(t, session.Id).until(t, "ACP continuity reply after restart", answered("loaded: second"))
+	w = d.watch(t, session.Id)
+	w.until(t, "ACP continuity reply after restart", answered("loaded: second"))
+
+	// A Session from an older release can follow Local instead of pinning it explicitly.
+	if _, err := controlWriteDB(t, dir).ExecContext(t.Context(), `UPDATE sessions SET runner_id = '' WHERE id = ?`, session.Id); err != nil {
+		t.Fatal(err)
+	}
+	entry := findItem(t, &w.tr, "assistant", "loaded: second").EntryID
+	body := map[string]any{"id": uuid.NewV7().String(), "entryId": entry}
+	var fork, retry struct {
+		SessionID int64 `json:"sessionId"`
+	}
+	d.must(t, http.MethodPost, path+"/fork", body, &fork, http.StatusCreated)
+	d.must(t, http.MethodPost, path+"/fork", body, &retry, http.StatusCreated)
+	if fork.SessionID != retry.SessionID {
+		t.Fatalf("fork retry = %d; want %d", retry.SessionID, fork.SessionID)
+	}
 	d.must(t, http.MethodPost, path+"/continue", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusForbidden)
 	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusForbidden)
 

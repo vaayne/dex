@@ -139,7 +139,18 @@ func readSessionSelection(ctx context.Context, q *sqlc.Queries, botID string, id
 			}
 		}
 	}
-	return sessionSelection{conv: conv, settings: settings, selected: selected, from: effectiveRunner(bot, conv.RunnerID), to: effectiveRunner(bot, selected)}, nil
+	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, selected)
+	// A reusable Automation binds this Session to its own Runner before each run.
+	if id, ok := strings.CutPrefix(conv.ChannelKey, "automation:"); from != to && ok && !strings.Contains(id, ":") {
+		a, err := q.GetAutomation(ctx, sqlc.GetAutomationParams{ID: id, BotID: botID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return sessionSelection{}, err
+		}
+		if err == nil && a.Session == "reuse" && to != effectiveRunner(bot, a.RunnerID) {
+			return sessionSelection{}, fmt.Errorf("%w: change the Automation's Runner first", engine.ErrBusy)
+		}
+	}
+	return sessionSelection{conv: conv, settings: settings, selected: selected, from: from, to: to}, nil
 }
 
 func (s *Service) saveSessionSelection(ctx context.Context, botID string, id int64, update func(Settings) Settings, runnerID *string) error {

@@ -821,7 +821,8 @@ A writable Session, including Main, can set `runnerId` with
 Bot. An explicit ACP model selects its provider's Runner. Selecting an API
 model keeps the current Runner. The owner can then select **Follow bot**.
 If the Bot uses ACP, **Use default** clears an explicit model and makes the
-Session follow the Bot's Runner.
+Session follow the Bot's Runner. A reusable Automation Session cannot select
+a model that moves it to a different Runner than its Automation uses.
 
 A change to the effective Runner requires an idle Session. Pending inputs,
 native work, active Processes, Processes with unknown results, and unfinished

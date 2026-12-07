@@ -280,6 +280,27 @@ func TestUserSelectsTheAcpProvidersMachine(t *testing.T) {
 	if err != nil || string(log) != "Machine turn\n" {
 		t.Fatalf("Machine prompts: %q, %v", log, err)
 	}
+
+	// A reusable Automation on Local cannot save a model that needs the Machine.
+	d.setModel(t, "echo")
+	var routine automationInfo
+	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
+		"name": "Local Routine", "prompt": "Local turn", "session": "reuse", "enabled": true,
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+	}, &routine, http.StatusCreated)
+	first := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, first.ID)
+	settings := sessionPath(first.SessionID, "settings")
+	d.must(t, http.MethodPatch, settings, map[string]string{"thinkingLevel": "off"}, nil)
+	assertACPRequestError(t, d, http.MethodPatch, settings, map[string]string{"provider": acpProviderID, "modelId": "model-a"},
+		http.StatusConflict, "change the Automation's Runner first")
+	second := d.runNow(t, routine.ID)
+	if second.SessionID != first.SessionID {
+		t.Fatalf("Routine replaced Session %d with %d", first.SessionID, second.SessionID)
+	}
+	d.watch(t, second.SessionID).until(t, "Routine keeps its Local model", func(tr *transcript) bool {
+		return countKind(tr, "assistant") == 2 && answered("echo: Local turn")(tr)
+	})
 }
 
 func TestUserMovesMainToTheCliMachineAndBack(t *testing.T) {

@@ -6,23 +6,21 @@ import { useApp } from "../lib/app-state";
 import { errorText, refreshSessions } from "../lib/queries";
 import { Select } from "./form";
 
-const saveKey = ["setSessionRunner"];
+export const sessionSelectionSaveKey = ["sessionSelection"];
 
-// Input waits until Dex saves or rejects the new Runner.
+// The model and the Runner can change where the next input runs.
 export function useRunnerSendBlock(sessionId: number | undefined): string | undefined {
   const states = useMutationState({
-    filters: { mutationKey: saveKey },
+    filters: { mutationKey: sessionSelectionSaveKey, status: "pending" },
     select: (m) => {
-      // SAFETY: only SessionRunner uses saveKey, and it passes the setSessionRunner options.
+      // SAFETY: both mutations with this key pass Session API options.
       const variables = m.state.variables as { path: { sessionId: number } } | undefined;
 
-      return { sessionId: variables?.path.sessionId, status: m.state.status };
+      return variables?.path.sessionId;
     },
   });
 
-  const latest = states.filter((s) => s.sessionId === sessionId).at(-1);
-
-  if (latest?.status === "pending") return "Saving the Runner…";
+  if (sessionId !== undefined && states.includes(sessionId)) return "Saving session settings…";
 
   return undefined;
 }
@@ -45,7 +43,7 @@ export function SessionRunner({ session, cli }: { session: Session; cli: boolean
 
   const save = useMutation({
     ...setSessionRunnerMutation(),
-    mutationKey: saveKey,
+    mutationKey: sessionSelectionSaveKey,
     onSuccess: async (saved) => {
       const defaultId = own?.id ?? "local";
       const notice = runnerMoveNotice(selected || defaultId, saved.runnerId || defaultId, list);
