@@ -10,6 +10,7 @@ import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Switch } from "./ui/switch";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
@@ -107,6 +108,8 @@ export function ProviderDialog({
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
+  const [args, setArgs] = useState(initial?.args ?? "");
+  const [autoApprove, setAutoApprove] = useState(initial?.autoApprove ?? false);
   const [runnerId, setRunnerId] = useState(initial?.runnerId ?? "");
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
@@ -122,9 +125,12 @@ export function ProviderDialog({
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
   const selectedMachine = machines.find((item) => item.id === runnerId);
 
-  const detected = runnerId
-    ? (selectedMachine?.runner?.acpClis ?? [])
-    : settings.localClis.filter((cli) => cli.detected);
+  const detected = (runnerId ? (selectedMachine?.runner?.acpClis ?? []) : settings.localClis).filter(
+    (cli) =>
+      cli.detected &&
+      !settings.providers.some((p) => p.id === cli.id && p.api !== "acp") &&
+      !settings.builtins.some((p) => p.id === cli.id),
+  );
 
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
   const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
@@ -199,13 +205,15 @@ export function ProviderDialog({
     if (kind === "acp") {
       const executable = cliCommand(command, id);
 
-      return commandError(executable) ? null : { api: "acp", command: executable, runnerId };
+      return commandError(executable)
+        ? null
+        : { api: "acp", command: executable, args: args.trim(), runnerId };
     }
 
     return urlError(url.trim())
       ? null
       : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, command, id, runnerId]);
+  }, [kind, existing?.id, api, url, key, command, args, id, runnerId]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
@@ -214,6 +222,8 @@ export function ProviderDialog({
     setName(cli.name);
     setId(cli.id);
     setCommand(cli.command);
+    setArgs("");
+    setAutoApprove(false);
     setIdEdited(true);
     setAllModels(true);
     setModels([]);
@@ -238,7 +248,7 @@ export function ProviderDialog({
           : {
               name: name.trim(),
               ...(isAcp
-                ? { api: "acp", command: submittedCommand, runnerId }
+                ? { api: "acp", command: submittedCommand, args: args.trim(), autoApprove, runnerId }
                 : { api, baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
@@ -297,10 +307,14 @@ export function ProviderDialog({
         ) : null}
 
         {isAcp ? (
-          <Field label="Runner">
-            {({ id: field }) => (
+          <Field
+            label="Model discovery Runner"
+            hint="Dex loads models here. Each Session runs the CLI on its own Runner."
+          >
+            {({ id: field, describedBy }) => (
               <Select
                 id={field}
+                aria-describedby={describedBy}
                 value={runnerId}
                 disabled={save.isPending}
                 onChange={(e) => {
@@ -330,10 +344,8 @@ export function ProviderDialog({
                   className="w-full divide-y divide-border rounded-md border border-border"
                 >
                   {detected.map((cli) => {
-                    const taken = settings.providers.find((p) => p.id === cli.id);
-                    const added = !!taken && (taken.runnerId ?? "") === runnerId;
-                    // Quick add would move the saved provider to this Runner. Use the custom form with a new ID instead.
-                    const label = added ? "Added" : taken ? "ID in use" : "Add";
+                    const added = settings.providers.some((p) => p.id === cli.id && p.api === "acp");
+                    const label = added ? "Added" : "Add";
                     const adding = save.isPending && save.variables?.path.providerId === cli.id;
 
                     return (
@@ -352,7 +364,7 @@ export function ProviderDialog({
                           variant="secondary"
                           size="xs"
                           aria-label={`${label} ${cli.name}`}
-                          disabled={!!taken || save.isPending}
+                          disabled={added || save.isPending}
                           onClick={() => addDetected(cli)}
                         >
                           {adding ? <Spinner /> : null}
@@ -449,24 +461,55 @@ export function ProviderDialog({
               )}
             </div>
             {isAcp ? (
-              <Field
-                label="CLI command"
-                hint="Use an executable on the Runner PATH or an absolute path. The CLI uses the Runner account's permissions and login."
-                error={show("command")}
-              >
-                {({ id: field, describedBy, invalid }) => (
-                  <Input
-                    id={field}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    className="font-mono"
-                    placeholder="agy"
-                    spellCheck={false}
-                    value={command}
-                    onChange={(e) => setCommand(e.target.value)}
-                  />
-                )}
-              </Field>
+              <>
+                <Field
+                  label="CLI command"
+                  hint="Use an executable on each Runner's PATH or the same absolute path on each Runner. The CLI uses the Runner account's permissions and login."
+                  error={show("command")}
+                >
+                  {({ id: field, describedBy, invalid }) => (
+                    <Input
+                      id={field}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      className="font-mono"
+                      placeholder="agy"
+                      spellCheck={false}
+                      value={command}
+                      onChange={(e) => setCommand(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Arguments"
+                  hint="Optional. Separate arguments with spaces. Do not use quotes. Leave empty to use the preset."
+                >
+                  {({ id: field, describedBy }) => (
+                    <Input
+                      id={field}
+                      aria-describedby={describedBy}
+                      className="font-mono"
+                      spellCheck={false}
+                      value={args}
+                      onChange={(e) => setArgs(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Auto-approve CLI permissions"
+                  hint="When on, the CLI can run commands and edit files on the Runner without asking. This is outside Dex approvals."
+                >
+                  {({ id: field, describedBy }) => (
+                    <Switch
+                      id={field}
+                      aria-describedby={describedBy}
+                      checked={autoApprove}
+                      onCheckedChange={setAutoApprove}
+                      disabled={save.isPending}
+                    />
+                  )}
+                </Field>
+              </>
             ) : (
               <>
                 <Field label="API" hint={existing ? undefined : notes.get(api)}>

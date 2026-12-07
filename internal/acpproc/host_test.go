@@ -57,8 +57,8 @@ func TestUserResolvesOnlyAllowedACPExecutablePaths(t *testing.T) {
 		t.Fatalf("PATH = %v", dirs)
 	}
 	program, err := FindProgram("gemini", dirs)
-	if err != nil || program != filepath.Join(bin, "gemini") || !slices.Equal(Args(program), []string{"--acp"}) {
-		t.Fatalf("FindProgram = %q, %v; args = %v", program, err, Args(program))
+	if err != nil || program != filepath.Join(bin, "gemini") || !slices.Equal(Args(program, ""), []string{"--acp"}) {
+		t.Fatalf("FindProgram = %q, %v; args = %v", program, err, Args(program, ""))
 	}
 	if _, err := FindProgram("./gemini", dirs); !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("FindProgram for relative path returned %v", err)

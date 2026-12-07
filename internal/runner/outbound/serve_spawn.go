@@ -64,7 +64,11 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 			environment = append(environment, key+"="+value)
 		}
 	}
-	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: acpproc.Args(program), Cwd: cwd, Env: environment})
+	args := params.Args
+	if args == nil {
+		args = acpproc.Args(program, "")
+	}
+	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: args, Cwd: cwd, Env: environment})
 	if err != nil {
 		return SpawnResult{}, err
 	}

@@ -1574,7 +1574,15 @@ export type Provider = {
      */
     command?: string;
     /**
-     * Runner for an ACP provider. Empty selects Local.
+     * Space-separated ACP startup arguments. Empty uses the preset.
+     */
+    args?: string;
+    /**
+     * Grant one-time CLI permission requests during turns.
+     */
+    autoApprove?: boolean;
+    /**
+     * Model discovery Runner for ACP. Empty selects Local.
      */
     runnerId?: string;
     keySet: boolean;
@@ -1602,7 +1610,15 @@ export type ProviderInput = {
      */
     command?: string;
     /**
-     * Runner for an ACP provider. Empty selects Local.
+     * Space-separated ACP startup arguments. Empty uses the preset.
+     */
+    args?: string;
+    /**
+     * Grant one-time CLI permission requests during turns.
+     */
+    autoApprove?: boolean;
+    /**
+     * Model discovery Runner for ACP. Empty selects Local.
      */
     runnerId?: string;
     /**
@@ -1630,6 +1646,10 @@ export type ProviderModelsInput = {
      * Executable for an ACP provider.
      */
     command?: string;
+    /**
+     * Space-separated ACP startup arguments. Empty uses the preset.
+     */
+    args?: string;
     /**
      * Runner for an ACP probe. Empty selects Local.
      */

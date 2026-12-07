@@ -188,14 +188,16 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. ACP discovery accepts
-ACP v2 with session support or ACP v1 with session resume. It reads the CLI
-session options on the provider's Runner. Dex runs each ACP turn in a new CLI
-process on Local or an Outbound Machine. Dex projects the reply into the native
+ACP v2 with session support or ACP v1 with session resume or load support. It
+reads one catalog from the provider's model discovery Runner. Dex runs each
+ACP turn in a new CLI process on the Session's effective Runner, which must be
+Local or an Outbound Machine. Dex projects the reply into the native
 transcript. On a Machine, Dex checks the reported host key and project path
 before it uses `spawn`.
 The same outbound connection carries ACP stdin and stdout. Dex saves the
 process group before it sends the first ACP request. ACP turns can also receive
-wakes and child results. Dex requests a tool deny list in local Claude sessions.
+wakes and child results. In Claude sessions, Dex sets the tool deny list based
+on which MCP servers Dex supplies for that turn.
 See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during
@@ -231,7 +233,9 @@ permissions and login. Dex does not pass its environment, tools, or MCP servers
 to that CLI. The server host gives a local CLI a bearer token for the
 [Dex MCP tools](sessions.md#local-acp-cli-providers) selected for one turn.
 Dex checks MCP calls against native tool policies and Owner approvals. The
-CLI's own tools run outside this gate. Dex denies ACP permission requests.
+CLI's own tools run outside this gate. Dex denies ACP permission requests
+unless the provider allows one-time approvals during turns. Discovery always
+denies permission requests.
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

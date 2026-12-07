@@ -355,10 +355,12 @@ function Session({
   );
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
-  const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
-  const isAcp = Boolean(acpProvider);
+  const isAcp = settings.providers.some((p) => p.id === effectiveModelProvider && p.api === "acp");
 
+  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
+  const runnerList = runners.data?.runners ?? [];
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
+  const effectiveKind = runnerList.find((env) => env.id === effectiveRunner)?.kind;
   const modelReady = model.ok || (!isAcp && fallback.ok);
 
   // Withdrawing an answer opens its question again.
@@ -447,8 +449,8 @@ function Session({
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
       : (runnerBlock ??
-        (acpProvider && effectiveRunner !== (acpProvider.runnerId || "local")
-          ? "Select the Runner that this ACP provider uses."
+        (isAcp && effectiveRunner !== "local" && effectiveKind && effectiveKind !== "runner"
+          ? "ACP requires Local or an Outbound Machine."
           : undefined));
 
   const continueRun = useMutation({
@@ -470,8 +472,6 @@ function Session({
     id: string;
   } | null>(null);
 
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
-  const runnerList = runners.data?.runners ?? [];
   const runsIn = session.data?.runnerId || runnerList.find((env) => env.default)?.id;
 
   // A fork opens as its own Session. Edit in new session carries the message text, not its attachments.

@@ -106,8 +106,8 @@ func (s *Service) movableInputs(ctx context.Context, botID, runnerID string) (ma
 	return movable, nil
 }
 
-// admitsIn reports whether Session id can admit input when its bot uses runnerID. A local ACP
-// provider needs the local Runner; its input would end unanswered elsewhere.
+// admitsIn reports whether Session id can admit input when its Bot uses runnerID.
+// ACP input needs Local or an Outbound Machine.
 func (s *Service) admitsIn(ctx context.Context, botID, runnerID string, id int64) (bool, error) {
 	bot, err := s.q.GetBot(ctx, botID)
 	if err != nil {

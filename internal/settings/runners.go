@@ -146,7 +146,7 @@ func (s *Service) UpdateRunner(ctx context.Context, id string, in RunnerInput) (
 	return view, runtimeChanged, err
 }
 
-// DeleteRunner removes an execution environment unless an active bot references it.
+// DeleteRunner removes a Runner unless an active Bot or an ACP provider uses it.
 func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 	if strings.TrimSpace(id) == "" {
 		return ErrNotFound
@@ -167,6 +167,13 @@ func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 	if rows == 0 {
 		if _, getErr := s.q.GetRunner(ctx, id); errors.Is(getErr, sql.ErrNoRows) {
 			return ErrNotFound
+		}
+		usedForModels, err := s.q.RunnerHasAcpProviders(ctx, id)
+		if err != nil {
+			return err
+		}
+		if usedForModels {
+			return fmt.Errorf("%w: change the model discovery Runner in Providers before you remove %q", ErrConflict, saved.Name)
 		}
 		users, listErr := s.q.ListActiveBotsByRunner(ctx, id)
 		if listErr != nil {

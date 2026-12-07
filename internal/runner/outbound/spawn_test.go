@@ -251,7 +251,7 @@ func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 func makeCLI(t *testing.T, shell string) outbound.SpawnParams {
 	t.Helper()
 	dir := t.TempDir()
-	cli := filepath.Join(dir, "test-acp")
+	cli := filepath.Join(dir, "test-cli")
 	if err := os.Symlink("/bin/sh", cli); err != nil {
 		t.Fatal(err)
 	}

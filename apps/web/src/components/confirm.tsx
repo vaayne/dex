@@ -11,6 +11,7 @@ export function Confirm({
   onCancel,
   onConfirm,
   pending,
+  disabled,
   error,
 }: {
   title: string;
@@ -20,6 +21,7 @@ export function Confirm({
   onCancel: () => void;
   onConfirm: () => void;
   pending: boolean;
+  disabled?: boolean;
   error?: unknown;
 }) {
   return (
@@ -33,7 +35,12 @@ export function Confirm({
           <Button variant="secondary" onClick={onCancel} disabled={pending}>
             Cancel
           </Button>
-          <Button variant="destructive" className="bg-red text-white" onClick={onConfirm} disabled={pending}>
+          <Button
+            variant="destructive"
+            className="bg-red text-white"
+            onClick={onConfirm}
+            disabled={pending || disabled}
+          >
             {pending ? "Please wait…" : confirmLabel}
           </Button>
         </>

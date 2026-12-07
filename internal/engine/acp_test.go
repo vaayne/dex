@@ -49,6 +49,9 @@ while IFS= read -r request; do
       reply ''
       reply '{"jsonrpc":"1.0"}'
       if [ -e legacy ]; then
+        reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}'
+      elif [ -e v1-load ]; then
+        case "$request" in *'"clientCapabilities":{}'*'"clientInfo":{"name":"dex","version":"'*) ;; *) exit 1 ;; esac
         reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
       elif [ -e v1 ]; then
         case "$request" in *'"protocolVersion":2'*) ;; *) exit 1 ;; esac
@@ -79,7 +82,13 @@ while IFS= read -r request; do
       else
         response '"error":{"code":-32602,"message":"fixture rejected the selection"}'
       fi ;;
+    *'"method":"session/load"'*'"sessionId":"fixture-session"'*)
+      [ -e v1-load ] && [ -z "$created" ] && [ -e saved-session ] || exit 1
+      resumed=yes
+      update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old answer"}}'
+      response "$(v1Session)" ;;
     *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
+      [ ! -e v1-load ]
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
       if [ -e v1 ]; then
         [ -z "$created" ] && [ -e saved-session ] || exit 1
@@ -162,6 +171,25 @@ while IFS= read -r request; do
         *'"text":"permission"'*)
           permission
           continue ;;
+        *'"text":"allow-once"'*|*'"text":"no-allow-once"'*)
+          options='{"kind":"allow_always","optionId":"permanent"}'
+          case "$request" in
+            *'"text":"allow-once"'*) options="$options"',{"kind":"allow_once","optionId":"first-grant"},{"kind":"allow_once","optionId":"second-grant"}' ;;
+          esac
+          reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"options":['"$options"']}}'
+          IFS= read -r decision
+          case "$decision" in
+            *'"id":"permission"'*'"outcome":{"optionId":"first-grant","outcome":"selected"}'*) : > approved ;;
+            *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*)
+              : > cancelled
+              reply '{"jsonrpc":"2.0","id":"next-permission","method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"new-grant"}]}}'
+              IFS= read -r decision
+              case "$decision" in
+                *'"id":"next-permission"'*'"outcome":{"outcome":"cancelled"}'*) : > cancelled-next ;;
+                *) exit 1 ;;
+              esac ;;
+            *) exit 1 ;;
+          esac ;;
         *'"text":"large"'*)
           printf '%s' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"tool_call_update","diff":"'
           /usr/bin/head -c 1700000 /dev/zero | /usr/bin/tr '\000' x
@@ -442,6 +470,23 @@ func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 	}
 }
 
+func TestUserLoadsAcpV1WithoutSeeingReplayedText(t *testing.T) {
+	t.Parallel()
+	a, binding := newACPv1Fixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "v1-load"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"fixture new: one low default", "fixture resumed: one low default"} {
+		var shown strings.Builder
+		answer, failure := runACPFixtureStream(t.Context(), a, &binding, "message", AcpStream{
+			OnText: func(delta string) { shown.WriteString(delta) },
+		})
+		if answer != want || shown.String() != want || failure != "" {
+			t.Fatalf("answer=%q, shown=%q, failure=%q; want %q", answer, shown.String(), failure, want)
+		}
+	}
+}
+
 func TestUserCannotPromptAcpV1WithAnUnknownMode(t *testing.T) {
 	t.Parallel()
 	// Given a mode that is absent from the CLI's options.
@@ -527,7 +572,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 func TestUserCannotPromptAnIncompatibleOrBusyAcpSession(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ marker, failure string }{
-		{"legacy", "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."},
+		{"legacy", "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."},
 		{"busy", "The CLI session is not idle yet."},
 	} {
 		t.Run(tc.marker, func(t *testing.T) {
@@ -697,6 +742,42 @@ func TestAcpPromptDeniesPermission(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUserControlsAcpOneTimePermissions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		prompt   string
+		enabled  bool
+		approved bool
+	}{
+		{name: "off", prompt: "allow-once"},
+		{name: "on", prompt: "allow-once", enabled: true, approved: true},
+		{name: "no one-time option", prompt: "no-allow-once", enabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, binding := newACPFixture(t)
+			binding.AutoApprove = tc.enabled
+			answer, failure := runACPFixture(t, a, &binding, tc.prompt)
+			if tc.approved {
+				if answer != "fixture answer" || failure != "" {
+					t.Fatalf("answer=%q, failure=%q", answer, failure)
+				}
+				if _, err := os.Stat(filepath.Join(binding.Cwd, "approved")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if answer != "" || !strings.Contains(failure, "Dex denied") {
+					t.Fatalf("answer=%q, failure=%q", answer, failure)
+				}
+				if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled-next")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

@@ -5046,9 +5046,17 @@ components:
           type: string,
           description: Executable for an ACP provider.,
         }
+        args: {
+          type: string,
+          description: Space-separated ACP startup arguments. Empty uses the preset.,
+        }
+        autoApprove: {
+          type: boolean,
+          description: Grant one-time CLI permission requests during turns.,
+        }
         runnerId: {
           type: string,
-          description: Runner for an ACP provider. Empty selects Local.,
+          description: Model discovery Runner for ACP. Empty selects Local.,
         }
         keySet: { type: boolean }
         models:
@@ -5076,9 +5084,17 @@ components:
           type: string,
           description: Executable for an ACP provider.,
         }
+        args: {
+          type: string,
+          description: Space-separated ACP startup arguments. Empty uses the preset.,
+        }
+        autoApprove: {
+          type: boolean,
+          description: Grant one-time CLI permission requests during turns.,
+        }
         runnerId: {
           type: string,
-          description: Runner for an ACP provider. Empty selects Local.,
+          description: Model discovery Runner for ACP. Empty selects Local.,
         }
         apiKey:
           type: string
@@ -5102,6 +5118,10 @@ components:
         command: {
           type: string,
           description: Executable for an ACP provider.,
+        }
+        args: {
+          type: string,
+          description: Space-separated ACP startup arguments. Empty uses the preset.,
         }
         runnerId: {
           type: string,

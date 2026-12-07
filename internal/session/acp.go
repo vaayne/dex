@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -15,16 +14,11 @@ import (
 	"github.com/recally-io/dex/internal/runner"
 )
 
-// ErrAcpRunner rejects ACP input on a Runner other than the provider's Runner.
-var ErrAcpRunner = errors.New("local ACP providers require the local Runner")
+// ErrAcpRunner rejects ACP input on unsupported Runners.
+var ErrAcpRunner = errors.New("ACP requires Local or an Outbound Machine")
 
 // ErrAcpAction rejects actions that cannot start an ACP turn without a new message.
 var ErrAcpAction = errors.New("switch to an API model to continue or compact this session")
-
-type acpRunnerMismatchError string
-
-func (e acpRunnerMismatchError) Error() string { return string(e) }
-func (e acpRunnerMismatchError) Unwrap() error { return ErrAcpRunner }
 
 const acpNotRun = "Local ACP did not run this input."
 
@@ -44,25 +38,21 @@ func checkConfiguredAcpRunner(ctx context.Context, q *sqlc.Queries, options engi
 	if !options.ACP {
 		return nil
 	}
-	p, err := q.GetProvider(ctx, options.Model.Provider)
-	if err != nil {
-		return err
-	}
-	return checkAcpRunner(ctx, q, options.RunnerID, cmp.Or(p.RunnerID, runner.LocalID))
+	return checkAcpRunner(ctx, q, options.RunnerID)
 }
 
-func checkAcpRunner(ctx context.Context, q *sqlc.Queries, selected, required string) error {
-	if selected == required {
+func checkAcpRunner(ctx context.Context, q *sqlc.Queries, selected string) error {
+	if selected == runner.LocalID {
 		return nil
 	}
-	if required == runner.LocalID {
-		return ErrAcpRunner
-	}
-	r, err := q.GetRunner(ctx, required)
+	r, err := q.GetRunner(ctx, selected)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	return acpRunnerMismatchError(fmt.Sprintf("ACP provider requires the Runner %s", cmp.Or(r.Name, required)))
+	if r.Kind == string(runner.KindRunner) {
+		return nil
+	}
+	return ErrAcpRunner
 }
 
 type acpTurn struct {
@@ -196,7 +186,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	var failure string
 	var pin engine.AcpBinding
 	var replace bool
-	if err := checkAcpRunner(ctx, s.q, target.RunnerID, cmp.Or(provider.RunnerID, runner.LocalID)); err != nil {
+	if err := checkAcpRunner(ctx, s.q, target.RunnerID); err != nil {
 		if !errors.Is(err, ErrAcpRunner) {
 			return turn, err
 		}
@@ -238,7 +228,8 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			}
 		}
 	}
-	pin.Command, pin.RunnerID = provider.Command, target.RunnerID
+	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
+	pin.RunnerID = target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions
 	turn.pin = pin

@@ -59,16 +59,18 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // Provider is a provider that the user added. API is empty for a pi-ai built-in provider. The API
 // key is write-only: requests send it, responses report only whether one is saved.
 type Provider struct {
-	ID       string           `json:"id"`
-	Name     string           `json:"name"`
-	API      string           `json:"api"`
-	BaseURL  string           `json:"baseUrl"`
-	APIKey   string           `json:"apiKey,omitempty"`
-	Command  string           `json:"command,omitempty"`
-	RunnerID string           `json:"runnerId,omitempty"`
-	KeySet   bool             `json:"keySet"`
-	Models   []string         `json:"models"`
-	ACPModes []engine.ACPMode `json:"acpModes,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	API         string           `json:"api"`
+	BaseURL     string           `json:"baseUrl"`
+	APIKey      string           `json:"apiKey,omitempty"`
+	Command     string           `json:"command,omitempty"`
+	Args        string           `json:"args,omitempty"`
+	AutoApprove bool             `json:"autoApprove,omitzero"`
+	RunnerID    string           `json:"runnerId,omitempty"`
+	KeySet      bool             `json:"keySet"`
+	Models      []string         `json:"models"`
+	ACPModes    []engine.ACPMode `json:"acpModes,omitempty"`
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
@@ -148,7 +150,8 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	}
 	return Provider{
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
-		Command: r.Command, RunnerID: r.RunnerID, ModelCount: count, Error: msg, ACPModes: s.catalog.ACPModes(r.ID),
+		Command: r.Command, Args: r.Args, AutoApprove: r.AutoApprove != 0, RunnerID: r.RunnerID,
+		ModelCount: count, Error: msg, ACPModes: s.catalog.ACPModes(r.ID),
 	}
 }
 
@@ -209,7 +212,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	}
 	i := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == p.ID })
 	if p.API != "acp" {
-		p.Command, p.RunnerID = "", ""
+		p.Command, p.RunnerID, p.Args, p.AutoApprove = "", "", "", false
 	}
 	if p.API == "" {
 		if i < 0 {
@@ -252,7 +255,10 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	}
 	row := sqlc.UpsertProviderParams{
 		ID: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, ApiKey: p.APIKey,
-		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID,
+		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
+	}
+	if p.AutoApprove {
+		row.AutoApprove = 1
 	}
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
@@ -302,7 +308,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 			return nil, err
 		}
 	}
-	models, err := s.catalog.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command, RunnerID: p.RunnerID})
+	models, err := s.catalog.ListProviderModels(ctx, engine.ProviderSettings{ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL, APIKey: p.APIKey, Command: p.Command, Args: p.Args, RunnerID: p.RunnerID})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -337,7 +343,7 @@ func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.
 	}
 	providers := make([]engine.ProviderSettings, len(rows))
 	for i, r := range rows {
-		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, RunnerID: r.RunnerID, Models: splitModels(r.Models)}
+		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, Args: r.Args, RunnerID: r.RunnerID, Models: splitModels(r.Models)}
 	}
 	configure := s.catalog.ConfigureAsync
 	if startup {
@@ -384,6 +390,10 @@ func (s *Service) checkACP(ctx context.Context, p *Provider) error {
 		if r.Kind != string(runner.KindRunner) {
 			return fmt.Errorf("%w: ACP is not supported on this Runner", ErrInvalid)
 		}
+	}
+	p.Args = strings.TrimSpace(p.Args)
+	if strings.ContainsRune(p.Args, '\x00') {
+		return fmt.Errorf("%w: CLI arguments cannot contain a null character", ErrInvalid)
 	}
 	return checkCommand(p)
 }

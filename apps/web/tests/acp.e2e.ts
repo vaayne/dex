@@ -10,7 +10,7 @@ import { createBot, createRunner, deleteProvider, deleteRunner } from "../src/ap
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
 
-test("the owner selects a Machine for a CLI provider and sees it again when editing", async ({
+test("the owner keeps Machine discovery and CLI options when retrying a listing", async ({
   app,
   browser,
   screen,
@@ -43,7 +43,7 @@ test("the owner selects a Machine for a CLI provider and sees it again when edit
     await screen.getByRole("button", "Add provider", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add provider");
     await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
-    const runner = dialog.getByLabel("Runner", { exact: true });
+    const runner = dialog.getByLabel("Model discovery Runner", { exact: true });
     await expect(runner).toHaveValue("");
     await expect(dialog.getByRole("option", "Build Machine (Offline)", { exact: true })).toHaveCount(1);
     const detected = dialog.getByRole("list", "Detected CLIs");
@@ -53,18 +53,44 @@ test("the owner selects a Machine for a CLI provider and sees it again when edit
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
     await dialog.getByLabel("CLI command", { exact: true }).fill(command);
+    const args = "--stdio --fixture";
+    await dialog.getByLabel("Arguments", { exact: true }).fill(args);
+    const autoApprove = dialog.getByRole("switch", "Auto-approve CLI permissions");
+    await expect(autoApprove).toHaveAttribute("aria-checked", "false");
+    await autoApprove.tap();
     await dialog.getByRole("button", "Load models").tap();
     await dialog.getByRole("button", "Save provider").tap();
 
     // Then both requests target the Machine. The server saves the provider even when listing fails.
     await expect.poll(() => previews[0]?.runnerId).toBe(machine.id);
+    await expect.poll(() => previews[0]?.args).toBe(args);
     await expect.poll(() => saves[0]?.runnerId).toBe(machine.id);
+    await expect.poll(() => saves[0]?.args).toBe(args);
+    await expect.poll(() => saves[0]?.autoApprove).toBe(true);
     const edit = screen.getByRole("dialog", `Edit ${name}`);
     await expect(edit.getByText("Saved. Model listing failed.")).toBeVisible();
     await edit.getByRole("button", "Close", { exact: true }).tap();
     await expect(screen.getByText("Build Machine", { exact: true })).toBeVisible();
+    await screen.getByRole("button", "Retry listing", { exact: true }).tap();
+    await expect.poll(() => saves[1]?.args).toBe(args);
+    await expect.poll(() => saves[1]?.autoApprove).toBe(true);
     await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
-    await expect(edit.getByLabel("Runner", { exact: true })).toHaveValue(machine.id);
+    await expect(edit.getByLabel("Model discovery Runner", { exact: true })).toHaveValue(machine.id);
+    await expect(edit.getByLabel("Arguments", { exact: true })).toHaveValue(args);
+    await expect(edit.getByRole("switch", "Auto-approve CLI permissions")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await edit.getByRole("button", "Cancel", { exact: true }).tap();
+
+    // The Runner cannot be removed while a provider uses it for model discovery.
+    await app.open("/settings/runners");
+    await screen.getByRole("button", "Remove Build Machine", { exact: true }).tap();
+    const remove = screen.getByRole("dialog", "Remove Build Machine?");
+    await expect(
+      remove.getByText("Change the model discovery Runner in Providers before you remove this Runner."),
+    ).toBeVisible();
+    await expect(remove.getByRole("button", "Remove Runner", { exact: true })).toBeDisabled();
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });
     await deleteRunner({ client, path: { runnerId: machine.id }, throwOnError: true });

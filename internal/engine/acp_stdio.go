@@ -26,17 +26,18 @@ const AcpUnknownOutcome = "ACP prompt outcome is unknown. Check the project befo
 
 const (
 	acpLoginRequired = "Log in to the CLI on the Dex host."
-	acpUpgrade       = "The CLI must support ACP v2 with sessions or ACP v1 with session resume. Update the CLI or its ACP adapter."
+	acpUpgrade       = "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."
 )
 
-const acpDisallowedTools = "Agent ListAgents SendMessage " + // Use Dex sessions for delegation.
-	"ScheduleWakeup CronCreate CronDelete CronList RemoteTrigger Monitor TaskStop " + // Use Dex processes, monitors, and automations. The CLI ends with each turn.
-	"EnterWorktree ExitWorktree SendToProject SendToProjectContext PushNotification " + // Use Dex to select projects and send notifications.
-	"Skill McpTaskCheck ReportFindings DesignSync EnterPlanMode ExitPlanMode" // These tools are specific to the Claude host.
+const acpClaudeSchedules = "ScheduleWakeup CronCreate CronDelete CronList RemoteTrigger Monitor"
+const acpClaudeHostTools = "EnterWorktree ExitWorktree SendToProject SendToProjectContext PushNotification " +
+	"Skill McpTaskCheck ReportFindings DesignSync EnterPlanMode ExitPlanMode"
 
 const acpClaudeToolNote = "Dex tools are named mcp__dex__<tool>. Use mcp__dex__session_new, mcp__dex__session_send, and mcp__dex__session_fork for delegation. " +
 	"Use mcp__dex__process_start for background commands and Dex automation tools for schedules. " +
 	"Do not use Bash run_in_background. The CLI process ends with the turn."
+
+const acpClaudeNoDexToolNote = "Do not start background work. Do not use Bash run_in_background. The CLI process ends with the turn."
 
 var (
 	errAcpTransport  = errors.New("ACP connection ended")
@@ -48,13 +49,14 @@ var (
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
-	Command, HostKey, Cwd, ExternalID      string
-	ModelID, ThinkingLevel, Mode, RunnerID string
-	remote                                 *remoteAcpLauncher
-	CreationStarted                        bool
-	ProcessGroup                           int
-	MCPServers                             []AcpMCPServer
-	Instructions                           string
+	Command, Args, HostKey, Cwd, ExternalID string
+	AutoApprove                             bool
+	ModelID, ThinkingLevel, Mode, RunnerID  string
+	remote                                  *remoteAcpLauncher
+	CreationStarted                         bool
+	ProcessGroup                            int
+	MCPServers                              []AcpMCPServer
+	Instructions                            string
 }
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
@@ -161,7 +163,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		return "", "Could not save the local ACP process record. No prompt was sent."
 	}
-	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
+	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel, autoApprove: binding.AutoApprove}
 	defer func() {
 		var drained chan struct{}
 		if ctx.Err() == nil {
@@ -189,19 +191,21 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		servers = []AcpMCPServer{}
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}
-	if !remote {
-		switch filepath.Base(binding.Command) {
-		case "claude-agent-acp", "claude-code-acp":
-			params["_meta"] = map[string]any{"claudeCode": map[string]any{
-				"options": map[string]any{"disallowedTools": strings.Fields(acpDisallowedTools)},
-			}}
-			text := acpClaudeToolNote
-			if binding.Instructions != "" {
-				text = binding.Instructions + "\n\n" + text
-			}
-			params["systemPrompt"] = map[string]any{
-				"mode": "append", "content": []map[string]string{{"type": "text", "text": text}},
-			}
+	switch filepath.Base(binding.Command) {
+	case "claude-agent-acp", "claude-code-acp":
+		disallowed, note := acpClaudeSchedules+" "+acpClaudeHostTools, acpClaudeNoDexToolNote
+		if len(servers) != 0 {
+			disallowed = "Agent ListAgents SendMessage " + acpClaudeSchedules + " TaskStop " + acpClaudeHostTools
+			note = acpClaudeToolNote
+		}
+		params["_meta"] = map[string]any{"claudeCode": map[string]any{
+			"options": map[string]any{"disallowedTools": strings.Fields(disallowed)},
+		}}
+		if binding.Instructions != "" {
+			note = binding.Instructions + "\n\n" + note
+		}
+		params["systemPrompt"] = map[string]any{
+			"mode": "append", "content": []map[string]string{{"type": "text", "text": note}},
 		}
 	}
 	id := binding.ExternalID
@@ -229,13 +233,20 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	if !p.v1 || !creating {
 		params["sessionId"] = id
 		var state string
-		trackState := func(raw jsontext.Value) {
-			if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
-				state = u.State
+		var onUpdate func(jsontext.Value)
+		method := "session/resume"
+		if p.loadSession {
+			// The CLI sends the session history before it responds to session/load.
+			method = "session/load"
+		} else if !p.v1 {
+			onUpdate = func(raw jsontext.Value) {
+				if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
+					state = u.State
+				}
 			}
 		}
 		var resumed acpSessionResult
-		if err := p.call(nextID, "session/resume", params, &resumed, trackState); err != nil {
+		if err := p.call(nextID, method, params, &resumed, onUpdate); err != nil {
 			if creating {
 				return "", acpFailure(err, "The CLI could not resume the new ACP session.") + " No prompt was sent."
 			}
@@ -330,7 +341,7 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 			continue
 		}
 		opt := acpOption(configOptions, selection.category, p.v1)
-		if opt.ID == "" && (selection.category != "model" || selection.value == "default") {
+		if opt.ID == "" && selection.category == "model" && selection.value == "default" {
 			continue
 		}
 		available := false
@@ -387,10 +398,12 @@ func acpFailure(err error, fallback string) string {
 }
 
 type acpRPC struct {
-	in     *bufio.Reader
-	out    io.Writer
-	cancel context.CancelFunc
-	v1     bool
+	in          *bufio.Reader
+	out         io.Writer
+	cancel      context.CancelFunc
+	v1          bool
+	loadSession bool
+	autoApprove bool
 }
 
 func (p *acpRPC) initialize() error {
@@ -405,9 +418,10 @@ func (p *acpRPC) initialize() error {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		version = cmp.Or(info.Main.Version, version)
 	}
+	info := map[string]string{"name": "dex", "version": version}
 	params := map[string]any{
-		"protocolVersion": 2, "capabilities": map[string]any{},
-		"info": map[string]string{"name": "dex", "version": version},
+		"protocolVersion": 2, "capabilities": map[string]any{}, "info": info,
+		"clientCapabilities": map[string]any{}, "clientInfo": info,
 	}
 	if err := p.call(1, "initialize", params, &hello, nil); err != nil {
 		if acpErrorCode(err) == -32022 {
@@ -421,10 +435,14 @@ func (p *acpRPC) initialize() error {
 			Session struct {
 				Resume jsontext.Value `json:"resume"`
 			} `json:"sessionCapabilities"`
+			LoadSession bool `json:"loadSession"`
 		}
-		if json.Unmarshal(hello.AgentCaps, &caps) == nil && caps.Session.Resume.Kind() == '{' {
-			p.v1 = true
-			return nil
+		if json.Unmarshal(hello.AgentCaps, &caps) == nil {
+			resume := caps.Session.Resume.Kind() == '{'
+			if resume || caps.LoadSession {
+				p.v1, p.loadSession = true, !resume
+				return nil
+			}
 		}
 	case 2:
 		if hello.Caps.Session.Kind() == '{' {
@@ -843,11 +861,20 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 			continue
 		}
 		if packet.Method == "session/request_permission" {
-			if denied == nil {
+			outcome := map[string]string{"outcome": "cancelled"}
+			if p.autoApprove && denied == nil {
+				if id := acpAllowOnce(packet.Params); id != "" {
+					outcome = map[string]string{"outcome": "selected", "optionId": id}
+				}
+			}
+			if outcome["outcome"] == "cancelled" && denied == nil {
 				denied = time.AfterFunc(3*time.Second, p.cancel)
 			}
-			if err := p.write(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}}); err != nil {
-				return errAcpPermission
+			if err := p.write(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": outcome}}); err != nil {
+				if denied != nil {
+					return errAcpPermission
+				}
+				return errors.Join(errAcpTransport, err)
 			}
 			continue
 		}
@@ -858,6 +885,23 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 			return errors.Join(errAcpTransport, err)
 		}
 	}
+}
+
+func acpAllowOnce(raw jsontext.Value) string {
+	var params struct {
+		Options []struct {
+			Kind string `json:"kind"`
+			ID   string `json:"optionId"`
+		} `json:"options"`
+	}
+	if json.Unmarshal(raw, &params) == nil {
+		for _, option := range params.Options {
+			if option.Kind == "allow_once" {
+				return option.ID
+			}
+		}
+	}
+	return ""
 }
 
 // Bound memory per line, not per turn. Drop an oversized line and resume at

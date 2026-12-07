@@ -359,15 +359,17 @@ type PluginSource struct {
 }
 
 type Provider struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Api       string `json:"api"`
-	BaseUrl   string `json:"base_url"`
-	ApiKey    string `json:"api_key"`
-	Models    string `json:"models"`
-	CreatedAt int64  `json:"created_at"`
-	Command   string `json:"command"`
-	RunnerID  string `json:"runner_id"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Api         string `json:"api"`
+	BaseUrl     string `json:"base_url"`
+	ApiKey      string `json:"api_key"`
+	Models      string `json:"models"`
+	CreatedAt   int64  `json:"created_at"`
+	Command     string `json:"command"`
+	RunnerID    string `json:"runner_id"`
+	Args        string `json:"args"`
+	AutoApprove int64  `json:"auto_approve"`
 }
 
 type Question struct {

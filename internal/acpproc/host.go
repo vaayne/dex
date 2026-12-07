@@ -80,16 +80,3 @@ func FindProgram(command string, dirs []string) (string, error) {
 	}
 	return "", exec.ErrNotFound
 }
-
-func Args(program string) []string {
-	switch filepath.Base(program) {
-	case "agy":
-		return []string{"acp", "--disable-telemetry", "--cli_log_file", os.DevNull}
-	case "claude-code-acp", "claude-agent-acp", "codex-acp":
-		return nil
-	case "gemini":
-		return []string{"--acp"}
-	default:
-		return []string{"acp"}
-	}
-}

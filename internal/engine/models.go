@@ -25,6 +25,7 @@ type ProviderSettings struct {
 	BaseURL  string   `json:"baseUrl"`
 	APIKey   string   `json:"apiKey"`
 	Command  string   `json:"command,omitempty"`
+	Args     string   `json:"args,omitempty"`
 	RunnerID string   `json:"runnerId,omitempty"`
 	Models   []string `json:"models"`
 }
@@ -221,7 +222,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models)
+	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.

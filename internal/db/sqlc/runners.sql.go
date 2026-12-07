@@ -144,6 +144,9 @@ WHERE runners.id = ?1
   AND NOT EXISTS (
       SELECT 1 FROM bots WHERE bots.runner_id = runners.id AND bots.archived_at IS NULL
   )
+  AND NOT EXISTS (
+      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'acp'
+  )
 `
 
 func (q *Queries) DeleteRunnerIfUnused(ctx context.Context, id string) (int64, error) {
@@ -406,6 +409,17 @@ type RetireAutomationSessionParams struct {
 func (q *Queries) RetireAutomationSession(ctx context.Context, arg RetireAutomationSessionParams) error {
 	_, err := q.db.ExecContext(ctx, retireAutomationSession, arg.ChannelKey, arg.ID)
 	return err
+}
+
+const runnerHasAcpProviders = `-- name: RunnerHasAcpProviders :one
+SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'acp')
+`
+
+func (q *Queries) RunnerHasAcpProviders(ctx context.Context, runnerID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, runnerHasAcpProviders, runnerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :exec
