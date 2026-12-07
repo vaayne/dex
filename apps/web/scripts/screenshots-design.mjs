@@ -327,7 +327,11 @@ export async function captureDesign({ origin, out, before, request, say }) {
           await shot("long");
 
           await open(page, origin, sessionPage(fixture.tools));
-          const running = page.getByRole("button", { name: /Running bash.*review-release/ });
+
+          const running = page.getByRole("button", {
+            name: /^(?:Running a command|Running bash.*review-release)$/,
+          });
+
           await running.waitFor();
 
           const failed = await page

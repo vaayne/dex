@@ -322,7 +322,8 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(options.nth(1)).toContainText("/usage");
     await composer.fill("ACP turn one");
     await send.tap();
-    await expect(screen.getByRole("button", /Running ACP: Check notes/)).toBeVisible();
+    const running = screen.getByRole("button", "Running a tool", { exact: true });
+    await expect(running).toHaveAttribute("aria-expanded", "false");
     await expect(screen.getByText("ACP created the session", { exact: true })).toBeVisible();
     const queue = screen.getByRole("textbox", "Queue a message…");
     await queue.fill("/usage");
@@ -335,9 +336,12 @@ test("the owner changes CLI models and switches to an API model in one session",
     ).toBeVisible();
     await expect(screen.getByText("Received: /usage", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    const notes = screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true });
-    await notes.tap();
-    await screen.getByRole("button", "Completed ACP: Check notes notes.txt", { exact: true }).tap();
+    const notes = screen.getByRole("button", "Completed · Ran a tool", { exact: true });
+    await expect(notes).toHaveAttribute("aria-expanded", "false");
+    await notes.press("Enter");
+    await screen
+      .getByRole("button", /^Completed ACP: Check notes 0+ from the project notes.txt$/)
+      .press("Enter");
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
     // The draft cannot go to the old model while the new model is saving.
@@ -450,11 +454,24 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
     await expect(browser).toHaveURL(url);
 
-    // A long command or CLI title wraps inside its row on a phone.
+    // The failed group opens to the first failure. Its closed header does not repeat the CLI title.
     await browser.setViewport({ width: 390, height: 844 });
+    const failed = screen.getByRole("button", /^Ran 2 tools · 1 failed/);
+    await expect(failed).toHaveAttribute("aria-expanded", "true");
+    const fetch = screen.getByRole("button", /^Failed ACP: Fetch 0+/);
+    await expect(fetch).toHaveAttribute("aria-expanded", "true");
+    await expect(browser.locator("[data-tool] pre").filter({ hasText: /^Fetch 0+$/ })).toBeVisible();
+    await failed.press("Space");
+    await expect(failed).toHaveAttribute("aria-expanded", "false");
+    await expect(failed).toHaveText(/^Ran 2 tools · 1 failed\s*Open the trace for details\.$/);
+    await expect(fetch).toHaveCount(0);
+
+    // Long commands and CLI titles still wrap in order in the trace on a phone.
     await notes.tap();
-    await screen.getByRole("button", "Completed · Ran 2 tools", { exact: true }).tap();
-    await expect(screen.getByRole("button", /^Completed ACP: Fetch 0+/)).toBeVisible();
+    await failed.press("Enter");
+    const rows = browser.locator("[data-tool] > button");
+    await expect(rows.nth(1)).toHaveText(/^Run\s*printf 0+$/);
+    await expect(rows.nth(2)).toHaveText(/^ACP: Fetch 0+/);
     await expect
       .poll(() =>
         browser.evaluate(() =>
@@ -466,7 +483,13 @@ test("the owner changes CLI models and switches to an API model in one session",
         ),
       )
       .toEqual([true, true, true]);
-    await expect(screen.getByRole("button", /^Completed Run printf 0+$/)).toBeVisible();
+    const commandStep = screen.getByRole("button", /^Completed Run printf 0+$/);
+    await commandStep.press("Enter");
+    await expect(fetch).toHaveAttribute("aria-expanded", "false");
+    await expect(screen.getByText("Command finished", { exact: true })).toBeVisible();
+    await failed.press("Space");
+    await failed.press("Space");
+    await expect(commandStep).toHaveAttribute("aria-expanded", "true");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

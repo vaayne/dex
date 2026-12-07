@@ -65,12 +65,13 @@ while IFS= read -r request; do
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"messageId\":\"user\"}}"
       update '{"sessionUpdate":"state_update","state":"running","background":[]}'
       if [ "$session" = new ]; then
-        update '{"sessionUpdate":"tool_call_update","toolCallId":"check","kind":"read","title":"Check notes","status":"in_progress","rawInput":{"path":"notes.txt"}}'
+        long=$(printf '%0200d' 0)
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"check","kind":"read","title":"Check notes '"$long"'\nfrom the project","status":"in_progress","rawInput":{"path":"notes.txt"}}'
       fi
       if [ "$session" = loaded ]; then
         long=$(printf '%0200d' 0)
         update '{"sessionUpdate":"tool_call_update","toolCallId":"command","kind":"execute","title":"printf '"$long"'","status":"completed","rawInput":{"command":"printf '"$long"'"},"rawOutput":"Command finished"}'
-        update '{"sessionUpdate":"tool_call_update","toolCallId":"fetch","kind":"fetch","title":"Fetch '"$long"'","status":"completed","rawInput":{"url":"https://example.test/"},"rawOutput":"Page read"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"fetch","kind":"fetch","title":"Fetch '"$long"'","status":"failed","rawInput":{"url":"https://example.test/"},"rawOutput":"Fetch '"$long"'"}'
       fi
       update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\"$answer\"}}"
       if [ "$session" = new ]; then

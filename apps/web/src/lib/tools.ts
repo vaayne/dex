@@ -59,9 +59,26 @@ function inMemory(path: string, memory?: string) {
   return !!memory && (path === memory || path.startsWith(`${memory}/`));
 }
 
-// A memory search is a bash call that names the memory folder.
-function touchesMemory(tool: ToolItem, memory?: string) {
-  return inMemory(arg(tool, "path"), memory) || (!!memory && arg(tool, "command").includes(memory));
+function memoryTitle(tool: ToolItem, memory?: string) {
+  if (
+    tool.name === "memory_search" ||
+    (tool.name === "bash" && memory && arg(tool, "command").includes(memory))
+  )
+    return { active: "Searching memory", done: "Searched memory" };
+
+  if (!tool.name.startsWith("memory_") && !inMemory(arg(tool, "path"), memory)) return;
+
+  switch (tool.name) {
+    case "memory_read":
+    case "read":
+      return { active: "Reading memory", done: "Read memory" };
+    case "memory_edit":
+    case "edit":
+      return { active: "Editing memory", done: "Edited memory" };
+    case "memory_write":
+    case "write":
+      return { active: "Writing memory", done: "Wrote memory" };
+  }
 }
 
 const taskSteps = new Map([
@@ -71,7 +88,7 @@ const taskSteps = new Map([
 ]);
 
 // An ACP CLI can use the whole command as the tool title. The server adds the prefix.
-// Other CLI tools can also have a command argument, so compare it with the title.
+// For trace details only, compare that title with the command argument.
 function runsCommand(tool: ToolItem) {
   if (tool.name === "bash") return true;
   const start = arg(tool, "command").trim().split("\n", 1)[0].slice(0, 200);
@@ -138,10 +155,21 @@ export function describeTool(tool: ToolItem, memory?: string) {
   return { verb: tool.name, target: JSON.stringify(tool.args) };
 }
 
-const pastTense = new Map([
-  ["Search", "Searched"],
-  ["Edit", "Edited"],
-  ["Write", "Wrote"],
+// Only exact names of built-in tools have specific group titles. ACP names contain CLI titles,
+// and the transcript does not carry the ACP tool kind.
+const toolTitles = new Map([
+  ["bash", { active: "Running a command", done: "Ran a command" }],
+  ["read", { active: "Reading a file", done: "Read a file" }],
+  ["edit", { active: "Editing a file", done: "Edited a file" }],
+  ["write", { active: "Writing a file", done: "Wrote a file" }],
+  ["notify_user", { active: "Notifying user", done: "Notified user" }],
+  ["session_report", { active: "Reporting to parent", done: "Report to parent" }],
+  ["process_start", { active: "Starting a process", done: "Started a process" }],
+  ["process_list", { active: "Listing processes", done: "Listed processes" }],
+  ["process_stop", { active: "Stopping a process", done: "Stopped a process" }],
+  ["monitor_set", { active: "Scheduling a monitor", done: "Scheduled a monitor" }],
+  ["monitor_list", { active: "Listing monitors", done: "Listed monitors" }],
+  ["monitor_cancel", { active: "Canceling a monitor", done: "Canceled a monitor" }],
 ]);
 
 /**
@@ -161,16 +189,13 @@ export function stepTitle(steps: Step[], memory?: string, thinking = false) {
     const other = n - reports;
 
     if (other) done += ` · Ran ${other} ${other === 1 ? "tool" : "tools"}`;
-  } else if (n && tools.every((t) => touchesMemory(t, memory)))
-    done =
-      n === 1
-        ? describeTool(tools[0], memory).verb.replace(/^\w+/, (verb) => pastTense.get(verb) ?? verb)
-        : `Used memory ${n} times`;
-  else if (n === 1)
+  } else if (n === 1)
     done =
       taskSteps.get(tools[0].name)?.done ??
-      (runsCommand(tools[0]) ? "Ran a command" : `Used ${tools[0].name}`);
-  else if (n) done = `Ran ${n} tools`;
+      memoryTitle(tools[0], memory)?.done ??
+      toolTitles.get(tools[0].name)?.done ??
+      "Ran a tool";
+  else if (n) done = tools.every((t) => memoryTitle(t, memory)) ? `Used memory ${n} times` : `Ran ${n} tools`;
 
   if (steps.some((step) => step.kind === "thinking"))
     done = done ? `Thought process · ${done}` : "Thought process";
@@ -178,7 +203,9 @@ export function stepTitle(steps: Step[], memory?: string, thinking = false) {
   return {
     active: running
       ? (taskSteps.get(running.name)?.verb ??
-        `Running ${running.name !== "bash" && runsCommand(running) ? "a command" : running.name}`)
+        memoryTitle(running, memory)?.active ??
+        toolTitles.get(running.name)?.active ??
+        "Running a tool")
       : thinking
         ? "Thinking"
         : undefined,

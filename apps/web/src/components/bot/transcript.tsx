@@ -407,6 +407,21 @@ export function Steps({
   );
 }
 
+function failurePreview(tool: ToolItem) {
+  const firstLine = (text: string) => text.trimStart().split("\n", 1)[0].trimEnd();
+  const reason = firstLine(tool.output ?? "");
+  const title = firstLine(tool.name);
+  const command = firstLine(arg(tool, "command"));
+
+  // Some tools return their own title or command instead of a reason.
+  if (!reason || reason === title || reason === title.replace(/^ACP: /, "") || reason === command)
+    return "Open the trace for details.";
+
+  const limit = 120;
+
+  return reason.length > limit ? `${reason.slice(0, limit - 1)}…` : reason;
+}
+
 /**
  * Consecutive thoughts and tool calls, as one collapsed row. The row opens by itself
  * only when a call failed. thinking is true while the last step is a thought that streams.
@@ -420,7 +435,7 @@ function ToolCallBlock({
   memory?: string;
   thinking?: boolean;
 }) {
-  const failed = steps.find((step) => step.kind === "tool" && step.status === "error");
+  const failed = steps.find((step): step is ToolItem => step.kind === "tool" && step.status === "error");
   const failedId = failed?.id;
   const [open, setOpen] = useState<boolean | null>(null);
   // Until the user picks a line, the first failed call shows its output. A call can fail after
@@ -429,15 +444,8 @@ function ToolCallBlock({
   const selected = picked === undefined ? (failedId ?? null) : picked;
   const expanded = open ?? !!failedId;
   const title = stepTitle(steps, memory, thinking);
-  // Tools run without a sandbox, so a closed row still shows what runs now.
-  const running = steps.find((step) => step.kind === "tool" && step.status === "running");
   const hasTools = steps.some((step) => step.kind === "tool");
   const complete = hasTools && !failed && !title.active;
-
-  const reason =
-    failed?.kind === "tool"
-      ? failed.output?.trim().split("\n", 1)[0] || "The tool ended without a result."
-      : null;
 
   return (
     <div className="flex w-full min-w-0 flex-col">
@@ -463,12 +471,9 @@ function ToolCallBlock({
             {title.active ?? title.done}
             {title.active && failed ? " · Earlier step failed" : null}
           </span>
-          {running?.kind === "tool" ? (
-            <span className="block font-mono text-xs text-muted-foreground">
-              {describeTool(running, memory).target}
-            </span>
+          {!expanded && failed ? (
+            <span className="block text-xs text-foreground">{failurePreview(failed)}</span>
           ) : null}
-          {!expanded && reason ? <span className="block text-xs text-foreground">{reason}</span> : null}
         </span>
         <ChevronRight
           aria-hidden
