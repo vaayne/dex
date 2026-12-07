@@ -2,7 +2,7 @@ import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useEffect, useEffectEvent, useMemo, useState, useRef } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
 import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
@@ -29,7 +29,7 @@ import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionActivity } from "../components/session-activity";
-import { SessionSettings } from "../components/session-settings";
+import { SessionSettings, sessionSettingsSaveKey } from "../components/session-settings";
 import { useRunnerSendBlock } from "../components/session-runner";
 import {
   sessionDraftEvent,
@@ -441,12 +441,15 @@ function Session({
     .slice(0, 3);
 
   const runnerBlock = useRunnerSendBlock(sessionId);
+  const savingSettings = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
 
   const reason = !modelReady
     ? "Choose an available model before you send."
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
-      : runnerBlock;
+      : savingSettings
+        ? "Saving the Session settings…"
+        : runnerBlock;
 
   const continueRun = useMutation({
     ...continueSessionMutation(),

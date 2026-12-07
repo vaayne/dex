@@ -23,6 +23,9 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
+// The Composer waits for this save. The model of a CLI provider selects the machine of the next message.
+export const sessionSettingsSaveKey = (sessionId: number) => ["patchSessionSettings", sessionId];
+
 // Task overrides apply from the next message. An unset field follows the bot.
 export function SessionSettings({
   session,
@@ -37,7 +40,6 @@ export function SessionSettings({
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
   const saving = useRef(false);
-  const [pending, setPending] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
@@ -51,6 +53,15 @@ export function SessionSettings({
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
   useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
 
+  const save = useMutation({
+    mutationKey: sessionSettingsSaveKey(session.id),
+    mutationFn: async (body: SessionSettingsInput) => {
+      await patchSessionSettings({ path: { botId, sessionId: session.id }, body, throwOnError: true });
+      await refreshSessions(botId);
+    },
+  });
+
+  const pending = save.isPending;
   const disabled = pending || session.readOnly;
 
   const saveMode = useMutation({
@@ -61,14 +72,11 @@ export function SessionSettings({
   async function change(next: SessionSettingsInput) {
     if (saving.current) throw new Error("Session settings are saving. Try again.");
     saving.current = true;
-    setPending(true);
 
     try {
-      await patchSessionSettings({ path: { botId, sessionId: session.id }, body: next, throwOnError: true });
-      await refreshSessions(botId);
+      await save.mutateAsync(next);
     } finally {
       saving.current = false;
-      setPending(false);
     }
   }
 

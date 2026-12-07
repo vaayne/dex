@@ -328,13 +328,33 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("button", "Completed ACP: Check notes notes.txt", { exact: true }).tap();
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
-    // Then the owner can change options without changing the provider or losing the CLI session.
+    // The draft cannot go to the old model while the new model is saving.
+    const patchArrived = Promise.withResolvers<void>();
+    const releasePatch = Promise.withResolvers<void>();
+    await browser.route(`**/api/bots/${bot.id}/sessions/*/settings`, async (route) => {
+      if (route.request.method === "PATCH") {
+        patchArrived.resolve();
+        await releasePatch.promise;
+      }
+
+      await route.continue();
+    });
+    await composer.fill("ACP turn two");
     await picker.tap();
     await expect(screen.getByRole("navigation", "Model providers")).toBeVisible();
     await expect(screen.getByRole("option", /^Use default/)).toBeVisible();
     await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
-    await screen.getByRole("option", "Model B", { exact: true }).tap();
+
+    try {
+      await screen.getByRole("option", "Model B", { exact: true }).tap();
+      await patchArrived.promise;
+      await expect(send).toBeDisabled();
+    } finally {
+      releasePatch.resolve();
+    }
+
     await expect(picker).toContainText("Model B");
+    await expect(send).toBeEnabled();
     const thinking = screen.getByRole("region", "Thinking level");
     await expect(thinking.getByRole("button", "Low", { exact: true })).toBeVisible();
     await expect(thinking.getByRole("button", "Medium", { exact: true })).toHaveCount(0);
@@ -350,7 +370,6 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(auto).toHaveCount(0);
     await expect(mode).toContainText("Auto");
 
-    await composer.fill("ACP turn two");
     await send.tap();
     await expect(
       screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),

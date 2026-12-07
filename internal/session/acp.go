@@ -179,6 +179,10 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if err != nil || provider.Api != "acp" {
 		return turn, cmp.Or(err, errAcpNotRun)
 	}
+	// The owner can delete a provider and add its ID again on another Runner while input waits.
+	if cmp.Or(provider.RunnerID, runner.LocalID) != target.RunnerID {
+		return turn, errAcpNotRun
+	}
 	var failure string
 	var replace bool
 	binding, err := s.q.GetAcpBinding(ctx, conv.ID)

@@ -299,6 +299,43 @@ func TestUserKeepsAnAcpProviderOnItsMachine(t *testing.T) {
 		http.StatusConflict, "remove the CLI providers")
 }
 
+func TestQueuedAcpInputDoesNotUseAProviderFromAnotherRunner(t *testing.T) {
+	t.Parallel()
+	// Given a Local CLI turn is running and a follow-up is in the native inbox.
+	d, m := machineACP(t)
+	remote := machineACPInput(t, m)
+	d.must(t, http.MethodDelete, acpSettingsPath, nil, nil)
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	path := newAcpSession(t, d, project)
+	var c api.Session
+	d.must(t, http.MethodGet, path, nil, &c)
+	gate := filepath.Join(project, "acp-release")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release.Close()
+	w := d.watch(t, c.Id)
+	d.send(t, c.Id, "hold-first")
+	waitTaskFile(t, filepath.Join(project, "hold-first.pid"))
+	queued := d.send(t, c.Id, "choices")
+	w.until(t, "native follow-up", queuedItem(queued))
+
+	// When the owner adds the same provider ID again on a Machine.
+	d.must(t, http.MethodDelete, acpSettingsPath, nil, nil)
+	d.must(t, http.MethodPut, acpSettingsPath, remote, nil)
+	if _, err := fmt.Fprintln(release, "release"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then the follow-up does not run with the new provider's settings.
+	waitACPFailure(t, d, queued, "Local ACP did not run this input.")
+}
+
 func TestUserCannotSendAcpModeMissingOnTheSessionRunner(t *testing.T) {
 	t.Parallel()
 	// Given a Machine CLI that has no mode option in this project.

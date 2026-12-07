@@ -168,11 +168,11 @@ func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 		if _, getErr := s.q.GetRunner(ctx, id); errors.Is(getErr, sql.ErrNoRows) {
 			return ErrNotFound
 		}
-		usedForModels, err := s.q.RunnerHasAcpProviders(ctx, id)
+		hasCLIs, err := s.q.RunnerHasAcpProviders(ctx, id)
 		if err != nil {
 			return err
 		}
-		if usedForModels {
+		if hasCLIs {
 			return fmt.Errorf("%w: remove the CLI providers that use %q first", ErrConflict, saved.Name)
 		}
 		users, listErr := s.q.ListActiveBotsByRunner(ctx, id)
