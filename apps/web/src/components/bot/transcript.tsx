@@ -980,11 +980,11 @@ function TranscriptItem({
   }
 }
 
-function retryable(items: Item[], index: number, acpOnly: boolean) {
+function retryable(items: Item[], index: number, acpOnly: boolean, acpRetryBlocked: boolean) {
   const item = items[index];
 
   if (item?.kind === "error" && item.retryable !== undefined)
-    return retryAcpMessage(items, index) !== undefined;
+    return !acpRetryBlocked && retryAcpMessage(items, index) !== undefined;
 
   if (acpOnly) return false;
 
@@ -1000,6 +1000,7 @@ export function Transcript({
   retry,
   canRetry,
   acpOnlyRetry = false,
+  acpRetryBlocked = false,
   memory,
   queuedActions,
   messageActions,
@@ -1012,6 +1013,7 @@ export function Transcript({
   retry: (index: number) => void;
   canRetry: boolean;
   acpOnlyRetry?: boolean;
+  acpRetryBlocked?: boolean;
   memory?: string;
   queuedActions?: QueuedActions;
   messageActions?: MessageActions;
@@ -1046,7 +1048,7 @@ export function Transcript({
         item={block.item}
         live={running && block.index === items.length - 1}
         retry={() => retry(block.index)}
-        canRetry={canRetry && retryable(items, block.index, acpOnlyRetry)}
+        canRetry={canRetry && retryable(items, block.index, acpOnlyRetry, acpRetryBlocked)}
         queuedActions={queuedActions}
         actions={messageActions}
         forkable={!!block.item.entryId && !withNativeCalls.has(block.item.entryId)}

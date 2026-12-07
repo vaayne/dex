@@ -43,6 +43,21 @@ func TestUserReceivesAcpCompactionUpdatesSeparatelyFromUsage(t *testing.T) {
 	}
 }
 
+func TestUserSeesAcpFailureWithAStructuredStopError(t *testing.T) {
+	t.Parallel()
+	a, pin := newACPFixture(t)
+	fixture := strings.Replace(acpFixture, `        *'"text":"max-tokens"'*)`, `        *'"text":"structured-error"'*)
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"error","background":[],"error":{"code":-32603,"message":"Model failed"}}'
+          exit 0 ;;
+        *'"text":"max-tokens"'*)`, 1)
+	if err := os.WriteFile(pin.Command, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, failure := runACPFixture(t, a, &pin, "structured-error"); failure != `The ACP turn ended with stop reason "error".` {
+		t.Fatalf("the accepted prompt ended with idle/error, got %q", failure)
+	}
+}
+
 func TestUserNegotiatesAcpPromptCapabilities(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

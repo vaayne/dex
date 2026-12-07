@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
-import type { ProviderInput, ProviderModelsInput } from "../src/api/generated/types.gen";
+import type { MessageInput, ProviderInput, ProviderModelsInput } from "../src/api/generated/types.gen";
 import {
   createBot,
   createRunner,
@@ -434,8 +434,27 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(
       screen.getByText("The CLI rejected the ACP prompt. The prompt was not inserted."),
     ).toBeVisible();
+    const sends: MessageInput[] = [];
+    const messages = `**/api/bots/${bot.id}/sessions/*/messages`;
+
+    await browser.route(messages, async (route) => {
+      if (route.request.method !== "POST") return route.continue();
+
+      sends.push(JSON.parse(route.request.postData ?? "{}"));
+
+      if (sends.length === 1) return route.abort();
+
+      return route.continue();
+    });
     await screen.getByRole("button", "Retry", { exact: true }).tap();
+    await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Retry", { exact: true })).toHaveCount(0);
+    await screen.getByRole("button", "Try again", { exact: true }).tap();
     await expect(screen.getByText("Retried as a new message", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Retry", { exact: true })).toHaveCount(0);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]?.id).toBe(sends[0]?.id);
+    await browser.unroute(messages);
 
     const retrySessionId = Number(new URL(await browser.url()).pathname.split("/").at(-1));
 

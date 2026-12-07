@@ -232,12 +232,15 @@ insert the prompt. On ACP v1, Dex reports that the CLI returned an error and
 that earlier work may have changed the project. Dex reports an unknown outcome
 if the connection ends before it can confirm the result.
 
-Web **Retry** is available for an ACP input only when Dex can prove that it did
-not execute. This includes setup failures before Dex writes the prompt and
-ACP v2 rejections that let Dex restore the earlier input record. It excludes
-v1 prompt errors, idle limits, and unknown outcomes. Retry sends the original
-message and attachments as a new submission. Network retries keep the original
-submission ID. ACP does not support **Continue**.
+Web **Retry** is available only for the latest failed ACP turn, and only when
+Dex has proof that the input did not execute. This includes setup failures
+before Dex writes the prompt and ACP v2 rejections before the CLI reports any
+work, if Dex restores the earlier input record. An uninserted prompt can still
+run a hook. Dex restores the earlier input record for that rejection but does
+not offer Retry. v1 prompt errors, idle limits, and unknown outcomes also do
+not qualify. Retry sends the original message and attachments as a new
+submission. While a send lacks transport confirmation, **Try again** keeps
+the same submission ID. ACP does not support **Continue**.
 
 Dex stops a turn if the CLI sends no output line for 30 minutes. An active
 turn has no total time limit. On Stop or at the idle limit, Dex revokes access

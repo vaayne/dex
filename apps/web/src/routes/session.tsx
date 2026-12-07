@@ -650,15 +650,14 @@ function Session({
   }
 
   function retryText(index: number) {
-    const item = state.items[index];
+    const item = items[index];
 
     if (item?.kind === "error" && item.retryable !== undefined) {
-      const input = retryAcpMessage(state.items, index);
+      if (failedMessage.current) return;
 
-      if (input) {
-        failedMessage.current = null;
-        void sendText(input.text, input.attachments ?? []).catch(() => {});
-      }
+      const input = retryAcpMessage(items, index);
+
+      if (input) void sendText(input.text, input.attachments ?? []).catch(() => {});
 
       return;
     }
@@ -869,6 +868,7 @@ function Session({
           retry={retryText}
           canRetry={!readOnly && !reason && !pending}
           acpOnlyRetry={isAcp}
+          acpRetryBlocked={send.isError}
           memory={memory}
           queuedActions={readOnly ? undefined : queuedActions}
           messageActions={readOnly ? undefined : messageActions}

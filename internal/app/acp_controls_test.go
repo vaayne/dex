@@ -64,6 +64,44 @@ exec %q "$@"
 	}
 }
 
+func TestUserCannotRetryAnAcpRejectionAfterForegroundWork(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	fixture := strings.Replace(acpSessionCLI, `      if [ -f acp-reject-prompt ]; then`, `      case "$text" in
+        foreground-state) update '{"sessionUpdate":"state_update","state":"running"}' ;;
+        foreground-tool) update '{"sessionUpdate":"tool_call","toolCallId":"hook","status":"completed"}' ;;
+      esac
+      case "$text" in foreground-*)
+        printf '%s\n' 'hook effect' >> hook-worked
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"Foreground hook failed"}}\n' "$next"
+        continue ;;
+      esac
+      if [ -f acp-reject-prompt ]; then`, 1)
+	registerAcpFixtureCLI(t, d, "foreground-rejection", fixture)
+	for _, text := range []string{"foreground-state", "foreground-tool"} {
+		project := t.TempDir()
+		id := newMachineACPSession(t, d, "", project)
+		d.send(t, id, "first")
+		w := d.watch(t, id)
+		w.until(t, "first reply", answered("new: first"))
+		d.waitSettled(t, id)
+		prior := readAcpBinding(t, d, id)
+		waitACPFailure(t, d, d.send(t, id, text), acpRejected)
+		w.until(t, "foreground hook failed", func(tr *transcript) bool {
+			return !tr.running && lastItem(tr).Kind == "error"
+		})
+		if got := lastItem(&w.tr); got.Retryable == nil || *got.Retryable || got.RetryInputID != "" {
+			t.Fatalf("Dex offered Retry after %s: %+v", text, got)
+		}
+		if effect := waitTaskFile(t, filepath.Join(project, "hook-worked")); strings.TrimSpace(effect) != "hook effect" {
+			t.Fatalf("expected the foreground hook to change the project, got %q", effect)
+		}
+		if b := readAcpBinding(t, d, id); b.SeenInput != prior.SeenInput || prior.SeenInput == 0 {
+			t.Fatalf("uninserted input should roll back to %d, got %d", prior.SeenInput, b.SeenInput)
+		}
+	}
+}
+
 func TestUserRetriesOnlyAcpInputsThatDidNotExecute(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

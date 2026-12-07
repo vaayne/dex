@@ -168,9 +168,9 @@ type AcpTurnHooks struct {
 // calling PromptAcp. Creation and process records must be durable before use.
 func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpPrompt, stream AcpStream, hooks AcpTurnHooks) (answer, failure string) {
 	caller := ctx
-	beforeInsertion, idleLimit := true, false
+	safeFailure, idleLimit := true, false
 	defer func() {
-		if failure != "" && beforeInsertion && !idleLimit && caller.Err() == nil && hooks.OnSafeFailure != nil {
+		if failure != "" && safeFailure && !idleLimit && caller.Err() == nil && hooks.OnSafeFailure != nil {
 			hooks.OnSafeFailure()
 		}
 	}()
@@ -387,7 +387,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		return "", "The ACP request ended before Dex sent a prompt."
 	}
 	// A failed write can still reach the CLI. Only an explicit rejection can restore the proof.
-	beforeInsertion = false
+	safeFailure = false
 	err = p.writeFrame(packet)
 	p.writeMu.Unlock()
 	if err != nil {
@@ -398,7 +398,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		// ACP v1 has no insertion acknowledgement. A complete write is the delivery boundary.
 		delivered()
 	}
-	answer, failure, rejected := p.prompt(nextID, stream, hooks, delivered)
+	answer, failure, rejected, retryable := p.prompt(nextID, stream, hooks, delivered)
 	idle.Stop()
 	if ctx.Err() != nil && failure == "" {
 		return "", AcpUnknownOutcome
@@ -409,7 +409,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		if err := hooks.SetInput(cleanup, prompt.SeenInput); err != nil {
 			return "", "The CLI rejected the ACP prompt. Dex could not restore the ACP input record."
 		}
-		beforeInsertion = true
+		safeFailure = retryable
 	}
 	return answer, failure
 }
@@ -969,8 +969,8 @@ func (p *acpRPC) initialize() error {
 const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
-func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected bool) {
-	var accepted, inserted, active, ended, steerable bool
+func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected, retryable bool) {
+	var accepted, inserted, active, ended, steerable, reportedWork bool
 	var reason string
 	var visible strings.Builder
 	done := func() bool {
@@ -1050,8 +1050,13 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 		switch u.Type {
 		case "compaction_update":
 			if !p.v1 && u.CompactionID != "" && len(u.CompactionID) <= 4096 {
+				reportedWork = true
 				if stream.OnCompaction != nil {
-					stream.OnCompaction(AcpCompactionUpdate{ID: u.CompactionID, Status: u.Status, Error: u.CompactionError})
+					var detail *string
+					if u.Error.Kind() == '"' {
+						_ = json.Unmarshal(u.Error, &detail)
+					}
+					stream.OnCompaction(AcpCompactionUpdate{ID: u.CompactionID, Status: u.Status, Error: detail})
 				}
 				switch u.Status {
 				case "in_progress", "completed", "failed", "cancelled":
@@ -1069,6 +1074,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 				p.writeMu.Unlock()
 			}
 		case "agent_message", "agent_message_chunk":
+			reportedWork = true
 			// Dex only appends answer text. An update to an earlier message ID appears after later messages.
 			// Use one block per message if a CLI sends interleaved updates.
 			delta = messages.update(u, "\n[ACP answer cut at 256 KiB.]")
@@ -1079,6 +1085,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 				}
 			}
 		case "agent_thought", "agent_thought_chunk":
+			reportedWork = true
 			if stream.OnThinking != nil {
 				delta = thoughts.update(u, "\n[ACP thinking cut at 256 KiB.]")
 				if delta != "" {
@@ -1086,6 +1093,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 				}
 			}
 		case "tool_call", "tool_call_update", "tool_call_content_chunk":
+			reportedWork = true
 			if stream.OnTool != nil && u.ID != "" && len(u.ID) <= 4096 {
 				out := tools[u.ID]
 				if out == nil {
@@ -1099,23 +1107,24 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 	})
 	if _, ok := errors.AsType[acpRPCError](err); ok {
 		if p.v1 {
-			return "", acpPromptError, false
+			return "", acpPromptError, false, false
 		}
 		if accepted || inserted {
-			return "", AcpUnknownOutcome, false
+			return "", AcpUnknownOutcome, false, false
 		}
-		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true
+		// A hook can change the project before the CLI inserts the user message.
+		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true, !active && !reportedWork
 	}
 	if err != nil {
-		return "", acpFailure(err, AcpUnknownOutcome), false
+		return "", acpFailure(err, AcpUnknownOutcome), false, false
 	}
 	if reason == "" {
-		return "", "The ACP turn ended with no stop reason.", false
+		return "", "The ACP turn ended with no stop reason.", false, false
 	}
 	if reason != "end_turn" {
-		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64)), false
+		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64)), false, false
 	}
-	return visible.String(), "", false
+	return visible.String(), "", false, false
 }
 
 // Keep only the text Dex showed. A whole update cannot change that prefix.
@@ -1211,9 +1220,9 @@ type acpNotification struct {
 	CurrentModeID string            `json:"currentModeId"`
 	Commands      []ACPCommand      `json:"availableCommands"`
 	ACPUsage
-	CompactionID    string         `json:"compactionId"`
-	CompactionError *string        `json:"error"`
-	Cost            jsontext.Value `json:"cost"`
+	CompactionID string         `json:"compactionId"`
+	Error        jsontext.Value `json:"error"`
+	Cost         jsontext.Value `json:"cost"`
 }
 
 func acpSessionUpdate(raw jsontext.Value) (string, acpNotification) {

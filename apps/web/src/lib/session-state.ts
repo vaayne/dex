@@ -51,9 +51,11 @@ export function retryAcpMessage(items: Item[], index: number) {
 
   if (error?.kind !== "error" || !error.failure || error.retryable !== true || !error.retryInputId) return;
 
-  const input = items.slice(0, index).find((item) => item.id === error.retryInputId);
+  if (items.slice(index + 1).some((item) => isTurnStart(item) || item.kind === "error")) return;
 
-  return input?.kind === "user" && !input.queued ? input : undefined;
+  const input = retryMessage(items, index);
+
+  return input?.id === error.retryInputId && !input.queued ? input : undefined;
 }
 
 // A transport retry of the same request keeps its ID. Any other request, such as a retry of a
