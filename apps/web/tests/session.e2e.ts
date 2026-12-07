@@ -202,7 +202,7 @@ describe("Sessions", () => {
     await screen.getByRole("heading", "Sessions").waitFor();
 
     await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "New session", { exact: true }).tap();
+    await screen.getByRole("menuitem", "New isolated session", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await screen.getByRole("dialog", "Project directory").getByRole("button", "Close").tap();

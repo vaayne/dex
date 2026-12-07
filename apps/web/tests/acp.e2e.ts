@@ -143,7 +143,7 @@ test("the owner changes CLI models and switches to an API model in one session",
   try {
     await app.open(`/b/${bot.id}/sessions`);
     await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "New session", { exact: true }).tap();
+    await screen.getByRole("menuitem", "New isolated session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const project = screen.getByRole("dialog", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");
@@ -228,6 +228,23 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("The next message starts a new CLI session with this conversation as context."),
     ).toBeVisible();
     await expect(browser).toHaveURL(url);
+
+    // A long command or CLI title wraps inside its row on a phone.
+    await browser.setViewport({ width: 390, height: 844 });
+    await screen.getByRole("button", "Completed · Ran 2 tools", { exact: true }).tap();
+    await expect(screen.getByRole("button", /^Completed ACP: Fetch 0+/)).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate(() =>
+          [...document.querySelectorAll("[data-tool] > button")].map(
+            (row) =>
+              row.scrollWidth <= row.clientWidth &&
+              [...row.children].every((part) => part.getBoundingClientRect().width > 0),
+          ),
+        ),
+      )
+      .toEqual([true, true, true]);
+    await expect(screen.getByRole("button", /^Completed Run printf 0+$/)).toBeVisible();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

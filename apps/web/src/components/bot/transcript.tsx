@@ -324,7 +324,9 @@ function StepLine({
         ) : (
           <ToolStatus status={step.status} />
         )}
-        <span className="shrink-0 text-xs font-medium text-foreground">{verb}</span>
+        <span className="max-w-1/2 shrink-0 text-xs font-medium text-foreground [overflow-wrap:anywhere]">
+          {verb}
+        </span>
         <span
           className={cn(
             "min-w-0 flex-1 text-xs text-muted-foreground",
