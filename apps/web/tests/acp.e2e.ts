@@ -472,11 +472,23 @@ test("the owner changes CLI models and switches to an API model in one session",
     const interaction = screen.getByRole("region", "CLI interaction");
 
     await expect(interaction.getByText("Read a project file?", { exact: true })).toBeVisible();
-    await expect(interaction.getByText("Read notes.txt", { exact: true })).toBeVisible();
+    await expect(interaction.getByText(/command: head notes\.txt/)).toBeVisible();
+    await expect(interaction.getByText(/location: \/project\/notes\.txt:12/)).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toBeVisible();
-    await interaction.getByRole("button", "Allow read", { exact: true }).tap();
+    await expect(interaction.getByRole("button", "Always allow Allow read", { exact: true })).toBeVisible();
+    await interaction.getByRole("button", "Allow once Allow read", { exact: true }).tap();
     await expect(screen.getByText("Owner approved the read", { exact: true })).toBeVisible();
     await expect(interaction).toHaveCount(0);
+
+    await composer.fill("link proof");
+    await send.tap();
+    await expect(interaction.getByText("Target: login.example.test", { exact: true })).toBeVisible();
+    await expect(
+      interaction.getByText("https://login.example.test/authorize?scope=write#consent", { exact: true }),
+    ).toBeVisible();
+    await expect(interaction.getByRole("button", "Open link & continue", { exact: true })).toBeVisible();
+    await interaction.getByRole("button", "Decline", { exact: true }).tap();
+    await expect(screen.getByText("Owner declined the link", { exact: true })).toBeVisible();
 
     // The owner can clear a saved mode after the CLI stops listing modes.
     const url = await browser.url();

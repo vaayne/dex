@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -81,18 +82,60 @@ type acpPendingInteraction struct {
 	cancel               context.CancelFunc
 }
 
+type acpPermissionToolCall struct {
+	Title     string            `json:"title"`
+	RawInput  jsontext.Value    `json:"rawInput"`
+	Locations []acpToolLocation `json:"locations"`
+}
+
+func (t acpPermissionToolCall) details() []string {
+	var input map[string]jsontext.Value
+	if t.RawInput.Kind() == jsontext.KindBeginObject && json.Unmarshal(t.RawInput, &input) != nil {
+		input = nil
+	}
+	// Show operation targets without copying unrelated arguments into the card.
+	var details []string
+	for _, key := range []string{"command", "args", "cwd", "path", "file_path", "filePath", "paths"} {
+		raw := input[key]
+		var text string
+		if raw.Kind() == jsontext.KindString {
+			_ = json.Unmarshal(raw, &text)
+		} else if raw.Kind() == jsontext.KindBeginArray {
+			var parts []string
+			if json.Unmarshal(raw, &parts) == nil {
+				// Keep argument and path boundaries visible.
+				text = string(raw)
+			}
+		}
+		if text != "" {
+			details = append(details, key+": "+acpPrefix(text, 4096))
+		}
+	}
+	for _, loc := range t.Locations {
+		if loc.Path == "" {
+			continue
+		}
+		path := acpPrefix(loc.Path, 4096)
+		if loc.Line > 0 {
+			path += ":" + strconv.FormatInt(loc.Line, 10)
+		}
+		details = append(details, "location: "+path)
+		if len(details) >= 16 {
+			break
+		}
+	}
+	return details
+}
+
 type acpInteractionRequest struct {
-	SessionID string         `json:"sessionId"`
-	RequestID jsontext.Value `json:"requestId"`
-	ToolCall  struct {
-		Title string `json:"title"`
-	} `json:"toolCall"`
-	Subject struct {
-		Type     string `json:"type"`
-		Command  string `json:"command"`
-		ToolCall struct {
-			Title string `json:"title"`
-		} `json:"toolCall"`
+	SessionID string                `json:"sessionId"`
+	RequestID jsontext.Value        `json:"requestId"`
+	ToolCall  acpPermissionToolCall `json:"toolCall"`
+	Subject   struct {
+		Type     string                `json:"type"`
+		Command  string                `json:"command"`
+		Cwd      string                `json:"cwd"`
+		ToolCall acpPermissionToolCall `json:"toolCall"`
 	} `json:"subject"`
 	Title         string          `json:"title"`
 	Description   string          `json:"description"`
@@ -121,10 +164,27 @@ func (r acpInteractionRequest) permission(cli string) (AcpInteraction, bool) {
 		}
 		r.Options[i].Name = acpPrefix(cmp.Or(opt.Name, opt.ID), 256)
 	}
+	tool := r.ToolCall
+	if r.Subject.Type == "tool_call" {
+		tool = r.Subject.ToolCall
+	}
+	details := tool.details()
+	if r.Subject.Type == "command" && r.Subject.Command != "" {
+		details = append(details, "command: "+acpPrefix(r.Subject.Command, 4096))
+		if r.Subject.Cwd != "" {
+			details = append(details, "cwd: "+acpPrefix(r.Subject.Cwd, 4096))
+		}
+	}
+	title := cmp.Or(r.Title, tool.Title, "Permission requested")
+	if tool.Title != "" && tool.Title != title {
+		details = append(details, acpPrefix(tool.Title, 512))
+	}
+	if r.Description != "" {
+		details = append(details, acpPrefix(r.Description, 4096))
+	}
 	return AcpInteraction{
 		Kind: "permission", CLI: cli, Options: r.Options,
-		Title:  acpPrefix(cmp.Or(r.Title, r.ToolCall.Title, r.Subject.ToolCall.Title, "Permission requested"), 512),
-		Detail: acpPrefix(cmp.Or(r.Subject.Command, r.Description, r.Subject.ToolCall.Title), 4096),
+		Title: acpPrefix(title, 512), Detail: acpPrefix(strings.Join(details, "\n"), 4096),
 	}, true
 }
 
@@ -205,36 +265,53 @@ func (p *acpRPC) cancelInteraction(method string, raw jsontext.Value) {
 func (p *acpRPC) interactionRequest(id jsontext.Value, method string, raw jsontext.Value, alreadyDenied bool, deny func()) error {
 	var req acpInteractionRequest
 	valid := json.Unmarshal(raw, &req) == nil && req.SessionID != "" && req.SessionID == p.sessionID && len(req.RequestID) == 0
-	permission := method == "session/request_permission"
-	kind := "form" // Only permission and form accept results have a special payload.
-	answer := AcpInteractionAnswer{Action: "decline"}
-	if permission {
-		kind, answer.Action = "permission", "cancel"
-	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	live := p.interactions.start != nil
-	if valid && !alreadyDenied && p.ctx.Err() == nil && p.interactions.pending == nil {
-		if permission && p.autoApprove {
+	available := !alreadyDenied && p.ctx.Err() == nil && p.interactions.pending == nil
+	answer := AcpInteractionAnswer{Action: "cancel"}
+	if method == "elicitation/create" {
+		if p.interactions.onRequest == nil {
+			return p.writeInteractionError(id, -32601, "Method not supported")
+		}
+		if !valid || !live || len(id) > 4096 {
+			return p.writeInteractionError(id, -32602, "Invalid params")
+		}
+		interaction, ok := req.elicitation(p.interactions.cli)
+		if !ok {
+			return p.writeInteractionError(id, -32602, "Invalid params")
+		}
+		if available {
+			return p.dispatchInteraction(id, req.ElicitationID, interaction)
+		}
+		return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(req.Mode, answer)})
+	}
+	if valid && available {
+		if p.autoApprove {
 			if i := slices.IndexFunc(req.Options, func(opt AcpPermission) bool { return opt.Kind == "allow_once" && opt.ID != "" }); i >= 0 {
 				answer = AcpInteractionAnswer{Action: "select", OptionID: req.Options[i].ID}
 			}
-		} else if live {
-			interaction, ok := req.permission(p.interactions.cli)
-			if !permission {
-				interaction, ok = req.elicitation(p.interactions.cli)
-			}
-			if ok && len(id) <= 4096 {
-				p.interactions.requested = true
-				p.interactions.start(id, req.ElicitationID, interaction)
-				return nil
+		} else if live && len(id) <= 4096 {
+			if interaction, ok := req.permission(p.interactions.cli); ok {
+				return p.dispatchInteraction(id, "", interaction)
 			}
 		}
 	}
-	if permission && answer.Action == "cancel" && !live && p.ctx.Err() == nil {
+	if answer.Action == "cancel" && !live && p.ctx.Err() == nil {
 		deny()
 	}
-	return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(kind, answer)})
+	return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult("permission", answer)})
+}
+
+// These helpers run under writeMu.
+func (p *acpRPC) writeInteractionError(id jsontext.Value, code int, message string) error {
+	return p.writeFrame(map[string]any{"id": id, "error": map[string]any{"code": code, "message": message}})
+}
+
+func (p *acpRPC) dispatchInteraction(id jsontext.Value, elicitationID string, interaction AcpInteraction) error {
+	p.interactions.requested = true
+	p.interactions.start(id, elicitationID, interaction)
+	return nil
 }
 
 // startInteraction runs under writeMu. The callback must return when its context ends.

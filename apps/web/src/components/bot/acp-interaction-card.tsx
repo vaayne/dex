@@ -6,6 +6,13 @@ import { Label } from "../ui/label";
 
 type Answer = Omit<AcpInteractionAnswer, "interactionId">;
 
+const permissionLabels = {
+  allow_once: "Allow once",
+  allow_always: "Always allow",
+  reject_once: "Reject once",
+  reject_always: "Always reject",
+} satisfies Record<NonNullable<AcpInteraction["options"]>[number]["kind"], string>;
+
 function linkTarget(raw: string | undefined) {
   if (!raw || !/^https?:\/\//.test(raw) || /[\s\\]/.test(raw)) return;
 
@@ -144,7 +151,8 @@ export function AcpInteractionCard({
               disabled={pending}
               onClick={() => respond({ action: "select", optionId: option.optionId })}
             >
-              {option.name}
+              <span>{permissionLabels[option.kind]}</span>
+              <bdi className="max-w-40 truncate">{option.name}</bdi>
             </Button>
           ))}
           <Button size="sm" variant="ghost" disabled={pending} onClick={() => respond({ action: "cancel" })}>
@@ -176,7 +184,12 @@ export function AcpInteractionCard({
         </form>
       ) : (
         <>
-          {link ? <p className="text-sm [overflow-wrap:anywhere]">Target: {link.host}</p> : null}
+          {link ? (
+            <div className="space-y-1">
+              <p className="text-sm [overflow-wrap:anywhere]">Target: {link.host}</p>
+              <p className="font-mono text-xs break-all text-muted-foreground">{link.href}</p>
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
