@@ -1395,7 +1395,7 @@ type acpToolOutput struct {
 	lastText   bool
 	location   acpToolLocation
 	diffPath   string
-	permission acpPermissionToolCall
+	permission acpPermissionToolState
 }
 
 func (out *acpToolOutput) primaryLocation() acpToolLocation {

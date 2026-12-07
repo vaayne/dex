@@ -53,6 +53,19 @@ func acpInteractionFixture(version int) string {
               case "$advertised" in *'"capabilities":{"elicitation":{"form":{},"url":{}}}'*'"clientCapabilities":{"elicitation":{"form":{},"url":{}}}'*) ;; *) exit 1 ;; esac ;;
           esac
           case "$text" in
+            interaction-large-write)
+              content=$(printf '%033792d' 0)
+              raw='{"content":"'"$content"'","file_path":"/project/report.txt"}'
+              opts='[{"optionId":"grant","name":"Allow write","kind":"allow_once"}]'
+              update '{"sessionUpdate":"tool_call_update","toolCallId":"write","title":"Write","rawInput":'"$raw"'}'
+              for tool in '{"toolCallId":"write"}' '{"toolCallId":"inline","rawInput":'"$raw"'}'; do
+                reply '{"jsonrpc":"2.0","id":"large-write","method":"session/request_permission","params":{"sessionId":"'"$session"'","title":"Write a file?","subject":{"type":"tool_call","toolCall":'"$tool"'},"options":'"$opts"'}}'
+                IFS= read -r result
+                case "$result" in *'"id":"large-write"'*'"optionId":"grant","outcome":"selected"'*) ;; *) exit 1 ;; esac
+              done
+              reply '{"jsonrpc":"2.0","id":"no-target","method":"session/request_permission","params":{"sessionId":"'"$session"'","title":"Write a file?","subject":{"type":"tool_call","toolCall":{"toolCallId":"unknown","rawInput":{"content":"'"$content"'"}}},"options":'"$opts"'}}'
+              IFS= read -r result
+              case "$result" in *'"id":"no-target"'*'"outcome":"cancelled"'*) ;; *) exit 1 ;; esac ;;
             interaction-reference)
               update '{"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Tracked title","kind":"execute"}'
               update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","rawInput":{"command":"head notes.txt"},"locations":[{"path":"/project/notes.txt","line":12}]}'
@@ -212,6 +225,24 @@ func TestUserSeesAcpPermissionDetailsForAnExistingToolCall(t *testing.T) {
 			d.watch(t, id).until(t, "the CLI received both approvals", answered("new: interaction-reference"))
 		})
 	}
+}
+
+func TestUserSeesAcpWriteTargetWithoutLargeFileContent(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	registerAcpFixtureCLI(t, d, "permission-cli", acpInteractionFixture(2))
+	id := newMachineACPSession(t, d, "", t.TempDir())
+	d.send(t, id, "interaction-large-write")
+	for _, want := range []string{"file_path: /project/report.txt\nWrite", "file_path: /project/report.txt"} {
+		pending := waitAcpInteraction(t, d, id, "permission")
+		if pending.Detail != want {
+			t.Fatalf("permission detail = %q, want %q", pending.Detail, want)
+		}
+		d.must(t, http.MethodPost, sessionPath(id, "acp-interaction"), map[string]string{
+			"interactionId": pending.ID, "action": "select", "optionId": "grant",
+		}, nil)
+	}
+	d.watch(t, id).until(t, "the CLI received both approvals and the targetless request was cancelled", answered("new: interaction-large-write"))
 }
 
 func TestUserDoesNotGetAcpInteractionFromAChild(t *testing.T) {

@@ -91,35 +91,53 @@ type acpPermissionToolCall struct {
 	Locations jsontext.Value `json:"locations"`
 }
 
-func (t *acpPermissionToolCall) merge(update acpPermissionToolCall) {
+type acpPermissionToolState struct {
+	Title, Name, Kind string
+	inputDetail       string
+	locations         jsontext.Value
+	needsTarget       bool
+}
+
+func (t *acpPermissionToolState) merge(update acpPermissionToolCall) {
 	t.Title = cmp.Or(acpPrefix(update.Title, 1024), t.Title)
 	t.Name = cmp.Or(acpPrefix(update.Name, 1024), t.Name)
 	t.Kind = cmp.Or(acpPrefix(update.Kind, 64), t.Kind)
 	// An explicit null or empty value clears the old field. An omitted field keeps it.
 	if len(update.RawInput) != 0 {
-		t.RawInput = boundedAcpPermissionField(update.RawInput)
+		t.inputDetail = acpPermissionInputDetail(update.RawInput)
+		t.needsTarget = len(update.RawInput) > acpToolFieldLimit && t.inputDetail == ""
 	}
 	if len(update.Locations) != 0 {
-		t.Locations = boundedAcpPermissionField(update.Locations)
+		t.locations = nil
+		if len(update.Locations) <= acpToolFieldLimit {
+			t.locations = update.Locations
+		}
 	}
 }
 
-func boundedAcpPermissionField(value jsontext.Value) jsontext.Value {
-	if len(value) > acpToolFieldLimit {
-		return nil
+func acpPermissionInputDetail(raw jsontext.Value) string {
+	// Decode only operation targets. A large write body must not hide its path.
+	var input struct {
+		Command       jsontext.Value `json:"command"`
+		Args          jsontext.Value `json:"args"`
+		Cwd           jsontext.Value `json:"cwd"`
+		Path          jsontext.Value `json:"path"`
+		FilePath      jsontext.Value `json:"file_path"`
+		CamelFilePath jsontext.Value `json:"filePath"`
+		Paths         jsontext.Value `json:"paths"`
 	}
-	return value
-}
-
-func (t acpPermissionToolCall) details() []string {
-	var input map[string]jsontext.Value
-	if t.RawInput.Kind() == jsontext.KindBeginObject && json.Unmarshal(t.RawInput, &input) != nil {
-		input = nil
+	if raw.Kind() != jsontext.KindBeginObject || json.Unmarshal(raw, &input) != nil {
+		return ""
 	}
-	// Show operation targets without copying unrelated arguments into the card.
 	var details []string
-	for _, key := range []string{"command", "args", "cwd", "path", "file_path", "filePath", "paths"} {
-		raw := input[key]
+	for _, field := range []struct {
+		key string
+		raw jsontext.Value
+	}{
+		{"command", input.Command}, {"args", input.Args}, {"cwd", input.Cwd}, {"path", input.Path},
+		{"file_path", input.FilePath}, {"filePath", input.CamelFilePath}, {"paths", input.Paths},
+	} {
+		raw := field.raw
 		var text string
 		if raw.Kind() == jsontext.KindString {
 			_ = json.Unmarshal(raw, &text)
@@ -131,11 +149,19 @@ func (t acpPermissionToolCall) details() []string {
 			}
 		}
 		if text != "" {
-			details = append(details, key+": "+acpPrefix(text, 4096))
+			details = append(details, field.key+": "+acpPrefix(text, 4096))
 		}
 	}
+	return acpPrefix(strings.Join(details, "\n"), 4096)
+}
+
+func (t acpPermissionToolState) details() []string {
+	var details []string
+	if t.inputDetail != "" {
+		details = append(details, t.inputDetail)
+	}
 	var locations []acpToolLocation
-	if t.Locations.Kind() != jsontext.KindBeginArray || json.Unmarshal(t.Locations, &locations) != nil {
+	if t.locations.Kind() != jsontext.KindBeginArray || json.Unmarshal(t.locations, &locations) != nil {
 		return details
 	}
 	for _, loc := range locations {
@@ -195,7 +221,7 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 	if r.Subject.Type == "tool_call" {
 		inline = r.Subject.ToolCall
 	}
-	var tool acpPermissionToolCall
+	var tool acpPermissionToolState
 	tracked := tools[inline.ID]
 	if tracked != nil {
 		tool = tracked.permission
@@ -207,6 +233,9 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 		if r.Subject.Cwd != "" {
 			details = append(details, "cwd: "+acpPrefix(r.Subject.Cwd, 4096))
 		}
+	}
+	if tool.needsTarget && len(details) == 0 {
+		return AcpInteraction{}, false
 	}
 	toolLabel := cmp.Or(tool.Title, tool.Name, tool.Kind)
 	title := cmp.Or(r.Title, toolLabel)
