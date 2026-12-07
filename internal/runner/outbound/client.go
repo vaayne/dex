@@ -14,7 +14,8 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-const maxFileBytes = 16 << 20
+// MaxFileBytes is the largest file that one Machine read or write can carry.
+const MaxFileBytes = 16 << 20
 const messageTimeout = 10 * time.Second
 
 const (
@@ -295,7 +296,7 @@ func (c *Client) ReadFile(ctx context.Context, path string) ([]byte, error) {
 
 // WriteFile writes one file on the machine.
 func (c *Client) WriteFile(ctx context.Context, path string, data []byte) error {
-	if len(data) > maxFileBytes {
+	if len(data) > MaxFileBytes {
 		return errFileLimit
 	}
 	return c.Call(ctx, MethodWrite, &WriteParams{Path: path, Data: data}, nil)

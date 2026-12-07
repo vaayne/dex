@@ -319,6 +319,10 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 	}
 	localWorkspace := filepath.Join(a.config.DataDir, "agents", botID, "workspace")
 	for _, attachment := range attachments {
+		// A retry cannot fix this, and a waiting message blocks the Session.
+		if h.Kind() == runner.KindRunner && attachment.Size > outbound.MaxFileBytes {
+			return fmt.Errorf("%w: %s is too large for a Machine (limit 16 MiB)", ErrInvalidInput, attachment.Name)
+		}
 		if err := runner.StageUpload(ctx, remoteEnv, localWorkspace, h.Workspace(), attachment.Path); err != nil {
 			return err
 		}

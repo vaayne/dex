@@ -302,6 +302,15 @@ func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
 	if data, err := os.ReadFile(staged); err != nil || string(data) != "Machine file" {
 		t.Fatalf("file on the Machine: %q, %v", data, err)
 	}
+	d.waitSettled(t, id)
+
+	// A file over the Machine limit fails and does not block the next message.
+	large := d.mustUpload(t, "large.bin", make([]byte, outbound.MaxFileBytes+1))
+	assertACPRequestError(t, d, http.MethodPost, sessionPath(id, "messages"), api.MessageInput{
+		Id: uuid.NewV7().String(), Text: "Read it", Attachments: new([]string{large.ID}),
+	}, http.StatusBadRequest, "large.bin is too large for a Machine (limit 16 MiB)")
+	d.send(t, id, "Next turn")
+	d.watch(t, id).until(t, "reply after the large file", answered("loaded: Next turn"))
 
 	d.waitSettled(t, id)
 	d.must(t, http.MethodPut, sessionPath(id, "runner"), map[string]string{"runnerId": m.envID}, nil, http.StatusConflict)

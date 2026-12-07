@@ -225,7 +225,8 @@ it kills the group at once. Model discovery still has a 10-second limit.
 ACP accepts messages, Task wakes, Process and Monitor wakes, and child results.
 The CLI gets the paths of attached files and reads them with its own tools. Dex
 copies the files to the Bot workspace on the Runner of the CLI. If that Runner
-is offline, a message with files waits for it. Each placed input starts one CLI turn. A Task wake waits
+is offline before the copy, the message waits and later messages wait behind
+it. A Machine accepts files up to 16 MiB. A larger file fails the message. Each placed input starts one CLI turn. A Task wake waits
 for Main to become idle. A continuous wake or child result resumes the same
 CLI session.
 

@@ -203,7 +203,7 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		if err != nil {
 			return nil, err
 		}
-		if info.Size > maxFileBytes {
+		if info.Size > MaxFileBytes {
 			return nil, errFileLimit
 		}
 		data, err := reader.Read(ctx, 0, info.Size)
@@ -216,7 +216,7 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		if err := decode(req.Params, &params); err != nil {
 			return nil, err
 		}
-		if len(params.Data) > maxFileBytes {
+		if len(params.Data) > MaxFileBytes {
 			return nil, errFileLimit
 		}
 		if req.Method == MethodWrite {
