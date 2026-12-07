@@ -322,10 +322,16 @@ test("the transcript shows compact command summaries and keeps full output in th
   await screen.getByRole("button", "Send message").tap();
   const failed = screen.getByRole("button", /1 failed/);
   await expect(failed).toHaveAttribute("aria-expanded", "true");
-  await expect(browser.locator("[data-tool] pre").filter({ hasText: "end-of-failure-output" })).toBeVisible();
+  const diagnostic = browser.locator("[data-tool] pre").filter({ hasText: "end-of-failure-output" });
+
+  await expect(diagnostic).toBeVisible();
   await failed.press("Enter");
   await expect(failed).toHaveAttribute("aria-expanded", "false");
-  await expect(failed).toHaveText(new RegExp(`^Ran a command · 1 failed\\s*${reason.slice(0, 119)}…$`));
+  await expect(failed).toHaveText(/^Ran a command · 1 failed\s*Open the trace for details\.$/);
+  await expect(diagnostic).toHaveCount(0);
+  await failed.press("Enter");
+  await expect(diagnostic).toBeVisible();
+  await failed.press("Enter");
 
   const stopGate = await mkdtemp(join(tmpdir(), "dex-trace-abort-"));
 

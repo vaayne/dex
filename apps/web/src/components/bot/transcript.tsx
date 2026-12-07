@@ -407,21 +407,6 @@ export function Steps({
   );
 }
 
-function failurePreview(tool: ToolItem) {
-  const firstLine = (text: string) => text.trimStart().split("\n", 1)[0].trimEnd();
-  const reason = firstLine(tool.output ?? "");
-  const title = firstLine(tool.name);
-  const command = firstLine(arg(tool, "command"));
-
-  // Some tools return their own title or command instead of a reason.
-  if (!reason || reason === title || reason === title.replace(/^ACP: /, "") || reason === command)
-    return "Open the trace for details.";
-
-  const limit = 120;
-
-  return reason.length > limit ? `${reason.slice(0, limit - 1)}…` : reason;
-}
-
 /**
  * Consecutive thoughts and tool calls, as one collapsed row. The row opens by itself
  * only when a call failed. thinking is true while the last step is a thought that streams.
@@ -435,7 +420,7 @@ function ToolCallBlock({
   memory?: string;
   thinking?: boolean;
 }) {
-  const failed = steps.find((step): step is ToolItem => step.kind === "tool" && step.status === "error");
+  const failed = steps.find((step) => step.kind === "tool" && step.status === "error");
   const failedId = failed?.id;
   const [open, setOpen] = useState<boolean | null>(null);
   // Until the user picks a line, the first failed call shows its output. A call can fail after
@@ -472,7 +457,7 @@ function ToolCallBlock({
             {title.active && failed ? " · Earlier step failed" : null}
           </span>
           {!expanded && failed ? (
-            <span className="block text-xs text-foreground">{failurePreview(failed)}</span>
+            <span className="block text-xs text-foreground">Open the trace for details.</span>
           ) : null}
         </span>
         <ChevronRight

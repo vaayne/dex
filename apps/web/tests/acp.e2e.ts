@@ -454,21 +454,28 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
     await expect(browser).toHaveURL(url);
 
-    // The failed group opens to the first failure. Its closed header does not repeat the CLI title.
+    // The failed group opens to the first failure. Its closed header does not repeat the diagnostic.
     await browser.setViewport({ width: 390, height: 844 });
     const failed = screen.getByRole("button", /^Ran 2 tools · 1 failed/);
     await expect(failed).toHaveAttribute("aria-expanded", "true");
     const fetch = screen.getByRole("button", /^Failed ACP: Fetch 0+/);
     await expect(fetch).toHaveAttribute("aria-expanded", "true");
-    await expect(browser.locator("[data-tool] pre").filter({ hasText: /^Fetch 0+$/ })).toBeVisible();
+
+    const diagnostic = screen.getByText("cat: synthetic-notes.txt: No such file or directory", {
+      exact: true,
+    });
+
+    await expect(diagnostic).toBeVisible();
     await failed.press("Space");
     await expect(failed).toHaveAttribute("aria-expanded", "false");
     await expect(failed).toHaveText(/^Ran 2 tools · 1 failed\s*Open the trace for details\.$/);
     await expect(fetch).toHaveCount(0);
+    await expect(diagnostic).toHaveCount(0);
 
     // Long commands and CLI titles still wrap in order in the trace on a phone.
     await notes.tap();
     await failed.press("Enter");
+    await expect(diagnostic).toBeVisible();
     const rows = browser.locator("[data-tool] > button");
     await expect(rows.nth(1)).toHaveText(/^Run\s*printf 0+$/);
     await expect(rows.nth(2)).toHaveText(/^ACP: Fetch 0+/);

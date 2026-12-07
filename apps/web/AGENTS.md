@@ -45,10 +45,10 @@ each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
 The shared transcript groups consecutive tool calls. Group headers show fixed
-labels, status, and counts without tool arguments or ACP titles. A closed
-failed group can show a short reason. Open the group for the trace and open
-a step to load full output. Main
-can keep its composer mounted while hidden. Browser tests must skip
+labels, status, and counts without tool arguments, output, or ACP titles. A
+closed failed group points to the trace. Open the group for the trace and
+open a step to load full output. Main can keep its composer mounted while
+hidden. Browser tests must skip
 `[inert]` subtrees. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
