@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -25,7 +26,7 @@ func requireToken(token string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, engine.AcpMCPTokenPrefix) && !authorized(r, token) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, acpproc.AcpMCPTokenPrefix) && !authorized(r, token) {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
 		}

@@ -20,14 +20,11 @@ import (
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/vault"
 )
 
-const (
-	AcpMCPPath        = "/api/acp/mcp"
-	AcpMCPTokenPrefix = "dex_at_"
-	AcpMCPBridge      = "acp-mcp-bridge"
-)
+const AcpMCPPath = "/api/acp/mcp"
 
 // AcpMCPServer is an ACP stdio MCP server declaration.
 type AcpMCPServer struct {
@@ -116,7 +113,7 @@ type acpMCPGrant struct {
 	server *mcp.Server
 }
 
-// AcpMCP serves only current local ACP turns. It stores no bearer tokens or grants on disk.
+// AcpMCP serves only active ACP turns. It stores no bearer tokens or grants on disk.
 type AcpMCP struct {
 	url, executable string
 	gate            ToolGate
@@ -127,7 +124,7 @@ type AcpMCP struct {
 type acpMCPGrantKey struct{}
 type acpToolProjectKey struct{}
 
-// AcpToolProject is the verified local location bound to an ACP tool grant.
+// AcpToolProject is the verified Runner location bound to an ACP tool grant.
 type AcpToolProject struct {
 	RunnerID, Cwd    string
 	DefaultWorkspace bool
@@ -139,7 +136,7 @@ func AcpProjectForTool(ctx context.Context) (AcpToolProject, bool) {
 	return project, ok
 }
 
-// NewAcpMCP creates the local ACP grant endpoint.
+// NewAcpMCP creates the shared ACP grant handler.
 func NewAcpMCP(endpoint string, gate ToolGate) (*AcpMCP, error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -148,12 +145,24 @@ func NewAcpMCP(endpoint string, gate ToolGate) (*AcpMCP, error) {
 	a := &AcpMCP{url: endpoint, executable: executable, gate: gate}
 	a.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return r.Context().Value(acpMCPGrantKey{}).(*mcp.Server) //nolint:forcetypeassert // ServeHTTP sets the authorized server.
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true,
+		// A reverse proxy can keep the public Host on a loopback listener. ServeHTTP checks the grant first.
+		DisableLocalhostProtection: true,
+	})
 	return a, nil
 }
 
 // GrantAcpMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
 func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source TaskContext, pin AcpBinding) ([]AcpMCPServer, func()) {
+	command, endpoint := a.executable, a.url
+	if pin.remote != nil {
+		info := pin.remote.client.Info()
+		command, endpoint = info.AcpMCPCommand, info.AcpMCPURL
+		if command == "" || endpoint == "" {
+			return nil, func() {}
+		}
+	}
 	b.mu.Lock()
 	resource := b.resources[source.BotID]
 	b.mu.Unlock()
@@ -165,10 +174,10 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source T
 		edit = b.config.InputExtensions(input)
 	}
 	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
-	return a.grant(ctx, resource.acp.selectTools(edit), source, resource.loaded.Vault)
+	return a.grant(ctx, resource.acp.selectTools(edit), source, resource.loaded.Vault, command, endpoint)
 }
 
-func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source TaskContext, secrets vault.Snapshot) ([]AcpMCPServer, func()) {
+func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint string) ([]AcpMCPServer, func()) {
 	if len(tools) == 0 {
 		return nil, func() {}
 	}
@@ -186,11 +195,11 @@ func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source 
 	}
 	random := make([]byte, 32)
 	_, _ = rand.Read(random)
-	token := AcpMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
+	token := acpproc.AcpMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
 	hash := sha256.Sum256([]byte(token))
 	a.grants.Store(hash, acpMCPGrant{ctx: ctx, server: server})
-	return []AcpMCPServer{{Type: "stdio", Name: "dex", Command: a.executable, Args: []string{AcpMCPBridge}, Env: []acpMCPEnvVar{
-		{Name: "DEX_MCP_URL", Value: a.url}, {Name: "DEX_MCP_TOKEN", Value: token},
+	return []AcpMCPServer{{Type: "stdio", Name: "dex", Command: command, Args: []string{acpproc.AcpMCPBridge}, Env: []acpMCPEnvVar{
+		{Name: "DEX_MCP_URL", Value: endpoint}, {Name: "DEX_MCP_TOKEN", Value: token},
 	}}}, func() {
 		cancel()
 		a.grants.Delete(hash)
@@ -199,10 +208,10 @@ func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source 
 
 func (a *AcpMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	value, found := a.grants.Load(sha256.Sum256([]byte(token)))
 	grant, _ := value.(acpMCPGrant)
-	if !found || grant.ctx.Err() != nil {
+	if !bearer || !found || grant.ctx.Err() != nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "An active ACP turn token is required.", http.StatusUnauthorized)
 		return

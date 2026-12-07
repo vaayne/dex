@@ -107,7 +107,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	sessionID := turn.session.ID
 	s.signal(sessionID)
 	hooks := engine.AcpTurnHooks{Revoke: func() {}}
-	if s.acpMCP != nil && turn.pin.RunnerID == runner.LocalID {
+	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
 		if err == nil {

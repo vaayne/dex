@@ -361,9 +361,22 @@ func holdAcpMCP(t *testing.T, project string) *os.File {
 	return file
 }
 
-type acpMCPCredentials struct{ URL, Token, SessionID string }
+type acpMCPCredentials struct {
+	URL, Token, SessionID string
+	Command               string
+	Args, Env             []string
+}
 
 func awaitAcpMCP(t *testing.T, project, method string) acpMCPCredentials {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return awaitAcpMCPFor(t, project, method, exe)
+}
+
+func awaitAcpMCPFor(t *testing.T, project, method, exe string) acpMCPCredentials {
 	t.Helper()
 	var p struct {
 		Params struct {
@@ -391,12 +404,12 @@ func awaitAcpMCP(t *testing.T, project, method string) acpMCPCredentials {
 	if s.Type != "stdio" {
 		t.Fatalf("ACP %s: expected MCP server type stdio, got %q", method, s.Type)
 	}
-	exe, err := os.Executable()
-	if err != nil || s.Name != "dex" || s.Command != exe || !slices.Equal(s.Args, []string{"acp-mcp-bridge"}) {
-		t.Fatalf("ACP %s: expected Dex bridge with this executable", method)
+	if s.Name != "dex" || s.Command != exe || !slices.Equal(s.Args, []string{"acp-mcp-bridge"}) {
+		t.Fatalf("ACP %s: expected Dex bridge with executable %s", method, exe)
 	}
-	result := acpMCPCredentials{SessionID: p.Params.SessionID}
+	result := acpMCPCredentials{SessionID: p.Params.SessionID, Command: s.Command, Args: s.Args}
 	for _, env := range s.Env {
+		result.Env = append(result.Env, env.Name+"="+env.Value)
 		switch env.Name {
 		case "DEX_MCP_URL":
 			result.URL = env.Value
@@ -420,11 +433,18 @@ func finishAcpMCP(t *testing.T, release *os.File, d *dex, id string) {
 
 func (c acpMCPCredentials) requireUnauthorized(t *testing.T, endpoint, method string) {
 	t.Helper()
+	requireAcpUnauthorized(t, endpoint, method, "Bearer "+c.Token)
+}
+
+func requireAcpUnauthorized(t *testing.T, endpoint, method, auth string) {
+	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, endpoint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -437,12 +457,8 @@ func (c acpMCPCredentials) requireUnauthorized(t *testing.T, endpoint, method st
 
 func connectAcpMCP(t *testing.T, c acpMCPCredentials) *mcp.ClientSession {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(t.Context(), exe, "acp-mcp-bridge")
-	cmd.Env = []string{"DEX_MCP_URL=" + c.URL, "DEX_MCP_TOKEN=" + c.Token}
+	cmd := exec.CommandContext(t.Context(), c.Command, c.Args...)
+	cmd.Env = c.Env
 	cmd.Stderr = os.Stderr
 	client := mcp.NewClient(&mcp.Implementation{Name: "acp-fixture", Version: "1"}, nil)
 	session, err := client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})

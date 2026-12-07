@@ -1,4 +1,4 @@
-package engine
+package acpproc
 
 import (
 	"bufio"
@@ -10,6 +10,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+)
+
+const (
+	AcpMCPBridge      = "acp-mcp-bridge"
+	AcpMCPTokenPrefix = "dex_at_"
 )
 
 // RunAcpMCPBridge relays stdio MCP messages to the HTTP endpoint for this turn.

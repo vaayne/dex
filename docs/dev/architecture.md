@@ -230,9 +230,11 @@ Changes made directly to artifact files appear on the next query fetch.
 The Local Runner, control-host stdio MCP servers, and local ACP commands
 run as the Dex user. They can read files that user can read. On a Machine,
 `dex-agent` uses `spawn` to start the ACP CLI with the Machine account's
-permissions and login. Dex does not pass its environment, tools, or MCP servers
-to that CLI. The server host gives a local CLI a bearer token for the
-[Dex MCP tools](sessions.md#local-acp-cli-providers) selected for one turn.
+permissions and login. Dex does not pass its own environment or user MCP
+servers to that CLI. A CLI on Local or on a Machine can call the
+[Dex MCP tools](sessions.md#local-acp-cli-providers) selected for its turn.
+The stdio bridge runs on the CLI host. Both HTTP routes check the same active
+turn grants. Neither an Owner cookie nor a Machine token authorizes a call.
 Dex checks MCP calls against native tool policies and Owner approvals. The
 CLI's own tools run outside this gate. Dex denies ACP permission requests
 unless the provider allows one-time approvals during turns. Discovery always
