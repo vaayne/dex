@@ -1,14 +1,20 @@
-// Package inapp starts Dex without an HTTP server.
+// Package inapp embeds Dex. Only the desktop ACP bridge uses a network listener.
 package inapp
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/recally-io/dex/apps/web"
 	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/plugins/builtin"
 )
@@ -22,12 +28,14 @@ type Config struct {
 
 // Runtime runs the workspace services. Call Close when the workspace is no longer in use.
 type Runtime struct {
-	app      *app.App
-	lifetime context.Context
-	stop     context.CancelFunc
-	gate     sync.Mutex
-	requests sync.WaitGroup
-	close    func() error
+	app         *app.App
+	mcpListener net.Listener
+	mcpServer   *http.Server
+	lifetime    context.Context
+	stop        context.CancelFunc
+	gate        sync.Mutex
+	requests    sync.WaitGroup
+	close       func() error
 }
 
 // Start starts the services and embeds the API and web UI in the caller's process.
@@ -42,18 +50,47 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		Logs:           sysops.NewLogBuffer(0),
 		BuiltinPlugins: builtin.Packages(),
 	}
+	var listener net.Listener
 	if cfg.Mobile {
 		config.Home = cfg.DataDir
 		config.ToolEnv = map[string]string{"HOME": cfg.DataDir, "TMPDIR": os.TempDir()}
 	} else {
 		app.ApplyHostEnv(&config, os.Environ())
+		var err error
+		listener, err = new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, fmt.Errorf("listen for local ACP MCP: %w", err)
+		}
+		config.AcpMCPURL = "http://" + listener.Addr().String() + engine.AcpMCPPath
 	}
 	a, err := app.Start(ctx, config)
 	if err != nil {
+		if listener != nil {
+			_ = listener.Close()
+		}
 		return nil, err
 	}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
-	rt := &Runtime{app: a, lifetime: lifetime, stop: stop}
+	rt := &Runtime{app: a, mcpListener: listener, lifetime: lifetime, stop: stop}
+	if listener != nil {
+		rt.mcpServer = &http.Server{
+			Addr:              listener.Addr().String(),
+			ReadHeaderTimeout: 5 * time.Second,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// The rest of the unauthenticated workspace API stays in process.
+				if r.URL.Path != engine.AcpMCPPath {
+					http.NotFound(w, r)
+					return
+				}
+				rt.serve(w, r)
+			}),
+		}
+		go func() {
+			if err := rt.mcpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("serve local ACP MCP", "err", err)
+			}
+		}()
+	}
 	rt.close = sync.OnceValue(rt.shutdown)
 	return rt, nil
 }
@@ -82,8 +119,19 @@ func (rt *Runtime) shutdown() error {
 	rt.gate.Lock()
 	rt.stop()
 	rt.gate.Unlock()
+	var err error
+	if rt.mcpServer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = rt.mcpServer.Shutdown(ctx)
+		cancel()
+		// Close also covers a shutdown that raced the Serve goroutine's start.
+		_ = rt.mcpListener.Close()
+		if err != nil {
+			err = errors.Join(err, rt.mcpServer.Close())
+		}
+	}
 	rt.requests.Wait()
-	return rt.app.Close()
+	return errors.Join(err, rt.app.Close())
 }
 
 // Close stops the services and releases the workspace data.

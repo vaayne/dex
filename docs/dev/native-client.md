@@ -26,8 +26,9 @@ Web, macOS, iOS, and Android use the same workspace UI. The native host uses
      switcher. This does not select a workspace or clear sign-in data.
    - In local mode, the bridge sends HTTP requests to the in-process Dex server
      and returns HTTP responses, including SSE. Apple uses `dex-local://workspace`.
-     Android uses `https://local.dex.internal`. Neither opens a TCP listener.
-     Remote workspaces use the server origin and do not use the local bridge.
+     Android uses `https://local.dex.internal`. The Web bridge does not open a
+     TCP listener. Remote workspaces use the server origin and do not use the
+     local bridge.
    - Local and remote pages can use the separate `dexHost` OS service bridge.
      WebKit accepts messages only from the main frame at the workspace origin.
      Android puts a new token in the top document at that origin after each load.
@@ -187,8 +188,14 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
 
 The desktop local workspace uses the same tool environment as the server host.
 Settings checks the login shell PATH for local CLI detection and local ACP
-probes, even before a Bot opens. The mobile local workspace does not start a
-login shell.
+probes, even before a Bot opens. On macOS, a desktop local workspace opens a
+random port on `127.0.0.1` for ACP MCP. The listener accepts only
+`/api/acp/mcp`, with a bearer token for the active CLI turn. The rest of the
+workspace API stays in process. The native binary's `acp-mcp-bridge` command
+runs without opening the UI. Dex closes the listener when the workspace closes.
+The mobile local workspace does not open a TCP listener, offer an ACP MCP
+bridge, or start a login shell. See [the ACP MCP tool catalog](sessions.md#dex-tools-from-an-acp-cli)
+for supported tools and exclusions.
 
 ## Quick Ask, widgets, and Live Activities
 

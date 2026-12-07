@@ -62,7 +62,7 @@ type Config struct {
 	FakeModel bool
 	// AcpTimeout limits CLI idle time. Zero uses the engine default.
 	AcpTimeout time.Duration
-	// AcpMCPURL is the local server endpoint for ACP tools. An embedded App has no endpoint.
+	// AcpMCPURL is the local server endpoint for ACP tools. Leave it empty to disable the bridge.
 	AcpMCPURL string
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string

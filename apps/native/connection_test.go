@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,9 +17,16 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/apps/native/internal/inapp"
 	"github.com/recally-io/dex/apps/native/internal/webview"
+	"github.com/recally-io/dex/internal/acpproc"
 )
 
-func TestMain(m *testing.M) { nsgotest.Main(m) }
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == acpproc.AcpMCPBridge {
+		main()
+		return
+	}
+	nsgotest.Main(m)
+}
 
 func TestUserOnPhoneCannotSaveAnHTTPAddress(t *testing.T) {
 	t.Parallel()
