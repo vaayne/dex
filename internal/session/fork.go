@@ -90,14 +90,13 @@ func (s *Service) forkReplay(ctx context.Context, receipt sqlc.ForkReceipt, sour
 	if err != nil {
 		return Session{}, err
 	}
-	target, err := s.forkRunner(ctx, source, runnerID)
-	if errors.Is(err, ErrAcpRunner) {
-		return Session{}, ErrOperationID
+	// The source model can change after the fork, so an explicit target needs no new check.
+	if runnerID == "" {
+		if runnerID, err = s.forkRunner(ctx, source, ""); err != nil {
+			return Session{}, err
+		}
 	}
-	if err != nil {
-		return Session{}, err
-	}
-	if fork.RunnerID != target {
+	if fork.RunnerID != runnerID {
 		return Session{}, ErrOperationID
 	}
 	return s.Get(ctx, source.BotID, receipt.ForkID)

@@ -559,6 +559,9 @@ function Session({
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
   ) {
+    // Answers and retries do not go through the Composer, so they need the same wait.
+    if (runnerBlock) throw new Error(runnerBlock);
+
     abort.reset();
     continueRun.reset();
     compact.reset();
@@ -610,6 +613,8 @@ function Session({
   }
 
   function retryText(index: number) {
+    if (runnerBlock) return;
+
     const item = state.items[index];
 
     // The run already holds the message, so native continue answers it without a second copy.
@@ -645,7 +650,7 @@ function Session({
         <QuestionCard
           key={session.data.question.id}
           question={session.data.question}
-          pending={send.isPending}
+          pending={send.isPending || runnerBlock !== undefined}
           answer={(text) => void sendText(text, [], session.data?.question?.id).catch(() => {})}
         />
       ) : null}
