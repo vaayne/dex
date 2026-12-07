@@ -24,10 +24,39 @@ type ACPUsage struct {
 	Cost *ACPCost `json:"cost,omitzero"`
 }
 
-// AcpMetadata contains reports for one CLI session. A nil field leaves the prior report intact.
+// AcpMetadata contains partial reports for one CLI session.
 type AcpMetadata struct {
-	Usage    *ACPUsage
-	Commands []ACPCommand
+	ProtocolVersion int
+	ImagePrompt     bool
+	Usage           *ACPUsage
+	Commands        []ACPCommand
+	Config          *AcpCurrentConfig
+}
+
+// AcpCurrentConfig reports the CLI's current model and mode, not the saved Dex choices.
+type AcpCurrentConfig struct {
+	ModelID string
+	Mode    string
+}
+
+// Merge applies fields that the CLI reported and keeps the last known cost.
+func (m *AcpMetadata) Merge(update AcpMetadata) {
+	if update.ProtocolVersion != 0 {
+		m.ProtocolVersion, m.ImagePrompt = update.ProtocolVersion, update.ImagePrompt
+	}
+	if update.Usage != nil {
+		usage := *update.Usage
+		if usage.Cost == nil && m.Usage != nil {
+			usage.Cost = m.Usage.Cost
+		}
+		m.Usage = &usage
+	}
+	if update.Commands != nil {
+		m.Commands = update.Commands
+	}
+	if update.Config != nil {
+		m.Config = update.Config
+	}
 }
 
 func (u acpNotification) metadata() AcpMetadata {

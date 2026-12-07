@@ -117,7 +117,7 @@ func (q *Queries) GetAcpAttempt(ctx context.Context, submissionID string) (AcpAt
 }
 
 const getAcpBinding = `-- name: GetAcpBinding :one
-SELECT session_id, provider_id, host_key, creation_started, external_id, process_group, runner_id, cwd, seen_input FROM acp_bindings WHERE session_id = ?
+SELECT session_id, provider_id, host_key, creation_started, external_id, process_group, runner_id, cwd, seen_input, protocol_version, usage_json, commands_json, instructions_hash FROM acp_bindings WHERE session_id = ?
 `
 
 func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBinding, error) {
@@ -133,6 +133,10 @@ func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBindin
 		&i.RunnerID,
 		&i.Cwd,
 		&i.SeenInput,
+		&i.ProtocolVersion,
+		&i.UsageJson,
+		&i.CommandsJson,
+		&i.InstructionsHash,
 	)
 	return i, err
 }
@@ -147,7 +151,8 @@ func (q *Queries) ReleaseAcpAttempt(ctx context.Context, submissionID string) er
 }
 
 const replaceAcpSession = `-- name: ReplaceAcpSession :execrows
-UPDATE acp_bindings SET external_id = NULL, seen_input = 0, creation_started = 0
+UPDATE acp_bindings SET external_id = NULL, seen_input = 0, creation_started = 0,
+    protocol_version = 0, usage_json = '', commands_json = '', instructions_hash = ''
 WHERE session_id = ?1 AND external_id = ?2
 `
 
@@ -158,6 +163,23 @@ type ReplaceAcpSessionParams struct {
 
 func (q *Queries) ReplaceAcpSession(ctx context.Context, arg ReplaceAcpSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, replaceAcpSession, arg.SessionID, arg.ExternalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAcpInstructionsHash = `-- name: SetAcpInstructionsHash :execrows
+UPDATE acp_bindings SET instructions_hash = ?1 WHERE session_id = ?2
+`
+
+type SetAcpInstructionsHashParams struct {
+	InstructionsHash string `json:"instructions_hash"`
+	SessionID        int64  `json:"session_id"`
+}
+
+func (q *Queries) SetAcpInstructionsHash(ctx context.Context, arg SetAcpInstructionsHashParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAcpInstructionsHash, arg.InstructionsHash, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}
@@ -177,6 +199,31 @@ type SetAcpProcessGroupParams struct {
 
 func (q *Queries) SetAcpProcessGroup(ctx context.Context, arg SetAcpProcessGroupParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAcpProcessGroup, arg.NextGroup, arg.SessionID, arg.PriorGroup)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAcpReport = `-- name: SetAcpReport :execrows
+UPDATE acp_bindings SET protocol_version = ?1, usage_json = ?2, commands_json = ?3
+WHERE session_id = ?4
+`
+
+type SetAcpReportParams struct {
+	ProtocolVersion int64  `json:"protocol_version"`
+	UsageJson       string `json:"usage_json"`
+	CommandsJson    string `json:"commands_json"`
+	SessionID       int64  `json:"session_id"`
+}
+
+func (q *Queries) SetAcpReport(ctx context.Context, arg SetAcpReportParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAcpReport,
+		arg.ProtocolVersion,
+		arg.UsageJson,
+		arg.CommandsJson,
+		arg.SessionID,
+	)
 	if err != nil {
 		return 0, err
 	}

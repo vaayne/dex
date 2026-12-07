@@ -18,7 +18,6 @@ import (
 type deliveryGate struct {
 	token      chan struct{}
 	acpBlocked atomic.Bool // the native ACP follow-up slot is full
-	acpReport  atomic.Pointer[acpReport]
 	// Retry fields are protected by coordinationMu.
 	timer *time.Timer
 	delay time.Duration

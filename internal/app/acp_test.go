@@ -42,7 +42,7 @@ while IFS= read -r request; do
   case "$request" in
     *'"method":"initialize"'*)
       case "$request" in *'"capabilities":{}'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
-      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}' ;;
+      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{},"mcp":{"stdio":{}}}}}}' ;;
     *'"method":"session/new"'*)
       cwd=${request#*'"cwd":"'}
       cd "${cwd%%'"'*}"
@@ -108,6 +108,10 @@ while IFS= read -r request; do
       text=${text%'","type":"text"}],'*}
       printf '%s\n' "$text" >> acp-prompts
       printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
+      if [ -f acp-reject-prompt ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"Not inserted"}}\n' "$next"
+        continue
+      fi
       if [ "$text" = hold-reject ]; then
         printf '%s\n' "$$" > hold-reject.pid
         IFS= read -r cancel

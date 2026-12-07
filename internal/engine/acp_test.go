@@ -39,6 +39,10 @@ permission() {
 created= resumed=
 model=one thinking=low mode=default
 v1Session() {
+  if [ -e v1-legacy ]; then
+    printf '"result":{"sessionId":"fixture-session","models":{"currentModelId":"one","availableModels":[{"modelId":"one"},{"modelId":"two","name":"Model Two"}]},"modes":{"currentModeId":"default","availableModes":[{"id":"default"},{"id":"plan","name":"Plan"}]}}'
+    return
+  fi
   printf '"result":{"sessionId":"fixture-session","configOptions":[{"id":"model","type":"select","currentValue":"%s","options":[{"value":"one"},{"value":"two"}]},{"id":"thought_level","type":"select","currentValue":"%s","options":[{"value":"low"},{"value":"high"}]},{"id":"mode","type":"select","currentValue":"%s","options":[{"value":"default"},{"value":"plan"}]}]}' "$model" "$thinking" "$mode"
 }
 while IFS= read -r request; do
@@ -64,6 +68,9 @@ while IFS= read -r request; do
       [ ! -e saved-session ]
       created=yes
       if [ -e v1 ]; then
+        if [ -e v1-legacy ]; then
+          update '{"sessionUpdate":"current_mode_update","currentModeId":"review"}'
+        fi
         response "$(v1Session)"
         continue
       fi
@@ -83,6 +90,14 @@ while IFS= read -r request; do
       else
         response '"error":{"code":-32602,"message":"fixture rejected the selection"}'
       fi ;;
+    *'"method":"session/set_model"'*'"modelId":"two"'*'"sessionId":"fixture-session"'*)
+      [ -e v1-legacy ]
+      model=two
+      response '"result":{}' ;;
+    *'"method":"session/set_mode"'*'"modeId":"plan"'*'"sessionId":"fixture-session"'*)
+      [ -e v1-legacy ] && [ -z "$resumed" ]
+      mode=plan
+      response '"result":{}' ;;
     *'"method":"session/load"'*'"sessionId":"fixture-session"'*)
       [ -e v1-load ] && [ -z "$created" ] && [ -e saved-session ] || exit 1
       resumed=yes
@@ -98,6 +113,11 @@ while IFS= read -r request; do
       if [ -e v1 ]; then
         [ -z "$created" ] && [ -e saved-session ] || exit 1
         resumed=yes
+        if [ -e v1-legacy ]; then
+          model=two mode=plan
+          update '{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","type":"select","currentValue":"two","options":[{"value":"two"}]}]}'
+          update '{"sessionUpdate":"current_mode_update","currentModeId":"plan"}'
+        fi
         response "$(v1Session)"
         continue
       fi
@@ -154,6 +174,10 @@ while IFS= read -r request; do
         update '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"the project"}}'
         update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"fixture "}}'
         printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s: %s %s %s"}}}}\n' "${created:+new}${resumed:+resumed}" "$model" "$thinking" "$mode"
+        if [ -e v1-legacy ]; then
+          update '{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","type":"select","currentValue":"live","options":[{"value":"live"}]}]}'
+          update '{"sessionUpdate":"current_mode_update","currentModeId":"live-mode"}'
+        fi
         response '"result":{"stopReason":"end_turn"}'
         continue
       fi
@@ -310,7 +334,11 @@ func runACPFixture(t *testing.T, a *Bots, binding *AcpBinding, text string) (ans
 }
 
 func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text string, stream AcpStream) (answer, failure string) {
-	return a.PromptAcp(ctx, *binding, AcpPrompt{Text: text, Handoff: func() string { return text }}, stream, AcpTurnHooks{
+	return a.PromptAcp(ctx, *binding, AcpPrompt{Text: text, Handoff: func() string { return text }}, stream, fixtureAcpHooks(binding))
+}
+
+func fixtureAcpHooks(binding *AcpBinding) AcpTurnHooks {
+	return AcpTurnHooks{
 		SetGroup: func(_ context.Context, old, next int) error {
 			if binding.ProcessGroup != old {
 				return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
@@ -335,7 +363,7 @@ func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text
 		SetInput: func(context.Context, int64) error { return nil },
 		Log:      slog.New(slog.DiscardHandler),
 		Revoke:   func() {},
-	})
+	}
 }
 
 func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {

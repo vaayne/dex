@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"slices"
 	"sync/atomic"
@@ -59,11 +60,37 @@ type acpTurn struct {
 	prompt  engine.AcpPrompt
 	origin  string
 	receipt *sqlc.AcpAttempt
+	report  engine.AcpMetadata
 }
 
-type acpReport struct {
-	providerID string
-	engine.AcpMetadata
+func acpBindingReport(binding sqlc.AcpBinding) engine.AcpMetadata {
+	report := engine.AcpMetadata{ProtocolVersion: int(binding.ProtocolVersion)}
+	if binding.UsageJson != "" {
+		_ = json.Unmarshal([]byte(binding.UsageJson), &report.Usage)
+	}
+	if binding.CommandsJson != "" {
+		_ = json.Unmarshal([]byte(binding.CommandsJson), &report.Commands)
+	}
+	return report
+}
+
+func saveAcpReport(ctx context.Context, q *sqlc.Queries, sessionID int64, report engine.AcpMetadata) error {
+	params := sqlc.SetAcpReportParams{SessionID: sessionID, ProtocolVersion: int64(report.ProtocolVersion)}
+	if report.Usage != nil {
+		data, err := json.Marshal(report.Usage)
+		if err != nil {
+			return err
+		}
+		params.UsageJson = string(data)
+	}
+	if report.Commands != nil {
+		data, err := json.Marshal(report.Commands)
+		if err != nil {
+			return err
+		}
+		params.CommandsJson = string(data)
+	}
+	return acpWrite(q.SetAcpReport(ctx, params))
 }
 
 // ConfigureAcpMCP enables tool grants for the server host before it starts processing inputs.
@@ -103,7 +130,7 @@ func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64,
 	}
 	active := value.(acpSteer) //nolint:forcetypeassert // This map stores acpSteer only.
 	if t := active.target; t.Model != input.Model || t.RunnerID != input.RunnerID || t.Cwd != input.Cwd ||
-		t.ThinkingLevel != input.ThinkingLevel || t.Mode != input.AcpMode {
+		t.ThinkingLevel != input.ThinkingLevel || t.Mode != input.AcpMode || t.Instructions != input.Instructions {
 		return
 	}
 	if err := active.send(id, text, func() error {
@@ -174,7 +201,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	hooks.SetInput = func(ctx context.Context, input int64) error {
 		return acpWrite(s.q.SetAcpSeenInput(ctx, sqlc.SetAcpSeenInputParams{SessionID: sessionID, SeenInput: input}))
 	}
-	report := &s.sessionGate(sessionID).acpReport
+	report := turn.report
 	providerID := request.Target.Model.Provider
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
 		if err := acpWrite(s.q.ReplaceAcpSession(ctx, sqlc.ReplaceAcpSessionParams{
@@ -182,31 +209,35 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		})); err != nil {
 			return err
 		}
-		report.Store(nil)
+		report = engine.AcpMetadata{}
 		return nil
 	}
 	hooks.Commands = func() []engine.ACPCommand {
-		if prior := report.Load(); prior != nil && prior.Commands != nil {
-			return prior.Commands
+		if report.Commands != nil {
+			return report.Commands
 		}
 		return s.engine.Catalog.ACPCommands(providerID)
 	}
 	hooks.OnMetadata = func(update engine.AcpMetadata) {
-		next := acpReport{providerID: providerID}
-		if prior := report.Load(); prior != nil {
-			next.AcpMetadata = prior.AcpMetadata
-		}
-		if update.Usage != nil {
-			usage := *update.Usage
-			if usage.Cost == nil && next.Usage != nil {
-				usage.Cost = next.Usage.Cost
+		changed := update.Usage != nil || update.Commands != nil ||
+			(update.ProtocolVersion != 0 && update.ProtocolVersion != report.ProtocolVersion)
+		report.Merge(update)
+		if changed {
+			write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if err := saveAcpReport(write, s.q, sessionID, report); err != nil {
+				hooks.Log.WarnContext(write, "save ACP report", "err", err)
 			}
-			next.Usage = &usage
 		}
-		if update.Commands != nil {
-			next.Commands = update.Commands
+	}
+	hooks.OnInstructions = func(hash string) {
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := acpWrite(s.q.SetAcpInstructionsHash(write, sqlc.SetAcpInstructionsHashParams{
+			SessionID: sessionID, InstructionsHash: hash,
+		})); err != nil {
+			hooks.Log.WarnContext(write, "save ACP instructions record", "err", err)
 		}
-		report.Store(&next)
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
 	if turn.origin == "web" && !turn.session.ParentID.Valid && request.Target != nil {
@@ -317,7 +348,8 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		}
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesAcpBinding(binding, target, pin) || !resumable
-		turn.prompt = engine.AcpPrompt{InputID: request.InputID, InputText: request.Text, Handoff: func() string { return history.Prompt(request) }}
+		turn.prompt = engine.AcpPrompt{InputID: request.InputID, InputText: request.Text, UserMessage: request.EntryKind == "dex.user",
+			Handoff: func() string { return history.Prompt(request) }}
 		if replace {
 			if binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
 				failure = engine.AcpPreviousProcess
@@ -326,6 +358,8 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			turn.prompt.SeenInput, turn.prompt.Text = binding.SeenInput, missed.Prompt(request)
 			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
 			pin.CreationStarted = binding.CreationStarted != 0
+			pin.InstructionsHash = binding.InstructionsHash
+			turn.report = acpBindingReport(binding)
 		}
 	}
 	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
@@ -370,8 +404,6 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	if failure != "" {
 		turn.receipt = &sqlc.AcpAttempt{Failure: attempt.Failure}
-	} else if replace {
-		s.sessionGate(conv.ID).acpReport.Store(nil)
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return turn, nil
@@ -395,14 +427,14 @@ func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (repo
 	if err != nil || !options.ACP {
 		return report, false
 	}
-	if saved := s.sessionGate(c.ID).acpReport.Load(); saved != nil && saved.providerID == options.Model.Provider {
-		report = saved.AcpMetadata
-	}
-	if !c.Writable {
-		return report, false
-	}
 	binding, err := s.q.GetAcpBinding(ctx, c.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return report, false
+	}
+	if binding.ProviderID == options.Model.Provider && binding.RunnerID == options.RunnerID {
+		report = acpBindingReport(binding)
+	}
+	if !c.Writable {
 		return report, false
 	}
 	history, err := s.engine.AcpHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
