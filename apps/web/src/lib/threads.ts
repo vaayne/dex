@@ -63,7 +63,6 @@ export function threadState(state?: ThreadState, connected = true): ThreadState 
 
 export type ChildRound = {
   reports: SessionResultItem[];
-  hasFinalReport?: boolean;
 };
 
 export type ChildThread = {
@@ -109,7 +108,6 @@ export function childThreads(items: Item[]) {
       const round = child.rounds.get(key) ?? { reports: [] };
 
       if (isFoldedChildReport(result)) round.reports.push(result);
-      else if (result.reportKind === "final") round.hasFinalReport = true;
 
       child.rounds.set(key, round);
     }
@@ -120,14 +118,7 @@ export function childThreads(items: Item[]) {
   return children;
 }
 
-/** The final tool report already presents this successful completion. Keep failed outcomes and
- * keep the parent's reply to every event, including this acknowledgment. */
-export function isFinalReportAcknowledgment(item: SessionResultItem, child?: ChildThread) {
-  return (
-    !item.alert &&
-    !item.reportKind &&
-    item.status === "done" &&
-    !!item.childTurnId &&
-    !!child?.rounds.get(item.childTurnId)?.hasFinalReport
-  );
+/** A successful turn outcome without a report. Failures, alerts, and final reports are not quiet. */
+export function isCompletedResult(item: SessionResultItem) {
+  return !item.alert && !item.reportKind && !item.reason && (!item.status || item.status === "done");
 }

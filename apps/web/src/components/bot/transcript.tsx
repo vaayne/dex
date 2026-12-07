@@ -46,7 +46,7 @@ import { Spinner } from "../feedback";
 import { ChildCard, DispatchLine, ResultLine } from "./thread";
 import {
   childThreads,
-  isFinalReportAcknowledgment,
+  isCompletedResult,
   isFoldedChildReport,
   threadCall,
   type ChildThread,
@@ -357,13 +357,14 @@ export function Steps({
   steps,
   memory,
   thinking = false,
-  silent = false,
+  silent,
   threads = childThreads(steps),
 }: {
   steps: Step[];
   memory?: string;
   thinking?: boolean;
-  silent?: boolean;
+  /** The label of the folded trace in a silent System Turn. */
+  silent?: string;
   threads?: Map<number, ChildThread>;
 }) {
   const parts: ({ id: string; call: ThreadCall; child?: ChildThread } | { rest: Step[] })[] = [];
@@ -401,7 +402,13 @@ export function Steps({
             <DispatchLine key={id} call={part.call} />
           );
 
-        return silent ? <SilentTrace key={id}>{row}</SilentTrace> : row;
+        return silent ? (
+          <SilentTrace key={id} label={silent}>
+            {row}
+          </SilentTrace>
+        ) : (
+          row
+        );
       })}
     </div>
   );
@@ -1012,7 +1019,7 @@ export function Transcript({
 
   const threads = childThreads(items);
 
-  function content(block: ContentBlock, silent = false) {
+  function content(block: ContentBlock, silent?: string) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
     if (block.kind === "steps")
@@ -1041,7 +1048,13 @@ export function Transcript({
       />
     );
 
-    return silent ? <SilentTrace key={block.item.id}>{row}</SilentTrace> : row;
+    return silent ? (
+      <SilentTrace key={block.item.id} label={silent}>
+        {row}
+      </SilentTrace>
+    ) : (
+      row
+    );
   }
 
   const grouped = blocks(items);
@@ -1135,10 +1148,10 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
   return trace.length > 0 && !hasAssistant;
 }
 
-function SilentTrace({ children }: { children: ReactNode }) {
+function SilentTrace({ label, children }: { label: string; children: ReactNode }) {
   return (
     <details className="min-w-0 rounded-md border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-      <summary className="cursor-pointer select-none font-medium">Internal trace (silent)</summary>
+      <summary className="cursor-pointer font-medium select-none [overflow-wrap:anywhere]">{label}</summary>
       <div className="mt-2 flex min-w-0 flex-col gap-3">{children}</div>
     </details>
   );
@@ -1152,10 +1165,9 @@ function SystemSection({
 }: {
   block: SystemBlock;
   child?: ChildThread;
-  content: (b: ContentBlock, silent: boolean) => ReactNode;
+  content: (b: ContentBlock, silent?: string) => ReactNode;
   streaming: boolean;
 }) {
-  const silent = !streaming && isSilentSystemTrace(block.blocks);
   const { item } = block;
   const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
 
@@ -1167,10 +1179,20 @@ function SystemSection({
     ((wakeId.startsWith("monitor:") && item.status === "terminal check") ||
       (wakeId.startsWith("background:") && item.status === "exited"));
 
-  const marker =
-    !quietWake &&
-    (item.kind !== "session_result" ||
-      ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child)));
+  // The child card already shows progress reports and the session that completed.
+  const quietResult =
+    item.kind === "session_result" && !!child && (isFoldedChildReport(item) || isCompletedResult(item));
+
+  // An error needs the heading that names its source.
+  const failed = block.blocks.some((part) => part.kind === "item" && part.item.kind === "error");
+  const marker = failed || (!quietWake && !quietResult);
+
+  const silent =
+    !streaming && isSilentSystemTrace(block.blocks)
+      ? marker
+        ? "Internal trace (silent)"
+        : `${item.title} · internal trace`
+      : undefined;
 
   const body = streaming
     ? block.blocks

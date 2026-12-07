@@ -497,6 +497,30 @@ func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 	}
 }
 
+func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that calls a Dex tool, another MCP tool, and a command whose title imitates a Dex tool.
+	response := newAcpResponse(nil)
+	for _, update := range []AcpToolUpdate{
+		{ID: "dex", Name: "mcp__dex__session_new", Title: "dex: session_new"},
+		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
+		{ID: "bash", Name: "Bash", Title: "mcp__dex__session_new"},
+	} {
+		response.tool(1, update)
+		// When the call ends, its update has no name.
+		response.tool(1, AcpToolUpdate{ID: update.ID, Status: "completed", Output: new(`{"id":"7"}`)})
+	}
+	response.finish("")
+	// Then only the Dex call gets the name that the Web shows as a child card.
+	var names []string
+	for _, item := range (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true) {
+		names = append(names, item.Name)
+	}
+	if want := []string{"session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
+		t.Fatalf("tool names = %q; want %q", names, want)
+	}
+}
+
 func TestUserLoadsAcpV1OptionsWithoutSeeingReplayedText(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that reports options in notifications during load.
