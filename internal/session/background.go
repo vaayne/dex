@@ -62,6 +62,9 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	maps.Copy(env, a.Env)
 	defaultCwd := cmp.Or(conv.Cwd, a.Workspace)
 	if project, ok := engine.AcpProjectForTool(ctx); ok {
+		if err := checkAcpToolRunner(ctx, s.q, conv, project.RunnerID); err != nil {
+			return ProcessInfo{}, err
+		}
 		defaultCwd = project.Cwd
 	}
 	row, err := s.background.Start(ctx, background.StartParams{

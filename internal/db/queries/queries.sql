@@ -81,8 +81,8 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, runner_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING *;
@@ -134,9 +134,8 @@ SELECT * FROM sessions WHERE id = ?;
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = @model_provider, model_id = @model_id, thinking_level = @thinking_level,
-    acp_mode = @acp_mode, runner_id = @runner_id, cwd = CASE WHEN CAST(@runner_changed AS INTEGER) != 0 THEN '' ELSE cwd END
-WHERE id = @id AND bot_id = @bot_id;
+UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
+WHERE id = ? AND bot_id = ?;
 
 -- name: SetExecution :exec
 UPDATE sessions SET execution_id = ? WHERE id = ?;

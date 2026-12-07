@@ -25,8 +25,8 @@ type Origin struct {
 // to the entry before it. The fork takes the source's model, thinking level and project, and it
 // does not run. A running source contributes only its committed entries. When nothing comes
 // before entryID, the fork is an empty Session with the same settings. Files on disk stay as they are.
-// A non-empty runnerID selects the environment of the fork. A copied explicit ACP model
-// requires the CLI provider's Runner. Otherwise an empty value keeps the source selection.
+// A non-empty runnerID (local or an SSH environment) selects the environment of the fork;
+// empty keeps the selection of the source.
 func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int64, before bool, requestID, runnerID string) (Session, error) {
 	c, err := s.Get(ctx, botID, sessionID)
 	if err != nil {
@@ -39,9 +39,10 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if err != nil {
 		return Session{}, err
 	}
+	target := cmp.Or(runnerID, conv.RunnerID)
 	if requestID != "" {
 		if receipt, err := s.q.GetForkReceipt(ctx, requestID); err == nil {
-			return s.forkReplay(ctx, receipt, conv, entryID, before, runnerID)
+			return s.forkReplay(ctx, botID, receipt, sessionID, entryID, before, target)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return Session{}, err
 		}
@@ -62,13 +63,13 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 			return err
 		}
 	}
-	fork, err := s.fork(ctx, conv, entryID, before, runnerID, store)
+	fork, err := s.fork(ctx, conv, entryID, before, target, store)
 	if errors.Is(err, errRepeatedFork) {
 		receipt, err := s.q.GetForkReceipt(ctx, requestID)
 		if err != nil {
 			return Session{}, err
 		}
-		return s.forkReplay(ctx, receipt, conv, entryID, before, runnerID)
+		return s.forkReplay(ctx, botID, receipt, sessionID, entryID, before, target)
 	}
 	if err != nil {
 		return Session{}, err
@@ -81,41 +82,20 @@ var ErrOperationID = errors.New("the operation ID belongs to another request")
 
 var errRepeatedFork = errors.New("fork receipt already exists")
 
-// forkReplay returns the saved fork when its current Runner matches the retry.
-func (s *Service) forkReplay(ctx context.Context, receipt sqlc.ForkReceipt, source sqlc.Session, entryID int64, before bool, runnerID string) (Session, error) {
-	if receipt.SourceID != source.ID || receipt.EntryID != entryID || receipt.BeforeEntry != boolInt(before) {
+// forkReplay returns the fork of receipt when the retry asks for the same fork. A fork cannot
+// change its environment, so its row tells the environment that the first call selected.
+func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.ForkReceipt, sessionID, entryID int64, before bool, runnerID string) (Session, error) {
+	if receipt.SourceID != sessionID || receipt.EntryID != entryID || receipt.BeforeEntry != boolInt(before) {
 		return Session{}, ErrOperationID
 	}
 	fork, err := s.q.GetSession(ctx, receipt.ForkID)
 	if err != nil {
 		return Session{}, err
 	}
-	// The source model can change after the fork, so an explicit target needs no new check.
-	if runnerID == "" {
-		if runnerID, err = s.forkRunner(ctx, source, ""); err != nil {
-			return Session{}, err
-		}
-	}
 	if fork.RunnerID != runnerID {
 		return Session{}, ErrOperationID
 	}
-	return s.Get(ctx, source.BotID, receipt.ForkID)
-}
-
-func (s *Service) forkRunner(ctx context.Context, source sqlc.Session, requested string) (string, error) {
-	provider, err := explicitAcpProvider(ctx, s.q, source.ModelProvider, source.ModelID)
-	if err != nil {
-		return "", err
-	}
-	if provider.Api != "acp" {
-		return cmp.Or(requested, source.RunnerID), nil
-	}
-	if requested != "" {
-		if err := checkAcpRunner(ctx, s.q, provider, requested); err != nil {
-			return "", err
-		}
-	}
-	return cmp.Or(provider.RunnerID, runner.LocalID), nil
+	return s.Get(ctx, botID, receipt.ForkID)
 }
 
 // fork copies the history of conv into a new Session that has the parent of conv and runs in
@@ -127,24 +107,10 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
-	// Read the source again under the fence and keep it until the fork is visible.
-	release, err := s.enterNative(conv.BotID)
-	if err != nil {
-		return sqlc.Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
-	}
-	defer release()
-	conv, err = s.q.GetSession(ctx, conv.ID)
-	if err != nil {
-		return sqlc.Session{}, err
-	}
 	if !conv.ExecutionID.Valid {
 		return sqlc.Session{}, fmt.Errorf("%w: entry %d is not in this session", engine.ErrInvalidInput, entryID)
 	}
 	bot, err := s.q.GetBot(ctx, conv.BotID)
-	if err != nil {
-		return sqlc.Session{}, err
-	}
-	runnerID, err = s.forkRunner(ctx, conv, runnerID)
 	if err != nil {
 		return sqlc.Session{}, err
 	}
@@ -212,11 +178,21 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 // moveNotice tells the user and the bot that a fork runs in environment to instead of from. A
 // deleted environment shows its ID, because a fork is the way out of a session on it.
 func (s *Service) moveNotice(ctx context.Context, from, to string) (string, error) {
-	fromName, err := runnerName(ctx, s.q, from)
+	name := func(id string) (string, error) {
+		if id == runner.LocalID {
+			return id, nil
+		}
+		row, err := s.q.GetRunner(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return id, nil
+		}
+		return row.Name, err
+	}
+	fromName, err := name(from)
 	if err != nil {
 		return "", err
 	}
-	toName, err := runnerName(ctx, s.q, to)
+	toName, err := name(to)
 	if err != nil {
 		return "", err
 	}

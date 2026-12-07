@@ -49,7 +49,7 @@ WHERE id = @id AND session_id = @session_id AND state = 'scheduled';
 
 -- name: CancelMonitorsBySession :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = @outcome, running = 0, updated_at = @updated_at
+SET state = 'cancelled', outcome = 'session stopped or cleared', running = 0, updated_at = @updated_at
 WHERE session_id = @session_id AND state = 'scheduled';
 
 -- name: CreateMonitorSubmission :execrows

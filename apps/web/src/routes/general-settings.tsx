@@ -56,7 +56,6 @@ export function GeneralSettingsPage() {
   });
 
   const defaults = template.data;
-  const cliRunner = settings.data?.providers.some((p) => p.id === defaults?.provider && p.api === "acp");
   const envList = runners.data?.runners ?? [];
 
   const primary = defaults ? findModel(defaults.provider, defaults.modelId, models.data?.models) : undefined;
@@ -228,13 +227,11 @@ export function GeneralSettingsPage() {
                     Default Runner
                   </label>
                   <p id="default-runner-hint" className="mt-0.5 text-xs text-muted-foreground">
-                    {cliRunner
-                      ? "The CLI model selects the Runner."
-                      : currentEnv
-                        ? `${runnerOptionLabel(currentEnv)}.`
-                        : missingEnv
-                          ? `Configured Runner (${defaults.runnerId}) is missing.`
-                          : "Runs tools and workspaces on this computer."}{" "}
+                    {currentEnv
+                      ? `${runnerOptionLabel(currentEnv)}.`
+                      : missingEnv
+                        ? `Configured Runner (${defaults.runnerId}) is missing.`
+                        : "Runs tools and workspaces on this computer."}{" "}
                     <Link className="font-medium text-primary underline" to="/settings/runners">
                       Manage Runners
                     </Link>
@@ -247,7 +244,7 @@ export function GeneralSettingsPage() {
                   aria-invalid={save.isError || missingEnv}
                   className="w-full rounded-md sm:w-[220px]"
                   value={defaults.runnerId}
-                  disabled={cliRunner || save.isPending || runners.isPending}
+                  disabled={save.isPending || runners.isPending}
                   onChange={(event) => {
                     const nextId = event.target.value;
                     const target = envList.find((env) => env.id === nextId);

@@ -1807,10 +1807,10 @@ paths:
     put:
       operationId: setSessionRunner
       description: >
-        Selects the Runner of a writable Session, including Main. An empty runnerId follows
-        the Bot. A CLI model requires its provider's Runner. A change to another effective
-        Runner requires an idle Session and clears its project directory. History stays in the
-        Session. Files and Processes do not move. Busy Sessions return 409 for a Runner change.
+        Selects the Runner of a session before its first message. Its command and file tools
+        use that Runner. An empty runnerId follows the bot's default. The selection clears
+        the project directory. Specify Local or a registered Machine or Sandbox. An invalid
+        selection returns 400. A started Session returns 409. A read-only Session returns 403.
       requestBody:
         required: true
         content:
@@ -1878,10 +1878,7 @@ paths:
       description: >
         Replaces the settings of one session. An absent field uses the bot or
         CLI default. Settings apply from the next message, including
-        channel input on Main. An explicit ACP model also selects the CLI provider's Runner.
-        Changes to the effective Runner require an idle Session. A busy Session returns 409
-        without saving any changes. An API model does not change the Runner.
-        Main, separate Web sessions, child sessions, and
+        channel input on Main. Main, separate Web sessions, child sessions, and
         Automation sessions accept overrides. Other read-only sessions return 403.
       requestBody:
         required: true
@@ -1897,14 +1894,10 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: patchSessionSettings
-      description: >
-        Updates the supplied settings for the next message. An explicit ACP model also selects
-        the CLI provider's Runner. Changes to the effective Runner require an idle Session.
-        A busy Session returns 409 without saving any changes.
+      description: Updates the supplied settings for the next message. The Session Runner does not change.
       requestBody:
         required: true
         content:
@@ -1919,7 +1912,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/sessions/{sessionId}/messages:

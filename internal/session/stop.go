@@ -182,7 +182,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: c.ID, Now: now}); err != nil {
 			return withdrawal{}, err
 		}
-		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: c.ID, UpdatedAt: now.Int64, Outcome: "session stopped or cleared"}); err != nil {
+		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: c.ID, UpdatedAt: now.Int64}); err != nil {
 			return withdrawal{}, err
 		}
 	}

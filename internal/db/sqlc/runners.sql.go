@@ -422,27 +422,6 @@ func (q *Queries) RunnerHasAcpProviders(ctx context.Context, runnerID string) (b
 	return exists, err
 }
 
-const sessionMoveBlocker = `-- name: SessionMoveBlocker :one
-SELECT CASE
-    WHEN EXISTS (SELECT 1 FROM background_commands b WHERE b.session_id = ?1 AND b.state = 'unknown')
-        THEN 'unknown'
-    WHEN c.abort_pending = 1
-        OR EXISTS (SELECT 1 FROM main_turn_stops m WHERE m.session_id = ?1)
-        OR EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = ?1 AND s.status = 'pending')
-        OR EXISTS (SELECT 1 FROM background_commands b WHERE b.session_id = ?1 AND b.state IN ('starting', 'running'))
-        THEN 'busy'
-    ELSE ''
-END AS blocker
-FROM sessions c WHERE c.id = ?1
-`
-
-func (q *Queries) SessionMoveBlocker(ctx context.Context, sessionID int64) (string, error) {
-	row := q.db.QueryRowContext(ctx, sessionMoveBlocker, sessionID)
-	var blocker string
-	err := row.Scan(&blocker)
-	return blocker, err
-}
-
 const setBotRunnerSandboxID = `-- name: SetBotRunnerSandboxID :exec
 UPDATE bots
 SET runner_sandbox_id = ?1

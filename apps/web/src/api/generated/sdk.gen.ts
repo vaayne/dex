@@ -1770,7 +1770,7 @@ export const listRecentProjects = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Selects the Runner of a writable Session, including Main. An empty runnerId follows the Bot. A CLI model requires its provider's Runner. A change to another effective Runner requires an idle Session and clears its project directory. History stays in the Session. Files and Processes do not move. Busy Sessions return 409 for a Runner change.
+ * Selects the Runner of a session before its first message. Its command and file tools use that Runner. An empty runnerId follows the bot's default. The selection clears the project directory. Specify Local or a registered Machine or Sandbox. An invalid selection returns 400. A started Session returns 409. A read-only Session returns 403.
  *
  */
 export const setSessionRunner = <ThrowOnError extends boolean = false>(options: Options<SetSessionRunnerData, ThrowOnError>): RequestResult<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError> => (options.client ?? client).put<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError>({
@@ -1814,8 +1814,7 @@ export const setSessionProject = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Updates the supplied settings for the next message. An explicit ACP model also selects the CLI provider's Runner. Changes to the effective Runner require an idle Session. A busy Session returns 409 without saving any changes.
- *
+ * Updates the supplied settings for the next message. The Session Runner does not change.
  */
 export const patchSessionSettings = <ThrowOnError extends boolean = false>(options: Options<PatchSessionSettingsData, ThrowOnError>): RequestResult<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError> => (options.client ?? client).patch<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError>({
     security: [{
@@ -1836,7 +1835,7 @@ export const patchSessionSettings = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Replaces the settings of one session. An absent field uses the bot or CLI default. Settings apply from the next message, including channel input on Main. An explicit ACP model also selects the CLI provider's Runner. Changes to the effective Runner require an idle Session. A busy Session returns 409 without saving any changes. An API model does not change the Runner. Main, separate Web sessions, child sessions, and Automation sessions accept overrides. Other read-only sessions return 403.
+ * Replaces the settings of one session. An absent field uses the bot or CLI default. Settings apply from the next message, including channel input on Main. Main, separate Web sessions, child sessions, and Automation sessions accept overrides. Other read-only sessions return 403.
  *
  */
 export const setSessionSettings = <ThrowOnError extends boolean = false>(options: Options<SetSessionSettingsData, ThrowOnError>): RequestResult<SetSessionSettingsResponses, SetSessionSettingsErrors, ThrowOnError> => (options.client ?? client).put<SetSessionSettingsResponses, SetSessionSettingsErrors, ThrowOnError>({

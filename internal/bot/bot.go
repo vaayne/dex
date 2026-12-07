@@ -39,9 +39,9 @@ type Service struct {
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
 	OnRunnerChanged     func(ctx context.Context, botID, oldEnvID, oldSandboxID string)
-	// ChangeRunner runs commit, the change of the default Runner of botID to runnerID, with the
+	// ChangeRunner runs commit, the change of the default Runner of botID, with the
 	// native work of the bot fenced. commit gets the pending input that may move, or nil.
-	ChangeRunner func(ctx context.Context, botID, runnerID string, commit func(movable map[string]bool) error) error
+	ChangeRunner func(ctx context.Context, botID string, commit func(movable map[string]bool) error) error
 	mu           *sync.Mutex // shared with channel settings by app
 }
 
@@ -228,22 +228,6 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
 	a.RunnerID = strings.TrimSpace(a.RunnerID)
-	a.Provider = strings.TrimSpace(a.Provider)
-	a.ModelID = strings.TrimSpace(a.ModelID)
-	if a.ModelID != "" {
-		if err := s.checkModel(ctx, a.Provider, a.ModelID); err != nil {
-			return a, err
-		}
-		p, err := s.q.GetProvider(ctx, a.Provider)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return a, err
-		}
-		if p.Api == "acp" {
-			a.RunnerID = p.RunnerID
-		}
-	} else {
-		a.Provider = ""
-	}
 	if a.RunnerID == "local" {
 		a.RunnerID = ""
 	}
@@ -253,6 +237,15 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 		} else if err != nil {
 			return a, err
 		}
+	}
+	a.Provider = strings.TrimSpace(a.Provider)
+	a.ModelID = strings.TrimSpace(a.ModelID)
+	if a.ModelID != "" {
+		if err := s.checkModel(ctx, a.Provider, a.ModelID); err != nil {
+			return a, err
+		}
+	} else {
+		a.Provider = ""
 	}
 	a.FallbackProvider = strings.TrimSpace(a.FallbackProvider)
 	a.FallbackModelID = strings.TrimSpace(a.FallbackModelID)

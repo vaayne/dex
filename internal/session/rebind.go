@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -23,7 +22,7 @@ func noAttachments(stored string) bool {
 }
 
 // ChangeDefaultRunner runs commit, the settings transaction that changes the default Runner of
-// botID to runnerID ("" for local). It holds the bot's fence, so no admission, Continue, Compact,
+// botID. It holds the bot's fence, so no admission, Continue, Compact,
 // or Monitor check of the bot runs meanwhile, and it fails fast while one runs. It never waits
 // for or opens a Runner, and it holds no control transaction during native reads.
 //
@@ -33,7 +32,7 @@ func noAttachments(stored string) bool {
 // and refuse otherwise. When the input cannot move, commit gets nil and keeps the existing guard.
 // After a commit the moved input keeps its Session, request ID, receipt, and order. The caller's
 // Runner change callback refreshes the runtime and wakes admission.
-func (s *Service) ChangeDefaultRunner(ctx context.Context, botID, runnerID string, commit func(movable map[string]bool) error) error {
+func (s *Service) ChangeDefaultRunner(ctx context.Context, botID string, commit func(movable map[string]bool) error) error {
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
@@ -41,7 +40,7 @@ func (s *Service) ChangeDefaultRunner(ctx context.Context, botID, runnerID strin
 	if !fence.TryLock() {
 		return fmt.Errorf("%w: the bot is admitting input or checking a Monitor; try again", engine.ErrBusy)
 	}
-	movable, err := s.movableInputs(ctx, botID, runnerID)
+	movable, err := s.movableInputs(ctx, botID)
 	if err == nil {
 		err = commit(movable)
 	}
@@ -49,9 +48,9 @@ func (s *Service) ChangeDefaultRunner(ctx context.Context, botID, runnerID strin
 	return err
 }
 
-// movableInputs returns the pending input of botID that can move to runnerID, or nil when any of
+// movableInputs returns the pending input of botID that can move, or nil when any of
 // it cannot. It returns an error when native state is busy or unknown.
-func (s *Service) movableInputs(ctx context.Context, botID, runnerID string) (map[string]bool, error) {
+func (s *Service) movableInputs(ctx context.Context, botID string) (map[string]bool, error) {
 	pending, err := s.q.ListDefaultSessionPending(ctx, botID)
 	if err != nil {
 		return nil, err
@@ -70,16 +69,9 @@ func (s *Service) movableInputs(ctx context.Context, botID, runnerID string) (ma
 	}
 	movable := make(map[string]bool, len(pending))
 	requests := map[int64][]string{}
-	checked := map[int64]bool{}
 	for _, p := range pending {
 		if !MovableInput(p) {
 			return nil, nil
-		}
-		if !checked[p.SessionID] {
-			checked[p.SessionID] = true
-			if ok, err := s.admitsIn(ctx, botID, runnerID, p.SessionID); err != nil || !ok {
-				return nil, err
-			}
 		}
 		movable[p.ID] = true
 		if p.ExecutionID.Valid {
@@ -104,27 +96,4 @@ func (s *Service) movableInputs(ctx context.Context, botID, runnerID string) (ma
 		return nil, err
 	}
 	return movable, nil
-}
-
-// admitsIn reports whether Session id can admit input when its Bot uses runnerID.
-// ACP input needs the Runner of the CLI provider.
-func (s *Service) admitsIn(ctx context.Context, botID, runnerID string, id int64) (bool, error) {
-	bot, err := s.q.GetBot(ctx, botID)
-	if err != nil {
-		return false, err
-	}
-	conv, err := s.q.GetSession(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	bot.RunnerID = runnerID
-	options, err := s.admissionOptions(ctx, s.q, bot, conv)
-	if err != nil {
-		return false, err
-	}
-	err = checkConfiguredAcpRunner(ctx, s.q, options)
-	if errors.Is(err, ErrAcpRunner) {
-		return false, nil
-	}
-	return err == nil, err
 }

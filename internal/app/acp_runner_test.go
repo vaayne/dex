@@ -12,7 +12,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"uuid"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/MichaelKinsy/PiG/durable/env/node"
@@ -250,7 +249,7 @@ func TestUserResumesAcpSessionOnAMachine(t *testing.T) {
 	}
 }
 
-func TestUserSelectsTheAcpProvidersMachine(t *testing.T) {
+func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
 	t.Parallel()
 	// Given a provider that loads its models on Laptop with explicit arguments.
 	d := startDex(t, t.TempDir(), "")
@@ -266,14 +265,10 @@ func TestUserSelectsTheAcpProvidersMachine(t *testing.T) {
 		t.Fatalf("preview models: %+v", listed.Models)
 	}
 	saveMachineACP(t, d, m, input)
-	// Selecting the model also selects its Machine. The CLI runs there with the saved arguments.
-	id := newMachineACPSession(t, d, "", "")
-	var conv api.Session
-	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
-	d.must(t, http.MethodGet, path, nil, &conv)
-	if conv.RunnerId == nil || *conv.RunnerId != m.envID {
-		t.Fatalf("Session Runner = %v; want %s", conv.RunnerId, m.envID)
-	}
+	// The CLI uses the Machine workspace, while the Session keeps its Local project.
+	project := t.TempDir()
+	writeFile(t, filepath.Join(project, "local.txt"), "Local project")
+	id := newMachineACPSession(t, d, "local", project)
 	d.send(t, id, "Machine turn")
 	d.watch(t, id).until(t, "Machine reply", answered("new: Machine turn"))
 	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
@@ -281,171 +276,16 @@ func TestUserSelectsTheAcpProvidersMachine(t *testing.T) {
 		t.Fatalf("Machine prompts: %q, %v", log, err)
 	}
 
-	// A reusable Automation on Local cannot save a model that needs the Machine.
-	d.setModel(t, "echo")
-	var routine automationInfo
-	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-		"name": "Local Routine", "prompt": "Local turn", "session": "reuse", "enabled": true,
-		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
-	}, &routine, http.StatusCreated)
-	first := d.runNow(t, routine.ID)
-	settledRoutine(t, d, routine.ID, first.ID)
-	settings := sessionPath(first.SessionID, "settings")
-	d.must(t, http.MethodPatch, settings, map[string]string{"thinkingLevel": "off"}, nil)
-	assertACPRequestError(t, d, http.MethodPatch, settings, map[string]string{"provider": acpProviderID, "modelId": "model-a"},
-		http.StatusConflict, "change the Automation's Runner first")
-	second := d.runNow(t, routine.ID)
-	if second.SessionID != first.SessionID {
-		t.Fatalf("Routine replaced Session %d with %d", first.SessionID, second.SessionID)
-	}
-	d.watch(t, second.SessionID).until(t, "Routine keeps its Local model", func(tr *transcript) bool {
-		return countKind(tr, "assistant") == 2 && answered("echo: Local turn")(tr)
-	})
-}
-
-func TestUserMovesMainToTheCliMachineAndBack(t *testing.T) {
-	t.Parallel()
-	d, m := machineACP(t)
-	d.setModel(t, "echo")
-	id := d.mainSession(t)
-	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
-	project := t.TempDir()
-	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
-	d.send(t, id, "Earlier input")
-	w := d.watch(t, id)
-	w.until(t, "local reply", answered("echo: Earlier input"))
 	d.waitSettled(t, id)
-	q := sqlc.New(sessionDB(t, d))
-	before, err := q.GetSession(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Fixing the selection to the current Runner keeps the project.
-	d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": "local"}, nil)
-	assertProject(t, d, id, project)
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "model-a"}, nil)
-	assertProject(t, d, id, "")
-	d.send(t, id, "Machine input")
-	w.until(t, "ACP context handoff", answeredWith("Assistant: echo: Earlier input"))
-	d.waitSettled(t, id)
-	remote, err := q.GetSession(t.Context(), id)
-	if err != nil || remote.ExecutionID != before.ExecutionID || remote.RunnerID != m.envID {
-		t.Fatalf("moved Session = %+v, %v; original execution = %v", remote, err, before.ExecutionID)
-	}
-	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
-	if err != nil || !strings.Contains(string(log), "Earlier input") || !strings.Contains(string(log), "Machine input") {
-		t.Fatalf("Machine prompt: %q, %v", log, err)
-	}
-	var entryID int64
-	for _, entry := range w.tr.items {
-		if entry.Boundary == "runner" {
-			t.Fatal("an in-place move wrote a fork boundary")
-		}
-		if entry.Kind == "assistant" {
-			entryID = entry.EntryID
-		}
-	}
-	assertACPRequestError(t, d, http.MethodPost, path+"/fork", map[string]any{
-		"id": uuid.NewV7().String(), "entryId": entryID, "runnerId": "local",
-	}, http.StatusForbidden, "Selected Runner: local")
-
+	d.must(t, http.MethodPut, sessionPath(id, "runner"), map[string]string{"runnerId": m.envID}, nil, http.StatusConflict)
 	var saved api.Session
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": "faux", "modelId": "echo"}, &saved)
-	if saved.RunnerId == nil || *saved.RunnerId != m.envID {
-		t.Fatalf("API model did not keep the Machine: %+v", saved)
+	d.must(t, http.MethodPatch, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "bash"}, &saved)
+	if saved.RunnerId == nil || *saved.RunnerId != "local" || saved.Cwd != project {
+		t.Fatalf("Session did not keep its Local project: %+v", saved)
 	}
-	d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": ""}, nil)
-	d.send(t, id, "Back to Local")
-	w.until(t, "reply after following the Bot", answered("echo: Back to Local"))
-}
-
-func TestUserAlignsBotAndChildWithTheCliMachine(t *testing.T) {
-	t.Parallel()
-	d, m := machineACP(t)
-	d.setModel(t, "echo")
-	main := d.mainSession(t)
-	mainPath := fmt.Sprintf("/api/bots/default/sessions/%d", main)
-	d.must(t, http.MethodPut, mainPath+"/project", map[string]string{"cwd": t.TempDir()}, nil)
-	parent := newParent(t, d)
-	pinned := d.newSession(t).ID
-	pinnedPath := fmt.Sprintf("/api/bots/default/sessions/%d", pinned)
-	d.must(t, http.MethodPut, pinnedPath+"/runner", map[string]string{"runnerId": "local"}, nil)
-
-	var child childRef
-	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
-		"title": "Machine child", "message": "Child turn", "provider": acpProviderID, "modelId": "model-a",
-	}), &child)
-	d.watch(t, child.conversation(t)).until(t, "Machine child reply", answered("new: Child turn"))
-	waitResults(t, sessionDB(t, d), parent, 1)
-
-	var bot apiBot
-	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Provider, bot.ModelID = acpProviderID, "model-a"
-	d.must(t, http.MethodPut, "/api/bots/default", bot, &bot)
-	if bot.RunnerID != m.envID || bot.Provider != acpProviderID {
-		t.Fatalf("Bot model and Runner: %s/%s on %s", bot.Provider, bot.ModelID, bot.RunnerID)
+	if out := taskTurn(t, d, id, "cat local.txt"); out != "bash: Local project" {
+		t.Fatalf("API tool output: %q", out)
 	}
-	assertProject(t, d, main, "")
-	assertACPRequestError(t, d, http.MethodPost, pinnedPath+"/messages", map[string]string{
-		"id": uuid.NewV7().String(), "text": "Blocked Web input",
-	}, http.StatusForbidden, "Selected Runner: local")
-
-	var routine automationInfo
-	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-		"name": "Wrong Runner", "prompt": "Blocked Routine input", "runnerId": "local", "session": "new", "enabled": true,
-		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
-	}, &routine, http.StatusCreated)
-	run := d.runNow(t, routine.ID)
-	waitACPFailure(t, d, run.ID, "CLI provider fixture-acp requires Runner Laptop. Selected Runner: local.")
-	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
-	if err != nil || string(log) != "Child turn\n" {
-		t.Fatalf("Machine prompts: %q, %v", log, err)
-	}
-
-	// An unrelated settings change does not move this pinned Session.
-	var saved api.Session
-	d.must(t, http.MethodPatch, pinnedPath+"/settings", map[string]string{"thinkingLevel": "low"}, &saved)
-	if saved.RunnerId == nil || *saved.RunnerId != "local" {
-		t.Fatalf("thinking level moved the pinned Session: %+v", saved)
-	}
-
-	// Clearing an explicit Local CLI model makes the Session follow the Bot's Machine model.
-	program := filepath.Join(t.TempDir(), "fixture-cli")
-	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	d.must(t, http.MethodPut, "/api/settings/providers/local-cli", map[string]string{"api": "acp", "command": program}, nil)
-	d.must(t, http.MethodPatch, pinnedPath+"/settings", map[string]string{"provider": "local-cli", "modelId": "default"}, nil)
-	d.must(t, http.MethodPut, pinnedPath+"/project", map[string]string{"cwd": t.TempDir()}, nil)
-	d.send(t, pinned, "Local CLI turn")
-	w := d.watch(t, pinned)
-	w.until(t, "explicit Local CLI reply", answered("new: Local CLI turn"))
-	d.waitSettled(t, pinned)
-	saved = api.Session{}
-	d.must(t, http.MethodPatch, pinnedPath+"/settings", map[string]string{"provider": "", "modelId": ""}, &saved)
-	if saved.RunnerId != nil || saved.Cwd != "" || saved.Settings.ModelID != "" {
-		t.Fatalf("Session did not follow the Bot: %+v", saved)
-	}
-	d.send(t, pinned, "Follow the Machine model")
-	w.until(t, "inherited ACP model reply", answeredWith("Follow the Machine model"))
-}
-
-func TestUserCannotSendAcpInputOnSSH(t *testing.T) {
-	t.Parallel()
-	d, _ := machineACP(t)
-	// Given a Session that uses SSH instead of Local or an Outbound Machine.
-	var ssh apiRunner
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "SSH", "kind": "ssh", "config": map[string]string{"host": "remote.invalid", "user": "dev"},
-	}, &ssh, http.StatusCreated)
-	id := newMachineACPSession(t, d, "", "")
-	path := fmt.Sprintf("/api/bots/default/sessions/%d/runner", id)
-	assertACPRequestError(t, d, http.MethodPut, path, map[string]string{"runnerId": ssh.ID},
-		http.StatusForbidden, "Selected Runner: SSH")
-	assertACPRequestError(t, d, http.MethodPut, acpSettingsPath, map[string]string{
-		"api": "acp", "command": "fixture-cli", "runnerId": ssh.ID,
-	}, http.StatusBadRequest, "ACP is not supported on this Runner")
 }
 
 func TestUserKeepsAnAcpProviderOnItsMachine(t *testing.T) {

@@ -1,41 +1,38 @@
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { listBotRunnersOptions, setSessionRunnerMutation } from "../api/generated/@tanstack/react-query.gen";
-import type { BotRunners, Session } from "../api/generated/types.gen";
+import type { Session } from "../api/generated/types.gen";
 import { useBotId } from "../lib/bot-scope";
-import { useApp } from "../lib/app-state";
 import { errorText, refreshSessions } from "../lib/queries";
 import { Select } from "./form";
 
-export const sessionSelectionSaveKey = ["sessionSelection"];
+const saveKey = ["setSessionRunner"];
 
-// The model and the Runner can change where the next input runs.
+// The first message must not run before the selection is saved: it would run in the default
+// environment, and the selection would then fail with 409. This returns why sending waits, from
+// the latest selection of the session.
 export function useRunnerSendBlock(sessionId: number | undefined): string | undefined {
   const states = useMutationState({
-    filters: { mutationKey: sessionSelectionSaveKey, status: "pending" },
+    filters: { mutationKey: saveKey },
     select: (m) => {
-      // SAFETY: both mutations with this key pass Session API options.
+      // SAFETY: only SessionRunner uses saveKey, and it passes the setSessionRunner options.
       const variables = m.state.variables as { path: { sessionId: number } } | undefined;
 
-      return variables?.path.sessionId;
+      return { sessionId: variables?.path.sessionId, status: m.state.status };
     },
   });
 
-  if (sessionId !== undefined && states.includes(sessionId)) return "Saving session settings…";
+  const latest = states.filter((s) => s.sessionId === sessionId).at(-1);
+
+  if (latest?.status === "pending") return "Saving the Runner…";
+
+  if (latest?.status === "error") return "The Runner was not saved. Choose it again before you send.";
 
   return undefined;
 }
 
-export function runnerMoveNotice(from: string, to: string, list: BotRunners["runners"]) {
-  if (from === to) return;
-
-  const name = (id: string) => list.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
-
-  return `Runner changed from ${name(from)} to ${name(to)}. History stayed in this Session. Files and Processes did not move.`;
-}
-
-export function SessionRunner({ session, cli }: { session: Session; cli: boolean }) {
+// A session picks its environment before the first message. After that the name is read-only.
+export function SessionRunner({ session, started }: { session: Session; started: boolean }) {
   const botId = useBotId();
-  const { notify } = useApp();
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const list = runners.data?.runners ?? [];
   const own = list.find((env) => env.default);
@@ -43,27 +40,19 @@ export function SessionRunner({ session, cli }: { session: Session; cli: boolean
 
   const save = useMutation({
     ...setSessionRunnerMutation(),
-    mutationKey: sessionSelectionSaveKey,
-    onSuccess: async (saved) => {
-      const defaultId = own?.id ?? "local";
-      const notice = runnerMoveNotice(selected || defaultId, saved.runnerId || defaultId, list);
-
-      if (notice) notify(notice);
-
-      await refreshSessions(botId);
-    },
+    mutationKey: saveKey,
+    onSuccess: () => refreshSessions(botId),
   });
 
-  if (cli || session.readOnly) {
-    const id = selected || own?.id;
-    const name = list.find((env) => env.id === id)?.name;
+  if (started || session.readOnly) {
+    const name = list.find((env) => env.id === selected)?.name;
 
-    return id ? (
+    return selected ? (
       <span
         className="min-w-0 max-w-32 shrink truncate px-1.5 text-xs text-muted-foreground sm:max-w-40"
-        title={cli ? `Runner: ${name ?? id}. The CLI model selects the Runner.` : `Runner: ${name ?? id}`}
+        title={`Runner: ${name ?? selected}`}
       >
-        {name ?? id}
+        {name ?? selected}
       </span>
     ) : null;
   }

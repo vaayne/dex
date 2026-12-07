@@ -37,8 +37,9 @@ func (s *Service) sessionGate(id int64) *deliveryGate {
 // errRunnerChanging means a change of the bot's default Runner holds its fence. Admission retries.
 var errRunnerChanging = errors.New("the default Runner of the bot is changing")
 
-// botFence orders native work against a change of the Bot's default Runner or a Session's
-// effective Runner. Both sides fail fast. A caller that needs a Session gate takes it first.
+// botFence orders native work of a bot against a change of its default Runner. Native work takes
+// the read side with TryRLock and fails fast; the change takes the write side with TryLock and
+// fails fast. The write side never waits for a Runner or takes a Session gate.
 func (s *Service) botFence(botID string) *sync.RWMutex {
 	s.coordinationMu.Lock()
 	defer s.coordinationMu.Unlock()

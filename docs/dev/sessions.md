@@ -136,14 +136,11 @@ reports the Runner as offline. If the Runner is offline when Dex loads the
 catalog, its models are not available. If the Machine connects after that,
 use **Retry listing** to refresh the catalog.
 
-Main, separate Web Sessions, channel input to Main, and child Sessions can
-use an ACP model. Automation Sessions can also use one. An explicit ACP model
-selects the CLI provider's Runner. This rule also applies to the Bot's default
-model. Dex does not send a prompt when the effective Runner differs from the
-CLI provider's Runner.
-If the Session has no project, Dex uses the Bot's workspace. For Local, the path is
-`<data dir>/agents/<bot-id>/workspace`. For a Machine, the path is
-`workspaces/<bot-id>/workspace` next to the workspace that the agent reports.
+ACP turns run on the CLI provider's Runner. API tools use the Session's Runner.
+Changing models does not change the Session Runner or project. When the two
+Runners differ, the CLI uses the Bot workspace on its Runner. When they match,
+the CLI uses the Session project if it has one. An Automation still checks its
+configured or bound Session Runner for availability before it submits input.
 
 A Dex Session keeps one CLI session at a time. Dex starts a new CLI process
 for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
@@ -168,7 +165,7 @@ command, arguments, and permission setting when it claims the turn. An input
 that switches between ACP providers or between ACP and an API model waits for
 native work to end. One follow-up can wait in the native queue while the CLI
 runs. ACP does not support steering an active turn. If the selected model or
-mode is not available on the Session's Runner, Dex does not send the prompt.
+mode is not available to the CLI, Dex does not send the prompt.
 A CLI without a model option can use the `default` model.
 An unavailable thinking level does not block the prompt.
 
@@ -253,7 +250,9 @@ The local MCP server supports these tools when the native selection permits them
   turn's frozen project as its default. An absolute `cwd` sets the directory
   directly. A relative `cwd` resolves from the frozen project. A Monitor check
   command requires the Session's current Runner and project to match the turn.
-  Use the canonical project path without symbolic links.
+  Use the canonical project path without symbolic links. `process_start` and
+  `set_project` also require the same Runner. A Monitor without a command does
+  not need to open the Session Runner.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its
 response is lost. MCP writes do not have exactly-once delivery. Do not retry a
@@ -816,31 +815,12 @@ work opens a fresh sandbox in the same selected Runner; old files do not
 carry over.
 Automations support explicit overrides for Local and SSH Machines only.
 
-A writable Session, including Main, can set `runnerId` with
-`PUT /api/bots/{botId}/sessions/{sessionId}/runner`. An empty value follows the
-Bot. An explicit ACP model selects its provider's Runner. Selecting an API
-model keeps the current Runner. The owner can then select **Follow bot**.
-If the Bot uses ACP, **Use default** clears an explicit model and makes the
-Session follow the Bot's Runner. A reusable Automation Session cannot select
-a model that moves it to a different Runner than its Automation uses.
-
-A change to the effective Runner requires an idle Session. Pending inputs,
-native work, active Processes, Processes with unknown results, and unfinished
-Stops block the change. A busy Session returns 409 without saving any changes.
-The same transaction saves the model and Runner, clears the project directory,
-and cancels Monitors for the Session. If the effective Runner stays the same,
-Dex keeps the project and Monitors and does not check for idle state.
-
-The history and execution stay in the Session. Files, Processes, and child
-Sessions do not move. Dex shows a notice after the save. The notice does not
-add a history entry. The first message to a new CLI session uses the existing
-ACP handoff to send context.
-
-`POST /api/bots/{botId}/runner/reset` resets an idle bot's E2B Sandbox.
-`session_new` takes `runnerId`. If omitted, a child of the same bot uses the
-parent's Runner. A child of another bot uses that bot's Runner. An explicit ACP
-model uses its CLI provider's Runner. A different explicit `runnerId` returns
-an error. `runner_list`
+Set `runnerId` before the first message with
+`PUT /api/bots/{botId}/sessions/{sessionId}/runner`. A started Session returns
+409. An empty value follows the Bot.
+`POST /api/bots/{botId}/runner/reset` resets an idle Bot's E2B Sandbox.
+`session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
+parent's Runner. A child of another Bot uses that Bot's Runner. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with
 the bot's default first. The stored kind `runner` identifies an Outbound
 Machine that connects through `dex-agent`. An offline Machine remains listed. The tool includes
@@ -857,10 +837,7 @@ records the Runner the history left. A fork before that entry uses the
 recorded Runner as the source of its own boundary check. Files, commands,
 and queued input stay on the source Runner. A fork with no copied history
 gets no notice. A retry with the same ID must request the same Runner. It returns the saved
-fork even if that Runner is unavailable. A retry after the source Session or
-fork moves can return 409. A fork with a copied explicit ACP model cannot
-select another Runner. The fork boundary check uses recorded fork entries and
-cannot tell where the Session ran before an in-place move.
+fork even if that Runner is unavailable.
 
 A change of the Bot's Runner keeps a person's queued text messages without
 attachments when native execution has no record of them. Each message keeps

@@ -356,16 +356,9 @@ function Session({
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
   const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
-  const isAcp = !!acpProvider;
+  const isAcp = Boolean(acpProvider);
 
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
-  const runnerList = runners.data?.runners ?? [];
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
-  const cliRunner = acpProvider?.runnerId || "local";
-
-  const runnerName = (id: string) =>
-    runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
-
   const modelReady = model.ok || (!isAcp && fallback.ok);
 
   // Withdrawing an answer opens its question again.
@@ -453,10 +446,7 @@ function Session({
     ? "Choose an available model before you send."
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
-      : (runnerBlock ??
-        (acpProvider && effectiveRunner !== cliRunner
-          ? `CLI provider ${acpProvider.name} requires Runner ${runnerName(cliRunner)}. Selected Runner: ${runnerName(effectiveRunner)}.`
-          : undefined));
+      : runnerBlock;
 
   const continueRun = useMutation({
     ...continueSessionMutation(),
@@ -477,7 +467,13 @@ function Session({
     id: string;
   } | null>(null);
 
+  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
+  const runnerList = runners.data?.runners ?? [];
   const runsIn = session.data?.runnerId || runnerList.find((env) => env.default)?.id;
+  const cliRunner = acpProvider?.runnerId || "local";
+
+  const runnerName = (id: string) =>
+    runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
 
   // A fork opens as its own Session. Edit in new session carries the message text, not its attachments.
   const messageActions: MessageActions = {
@@ -559,9 +555,6 @@ function Session({
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
   ) {
-    // Answers and retries do not go through the Composer, so they need the same wait.
-    if (runnerBlock) throw new Error(runnerBlock);
-
     abort.reset();
     continueRun.reset();
     compact.reset();
@@ -613,8 +606,6 @@ function Session({
   }
 
   function retryText(index: number) {
-    if (runnerBlock) return;
-
     const item = state.items[index];
 
     // The run already holds the message, so native continue answers it without a second copy.
@@ -650,7 +641,7 @@ function Session({
         <QuestionCard
           key={session.data.question.id}
           question={session.data.question}
-          pending={send.isPending || runnerBlock !== undefined}
+          pending={send.isPending}
           answer={(text) => void sendText(text, [], session.data?.question?.id).catch(() => {})}
         />
       ) : null}
@@ -692,6 +683,12 @@ function Session({
           <Failure title="Could not clear context" error={clear.error} />
         </div>
       ) : null}
+      {isAcp && cliRunner !== effectiveRunner ? (
+        <p className="mb-2 px-2 text-xs text-muted-foreground">
+          The CLI uses the Bot workspace on {runnerName(cliRunner)}. The Session project stays on{" "}
+          {runnerName(effectiveRunner)}.
+        </p>
+      ) : null}
       {isAcp && session.data?.acpHandoff ? (
         <p className="mb-2 px-2 text-xs text-muted-foreground">
           The next message starts a new CLI session with this conversation as context.
@@ -700,7 +697,9 @@ function Session({
       <Composer
         controls={
           <div className="flex min-w-0 items-center gap-1">
-            {session.data ? <SessionSettings session={session.data} settings={settings} /> : null}
+            {session.data ? (
+              <SessionSettings session={session.data} settings={settings} started={!blank} />
+            ) : null}
           </div>
         }
         commands={commands}

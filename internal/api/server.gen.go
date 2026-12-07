@@ -13255,20 +13255,6 @@ func (response PatchSessionSettings404JSONResponse) VisitPatchSessionSettingsRes
 	return err
 }
 
-type PatchSessionSettings409JSONResponse Error
-
-func (response PatchSessionSettings409JSONResponse) VisitPatchSessionSettingsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type PatchSessionSettingsdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -13348,20 +13334,6 @@ func (response SetSessionSettings404JSONResponse) VisitSetSessionSettingsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSessionSettings409JSONResponse Error
-
-func (response SetSessionSettings409JSONResponse) VisitSetSessionSettingsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

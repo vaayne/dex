@@ -4,17 +4,14 @@ import { ChevronDown, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { Session, SessionSettingsInput } from "../api/generated/types.gen";
-import {
-  listBotRunnersOptions,
-  listModelsOptions,
-  patchSessionSettingsMutation,
-} from "../api/generated/@tanstack/react-query.gen";
+import { patchSessionSettings } from "../api/generated/sdk.gen";
+import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { errorText, refreshSessions } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { SessionActivity } from "./session-activity";
-import { runnerMoveNotice, SessionRunner, sessionSelectionSaveKey } from "./session-runner";
+import { SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
@@ -27,12 +24,20 @@ import {
 } from "./ui/dropdown-menu";
 
 // Task overrides apply from the next message. An unset field follows the bot.
-export function SessionSettings({ session, settings }: { session: Session; settings: Settings }) {
+export function SessionSettings({
+  session,
+  settings,
+  started,
+}: {
+  session: Session;
+  settings: Settings;
+  started: boolean;
+}) {
   const botId = useBotId();
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const saving = useRef(false);
+  const [pending, setPending] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
@@ -46,25 +51,6 @@ export function SessionSettings({ session, settings }: { session: Session; setti
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
   useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
 
-  const save = useMutation({
-    ...patchSessionSettingsMutation(),
-    mutationKey: sessionSelectionSaveKey,
-    onSuccess: async (saved) => {
-      const defaultId = settings.bot.runnerId || "local";
-
-      const notice = runnerMoveNotice(
-        session.runnerId || defaultId,
-        saved.runnerId || defaultId,
-        runners.data?.runners ?? [],
-      );
-
-      if (notice) notify(notice);
-
-      await refreshSessions(botId);
-    },
-  });
-
-  const pending = save.isPending;
   const disabled = pending || session.readOnly;
 
   const saveMode = useMutation({
@@ -75,11 +61,14 @@ export function SessionSettings({ session, settings }: { session: Session; setti
   async function change(next: SessionSettingsInput) {
     if (saving.current) throw new Error("Session settings are saving. Try again.");
     saving.current = true;
+    setPending(true);
 
     try {
-      await save.mutateAsync({ path: { botId, sessionId: session.id }, body: next });
+      await patchSessionSettings({ path: { botId, sessionId: session.id }, body: next, throwOnError: true });
+      await refreshSessions(botId);
     } finally {
       saving.current = false;
+      setPending(false);
     }
   }
 
@@ -89,9 +78,11 @@ export function SessionSettings({ session, settings }: { session: Session; setti
       aria-label="Task settings"
       className="flex min-w-0 items-center gap-0.5 overflow-hidden"
     >
-      <SessionRunner session={session} cli={!!cli} />
       {!session.main ? (
-        <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
+        <>
+          <SessionRunner session={session} started={started} />
+          <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
+        </>
       ) : null}
       <SessionActivity sessionId={session.id} writable={!session.readOnly} />
       <ModelPicker

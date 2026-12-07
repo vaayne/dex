@@ -23,7 +23,6 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -406,18 +405,10 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			}
 			sessionTitle = bot.Name
 		}
-		provider, err := explicitAcpProvider(ctx, q, m.Settings.Provider, m.Settings.ModelID)
-		if err != nil {
-			return 0, err
-		}
-		var selected string
-		if provider.Api == "acp" {
-			selected = cmp.Or(provider.RunnerID, runner.LocalID)
-		}
 		conv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
 			BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
 			ModelProvider: m.Settings.Provider, ModelID: m.Settings.ModelID, ThinkingLevel: m.Settings.ThinkingLevel,
-			RunnerID: selected, AcpMode: m.Settings.AcpMode, CreatedAt: createdAt,
+			CreatedAt: createdAt,
 		})
 		if err != nil {
 			return 0, err
@@ -440,9 +431,6 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		}
 		options, err := s.admissionOptions(ctx, q, bot, conv)
 		if err != nil {
-			return 0, err
-		}
-		if err := checkConfiguredAcpRunner(ctx, q, options); err != nil {
 			return 0, err
 		}
 		if options.ACP {
@@ -1041,7 +1029,7 @@ func (s *Service) recordAdmission(ctx context.Context, q *sqlc.Queries, id strin
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) || errors.Is(err, ErrAcpRunner) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err
