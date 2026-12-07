@@ -207,15 +207,17 @@ type item struct {
 	ChildSessionID int64  `json:"childSessionId"`
 	Title          string `json:"title"`
 	// Alert marks a Task alert on Main.
-	Alert   bool   `json:"alert"`
-	At      int64  `json:"at"`
-	ID      string `json:"id"`
-	EntryID int64  `json:"entryId"`
-	Text    string `json:"text"`
-	Model   string `json:"model"`
-	Queued  bool   `json:"queued"`
-	Steer   bool   `json:"steer"`
-	Failure string `json:"failure"`
+	Alert        bool   `json:"alert"`
+	At           int64  `json:"at"`
+	ID           string `json:"id"`
+	EntryID      int64  `json:"entryId"`
+	Text         string `json:"text"`
+	Model        string `json:"model"`
+	Queued       bool   `json:"queued"`
+	Steer        bool   `json:"steer"`
+	Failure      string `json:"failure"`
+	Retryable    *bool  `json:"retryable"`
+	RetryInputID string `json:"retryInputId"`
 	// Boundary is reset or compaction on a boundary item.
 	Boundary string         `json:"boundary"`
 	Name     string         `json:"name"`

@@ -34,7 +34,7 @@ import {
 } from "../../lib/tools";
 import { markdownOptions } from "../../lib/markdown";
 import { strongText } from "../../lib/strong";
-import { isQueued, isTurnStart, retryMessage } from "../../lib/session-state";
+import { isQueued, isTurnStart, retryAcpMessage, retryMessage } from "../../lib/session-state";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -980,9 +980,13 @@ function TranscriptItem({
   }
 }
 
-// A card for the last native run failure retries with native continue. Other error cards send the message again.
-function retryable(items: Item[], index: number) {
+function retryable(items: Item[], index: number, acpOnly: boolean) {
   const item = items[index];
+
+  if (item?.kind === "error" && item.retryable !== undefined)
+    return retryAcpMessage(items, index) !== undefined;
+
+  if (acpOnly) return false;
 
   if (item?.kind === "error" && item.failure) return item.failure !== "nothing_to_answer";
 
@@ -995,6 +999,7 @@ export function Transcript({
   running,
   retry,
   canRetry,
+  acpOnlyRetry = false,
   memory,
   queuedActions,
   messageActions,
@@ -1006,6 +1011,7 @@ export function Transcript({
   running: boolean;
   retry: (index: number) => void;
   canRetry: boolean;
+  acpOnlyRetry?: boolean;
   memory?: string;
   queuedActions?: QueuedActions;
   messageActions?: MessageActions;
@@ -1040,7 +1046,7 @@ export function Transcript({
         item={block.item}
         live={running && block.index === items.length - 1}
         retry={() => retry(block.index)}
-        canRetry={canRetry && retryable(items, block.index)}
+        canRetry={canRetry && retryable(items, block.index, acpOnlyRetry)}
         queuedActions={queuedActions}
         actions={messageActions}
         forkable={!!block.item.entryId && !withNativeCalls.has(block.item.entryId)}

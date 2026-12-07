@@ -122,9 +122,11 @@ type AcpToolUpdate struct {
 
 // AcpStream receives updates in wire order on the prompt goroutine. Each callback is optional.
 type AcpStream struct {
-	OnText     func(delta string)
-	OnThinking func(delta string)
-	OnTool     func(update AcpToolUpdate)
+	OnText        func(delta string)
+	OnThinking    func(delta string)
+	OnTool        func(update AcpToolUpdate)
+	OnCompaction  func(AcpCompactionUpdate)
+	OnSafeFailure func()
 	// Next ends the current response. It returns the request whose response gets the later updates.
 	Next func(requestID string) (AcpRequest, bool)
 }
@@ -152,6 +154,7 @@ type AcpTurnHooks struct {
 	Commands        func() []ACPCommand
 	OnMetadata      func(AcpMetadata)
 	OnInstructions  func(string)
+	OnSafeFailure   func()
 	// The prompt goroutine calls these hooks. OnInserted gets the answer before the steered input.
 	OnSteerable      func(AcpSteer)
 	AllowSteerConfig func(AcpCurrentConfig) bool
@@ -164,6 +167,13 @@ type AcpTurnHooks struct {
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
 // calling PromptAcp. Creation and process records must be durable before use.
 func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpPrompt, stream AcpStream, hooks AcpTurnHooks) (answer, failure string) {
+	caller := ctx
+	beforeInsertion, idleLimit := true, false
+	defer func() {
+		if failure != "" && beforeInsertion && !idleLimit && caller.Err() == nil && hooks.OnSafeFailure != nil {
+			hooks.OnSafeFailure()
+		}
+	}()
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", errAcpCreation
 	}
@@ -204,6 +214,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	defer func() {
 		idle.Stop()
 		if errors.Is(context.Cause(ctx), errAcpIdleLimit) {
+			idleLimit = true
 			answer, failure = "", acpIdleLimitMessage
 		}
 		hooks.Log.InfoContext(ctx, "ACP turn", "v1", p.v1, "outcome", acpOutcome(ctx, failure),
@@ -375,6 +386,8 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		_ = hooks.SetInput(cleanup, prompt.SeenInput)
 		return "", "The ACP request ended before Dex sent a prompt."
 	}
+	// A failed write can still reach the CLI. Only an explicit rejection can restore the proof.
+	beforeInsertion = false
 	err = p.writeFrame(packet)
 	p.writeMu.Unlock()
 	if err != nil {
@@ -396,6 +409,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		if err := hooks.SetInput(cleanup, prompt.SeenInput); err != nil {
 			return "", "The CLI rejected the ACP prompt. Dex could not restore the ACP input record."
 		}
+		beforeInsertion = true
 	}
 	return answer, failure
 }
@@ -956,7 +970,7 @@ const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
 func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected bool) {
-	var accepted, active, ended, steerable bool
+	var accepted, inserted, active, ended, steerable bool
 	var reason string
 	var visible strings.Builder
 	done := func() bool {
@@ -1007,6 +1021,9 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 		return done(), nil
 	}, func(u acpNotification, denied bool) bool {
 		if !denied && (u.Type == "user_message" || u.Type == "user_message_chunk") {
+			if !accepted && u.MessageID != "" {
+				inserted = true
+			}
 			return p.onSteer("", true)
 		}
 		if ended {
@@ -1031,6 +1048,16 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 		}
 		var delta string
 		switch u.Type {
+		case "compaction_update":
+			if !p.v1 && u.CompactionID != "" && len(u.CompactionID) <= 4096 {
+				if stream.OnCompaction != nil {
+					stream.OnCompaction(AcpCompactionUpdate{ID: u.CompactionID, Status: u.Status, Error: u.CompactionError})
+				}
+				switch u.Status {
+				case "in_progress", "completed", "failed", "cancelled":
+					hooks.Log.DebugContext(p.ctx, "ACP compaction", "status", u.Status)
+				}
+			}
 		case "config_option_update", "current_mode_update":
 			config := p.currentConfig()
 			if u.Type == "current_mode_update" {
@@ -1073,6 +1100,9 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 	if _, ok := errors.AsType[acpRPCError](err); ok {
 		if p.v1 {
 			return "", acpPromptError, false
+		}
+		if accepted || inserted {
+			return "", AcpUnknownOutcome, false
 		}
 		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true
 	}
@@ -1158,6 +1188,12 @@ type acpTextContent struct {
 	Text string `json:"text"`
 }
 
+// AcpCompactionUpdate is a patch for a CLI-owned compaction, not a Dex context boundary.
+type AcpCompactionUpdate struct {
+	ID, Status string
+	Error      *string
+}
+
 type acpNotification struct {
 	Type          string            `json:"sessionUpdate"`
 	MessageID     string            `json:"messageId"`
@@ -1175,7 +1211,9 @@ type acpNotification struct {
 	CurrentModeID string            `json:"currentModeId"`
 	Commands      []ACPCommand      `json:"availableCommands"`
 	ACPUsage
-	Cost jsontext.Value `json:"cost"`
+	CompactionID    string         `json:"compactionId"`
+	CompactionError *string        `json:"error"`
+	Cost            jsontext.Value `json:"cost"`
 }
 
 func acpSessionUpdate(raw jsontext.Value) (string, acpNotification) {

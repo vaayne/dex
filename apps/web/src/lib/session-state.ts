@@ -46,6 +46,16 @@ export function retryMessage(items: Item[], index: number) {
   return input?.kind === "user" ? input : undefined;
 }
 
+export function retryAcpMessage(items: Item[], index: number) {
+  const error = items[index];
+
+  if (error?.kind !== "error" || !error.failure || error.retryable !== true || !error.retryInputId) return;
+
+  const input = items.slice(0, index).find((item) => item.id === error.retryInputId);
+
+  return input?.kind === "user" && !input.queued ? input : undefined;
+}
+
 // A transport retry of the same request keeps its ID. Any other request, such as a retry of a
 // failed bot turn or the same text as an answer or in another mode, gets the new ID.
 export function retryRequest(failed: MessageInput | undefined, request: MessageInput): MessageInput {

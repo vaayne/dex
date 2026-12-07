@@ -519,7 +519,7 @@ func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 			t.Fatalf("turn %d: answer=%q, text=%q, thinking=%q, failure=%q, session=%q", i+1, answer, text.String(), thinking.String(), failure, binding.ExternalID)
 		}
 		// The tool card keeps the initial title and input when the CLI updates its status.
-		response.finish(failure)
+		response.finish(failure, "")
 		items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
 		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "ACP: Inspect project" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
 			t.Fatalf("turn %d: tool cards=%+v", i+1, items)

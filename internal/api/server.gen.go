@@ -1632,11 +1632,17 @@ type ErrorItem struct {
 	Aborted *bool  `json:"aborted,omitempty"`
 	EntryId *int64 `json:"entryId,omitempty"`
 
-	// Failure The reason of the newest failed run, on the error item that ends it, such as aborted, model_error, no_model or nothing_to_answer. POST .../continue runs such a run again, except for nothing_to_answer.
+	// Failure The reason of the newest failed run, on the error item that ends it, such as aborted, model_error, no_model or nothing_to_answer. For an API model, POST .../continue runs the newest failed run again, except for nothing_to_answer.
 	Failure *string       `json:"failure,omitempty"`
 	Id      string        `json:"id"`
 	Kind    ErrorItemKind `json:"kind"`
 	Reason  string        `json:"reason"`
+
+	// RetryInputId ID of the original Web input to resend as a new submission when retryable is true.
+	RetryInputId *string `json:"retryInputId,omitempty"`
+
+	// Retryable Set on ACP errors. True only when Dex confirmed that the Web input did not execute in the CLI.
+	Retryable *bool `json:"retryable,omitempty"`
 }
 
 // ErrorItemKind defines model for ErrorItem.Kind.
@@ -2385,6 +2391,9 @@ type SentMessage struct {
 
 // Session defines model for Session.
 type Session struct {
+	// AcpCanSteer True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
+	AcpCanSteer *bool `json:"acpCanSteer,omitempty"`
+
 	// AcpCommands Commands reported by this CLI session. An empty list replaces the provider list.
 	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
 

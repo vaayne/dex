@@ -136,7 +136,8 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 		return nil, err
 	}
 	out := sessionView(c)
-	report, handoff := h.Sessions.AcpDetails(ctx, c, botID(ctx))
+	report, handoff, canSteer := h.Sessions.AcpDetails(ctx, c, botID(ctx))
+	out.AcpCanSteer = canSteer
 	if handoff {
 		out.AcpHandoff = new(true)
 	}

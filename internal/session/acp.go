@@ -55,12 +55,13 @@ func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sql
 }
 
 type acpTurn struct {
-	session sqlc.Session
-	pin     engine.AcpBinding
-	prompt  engine.AcpPrompt
-	origin  string
-	receipt *sqlc.AcpAttempt
-	report  engine.AcpMetadata
+	session         sqlc.Session
+	pin             engine.AcpBinding
+	prompt          engine.AcpPrompt
+	origin          string
+	receipt         *sqlc.AcpAttempt
+	preflightFailed bool
+	report          engine.AcpMetadata
 }
 
 func acpBindingReport(binding sqlc.AcpBinding) engine.AcpMetadata {
@@ -133,6 +134,9 @@ func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64,
 		t.ThinkingLevel != input.ThinkingLevel || t.Mode != input.AcpMode || t.Instructions != input.Instructions {
 		return
 	}
+	if !s.acpTurnIsNext(ctx, sessionID, id) {
+		return
+	}
 	if err := active.send(id, text, func() error {
 		if err := s.checkAdmission(ctx, id); err != nil {
 			return err
@@ -141,6 +145,27 @@ func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64,
 	}); err != nil {
 		receiptTrace(sessionID, id).WarnContext(ctx, "steer ACP turn", "err", err)
 	}
+}
+
+// The delivery gate orders this check with admission. Older pending receipts with
+// an ACP attempt already belong to a CLI turn; unclaimed inputs still wait in order.
+func (s *Service) acpTurnIsNext(ctx context.Context, sessionID int64, id string) bool {
+	if s.sessionGate(sessionID).acpBlocked.Load() {
+		return false
+	}
+	pending, err := s.q.ListPendingSubmissions(ctx, sessionID)
+	if err != nil {
+		return false
+	}
+	for _, prior := range pending {
+		if prior.ID == id {
+			return true
+		}
+		if _, err := s.q.GetAcpAttempt(ctx, prior.ID); err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
@@ -159,7 +184,15 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 		return "", acpNotRun
 	}
+	recordSafeFailure := func() {
+		if turn.origin == "web" && request.EntryKind == "dex.user" && stream.OnSafeFailure != nil {
+			stream.OnSafeFailure()
+		}
+	}
 	if r := turn.receipt; r != nil {
+		if turn.preflightFailed {
+			recordSafeFailure()
+		}
 		if r.Answer.Valid {
 			return r.Answer.String, ""
 		}
@@ -171,7 +204,8 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	source.Store(&engine.TaskContext{
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
-	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
+	safeFailure := false
+	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id), OnSafeFailure: func() { safeFailure = true }}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
@@ -219,14 +253,16 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		return s.engine.Catalog.ACPCommands(providerID)
 	}
 	hooks.OnMetadata = func(update engine.AcpMetadata) {
-		changed := update.Usage != nil || update.Commands != nil ||
-			(update.ProtocolVersion != 0 && update.ProtocolVersion != report.ProtocolVersion)
+		protocolChanged := update.ProtocolVersion != 0 && update.ProtocolVersion != report.ProtocolVersion
+		changed := update.Usage != nil || update.Commands != nil || protocolChanged
 		report.Merge(update)
 		if changed {
 			write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 			if err := saveAcpReport(write, s.q, sessionID, report); err != nil {
 				hooks.Log.WarnContext(write, "save ACP report", "err", err)
+			} else if protocolChanged {
+				s.Changes.Publish(change.TopicSessions)
 			}
 		}
 	}
@@ -290,6 +326,9 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	})); err != nil {
 		receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
 		return "", engine.AcpUnknownOutcome
+	}
+	if safeFailure {
+		recordSafeFailure()
 	}
 	return answer, failure
 }
@@ -409,6 +448,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	if failure != "" {
 		turn.receipt = &sqlc.AcpAttempt{Failure: attempt.Failure}
+		turn.preflightFailed = true
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return turn, nil
@@ -416,39 +456,41 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 
 // AcpDetails returns reports for the effective provider and predicts a handoff.
 // Claim checks the actual host and canonical directory before reusing a binding.
-func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (report engine.AcpMetadata, handoff bool) {
-	if c.ExecutionID == 0 {
-		return report, false
-	}
+func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (report engine.AcpMetadata, handoff bool, canSteer *bool) {
 	bot, err := s.q.GetBot(ctx, botID)
 	if err != nil {
-		return report, false
+		return report, false, nil
 	}
 	conv, err := s.q.GetSession(ctx, c.ID)
 	if err != nil {
-		return report, false
+		return report, false, nil
 	}
 	options, err := s.admissionOptions(ctx, s.q, bot, conv)
 	if err != nil || !options.ACP {
-		return report, false
+		return report, false, nil
 	}
 	binding, err := s.q.GetAcpBinding(ctx, c.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return report, false
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		canSteer = new(s.engine.Catalog.ACPProtocolVersion(options.Model.Provider) == 2)
+	case err != nil:
+		return report, false, new(false)
+	default:
+		if binding.ProviderID == options.Model.Provider && binding.RunnerID == options.RunnerID {
+			report = acpBindingReport(binding)
+		}
+		canSteer = new(report.ProtocolVersion == 2)
 	}
-	if binding.ProviderID == options.Model.Provider && binding.RunnerID == options.RunnerID {
-		report = acpBindingReport(binding)
-	}
-	if !c.Writable {
-		return report, false
+	if !c.Writable || c.ExecutionID == 0 {
+		return report, false, canSteer
 	}
 	history, err := s.engine.AcpHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
 	if err != nil {
-		return report, false
+		return report, false, canSteer
 	}
 	changedTarget := binding.ProviderID != options.Model.Provider || binding.RunnerID != options.RunnerID || options.Cwd != history.LastProject()
 	_, resumable := history.Since(binding.SeenInput)
-	return report, (changedTarget || !c.Busy && !resumable) && history.HasContext()
+	return report, (changedTarget || !c.Busy && !resumable) && history.HasContext(), canSteer
 }
 
 func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding) bool {
