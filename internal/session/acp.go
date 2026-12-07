@@ -54,7 +54,7 @@ func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sql
 type acpTurn struct {
 	session sqlc.Session
 	pin     engine.AcpBinding
-	content string
+	prompt  engine.AcpPrompt
 	origin  string
 	receipt *sqlc.AcpAttempt
 }
@@ -62,9 +62,34 @@ type acpTurn struct {
 // ConfigureAcpMCP enables tool grants for the server host before it starts processing inputs.
 func (s *Service) ConfigureAcpMCP(mcp *engine.AcpMCP) { s.acpMCP = mcp }
 
+// waitAcpTurn reserves the execution until this turn has cleaned up. Native
+// Stop can release the next input before the CLI exits.
+func (s *Service) waitAcpTurn(ctx context.Context, ref engine.Ref) (func(), error) {
+	done := make(chan struct{})
+	for ctx.Err() == nil {
+		prior, loaded := s.acpTurns.LoadOrStore(ref, done)
+		if !loaded {
+			return func() {
+				s.acpTurns.Delete(ref)
+				close(done)
+			}, nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-prior.(chan struct{}): //nolint:forcetypeassert // This map stores cleanup channels only.
+		}
+	}
+	return nil, ctx.Err()
+}
+
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
 func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (answer, failure string) {
+	release, err := s.waitAcpTurn(ctx, request.Ref)
+	if err != nil {
+		return "", acpNotRun
+	}
+	defer release()
 	turn, err := s.claimAcpTurn(ctx, request)
 	id := request.RequestID
 	if err != nil {
@@ -81,37 +106,44 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
+	hooks := engine.AcpTurnHooks{Revoke: func() {}}
 	if s.acpMCP != nil && turn.pin.RunnerID == runner.LocalID {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
 		if err == nil {
 			input.Origin = turn.origin
 			input.Cwd = request.Target.Cwd
-			var revoke func()
-			turn.pin.MCPServers, revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, engine.TaskContext{
+			turn.pin.MCPServers, hooks.Revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, engine.TaskContext{
 				BotID: request.Ref.BotID, ConversationID: request.Ref.ID,
 				SourceRequestID: id, RunInputIDs: []string{id},
 			}, turn.pin)
-			defer revoke()
+			defer hooks.Revoke()
 		} else if ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
 		}
 	}
-	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.content, stream,
-		func(ctx context.Context, prior, next int) error {
-			return acpWrite(s.q.SetAcpProcessGroup(ctx, sqlc.SetAcpProcessGroupParams{
-				SessionID: sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
-			}))
-		},
-		func(ctx context.Context) error {
-			return acpWrite(s.q.ClaimAcpCreation(ctx, sessionID))
-		},
-		func(ctx context.Context, externalID string) error {
-			return acpWrite(s.q.ConfirmAcpCreation(ctx, sqlc.ConfirmAcpCreationParams{
-				SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
-			}))
-		},
-	)
+	hooks.SetGroup = func(ctx context.Context, prior, next int) error {
+		return acpWrite(s.q.SetAcpProcessGroup(ctx, sqlc.SetAcpProcessGroupParams{
+			SessionID: sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
+		}))
+	}
+	hooks.ClaimCreation = func(ctx context.Context) error {
+		return acpWrite(s.q.ClaimAcpCreation(ctx, sessionID))
+	}
+	hooks.ConfirmCreation = func(ctx context.Context, externalID string) error {
+		return acpWrite(s.q.ConfirmAcpCreation(ctx, sqlc.ConfirmAcpCreationParams{
+			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
+		}))
+	}
+	hooks.SetInput = func(ctx context.Context, input int64) error {
+		return acpWrite(s.q.SetAcpSeenInput(ctx, sqlc.SetAcpSeenInputParams{SessionID: sessionID, SeenInput: input}))
+	}
+	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
+		return acpWrite(s.q.ReplaceAcpSession(ctx, sqlc.ReplaceAcpSessionParams{
+			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
+		}))
+	}
+	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
 	if failure == "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -119,34 +151,15 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	} else if ctx.Err() != nil {
 		return "", engine.AcpUnknownOutcome
 	}
-	if err := s.finishAcpTurn(ctx, request, sessionID, answer, failure); err != nil {
+	if err := acpWrite(s.q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
+		SubmissionID: id,
+		Answer:       sql.NullString{String: answer, Valid: failure == ""},
+		Failure:      sql.NullString{String: failure, Valid: failure != ""},
+	})); err != nil {
 		receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
 		return "", engine.AcpUnknownOutcome
 	}
 	return answer, failure
-}
-
-func (s *Service) finishAcpTurn(ctx context.Context, request engine.AcpRequest, sessionID int64, answer, failure string) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := acpWrite(q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
-		SubmissionID: request.RequestID,
-		Answer:       sql.NullString{String: answer, Valid: failure == ""},
-		Failure:      sql.NullString{String: failure, Valid: failure != ""},
-	})); err != nil {
-		return err
-	}
-	if failure == "" {
-		if err := acpWrite(q.ConfirmAcpCursor(ctx, sqlc.ConfirmAcpCursorParams{SessionID: sessionID, SeenTask: request.TaskID})); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }
 
 func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (acpTurn, error) {
@@ -206,16 +219,15 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		if err != nil {
 			return turn, err
 		}
-		replace = !matchesAcpBinding(binding, target, pin) || !history.Continuous(binding.SeenTask)
-		switch {
-		case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
-			failure = engine.AcpPreviousProcess
-		case replace || binding.NeedsContext != 0:
-			turn.content = history.Prompt(request)
-		default:
-			turn.content = request.Text
-		}
-		if !replace {
+		missed, resumable := history.Since(binding.SeenInput)
+		replace = !matchesAcpBinding(binding, target, pin) || !resumable
+		turn.prompt = engine.AcpPrompt{InputID: request.InputID, Handoff: func() string { return history.Prompt(request) }}
+		if replace {
+			if binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
+				failure = engine.AcpPreviousProcess
+			}
+		} else {
+			turn.prompt.SeenInput, turn.prompt.Text = binding.SeenInput, missed.Prompt(request)
 			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
 			pin.CreationStarted = binding.CreationStarted != 0
 		}
@@ -245,17 +257,11 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if err := db.RequireActive(ctx, q, ref.BotID); err != nil {
 		return turn, err
 	}
-	if failure == "" {
-		if replace {
-			if err := q.DeleteAcpBinding(ctx, conv.ID); err != nil {
-				return turn, err
-			}
-			if err := q.CreateAcpBinding(ctx, sqlc.CreateAcpBindingParams{SessionID: conv.ID, ProviderID: target.Model.Provider, RunnerID: target.RunnerID, HostKey: pin.HostKey, Cwd: pin.Cwd}); err != nil {
-				return turn, err
-			}
+	if failure == "" && replace {
+		if err := q.DeleteAcpBinding(ctx, conv.ID); err != nil {
+			return turn, err
 		}
-		// A crash or Stop after this commit cannot leave a reusable cursor.
-		if err := acpWrite(q.InvalidateAcpCursor(ctx, conv.ID)); err != nil {
+		if err := q.CreateAcpBinding(ctx, sqlc.CreateAcpBindingParams{SessionID: conv.ID, ProviderID: target.Model.Provider, RunnerID: target.RunnerID, HostKey: pin.HostKey, Cwd: pin.Cwd}); err != nil {
 			return turn, err
 		}
 	}
@@ -300,7 +306,8 @@ func (s *Service) AcpHandoffHint(ctx context.Context, c Session, botID string) b
 		return false
 	}
 	changedTarget := binding.ProviderID != options.Model.Provider || binding.RunnerID != options.RunnerID || options.Cwd != history.LastProject()
-	return (changedTarget || !c.Busy && !history.Continuous(binding.SeenTask)) && history.HasContext()
+	_, resumable := history.Since(binding.SeenInput)
+	return (changedTarget || !c.Busy && !resumable) && history.HasContext()
 }
 
 func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding) bool {

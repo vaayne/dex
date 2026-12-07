@@ -12,10 +12,12 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/app"
 )
 
 func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
@@ -44,9 +46,9 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 		}
 	}
 	assertAcpTask(t, client, task)
-	active.requireStatus(t, d.srv.URL+"/api/tasks", http.MethodGet, http.StatusUnauthorized)
+	active.requireUnauthorized(t, d.srv.URL+"/api/tasks", http.MethodGet)
 	finishAcpMCP(t, release, d, first)
-	active.requireStatus(t, active.URL, http.MethodPost, http.StatusUnauthorized)
+	active.requireUnauthorized(t, active.URL, http.MethodPost)
 
 	// When the same CLI session resumes again, only its new grant works.
 	if err := os.Remove(filepath.Join(project, "acp-mcp-resume")); err != nil {
@@ -57,9 +59,42 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 	if next.Token == active.Token || next.SessionID != active.SessionID {
 		t.Fatal("resume must keep the CLI session and replace its grant")
 	}
-	active.requireStatus(t, active.URL, http.MethodPost, http.StatusUnauthorized)
+	active.requireUnauthorized(t, active.URL, http.MethodPost)
 	assertAcpTask(t, connectAcpMCP(t, next), task)
 	finishAcpMCP(t, release, d, second)
+}
+
+func TestUserKeepsAcpToolsWhileTheCliSendsOutput(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that sends progress lines for more than two idle periods.
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Idle test fixture"}, &task, http.StatusCreated)
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "acp-capture-mcp"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := newMachineACPSession(t, d, "", project)
+	turn := d.send(t, id, "idle-heartbeats")
+	grant := awaitAcpMCP(t, project, "resume")
+	client := connectAcpMCP(t, grant)
+	pid := filepath.Join(project, "idle-heartbeats.pid")
+	waitTaskFile(t, pid)
+	assertAcpTask(t, client, task)
+
+	// When output ends, Dex revokes access and asks the CLI to cancel.
+	waitTaskFile(t, filepath.Join(project, "acp-cancel"))
+	grant.requireUnauthorized(t, grant.URL, http.MethodPost)
+	if taskPIDGone(t, pid) {
+		t.Fatal("grant should be revoked before the CLI exits")
+	}
+
+	// Then the CLI is killed if it ignores cancel, and Dex reports the idle limit.
+	waitACPFailure(t, d, turn, "The CLI sent no output for 30 minutes. Dex stopped it. Send a message to continue.")
+	waitTaskPIDGone(t, pid)
+	d.send(t, id, "after idle limit")
+	d.watch(t, id).until(t, "resume after idle limit", answered("loaded: after idle limit"))
 }
 
 func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
@@ -383,7 +418,7 @@ func finishAcpMCP(t *testing.T, release *os.File, d *dex, id string) {
 	waitAnswer(t, d, id)
 }
 
-func (c acpMCPCredentials) requireStatus(t *testing.T, endpoint, method string, want int) {
+func (c acpMCPCredentials) requireUnauthorized(t *testing.T, endpoint, method string) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, endpoint, nil)
 	if err != nil {
@@ -395,8 +430,8 @@ func (c acpMCPCredentials) requireStatus(t *testing.T, endpoint, method string, 
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != want {
-		t.Fatalf("%s %s: status %d, want %d", method, endpoint, resp.StatusCode, want)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("%s %s: status %d, want %d", method, endpoint, resp.StatusCode, http.StatusUnauthorized)
 	}
 }
 

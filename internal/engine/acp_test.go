@@ -131,6 +131,16 @@ while IFS= read -r request; do
         [ -n "$created$resumed" ] || exit 1
         update '{"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
         case "$request" in
+          *'"text":"stop-v1"'*)
+            update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Waiting for Stop"}}'
+            IFS= read -r cancel
+            [ "$cancel" = '{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"fixture-session"}}' ] || exit 1
+            reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"grant"}]}}'
+            IFS= read -r decision
+            case "$decision" in *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*) ;; *) exit 1 ;; esac
+            response '"result":{"stopReason":"cancelled"}'
+            : > cancelled
+            continue ;;
           *'"text":"rpc-error"'*)
             response '"error":{"code":-32603,"message":"private execution detail"}'
             continue ;;
@@ -194,6 +204,12 @@ while IFS= read -r request; do
               esac ;;
             *) exit 1 ;;
           esac ;;
+        *'"text":"blocked-stdin"'*)
+          printf '%s' '{"jsonrpc":"2.0","method":"session/request_permission","id":"'
+          /usr/bin/head -c 1048576 /dev/zero | /usr/bin/tr '\000' x
+          reply '","params":{"options":[{"kind":"allow_once","optionId":"grant"}]}}'
+          # The permission response is larger than the input pipe.
+          kill -STOP "$$" ;;
         *'"text":"large"'*)
           printf '%s' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"tool_call_update","diff":"'
           /usr/bin/head -c 1700000 /dev/zero | /usr/bin/tr '\000' x
@@ -293,26 +309,31 @@ func runACPFixture(t *testing.T, a *Bots, binding *AcpBinding, text string) (ans
 }
 
 func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text string, stream AcpStream) (answer, failure string) {
-	answer, failure = a.PromptAcp(ctx, *binding, text, stream, func(_ context.Context, old, next int) error {
-		if binding.ProcessGroup != old {
-			return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
-		}
-		binding.ProcessGroup = next
-		return nil
-	}, func(context.Context) error {
-		if binding.CreationStarted {
-			return errors.New("session creation was already started")
-		}
-		binding.CreationStarted = true
-		return nil
-	}, func(_ context.Context, id string) error {
-		if !binding.CreationStarted || binding.ExternalID != "" {
-			return errors.New("unexpected session confirmation")
-		}
-		binding.ExternalID = id
-		return nil
+	return a.PromptAcp(ctx, *binding, AcpPrompt{Text: text, Handoff: func() string { return text }}, stream, AcpTurnHooks{
+		SetGroup: func(_ context.Context, old, next int) error {
+			if binding.ProcessGroup != old {
+				return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
+			}
+			binding.ProcessGroup = next
+			return nil
+		},
+		ClaimCreation: func(context.Context) error {
+			if binding.CreationStarted {
+				return errors.New("session creation was already started")
+			}
+			binding.CreationStarted = true
+			return nil
+		},
+		ConfirmCreation: func(_ context.Context, id string) error {
+			if !binding.CreationStarted || binding.ExternalID != "" {
+				return errors.New("unexpected session confirmation")
+			}
+			binding.ExternalID = id
+			return nil
+		},
+		SetInput: func(context.Context, int64) error { return nil },
+		Revoke:   func() {},
 	})
-	return answer, failure
 }
 
 func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
@@ -735,6 +756,44 @@ func TestAcpPromptHandlesLargeUpdateAndNoisyStdout(t *testing.T) {
 	// Then only the text chunk reaches the caller.
 	if answer != "fixture answer" || failure != "" {
 		t.Fatalf("answer=%q, failure=%q", answer, failure)
+	}
+}
+
+func TestUserStopsAcpV1WithoutGrantingPermission(t *testing.T) {
+	t.Parallel()
+	a, binding := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(binding.Cwd, "v1"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binding.AutoApprove = true
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	// When Stop happens during the prompt, the CLI must see cancel and finish.
+	_, failure := runACPFixtureStream(ctx, a, &binding, "stop-v1", AcpStream{OnText: func(string) { stop() }})
+	if failure != `The ACP turn ended with stop reason "cancelled".` {
+		t.Fatalf("expected a v1 terminal response, got %q", failure)
+	}
+	// The permission request during Stop was not auto-approved.
+	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUserGetsAnAcpIdleFailureWhenCliStdinIsBlocked(t *testing.T) {
+	t.Parallel()
+	a, binding := newACPFixture(t)
+	binding.AutoApprove = true
+	a.config.AcpTimeout = time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// A CLI that stops reading can block Dex's write before the idle timer fires.
+	start := time.Now()
+	_, failure := runACPFixtureStream(ctx, a, &binding, "blocked-stdin", AcpStream{})
+	if failure != acpIdleLimitMessage || time.Since(start) > 7*time.Second {
+		t.Fatalf("expected a bounded idle failure, got %q after %s", failure, time.Since(start))
+	}
+	if binding.ProcessGroup != 0 {
+		t.Fatalf("blocked process group is still recorded: %d", binding.ProcessGroup)
 	}
 }
 

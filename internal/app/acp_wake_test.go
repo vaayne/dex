@@ -334,8 +334,8 @@ func TestUserDoesNotReplayAnUnconfirmedAcpWake(t *testing.T) {
 	waitACPFailure(t, d, wake, engine.AcpUnknownOutcome)
 	next := d.send(t, id, "After restart")
 	after := awaitAcpInputs(t, project, 3)
-	if after[2].session == active.SessionID || !strings.Contains(after[2].text, `Wake: {"background-result"`) || !strings.HasSuffix(after[2].text, "User message:\nAfter restart") {
-		t.Fatalf("new input did not get a handoff with the failed wake: %+v", after[2])
+	if after[2].session != active.SessionID || after[2].text != "After restart" {
+		t.Fatalf("new input did not resume without replaying the wake: %+v", after[2])
 	}
 	finishAcpMCP(t, release, d, next)
 }

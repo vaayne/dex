@@ -142,6 +142,7 @@ type Service struct {
 	// The database holds work. A wake can coalesce without losing a submission.
 	wake          chan struct{}
 	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
+	acpTurns      sync.Map // execution Ref -> turn cleanup channel
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup

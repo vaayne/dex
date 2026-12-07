@@ -9,24 +9,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
 // AcpUnknownOutcome warns that a sent prompt may have changed the project.
 const AcpUnknownOutcome = "ACP prompt outcome is unknown. Check the project before sending a new message."
 
 const (
-	acpLoginRequired = "Log in to the CLI on the Dex host."
-	acpUpgrade       = "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."
+	acpDefaultTimeout   = 30 * time.Minute
+	acpIdleLimitMessage = "The CLI sent no output for 30 minutes. Dex stopped it. Send a message to continue."
+	acpLoginRequired    = "Log in to the CLI on the Dex host."
+	acpUpgrade          = "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."
 )
 
 const acpClaudeSchedules = "ScheduleWakeup CronCreate CronDelete CronList RemoteTrigger Monitor"
@@ -44,6 +50,8 @@ var (
 	errAcpPermission = errors.New("ACP permission denied")
 	errAcpVersion    = errors.New("unsupported ACP protocol or capabilities")
 	errAcpChoice     = errors.New("ACP option is not available")
+	errAcpNotIdle    = errors.New("ACP session is not idle")
+	errAcpIdleLimit  = errors.New("ACP idle limit reached")
 	errAcpCreation   = "ACP session creation was not confirmed. Send a new message to try again."
 )
 
@@ -111,9 +119,27 @@ type AcpStream struct {
 	OnTool     func(update AcpToolUpdate)
 }
 
+// AcpPrompt carries the new input and the context to use with either CLI session.
+// Handoff is only called when Dex creates a new CLI session.
+type AcpPrompt struct {
+	InputID, SeenInput int64
+	Text               string
+	Handoff            func() string
+}
+
+// AcpTurnHooks update the claimed turn's binding and revoke its tool grant.
+type AcpTurnHooks struct {
+	SetGroup        func(context.Context, int, int) error
+	ClaimCreation   func(context.Context) error
+	ConfirmCreation func(context.Context, string) error
+	SetInput        func(context.Context, int64) error
+	ReplaceSession  func(context.Context, string) error
+	Revoke          func()
+}
+
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
 // calling PromptAcp. Creation and process records must be durable before use.
-func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, stream AcpStream, setGroup func(context.Context, int, int) error, claimCreation func(context.Context) error, confirmCreation func(context.Context, string) error) (answer, failure string) {
+func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpPrompt, stream AcpStream, hooks AcpTurnHooks) (answer, failure string) {
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", errAcpCreation
 	}
@@ -134,7 +160,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			if acpproc.GroupExists(old) {
 				return "", AcpPreviousProcess
 			}
-			if err := setGroup(ctx, old, 0); err != nil {
+			if err := hooks.SetGroup(ctx, old, 0); err != nil {
 				return "", "Could not clear the previous ACP process record."
 			}
 			binding.ProcessGroup = 0
@@ -145,9 +171,43 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		launcher = local
 	}
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.config.AcpTimeout, acpDefaultTimeout))
-	defer cancel()
-	proc, err := launcher.start(ctx, binding)
+	ctx, stopTurn := context.WithCancelCause(ctx)
+	defer stopTurn(nil)
+	procCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
+	limit := cmp.Or(a.config.AcpTimeout, acpDefaultTimeout)
+	idle := time.AfterFunc(limit, func() { stopTurn(errAcpIdleLimit) })
+	defer func() {
+		idle.Stop()
+		if errors.Is(context.Cause(ctx), errAcpIdleLimit) {
+			answer, failure = "", acpIdleLimitMessage
+		}
+	}()
+	p := acpRPC{ctx: ctx, cancel: kill, autoApprove: binding.AutoApprove, onLine: func() { idle.Reset(limit) }}
+	var prompted atomic.Pointer[string]
+	stopDone := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(stopDone)
+		id := prompted.Load()
+		if id == nil {
+			hooks.Revoke()
+			kill()
+			return
+		}
+		// The write can block. Start the deadline before touching the pipe.
+		deadline := time.AfterFunc(3*time.Second, kill)
+		defer deadline.Stop()
+		hooks.Revoke()
+		_ = p.write(map[string]any{"method": "session/cancel", "params": map[string]string{"sessionId": *id}})
+		<-procCtx.Done()
+	})
+	defer func() {
+		stopped := stop()
+		kill()
+		if !stopped {
+			<-stopDone
+		}
+	}()
+	proc, err := launcher.start(procCtx, binding)
 	if err != nil {
 		if remote {
 			return "", remoteAcpStartFailure(err)
@@ -156,17 +216,19 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	}
 	group := proc.pgid
 	// A crash before this write leaves no process that saw an ACP request.
-	if err := setGroup(ctx, binding.ProcessGroup, group); err != nil {
+	if err := hooks.SetGroup(ctx, binding.ProcessGroup, group); err != nil {
 		proc.stop(false)
 		if remote {
 			return "", "Could not save the ACP process record. No prompt was sent."
 		}
 		return "", "Could not save the local ACP process record. No prompt was sent."
 	}
-	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel, autoApprove: binding.AutoApprove}
+	p.out, p.in = proc.stdin, bufio.NewReader(proc.stdout)
 	defer func() {
+		idle.Stop()
+		hooks.Revoke()
 		var drained chan struct{}
-		if ctx.Err() == nil {
+		if procCtx.Err() == nil {
 			drained = make(chan struct{})
 			go func() {
 				defer close(drained)
@@ -180,11 +242,11 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		if groupGone {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
-			_ = setGroup(cleanup, group, 0)
+			_ = hooks.SetGroup(cleanup, group, 0)
 		}
 	}()
 	if err := p.initialize(); err != nil {
-		return "", acpFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.")
+		return "", acpSetupFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.", remote)
 	}
 	servers := binding.MCPServers
 	if remote || servers == nil {
@@ -208,76 +270,124 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 			"mode": "append", "content": []map[string]string{{"type": "text", "text": note}},
 		}
 	}
-	id := binding.ExternalID
-	creating := id == ""
-	nextID := 2
+	id, nextID := binding.ExternalID, 2
 	var session acpSessionResult
-	if creating {
-		if err := claimCreation(ctx); err != nil {
+	if id != "" {
+		err := p.resume(nextID, id, params, &session)
+		nextID++
+		_, rpcError := errors.AsType[acpRPCError](err)
+		switch {
+		case err == nil:
+		case ctx.Err() != nil || acpErrorCode(err) == -32000 || errors.Is(err, errAcpPermission):
+			return "", acpSetupFailure(err, "The CLI could not resume the original ACP session.", remote)
+		case rpcError:
+			if err := hooks.ReplaceSession(ctx, id); err != nil {
+				return "", "Could not reserve a replacement ACP session."
+			}
+			id, prompt.SeenInput = "", 0
+		default:
+			if !errors.Is(err, outbound.ErrUnknown) && !errors.Is(err, outbound.ErrOffline) {
+				if err := hooks.SetInput(ctx, 0); err != nil {
+					return "", "Could not clear the ACP input record."
+				}
+			}
+			return "", acpSetupFailure(err, "The CLI could not resume the original ACP session. No prompt was sent.", remote)
+		}
+	}
+	if id == "" {
+		if err := hooks.ClaimCreation(ctx); err != nil {
 			return "", "Could not reserve the ACP session."
 		}
 		if err := p.call(nextID, "session/new", params, &session, nil); err != nil || !session.validID() {
-			if acpErrorCode(err) == -32000 {
-				return "", acpLoginMessage(remote) + " Then send a new message."
-			}
-			return "", acpFailure(err, errAcpCreation)
+			return "", acpSetupFailure(err, errAcpCreation, remote)
 		}
-		if err := confirmCreation(ctx, session.ID); err != nil {
+		nextID++
+		id = session.ID
+		if err := hooks.ConfirmCreation(ctx, id); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
 		}
-		id = session.ID
-		nextID++
+		// ACP v2 also resumes a new session to get its state without replay.
+		if !p.v1 {
+			if err := p.resume(nextID, id, params, &session); err != nil {
+				return "", acpSetupFailure(err, "The CLI could not resume the new ACP session. No prompt was sent.", remote)
+			}
+			nextID++
+		}
+		prompt.Text = prompt.Handoff()
 	}
-	// ACP v2 resumes even a new session to get its state snapshot without replay.
-	// ACP v1 does not report session state.
-	if !p.v1 || !creating {
-		params["sessionId"] = id
-		var state string
-		var loadOptions []acpConfigOption
-		var onUpdate func(jsontext.Value)
-		method := "session/resume"
-		if p.loadSession {
-			method = "session/load"
-			// Keep configuration updates and ignore replayed history.
-			onUpdate = func(raw jsontext.Value) {
-				if u := acpSessionUpdate(raw, id); u.Type == "config_option_update" {
-					loadOptions = u.ConfigOptions
-				}
-			}
-		} else if !p.v1 {
-			onUpdate = func(raw jsontext.Value) {
-				if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
-					state = u.State
-				}
-			}
-		}
-		var resumed acpSessionResult
-		if err := p.call(nextID, method, params, &resumed, onUpdate); err != nil {
-			if creating {
-				return "", acpFailure(err, "The CLI could not resume the new ACP session.") + " No prompt was sent."
-			}
-			if acpErrorCode(err) == -32002 {
-				return "", "The CLI could not find the original ACP session. Send a new message to try again."
-			}
-			return "", acpFailure(err, "The CLI could not resume the original ACP session. No replacement was created.")
-		}
-		if !p.v1 && state != "idle" {
-			return "", "The CLI session is not idle yet."
-		}
-		if resumed.ConfigOptions != nil {
-			session.ConfigOptions = resumed.ConfigOptions
-		} else if loadOptions != nil {
-			session.ConfigOptions = loadOptions
-		}
-		nextID++
-	}
-	if err := applyAcpConfigOptions(p, &nextID, id, session.ConfigOptions, binding); err != nil {
-		return "", acpFailure(err, "ACP could not apply the selected model or mode.")
+	if err := applyAcpConfigOptions(&p, &nextID, id, session.ConfigOptions, binding); err != nil {
+		return "", acpSetupFailure(err, "ACP could not apply the selected model or mode.", remote)
 	}
 	if ctx.Err() != nil {
 		return "", "The ACP request ended before Dex sent a prompt."
 	}
-	return p.prompt(nextID, id, text, stream)
+	packet := map[string]any{"id": nextID, "method": "session/prompt", "params": map[string]any{
+		"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": prompt.Text}},
+	}}
+	p.writeMu.Lock()
+	if err := hooks.SetInput(ctx, prompt.InputID); err != nil {
+		p.writeMu.Unlock()
+		return "", "Could not save the ACP input record. No prompt was sent."
+	}
+	prompted.Store(&id)
+	// Stop kills the CLI at once if it ran before the store above. In that case no prompt was sent.
+	if ctx.Err() != nil {
+		p.writeMu.Unlock()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = hooks.SetInput(cleanup, prompt.SeenInput)
+		return "", "The ACP request ended before Dex sent a prompt."
+	}
+	err = p.writeFrame(packet)
+	p.writeMu.Unlock()
+	if err != nil {
+		return "", AcpUnknownOutcome
+	}
+	answer, failure, rejected := p.prompt(nextID, id, stream)
+	idle.Stop()
+	if ctx.Err() != nil && failure == "" {
+		return "", AcpUnknownOutcome
+	}
+	if rejected {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := hooks.SetInput(cleanup, prompt.SeenInput); err != nil {
+			return "", "The CLI rejected the ACP prompt. Dex could not restore the ACP input record."
+		}
+	}
+	return answer, failure
+}
+
+func (p *acpRPC) resume(nextID int, id string, params map[string]any, session *acpSessionResult) error {
+	resume := maps.Clone(params)
+	resume["sessionId"] = id
+	method := "session/resume"
+	if p.loadSession {
+		method = "session/load"
+	}
+	var state string
+	var options []acpConfigOption
+	var result acpSessionResult
+	if err := p.call(nextID, method, resume, &result, func(raw jsontext.Value) {
+		u := acpSessionUpdate(raw, id)
+		switch {
+		case p.loadSession && u.Type == "config_option_update":
+			options = u.ConfigOptions // Keep configuration, not replayed history.
+		case !p.v1 && u.Type == "state_update":
+			state = u.State
+		}
+	}); err != nil {
+		return err
+	}
+	if !p.v1 && state != "idle" {
+		return errAcpNotIdle
+	}
+	if result.ConfigOptions != nil {
+		session.ConfigOptions = result.ConfigOptions
+	} else if options != nil {
+		session.ConfigOptions = options
+	}
+	return nil
 }
 
 type acpSessionResult struct {
@@ -341,7 +451,7 @@ func (opt acpConfigOption) choices(yield func(acpChoice) bool) {
 	}
 }
 
-func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOptions []acpConfigOption, binding AcpBinding) error {
+func applyAcpConfigOptions(p *acpRPC, nextID *int, sessionID string, configOptions []acpConfigOption, binding AcpBinding) error {
 	for _, selection := range []struct{ category, value string }{
 		{"model", binding.ModelID}, {"thought_level", binding.ThinkingLevel}, {"mode", binding.Mode},
 	} {
@@ -392,6 +502,13 @@ func applyAcpConfigOptions(p acpRPC, nextID *int, sessionID string, configOption
 	return nil
 }
 
+func acpSetupFailure(err error, fallback string, remote bool) string {
+	if acpErrorCode(err) == -32000 {
+		return acpLoginMessage(remote) + " Then send a new message."
+	}
+	return acpFailure(err, fallback)
+}
+
 func acpFailure(err error, fallback string) string {
 	switch {
 	case errors.Is(err, errAcpPermission):
@@ -400,6 +517,8 @@ func acpFailure(err error, fallback string) string {
 		return acpUpgrade
 	case errors.Is(err, errAcpChoice):
 		return err.Error()
+	case errors.Is(err, errAcpNotIdle):
+		return "The CLI session is not idle yet."
 	default:
 		return fallback
 	}
@@ -408,6 +527,9 @@ func acpFailure(err error, fallback string) string {
 type acpRPC struct {
 	in          *bufio.Reader
 	out         io.Writer
+	writeMu     sync.Mutex
+	ctx         context.Context
+	onLine      func()
 	cancel      context.CancelFunc
 	v1          bool
 	loadSession bool
@@ -463,15 +585,14 @@ func (p *acpRPC) initialize() error {
 const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
-func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer, failure string) {
+func (p *acpRPC) prompt(requestID int, id string, stream AcpStream) (answer, failure string, rejected bool) {
 	var accepted, active, ended bool
 	var reason string
 	var visible strings.Builder
 	messages := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	thoughts := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	tools := map[string]*acpToolOutput{}
-	prompt := map[string]any{"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": text}}}
-	err := p.exchange(requestID, "session/prompt", prompt, func(raw jsontext.Value) (bool, error) {
+	err := p.receive(requestID, func(raw jsontext.Value) (bool, error) {
 		if p.v1 {
 			var response struct {
 				StopReason string `json:"stopReason"`
@@ -499,13 +620,13 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 			case "running", "requires_action":
 				active = true
 			case "idle":
-				if active {
+				if active || (p.ctx.Err() != nil && u.StopReason == "cancelled") {
 					ended, reason = true, u.StopReason
 				}
 			}
 			return accepted && ended
 		}
-		if denied {
+		if denied || p.ctx.Err() != nil {
 			return false // Keep waiting for the end without showing more output.
 		}
 		if p.v1 && u.MessageID == "" && (u.Type == "agent_message_chunk" || u.Type == "agent_thought_chunk") {
@@ -543,18 +664,18 @@ func (p acpRPC) prompt(requestID int, id, text string, stream AcpStream) (answer
 		return false
 	})
 	if _, ok := errors.AsType[acpRPCError](err); ok && !p.v1 {
-		return "", "The CLI rejected the ACP prompt. The prompt was not inserted."
+		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true
 	}
 	if err != nil {
-		return "", acpFailure(err, AcpUnknownOutcome)
+		return "", acpFailure(err, AcpUnknownOutcome), false
 	}
 	if reason == "" {
-		return "", "The ACP turn ended with no stop reason."
+		return "", "The ACP turn ended with no stop reason.", false
 	}
 	if reason != "end_turn" {
-		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64))
+		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64)), false
 	}
-	return visible.String(), ""
+	return visible.String(), "", false
 }
 
 // Keep only the text Dex showed. A whole update cannot change that prefix.
@@ -766,7 +887,13 @@ func (out *acpToolOutput) append(text string, isText bool) bool {
 	return len(prefix) == len(text)
 }
 
-func (p acpRPC) write(packet map[string]any) error {
+func (p *acpRPC) write(packet map[string]any) error {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	return p.writeFrame(packet)
+}
+
+func (p *acpRPC) writeFrame(packet map[string]any) error {
 	packet["jsonrpc"] = "2.0"
 	data, err := json.Marshal(packet, json.Deterministic(true))
 	if err != nil {
@@ -785,8 +912,11 @@ func acpErrorCode(err error) int {
 	return rpc.code
 }
 
-func (p acpRPC) call(id int, method string, params map[string]any, result any, update func(jsontext.Value)) error {
-	return p.exchange(id, method, params, func(raw jsontext.Value) (bool, error) {
+func (p *acpRPC) call(id int, method string, params map[string]any, result any, update func(jsontext.Value)) error {
+	if err := p.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+		return errors.Join(errAcpTransport, err)
+	}
+	return p.receive(id, func(raw jsontext.Value) (bool, error) {
 		if raw.Kind() != '{' {
 			return false, errAcpTransport
 		}
@@ -804,10 +934,7 @@ func (p acpRPC) call(id int, method string, params map[string]any, result any, u
 
 // A prompt can finish on a response or on a notification. Other calls finish
 // on their response. Both paths handle agent requests while waiting.
-func (p acpRPC) exchange(id int, method string, params map[string]any, result func(jsontext.Value) (bool, error), update func(jsontext.Value, bool) bool) error {
-	if err := p.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
-		return errors.Join(errAcpTransport, err)
-	}
+func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), update func(jsontext.Value, bool) bool) error {
 	var denied *time.Timer
 	defer func() {
 		if denied != nil {
@@ -821,6 +948,9 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 				return errAcpPermission
 			}
 			return errors.Join(errAcpTransport, err)
+		}
+		if p.onLine != nil {
+			p.onLine()
 		}
 		var packet struct {
 			Version string         `json:"jsonrpc"`
@@ -871,15 +1001,20 @@ func (p acpRPC) exchange(id int, method string, params map[string]any, result fu
 		}
 		if packet.Method == "session/request_permission" {
 			outcome := map[string]string{"outcome": "cancelled"}
-			if p.autoApprove && denied == nil {
+			// Hold the lock from the check to the reply, so an approval cannot follow session/cancel.
+			p.writeMu.Lock()
+			stopping := p.ctx.Err() != nil
+			if p.autoApprove && denied == nil && !stopping {
 				if id := acpAllowOnce(packet.Params); id != "" {
 					outcome = map[string]string{"outcome": "selected", "optionId": id}
 				}
 			}
-			if outcome["outcome"] == "cancelled" && denied == nil {
+			if outcome["outcome"] == "cancelled" && denied == nil && !stopping {
 				denied = time.AfterFunc(3*time.Second, p.cancel)
 			}
-			if err := p.write(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": outcome}}); err != nil {
+			err := p.writeFrame(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": outcome}})
+			p.writeMu.Unlock()
+			if err != nil {
 				if denied != nil {
 					return errAcpPermission
 				}

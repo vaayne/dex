@@ -103,9 +103,12 @@ func TestUserDoesNotReplayAnUnconfirmedAcpPrompt(t *testing.T) {
 	// When the client repeats the submission and the owner then sends a new message.
 	d.must(t, http.MethodPost, path+"/messages", map[string]string{"id": lost, "text": "disconnect"}, nil, http.StatusAccepted)
 	d.send(t, c.Id, "new message")
-	d.watch(t, c.Id).until(t, "new CLI session", answeredWith("User message:\nnew message"))
-	// Then only the new message runs, on another CLI session.
-	assertAcpReplaced(t, project, "disconnect", "new message")
+	d.watch(t, c.Id).until(t, "resumed CLI session", answered("loaded: new message"))
+	// Then only the new message runs, on the same CLI session.
+	log := awaitAcpInputs(t, project, 2)
+	if len(log) != 2 || log[0].session != log[1].session || log[1].text != "new message" {
+		t.Fatalf("unexpected continuation: %+v", log)
+	}
 }
 
 func TestUserContinuesAnUnansweredAcpTurnWithAnAPIModel(t *testing.T) {
@@ -122,8 +125,12 @@ func TestUserContinuesAnUnansweredAcpTurnWithAnAPIModel(t *testing.T) {
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": "faux", "modelId": "echo"}, nil)
 	d.must(t, http.MethodPost, path+"/continue", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
 
-	// Then the API model answers the original input.
-	d.watch(t, c.Id).until(t, "API model answers the ACP input", answered("echo: disconnect"))
+	// Then the API model answers the original input without a new user entry.
+	w := d.watch(t, c.Id)
+	w.until(t, "API model answers the ACP input", answered("echo: disconnect"))
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	d.send(t, c.Id, "after continue")
+	w.until(t, "original CLI receives the API answer", answered("loaded: Context from earlier in this Dex session:\nAssistant: echo: disconnect\n\nUser message:\nafter continue"))
 }
 
 func TestUserContinuesAnAcpChildWithItsAPIToolScope(t *testing.T) {
@@ -339,17 +346,16 @@ func TestUserSwitchesAcpToAPIAndBack(t *testing.T) {
 	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusAccepted)
 	w.until(t, "API compact is available", compaction("nothing"))
 
-	// Then switching back rebuilds the CLI session with both providers' context.
+	// Then switching back sends only the missed API context, without replacing the CLI session.
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
 	d.must(t, http.MethodGet, path, nil, &c)
-	if c.AcpHandoff == nil || !*c.AcpHandoff {
-		t.Fatal("missing handoff hint after switching back")
+	if c.AcpHandoff != nil && *c.AcpHandoff {
+		t.Fatal("the original CLI session is still available")
 	}
 	d.send(t, c.Id, "back to ACP")
-	w.until(t, "new CLI gets the API answer", answeredWith("Assistant: API reply"))
-	if answer := lastItem(&w.tr).Text; !strings.HasPrefix(answer, "new: Context from earlier") || !strings.Contains(answer, "loaded: ACP reply text") {
-		t.Fatalf("incomplete handoff: %q", answer)
-	}
+	w.until(t, "original CLI gets only the missed context", answered("loaded: Context from earlier in this Dex session:\nUser: API question\nAssistant: API reply\n\nUser message:\nback to ACP"))
+	d.send(t, c.Id, "no more missed history")
+	w.until(t, "missed context was sent once", answered("loaded: no more missed history"))
 }
 
 func TestUserCompactsLongAcpHistoryBeforeFirstAPIRequest(t *testing.T) {
@@ -371,6 +377,12 @@ func TestUserCompactsLongAcpHistoryBeforeFirstAPIRequest(t *testing.T) {
 	w.until(t, "first API answer with a preceding compaction boundary", func(tr *transcript) bool {
 		last := lastItem(tr)
 		return !tr.running && last.Kind == "assistant" && last.Model == "faux/section-small" && compaction("")(tr)
+	})
+	// Then the context boundary causes replacement when the user switches back.
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	d.send(t, c.Id, "after compaction")
+	w.until(t, "new CLI after compaction", func(tr *transcript) bool {
+		return answeredWith("after compaction")(tr) && strings.HasPrefix(lastItem(tr).Text, "new: Context from earlier")
 	})
 }
 

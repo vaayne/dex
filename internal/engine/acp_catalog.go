@@ -183,7 +183,7 @@ func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBindi
 	if remote {
 		host, cliHost = "the Runner", "the Runner"
 	}
-	p := acpRPC{out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
+	p := acpRPC{ctx: ctx, out: proc.stdin, in: bufio.NewReader(proc.stdout), cancel: cancel}
 	err = p.initialize()
 	if errors.Is(err, errAcpPermission) {
 		return session, errors.New(acpFailure(err, ""))

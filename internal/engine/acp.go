@@ -16,6 +16,7 @@ import (
 )
 
 const acpExtensionName = "dex-local-acp"
+const stopResumePrefix = "dex:stop:resume:"
 
 // ErrAcpQueueFull means a follow-up already occupies the ACP queue slot.
 var ErrAcpQueueFull = errors.New("the ACP follow-up slot is occupied")
@@ -94,7 +95,7 @@ func (a *Bots) acpExtension(botID string) *Extension {
 func (a *Bots) acpInput(ctx context.Context, botID string, api harness.HookApi) (AcpRequest, error) {
 	id := api.ConversationId()
 	live, err := durable.Snapshot(ctx, api, harness.LiveDoc, id)
-	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) != 1 {
+	if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() {
 		return AcpRequest{}, err
 	}
 	a.mu.Lock()
@@ -103,8 +104,21 @@ func (a *Bots) acpInput(ctx context.Context, botID string, api harness.HookApi) 
 	if resource == nil {
 		return AcpRequest{}, ErrClosed
 	}
+	inputs := live.Run.Inputs
+	if len(inputs) == 2 {
+		// Main Stop admits a Continue after placing the one queued input.
+		resume, err := resource.store.Submission(ctx, inputs[1])
+		if err != nil || resume == nil || resume.Type != durable.SubmissionTypeContinue ||
+			resume.RequestId == nil || !strings.HasPrefix(*resume.RequestId, stopResumePrefix) {
+			return AcpRequest{}, err
+		}
+		inputs = inputs[:1]
+	}
+	if len(inputs) != 1 {
+		return AcpRequest{}, nil
+	}
 	// Run.First can be a context write that precedes the placed input.
-	sub, err := resource.store.Submission(ctx, live.Run.Inputs[0])
+	sub, err := resource.store.Submission(ctx, inputs[0])
 	if err != nil || sub == nil || sub.ConversationId != id || sub.Entry == nil || sub.RequestId == nil || *sub.RequestId == "" {
 		return AcpRequest{}, err
 	}

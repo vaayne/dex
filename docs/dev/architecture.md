@@ -194,9 +194,11 @@ with the turn. The Session project applies only on the same Runner. Dex starts
 a new CLI process for each turn and adds its reply to the native transcript.
 On a Machine, Dex checks the host key and project path before it uses `spawn`.
 The same outbound connection carries ACP stdin and stdout. Dex saves the
-process group before it sends the first ACP request. ACP turns can also receive
-wakes and child results. In Claude sessions, Dex sets the tool deny list based
-on which MCP servers Dex supplies for that turn.
+process group before it sends the first ACP request. Dex saves the native input
+ID just before it sends the prompt. The next ACP turn waits for process cleanup
+before it reads that record. ACP turns can also receive wakes and child results.
+In Claude sessions, Dex sets the tool deny list based on which MCP servers Dex
+supplies for that turn.
 See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during

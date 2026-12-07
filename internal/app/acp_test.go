@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,8 @@ update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"session
 options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"configId":"fast","category":"speed","type":"boolean","currentValue":false},{"configId":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"configId":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
 model=default thinking=low mode=default phase=loaded next=2
 while IFS= read -r request; do
+  request_id=${request#*'"id":'}
+  request_id=${request_id%%,*}
   case "$request" in
     *'"method":"initialize"'*)
       case "$request" in *'"capabilities":{}'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
@@ -47,15 +50,15 @@ while IFS= read -r request; do
       check_mcp_servers "$request" "$next" || continue
       printf '%s\n' new >> acp-creation
       if [ -f acp-login-required ]; then
-        reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"private login detail"}}\n' "$request_id"
         continue
       fi
       session=fixture-$$
       printf '%s\n' "$session" > acp-session
       : > "$session.acp"
       phase=new
-      next=3
-      printf '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"%s","configOptions":%s}}\n' "$session" "$options" ;;
+      next=$((request_id + 1))
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":%s}}\n' "$request_id" "$session" "$options" ;;
     *'"method":"session/resume"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
       if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-resume; fi
@@ -67,13 +70,22 @@ while IFS= read -r request; do
         options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]'
       fi
       if [ -f acp-no-options ]; then options='[]'; fi
-      if [ -f acp-forgot-session ]; then
-        reply '{"jsonrpc":"2.0","id":2,"error":{"code":-32002,"message":"private session detail"}}'
-        continue
+      state=idle
+      if [ "$phase" = loaded ]; then
+        if [ -f acp-forgot-session ]; then
+          printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32002,"message":"private session detail"}}\n' "$request_id"
+          continue
+        fi
+        if [ -f acp-resume-login ]; then
+          printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"private login detail"}}\n' "$request_id"
+          continue
+        fi
+        if [ -f acp-resume-exit ]; then exit 0; fi
+        if [ -f acp-resume-busy ]; then state=running; fi
       fi
-      update '{"sessionUpdate":"state_update","state":"idle","background":[]}'
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$next" "$options"
-      next=$((next + 1)) ;;
+      update '{"sessionUpdate":"state_update","state":"'"$state"'","background":[]}'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$request_id" "$options"
+      next=$((request_id + 1)) ;;
     *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
       case "$request" in *'"id":'"$next"','*'"type":"id"'*) ;; *) exit 1 ;; esac
       case "$request" in
@@ -91,6 +103,13 @@ while IFS= read -r request; do
       text=${text%'","type":"text"}],'*}
       printf '%s\n' "$text" >> acp-prompts
       printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
+      if [ "$text" = hold-reject ]; then
+        printf '%s\n' "$$" > hold-reject.pid
+        IFS= read -r cancel
+        case "$cancel" in *'"method":"session/cancel"'*) ;; *) exit 1 ;; esac
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32800,"message":"Not inserted"}}\n' "$next"
+        continue
+      fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"
       update '{"sessionUpdate":"state_update","state":"running","background":[]}'
       if [ -f acp-capture-mcp ] && [ -p acp-release ]; then read -r release < acp-release; fi
@@ -116,6 +135,24 @@ while IFS= read -r request; do
           continue ;;
         disconnect)
           exit 0 ;;
+        idle-heartbeats)
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            /bin/sleep 0.3
+            reply 'CLI progress notice'
+          done
+          printf '%s\n' "$$" > idle-heartbeats.pid
+          IFS= read -r cancel
+          case "$cancel" in *'"method":"session/cancel"'*) printf '%s\n' "$cancel" > acp-cancel ;; *) exit 1 ;; esac
+          # Keep stdin open without ending the turn.
+          IFS= read -r ignored
+          exit 1 ;;
+        hold-cancel)
+          printf '%s\n' "$$" > "$text.pid"
+          IFS= read -r cancel
+          case "$cancel" in *'"method":"session/cancel"'*) printf '%s\n' "$cancel" > acp-cancel ;; *) exit 1 ;; esac
+          if [ -p acp-release ]; then read -r release < acp-release; fi
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"cancelled"}'
+          continue ;;
         hold-*)
           printf '%s\n' "$$" > "$text.pid"
           if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
@@ -545,7 +582,7 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 		return err == nil && receipt.Status == "unanswered" && receipt.Reason.String == engine.AcpUnknownOutcome, receipt
 	})
 
-	// Then the same input is never re-sent and a new input uses another CLI session.
+	// Then the same input is never re-sent and a new input uses the same CLI session.
 	d.must(t, http.MethodPost, path+"/messages", map[string]string{"id": id, "text": "hold-interrupted"}, nil, http.StatusAccepted)
 	next := d.send(t, session.Id, "after restart")
 	d.waitSettled(t, session.Id)
@@ -560,70 +597,161 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	}
 	firstCLI, _, _ := strings.Cut(lines[0], " ")
 	blockedCLI, blocked, _ := strings.Cut(lines[1], " ")
-	newCLI, handoff, _ := strings.Cut(lines[2], " ")
-	if firstCLI != blockedCLI || firstCLI == newCLI || blocked != "hold-interrupted" ||
-		!strings.Contains(handoff, "Assistant: new: known answer") || !strings.HasSuffix(handoff, `User message:\nafter restart`) {
-		t.Fatalf("expected no replay and a new CLI with the confirmed answer: %q", log)
+	resumedCLI, nextPrompt, _ := strings.Cut(lines[2], " ")
+	if firstCLI != blockedCLI || firstCLI != resumedCLI || blocked != "hold-interrupted" || nextPrompt != "after restart" {
+		t.Fatalf("expected no replay and the same CLI session: %q", log)
 	}
 }
 
-func TestUserGetsActionableAcpTurnFailures(t *testing.T) {
+func TestUserReplacesAnAcpSessionInTheSameTurn(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, marker, prompt, failure string }{
-		{"first turn login", "acp-login-required", "first", "Log in to the CLI on the Dex host. Then send a new message."},
-		{"lost binding", "acp-forgot-session", "second", "The CLI could not find the original ACP session. Send a new message to try again."},
+	// Given a confirmed reply and a CLI that has lost the session.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	id := newMachineACPSession(t, d, "", project)
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "first reply", answered("new: first"))
+	if err := os.WriteFile(filepath.Join(project, "acp-forgot-session"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the user sends another input, Dex replaces the session before prompting.
+	d.send(t, id, "second")
+	d.watch(t, id).until(t, "replacement reply", answered("new: Context from earlier in this Dex session:\nUser: first\nAssistant: new: first\n\nUser message:\nsecond"))
+
+	// Then the new CLI gets the full context and only one prompt.
+	assertAcpReplaced(t, project, "first", "second")
+	creation, err := os.ReadFile(filepath.Join(project, "acp-creation"))
+	if err != nil || string(creation) != "new\nnew\n" {
+		t.Fatalf("fixture creation requests: %q, %v", creation, err)
+	}
+}
+
+func TestUserGetsALoginMessageBeforeTheFirstAcpPrompt(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that requires login before it can create a session.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	id := newMachineACPSession(t, d, "", project)
+	if err := os.WriteFile(filepath.Join(project, "acp-login-required"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// When the user sends a message, Dex reports how to log in and sends no prompt.
+	waitACPFailure(t, d, d.send(t, id, "first"), "Log in to the CLI on the Dex host. Then send a new message.")
+	if log := readAcpInputs(t, project); len(log) != 0 {
+		t.Fatalf("unexpected ACP prompts: %+v", log)
+	}
+}
+
+func TestUserCanContinueAfterAcpResumeFails(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		marker, failure string
+		replace         bool
+	}{
+		{"acp-resume-login", "Log in to the CLI on the Dex host. Then send a new message.", false},
+		{"acp-resume-busy", "The CLI session is not idle yet.", true},
+		{"acp-resume-exit", "The CLI could not resume the original ACP session. No prompt was sent.", true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.marker, func(t *testing.T) {
 			t.Parallel()
-			// Given a local CLI and, for the lost session case, a prior completed turn.
+			// Given a saved CLI session that cannot resume right now.
 			d := startDex(t, t.TempDir(), "")
 			registerAcpProvider(t, d)
 			project := t.TempDir()
-			path := newAcpSession(t, d, project)
-			var session api.Session
-			d.must(t, http.MethodGet, path, nil, &session)
-			q := sqlc.New(sessionDB(t, d))
-			var originalID string
-			if tc.marker == "acp-forgot-session" {
-				d.send(t, session.Id, "first")
-				d.watch(t, session.Id).until(t, "first ACP reply", answered("new: first"))
-				originalID = strings.TrimSpace(waitTaskFile(t, filepath.Join(project, "acp-session")))
-			}
-			if err := os.WriteFile(filepath.Join(project, tc.marker), nil, 0o600); err != nil {
+			id := newMachineACPSession(t, d, "", project)
+			d.send(t, id, "first")
+			d.watch(t, id).until(t, "first reply", answered("new: first"))
+			marker := filepath.Join(project, tc.marker)
+			if err := os.WriteFile(marker, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			// When the owner sends input, Dex reports the failure without saving an answer.
-			id := d.send(t, session.Id, tc.prompt)
-			eventually(t, tc.failure, func() (bool, any) {
-				r, err := q.GetSubmission(t.Context(), id)
-				return err == nil && r.Status == "unanswered" && !r.Answer.Valid && r.Reason.String == tc.failure, r
-			})
-			// Then Dex does not automatically retry the same input.
-			if tc.marker == "acp-login-required" {
-				binding, err := q.GetAcpBinding(t.Context(), session.Id)
-				if err != nil || binding.CreationStarted == 0 || binding.ExternalID.Valid {
-					t.Fatalf("first-turn ACP binding: %+v, %v", binding, err)
-				}
-				if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("unexpected ACP prompt: %v", err)
-				}
+			// When resume fails, Dex sends no prompt and creates no session yet.
+			waitACPFailure(t, d, d.send(t, id, "not sent"), tc.failure)
+			creation, err := os.ReadFile(filepath.Join(project, "acp-creation"))
+			if err != nil || string(creation) != "new\n" {
+				t.Fatalf("fixture creation requests: %q, %v", creation, err)
 			}
-			if originalID != "" {
-				binding, err := q.GetAcpBinding(t.Context(), session.Id)
-				if err != nil || binding.ExternalID.String != originalID {
-					t.Fatalf("ACP binding: %+v, %v", binding, err)
-				}
-				creation, err := os.ReadFile(filepath.Join(project, "acp-creation"))
-				if err != nil || string(creation) != "new\n" {
-					t.Fatalf("fixture creation requests: %q, %v", creation, err)
-				}
-				log, err := os.ReadFile(filepath.Join(project, "acp-prompts"))
-				if err != nil || string(log) != "first\n" {
-					t.Fatalf("fixture prompts: %q, %v", log, err)
-				}
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			// Then a new message continues with the missing input as context.
+			d.send(t, id, "after failure")
+			d.watch(t, id).until(t, "reply with missed input", answeredWith("User: not sent"))
+			log := awaitAcpInputs(t, project, 2)
+			if len(log) != 2 || (log[0].session != log[1].session) != tc.replace ||
+				strings.Contains(log[1].text, "Assistant: new: first") != tc.replace {
+				t.Fatalf("unexpected continuation: %+v", log)
 			}
 		})
 	}
+}
+
+func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
+	t.Parallel()
+	// Given the first Main turn is active without a partial answer.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	id, project := d.mainSession(t), t.TempDir()
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+	gate := filepath.Join(project, "acp-release")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := os.OpenFile(gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release.Close()
+	d.send(t, id, "hold-cancel")
+	pid := filepath.Join(project, "hold-cancel.pid")
+	waitTaskFile(t, pid)
+	w := d.watch(t, id)
+	next := d.send(t, id, "queued next")
+	w.until(t, "queued input", queuedItem(next))
+
+	// When the user stops Main, the CLI gets a cancel while it is still live.
+	target := w.activeRunTarget(t)
+	d.must(t, http.MethodPost, path+"/abort?runTarget="+url.QueryEscape(target), nil, nil)
+	cancel := waitTaskFile(t, filepath.Join(project, "acp-cancel"))
+	if strings.Contains(cancel, `"id":`) || taskPIDGone(t, pid) {
+		t.Fatalf("expected a cancel notification before exit: %s", cancel)
+	}
+	if _, err := fmt.Fprintln(release, "finish cancelling"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then the queued input waits for cleanup and resumes the same session.
+	w.until(t, "queued input resumes in the original CLI", answered("loaded: queued next"))
+	log := awaitAcpInputs(t, project, 2)
+	if len(log) != 2 || log[0].session != log[1].session || log[1].text != "queued next" {
+		t.Fatalf("unexpected prompts after Stop: %+v", log)
+	}
+}
+
+func TestUserKeepsMissedContextWhenAcpV2CancelsBeforeInsertion(t *testing.T) {
+	t.Parallel()
+	// Given a live CLI session and a prompt that has not been inserted.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	id := newMachineACPSession(t, d, "", project)
+	d.send(t, id, "first")
+	w := d.watch(t, id)
+	w.until(t, "first reply", answered("new: first"))
+	d.send(t, id, "hold-reject")
+	waitTaskFile(t, filepath.Join(project, "hold-reject.pid"))
+
+	// When the user stops, the CLI rejects the prompt without an idle update.
+	d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
+	d.send(t, id, "after rejection")
+
+	// Then the next message resumes with the unseen input only as context.
+	w.until(t, "original CLI gets the missed input", answered("loaded: Context from earlier in this Dex session:\nUser: hold-reject\n\nUser message:\nafter rejection"))
 }
 
 func TestUserQueuesAndStopsAcpSession(t *testing.T) {

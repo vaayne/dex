@@ -28,8 +28,7 @@ type AcpBinding struct {
 	ProcessGroup    int64          `json:"process_group"`
 	RunnerID        string         `json:"runner_id"`
 	Cwd             string         `json:"cwd"`
-	SeenTask        int64          `json:"seen_task"`
-	NeedsContext    int64          `json:"needs_context"`
+	SeenInput       int64          `json:"seen_input"`
 }
 
 type Automation struct {

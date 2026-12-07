@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"uuid"
 
 	"github.com/MichaelKinsy/PiG/durable"
@@ -29,7 +27,6 @@ const (
 	AcpMCPPath        = "/api/acp/mcp"
 	AcpMCPTokenPrefix = "dex_at_"
 	AcpMCPBridge      = "acp-mcp-bridge"
-	acpDefaultTimeout = 30 * time.Minute
 )
 
 // AcpMCPServer is an ACP stdio MCP server declaration.
@@ -122,7 +119,6 @@ type acpMCPGrant struct {
 // AcpMCP serves only current local ACP turns. It stores no bearer tokens or grants on disk.
 type AcpMCP struct {
 	url, executable string
-	timeout         time.Duration
 	gate            ToolGate
 	handler         *mcp.StreamableHTTPHandler
 	grants          sync.Map // SHA-256 of the bearer -> acpMCPGrant
@@ -144,12 +140,12 @@ func AcpProjectForTool(ctx context.Context) (AcpToolProject, bool) {
 }
 
 // NewAcpMCP creates the local ACP grant endpoint.
-func NewAcpMCP(endpoint string, timeout time.Duration, gate ToolGate) (*AcpMCP, error) {
+func NewAcpMCP(endpoint string, gate ToolGate) (*AcpMCP, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve Dex MCP bridge: %w", err)
 	}
-	a := &AcpMCP{url: endpoint, executable: executable, timeout: cmp.Or(timeout, acpDefaultTimeout), gate: gate}
+	a := &AcpMCP{url: endpoint, executable: executable, gate: gate}
 	a.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return r.Context().Value(acpMCPGrantKey{}).(*mcp.Server) //nolint:forcetypeassert // ServeHTTP sets the authorized server.
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
@@ -176,7 +172,7 @@ func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source 
 	if len(tools) == 0 {
 		return nil, func() {}
 	}
-	ctx, cancel := context.WithTimeout(ctx, a.timeout)
+	ctx, cancel := context.WithCancel(ctx)
 	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
 		// The stdio bridge forwards the initialize and initialized messages of MCP 2025.
 		SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
