@@ -1582,7 +1582,7 @@ export type Provider = {
      */
     autoApprove?: boolean;
     /**
-     * Model discovery Runner for ACP. Empty selects Local.
+     * Runner that lists models and runs this CLI. Empty selects Local.
      */
     runnerId?: string;
     keySet: boolean;
@@ -1618,7 +1618,7 @@ export type ProviderInput = {
      */
     autoApprove?: boolean;
     /**
-     * Model discovery Runner for ACP. Empty selects Local.
+     * Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.
      */
     runnerId?: string;
     /**

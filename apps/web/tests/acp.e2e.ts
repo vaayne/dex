@@ -16,7 +16,7 @@ import {
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
 
-test("the owner keeps Machine discovery and CLI options when retrying a listing", async ({
+test("the owner keeps the CLI Runner and options when retrying a listing", async ({
   app,
   browser,
   screen,
@@ -49,7 +49,7 @@ test("the owner keeps Machine discovery and CLI options when retrying a listing"
     await screen.getByRole("button", "Add provider", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add provider");
     await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
-    const runner = dialog.getByLabel("Model discovery Runner", { exact: true });
+    const runner = dialog.getByLabel("CLI Runner", { exact: true });
     await expect(runner).toHaveValue("");
     await expect(dialog.getByRole("option", "Build Machine (Offline)", { exact: true })).toHaveCount(1);
     const detected = dialog.getByRole("list", "Detected CLIs");
@@ -81,7 +81,9 @@ test("the owner keeps Machine discovery and CLI options when retrying a listing"
     await expect.poll(() => saves[1]?.args).toBe(args);
     await expect.poll(() => saves[1]?.autoApprove).toBe(true);
     await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
-    await expect(edit.getByLabel("Model discovery Runner", { exact: true })).toHaveValue(machine.id);
+    const savedRunner = edit.getByLabel("CLI Runner", { exact: true });
+    await expect(savedRunner).toHaveValue(machine.id);
+    await expect(savedRunner).toBeDisabled();
     await expect(edit.getByLabel("Arguments", { exact: true })).toHaveValue(args);
     await expect(edit.getByRole("switch", "Auto-approve CLI permissions")).toHaveAttribute(
       "aria-checked",
@@ -89,13 +91,11 @@ test("the owner keeps Machine discovery and CLI options when retrying a listing"
     );
     await edit.getByRole("button", "Cancel", { exact: true }).tap();
 
-    // The Runner cannot be removed while a provider uses it for model discovery.
+    // The Runner cannot be removed while a CLI provider uses it.
     await app.open("/settings/runners");
     await screen.getByRole("button", "Remove Build Machine", { exact: true }).tap();
     const remove = screen.getByRole("dialog", "Remove Build Machine?");
-    await expect(
-      remove.getByText("Change the model discovery Runner in Providers before you remove this Runner."),
-    ).toBeVisible();
+    await expect(remove.getByText("Remove the CLI providers that use this Machine first.")).toBeVisible();
     await expect(remove.getByRole("button", "Remove Runner", { exact: true })).toBeDisabled();
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });

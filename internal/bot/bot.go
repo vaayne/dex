@@ -228,6 +228,22 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
 	a.RunnerID = strings.TrimSpace(a.RunnerID)
+	a.Provider = strings.TrimSpace(a.Provider)
+	a.ModelID = strings.TrimSpace(a.ModelID)
+	if a.ModelID != "" {
+		if err := s.checkModel(ctx, a.Provider, a.ModelID); err != nil {
+			return a, err
+		}
+		p, err := s.q.GetProvider(ctx, a.Provider)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return a, err
+		}
+		if p.Api == "acp" {
+			a.RunnerID = p.RunnerID
+		}
+	} else {
+		a.Provider = ""
+	}
 	if a.RunnerID == "local" {
 		a.RunnerID = ""
 	}
@@ -237,15 +253,6 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 		} else if err != nil {
 			return a, err
 		}
-	}
-	a.Provider = strings.TrimSpace(a.Provider)
-	a.ModelID = strings.TrimSpace(a.ModelID)
-	if a.ModelID != "" {
-		if err := s.checkModel(ctx, a.Provider, a.ModelID); err != nil {
-			return a, err
-		}
-	} else {
-		a.Provider = ""
 	}
 	a.FallbackProvider = strings.TrimSpace(a.FallbackProvider)
 	a.FallbackModelID = strings.TrimSpace(a.FallbackModelID)

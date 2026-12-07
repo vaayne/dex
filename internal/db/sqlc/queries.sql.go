@@ -603,8 +603,8 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 }
 
 const ensureSession = `-- name: EnsureSession :one
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, runner_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode
@@ -617,6 +617,8 @@ type EnsureSessionParams struct {
 	ModelProvider string `json:"model_provider"`
 	ModelID       string `json:"model_id"`
 	ThinkingLevel string `json:"thinking_level"`
+	AcpMode       string `json:"acp_mode"`
+	RunnerID      string `json:"runner_id"`
 	CreatedAt     int64  `json:"created_at"`
 }
 
@@ -629,6 +631,8 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.ThinkingLevel,
+		arg.AcpMode,
+		arg.RunnerID,
 		arg.CreatedAt,
 	)
 	var i Session
@@ -2082,8 +2086,9 @@ func (q *Queries) SetSessionCwd(ctx context.Context, arg SetSessionCwdParams) er
 }
 
 const setSessionSettings = `-- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
-WHERE id = ? AND bot_id = ?
+UPDATE sessions SET model_provider = ?1, model_id = ?2, thinking_level = ?3,
+    acp_mode = ?4, runner_id = ?5, cwd = CASE WHEN CAST(?6 AS INTEGER) != 0 THEN '' ELSE cwd END
+WHERE id = ?7 AND bot_id = ?8
 `
 
 type SetSessionSettingsParams struct {
@@ -2091,6 +2096,8 @@ type SetSessionSettingsParams struct {
 	ModelID       string `json:"model_id"`
 	ThinkingLevel string `json:"thinking_level"`
 	AcpMode       string `json:"acp_mode"`
+	RunnerID      string `json:"runner_id"`
+	RunnerChanged int64  `json:"runner_changed"`
 	ID            int64  `json:"id"`
 	BotID         string `json:"bot_id"`
 }
@@ -2101,6 +2108,8 @@ func (q *Queries) SetSessionSettings(ctx context.Context, arg SetSessionSettings
 		arg.ModelID,
 		arg.ThinkingLevel,
 		arg.AcpMode,
+		arg.RunnerID,
+		arg.RunnerChanged,
 		arg.ID,
 		arg.BotID,
 	)

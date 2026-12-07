@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { LocalCli, Provider, Settings } from "../api/generated/types.gen";
 import {
+  getSettingsOptions,
   getSettingsQueryKey,
   listRunnersOptions,
   setProviderMutation,
@@ -65,6 +66,28 @@ function slug(name: string) {
     .slice(0, 40);
 }
 
+function sameCli(p: Provider, cli: LocalCli, runnerId: string) {
+  const selected = p.runnerId === "local" ? "" : (p.runnerId ?? "");
+
+  return p.api === "acp" && selected === runnerId && (p.command === cli.command || p.command === cli.path);
+}
+
+function freeCliId(base: string, machine: string, fresh: Settings) {
+  const used = new Set([...fresh.providers, ...fresh.builtins].map((p) => p.id));
+
+  if (!used.has(base)) return base;
+
+  const prefix = `${base}-${slug(machine) || "machine"}`;
+  let id = prefix.slice(0, 40);
+
+  for (let n = 2; used.has(id); n++) {
+    const suffix = `-${n}`;
+    id = `${prefix.slice(0, 40 - suffix.length)}${suffix}`;
+  }
+
+  return id;
+}
+
 function urlError(raw: string) {
   try {
     const url = new URL(raw);
@@ -110,7 +133,7 @@ export function ProviderDialog({
   const [command, setCommand] = useState(initial?.command ?? "");
   const [args, setArgs] = useState(initial?.args ?? "");
   const [autoApprove, setAutoApprove] = useState(initial?.autoApprove ?? false);
-  const [runnerId, setRunnerId] = useState(initial?.runnerId ?? "");
+  const [runnerId, setRunnerId] = useState(initial?.runnerId === "local" ? "" : (initial?.runnerId ?? ""));
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
@@ -126,10 +149,7 @@ export function ProviderDialog({
   const selectedMachine = machines.find((item) => item.id === runnerId);
 
   const detected = (runnerId ? (selectedMachine?.runner?.acpClis ?? []) : settings.localClis).filter(
-    (cli) =>
-      cli.detected &&
-      !settings.providers.some((p) => p.id === cli.id && p.api !== "acp") &&
-      !settings.builtins.some((p) => p.id === cli.id),
+    (cli) => cli.detected,
   );
 
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
@@ -217,29 +237,40 @@ export function ProviderDialog({
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
-  function addDetected(cli: LocalCli) {
-    // Keep the saved provider editable if model listing fails.
-    setName(cli.name);
-    setId(cli.id);
-    setCommand(cli.command);
-    setArgs("");
-    setAutoApprove(false);
-    setIdEdited(true);
-    setAllModels(true);
-    setModels([]);
-    setTried(false);
-    setListingError("");
-    save.mutate({
-      path: { providerId: cli.id },
-      body: { name: cli.name, api: "acp", command: cli.command, runnerId, models: [] },
-    });
-  }
+  const addDetected = useMutation({
+    mutationFn: async (cli: LocalCli) => {
+      const fresh = await queryClient.fetchQuery({ ...getSettingsOptions(), staleTime: 0 });
+
+      if (fresh.providers.some((p) => sameCli(p, cli, runnerId))) return;
+
+      const machine = selectedMachine?.name;
+      const detectedName = machine ? `${cli.name} · ${machine}` : cli.name;
+      const detectedId = freeCliId(cli.id, machine ?? "local", fresh);
+
+      // Keep the saved provider editable if model listing fails.
+      setName(detectedName);
+      setId(detectedId);
+      setCommand(cli.command);
+      setArgs("");
+      setAutoApprove(false);
+      setIdEdited(true);
+      setAllModels(true);
+      setModels([]);
+      setTried(false);
+      setListingError("");
+      save.mutate({
+        path: { providerId: detectedId },
+        body: { name: detectedName, api: "acp", command: cli.command, runnerId, models: [] },
+      });
+    },
+    onError: (error) => notify(`Could not load providers. ${errorText(error)}`),
+  });
 
   function submit() {
     setTried(true);
     setListingError("");
 
-    if (!showForm || !valid || save.isPending) return;
+    if (!showForm || !valid || save.isPending || addDetected.isPending) return;
     save.mutate({
       path: { providerId: targetId },
       body:
@@ -308,15 +339,19 @@ export function ProviderDialog({
 
         {isAcp ? (
           <Field
-            label="Model discovery Runner"
-            hint="Dex loads models here. Each Session runs the CLI on its own Runner."
+            label="CLI Runner"
+            hint={
+              existing
+                ? "Add a new provider to use another Runner."
+                : "Dex lists models and runs the CLI here."
+            }
           >
             {({ id: field, describedBy }) => (
               <Select
                 id={field}
                 aria-describedby={describedBy}
                 value={runnerId}
-                disabled={save.isPending}
+                disabled={!!existing || save.isPending || addDetected.isPending}
                 onChange={(e) => {
                   setRunnerId(e.target.value);
                   setCustomOpen(undefined);
@@ -344,9 +379,11 @@ export function ProviderDialog({
                   className="w-full divide-y divide-border rounded-md border border-border"
                 >
                   {detected.map((cli) => {
-                    const added = settings.providers.some((p) => p.id === cli.id && p.api === "acp");
+                    const added = settings.providers.some((p) => sameCli(p, cli, runnerId));
                     const label = added ? "Added" : "Add";
-                    const adding = save.isPending && save.variables?.path.providerId === cli.id;
+
+                    const adding =
+                      (addDetected.isPending || save.isPending) && addDetected.variables?.id === cli.id;
 
                     return (
                       <li key={cli.id} className="flex items-center gap-3 px-3 py-2">
@@ -364,8 +401,8 @@ export function ProviderDialog({
                           variant="secondary"
                           size="xs"
                           aria-label={`${label} ${cli.name}`}
-                          disabled={added || save.isPending}
-                          onClick={() => addDetected(cli)}
+                          disabled={added || save.isPending || addDetected.isPending}
+                          onClick={() => addDetected.mutate(cli)}
                         >
                           {adding ? <Spinner /> : null}
                           {adding ? "Adding…" : label}

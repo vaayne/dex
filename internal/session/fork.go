@@ -63,7 +63,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 			return err
 		}
 	}
-	fork, err := s.fork(ctx, conv, entryID, before, target, store)
+	fork, err := s.fork(ctx, conv, entryID, before, runnerID, store)
 	if errors.Is(err, errRepeatedFork) {
 		receipt, err := s.q.GetForkReceipt(ctx, requestID)
 		if err != nil {
@@ -113,6 +113,20 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	bot, err := s.q.GetBot(ctx, conv.BotID)
 	if err != nil {
 		return sqlc.Session{}, err
+	}
+	provider, err := explicitAcpProvider(ctx, s.q, conv.ModelProvider, conv.ModelID)
+	if err != nil {
+		return sqlc.Session{}, err
+	}
+	if provider.Api == "acp" {
+		if runnerID != "" {
+			if err := checkAcpRunner(ctx, s.q, provider, runnerID); err != nil {
+				return sqlc.Session{}, err
+			}
+		}
+		runnerID = cmp.Or(provider.RunnerID, runner.LocalID)
+	} else {
+		runnerID = cmp.Or(runnerID, conv.RunnerID)
 	}
 	from, to := effectiveRunner(bot, conv.RunnerID), effectiveRunner(bot, runnerID)
 	cwd := conv.Cwd
@@ -178,21 +192,11 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 // moveNotice tells the user and the bot that a fork runs in environment to instead of from. A
 // deleted environment shows its ID, because a fork is the way out of a session on it.
 func (s *Service) moveNotice(ctx context.Context, from, to string) (string, error) {
-	name := func(id string) (string, error) {
-		if id == runner.LocalID {
-			return id, nil
-		}
-		row, err := s.q.GetRunner(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return id, nil
-		}
-		return row.Name, err
-	}
-	fromName, err := name(from)
+	fromName, err := runnerName(ctx, s.q, from)
 	if err != nil {
 		return "", err
 	}
-	toName, err := name(to)
+	toName, err := runnerName(ctx, s.q, to)
 	if err != nil {
 		return "", err
 	}

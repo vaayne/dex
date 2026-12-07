@@ -1814,7 +1814,7 @@ export const setSessionProject = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Updates the supplied settings for the next message. A bound ACP session cannot change providers.
+ * Updates the supplied settings for the next message. An explicit ACP model also selects the CLI provider's Runner.
  */
 export const patchSessionSettings = <ThrowOnError extends boolean = false>(options: Options<PatchSessionSettingsData, ThrowOnError>): RequestResult<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError> => (options.client ?? client).patch<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError>({
     security: [{
@@ -1835,7 +1835,7 @@ export const patchSessionSettings = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * Replaces the settings of one session. An absent field uses the bot or CLI default. Settings apply from the next message, including channel input on Main. Main, separate Web sessions, child sessions, and Automation sessions accept overrides. Other read-only sessions return 403.
+ * Replaces the settings of one session. An absent field uses the bot or CLI default. Settings apply from the next message, including channel input on Main. An explicit ACP model also selects the CLI provider's Runner. Main, separate Web sessions, child sessions, and Automation sessions accept overrides. Other read-only sessions return 403.
  *
  */
 export const setSessionSettings = <ThrowOnError extends boolean = false>(options: Options<SetSessionSettingsData, ThrowOnError>): RequestResult<SetSessionSettingsResponses, SetSessionSettingsErrors, ThrowOnError> => (options.client ?? client).put<SetSessionSettingsResponses, SetSessionSettingsErrors, ThrowOnError>({

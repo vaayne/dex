@@ -18,6 +18,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -217,6 +218,18 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		environment = a.RunnerID
 	}
+	provider, err := explicitAcpProvider(ctx, s.q, settings.Provider, settings.ModelID)
+	if err != nil {
+		return Ref{}, err
+	}
+	if provider.Api == "acp" {
+		if a.RunnerID != "" {
+			if err := checkAcpRunner(ctx, s.q, provider, a.RunnerID); err != nil {
+				return Ref{}, err
+			}
+		}
+		environment = cmp.Or(provider.RunnerID, runner.LocalID)
+	}
 	cwd := inherited.Cwd
 	if source, err := s.q.GetBot(ctx, r.BotID); err != nil {
 		return Ref{}, err
@@ -377,7 +390,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 		}
 	}
 	var ledger *tasksvc.Ledger
-	fork, err := s.fork(ctx, child, a.Entry, false, cmp.Or(a.RunnerID, child.RunnerID), func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
+	fork, err := s.fork(ctx, child, a.Entry, false, a.RunnerID, func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
 		if _, err := liveSource(ctx, q, r); err != nil {
 			return err
 		}

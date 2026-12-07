@@ -78,18 +78,20 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## Local ACP CLI providers
 
-In **Settings → Providers → Add provider**, select **Local CLI**. Set **Model
-discovery Runner** to **Local** or an Outbound Machine. Dex loads models on
-this Runner. The Session selects the Runner for each turn. An Outbound Machine
-needs a `dex-agent` with the `spawn` capability. SSH and E2B do not support ACP.
+In **Settings → Providers → Add provider**, select **Local CLI**. Set **CLI
+Runner** to **Local** or an Outbound Machine. Dex lists models and runs the
+CLI on this Runner. An Outbound Machine needs a `dex-agent` with the `spawn`
+capability. SSH and E2B do not support ACP.
 
 The settings API accepts `runnerId` for a custom ACP provider and for
-**Load models**. An empty ID selects Local. Before you remove a Runner, select
-a different model discovery Runner for each provider that uses it.
+**Load models**. An empty ID selects Local. A saved CLI provider cannot change
+its Runner. Add a provider for each machine that runs the CLI. Before you
+remove a Machine, remove the CLI providers that use it.
 
 Dex lists known CLIs on the selected Runner's PATH without starting them.
-Select **Add** next to an installed CLI to save it and list its models.
-An Outbound Machine reports its CLIs when the agent connects, so a CLI installed
+Select **Add** next to an installed CLI to save it and list its models. Dex
+includes the Machine name and selects an unused provider ID. **Added** applies
+only to the selected Runner. An Outbound Machine reports its CLIs when the agent connects, so a CLI installed
 later appears after the agent reconnects.
 
 For an unlisted CLI, use **Add custom CLI** or enter the command if the field is
@@ -130,16 +132,15 @@ session and reports no model option. If the CLI requires login, log in on the
 Runner and try **Load models** again. On Local, you can register explicit model
 IDs without discovery. On a Machine, explicit IDs filter the discovered models.
 At startup, Dex gives the Machine up to 10 seconds to connect before it
-reports the Runner as offline. Each provider has one catalog. If the model
-discovery Runner is offline when Dex loads the catalog, its models are not
-available on any Runner. If the Machine connects after that, use **Retry
-listing** to refresh the catalog. Separate catalogs are necessary if the same
-CLI offers different models on different Runners in practice.
+reports the Runner as offline. If the Runner is offline when Dex loads the
+catalog, its models are not available. If the Machine connects after that,
+use **Retry listing** to refresh the catalog.
 
 Main, separate Web Sessions, channel input to Main, and child Sessions can
-use an ACP model. Automation Sessions can also use one. The Session's effective
-Runner must be Local or an Outbound Machine. It must have the same executable
-name on its PATH or the same absolute executable path as the provider setting.
+use an ACP model. Automation Sessions can also use one. An explicit ACP model
+selects the CLI provider's Runner. This rule also applies to the Bot's default
+model. Dex does not send a prompt when the effective Runner differs from the
+CLI provider's Runner.
 If the Session has no project, Dex uses the Bot's workspace. For Local, the path is
 `<data dir>/agents/<bot-id>/workspace`. For a Machine, the path is
 `workspaces/<bot-id>/workspace` next to the workspace that the agent reports.

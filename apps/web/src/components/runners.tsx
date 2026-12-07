@@ -500,7 +500,7 @@ function DeleteRunnerDialog({
       title={`Remove ${env.name}?`}
       description={
         hasProviders
-          ? "Change the model discovery Runner in Providers before you remove this Runner."
+          ? "Remove the CLI providers that use this Machine first."
           : settings.isFetching && machine
             ? "Checking which providers use this Runner."
             : "Dex deletes this Runner configuration."

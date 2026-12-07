@@ -173,7 +173,7 @@ func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 			return err
 		}
 		if usedForModels {
-			return fmt.Errorf("%w: change the model discovery Runner in Providers before you remove %q", ErrConflict, saved.Name)
+			return fmt.Errorf("%w: remove the CLI providers that use %q first", ErrConflict, saved.Name)
 		}
 		users, listErr := s.q.ListActiveBotsByRunner(ctx, id)
 		if listErr != nil {

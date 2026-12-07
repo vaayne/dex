@@ -189,9 +189,9 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. ACP discovery accepts
 ACP v2 with session support or ACP v1 with session resume or load support. It
-reads one catalog from the provider's model discovery Runner. Dex runs each
-ACP turn in a new CLI process on the Session's effective Runner, which must be
-Local or an Outbound Machine. Dex projects the reply into the native
+reads a catalog from each CLI provider's Runner. An ACP provider uses one
+Runner for discovery and execution. The Session's effective Runner must match
+it. Dex starts a new CLI process for each turn and projects the reply into the native
 transcript. On a Machine, Dex checks the reported host key and project path
 before it uses `spawn`.
 The same outbound connection carries ACP stdin and stdout. Dex saves the

@@ -247,6 +247,9 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	case err != nil:
 		return Provider{}, err
 	}
+	if saved.Api == "acp" && (p.API != "acp" || cmp.Or(saved.RunnerID, runner.LocalID) != cmp.Or(p.RunnerID, runner.LocalID)) {
+		return Provider{}, fmt.Errorf("%w: add a new CLI provider to use a different Runner", ErrConflict)
+	}
 	if p.API != "acp" {
 		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
 	}
@@ -382,7 +385,10 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 }
 
 func (s *Service) checkACP(ctx context.Context, p *Provider) error {
-	if p.RunnerID != "" && p.RunnerID != runner.LocalID {
+	if p.RunnerID == runner.LocalID {
+		p.RunnerID = ""
+	}
+	if p.RunnerID != "" {
 		r, err := s.q.GetRunner(ctx, p.RunnerID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

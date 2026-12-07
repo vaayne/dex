@@ -259,7 +259,10 @@ function Bot({ settings }: { settings: Settings }) {
               }
             />
           </div>
-          <RunnerRow runnerId={settings.bot.runnerId} />
+          <RunnerRow
+            runnerId={settings.bot.runnerId}
+            locked={settings.providers.some((p) => p.id === settings.bot.provider && p.api === "acp")}
+          />
         </Panel>
       </Section>
       <div id="instructions">
@@ -347,7 +350,7 @@ function NameRow({ name }: { name: string }) {
   );
 }
 
-function RunnerRow({ runnerId }: { runnerId: string }) {
+function RunnerRow({ runnerId, locked }: { runnerId: string; locked: boolean }) {
   const botId = useBotId();
   const { notify } = useApp();
   const runners = useQuery(listRunnersOptions());
@@ -385,11 +388,13 @@ function RunnerRow({ runnerId }: { runnerId: string }) {
             Default Runner
           </label>
           <p id="bot-runner-hint" className="mt-0.5 text-xs text-muted-foreground">
-            {current
-              ? runnerBotHint(current)
-              : missingSelection
-                ? `Configured Runner (${runnerId}) is missing.`
-                : "Runs tools and workspaces on this computer."}{" "}
+            {locked
+              ? "The CLI model selects the Runner."
+              : current
+                ? runnerBotHint(current)
+                : missingSelection
+                  ? `Configured Runner (${runnerId}) is missing.`
+                  : "Runs tools and workspaces on this computer."}{" "}
             <Link className="font-medium text-primary underline" to="/settings/runners">
               Manage Runners
             </Link>
@@ -414,7 +419,7 @@ function RunnerRow({ runnerId }: { runnerId: string }) {
             aria-invalid={save.isError || missingSelection}
             className="w-full sm:w-[220px]"
             value={runnerId}
-            disabled={save.isPending || runners.isPending}
+            disabled={locked || save.isPending || runners.isPending}
             onChange={(event) => save.mutate(event.target.value)}
           >
             <option value="">Local</option>

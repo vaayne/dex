@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"uuid"
 
@@ -254,12 +253,7 @@ var ErrSettingsForbidden = errors.New("this session is read-only; its model cann
 
 // SetSession replaces the settings that the session overrides. The next message of the session uses them.
 func (s *Service) SetSession(ctx context.Context, botID string, sessionID int64, c Settings) error {
-	release, err := s.enterNative(botID)
-	if err != nil {
-		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
-	}
-	defer release()
-	return s.setSession(ctx, botID, sessionID, func(Settings) Settings { return c })
+	return s.saveSessionSelection(ctx, botID, sessionID, func(Settings) Settings { return c }, nil)
 }
 
 // SettingsInput changes only the supplied session overrides.
@@ -272,7 +266,7 @@ type SettingsInput struct {
 
 // PatchSession updates the supplied overrides for the next message of the session.
 func (s *Service) PatchSession(ctx context.Context, botID string, sessionID int64, input SettingsInput) error {
-	return s.setSession(ctx, botID, sessionID, func(c Settings) Settings {
+	return s.saveSessionSelection(ctx, botID, sessionID, func(c Settings) Settings {
 		if input.Provider != nil {
 			c.Provider = *input.Provider
 			if c.Provider == "" && input.ModelID == nil {
@@ -289,45 +283,5 @@ func (s *Service) PatchSession(ctx context.Context, botID string, sessionID int6
 			c.AcpMode = *input.AcpMode
 		}
 		return c
-	})
-}
-
-func (s *Service) setSession(ctx context.Context, botID string, sessionID int64, update func(Settings) Settings) error {
-	unlock, err := s.lockSession(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	// One rule with SetProject: a session that accepts input accepts settings. Automation sessions
-	// take no input but keep their own model for the next run.
-	session, err := s.Get(ctx, botID, sessionID)
-	if err != nil {
-		return err
-	}
-	if !session.Writable && !strings.HasPrefix(session.ChannelKey, "automation:") {
-		return ErrSettingsForbidden
-	}
-	c := update(session.Settings)
-	if s.checkSettings != nil {
-		if err := s.checkSettings(ctx, c); err != nil {
-			return err
-		}
-	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{
-		ModelProvider: c.Provider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel, AcpMode: c.AcpMode, ID: sessionID, BotID: botID,
-	}); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
-	return nil
+	}, nil)
 }

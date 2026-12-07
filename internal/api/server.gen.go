@@ -2155,7 +2155,7 @@ type Provider struct {
 	Models []string `json:"models"`
 	Name   string   `json:"name"`
 
-	// RunnerId Model discovery Runner for ACP. Empty selects Local.
+	// RunnerId Runner that lists models and runs this CLI. Empty selects Local.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
@@ -2187,7 +2187,7 @@ type ProviderInput struct {
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
 
-	// RunnerId Model discovery Runner for ACP. Empty selects Local.
+	// RunnerId Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 

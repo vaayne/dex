@@ -1705,7 +1705,7 @@ export const setSessionProjectMutation = (options?: Partial<Options<SetSessionPr
 };
 
 /**
- * Updates the supplied settings for the next message. A bound ACP session cannot change providers.
+ * Updates the supplied settings for the next message. An explicit ACP model also selects the CLI provider's Runner.
  */
 export const patchSessionSettingsMutation = (options?: Partial<Options<PatchSessionSettingsData>>): UseMutationOptions<PatchSessionSettingsResponse, PatchSessionSettingsError, Options<PatchSessionSettingsData>> => {
     const mutationOptions: UseMutationOptions<PatchSessionSettingsResponse, PatchSessionSettingsError, Options<PatchSessionSettingsData>> = {
@@ -1722,7 +1722,7 @@ export const patchSessionSettingsMutation = (options?: Partial<Options<PatchSess
 };
 
 /**
- * Replaces the settings of one session. An absent field uses the bot or CLI default. Settings apply from the next message, including channel input on Main. Main, separate Web sessions, child sessions, and Automation sessions accept overrides. Other read-only sessions return 403.
+ * Replaces the settings of one session. An absent field uses the bot or CLI default. Settings apply from the next message, including channel input on Main. An explicit ACP model also selects the CLI provider's Runner. Main, separate Web sessions, child sessions, and Automation sessions accept overrides. Other read-only sessions return 403.
  *
  */
 export const setSessionSettingsMutation = (options?: Partial<Options<SetSessionSettingsData>>): UseMutationOptions<SetSessionSettingsResponse, SetSessionSettingsError, Options<SetSessionSettingsData>> => {

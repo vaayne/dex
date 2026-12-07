@@ -69,7 +69,7 @@ func (s *Service) saveRunner(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBot
 		// The native proof used the saved model. A combined change could make an
 		// eligible input incompatible with the target Runner (for example ACP).
 		if old.ModelProvider != p.ModelProvider || old.ModelID != p.ModelID {
-			return fmt.Errorf("%w: change the Runner and model separately while input waits", ErrRunnerBusy)
+			return fmt.Errorf("%w: wait for the input to end, or stop it, before you change the Runner and model", ErrRunnerBusy)
 		}
 		moves, err := movesPending(ctx, q, old.ID, n, movable)
 		if err != nil {

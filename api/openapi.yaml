@@ -1878,7 +1878,8 @@ paths:
       description: >
         Replaces the settings of one session. An absent field uses the bot or
         CLI default. Settings apply from the next message, including
-        channel input on Main. Main, separate Web sessions, child sessions, and
+        channel input on Main. An explicit ACP model also selects the CLI provider's Runner.
+        Main, separate Web sessions, child sessions, and
         Automation sessions accept overrides. Other read-only sessions return 403.
       requestBody:
         required: true
@@ -1897,7 +1898,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: patchSessionSettings
-      description: Updates the supplied settings for the next message. A bound ACP session cannot change providers.
+      description: Updates the supplied settings for the next message. An explicit ACP model also selects the CLI provider's Runner.
       requestBody:
         required: true
         content:
@@ -5056,7 +5057,7 @@ components:
         }
         runnerId: {
           type: string,
-          description: Model discovery Runner for ACP. Empty selects Local.,
+          description: Runner that lists models and runs this CLI. Empty selects Local.,
         }
         keySet: { type: boolean }
         models:
@@ -5094,7 +5095,7 @@ components:
         }
         runnerId: {
           type: string,
-          description: Model discovery Runner for ACP. Empty selects Local.,
+          description: Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.,
         }
         apiKey:
           type: string

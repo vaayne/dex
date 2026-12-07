@@ -23,6 +23,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -405,10 +406,18 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			}
 			sessionTitle = bot.Name
 		}
+		provider, err := explicitAcpProvider(ctx, q, m.Settings.Provider, m.Settings.ModelID)
+		if err != nil {
+			return 0, err
+		}
+		var selected string
+		if provider.Api == "acp" {
+			selected = cmp.Or(provider.RunnerID, runner.LocalID)
+		}
 		conv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
 			BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
 			ModelProvider: m.Settings.Provider, ModelID: m.Settings.ModelID, ThinkingLevel: m.Settings.ThinkingLevel,
-			CreatedAt: createdAt,
+			RunnerID: selected, AcpMode: m.Settings.AcpMode, CreatedAt: createdAt,
 		})
 		if err != nil {
 			return 0, err

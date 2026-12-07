@@ -355,12 +355,17 @@ function Session({
   );
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
-  const isAcp = settings.providers.some((p) => p.id === effectiveModelProvider && p.api === "acp");
+  const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
+  const isAcp = !!acpProvider;
 
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const runnerList = runners.data?.runners ?? [];
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
-  const effectiveKind = runnerList.find((env) => env.id === effectiveRunner)?.kind;
+  const cliRunner = acpProvider?.runnerId || "local";
+
+  const runnerName = (id: string) =>
+    runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
+
   const modelReady = model.ok || (!isAcp && fallback.ok);
 
   // Withdrawing an answer opens its question again.
@@ -449,8 +454,8 @@ function Session({
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
       : (runnerBlock ??
-        (isAcp && effectiveRunner !== "local" && effectiveKind && effectiveKind !== "runner"
-          ? "ACP requires Local or an Outbound Machine."
+        (acpProvider && effectiveRunner !== cliRunner
+          ? `CLI provider ${acpProvider.name} requires Runner ${runnerName(cliRunner)}. Selected Runner: ${runnerName(effectiveRunner)}.`
           : undefined));
 
   const continueRun = useMutation({
