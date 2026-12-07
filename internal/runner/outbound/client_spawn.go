@@ -62,6 +62,8 @@ func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error
 		cancel(ErrUnknown)
 		return nil, ErrUnknown
 	case <-ctx.Done():
+		// The machine can have started the CLI. Wait until it confirms the cancel or the connection closes.
+		<-p.done
 		return nil, context.Cause(ctx)
 	}
 	p.Pgid = started.Pgid

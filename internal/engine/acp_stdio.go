@@ -330,6 +330,14 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		return "", "Could not save the ACP input record. No prompt was sent."
 	}
 	prompted.Store(&id)
+	// Stop kills the CLI at once if it ran before the store above. In that case no prompt was sent.
+	if ctx.Err() != nil {
+		p.writeMu.Unlock()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = hooks.SetInput(cleanup, prompt.SeenInput)
+		return "", "The ACP request ended before Dex sent a prompt."
+	}
 	err = p.writeFrame(packet)
 	p.writeMu.Unlock()
 	if err != nil {
@@ -993,6 +1001,8 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		}
 		if packet.Method == "session/request_permission" {
 			outcome := map[string]string{"outcome": "cancelled"}
+			// Hold the lock from the check to the reply, so an approval cannot follow session/cancel.
+			p.writeMu.Lock()
 			stopping := p.ctx.Err() != nil
 			if p.autoApprove && denied == nil && !stopping {
 				if id := acpAllowOnce(packet.Params); id != "" {
@@ -1002,7 +1012,9 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			if outcome["outcome"] == "cancelled" && denied == nil && !stopping {
 				denied = time.AfterFunc(3*time.Second, p.cancel)
 			}
-			if err := p.write(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": outcome}}); err != nil {
+			err := p.writeFrame(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": outcome}})
+			p.writeMu.Unlock()
+			if err != nil {
 				if denied != nil {
 					return errAcpPermission
 				}

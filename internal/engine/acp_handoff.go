@@ -59,9 +59,6 @@ func (h AcpHistory) Since(seenInput int64) (AcpHistory, bool) {
 		return AcpHistory{}, false
 	}
 	for i, entry := range slices.Backward(h.view.Entries) {
-		if entry.Kind == durable.ResetEntry.Kind || entry.Kind == durable.CompactionEntry.Kind {
-			break
-		}
 		if int64(entry.Id) == seenInput {
 			h.view.Entries, h.view.Contributions = h.view.Entries[i+1:], h.view.Contributions[i+1:]
 			h.missed = true
