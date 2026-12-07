@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -94,6 +95,87 @@ func TestUserCallsDexToolsFromAcpOnAMachine(t *testing.T) {
 		t.Fatalf("unexpected Monitor wake: %+v", wake)
 	}
 	finishAcpMCP(t, release, d, "monitor:"+monitorID+":1")
+}
+
+func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("dex-agent cannot run as root")
+	}
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	m := enrollMachine(t, d)
+	exe := startAcpDexAgent(t, m, d.srv.URL)
+	m.waitOnline(d, true)
+	input := machineACPInput(t, m)
+	// The CLI can read a path immediately, before it finishes the prompt.
+	fixture := strings.Replace(acpSessionCLI, `if [ -f acp-capture-mcp ] && [ -p acp-release ]; then read -r release < acp-release; fi`, `
+      if [ -p acp-release ]; then
+        while IFS= read -r file; do
+          [ "$file" != release ] || break
+          if [ -f "$file" ]; then cat "$file" > acp-skill-proof; else printf missing > acp-skill-proof; fi
+        done < acp-release
+      fi`, 1)
+	writeFile(t, input["command"], fixture)
+	saveMachineACP(t, d, m, input)
+	workspace := m.botWorkspace("default")
+	t.Cleanup(func() {
+		mirror := filepath.Join(workspace, ".dex", "skills")
+		_ = filepath.WalkDir(mirror, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				return os.Chmod(path, 0o700)
+			}
+			return err
+		})
+	})
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release := holdAcpMCP(t, workspace)
+	id := newMachineACPSession(t, d, "local", t.TempDir())
+	turn := d.send(t, id, "Create a skill")
+	client := connectAcpMCP(t, awaitAcpMCPFor(t, workspace, "resume", exe))
+	const rel = "acp-skill/SKILL.md"
+	const key = "agent/" + rel
+	const before = "---\nname: acp-skill\ndescription: A skill from ACP\n---\nVersion one.\n"
+	after := strings.Replace(before, "Version one", "Version two", 1)
+	wantPath := filepath.Join(workspace, ".dex", "skills", "agent", rel)
+	verifyOnMachine := func(path, contents string) {
+		t.Helper()
+		if path != wantPath {
+			t.Fatalf("skill path = %q, want %q", path, wantPath)
+		}
+		if _, err := fmt.Fprintln(release, path); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the running CLI reads the returned Machine path", func() (bool, any) {
+			data, err := os.ReadFile(filepath.Join(workspace, "acp-skill-proof"))
+			return err == nil && string(data) == contents, string(data)
+		})
+	}
+	verifyOnMachine(requireAcpToolText(t, client, "skill_write", map[string]any{"path": key, "content": before}), before)
+	verifyOnMachine(requireAcpToolText(t, client, "skill_edit", map[string]any{
+		"path": key, "edits": []map[string]string{{"oldText": "Version one", "newText": "Version two"}},
+	}), after)
+	listed := requireAcpToolText(t, client, "skill_list", map[string]any{})
+	if !strings.Contains(listed, wantPath) {
+		t.Fatalf("skill_list does not show the Machine path: %s", listed)
+	}
+	if text := requireAcpToolText(t, client, "skill_read", map[string]any{"path": key}); text != after {
+		t.Fatalf("skill_read: %q", text)
+	}
+	repo := filepath.Join(dir, "agents", "default", ".agents", "skills")
+	verifyAcpImageRead(t, client, "skill_read", filepath.Join(repo, "acp-skill", "image.png"), "agent/acp-skill/image.png")
+	finishAcpMCP(t, release, d, turn)
+	assertAcpGitFile(t, repo, rel, after, fmt.Sprintf("Update skills from dex:default/chat/%d", id))
+
+	if err := os.Remove(filepath.Join(workspace, "acp-mcp-resume")); err != nil {
+		t.Fatal(err)
+	}
+	turn = d.send(t, id, "Delete the skill")
+	client = connectAcpMCP(t, awaitAcpMCPFor(t, workspace, "resume", exe))
+	verifyOnMachine(requireAcpToolText(t, client, "skill_delete", map[string]any{"path": key}), "missing")
+	finishAcpMCP(t, release, d, turn)
 }
 
 func startAcpDexAgent(t *testing.T, m *machine, origin string) string {

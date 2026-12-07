@@ -64,6 +64,59 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 	finishAcpMCP(t, release, d, second)
 }
 
+func TestUserWritesAndCommitsMemoryThroughAcp(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	release := holdAcpMCP(t, project)
+	id := newMachineACPSession(t, d, "", project)
+	turn := d.send(t, id, "Update my memory")
+	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+	const rel = "@acp-note.md"
+	requireAcpToolText(t, client, "memory_write", map[string]any{"path": rel, "content": "Old note\n"})
+	requireAcpToolText(t, client, "memory_edit", map[string]any{
+		"path": rel, "edits": []map[string]string{{"oldText": "Old note", "newText": "新笔记"}},
+	})
+	if got := requireAcpToolText(t, client, "memory_read", map[string]any{"path": rel}); got != "新笔记\n" {
+		t.Fatalf("memory read: %q", got)
+	}
+	repo := filepath.Join(dir, "memory")
+	verifyAcpImageRead(t, client, "memory_read", filepath.Join(repo, "image.png"), "image.png")
+	if result := callAcpTool(t, client, "memory_write", map[string]any{"path": "agents/another-bot/note.md", "content": "blocked"}); !result.IsError {
+		t.Fatal("memory_write accepted a different Bot's path")
+	}
+	finishAcpMCP(t, release, d, turn)
+	assertAcpGitFile(t, repo, rel, "新笔记\n", fmt.Sprintf("Update memory from dex:default/chat/%d", id))
+}
+
+func assertAcpGitFile(t *testing.T, repo, rel, contents, subject string) {
+	t.Helper()
+	eventually(t, "Git commit with the settled ACP change", func() (bool, any) {
+		out, err := exec.CommandContext(t.Context(), "git", "-C", repo, "log", "-1", "--format=%s", "--", rel).CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != subject {
+			return false, string(out)
+		}
+		out, err = exec.CommandContext(t.Context(), "git", "-C", repo, "show", "HEAD:"+rel).CombinedOutput()
+		return err == nil && string(out) == contents, string(out)
+	})
+}
+
+func verifyAcpImageRead(t *testing.T, client *mcp.ClientSession, name, absolute, rel string) {
+	t.Helper()
+	if err := os.WriteFile(absolute, pngImage(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := callAcpTool(t, client, name, map[string]any{"path": rel})
+	if text := acpMCPText(t, result); !result.IsError || !strings.Contains(text, "cannot read images") {
+		t.Fatalf("%s image error: %q", name, text)
+	}
+	if err := os.Remove(absolute); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserKeepsAcpToolsWhileTheCliSendsOutput(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that sends progress lines for more than two idle periods.
@@ -242,8 +295,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 func deferredAcpTool(name string) bool {
 	switch name {
 	case "ask_user", "bot_delete", "notify_user", "session_report",
-		"skill_read", "skill_list", "skill_write", "skill_edit", "skill_delete", "skill_import",
-		"memory_read", "memory_write", "memory_edit", "memory_source_read", "task_dispatch_external", "automation_report",
+		"skill_import", "memory_source_read", "task_dispatch_external", "automation_report",
 		"bash", "read", "write", "edit", "codemode", "tool_search", "deliver_file":
 		return true
 	}
@@ -486,6 +538,16 @@ func callAcpTool(t *testing.T, session *mcp.ClientSession, name string, args map
 		t.Fatal(err)
 	}
 	return result
+}
+
+func requireAcpToolText(t *testing.T, client *mcp.ClientSession, name string, args map[string]any) string {
+	t.Helper()
+	result := callAcpTool(t, client, name, args)
+	text := acpMCPText(t, result)
+	if result.IsError {
+		t.Fatalf("%s: %s", name, text)
+	}
+	return text
 }
 
 func acpMCPText(t *testing.T, result *mcp.CallToolResult) string {

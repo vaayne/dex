@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -228,7 +229,7 @@ func (a *botExtensions) skillPath(raw string, whole bool) (scope, dir, rel strin
 	scope, rel, _ = strings.Cut(raw, "/")
 	store := a.stores[scope]
 	if store == nil || !validSkillRel(rel) || (!whole && !strings.Contains(rel, "/")) {
-		return "", "", "", errors.New("use a skill path of the form <dex|bot>/<name>/<file>")
+		return "", "", "", errors.New("use a skill path of the form <dex|agent>/<name>/<file>")
 	}
 	return scope, store.repo.Dir, rel, nil
 }
@@ -247,7 +248,23 @@ func skillText(text string) durable.ToolExecutionResult {
 	return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}}
 }
 
-func (a *botExtensions) skillExtension() *durable.Extension {
+func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *durable.Extension {
+	pinnedEnv := func(ctx context.Context) (durableenv.ExecutionEnv, error) {
+		project, ok := AcpProjectForTool(ctx)
+		if !ok {
+			return nil, errors.New("the ACP tool has no pinned Runner")
+		}
+		// An empty pin means the CLI is local, not that it follows the Bot default.
+		target, err := envs.byID(ctx, cmp.Or(project.RunnerID, runner.LocalID))
+		if err != nil {
+			return nil, err
+		}
+		env, err := target.Handle.Env(ctx, target.Handle.Workspace(), nil)
+		if err != nil {
+			return nil, err
+		}
+		return &sessionPromptEnv{ExecutionEnv: env, files: target.Files}, nil
+	}
 	list := &durable.ToolRegistration{
 		Name:        "skill_list",
 		Description: "List dex and bot skills, including overrides and warnings.",
@@ -269,12 +286,18 @@ func (a *botExtensions) skillExtension() *durable.Extension {
 	props := maps.Clone(properties)
 	props["mode"] = map[string]any{"type": "string", "pattern": "^0?[0-7]{3}$", "description": "Optional octal mode, for example 0755 for an executable script."}
 	write.Parameters["properties"] = props
+	read := a.wrapSkillFileTool(tools.CreateReadTool(nil), "skill_read", "Read a control-host skill file at <dex|agent>/<name>/<file>.")
+	write = a.wrapSkillFileTool(write, "skill_write", "Write a control-host skill file and sync it to this environment. Use <dex|agent>/<name>/<file>.")
+	edit := a.wrapSkillFileTool(tools.CreateEditTool(), "skill_edit", "Edit a control-host skill file with exact oldText replacements and sync it to this environment.")
+	remove := a.wrapSkillFileTool(nil, "skill_delete", "Delete <dex|agent>/<name>/<file> or a whole skill at <dex|agent>/<name>.")
+	acpList := acpFileTool(list, pinnedEnv)
+	acpList.jsonResult = true
 	return &durable.Extension{Name: "skills", Tools: []*durable.ToolRegistration{
-		list,
-		a.wrapSkillFileTool(tools.CreateReadTool(nil), "skill_read", "Read a control-host skill file at <dex|bot>/<name>/<file>."),
-		a.wrapSkillFileTool(write, "skill_write", "Write a control-host skill file and sync it to this environment. Use <dex|bot>/<name>/<file>."),
-		a.wrapSkillFileTool(tools.CreateEditTool(), "skill_edit", "Edit a control-host skill file with exact oldText replacements and sync it to this environment."),
-		a.wrapSkillFileTool(nil, "skill_delete", "Delete <dex|bot>/<name>/<file> or a whole skill at <dex|bot>/<name>."),
+		acpTools.Expose(list, acpList, true),
+		acpTools.Expose(read, acpFileTool(read, nil), true),
+		acpTools.Expose(write, acpFileTool(write, pinnedEnv), false),
+		acpTools.Expose(edit, acpFileTool(edit, pinnedEnv), false),
+		acpTools.Expose(remove, acpFileTool(remove, pinnedEnv), false),
 		a.skillImportTool(),
 	}}
 }
@@ -326,7 +349,7 @@ func (a *botExtensions) wrapSkillFileTool(base *durable.ToolRegistration, name, 
 			}
 			absolute := filepath.Join(dir, filepath.FromSlash(rel))
 			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: dir})
-			result, err := base.Execute(ctx, args, memoryToolAPI{ToolExecutionApi: api, env: skillFileEnv{env, absolute}})
+			result, err := base.Execute(ctx, args, memoryToolAPI{ToolExecutionApi: api, env: confinedFileEnv{env, absolute}})
 			if err == nil && !isToolError(result) && mode != "" {
 				err = os.Chmod(absolute, os.FileMode(perm))
 			}
@@ -340,13 +363,15 @@ func (a *botExtensions) wrapSkillFileTool(base *durable.ToolRegistration, name, 
 	return t
 }
 
-type skillFileEnv struct {
+type confinedFileEnv struct {
 	durableenv.ExecutionEnv
 	absolute string
 }
 
 // The native file tools normalize input paths. Always use the exact path that dex validated.
-func (e skillFileEnv) AbsolutePath(context.Context, string) (string, error) { return e.absolute, nil }
+func (e confinedFileEnv) AbsolutePath(context.Context, string) (string, error) {
+	return e.absolute, nil
+}
 
 func isToolError(result durable.ToolExecutionResult) bool {
 	return result.IsError != nil && *result.IsError

@@ -183,11 +183,14 @@ func (m *memoryRepo) tools(botID string, acpTools AcpTools) []*durable.ToolRegis
 			return m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
 		})
 	native := search.native(func(context.Context, durable.ToolExecutionApi) (TaskContext, error) { return TaskContext{}, nil })
+	read := m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe)
+	write := m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe)
+	edit := m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe)
 	return []*durable.ToolRegistration{
 		acpTools.Expose(native, search, true),
-		m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe),
-		m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe),
-		m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe),
+		acpTools.Expose(read, acpFileTool(read, nil), true),
+		acpTools.Expose(write, acpFileTool(write, nil), false),
+		acpTools.Expose(edit, acpFileTool(edit, nil), false),
 	}
 }
 
@@ -211,7 +214,8 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 			cloned := maps.Clone(args)
 			cloned["path"] = rel
 			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: m.Dir})
-			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionApi: api, env: env})
+			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
+			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionApi: api, env: confinedFileEnv{env, absolute}})
 		},
 	}
 }

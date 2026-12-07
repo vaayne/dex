@@ -363,7 +363,13 @@ The MCP server supports these tools when the native selection permits them:
   change applies to inputs admitted after the change. The active CLI keeps its
   current directory.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
-  `secret_list`, `memory_search`.
+  `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
+  Memory tools use the Bot's memory permissions. Reads return UTF-8 text only.
+- Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
+  Reads return UTF-8 text only. Skill paths refer to the Runner pinned to the
+  CLI. Writes, edits, and deletions sync to that Runner before the tool returns.
+  Dex commits changes to the Memory and Skill repositories in Git when the
+  turn settles.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
   `automation_update`, `automation_run`. For new or reused Sessions, Automation
   checks an explicit `cwd` on the Dex host and does not accept an Outbound
@@ -414,11 +420,7 @@ The following tools are outside the ACP MCP catalog:
 - `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
 - `session_report`: final reports require turn control.
 - `channel_*`: ACP tool cards do not hide sensitive arguments for these tools.
-- `skill_write`, `skill_edit`, and `skill_delete`: they require change notifications and skill history commits.
-- `skill_import`: it requires source file access and the skill write follow-up steps.
-- `memory_write` and `memory_edit`: ACP settlement does not commit memory history.
-- `memory_read` and `skill_read`: these tools can return images, which the bridge does not support.
-- `skill_list`: it uses the native Session skill environment to list paths.
+- `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
 - `task_dispatch_external`: it requires an Outbound Runner.
 - `automation_report`: the ACP prompt does not supply the required reporting instructions.
