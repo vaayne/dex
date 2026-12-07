@@ -121,7 +121,13 @@ type AcpStream struct {
 	OnText     func(delta string)
 	OnThinking func(delta string)
 	OnTool     func(update AcpToolUpdate)
+	// Next ends the current response. It returns the request whose response gets the later updates.
+	Next func(requestID string) (AcpRequest, bool)
 }
+
+// AcpSteer sends a queued input to the active prompt. It does nothing if the prompt
+// has ended or another input waits. Claim runs before the CLI can see the input.
+type AcpSteer func(requestID, text string, claim func() error) error
 
 // AcpPrompt carries the new input and the context to use with either CLI session.
 // Handoff is only called when Dex creates a new CLI session.
@@ -140,8 +146,12 @@ type AcpTurnHooks struct {
 	ReplaceSession  func(context.Context, string) error
 	Commands        func() []ACPCommand
 	OnMetadata      func(AcpMetadata)
-	Revoke          func()
-	Log             *slog.Logger
+	// The prompt goroutine calls these hooks. OnInserted gets the answer before the steered input.
+	OnSteerable func(AcpSteer)
+	OnInserted  func(requestID, answer string)
+	OnRejected  func(requestID string)
+	Revoke      func()
+	Log         *slog.Logger
 }
 
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
@@ -361,7 +371,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		return "", AcpUnknownOutcome
 	}
 	hooks.Log.InfoContext(ctx, "ACP prompt written", "v1", p.v1)
-	answer, failure, rejected := p.prompt(nextID, stream)
+	answer, failure, rejected := p.prompt(nextID, stream, hooks)
 	idle.Stop()
 	if ctx.Err() != nil && failure == "" {
 		return "", AcpUnknownOutcome
@@ -556,6 +566,52 @@ type acpRPC struct {
 	onMetadata  func(AcpMetadata)
 	lastType    string
 	lastAt      time.Time
+
+	// writeMu guards the steered input that the CLI has not inserted yet.
+	steerID      int
+	steerRequest string
+	steerClosed  bool
+	onSteer      func(id string, inserted bool) (done bool)
+}
+
+// steer sends another prompt during active work. An ACP v2 CLI must insert it now or hold it
+// until the work ends. Holding writeMu keeps the prompt from following session/cancel.
+func (p *acpRPC) steer(promptID int) AcpSteer {
+	return func(requestID, text string, claim func() error) error {
+		p.writeMu.Lock()
+		defer p.writeMu.Unlock()
+		if p.steerRequest != "" || p.steerClosed || p.ctx.Err() != nil {
+			return nil
+		}
+		if err := claim(); err != nil {
+			return err
+		}
+		p.steerID = max(p.steerID, promptID) + 1
+		p.steerRequest = requestID
+		return p.writeFrame(map[string]any{"id": p.steerID, "method": "session/prompt", "params": map[string]any{
+			"sessionId": p.sessionID, "prompt": []map[string]string{{"type": "text", "text": text}},
+		}})
+	}
+}
+
+// takeSteer returns the waiting input. An empty ID matches its user message, which can precede the response.
+func (p *acpRPC) takeSteer(id string) string {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	if id != "" && id != strconv.Itoa(p.steerID) {
+		return ""
+	}
+	request := p.steerRequest
+	p.steerRequest = ""
+	return request
+}
+
+// closeSteer reports whether the prompt can end. A waiting input keeps it open.
+func (p *acpRPC) closeSteer() bool {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	p.steerClosed = p.steerRequest == ""
+	return p.steerClosed
 }
 
 // saw records the last CLI message before Stop or the idle limit for the turn log.
@@ -639,10 +695,31 @@ func (p *acpRPC) initialize() error {
 const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
-func (p *acpRPC) prompt(requestID int, stream AcpStream) (answer, failure string, rejected bool) {
-	var accepted, active, ended bool
+func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks) (answer, failure string, rejected bool) {
+	var accepted, active, ended, steerable bool
 	var reason string
 	var visible strings.Builder
+	done := func() bool {
+		if accepted && active && !steerable && hooks.OnSteerable != nil {
+			steerable = true
+			hooks.OnSteerable(p.steer(requestID))
+		}
+		return accepted && ended && p.closeSteer()
+	}
+	p.onSteer = func(id string, inserted bool) bool {
+		request := p.takeSteer(id)
+		switch {
+		case request == "":
+			return false
+		case !inserted:
+			hooks.OnRejected(request)
+		case p.ctx.Err() == nil:
+			ended = false // An earlier idle state ended the work before this input.
+			hooks.OnInserted(request, visible.String())
+			visible.Reset()
+		}
+		return done()
+	}
 	messages := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	thoughts := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	tools := map[string]*acpToolOutput{}
@@ -663,8 +740,11 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream) (answer, failure string
 		if raw.Kind() == '{' && json.Unmarshal(raw, &response) == nil && response.MessageID != "" {
 			accepted = true
 		}
-		return accepted && ended, nil
+		return done(), nil
 	}, func(u acpNotification, denied bool) bool {
+		if !denied && (u.Type == "user_message" || u.Type == "user_message_chunk") {
+			return p.onSteer("", true)
+		}
 		if ended {
 			return false // Later updates may be background work.
 		}
@@ -677,7 +757,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream) (answer, failure string
 					ended, reason = true, u.StopReason
 				}
 			}
-			return accepted && ended
+			return done()
 		}
 		if denied || p.ctx.Err() != nil {
 			return false // Keep waiting for the end without showing more output.
@@ -1024,6 +1104,9 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		p.saw(cmp.Or(packet.Method, "response"))
 		if packet.Method == "" {
 			if result == nil || string(packet.ID) != strconv.Itoa(id) {
+				if denied == nil && p.onSteer != nil && len(packet.ID) != 0 && p.onSteer(string(packet.ID), len(packet.Error) == 0) {
+					return nil
+				}
 				continue
 			}
 			if len(packet.Error) != 0 {
