@@ -9,6 +9,43 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
+func TestUserKeepsACPArgumentsAcrossUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Given providers saved before Dex let the owner set CLI arguments.
+	if _, err := provider.UpTo(ctx, 20261129144040); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO providers (id, name, api, command, created_at) VALUES
+		('team', 'Team', 'acp', 'team-acp', 1),
+		('other', 'Other', 'acp', '/bin/other-acp', 2),
+		('claude', 'Claude', 'acp', 'claude-agent-acp', 3),
+		('alias', 'Claude alias', 'acp', '/bin/claude-code-acp', 4),
+		('codex', 'Codex', 'acp', '/bin/codex-acp', 5),
+		('agy', 'Antigravity', 'acp', 'agy', 6),
+		('gateway', 'Gateway', 'openai-responses', 'other-acp', 7),
+		('gemini', 'Gemini', 'acp', '/opt/bin/gemini', 8),
+		('custom', 'Custom', 'acp', '/bin/plain', 9)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// The upgrade saves the old arguments for each ACP command.
+	if _, err := provider.UpTo(ctx, 20261207031956); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskBoardRows(t, conn, `SELECT args FROM providers ORDER BY created_at`, "acp", "acp", "", "", "", "acp --disable-telemetry --cli_log_file /dev/null", "", "--acp", "acp")
+}
+
 func TestUserKeepsHTTPProvidersAcrossACPUpgradeAndRollback(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

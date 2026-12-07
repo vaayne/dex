@@ -137,7 +137,7 @@ func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpS
 		if err != nil {
 			return acpSessionResult{}, remoteAcpPathError(err, "The ACP probe directory is unavailable on the Runner.")
 		}
-		return probeAcpSession(ctx, launcher, AcpBinding{Command: settings.Command, Cwd: cwd}, true)
+		return probeAcpSession(ctx, launcher, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, true)
 	}
 
 	path := c.localAcpPath(ctx)
@@ -159,7 +159,7 @@ func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpS
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the host"))
 	defer cancel()
-	return probeAcpSession(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Cwd: cwd}, false)
+	return probeAcpSession(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Args: settings.Args, Cwd: cwd}, false)
 }
 
 func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBinding, remote bool) (acpSessionResult, error) {

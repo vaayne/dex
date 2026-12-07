@@ -177,7 +177,7 @@ func TestUserKeepsQueuedAcpTargetsWhenChangingSettings(t *testing.T) {
 				if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				d.must(t, http.MethodPut, "/api/settings/providers/"+tc.provider, map[string]string{"api": "acp", "command": program}, nil)
+				d.must(t, http.MethodPut, "/api/settings/providers/"+tc.provider, map[string]string{"api": "acp", "command": program, "args": "acp"}, nil)
 			}
 			project := t.TempDir()
 			path := newAcpSession(t, d, project)

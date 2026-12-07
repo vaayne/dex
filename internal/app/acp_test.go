@@ -135,7 +135,7 @@ func registerAcpProvider(t *testing.T, d *dex) api.Provider {
 		t.Fatal(err)
 	}
 	var provider api.Provider
-	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program}, &provider)
+	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program, "args": "acp"}, &provider)
 	return provider
 }
 
@@ -145,6 +145,62 @@ func newAcpSession(t *testing.T, d *dex, project string) string {
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
 	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
 	return path
+}
+
+func TestUserRefreshesAcpModelsWithNewArgumentsAndKeepsSettingsAfterRestart(t *testing.T) {
+	t.Parallel()
+	dir, home := t.TempDir(), t.TempDir()
+	d := startDexHome(t, app.Config{DataDir: dir}, home)
+	program := filepath.Join(t.TempDir(), "fixture-cli")
+	fixture := strings.Replace(acpSessionCLI, `[ "$*" = acp ]`, `[ "$#" = 2 ] && [ "$1" = --model ]`, 1)
+	fixture = strings.Replace(fixture, "model=default thinking=low", `options='[{"configId":"model","type":"select","currentValue":"'"$2"'","options":[{"value":"'"$2"'"}]}]'
+model=default thinking=low`, 1)
+	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	input := api.ProviderInput{Api: "acp", Command: &program, Args: new("--model first"), AutoApprove: new(true)}
+	d.must(t, http.MethodPut, acpSettingsPath, input, nil)
+	if !slices.Contains(d.models(t), acpProviderID+"/first") {
+		t.Fatal("initial CLI model is missing")
+	}
+
+	// Changing only arguments replaces the catalog and preserves the permission setting.
+	input.Args = new("--model second")
+	d.must(t, http.MethodPut, acpSettingsPath, input, nil)
+	if models := d.models(t); slices.Contains(models, acpProviderID+"/first") || !slices.Contains(models, acpProviderID+"/second") {
+		t.Fatalf("changed arguments did not replace the catalog: %v", models)
+	}
+	d.stop()
+	d = startDexHome(t, app.Config{DataDir: dir}, home)
+	eventually(t, "second model after restart", func() (bool, any) {
+		models := d.models(t)
+		return slices.Contains(models, acpProviderID+"/second"), models
+	})
+	var settings api.Settings
+	d.must(t, http.MethodGet, "/api/settings", nil, &settings)
+	idx := slices.IndexFunc(settings.Providers, func(p api.Provider) bool { return p.Id == acpProviderID })
+	if idx < 0 || settings.Providers[idx].Args == nil || *settings.Providers[idx].Args != *input.Args ||
+		settings.Providers[idx].AutoApprove == nil || !*settings.Providers[idx].AutoApprove {
+		t.Fatalf("expected the saved arguments and permission setting after restart: %+v", settings.Providers)
+	}
+}
+
+func TestUserCannotAutoApproveAcpModelDiscoveryPermissions(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	program := filepath.Join(t.TempDir(), "fixture-cli")
+	fixture := strings.Replace(acpSessionCLI, `*'"method":"session/new"'*)`, `*'"method":"session/new"'*)
+      reply '{"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"probe"}]}}'
+      IFS= read -r decision
+      case "$decision" in *'"outcome":"cancelled"'*) ;; *) exit 1 ;; esac`, 1)
+	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var saved api.Provider
+	d.must(t, http.MethodPut, acpSettingsPath, api.ProviderInput{Api: "acp", Command: &program, Args: new("acp"), AutoApprove: new(true)}, &saved)
+	if saved.Error == nil || !strings.Contains(*saved.Error, "Dex denied") || saved.AutoApprove == nil || !*saved.AutoApprove {
+		t.Fatalf("expected discovery to deny permission while the provider setting stays on: %+v", saved)
+	}
 }
 
 func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
@@ -226,7 +282,7 @@ func TestUserSwitchesAcpProviderInMain(t *testing.T) {
 	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPut, "/api/settings/providers/fixture-acp-b", map[string]string{"api": "acp", "command": program}, nil)
+	d.must(t, http.MethodPut, "/api/settings/providers/fixture-acp-b", map[string]string{"api": "acp", "command": program, "args": "acp"}, nil)
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": "fixture-acp-b", "modelId": "default"}, nil)
 	d.send(t, id, "second question")
 
@@ -264,19 +320,9 @@ func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 	})
 	d.send(t, session.Id, "second")
 	d.watch(t, session.Id).until(t, "ACP continuity reply after restart", answered("loaded: second"))
-	// An already started session still cannot change its Runner.
-	d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": "local"}, nil, http.StatusConflict)
 	d.must(t, http.MethodPost, path+"/continue", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusForbidden)
 	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusForbidden)
 
-	// A new session can select another Runner, but ACP input requires the local Runner.
-	var remote apiRunner
-	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
-		"name": "Remote", "kind": "ssh", "config": map[string]string{"host": "remote.invalid", "user": "dev"},
-	}, &remote, http.StatusCreated)
-	remotePath := newAcpSession(t, d, t.TempDir())
-	d.must(t, http.MethodPut, remotePath+"/runner", map[string]string{"runnerId": remote.ID}, nil)
-	d.must(t, http.MethodPost, remotePath+"/messages", map[string]string{"id": uuid.NewV7().String(), "text": "remote"}, nil, http.StatusForbidden)
 }
 
 func TestUserSwitchesModelAndModeWithinAnAcpSession(t *testing.T) {

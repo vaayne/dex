@@ -1814,7 +1814,7 @@ export const setSessionProject = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Updates the supplied settings for the next message. A bound ACP session cannot change providers.
+ * Updates the supplied settings for the next message. The Session Runner does not change.
  */
 export const patchSessionSettings = <ThrowOnError extends boolean = false>(options: Options<PatchSessionSettingsData, ThrowOnError>): RequestResult<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError> => (options.client ?? client).patch<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError>({
     security: [{

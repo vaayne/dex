@@ -39,9 +39,9 @@ type Service struct {
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
 	OnRunnerChanged     func(ctx context.Context, botID, oldEnvID, oldSandboxID string)
-	// ChangeRunner runs commit, the change of the default Runner of botID to runnerID, with the
+	// ChangeRunner runs commit, the change of the default Runner of botID, with the
 	// native work of the bot fenced. commit gets the pending input that may move, or nil.
-	ChangeRunner func(ctx context.Context, botID, runnerID string, commit func(movable map[string]bool) error) error
+	ChangeRunner func(ctx context.Context, botID string, commit func(movable map[string]bool) error) error
 	mu           *sync.Mutex // shared with channel settings by app
 }
 

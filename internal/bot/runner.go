@@ -26,7 +26,7 @@ func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateB
 	if s.ChangeRunner == nil {
 		return s.saveRunner(ctx, old, p, map[string]bool{})
 	}
-	return s.ChangeRunner(ctx, old.ID, p.RunnerID, func(movable map[string]bool) error {
+	return s.ChangeRunner(ctx, old.ID, func(movable map[string]bool) error {
 		return s.saveRunner(ctx, old, p, movable)
 	})
 }
@@ -66,8 +66,7 @@ func (s *Service) saveRunner(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBot
 		return fmt.Errorf("%w: work changed during the Runner check; try again", ErrRunnerBusy)
 	}
 	if n > 0 {
-		// The native proof used the saved model. A combined change could make an
-		// eligible input incompatible with the target Runner (for example ACP).
+		// Do not change the model of input that is already waiting.
 		if old.ModelProvider != p.ModelProvider || old.ModelID != p.ModelID {
 			return fmt.Errorf("%w: change the Runner and model separately while input waits", ErrRunnerBusy)
 		}

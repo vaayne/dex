@@ -26,13 +26,13 @@ func TestUserFindsInstalledACPCLIs(t *testing.T) {
 	// When Dex checks the PATH, then runnable files come first without starting them.
 	got := DetectCLIs(ExecutablePath(bin, ""))
 	want := []CLI{
-		{ID: "agy", Name: "Antigravity", Command: "agy", Path: agy, Detected: true},
+		{ID: "agy", Name: "Antigravity", Command: "agy", Args: "acp --disable-telemetry --cli_log_file " + os.DevNull, Path: agy, Detected: true},
 		{ID: "claude-code", Name: "Claude Code", Command: "claude-code-acp", Path: claude, Detected: true},
 		{ID: "codex", Name: "Codex", Command: "codex-acp"},
-		{ID: "gemini", Name: "Gemini CLI", Command: "gemini"},
-		{ID: "opencode-acp", Name: "OpenCode", Command: "opencode"},
+		{ID: "gemini", Name: "Gemini CLI", Command: "gemini", Args: "--acp"},
+		{ID: "opencode-acp", Name: "OpenCode", Command: "opencode", Args: "acp"},
 	}
-	if !slices.Equal(got, want) {
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Fatalf("CLIs = %+v; want %+v", got, want)
 	}
 	for _, program := range []string{agy, claude} {

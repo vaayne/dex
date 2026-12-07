@@ -70,11 +70,20 @@ const taskSteps = new Map([
   ["task_review", { verb: "Review Task", done: "Reviewed Task" }],
 ]);
 
+// An ACP CLI can use the whole command as the tool title. The server adds the prefix.
+// Other CLI tools can also have a command argument, so compare it with the title.
+function runsCommand(tool: ToolItem) {
+  if (tool.name === "bash") return true;
+  const start = arg(tool, "command").trim().split("\n", 1)[0].slice(0, 200);
+
+  return tool.name.startsWith("ACP: ") && !!start && !arg(tool, "path") && tool.name.includes(start);
+}
+
 // The verb and the main argument of a step row. dex sends only the tool name and its arguments.
 export function describeTool(tool: ToolItem, memory?: string) {
   const path = arg(tool, "path");
 
-  if (tool.name === "bash") {
+  if (runsCommand(tool)) {
     const command = arg(tool, "command");
 
     return memory && command.includes(memory)
@@ -160,7 +169,7 @@ export function stepTitle(steps: Step[], memory?: string, thinking = false) {
   else if (n === 1)
     done =
       taskSteps.get(tools[0].name)?.done ??
-      (tools[0].name === "bash" ? "Ran a command" : `Used ${tools[0].name}`);
+      (runsCommand(tools[0]) ? "Ran a command" : `Used ${tools[0].name}`);
   else if (n) done = `Ran ${n} tools`;
 
   if (steps.some((step) => step.kind === "thinking"))
@@ -168,7 +177,8 @@ export function stepTitle(steps: Step[], memory?: string, thinking = false) {
 
   return {
     active: running
-      ? (taskSteps.get(running.name)?.verb ?? `Running ${running.name}`)
+      ? (taskSteps.get(running.name)?.verb ??
+        `Running ${running.name !== "bash" && runsCommand(running) ? "a command" : running.name}`)
       : thinking
         ? "Thinking"
         : undefined,

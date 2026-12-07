@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -15,54 +14,41 @@ import (
 	"github.com/recally-io/dex/internal/runner"
 )
 
-// ErrAcpRunner rejects ACP input on a Runner other than the provider's Runner.
-var ErrAcpRunner = errors.New("local ACP providers require the local Runner")
-
 // ErrAcpAction rejects actions that cannot start an ACP turn without a new message.
 var ErrAcpAction = errors.New("switch to an API model to continue or compact this session")
-
-type acpRunnerMismatchError string
-
-func (e acpRunnerMismatchError) Error() string { return string(e) }
-func (e acpRunnerMismatchError) Unwrap() error { return ErrAcpRunner }
 
 const acpNotRun = "Local ACP did not run this input."
 
 var errAcpNotRun = errors.New("ACP turn not claimed")
 
+var errAcpToolRunner = errors.New("this tool requires the CLI and Session to use the same Runner")
+
+func checkAcpToolRunner(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, cliRunner string) error {
+	bot, err := q.GetBot(ctx, conv.BotID)
+	if err != nil {
+		return err
+	}
+	if effectiveRunner(bot, conv.RunnerID) != cliRunner {
+		return errAcpToolRunner
+	}
+	return nil
+}
+
 func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session) (engine.Options, error) {
 	options := sessionOptions(bot, conv)
 	p, err := q.GetProvider(ctx, options.Model.Provider)
 	options.ACP = p.Api == "acp"
+	if options.ACP {
+		selected := cmp.Or(p.RunnerID, runner.LocalID)
+		if selected != options.RunnerID {
+			options.Cwd = ""
+		}
+		options.RunnerID = selected
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return options, err
-}
-
-func checkConfiguredAcpRunner(ctx context.Context, q *sqlc.Queries, options engine.Options) error {
-	if !options.ACP {
-		return nil
-	}
-	p, err := q.GetProvider(ctx, options.Model.Provider)
-	if err != nil {
-		return err
-	}
-	return checkAcpRunner(ctx, q, options.RunnerID, cmp.Or(p.RunnerID, runner.LocalID))
-}
-
-func checkAcpRunner(ctx context.Context, q *sqlc.Queries, selected, required string) error {
-	if selected == required {
-		return nil
-	}
-	if required == runner.LocalID {
-		return ErrAcpRunner
-	}
-	r, err := q.GetRunner(ctx, required)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	return acpRunnerMismatchError(fmt.Sprintf("ACP provider requires the Runner %s", cmp.Or(r.Name, required)))
 }
 
 type acpTurn struct {
@@ -193,52 +179,49 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if err != nil || provider.Api != "acp" {
 		return turn, cmp.Or(err, errAcpNotRun)
 	}
+	// The owner can delete a provider and add its ID again on another Runner while input waits.
+	if cmp.Or(provider.RunnerID, runner.LocalID) != target.RunnerID {
+		return turn, errAcpNotRun
+	}
 	var failure string
-	var pin engine.AcpBinding
 	var replace bool
-	if err := checkAcpRunner(ctx, s.q, target.RunnerID, cmp.Or(provider.RunnerID, runner.LocalID)); err != nil {
-		if !errors.Is(err, ErrAcpRunner) {
-			return turn, err
+	binding, err := s.q.GetAcpBinding(ctx, conv.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return turn, err
+	}
+	// Slow host and context reads stay outside the control writer. Only the
+	// active native task may claim this input, and it is the only binding writer.
+	pin, err := s.engine.PinAcpTurn(ctx, target.RunnerID, ref.BotID, target.Cwd)
+	if err != nil {
+		switch {
+		case binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
+			failure = engine.AcpPreviousProcess
+		case target.RunnerID == runner.LocalID:
+			failure = "The local ACP host or project directory is unavailable."
+		default:
+			failure = err.Error()
 		}
-		failure = err.Error()
 	} else {
-		binding, err := s.q.GetAcpBinding(ctx, conv.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		history, err := s.engine.AcpHistory(ctx, ref, request.InputID)
+		if err != nil {
 			return turn, err
 		}
-		// Slow host and context reads stay outside the control writer. Only the
-		// active native task may claim this input, and it is the only binding writer.
-		pin, err = s.engine.PinAcpTurn(ctx, target.RunnerID, ref.BotID, target.Cwd)
-		if err != nil {
-			switch {
-			case binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
-				failure = engine.AcpPreviousProcess
-			case target.RunnerID == runner.LocalID:
-				failure = "The local ACP host or project directory is unavailable."
-			default:
-				failure = err.Error()
-			}
-		} else {
-			history, err := s.engine.AcpHistory(ctx, ref, request.InputID)
-			if err != nil {
-				return turn, err
-			}
-			replace = !matchesAcpBinding(binding, target, pin) || !history.Continuous(binding.SeenTask)
-			switch {
-			case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
-				failure = engine.AcpPreviousProcess
-			case replace || binding.NeedsContext != 0:
-				turn.content = history.Prompt(request)
-			default:
-				turn.content = request.Text
-			}
-			if !replace {
-				pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
-				pin.CreationStarted = binding.CreationStarted != 0
-			}
+		replace = !matchesAcpBinding(binding, target, pin) || !history.Continuous(binding.SeenTask)
+		switch {
+		case replace && binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
+			failure = engine.AcpPreviousProcess
+		case replace || binding.NeedsContext != 0:
+			turn.content = history.Prompt(request)
+		default:
+			turn.content = request.Text
+		}
+		if !replace {
+			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
+			pin.CreationStarted = binding.CreationStarted != 0
 		}
 	}
-	pin.Command, pin.RunnerID = provider.Command, target.RunnerID
+	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
+	pin.RunnerID = target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions
 	turn.pin = pin
@@ -300,12 +283,12 @@ func (s *Service) AcpHandoffHint(ctx context.Context, c Session, botID string) b
 	if err != nil {
 		return false
 	}
-	providerID := bot.ModelProvider
-	if c.Settings.ModelID != "" {
-		providerID = c.Settings.Provider
+	conv, err := s.q.GetSession(ctx, c.ID)
+	if err != nil {
+		return false
 	}
-	provider, err := s.q.GetProvider(ctx, providerID)
-	if err != nil || provider.Api != "acp" {
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil || !options.ACP {
 		return false
 	}
 	binding, err := s.q.GetAcpBinding(ctx, c.ID)
@@ -316,7 +299,7 @@ func (s *Service) AcpHandoffHint(ctx context.Context, c Session, botID string) b
 	if err != nil {
 		return false
 	}
-	changedTarget := binding.ProviderID != provider.ID || binding.RunnerID != effectiveRunner(bot, c.RunnerID) || c.Cwd != history.LastProject()
+	changedTarget := binding.ProviderID != options.Model.Provider || binding.RunnerID != options.RunnerID || options.Cwd != history.LastProject()
 	return (changedTarget || !c.Busy && !history.Continuous(binding.SeenTask)) && history.HasContext()
 }
 

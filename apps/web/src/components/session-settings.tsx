@@ -23,6 +23,9 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
+// The Composer waits for this save. The model of a CLI provider selects the machine of the next message.
+export const sessionSettingsSaveKey = (sessionId: number) => ["patchSessionSettings", sessionId];
+
 // Task overrides apply from the next message. An unset field follows the bot.
 export function SessionSettings({
   session,
@@ -37,17 +40,29 @@ export function SessionSettings({
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
   const saving = useRef(false);
-  const [pending, setPending] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
-  const modes = settings.providers.find((p) => p.id === provider)?.acpModes ?? [];
-  const mode = modes.find(({ id }) => id === own.acpMode) ?? modes[0];
+  const cli = settings.providers.find((p) => p.id === provider && p.api === "acp");
+  const modes = cli?.acpModes ?? [];
+  const modeId = own.acpMode ?? "";
+  const showMode = modes.length > 0 || modeId !== "";
+  const modeName = modeId ? (modes.find(({ id }) => id === modeId)?.name ?? modeId) : "CLI default";
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
+  useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
+
+  const save = useMutation({
+    mutationKey: sessionSettingsSaveKey(session.id),
+    mutationFn: async (body: SessionSettingsInput) => {
+      await patchSessionSettings({ path: { botId, sessionId: session.id }, body, throwOnError: true });
+      await refreshSessions(botId);
+    },
+  });
+
+  const pending = save.isPending;
   const disabled = pending || session.readOnly;
-  useNativeBackOverlay(!!mode && modeOpen, () => setModeOpen(false));
 
   const saveMode = useMutation({
     mutationFn: (acpMode: string) => change({ acpMode }),
@@ -57,14 +72,11 @@ export function SessionSettings({
   async function change(next: SessionSettingsInput) {
     if (saving.current) throw new Error("Session settings are saving. Try again.");
     saving.current = true;
-    setPending(true);
 
     try {
-      await patchSessionSettings({ path: { botId, sessionId: session.id }, body: next, throwOnError: true });
-      await refreshSessions(botId);
+      await save.mutateAsync(next);
     } finally {
       saving.current = false;
-      setPending(false);
     }
   }
 
@@ -117,21 +129,24 @@ export function SessionSettings({
           </Button>
         }
       />
-      {mode ? (
+      {showMode ? (
         <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="sm" />}
             aria-label="Set ACP mode"
-            title={mode.name}
+            title={modeName}
             disabled={disabled}
             className="min-w-0 max-w-40 flex-initial gap-1 px-1.5"
           >
             <Shield className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="truncate">{mode.name}</span>
+            <span className="truncate">{modeName}</span>
             <ChevronDown aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
-            <DropdownMenuRadioGroup value={mode.id} onValueChange={(value) => saveMode.mutate(value)}>
+            <DropdownMenuRadioGroup value={modeId} onValueChange={(value) => saveMode.mutate(value)}>
+              <DropdownMenuRadioItem value="" closeOnClick>
+                CLI default
+              </DropdownMenuRadioItem>
               {modes.map(({ id, name, description }) => (
                 <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
                   <span className="flex min-w-0 flex-col gap-0.5">

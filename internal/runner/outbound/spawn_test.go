@@ -33,8 +33,23 @@ func TestUserStartsACPOnAnOutboundMachine(t *testing.T) {
 	if result, err := proc.Wait(); err != nil || !result.GroupGone || result.ExitCode != 7 {
 		t.Fatalf("spawn returned %+v, %v", result, err)
 	}
+	params := outbound.SpawnParams{Command: "/bin/true", Cwd: t.TempDir()}
+	if proc, err := client.Spawn(ctx, params); proc != nil || err == nil || !strings.Contains(err.Error(), "update the Dex server") {
+		t.Fatalf("Spawn without arguments set: %v, %v", proc, err)
+	}
+	params.Args = []string{}
+	noArgs, err := client.Spawn(ctx, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(noArgs.Stdout); err != nil || len(got) != 0 {
+		t.Fatalf("Spawn with no arguments: stdout = %q, %v", got, err)
+	}
+	if result, err := noArgs.Wait(); err != nil || result.ExitCode != 0 {
+		t.Fatalf("Spawn with no arguments: %+v, %v", result, err)
+	}
 	info := client.Info()
-	if !info.HasCapability(outbound.MethodSpawn) {
+	if !info.HasCapability(outbound.MethodSpawn) || !info.HasCapability(outbound.CapabilitySpawnArgs) {
 		t.Fatal("Ready does not advertise spawn")
 	}
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && info.AcpHostKey == "" {
@@ -251,16 +266,16 @@ func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 func makeCLI(t *testing.T, shell string) outbound.SpawnParams {
 	t.Helper()
 	dir := t.TempDir()
-	cli := filepath.Join(dir, "test-acp")
+	cli := filepath.Join(dir, "test-cli")
 	if err := os.Symlink("/bin/sh", cli); err != nil {
 		t.Fatal(err)
 	}
-	// Use the default ACP argument as a script name. Parallel forks can hold
+	// Pass the ACP argument as a script name. Parallel forks can hold
 	// a new executable open for writing and cause ETXTBSY.
 	if err := os.WriteFile(filepath.Join(dir, "acp"), []byte(shell+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return outbound.SpawnParams{Command: cli, Cwd: dir}
+	return outbound.SpawnParams{Command: cli, Cwd: dir, Args: []string{"acp"}}
 }
 
 func spawnCLI(ctx context.Context, t *testing.T, client *outbound.Client, shell string) *outbound.Process {

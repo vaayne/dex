@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { LocalCli, Provider, Settings } from "../api/generated/types.gen";
 import {
+  getSettingsOptions,
   getSettingsQueryKey,
   listRunnersOptions,
   setProviderMutation,
@@ -10,6 +11,7 @@ import { errorText, queryClient, refreshSettings } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Switch } from "./ui/switch";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
@@ -64,6 +66,28 @@ function slug(name: string) {
     .slice(0, 40);
 }
 
+function sameCli(p: Provider, cli: LocalCli, runnerId: string) {
+  const selected = p.runnerId === "local" ? "" : (p.runnerId ?? "");
+
+  return p.api === "acp" && selected === runnerId && (p.command === cli.command || p.command === cli.path);
+}
+
+function freeCliId(base: string, machine: string, fresh: Settings) {
+  const used = new Set([...fresh.providers, ...fresh.builtins].map((p) => p.id));
+
+  if (!used.has(base)) return base;
+
+  const prefix = `${base}-${slug(machine) || "machine"}`;
+  let id = prefix.slice(0, 40);
+
+  for (let n = 2; used.has(id); n++) {
+    const suffix = `-${n}`;
+    id = `${prefix.slice(0, 40 - suffix.length)}${suffix}`;
+  }
+
+  return id;
+}
+
 function urlError(raw: string) {
   try {
     const url = new URL(raw);
@@ -107,7 +131,9 @@ export function ProviderDialog({
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
-  const [runnerId, setRunnerId] = useState(initial?.runnerId ?? "");
+  const [args, setArgs] = useState(initial ? (initial.args ?? "") : "acp");
+  const [autoApprove, setAutoApprove] = useState(initial?.autoApprove ?? false);
+  const [runnerId, setRunnerId] = useState(initial?.runnerId === "local" ? "" : (initial?.runnerId ?? ""));
   const [key, setKey] = useState("");
   const [replace, setReplace] = useState(!initial?.keySet);
   // An empty saved list enables every model that the endpoint lists.
@@ -122,9 +148,9 @@ export function ProviderDialog({
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
   const selectedMachine = machines.find((item) => item.id === runnerId);
 
-  const detected = runnerId
-    ? (selectedMachine?.runner?.acpClis ?? [])
-    : settings.localClis.filter((cli) => cli.detected);
+  const detected = (runnerId ? (selectedMachine?.runner?.acpClis ?? []) : settings.localClis).filter(
+    (cli) => cli.detected,
+  );
 
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
   const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
@@ -199,37 +225,60 @@ export function ProviderDialog({
     if (kind === "acp") {
       const executable = cliCommand(command, id);
 
-      return commandError(executable) ? null : { api: "acp", command: executable, runnerId };
+      return commandError(executable)
+        ? null
+        : { api: "acp", command: executable, args: args.trim(), runnerId };
     }
 
     return urlError(url.trim())
       ? null
       : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, command, id, runnerId]);
+  }, [kind, existing?.id, api, url, key, command, args, id, runnerId]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
-  function addDetected(cli: LocalCli) {
-    // Keep the saved provider editable if model listing fails.
-    setName(cli.name);
-    setId(cli.id);
-    setCommand(cli.command);
-    setIdEdited(true);
-    setAllModels(true);
-    setModels([]);
-    setTried(false);
-    setListingError("");
-    save.mutate({
-      path: { providerId: cli.id },
-      body: { name: cli.name, api: "acp", command: cli.command, runnerId, models: [] },
-    });
-  }
+  const addDetected = useMutation({
+    mutationFn: async (cli: LocalCli) => {
+      const fresh = await queryClient.fetchQuery({ ...getSettingsOptions(), staleTime: 0 });
+
+      if (fresh.providers.some((p) => sameCli(p, cli, runnerId))) return;
+
+      const machine = selectedMachine?.name;
+      const detectedName = machine ? `${cli.name} · ${machine}` : cli.name;
+      const detectedId = freeCliId(cli.id, machine ?? "local", fresh);
+      const detectedArgs = fresh.localClis.find((preset) => preset.id === cli.id)?.args ?? "";
+
+      // Keep the saved provider editable if model listing fails.
+      setName(detectedName);
+      setId(detectedId);
+      setCommand(cli.command);
+      setArgs(detectedArgs);
+      setAutoApprove(false);
+      setIdEdited(true);
+      setAllModels(true);
+      setModels([]);
+      setTried(false);
+      setListingError("");
+      save.mutate({
+        path: { providerId: detectedId },
+        body: {
+          name: detectedName,
+          api: "acp",
+          command: cli.command,
+          args: detectedArgs,
+          runnerId,
+          models: [],
+        },
+      });
+    },
+    onError: (error) => notify(`Could not load providers. ${errorText(error)}`),
+  });
 
   function submit() {
     setTried(true);
     setListingError("");
 
-    if (!showForm || !valid || save.isPending) return;
+    if (!showForm || !valid || save.isPending || addDetected.isPending) return;
     save.mutate({
       path: { providerId: targetId },
       body:
@@ -238,7 +287,7 @@ export function ProviderDialog({
           : {
               name: name.trim(),
               ...(isAcp
-                ? { api: "acp", command: submittedCommand, runnerId }
+                ? { api: "acp", command: submittedCommand, args: args.trim(), autoApprove, runnerId }
                 : { api, baseUrl: url.trim(), apiKey: key.trim() }),
               models: allModels ? [] : models,
             },
@@ -297,12 +346,20 @@ export function ProviderDialog({
         ) : null}
 
         {isAcp ? (
-          <Field label="Runner">
-            {({ id: field }) => (
+          <Field
+            label="CLI Runner"
+            hint={
+              existing
+                ? "Add a new provider to use another Runner."
+                : "Dex lists models and runs the CLI here."
+            }
+          >
+            {({ id: field, describedBy }) => (
               <Select
                 id={field}
+                aria-describedby={describedBy}
                 value={runnerId}
-                disabled={save.isPending}
+                disabled={!!existing || save.isPending || addDetected.isPending}
                 onChange={(e) => {
                   setRunnerId(e.target.value);
                   setCustomOpen(undefined);
@@ -330,11 +387,11 @@ export function ProviderDialog({
                   className="w-full divide-y divide-border rounded-md border border-border"
                 >
                   {detected.map((cli) => {
-                    const taken = settings.providers.find((p) => p.id === cli.id);
-                    const added = !!taken && (taken.runnerId ?? "") === runnerId;
-                    // Quick add would move the saved provider to this Runner. Use the custom form with a new ID instead.
-                    const label = added ? "Added" : taken ? "ID in use" : "Add";
-                    const adding = save.isPending && save.variables?.path.providerId === cli.id;
+                    const added = settings.providers.some((p) => sameCli(p, cli, runnerId));
+                    const label = added ? "Added" : "Add";
+
+                    const adding =
+                      (addDetected.isPending || save.isPending) && addDetected.variables?.id === cli.id;
 
                     return (
                       <li key={cli.id} className="flex items-center gap-3 px-3 py-2">
@@ -352,8 +409,8 @@ export function ProviderDialog({
                           variant="secondary"
                           size="xs"
                           aria-label={`${label} ${cli.name}`}
-                          disabled={!!taken || save.isPending}
-                          onClick={() => addDetected(cli)}
+                          disabled={added || save.isPending || addDetected.isPending}
+                          onClick={() => addDetected.mutate(cli)}
                         >
                           {adding ? <Spinner /> : null}
                           {adding ? "Adding…" : label}
@@ -449,24 +506,55 @@ export function ProviderDialog({
               )}
             </div>
             {isAcp ? (
-              <Field
-                label="CLI command"
-                hint="Use an executable on the Runner PATH or an absolute path. The CLI uses the Runner account's permissions and login."
-                error={show("command")}
-              >
-                {({ id: field, describedBy, invalid }) => (
-                  <Input
-                    id={field}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    className="font-mono"
-                    placeholder="agy"
-                    spellCheck={false}
-                    value={command}
-                    onChange={(e) => setCommand(e.target.value)}
-                  />
-                )}
-              </Field>
+              <>
+                <Field
+                  label="CLI command"
+                  hint="Use an executable on each Runner's PATH or the same absolute path on each Runner. The CLI uses the Runner account's permissions and login."
+                  error={show("command")}
+                >
+                  {({ id: field, describedBy, invalid }) => (
+                    <Input
+                      id={field}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      className="font-mono"
+                      placeholder="agy"
+                      spellCheck={false}
+                      value={command}
+                      onChange={(e) => setCommand(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Arguments"
+                  hint="Optional. Separate arguments with spaces. Do not use quotes. Leave empty for no arguments."
+                >
+                  {({ id: field, describedBy }) => (
+                    <Input
+                      id={field}
+                      aria-describedby={describedBy}
+                      className="font-mono"
+                      spellCheck={false}
+                      value={args}
+                      onChange={(e) => setArgs(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Auto-approve CLI permissions"
+                  hint="When on, the CLI can run commands and edit files on the Runner without asking. This is outside Dex approvals."
+                >
+                  {({ id: field, describedBy }) => (
+                    <Switch
+                      id={field}
+                      aria-describedby={describedBy}
+                      checked={autoApprove}
+                      onCheckedChange={setAutoApprove}
+                      disabled={save.isPending}
+                    />
+                  )}
+                </Field>
+              </>
             ) : (
               <>
                 <Field label="API" hint={existing ? undefined : notes.get(api)}>

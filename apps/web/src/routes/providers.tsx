@@ -206,8 +206,10 @@ function ProviderCard({
   const rows: [string, ReactNode][] = [];
 
   if (isAcp) {
-    rows.push(["Runner", p.runnerId ? (machine?.name ?? p.runnerId) : "Local"]);
+    rows.push(["CLI Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
     rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
+
+    if (p.args) rows.push(["Arguments", <Mono key="a">{p.args}</Mono>]);
   } else {
     rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
 
@@ -283,7 +285,12 @@ function ProviderCard({
                       name: p.name,
                       models: p.models,
                       ...(isAcp
-                        ? { command: p.command, runnerId: p.runnerId ?? "" }
+                        ? {
+                            command: p.command,
+                            args: p.args,
+                            autoApprove: p.autoApprove,
+                            runnerId: p.runnerId ?? "",
+                          }
                         : { baseUrl: p.baseUrl, apiKey: "" }),
                     },
                   })

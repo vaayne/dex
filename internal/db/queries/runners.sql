@@ -21,7 +21,13 @@ DELETE FROM runners
 WHERE runners.id = @id
   AND NOT EXISTS (
       SELECT 1 FROM bots WHERE bots.runner_id = runners.id AND bots.archived_at IS NULL
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'acp'
   );
+
+-- name: RunnerHasAcpProviders :one
+SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'acp');
 
 -- name: ListActiveBotsByRunner :many
 SELECT id, name FROM bots

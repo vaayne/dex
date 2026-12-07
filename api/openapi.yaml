@@ -1897,7 +1897,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: patchSessionSettings
-      description: Updates the supplied settings for the next message. A bound ACP session cannot change providers.
+      description: Updates the supplied settings for the next message. The Session Runner does not change.
       requestBody:
         required: true
         content:
@@ -4721,6 +4721,10 @@ components:
         id: { type: string }
         name: { type: string }
         command: { type: string }
+        args: {
+          type: string,
+          description: Preset startup arguments. Empty means no arguments.,
+        }
         path:
           type: string
           description: Absolute executable path on the Runner, if found.
@@ -5046,9 +5050,17 @@ components:
           type: string,
           description: Executable for an ACP provider.,
         }
+        args: {
+          type: string,
+          description: Space-separated ACP startup arguments. Empty means no arguments.,
+        }
+        autoApprove: {
+          type: boolean,
+          description: Grant one-time CLI permission requests during turns.,
+        }
         runnerId: {
           type: string,
-          description: Runner for an ACP provider. Empty selects Local.,
+          description: Runner that lists models and runs this CLI. Empty selects Local.,
         }
         keySet: { type: boolean }
         models:
@@ -5076,9 +5088,17 @@ components:
           type: string,
           description: Executable for an ACP provider.,
         }
+        args: {
+          type: string,
+          description: Space-separated ACP startup arguments. Empty means no arguments.,
+        }
+        autoApprove: {
+          type: boolean,
+          description: Grant one-time CLI permission requests during turns.,
+        }
         runnerId: {
           type: string,
-          description: Runner for an ACP provider. Empty selects Local.,
+          description: Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.,
         }
         apiKey:
           type: string
@@ -5102,6 +5122,10 @@ components:
         command: {
           type: string,
           description: Executable for an ACP provider.,
+        }
+        args: {
+          type: string,
+          description: Space-separated ACP startup arguments. Empty means no arguments.,
         }
         runnerId: {
           type: string,

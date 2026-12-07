@@ -1,16 +1,136 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
 import type { ProviderInput, ProviderModelsInput } from "../src/api/generated/types.gen";
-import { createBot, createRunner, deleteProvider, deleteRunner } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  createRunner,
+  deleteProvider,
+  deleteRunner,
+  getSettings,
+  issueRunnerCode,
+  listRunners,
+  setProvider,
+} from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
 
-test("the owner selects a Machine for a CLI provider and sees it again when editing", async ({
+const exec = promisify(execFile);
+
+test("the owner adds the same CLI on two Machines", async ({ app, browser, screen }) => {
+  await app.open("/settings/providers");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+  const dir = await mkdtemp(join(tmpdir(), "dex-machines-e2e-"));
+  const agents: ChildProcess[] = [];
+  const runnerIds: string[] = [];
+
+  try {
+    const agent = join(dir, "dex-agent");
+    const cwd = fileURLToPath(new URL("../../..", import.meta.url));
+    const shell = join(dir, "login-shell");
+    const bin = fileURLToPath(new URL("./fixtures/bin", import.meta.url));
+    await exec("go", ["build", "-o", agent, "./cmd/dex-agent"], { cwd });
+    await writeFile(shell, `#!/bin/sh\nprintf '__DEX_LOGIN_ENV__PATH=%s\\0' "$PATH"\n`, { mode: 0o700 });
+
+    async function addProvider(label: string) {
+      const name = `${label} ${Date.now()}`;
+      const state = join(dir, label);
+      await mkdir(state, { mode: 0o700 });
+
+      const { data: machine } = await createRunner({
+        client,
+        body: { kind: "runner", name },
+        throwOnError: true,
+      });
+
+      const path = { runnerId: machine.id };
+      runnerIds.push(machine.id);
+
+      const { data: pairing } = await issueRunnerCode({ client, path, throwOnError: true });
+
+      const env = {
+        ...process.env,
+        HOME: state,
+        SHELL: shell,
+        PATH: [bin, process.env.PATH].join(delimiter),
+      };
+
+      await exec(
+        agent,
+        ["enroll", "-url", origin, "-id", machine.id, "-code", pairing.code, "-state", state],
+        { env },
+      );
+      agents.push(spawn(agent, ["run", "-no-auto-update", "-state", state], { env, stdio: "ignore" }));
+      await expect
+        .poll(async () => {
+          const { data } = await listRunners({ client, throwOnError: true });
+
+          return data.runners.find((runner) => runner.id === machine.id)?.runner?.online;
+        })
+        .toBe(true);
+
+      await screen.getByRole("button", "Add provider", { exact: true }).tap();
+      const dialog = screen.getByRole("dialog", "Add provider");
+      await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+      await dialog.getByLabel("CLI Runner", { exact: true }).selectOption({ value: machine.id });
+      await dialog.getByRole("button", "Add Antigravity", { exact: true }).tap();
+      await expect(dialog).toHaveCount(0);
+      const { data: settings } = await getSettings({ client, throwOnError: true });
+      const saved = settings.providers.filter((p) => p.runnerId === machine.id && p.command === "agy");
+      expect(saved.map((p) => [p.name, p.args])).toEqual([
+        [`Antigravity · ${name}`, "acp --disable-telemetry --cli_log_file /dev/null"],
+      ]);
+
+      return { providerId: saved[0]?.id, runnerId: machine.id };
+    }
+
+    const laptop = await addProvider("Laptop");
+    const desktop = await addProvider("Desktop");
+    expect(laptop.providerId).not.toBe(desktop.providerId);
+    await screen.getByRole("button", "Add provider", { exact: true }).tap();
+    const dialog = screen.getByRole("dialog", "Add provider");
+    await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+
+    async function checkAdded(id: string) {
+      await dialog.getByLabel("CLI Runner", { exact: true }).selectOption({ value: id });
+      await expect(dialog.getByRole("button", "Added Antigravity", { exact: true })).toBeDisabled();
+    }
+
+    await checkAdded(laptop.runnerId);
+    await checkAdded(desktop.runnerId);
+  } finally {
+    await Promise.all(
+      agents.map(async (agent) => {
+        if (agent.exitCode === null && agent.signalCode === null) {
+          const exited = once(agent, "exit");
+          agent.kill();
+          await exited;
+        }
+      }),
+    );
+
+    const { data: settings } = await getSettings({ client, throwOnError: true });
+    const saved = settings.providers.filter((p) => p.runnerId && runnerIds.includes(p.runnerId));
+    await Promise.all(
+      saved.map((p) => deleteProvider({ client, path: { providerId: p.id }, throwOnError: true })),
+    );
+    await Promise.all(
+      runnerIds.map((id) => deleteRunner({ client, path: { runnerId: id }, throwOnError: true })),
+    );
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the owner keeps the CLI Runner and options when retrying a listing", async ({
   app,
   browser,
   screen,
@@ -43,7 +163,7 @@ test("the owner selects a Machine for a CLI provider and sees it again when edit
     await screen.getByRole("button", "Add provider", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add provider");
     await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
-    const runner = dialog.getByLabel("Runner", { exact: true });
+    const runner = dialog.getByLabel("CLI Runner", { exact: true });
     await expect(runner).toHaveValue("");
     await expect(dialog.getByRole("option", "Build Machine (Offline)", { exact: true })).toHaveCount(1);
     const detected = dialog.getByRole("list", "Detected CLIs");
@@ -53,18 +173,44 @@ test("the owner selects a Machine for a CLI provider and sees it again when edit
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
     await dialog.getByLabel("CLI command", { exact: true }).fill(command);
+    const args = "--stdio --fixture";
+    await dialog.getByLabel("Arguments", { exact: true }).fill(args);
+    const autoApprove = dialog.getByRole("switch", "Auto-approve CLI permissions");
+    await expect(autoApprove).toHaveAttribute("aria-checked", "false");
+    await autoApprove.tap();
     await dialog.getByRole("button", "Load models").tap();
     await dialog.getByRole("button", "Save provider").tap();
 
     // Then both requests target the Machine. The server saves the provider even when listing fails.
     await expect.poll(() => previews[0]?.runnerId).toBe(machine.id);
+    await expect.poll(() => previews[0]?.args).toBe(args);
     await expect.poll(() => saves[0]?.runnerId).toBe(machine.id);
+    await expect.poll(() => saves[0]?.args).toBe(args);
+    await expect.poll(() => saves[0]?.autoApprove).toBe(true);
     const edit = screen.getByRole("dialog", `Edit ${name}`);
     await expect(edit.getByText("Saved. Model listing failed.")).toBeVisible();
     await edit.getByRole("button", "Close", { exact: true }).tap();
     await expect(screen.getByText("Build Machine", { exact: true })).toBeVisible();
+    await screen.getByRole("button", "Retry listing", { exact: true }).tap();
+    await expect.poll(() => saves[1]?.args).toBe(args);
+    await expect.poll(() => saves[1]?.autoApprove).toBe(true);
     await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
-    await expect(edit.getByLabel("Runner", { exact: true })).toHaveValue(machine.id);
+    const savedRunner = edit.getByLabel("CLI Runner", { exact: true });
+    await expect(savedRunner).toHaveValue(machine.id);
+    await expect(savedRunner).toBeDisabled();
+    await expect(edit.getByLabel("Arguments", { exact: true })).toHaveValue(args);
+    await expect(edit.getByRole("switch", "Auto-approve CLI permissions")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await edit.getByRole("button", "Cancel", { exact: true }).tap();
+
+    // The Runner cannot be removed while a CLI provider uses it.
+    await app.open("/settings/runners");
+    await screen.getByRole("button", "Remove Build Machine", { exact: true }).tap();
+    const remove = screen.getByRole("dialog", "Remove Build Machine?");
+    await expect(remove.getByText("Remove the CLI providers that use this Machine first.")).toBeVisible();
+    await expect(remove.getByRole("button", "Remove Runner", { exact: true })).toBeDisabled();
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });
     await deleteRunner({ client, path: { runnerId: machine.id }, throwOnError: true });
@@ -76,7 +222,9 @@ test("the owner changes CLI models and switches to an API model in one session",
   browser,
   screen,
 }) => {
-  const name = `Browser ACP fixture ${Date.now()}`;
+  const run = Date.now();
+  const providerId = `browser-acp-${run}`;
+  const name = `Browser ACP fixture ${run}`;
 
   // Given Antigravity is on the host PATH, the owner can add it without entering any fields.
   await app.open("/settings");
@@ -106,7 +254,9 @@ test("the owner changes CLI models and switches to an API model in one session",
   await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
   await dialog.getByRole("button", "Add custom CLI", { exact: true }).tap();
   await expect(cli).toHaveValue("");
+  await expect(dialog.getByLabel("Arguments", { exact: true })).toHaveValue("acp");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("API key", { exact: true })).toHaveCount(0);
   await cli.fill("./acp-cli");
@@ -143,7 +293,7 @@ test("the owner changes CLI models and switches to an API model in one session",
   try {
     await app.open(`/b/${bot.id}/sessions`);
     await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "New session", { exact: true }).tap();
+    await screen.getByRole("menuitem", "New isolated session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const project = screen.getByRole("dialog", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");
@@ -160,7 +310,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
 
     const mode = screen.getByRole("button", "Set ACP mode");
-    await expect(mode).toContainText("Default");
+    await expect(mode).toContainText("CLI default");
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
     await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
@@ -173,17 +323,38 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
     ).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    await screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true }).tap();
+    const notes = screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true });
+    await notes.tap();
     await screen.getByRole("button", "Completed ACP: Check notes notes.txt", { exact: true }).tap();
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
-    // Then the owner can change options without changing the provider or losing the CLI session.
+    // The draft cannot go to the old model while the new model is saving.
+    const patchArrived = Promise.withResolvers<void>();
+    const releasePatch = Promise.withResolvers<void>();
+    await browser.route(`**/api/bots/${bot.id}/sessions/*/settings`, async (route) => {
+      if (route.request.method === "PATCH") {
+        patchArrived.resolve();
+        await releasePatch.promise;
+      }
+
+      await route.continue();
+    });
+    await composer.fill("ACP turn two");
     await picker.tap();
     await expect(screen.getByRole("navigation", "Model providers")).toBeVisible();
     await expect(screen.getByRole("option", /^Use default/)).toBeVisible();
     await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
-    await screen.getByRole("option", "Model B", { exact: true }).tap();
+
+    try {
+      await screen.getByRole("option", "Model B", { exact: true }).tap();
+      await patchArrived.promise;
+      await expect(send).toBeDisabled();
+    } finally {
+      releasePatch.resolve();
+    }
+
     await expect(picker).toContainText("Model B");
+    await expect(send).toBeEnabled();
     const thinking = screen.getByRole("region", "Thinking level");
     await expect(thinking.getByRole("button", "Low", { exact: true })).toBeVisible();
     await expect(thinking.getByRole("button", "Medium", { exact: true })).toHaveCount(0);
@@ -191,21 +362,38 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(picker).toContainText("High");
     await screen.getByRole("combobox", "Search models").press("Escape");
     await mode.tap();
-    await expect(screen.getByRole("menuitemradio", /^Default/)).toHaveAttribute("aria-checked", "true");
+    const cliDefault = screen.getByRole("menuitemradio", "CLI default", { exact: true });
+    await expect(cliDefault).toHaveAttribute("aria-checked", "true");
     const auto = screen.getByRole("menuitemradio", /^Auto/);
     await expect(auto).toContainText("Apply changes automatically");
     await auto.tap();
     await expect(auto).toHaveCount(0);
     await expect(mode).toContainText("Auto");
 
-    await composer.fill("ACP turn two");
     await send.tap();
     await expect(
       screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
     ).toBeVisible();
 
-    // Switch to an API model and back on the same Session URL.
+    // The owner can clear a saved mode after the CLI stops listing modes.
     const url = await browser.url();
+    await setProvider({
+      client,
+      path: { providerId },
+      body: { name, api: "acp", command, args: "--no-modes" },
+      throwOnError: true,
+    });
+    await app.open(url);
+    await expect(mode).toContainText("auto");
+    await mode.tap();
+    await expect(auto).toHaveCount(0);
+    await cliDefault.tap();
+    await expect(mode).toHaveCount(0);
+    await app.open(url);
+    await expect(picker).toContainText("Model B");
+    await expect(mode).toHaveCount(0);
+
+    // Switch to an API model and back on the same Session URL.
     await picker.tap();
     await screen
       .getByRole("navigation", "Model providers")
@@ -228,6 +416,24 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("The next message starts a new CLI session with this conversation as context."),
     ).toBeVisible();
     await expect(browser).toHaveURL(url);
+
+    // A long command or CLI title wraps inside its row on a phone.
+    await browser.setViewport({ width: 390, height: 844 });
+    await notes.tap();
+    await screen.getByRole("button", "Completed · Ran 2 tools", { exact: true }).tap();
+    await expect(screen.getByRole("button", /^Completed ACP: Fetch 0+/)).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate(() =>
+          [...document.querySelectorAll("[data-tool] > button")].map(
+            (row) =>
+              row.scrollWidth <= row.clientWidth &&
+              [...row.children].every((part) => part.getBoundingClientRect().width > 0),
+          ),
+        ),
+      )
+      .toEqual([true, true, true]);
+    await expect(screen.getByRole("button", /^Completed Run printf 0+$/)).toBeVisible();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

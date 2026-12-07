@@ -1325,6 +1325,10 @@ export type LocalCli = {
     name: string;
     command: string;
     /**
+     * Preset startup arguments. Empty means no arguments.
+     */
+    args?: string;
+    /**
      * Absolute executable path on the Runner, if found.
      */
     path?: string;
@@ -1574,7 +1578,15 @@ export type Provider = {
      */
     command?: string;
     /**
-     * Runner for an ACP provider. Empty selects Local.
+     * Space-separated ACP startup arguments. Empty means no arguments.
+     */
+    args?: string;
+    /**
+     * Grant one-time CLI permission requests during turns.
+     */
+    autoApprove?: boolean;
+    /**
+     * Runner that lists models and runs this CLI. Empty selects Local.
      */
     runnerId?: string;
     keySet: boolean;
@@ -1602,7 +1614,15 @@ export type ProviderInput = {
      */
     command?: string;
     /**
-     * Runner for an ACP provider. Empty selects Local.
+     * Space-separated ACP startup arguments. Empty means no arguments.
+     */
+    args?: string;
+    /**
+     * Grant one-time CLI permission requests during turns.
+     */
+    autoApprove?: boolean;
+    /**
+     * Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.
      */
     runnerId?: string;
     /**
@@ -1630,6 +1650,10 @@ export type ProviderModelsInput = {
      * Executable for an ACP provider.
      */
     command?: string;
+    /**
+     * Space-separated ACP startup arguments. Empty means no arguments.
+     */
+    args?: string;
     /**
      * Runner for an ACP probe. Empty selects Local.
      */

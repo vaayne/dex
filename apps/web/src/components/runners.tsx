@@ -7,6 +7,7 @@ import {
   discoverSshConfigOptions,
   forgetRunnerHostKeyMutation,
   getHealthOptions,
+  getSettingsOptions,
   revokeRunnerMutation,
   listBotsOptions,
   listTaskExecutionsOptions,
@@ -463,6 +464,10 @@ function DeleteRunnerDialog({
   const [targetEnvId, setTargetEnvId] = useState("");
   const current = users.length > 0;
   const names = users.map((bot) => bot.name).join(", ");
+  const machine = env.kind === "runner";
+  const settings = useQuery({ ...getSettingsOptions(), enabled: machine, staleTime: 0 });
+  const hasProviders = settings.data?.providers.some((p) => p.api === "acp" && p.runnerId === env.id);
+  const canRemove = !machine || (settings.isSuccess && !settings.isFetching && !hasProviders);
 
   const remove = useMutation({
     ...deleteRunnerMutation(),
@@ -482,6 +487,8 @@ function DeleteRunnerDialog({
   const pending = reassign.isPending || remove.isPending;
 
   async function confirm() {
+    if (!canRemove) return;
+
     if (current && !reassign.isSuccess) await reassign.mutateAsync();
     await remove.mutateAsync({ path: { runnerId: env.id } });
     onClose();
@@ -491,14 +498,21 @@ function DeleteRunnerDialog({
   return (
     <Confirm
       title={`Remove ${env.name}?`}
-      description="dex deletes this Runner configuration."
+      description={
+        hasProviders
+          ? "Remove the CLI providers that use this Machine first."
+          : settings.isFetching && machine
+            ? "Checking which providers use this Runner."
+            : "Dex deletes this Runner configuration."
+      }
       confirmLabel={current ? "Reassign bots and remove" : "Remove Runner"}
       pending={pending}
-      error={reassign.error ?? remove.error}
+      disabled={!canRemove}
+      error={reassign.error ?? remove.error ?? (machine ? settings.error : null)}
       onCancel={onClose}
       onConfirm={() => void confirm().catch(() => {})}
     >
-      {current ? (
+      {current && canRemove ? (
         <div className="flex flex-col gap-3 rounded-md bg-orange-tint p-3">
           <p className="text-sm font-medium text-foreground">
             {names} {users.length === 1 ? "uses" : "use"} this Runner now.

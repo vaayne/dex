@@ -1750,10 +1750,12 @@ type ItemEventType string
 
 // LocalCLI defines model for LocalCLI.
 type LocalCLI struct {
-	Command  string `json:"command"`
-	Detected bool   `json:"detected"`
-	Id       string `json:"id"`
-	Name     string `json:"name"`
+	// Args Preset startup arguments. Empty means no arguments.
+	Args     *string `json:"args,omitempty"`
+	Command  string  `json:"command"`
+	Detected bool    `json:"detected"`
+	Id       string  `json:"id"`
+	Name     string  `json:"name"`
 
 	// Path Absolute executable path on the Runner, if found.
 	Path *string `json:"path,omitempty"`
@@ -2131,8 +2133,14 @@ type Provider struct {
 	AcpModes *[]ACPMode `json:"acpModes,omitempty"`
 
 	// Api Empty for a built-in provider.
-	Api     string `json:"api"`
-	BaseUrl string `json:"baseUrl"`
+	Api string `json:"api"`
+
+	// Args Space-separated ACP startup arguments. Empty means no arguments.
+	Args *string `json:"args,omitempty"`
+
+	// AutoApprove Grant one-time CLI permission requests during turns.
+	AutoApprove *bool  `json:"autoApprove,omitempty"`
+	BaseUrl     string `json:"baseUrl"`
 
 	// Command Executable for an ACP provider.
 	Command *string `json:"command,omitempty"`
@@ -2149,7 +2157,7 @@ type Provider struct {
 	Models []string `json:"models"`
 	Name   string   `json:"name"`
 
-	// RunnerId Runner for an ACP provider. Empty selects Local.
+	// RunnerId Runner that lists models and runs this CLI. Empty selects Local.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
@@ -2165,8 +2173,14 @@ type ProviderInput struct {
 	Api string `json:"api"`
 
 	// ApiKey Write-only. Empty keeps the saved key.
-	ApiKey  *string `json:"apiKey,omitempty"`
-	BaseUrl *string `json:"baseUrl,omitempty"`
+	ApiKey *string `json:"apiKey,omitempty"`
+
+	// Args Space-separated ACP startup arguments. Empty means no arguments.
+	Args *string `json:"args,omitempty"`
+
+	// AutoApprove Grant one-time CLI permission requests during turns.
+	AutoApprove *bool   `json:"autoApprove,omitempty"`
+	BaseUrl     *string `json:"baseUrl,omitempty"`
 
 	// Command Executable for an ACP provider.
 	Command *string `json:"command,omitempty"`
@@ -2175,7 +2189,7 @@ type ProviderInput struct {
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
 
-	// RunnerId Runner for an ACP provider. Empty selects Local.
+	// RunnerId Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
@@ -2196,6 +2210,9 @@ type ProviderModelsInput struct {
 
 	// ApiKey Write-only.
 	ApiKey *string `json:"apiKey,omitempty"`
+
+	// Args Space-separated ACP startup arguments. Empty means no arguments.
+	Args *string `json:"args,omitempty"`
 
 	// BaseUrl Required for HTTP providers.
 	BaseUrl *string `json:"baseUrl,omitempty"`

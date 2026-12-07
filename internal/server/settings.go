@@ -34,7 +34,7 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 func localCLIViews(clis []acpproc.CLI) []api.LocalCLI {
 	out := make([]api.LocalCLI, len(clis))
 	for i, cli := range clis {
-		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Path: optional(cli.Path), Detected: cli.Detected}
+		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Args: optional(cli.Args), Path: optional(cli.Path), Detected: cli.Detected}
 	}
 	return out
 }
@@ -79,7 +79,10 @@ func onePasswordView(o settings.OnePassword) api.OnePassword {
 func providerView(p settings.Provider) api.Provider {
 	out := api.Provider{
 		Id: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
-		Command: optional(p.Command), RunnerId: optional(p.RunnerID), ModelCount: &p.ModelCount, Error: optional(p.Error),
+		Command: optional(p.Command), Args: optional(p.Args), RunnerId: optional(p.RunnerID), ModelCount: &p.ModelCount, Error: optional(p.Error),
+	}
+	if p.API == "acp" {
+		out.AutoApprove = new(p.AutoApprove)
 	}
 	if len(p.ACPModes) > 0 {
 		out.AcpModes = &p.ACPModes
@@ -94,7 +97,8 @@ func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObj
 	b := req.Body
 	p, err := h.Settings.SetProvider(ctx, settings.Provider{
 		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
-		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), RunnerID: deref(b.RunnerId), Models: derefSlice(b.Models),
+		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), Args: deref(b.Args),
+		AutoApprove: b.AutoApprove != nil && *b.AutoApprove, RunnerID: deref(b.RunnerId), Models: derefSlice(b.Models),
 	})
 	if err != nil {
 		return nil, err

@@ -340,7 +340,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await sessionsItem.click();
   await expect(browser).toHaveURL("/b/default/sessions");
   await botMenu.click();
-  await screen.getByRole("menuitem", "New session").click();
+  await screen.getByRole("menuitem", "New isolated session").click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const project = screen.getByRole("dialog", "Project directory");
   await expect(project).toBeVisible();

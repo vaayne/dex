@@ -53,9 +53,6 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	if command == "" {
-		return "", false, nil
-	}
 
 	resolved, err := envs.loaded.Vault.CommandEnv(env, injectVault)
 	if err != nil {

@@ -261,7 +261,7 @@ func TestUserCannotSwitchRunnerDuringFirstAdmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	called := false
-	err = r.service.ChangeDefaultRunner(ctx, "bot", runner.LocalID, func(map[string]bool) error {
+	err = r.service.ChangeDefaultRunner(ctx, "bot", func(map[string]bool) error {
 		called = true
 		return nil
 	})

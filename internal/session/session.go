@@ -433,9 +433,6 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err != nil {
 			return 0, err
 		}
-		if err := checkConfiguredAcpRunner(ctx, q, options); err != nil {
-			return 0, err
-		}
 		if options.ACP {
 			if len(m.Attachments) != 0 {
 				return 0, fmt.Errorf("%w: ACP sessions currently accept plain text only", engine.ErrInvalidInput)
@@ -1032,7 +1029,7 @@ func (s *Service) recordAdmission(ctx context.Context, q *sqlc.Queries, id strin
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) || errors.Is(err, ErrAcpRunner) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err

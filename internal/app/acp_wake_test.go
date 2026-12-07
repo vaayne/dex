@@ -222,6 +222,50 @@ func TestUserReceivesAcpMonitorWakeFromItsBoundProject(t *testing.T) {
 	}
 }
 
+func TestUserGetsAnAcpReminderWhenTheSessionRunnerIsOffline(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: 100 * time.Millisecond})
+	registerAcpProvider(t, d)
+	machine := addMachine(t, d, "Offline Machine")
+	workspace := filepath.Join(dir, "agents", "default", "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release := holdAcpMCP(t, workspace)
+	id := newMachineACPSession(t, d, machine.envID, "")
+	first := d.send(t, id, "Set a reminder")
+	client := connectAcpMCP(t, awaitAcpMCP(t, workspace, "resume"))
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"process_start", map[string]any{"command": "printf process"}},
+		{"monitor_set", map[string]any{"delaySeconds": 300, "prompt": "Check", "checkCommand": "printf check"}},
+		{"set_project", map[string]any{"path": workspace}},
+	} {
+		result := callAcpTool(t, client, call.name, call.args)
+		if !result.IsError || !strings.Contains(acpMCPText(t, result), "requires the CLI and Session to use the same Runner") {
+			t.Fatalf("%s: %s", call.name, acpMCPText(t, result))
+		}
+	}
+	result := callAcpTool(t, client, "monitor_set", map[string]any{"delaySeconds": 300, "prompt": "Reminder fixture"})
+	var info session.MonitorInfo
+	text := acpMCPText(t, result)
+	if result.IsError || json.Unmarshal([]byte(text), &info) != nil || info.ID == "" {
+		t.Fatalf("monitor_set: %s", text)
+	}
+	monitorID := strings.TrimPrefix(info.ID, "schedule-")
+	if _, err := controlWriteDB(t, dir).ExecContext(t.Context(), "UPDATE monitors SET due_at = ? WHERE id = ?", time.Now().UnixMilli(), monitorID); err != nil {
+		t.Fatal(err)
+	}
+	finishAcpMCP(t, release, d, first)
+	if wake := awaitAcpInputs(t, workspace, 2)[1]; !strings.Contains(wake.text, "Reminder fixture") {
+		t.Fatalf("unexpected reminder: %+v", wake)
+	}
+	finishAcpMCP(t, release, d, "monitor:"+monitorID+":1")
+}
+
 func TestUserGetsCoalescedBoardWakeAfterAcpFollowUp(t *testing.T) {
 	t.Parallel()
 	// Given Main is busy on an ACP turn.

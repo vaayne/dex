@@ -78,32 +78,46 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## Local ACP CLI providers
 
-In **Settings → Providers → Add provider**, select **Local CLI**. Set **Runner**
-to **Local** or an Outbound Machine. The Runner controls where Dex loads models
-and runs the CLI. An Outbound Machine needs a `dex-agent` with the `spawn`
+In **Settings → Providers → Add provider**, select **Local CLI**. Set **CLI
+Runner** to **Local** or an Outbound Machine. Dex lists models and runs the
+CLI on this Runner. An Outbound Machine needs a `dex-agent` with the `spawn`
 capability. SSH and E2B do not support ACP.
 
 The settings API accepts `runnerId` for a custom ACP provider and for
-**Load models**. An empty ID selects Local.
+**Load models**. An empty ID selects Local. A saved CLI provider cannot change
+its Runner. Add a provider for each machine that runs the CLI. Before you
+remove a Machine, remove the CLI providers that use it.
 
 Dex lists known CLIs on the selected Runner's PATH without starting them.
-Select **Add** next to an installed CLI to save it and list its models.
-An Outbound Machine reports its CLIs when the agent connects, so a CLI installed
+Select **Add** next to an installed CLI to save it and list its models. Dex
+includes the Machine name and selects an unused provider ID. **Added** applies
+only to the selected Runner. An Outbound Machine reports its CLIs when the agent connects, so a CLI installed
 later appears after the agent reconnects.
 
 For an unlisted CLI, use **Add custom CLI** or enter the command if the field is
 already visible. Enter a trusted executable name from the Runner's PATH or an
 absolute path on the Runner. Do not include spaces or arguments.
 
-Dex uses the CLI's ACP startup command. For an unlisted CLI it uses the
-`acp` subcommand. The CLI uses the Runner account's permissions and CLI login.
-On a Machine, the agent resolves the command on the account's login PATH.
-Dex does not send environment variables. Dex does not use a shell, base URL,
-or API key.
+Quick add saves the preset arguments. A new custom CLI starts with `acp` in
+**Arguments**. Dex uses only the saved arguments. Leave the field empty for no
+arguments. Separate arguments with spaces. Dex does not parse quotes or run a
+shell. The settings API accepts `args` on save and for **Load models**. A Machine
+needs the `spawn-args` capability even if the CLI takes no arguments.
+
+The Copilot, Cursor, Qwen, Kimi, Auggie, Cline, Droid, Kilo, Amp, Pi, and Mistral
+Vibe presets come from the [public ACP registry](https://agentclientprotocol.com/get-started/registry).
+These presets are not tested through Dex. Dex does not detect `goose` because
+the database migration tool uses that name. You can add an ACP CLI called
+`goose` as a custom CLI.
+
+The CLI uses the Runner account's permissions and login. On a Machine, the
+agent resolves the command on the account's login PATH. Dex does not send
+environment variables. ACP does not use a base URL or API key.
 
 Select **Load models** to check the CLI. Dex requires ACP v2 with session
-support or ACP v1 with `session/resume`. For example, `claude-agent-acp`
-0.114.1-preview.1 supports ACP v2, and `agy` 1.5.24 supports ACP v1 with resume.
+support or ACP v1 with `session/resume` or `loadSession: true`. For example,
+`claude-agent-acp` 0.114.1-preview.1 supports ACP v2, and `agy` 1.5.24 supports
+ACP v1 with resume.
 If the CLI does not meet these requirements, update the CLI or its ACP adapter.
 Update the command under the same provider ID to keep existing Session
 bindings. Automatic detection does not change a saved command. A CLI session
@@ -116,34 +130,42 @@ session and reports no model option. If the CLI requires login, log in on the
 Runner and try **Load models** again. On Local, you can register explicit model
 IDs without discovery. On a Machine, explicit IDs filter the discovered models.
 At startup, Dex gives the Machine up to 10 seconds to connect before it
-reports the Runner as offline. If the Machine connects after that, use
-**Load models** and save the provider to refresh the catalog.
+reports the Runner as offline. If the Runner is offline when Dex loads the
+catalog, its models are not available. If the Machine connects after that,
+use **Retry listing** to refresh the catalog.
 
-Main, separate Web Sessions, channel input to Main, and child Sessions can
-use an ACP model. Automation Sessions can also use one. The Session's effective
-Runner must match the provider's Runner. If the Session has no project, Dex
-uses the Bot's workspace. For Local, the path is
-`<data dir>/agents/<bot-id>/workspace`. For a Machine, the path is
-`workspaces/<bot-id>/workspace` next to the workspace that the agent reports.
+ACP turns run on the CLI provider's Runner. API tools use the Session's Runner.
+Changing models does not change the Session Runner or project. When the two
+Runners differ, the CLI uses the Bot workspace on its Runner. When they match,
+the CLI uses the Session project if it has one. An Automation still checks its
+configured or bound Session Runner for availability before it submits input.
 
 A Dex Session keeps one CLI session at a time. Dex starts a new CLI process
 for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
 including on the first turn. Dex sends the prompt only when the CLI session is
 `idle`. With ACP v1, Dex uses `session/new` options on the first turn. It calls
-`session/resume` on later turns and does not wait for a state update.
-Dex does not request history replay. If the CLI loses a session or cannot
-confirm an answer, send a new message to start another CLI session. If the
-CLI requires login, log in on its Runner first. An offline Machine blocks
-its ACP turns.
+`session/resume` on later turns if the CLI supports it. Otherwise Dex calls
+`session/load`. Dex ignores history replay. If the response has no configuration
+options, Dex uses the last configuration update for that session. ACP v1
+requires the CLI to finish history replay before it responds. If it sends
+history after that response, Dex cannot distinguish late history from new turn
+output.
+If the CLI loses a session or cannot confirm an answer, send a new message to
+start another CLI session. If the CLI requires login, log in on its Runner
+first. An offline Machine blocks its ACP turns.
 
 Use the model picker to change the model, provider, or thinking level. If the
-provider reports modes, use the mode menu to select one. Dex saves changes
-at once. A running or queued ACP message keeps the settings it had when Dex
-admitted it. An input that switches between ACP providers or between ACP and
-an API model waits for native work to end. One follow-up can wait in the native
-queue while the CLI runs. ACP does not support steering an active turn. If the
-CLI lists a model or mode option, it must offer the selected value before Dex
-sends the prompt. An unavailable thinking level does not block the prompt.
+provider reports modes, use the mode menu to select one. Select **CLI default**
+to clear the saved choice. The menu stays available if the provider no longer
+reports a saved mode. Dex saves changes at once. A running or queued ACP message
+keeps the model and mode settings that Dex used at admission. Dex reads the
+command, arguments, and permission setting when it claims the turn. An input
+that switches between ACP providers or between ACP and an API model waits for
+native work to end. One follow-up can wait in the native queue while the CLI
+runs. ACP does not support steering an active turn. If the selected model or
+mode is not available to the CLI, Dex does not send the prompt.
+A CLI without a model option can use the `default` model.
+An unavailable thinking level does not block the prompt.
 
 A new provider, host, project, or context boundary can start a new CLI
 session. Dex sends up to 64 KiB of earlier context with the next message.
@@ -182,18 +204,20 @@ status and any output it supplies. Tool cards do not show ACP v1 diff paths.
 The Session transcript keeps these steps after the turn. Dex limits reply text
 and thinking to 256 KiB each per turn. It limits tool input and output to 32 KiB
 each.
-For local `claude-agent-acp` and `claude-code-acp`, Dex sends a tool deny list
-on `session/new` and `session/resume`. The list covers Claude's delegation,
-schedule, background, worktree, cross-project, notification, and host-specific
-workflow tools. Dex also appends the Bot's own instructions and a short note
-about Dex tools to the Claude Code preset. It does not add project `AGENTS.md`
-or other Dex prompt sections. Dex saves the Bot instructions with the input at
-admission. Changed instructions apply when a new CLI session starts. Resuming
-an existing CLI session does not replace its instructions.
+For `claude-agent-acp` and `claude-code-acp` on Local or a Machine, Dex sends
+a tool deny list during session setup. The list blocks schedule, background,
+worktree, cross-project, notification, and host-specific workflow tools. If Dex
+gives the CLI its MCP tools, the list also blocks Claude's delegation tools
+and `TaskStop`. Otherwise those tools remain available. The CLI process ends
+with the turn. Use Dex `process_start` for background work when Dex tools are
+available. Without Dex tools, do not start background work.
 
-Claude keeps its own settings. Its built-in file, shell, and search tools
-remain available. Use Dex `process_start` for background work because the CLI
-process ends with the turn.
+Dex appends the Bot instructions and a note about these limits to the Claude
+Code preset. It does not add project `AGENTS.md` or other Dex prompt sections.
+Dex saves the Bot instructions with the input at admission. Changed
+instructions apply when a new CLI session starts. Resuming an existing CLI
+session does not replace its instructions. Claude keeps its own settings and
+its built-in file, shell, and search tools.
 
 The Dex server gives local CLIs a `dex` MCP server for the current turn.
 Claude can call its tools as `mcp__dex__<tool>`.
@@ -224,15 +248,21 @@ The local MCP server supports these tools when the native selection permits them
   turn's frozen project as its default. An absolute `cwd` sets the directory
   directly. A relative `cwd` resolves from the frozen project. A Monitor check
   command requires the Session's current Runner and project to match the turn.
-  Use the canonical project path without symbolic links.
+  Use the canonical project path without symbolic links. `process_start` and
+  `set_project` also require the same Runner. A Monitor without a command does
+  not need to open the Session Runner.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its
 response is lost. MCP writes do not have exactly-once delivery. Do not retry a
 write automatically. If the outcome is unknown, check the stored object or
 receipt before you call the tool again.
 
-Dex still denies ACP permission requests and ends the turn. This exchange is
-separate from the Dex Owner approval for an MCP tool call.
+By default, Dex denies ACP permission requests and ends the turn. If the
+Owner enables **Auto-approve CLI permissions** (`autoApprove`), Dex selects the
+first `allow_once` option and continues the turn. If the CLI offers no such
+option, Dex denies the request. Model discovery always denies these requests.
+This setting lets the CLI run commands and edit files on the Runner without
+asking. It does not change Dex Owner approvals for MCP tool calls.
 
 The following tools and runtimes are outside the local MCP catalog:
 
@@ -783,11 +813,12 @@ work opens a fresh sandbox in the same selected Runner; old files do not
 carry over.
 Automations support explicit overrides for Local and SSH Machines only.
 
-A web session sets `runnerId` before its first message with
-`PUT /api/bots/{botId}/sessions/{sessionId}/runner`. A started session returns 409.
-`POST /api/bots/{botId}/runner/reset` resets an idle bot's E2B Sandbox.
-`session_new` takes `runnerId`. If omitted, a child of the same bot uses the
-parent's Runner. A child of another bot uses that bot's Runner. `runner_list`
+Set `runnerId` before the first message with
+`PUT /api/bots/{botId}/sessions/{sessionId}/runner`. A started Session returns
+409. An empty value follows the Bot.
+`POST /api/bots/{botId}/runner/reset` resets an idle Bot's E2B Sandbox.
+`session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
+parent's Runner. A child of another Bot uses that Bot's Runner. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with
 the bot's default first. The stored kind `runner` identifies an Outbound
 Machine that connects through `dex-agent`. An offline Machine remains listed. The tool includes

@@ -93,12 +93,15 @@ type ExecResult struct {
 const maxSpawnChunk = 32 << 10
 
 const CodeProcessRunning = "process-running"
+const CapabilitySpawnArgs = "spawn-args"
 
 type SpawnParams struct {
 	Identity
 	Command    string `json:"command"`
 	Cwd        string `json:"cwd"`
 	BlockGroup int    `json:"blockGroup,omitzero"`
+	// An empty list supplies no arguments. The agent rejects nil.
+	Args []string `json:"args,omitzero"`
 }
 
 type AcpGroupParams struct {

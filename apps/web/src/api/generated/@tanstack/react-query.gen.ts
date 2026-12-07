@@ -1705,7 +1705,7 @@ export const setSessionProjectMutation = (options?: Partial<Options<SetSessionPr
 };
 
 /**
- * Updates the supplied settings for the next message. A bound ACP session cannot change providers.
+ * Updates the supplied settings for the next message. The Session Runner does not change.
  */
 export const patchSessionSettingsMutation = (options?: Partial<Options<PatchSessionSettingsData>>): UseMutationOptions<PatchSessionSettingsResponse, PatchSessionSettingsError, Options<PatchSessionSettingsData>> => {
     const mutationOptions: UseMutationOptions<PatchSessionSettingsResponse, PatchSessionSettingsError, Options<PatchSessionSettingsData>> = {

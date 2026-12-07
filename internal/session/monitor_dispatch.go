@@ -71,6 +71,9 @@ func (s *Service) fireMonitor(ctx context.Context, id string) error {
 	if target.ID == 0 {
 		return nil
 	} // already settled in the writer
+	if row.CheckCommand == "" {
+		return s.finishMonitor(ctx, row, monitorResult{})
+	}
 
 	var env map[string]string
 	if err := json.Unmarshal([]byte(row.CheckEnv), &env); err != nil {

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,7 +42,7 @@ type localAcpLauncher struct {
 
 func (l localAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
 	p, err := acpproc.Start(ctx, acpproc.Spec{
-		Program: l.program, Args: acpproc.Args(l.program), Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+		Program: l.program, Args: strings.Fields(binding.Args), Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
 	})
 	if err != nil {
 		return acpProcess{}, err
@@ -64,7 +65,16 @@ func (a *Bots) localAcpLauncher(binding AcpBinding) (localAcpLauncher, error) {
 	return localAcpLauncher{program: program, env: env}, nil
 }
 
-type remoteAcpLauncher struct{ client *outbound.Client }
+type remoteAcpLauncher struct {
+	client  *outbound.Client
+	runners *runner.Runners
+	id      string
+}
+
+func (l *remoteAcpLauncher) updateError(ctx context.Context) error {
+	name, err := l.runners.Name(ctx, l.id)
+	return &privateError{message: fmt.Sprintf("Update dex-agent on %s to use ACP", cmp.Or(name, l.id)), cause: err}
+}
 
 func (c *Catalog) remoteAcpLauncher(ctx context.Context, id string) (*remoteAcpLauncher, error) {
 	if c.acpRunners == nil {
@@ -78,18 +88,15 @@ func (c *Catalog) remoteAcpLauncher(ctx context.Context, id string) (*remoteAcpL
 	if err != nil {
 		return nil, &privateError{message: acpRunnerOffline, cause: err}
 	}
+	launcher := &remoteAcpLauncher{client: client, runners: c.acpRunners, id: id}
 	info := client.Info()
 	if !info.HasCapability(outbound.MethodSpawn) {
-		name, err := c.acpRunners.Name(ctx, id)
-		if err != nil {
-			return nil, &privateError{message: "Update dex-agent on " + id + " to use ACP", cause: err}
-		}
-		return nil, &privateError{message: fmt.Sprintf("Update dex-agent on %s to use ACP", name)}
+		return nil, launcher.updateError(ctx)
 	}
 	if info.AcpHostKey == "" {
 		return nil, &privateError{message: "The Runner cannot identify its ACP host"}
 	}
-	return &remoteAcpLauncher{client: client}, nil
+	return launcher, nil
 }
 
 // AcpProcessGone checks a recorded process on its original host. Failure to reach or
@@ -189,7 +196,16 @@ func (a *Bots) verifyRemoteAcpTurn(ctx context.Context, binding AcpBinding) (*re
 }
 
 func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
-	p, err := l.client.Spawn(ctx, outbound.SpawnParams{Command: binding.Command, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup})
+	if !l.client.Info().HasCapability(outbound.CapabilitySpawnArgs) {
+		return acpProcess{}, l.updateError(ctx)
+	}
+	args := strings.Fields(binding.Args)
+	if args == nil {
+		args = []string{}
+	}
+	p, err := l.client.Spawn(ctx, outbound.SpawnParams{
+		Command: binding.Command, Args: args, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup,
+	})
 	if err != nil {
 		return acpProcess{}, err
 	}
@@ -203,6 +219,9 @@ func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpP
 }
 
 func remoteAcpStartFailure(err error) string {
+	if failure, ok := errors.AsType[*privateError](err); ok {
+		return failure.Error()
+	}
 	if failure, ok := errors.AsType[*env.FileError](err); ok && failure.Code == outbound.CodeProcessRunning {
 		return AcpPreviousProcess
 	}
