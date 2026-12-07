@@ -9,6 +9,40 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
+func TestUserGetsAReplacementAcpSessionAfterUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Given a confirmed CLI session before the input anchor migration.
+	if _, err := provider.UpTo(ctx, 20261207031956); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
+INSERT INTO sessions (id, bot_id, channel_key, created_at) VALUES (1, 'bot', 'main', 1);
+INSERT INTO acp_bindings (session_id, provider_id, host_key, external_id, creation_started, process_group, seen_task, needs_context)
+VALUES (1, 'cli', 'host', 'confirmed', 1, 123, 456, 0);
+`); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next turn needs a handoff. It must still check the old group before launch.
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskBoardRows(t, conn, `SELECT json_array(external_id, process_group, seen_input) FROM acp_bindings`, `["confirmed",123,0]`)
+	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('acp_bindings') WHERE name IN ('seen_task', 'needs_context')`)
+}
+
 func TestUserKeepsACPArgumentsAcrossUpgrade(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

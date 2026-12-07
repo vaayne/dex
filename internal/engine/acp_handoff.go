@@ -21,7 +21,8 @@ const (
 
 // AcpHistory is the effective context immediately before an ACP input.
 type AcpHistory struct {
-	view durable.ContextView
+	view   durable.ContextView
+	missed bool
 }
 
 func (a *Bots) AcpHistory(ctx context.Context, ref Ref, before int64) (AcpHistory, error) {
@@ -51,37 +52,32 @@ func (a *Bots) AcpHistory(ctx context.Context, ref Ref, before int64) (AcpHistor
 	return AcpHistory{view: view}, nil
 }
 
-// Continuous is true only when the CLI's last confirmed answer ends the effective context.
-func (h AcpHistory) Continuous(seenTask int64) bool {
-	if seenTask == 0 {
-		return false
+// Since returns the context the bound CLI has not seen. A new context head
+// invalidates the anchor even if compaction kept the input.
+func (h AcpHistory) Since(seenInput int64) (AcpHistory, bool) {
+	if seenInput == 0 || (h.view.Head != nil && int64(h.view.Head.Id) > seenInput) {
+		return AcpHistory{}, false
 	}
 	for i, entry := range slices.Backward(h.view.Entries) {
 		if entry.Kind == durable.ResetEntry.Kind || entry.Kind == durable.CompactionEntry.Kind {
-			return false
+			break
 		}
-		messages := h.view.Contributions[i]
-		if len(messages) == 0 {
-			continue
+		if int64(entry.Id) == seenInput {
+			h.view.Entries, h.view.Contributions = h.view.Entries[i+1:], h.view.Contributions[i+1:]
+			h.missed = true
+			return h, true
 		}
-		answer, ok := messages[0].(ai.AssistantMessage)
-		if len(messages) == 1 && ok && answer.API == "acp" && answer.StopReason == ai.StopReasonStop && entry.ByTaskId != nil && int64(*entry.ByTaskId) == seenTask {
-			// PiG places the head first in the view, even when it was appended after a kept answer.
-			return h.view.Head == nil || h.view.Head.Id <= entry.Id
-		}
-		return false
 	}
-	return false
+	return AcpHistory{}, false
 }
 
-// LastProject returns the saved project selection, before host canonicalization.
+// LastProject returns the last ACP project selection, before host canonicalization.
 func (h AcpHistory) LastProject() string {
 	for _, entry := range slices.Backward(h.view.Entries) {
 		if isDexInputEntry(entry.Kind) {
 			if target := metadata(entry.Data).ACP; target != nil {
 				return target.Cwd
 			}
-			break
 		}
 	}
 	return ""
@@ -90,7 +86,7 @@ func (h AcpHistory) LastProject() string {
 // HasContext reports whether a replacement can carry earlier messages.
 func (h AcpHistory) HasContext() bool { return len(h.lines()) != 0 }
 
-// Prompt adds the effective transcript to the first input of a new CLI session.
+// Prompt adds earlier context to a new input.
 func (h AcpHistory) Prompt(request AcpRequest) string {
 	lines := h.lines()
 	if len(lines) == 0 {
@@ -223,6 +219,10 @@ func (h AcpHistory) lines() []handoffLine {
 					}
 				}
 			case ai.AssistantMessage:
+				// Only the anchored turn can add an effective ACP answer to this binding.
+				if h.missed && msg.API == "acp" {
+					continue
+				}
 				var text strings.Builder
 				for _, block := range msg.Content {
 					if block, ok := block.(ai.TextContent); ok {

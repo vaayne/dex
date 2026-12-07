@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner/outbound"
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -238,14 +239,27 @@ func TestUserResumesAcpSessionOnAMachine(t *testing.T) {
 		}
 	}
 
-	// When the agent reconnects, the next turn resumes the same CLI session.
+	// When the Machine disconnects mid-turn, it kills the process and Dex never resends the input.
+	interrupted := d.send(t, id, "hold-disconnect")
+	pid := filepath.Join(workspace, "hold-disconnect.pid")
+	waitTaskFile(t, pid)
 	m.disconnect()
+	m.waitOnline(d, false)
+	waitTaskPIDGone(t, pid)
+	waitACPFailure(t, d, interrupted, engine.AcpUnknownOutcome)
+	offline := d.send(t, id, "offline input")
+	waitACPFailure(t, d, offline, engine.AcpPreviousProcess)
 	m.connect(d)
-	d.send(t, id, "second")
-	w.until(t, "resumed reply", answered("loaded: second"))
-	log, err := os.ReadFile(filepath.Join(workspace, "acp-prompts"))
-	if err != nil || string(log) != "first\nsecond\n" {
-		t.Fatalf("Machine workspace prompts: %q, %v", log, err)
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": interrupted, "text": "hold-disconnect"}, nil, http.StatusAccepted)
+
+	// Then the next input resumes the same CLI and adds the input Dex could not send.
+	d.send(t, id, "after reconnect")
+	w.until(t, "resumed reply", answered("loaded: Context from earlier in this Dex session:\nUser: offline input\n\nUser message:\nafter reconnect"))
+	d.send(t, id, "one more")
+	w.until(t, "missing input was sent only once", answered("loaded: one more"))
+	log := awaitAcpInputs(t, workspace, 4)
+	if len(log) != 4 || log[0].session != log[3].session || log[1].text != "hold-disconnect" {
+		t.Fatalf("Machine workspace prompts: %+v", log)
 	}
 }
 

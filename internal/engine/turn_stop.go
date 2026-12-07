@@ -209,7 +209,7 @@ func (a *Bots) stopTask(ctx context.Context, ref Ref, c harness.Conversation, id
 		}
 		for _, item := range inbox.Items {
 			if item.Mode == harness.InboxFollowUp || item.Mode == harness.InboxSteer {
-				request := fmt.Sprintf("dex:stop:resume:%d", id)
+				request := stopResumePrefix + strconv.FormatInt(int64(id), 10)
 				_, err = c.Admit(tx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &request})
 				return nil, err
 			}

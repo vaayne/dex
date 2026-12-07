@@ -150,9 +150,20 @@ options, Dex uses the last configuration update for that session. ACP v1
 requires the CLI to finish history replay before it responds. If it sends
 history after that response, Dex cannot distinguish late history from new turn
 output.
-If the CLI loses a session or cannot confirm an answer, send a new message to
-start another CLI session. If the CLI requires login, log in on its Runner
-first. An offline Machine blocks its ACP turns.
+After Stop, a failed prompt, a disconnect, or a restart, the next new message
+resumes the same CLI session when possible. Dex sends any history that the CLI
+missed as context for the new message. Dex records the input just before it
+sends the prompt. If ACP v2 rejects the prompt without inserting it, Dex restores
+the earlier input record.
+
+If the CLI rejects resume or load for a reason other than login, Dex makes one
+replacement session with the full handoff before it sends the prompt. If the
+CLI is busy or its process ends during resume, Dex reports the failure and
+replaces the session on the next message. If the CLI requires login, log in on
+its Runner first. An offline Machine blocks its ACP turns.
+
+After the upgrade to input records, each existing binding gets one replacement
+CLI session with a handoff.
 
 Use the model picker to change the model, provider, or thinking level. If the
 provider reports modes, use the mode menu to select one. Select **CLI default**
@@ -178,10 +189,11 @@ require an API model. The Runner of a started Session cannot change.
 Dex saves the CLI process group before it sends requests. On a Machine, Dex
 keeps the group record if the agent cannot confirm that the group is gone. Dex
 blocks the next CLI launch if that process group still exists. Dex does not
-signal a saved group because the system can reuse its ID. On a Machine,
-Dex uses one connection for each turn. If that connection ends, Dex does not
-reattach to the CLI. If the outcome of an earlier prompt is unknown, Dex does
-not replay it. Check the project before sending a new message.
+signal a saved group because the system can reuse its ID. A new turn waits for
+Dex to clean up the previous turn in the same Session. On a Machine, Dex uses
+one connection for each turn. If the connection ends, the Machine kills the
+CLI. Dex does not reattach to it. Dex does not replay a submission or continue
+without a new message. Check the project if the prompt outcome is unknown.
 
 With ACP v2, Dex waits for the CLI to accept the prompt and for the session to
 return to `idle` from `running` or `requires_action`. The order of the two
@@ -190,8 +202,14 @@ and contains the stop reason. Only the `end_turn` stop reason indicates success.
 A different or missing stop reason causes the turn to fail.
 If a prompt returns an RPC error on ACP v2, Dex reports that the CLI did not
 insert the prompt. On ACP v1, Dex reports an unknown outcome. Dex also reports
-an unknown outcome if the connection ends or the 30-minute timeout expires
-before it can confirm the prompt outcome.
+an unknown outcome if the connection ends before it can confirm the result.
+
+Dex stops a turn if the CLI sends no output line for 30 minutes. An active
+turn has no total time limit. On Stop or at the idle limit, Dex revokes access
+to its MCP tools at once. If Dex sent a prompt, it sends `session/cancel` and
+gives the CLI up to 3 seconds to finish before it kills the process group.
+Dex denies permission requests during this time. If Dex did not send a prompt,
+it kills the group at once. Model discovery still has a 10-second limit.
 
 ACP accepts plain text inputs, including Task wakes, Process and Monitor wakes,
 and child results. Each placed input starts one CLI turn. A Task wake waits

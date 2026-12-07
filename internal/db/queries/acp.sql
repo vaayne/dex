@@ -7,11 +7,12 @@ SELECT * FROM acp_bindings WHERE session_id = ?;
 -- name: DeleteAcpBinding :exec
 DELETE FROM acp_bindings WHERE session_id = ?;
 
--- name: InvalidateAcpCursor :execrows
-UPDATE acp_bindings SET seen_task = 0 WHERE session_id = ?;
+-- name: SetAcpSeenInput :execrows
+UPDATE acp_bindings SET seen_input = @seen_input WHERE session_id = @session_id;
 
--- name: ConfirmAcpCursor :execrows
-UPDATE acp_bindings SET seen_task = @seen_task, needs_context = 0 WHERE session_id = @session_id;
+-- name: ReplaceAcpSession :execrows
+UPDATE acp_bindings SET external_id = NULL, seen_input = 0, creation_started = 0
+WHERE session_id = @session_id AND external_id = @external_id;
 
 -- name: ClaimAcpCreation :execrows
 UPDATE acp_bindings SET creation_started = 1 WHERE session_id = ? AND creation_started = 0;

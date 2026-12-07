@@ -59,7 +59,7 @@ type Config struct {
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
 	FakeModel bool
-	// AcpTimeout limits one local CLI turn. Zero uses the engine default.
+	// AcpTimeout limits CLI idle time. Zero uses the engine default.
 	AcpTimeout time.Duration
 	// AcpMCPURL is the local server endpoint for ACP tools. An embedded App has no endpoint.
 	AcpMCPURL string
@@ -243,7 +243,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	gate := toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions })
 	var acpMCP *engine.AcpMCP
 	if cfg.AcpMCPURL != "" {
-		acpMCP, err = engine.NewAcpMCP(cfg.AcpMCPURL, cfg.AcpTimeout, gate)
+		acpMCP, err = engine.NewAcpMCP(cfg.AcpMCPURL, gate)
 		if err != nil {
 			cancel()
 			jobs.Close()
