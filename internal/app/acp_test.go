@@ -1,10 +1,8 @@
 package app_test
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,14 +12,12 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/runner/runnertest"
 )
 
@@ -74,7 +70,6 @@ while IFS= read -r request; do
         options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]'
       fi
       if [ -f acp-no-options ]; then options='[]'; fi
-      if [ -f acp-hold-resume ]; then IFS= read -r ignored; exit 1; fi
       state=idle
       if [ "$phase" = loaded ]; then
         if [ -f acp-forgot-session ]; then
@@ -154,20 +149,6 @@ while IFS= read -r request; do
           # Keep stdin open without ending the turn.
           IFS= read -r ignored
           exit 1 ;;
-        rpc-error|hold-rpc-error|hold-rpc-cancel)
-          code=-32603
-          if [ "$text" != rpc-error ]; then
-            IFS= read -r cancel
-            case "$cancel" in *'"method":"session/cancel"'*) ;; *) exit 1 ;; esac
-            if [ "$text" = hold-rpc-cancel ]; then code=-32800; fi
-          fi
-          printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":"private: timeout"}}\n' "$next" "$code"
-          continue ;;
-        hold-terminal)
-          IFS= read -r cancel
-          case "$cancel" in *'"method":"session/cancel"'*) ;; *) exit 1 ;; esac
-          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"max_tokens"}'
-          continue ;;
         hold-cancel)
           printf '%s\n' "$$" > "$text.pid"
           IFS= read -r cancel
@@ -263,12 +244,9 @@ func TestUserCannotAutoApproveAcpModelDiscoveryPermissions(t *testing.T) {
 }
 
 func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
+	t.Parallel()
 	// Given an ACP CLI that waits for the subscriber at two points in the turn.
-	logs := sysops.NewLogBuffer(300)
-	old := slog.Default()
-	slog.SetDefault(slog.New(sysops.TeeHandler(slog.DiscardHandler, logs)))
-	t.Cleanup(func() { slog.SetDefault(old) })
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 5 * time.Second})
+	d := startDex(t, t.TempDir(), "")
 	registerAcpProvider(t, d)
 	project := t.TempDir()
 	gate := filepath.Join(project, "acp-release")
@@ -291,7 +269,7 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 	w := d.watch(t, session.Id)
 
 	// When the user sends a prompt, SSE shows the CLI's partial reply and running tool.
-	id := d.send(t, session.Id, "stream")
+	d.send(t, session.Id, "stream")
 	w.until(t, "live ACP reply and running tool", func(tr *transcript) bool {
 		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
 			return it.Kind == "assistant" && it.Text == "Found "
@@ -299,21 +277,6 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 			return it.Kind == "tool" && it.Status == "running" && it.Output == "Inspecting. Still working"
 		})
 	})
-	// Dex logs the completed write while the CLI still waits at the first gate.
-	digest := sha256.Sum256([]byte(id))
-	correlation := fmt.Sprintf("session=%d request_hash=%x protocol=2", session.Id, digest[:16])
-	writes := 0
-	for _, entry := range logs.Entries(0) {
-		if entry.Message == "ACP prompt written" {
-			if entry.Attrs != correlation {
-				t.Fatalf("ACP prompt write log: %q; want %q", entry.Attrs, correlation)
-			}
-			writes++
-		}
-	}
-	if writes != 1 {
-		t.Fatalf("ACP prompt write logs during the turn: %d; want 1", writes)
-	}
 	advance()
 	w.until(t, "live ACP reply and completed tool", func(tr *transcript) bool {
 		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
@@ -328,15 +291,6 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 	w.until(t, "confirmed ACP answer", answered("Found a note."))
 	var page engine.History
 	d.must(t, http.MethodGet, path+"/history?before=9007199254740991", nil, &page)
-	writes = 0
-	for _, entry := range logs.Entries(0) {
-		if entry.Message == "ACP prompt written" {
-			writes++
-		}
-	}
-	if writes != 1 {
-		t.Fatalf("ACP prompt write logs after the turn: %d; want 1", writes)
-	}
 	if !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
 		return it.Kind == "thinking" && it.Text == "Inspecting the project"
 	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
@@ -822,108 +776,6 @@ func TestUserCanContinueAfterAcpResumeFails(t *testing.T) {
 	}
 }
 
-func TestUserSeesAcpIdleTimeoutBeforePromptWrite(t *testing.T) {
-	t.Parallel()
-	// Given a Local CLI that does not answer the session resume request.
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
-	registerAcpProvider(t, d)
-	project := t.TempDir()
-	writeFile(t, filepath.Join(project, "acp-hold-resume"), "")
-	sessionID := newMachineACPSession(t, d, "", project)
-
-	// When startup goes idle, Dex can say that it did not send the prompt.
-	id := d.send(t, sessionID, "unsent")
-	waitACPFailure(t, d, id, "ACP idle deadline reached: Dex received no output line from the CLI for 2 seconds. Dex did not send this prompt.")
-	if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected no CLI prompt, got %v", err)
-	}
-}
-
-func TestUserSeesConfirmedAcpFailureAtIdleLimit(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, text, failure string }{
-		{"rejection", "hold-reject", "The CLI rejected the ACP prompt. The prompt was not inserted."},
-		{"terminal", "hold-terminal", `The ACP turn ended with stop reason "max_tokens".`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			// Given a CLI that reports a definite failure during the idle cancellation window.
-			d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
-			registerAcpProvider(t, d)
-			id := newMachineACPSession(t, d, "", t.TempDir())
-
-			// When the deadline causes a cancel, Dex keeps the reported failure.
-			waitACPFailure(t, d, d.send(t, id, tc.text), tc.failure)
-		})
-	}
-}
-
-func TestUserSeesAcpPromptRPCErrorWithoutReplay(t *testing.T) {
-	const rpcFailure = "The CLI returned an error for the prompt. Earlier work may have changed the project. Check the project before sending a new message."
-	for _, tc := range []struct {
-		name, text, failure, outcome string
-		v1                           bool
-	}{
-		{"v1", "rpc-error", rpcFailure, "rpc_failed", true},
-		{"v1-idle-cancel", "hold-rpc-cancel", fixtureACPIdleTimeout, "idle_timeout", true},
-		{"v2-accepted-at-idle-limit", "hold-rpc-error", rpcFailure, "rpc_failed", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			// Given a CLI that returns a prompt RPC error with private text.
-			logs := sysops.NewLogBuffer(300)
-			old := slog.Default()
-			slog.SetDefault(slog.New(sysops.TeeHandler(slog.DiscardHandler, logs)))
-			t.Cleanup(func() { slog.SetDefault(old) })
-			d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
-			fixture := acpSessionCLI
-			if tc.v1 {
-				fixture = strings.NewReplacer(
-					`"protocolVersion":2,"capabilities":{"session":{}}`, `"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}`,
-					`      printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"`, "",
-					`      update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;`,
-					`      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next" ;;`,
-				).Replace(fixture)
-			}
-			program := filepath.Join(t.TempDir(), "fixture-cli")
-			if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			d.must(t, http.MethodPut, acpSettingsPath, api.ProviderInput{Api: "acp", Command: &program, Args: new("acp")}, nil)
-			project := t.TempDir()
-			sessionID := newMachineACPSession(t, d, "", project)
-
-			// When the prompt fails, the transcript has only the fixed message.
-			id := d.send(t, sessionID, tc.text)
-			w := d.watch(t, sessionID)
-			w.until(t, "settled ACP error", func(tr *transcript) bool { return !tr.running && lastItem(tr).Kind == "error" })
-			if got := lastItem(&w.tr).Reason; got != tc.failure {
-				t.Fatalf("ACP error: %q; want %q", got, tc.failure)
-			}
-			waitACPFailure(t, d, id, tc.failure)
-
-			// Then repeating the request does not start another turn or replay the prompt.
-			d.must(t, http.MethodPost, sessionPath(sessionID, "messages"), map[string]string{"id": id, "text": tc.text}, nil, http.StatusAccepted)
-			d.send(t, sessionID, "next")
-			w.until(t, "next reply without replay or missed context", answered("loaded: next"))
-			wire := awaitAcpInputs(t, project, 2)
-			if len(wire) != 2 || wire[0].text != tc.text || wire[1].text != "next" || wire[0].session != wire[1].session {
-				t.Fatalf("ACP prompts: %+v", wire)
-			}
-			digest := sha256.Sum256([]byte(id))
-			correlation := fmt.Sprintf("request_hash=%x", digest[:16])
-			var attempts []string
-			for _, entry := range logs.Entries(0) {
-				if entry.Message == "ACP turn" && strings.Contains(entry.Attrs, correlation) {
-					attempts = append(attempts, entry.Attrs)
-				}
-			}
-			if len(attempts) != 1 || !strings.Contains(attempts[0], "outcome="+tc.outcome) || strings.Contains(attempts[0], "private") {
-				t.Fatalf("expected one native ACP attempt with outcome %s: %v", tc.outcome, attempts)
-			}
-		})
-	}
-}
-
 func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
 	t.Parallel()
 	// Given the first Main turn is active without a partial answer.
@@ -942,7 +794,7 @@ func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release.Close()
-	stopped := d.send(t, id, "hold-cancel")
+	d.send(t, id, "hold-cancel")
 	pid := filepath.Join(project, "hold-cancel.pid")
 	waitTaskFile(t, pid)
 	w := d.watch(t, id)
@@ -962,7 +814,6 @@ func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
 
 	// Then the queued input waits for cleanup and resumes the same session.
 	w.until(t, "queued input resumes in the original CLI", answered("loaded: queued next"))
-	waitACPFailure(t, d, stopped, "aborted")
 	log := awaitAcpInputs(t, project, 2)
 	if len(log) != 2 || log[0].session != log[1].session || log[1].text != "queued next" {
 		t.Fatalf("unexpected prompts after Stop: %+v", log)
@@ -1049,7 +900,6 @@ func TestUserQueuesAndStopsAcpSession(t *testing.T) {
 		err := syscall.Kill(-pid, 0)
 		return errors.Is(err, syscall.ESRCH), err
 	})
-	waitACPFailure(t, d, active, "stopped")
 	for _, id := range []string{active, native, pending} {
 		if receipt, err := q.GetSubmission(t.Context(), id); err != nil || receipt.Status != "unanswered" || receipt.Answer.Valid {
 			t.Fatalf("stopped input %q: %+v, %v", id, receipt, err)

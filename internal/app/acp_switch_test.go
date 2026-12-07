@@ -11,12 +11,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 	"unicode/utf8"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -93,7 +91,7 @@ func TestUserUsesAcpDefaultWithoutAConfigOption(t *testing.T) {
 
 func TestUserDoesNotReplayAnUnconfirmedAcpPrompt(t *testing.T) {
 	t.Parallel()
-	d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
+	d := startDex(t, t.TempDir(), "")
 	registerAcpProvider(t, d)
 	project := t.TempDir()
 	path := newAcpSession(t, d, project)

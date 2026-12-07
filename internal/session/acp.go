@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -57,7 +56,6 @@ type acpTurn struct {
 	pin     engine.AcpBinding
 	prompt  engine.AcpPrompt
 	origin  string
-	claimed bool
 	receipt *sqlc.AcpAttempt
 }
 
@@ -92,41 +90,20 @@ func (s *Service) waitAcpTurn(ctx context.Context, ref engine.Ref) (func(), erro
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
 func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (answer, failure string) {
-	id := request.RequestID
 	release, err := s.waitAcpTurn(ctx, request.Ref)
 	if err != nil {
-		logAcpTurn(ctx, receiptTrace(0, id), "skipped", "skipped", engine.AcpTurnTrace{})
 		return "", acpNotRun
 	}
 	defer release()
 	turn, err := s.claimAcpTurn(ctx, request)
-	logger := receiptTrace(turn.session.ID, id)
-	claim, receipt := "skipped", "skipped"
-	var trace engine.AcpTurnTrace
-	defer func() { logAcpTurn(ctx, logger, claim, receipt, trace) }()
+	id := request.RequestID
 	if err != nil {
-		if !errors.Is(err, errAcpNotRun) {
-			claim = "failed"
-			if ctx.Err() == nil {
-				logger.WarnContext(ctx, "claim ACP turn", "reason", admissionRetryReason(err))
-			}
+		if !errors.Is(err, errAcpNotRun) && ctx.Err() == nil {
+			receiptTrace(turn.session.ID, id).WarnContext(ctx, "claim ACP turn", "err", err)
 		}
 		return "", acpNotRun
 	}
-	if turn.claimed {
-		claim = "claimed"
-	} else {
-		claim = "reused"
-	}
 	if r := turn.receipt; r != nil {
-		switch {
-		case turn.claimed:
-			receipt = "written"
-		case r.Answer.Valid || r.Failure.Valid:
-			receipt = "reused"
-		default:
-			receipt = "claim_only"
-		}
 		if r.Answer.Valid {
 			return r.Answer.String, ""
 		}
@@ -134,7 +111,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
-	hooks := engine.AcpTurnHooks{Revoke: func() {}}
+	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
@@ -147,7 +124,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 			}, turn.pin)
 			defer hooks.Revoke()
 		} else if ctx.Err() == nil {
-			logger.WarnContext(ctx, "check ACP tool scope", "reason", admissionRetryReason(err))
+			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
 		}
 	}
 	hooks.SetGroup = func(ctx context.Context, prior, next int) error {
@@ -200,11 +177,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 		report.Store(&next)
 	}
-	hooks.OnPromptWritten = func(ctx context.Context, protocol int) {
-		logger.InfoContext(ctx, "ACP prompt written", "protocol", protocol)
-	}
-	result := s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
-	answer, failure, trace = result.Answer, result.Failure, result.Trace
+	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
 	if failure == "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -217,46 +190,10 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		Answer:       sql.NullString{String: answer, Valid: failure == ""},
 		Failure:      sql.NullString{String: failure, Valid: failure != ""},
 	})); err != nil {
-		receipt = "failed"
-		logger.WarnContext(ctx, "save ACP outcome", "reason", admissionRetryReason(err))
+		receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
 		return "", engine.AcpUnknownOutcome
 	}
-	receipt = "written"
 	return answer, failure
-}
-
-func logAcpTurn(ctx context.Context, logger *slog.Logger, claim, receipt string, trace engine.AcpTurnTrace) {
-	attrs := []slog.Attr{
-		slog.String("claim", claim), slog.String("receipt", receipt),
-		slog.Bool("start_confirmed", trace.StartConfirmed), slog.Int("protocol", trace.Protocol),
-		slog.Bool("write_attempted", trace.WriteAttempted), slog.Bool("write_completed", trace.WriteCompleted),
-		slog.Bool("exit_confirmed", trace.ExitConfirmed),
-	}
-	if trace.Protocol == 2 {
-		attrs = append(attrs, slog.Bool("v2_accepted", trace.V2Accepted))
-	}
-	if trace.Outcome != "" {
-		attrs = append(attrs, slog.String("outcome", string(trace.Outcome)))
-	}
-	if trace.Terminal != "" {
-		attrs = append(attrs, slog.String("terminal", trace.Terminal))
-	}
-	if trace.StopReason != "" {
-		attrs = append(attrs, slog.String("stop_reason", trace.StopReason))
-	}
-	if trace.Transport != "" {
-		attrs = append(attrs, slog.String("transport", trace.Transport))
-	}
-	if trace.IdleTimeout != 0 {
-		attrs = append(attrs, slog.String("timeout_source", "dex_stdout_idle"), slog.Duration("idle_limit", trace.IdleTimeout))
-	}
-	if !trace.LastProgressAt.IsZero() {
-		attrs = append(attrs, slog.String("last_progress", trace.LastProgress), slog.Time("last_progress_at", trace.LastProgressAt))
-	}
-	if !trace.LastLineAt.IsZero() {
-		attrs = append(attrs, slog.Time("last_stdout_line_at", trace.LastLineAt))
-	}
-	logger.LogAttrs(ctx, slog.LevelInfo, "ACP turn", attrs...)
 }
 
 func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (acpTurn, error) {
@@ -369,7 +306,6 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if err := tx.Commit(); err != nil {
 		return turn, err
 	}
-	turn.claimed = true
 	if failure != "" {
 		turn.receipt = &sqlc.AcpAttempt{Failure: attempt.Failure}
 	} else if replace {

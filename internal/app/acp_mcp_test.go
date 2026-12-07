@@ -91,10 +91,15 @@ func TestUserKeepsAcpToolsWhileTheCliSendsOutput(t *testing.T) {
 	}
 
 	// Then the CLI is killed if it ignores cancel, and Dex reports the idle limit.
-	waitACPFailure(t, d, turn, fixtureACPIdleTimeout)
+	waitACPFailure(t, d, turn, "The CLI sent no output for 30 minutes. Dex stopped it. Earlier work may have changed the project. Check the project before sending a new message.")
 	waitTaskPIDGone(t, pid)
+	// A repeated request does not send the prompt again.
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": turn, "text": "idle-heartbeats"}, nil, http.StatusAccepted)
 	d.send(t, id, "after idle limit")
 	d.watch(t, id).until(t, "resume after idle limit", answered("loaded: after idle limit"))
+	if log := awaitAcpInputs(t, project, 2); len(log) != 2 || log[1].text != "after idle limit" {
+		t.Fatalf("unexpected prompts after the idle limit: %+v", log)
+	}
 }
 
 func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
