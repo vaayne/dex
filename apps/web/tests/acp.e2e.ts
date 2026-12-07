@@ -6,7 +6,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
 import type { ProviderInput, ProviderModelsInput } from "../src/api/generated/types.gen";
-import { createBot, createRunner, deleteProvider, deleteRunner } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  createRunner,
+  deleteProvider,
+  deleteRunner,
+  setProvider,
+} from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
 
@@ -102,7 +108,9 @@ test("the owner changes CLI models and switches to an API model in one session",
   browser,
   screen,
 }) => {
-  const name = `Browser ACP fixture ${Date.now()}`;
+  const run = Date.now();
+  const providerId = `browser-acp-${run}`;
+  const name = `Browser ACP fixture ${run}`;
 
   // Given Antigravity is on the host PATH, the owner can add it without entering any fields.
   await app.open("/settings");
@@ -133,6 +141,7 @@ test("the owner changes CLI models and switches to an API model in one session",
   await dialog.getByRole("button", "Add custom CLI", { exact: true }).tap();
   await expect(cli).toHaveValue("");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("API key", { exact: true })).toHaveCount(0);
   await cli.fill("./acp-cli");
@@ -186,7 +195,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
 
     const mode = screen.getByRole("button", "Set ACP mode");
-    await expect(mode).toContainText("Default");
+    await expect(mode).toContainText("CLI default");
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
     await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
@@ -199,7 +208,8 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
     ).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    await screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true }).tap();
+    const notes = screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true });
+    await notes.tap();
     await screen.getByRole("button", "Completed ACP: Check notes notes.txt", { exact: true }).tap();
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
@@ -217,7 +227,8 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(picker).toContainText("High");
     await screen.getByRole("combobox", "Search models").press("Escape");
     await mode.tap();
-    await expect(screen.getByRole("menuitemradio", /^Default/)).toHaveAttribute("aria-checked", "true");
+    const cliDefault = screen.getByRole("menuitemradio", "CLI default", { exact: true });
+    await expect(cliDefault).toHaveAttribute("aria-checked", "true");
     const auto = screen.getByRole("menuitemradio", /^Auto/);
     await expect(auto).toContainText("Apply changes automatically");
     await auto.tap();
@@ -230,8 +241,25 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
     ).toBeVisible();
 
-    // Switch to an API model and back on the same Session URL.
+    // The owner can clear a saved mode after the CLI stops listing modes.
     const url = await browser.url();
+    await setProvider({
+      client,
+      path: { providerId },
+      body: { name, api: "acp", command, args: "--no-modes" },
+      throwOnError: true,
+    });
+    await app.open(url);
+    await expect(mode).toContainText("auto");
+    await mode.tap();
+    await expect(auto).toHaveCount(0);
+    await cliDefault.tap();
+    await expect(mode).toHaveCount(0);
+    await app.open(url);
+    await expect(picker).toContainText("Model B");
+    await expect(mode).toHaveCount(0);
+
+    // Switch to an API model and back on the same Session URL.
     await picker.tap();
     await screen
       .getByRole("navigation", "Model providers")
@@ -257,6 +285,7 @@ test("the owner changes CLI models and switches to an API model in one session",
 
     // A long command or CLI title wraps inside its row on a phone.
     await browser.setViewport({ width: 390, height: 844 });
+    await notes.tap();
     await screen.getByRole("button", "Completed · Ran 2 tools", { exact: true }).tap();
     await expect(screen.getByRole("button", /^Completed ACP: Fetch 0+/)).toBeVisible();
     await expect

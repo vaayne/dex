@@ -150,22 +150,26 @@ for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
 including on the first turn. Dex sends the prompt only when the CLI session is
 `idle`. With ACP v1, Dex uses `session/new` options on the first turn. It calls
 `session/resume` on later turns if the CLI supports it. Otherwise Dex calls
-`session/load` and discards updates through the response. ACP v1 requires the
-CLI to finish history replay before it responds. If it sends history after
-that response, Dex cannot distinguish late history from new turn output.
+`session/load`. Dex ignores history replay. If the response has no configuration
+options, Dex uses the last configuration update for that session. ACP v1
+requires the CLI to finish history replay before it responds. If it sends
+history after that response, Dex cannot distinguish late history from new turn
+output.
 If the CLI loses a session or cannot confirm an answer, send a new message to
 start another CLI session. If the CLI requires login, log in on its Runner
 first. An offline Machine blocks its ACP turns.
 
 Use the model picker to change the model, provider, or thinking level. If the
-provider reports modes, use the mode menu to select one. Dex saves changes
-at once. A running or queued ACP message keeps the model and mode settings
-that Dex used at admission. Dex reads the command, arguments, and permission
-setting when it claims the turn. An input that switches between ACP providers
-or between ACP and an API model waits for native work to end. One follow-up can wait in the native
-queue while the CLI runs. ACP does not support steering an active turn. If the
-selected model or mode is not available on the Session's Runner, Dex does not
-send the prompt. A CLI without a model option can use the `default` model.
+provider reports modes, use the mode menu to select one. Select **CLI default**
+to clear the saved choice. The menu stays available if the provider no longer
+reports a saved mode. Dex saves changes at once. A running or queued ACP message
+keeps the model and mode settings that Dex used at admission. Dex reads the
+command, arguments, and permission setting when it claims the turn. An input
+that switches between ACP providers or between ACP and an API model waits for
+native work to end. One follow-up can wait in the native queue while the CLI
+runs. ACP does not support steering an active turn. If the selected model or
+mode is not available on the Session's Runner, Dex does not send the prompt.
+A CLI without a model option can use the `default` model.
 An unavailable thinking level does not block the prompt.
 
 A new provider, host, project, or context boundary can start a new CLI

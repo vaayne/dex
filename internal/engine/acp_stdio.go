@@ -233,11 +233,17 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 	if !p.v1 || !creating {
 		params["sessionId"] = id
 		var state string
+		var loadOptions []acpConfigOption
 		var onUpdate func(jsontext.Value)
 		method := "session/resume"
 		if p.loadSession {
-			// The CLI sends the session history before it responds to session/load.
 			method = "session/load"
+			// Keep configuration updates and ignore replayed history.
+			onUpdate = func(raw jsontext.Value) {
+				if u := acpSessionUpdate(raw, id); u.Type == "config_option_update" {
+					loadOptions = u.ConfigOptions
+				}
+			}
 		} else if !p.v1 {
 			onUpdate = func(raw jsontext.Value) {
 				if u := acpSessionUpdate(raw, id); u.Type == "state_update" {
@@ -260,6 +266,8 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, text string, s
 		}
 		if resumed.ConfigOptions != nil {
 			session.ConfigOptions = resumed.ConfigOptions
+		} else if loadOptions != nil {
+			session.ConfigOptions = loadOptions
 		}
 		nextID++
 	}
@@ -620,18 +628,19 @@ type acpTextContent struct {
 }
 
 type acpNotification struct {
-	Type       string         `json:"sessionUpdate"`
-	MessageID  string         `json:"messageId"`
-	State      string         `json:"state"`
-	StopReason string         `json:"stopReason"`
-	ID         string         `json:"toolCallId"`
-	Title      string         `json:"title"`
-	Name       string         `json:"name"`
-	Kind       string         `json:"kind"`
-	Status     string         `json:"status"`
-	Content    jsontext.Value `json:"content"`
-	RawInput   jsontext.Value `json:"rawInput"`
-	RawOutput  jsontext.Value `json:"rawOutput"`
+	Type          string            `json:"sessionUpdate"`
+	MessageID     string            `json:"messageId"`
+	State         string            `json:"state"`
+	StopReason    string            `json:"stopReason"`
+	ID            string            `json:"toolCallId"`
+	Title         string            `json:"title"`
+	Name          string            `json:"name"`
+	Kind          string            `json:"kind"`
+	Status        string            `json:"status"`
+	Content       jsontext.Value    `json:"content"`
+	RawInput      jsontext.Value    `json:"rawInput"`
+	RawOutput     jsontext.Value    `json:"rawOutput"`
+	ConfigOptions []acpConfigOption `json:"configOptions"`
 }
 
 func acpSessionUpdate(raw jsontext.Value, id string) acpNotification {

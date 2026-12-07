@@ -203,7 +203,7 @@ func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpP
 			args = []string{}
 		}
 		params.Args = args
-	} else if binding.Args != "" || !acpproc.LegacyArgsMatch(binding.Command, args) {
+	} else if !acpproc.LegacyArgsMatch(binding.Command, args) {
 		return acpProcess{}, l.updateError(ctx)
 	}
 	p, err := l.client.Spawn(ctx, params)

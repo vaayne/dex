@@ -86,7 +86,11 @@ while IFS= read -r request; do
       [ -e v1-load ] && [ -z "$created" ] && [ -e saved-session ] || exit 1
       resumed=yes
       update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old answer"}}'
-      response "$(v1Session)" ;;
+      update '{"sessionUpdate":"config_option_update","configOptions":[]}'
+      options=$(v1Session)
+      update '{"sessionUpdate":"config_option_update","configOptions":'"${options#*'"configOptions":'}"
+      reply '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"other-session","update":{"sessionUpdate":"config_option_update","configOptions":[]}}}'
+      response '"result":{}' ;;
     *'"method":"session/resume"'*'"sessionId":"fixture-session"'*)
       [ ! -e v1-load ]
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
@@ -470,17 +474,21 @@ func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 	}
 }
 
-func TestUserLoadsAcpV1WithoutSeeingReplayedText(t *testing.T) {
+func TestUserLoadsAcpV1OptionsWithoutSeeingReplayedText(t *testing.T) {
 	t.Parallel()
+	// Given a CLI that reports options in notifications during load.
 	a, binding := newACPv1Fixture(t)
+	binding.ModelID, binding.Mode = "one", "default"
 	if err := os.WriteFile(filepath.Join(binding.Cwd, "v1-load"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// When the owner sends two messages, both use the saved choices.
 	for _, want := range []string{"fixture new: one low default", "fixture resumed: one low default"} {
 		var shown strings.Builder
 		answer, failure := runACPFixtureStream(t.Context(), a, &binding, "message", AcpStream{
 			OnText: func(delta string) { shown.WriteString(delta) },
 		})
+		// The transcript shows only the new reply.
 		if answer != want || shown.String() != want || failure != "" {
 			t.Fatalf("answer=%q, shown=%q, failure=%q; want %q", answer, shown.String(), failure, want)
 		}

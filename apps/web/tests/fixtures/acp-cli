@@ -5,13 +5,18 @@ reply() { printf '%s\n' "$1"; }
 update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"browser-fixture","update":%s}}\n' "$1"; }
 config() {
   printf '%s' '[{"configId":"fixture-model","category":"model","type":"select","name":"Model","currentValue":"'"$model"'","options":[{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},'
-  printf '%s' '{"configId":"fixture-thinking","category":"thought_level","type":"select","name":"Thinking","currentValue":"'"$thinking"'","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},'
-  printf '%s' '{"configId":"fixture-mode","category":"mode","type":"select","name":"Mode","currentValue":"'"$mode"'","options":[{"value":"default","name":"Default","description":"Ask before making changes"},{"value":"auto","name":"Auto","description":"Apply changes automatically"}]}]'
+  printf '%s' '{"configId":"fixture-thinking","category":"thought_level","type":"select","name":"Thinking","currentValue":"'"$thinking"'","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}'
+  if [ "$with_modes" = yes ]; then
+    printf '%s' ',{"configId":"fixture-mode","category":"mode","type":"select","name":"Mode","currentValue":"'"$mode"'","options":[{"value":"default","name":"Default","description":"Ask before making changes"},{"value":"auto","name":"Auto","description":"Apply changes automatically"}]}'
+  fi
+  printf ']'
 }
 session=
 model=model-b
 thinking=low
 mode=default
+with_modes=yes
+if [ "${1-}" = --no-modes ]; then with_modes=no; fi
 while IFS= read -r request; do
   id=${request#*'"id":'}
   id=${id%%,*}

@@ -44,10 +44,12 @@ export function SessionSettings({
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
   const modes = settings.providers.find((p) => p.id === provider)?.acpModes ?? [];
-  const mode = modes.find(({ id }) => id === own.acpMode) ?? modes[0];
+  const modeId = own.acpMode ?? "";
+  const showMode = modes.length > 0 || modeId !== "";
+  const modeName = modeId ? (modes.find(({ id }) => id === modeId)?.name ?? modeId) : "CLI default";
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
   const disabled = pending || session.readOnly;
-  useNativeBackOverlay(!!mode && modeOpen, () => setModeOpen(false));
+  useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
 
   const saveMode = useMutation({
     mutationFn: (acpMode: string) => change({ acpMode }),
@@ -117,21 +119,24 @@ export function SessionSettings({
           </Button>
         }
       />
-      {mode ? (
+      {showMode ? (
         <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="sm" />}
             aria-label="Set ACP mode"
-            title={mode.name}
+            title={modeName}
             disabled={disabled}
             className="min-w-0 max-w-40 flex-initial gap-1 px-1.5"
           >
             <Shield className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="truncate">{mode.name}</span>
+            <span className="truncate">{modeName}</span>
             <ChevronDown aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
-            <DropdownMenuRadioGroup value={mode.id} onValueChange={(value) => saveMode.mutate(value)}>
+            <DropdownMenuRadioGroup value={modeId} onValueChange={(value) => saveMode.mutate(value)}>
+              <DropdownMenuRadioItem value="" closeOnClick>
+                CLI default
+              </DropdownMenuRadioItem>
               {modes.map(({ id, name, description }) => (
                 <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
                   <span className="flex min-w-0 flex-col gap-0.5">
