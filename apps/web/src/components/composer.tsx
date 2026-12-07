@@ -216,8 +216,9 @@ export function Composer({
     if (await found.run(arg)) onTextChange("");
   }
 
-  async function send() {
-    if (!exact && highlighted) return complete(highlighted);
+  // With a CLI, the send button sends a partial name as typed. Only the keyboard and menu complete it.
+  async function send(completes = !cliCommands) {
+    if (completes && !exact && highlighted) return complete(highlighted);
 
     if (command && handlesCommand) {
       if (!pending) await runCommand(command.name, command.arg);
@@ -368,7 +369,7 @@ export function Composer({
               e.nativeEvent.keyCode !== 229
             ) {
               e.preventDefault();
-              void send().catch(() => {});
+              void send(true).catch(() => {});
             }
           }}
         />

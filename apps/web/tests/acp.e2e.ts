@@ -400,6 +400,10 @@ test("the owner changes CLI models and switches to an API model in one session",
       await expect(composer).toHaveValue("");
     }
 
+    // The send button sends a partial name as typed.
+    await composer.fill("/us");
+    await send.tap();
+    await expect(screen.getByText("Received: /us", { exact: true })).toBeVisible();
     await sendSlashText("/UsAgE  keep Case  ");
     await sendSlashText("/home/me/x is broken");
 
