@@ -249,7 +249,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		return "", acpSetupFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.", remote)
 	}
 	servers := binding.MCPServers
-	if remote || servers == nil {
+	if servers == nil {
 		servers = []AcpMCPServer{}
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}

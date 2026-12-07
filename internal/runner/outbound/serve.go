@@ -52,6 +52,8 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		SelfUpdateReason: meta.SelfUpdateReason,
 		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs},
 		AcpHostKey:       meta.AcpHostKey,
+		AcpMCPCommand:    meta.AcpMCPCommand,
+		AcpMCPURL:        meta.AcpMCPURL,
 	}
 	for _, cli := range acpproc.DetectCLIs(acpproc.ExecutablePath(m.path, "")) {
 		if cli.Detected {

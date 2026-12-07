@@ -63,6 +63,8 @@ type Ready struct {
 	Capabilities     []string      `json:"capabilities,omitempty"`
 	AcpHostKey       string        `json:"acpHostKey,omitempty"`
 	AcpClis          []acpproc.CLI `json:"acpClis,omitempty"`
+	AcpMCPCommand    string        `json:"acpMcpCommand,omitempty"`
+	AcpMCPURL        string        `json:"acpMcpUrl,omitempty"`
 }
 
 func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }

@@ -237,17 +237,20 @@ instructions apply when a new CLI session starts. Resuming an existing CLI
 session does not replace its instructions. Claude keeps its own settings and
 its built-in file, shell, and search tools.
 
-The Dex server gives local CLIs a `dex` MCP server for the current turn.
-Claude can call its tools as `mcp__dex__<tool>`.
+A CLI on the Local Runner or on a Machine can call Dex tools during its turn.
+Dex gives the CLI a `dex` MCP server. Claude can call its tools as `mcp__dex__<tool>`.
+A Machine needs a version of `dex-agent` that reports its bridge command and URL.
 Dex starts with the Bot's native default extensions and applies the additions
 and removals for the input. Only tools with an ACP registration are available.
-The stdio bridge uses a bearer token that works only at `/api/acp/mcp` during
-one turn. Dex validates arguments and applies the native tool policies, source
-checks, and Owner approvals. Dex masks Vault values in result text and errors.
-The bridge uses the MCP `initialize` handshake through protocol version
-`2025-11-25`. Catalog probes and the embedded App do not receive the bridge.
+The stdio bridge sends a bearer token for each request. It uses `/api/acp/mcp`
+on the Local Runner and `/machine/{id}/mcp` on a Machine. The token expires
+when the turn ends. Dex validates arguments and applies the native tool
+policies, source checks, and Owner approvals. Dex masks Vault values in result
+text and errors. The bridge uses the MCP `initialize` handshake through
+protocol version `2025-11-25`. It does not use HTTP proxies or follow redirects.
+Catalog probes, SSH and E2B Runners, and the embedded App do not get the bridge.
 
-The local MCP server supports these tools when the native selection permits them:
+The MCP server supports these tools when the native selection permits them:
 
 - Tasks: `task_read`, `task_post`, `task_split`, `task_assign`, `task_my_workload`,
   `task_list`, `task_new`, `task_update`, `task_review`. A child with a Task has
@@ -260,7 +263,10 @@ The local MCP server supports these tools when the native selection permits them
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
-  `automation_update`, `automation_run`. This does not add ACP run reporting.
+  `automation_update`, `automation_run`. For new or reused Sessions, Automation
+  checks an explicit `cwd` on the Dex host and does not accept an Outbound
+  Runner as its own target. To run an Automation in an existing Machine Session,
+  select that Session and do not set a separate `cwd` or Runner.
 - Processes and Monitors: `process_start`, `process_list`, `process_stop`,
   `monitor_set`, `monitor_list`, `monitor_cancel`. `process_start` uses the
   turn's frozen project as its default. An absolute `cwd` sets the directory
@@ -282,7 +288,7 @@ option, Dex denies the request. Model discovery always denies these requests.
 This setting lets the CLI run commands and edit files on the Runner without
 asking. It does not change Dex Owner approvals for MCP tool calls.
 
-The following tools and runtimes are outside the local MCP catalog:
+The following tools are outside the ACP MCP catalog:
 
 - `ask_user` and `bot_delete`: they must end the turn after they record an approval or question.
 - `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
@@ -298,7 +304,6 @@ The following tools and runtimes are outside the local MCP catalog:
 - `automation_report`: the ACP prompt does not supply the required reporting instructions.
 - User MCP tools: their results require separate OAuth masking and content handling.
 - Plugin tools: permission checks require a native tool call to pin the plugin.
-- Remote Runners: they do not have a bridge that can reach the Dex endpoint.
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 - `memory_source_read`: it applies only to Dream sessions.

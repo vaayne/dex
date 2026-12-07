@@ -19,6 +19,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/engine"
@@ -40,8 +41,8 @@ type dex struct {
 
 func TestMain(m *testing.M) {
 	runnertest.DispatchHelperMain()
-	if len(os.Args) == 2 && os.Args[1] == engine.AcpMCPBridge {
-		if err := engine.RunAcpMCPBridge(context.Background(), os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")); err != nil {
+	if len(os.Args) == 2 && os.Args[1] == acpproc.AcpMCPBridge {
+		if err := acpproc.RunAcpMCPBridge(context.Background(), os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

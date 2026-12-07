@@ -60,7 +60,7 @@ type Config struct {
 	McpRegistryURL  string
 	// Engine owns native execution and extensions.
 	Engine *engine.Bots
-	// AcpMCP serves local CLI turn grants outside the generated owner API.
+	// AcpMCP serves CLI turn grants outside the generated owner API.
 	AcpMCP *engine.AcpMCP
 	Envs   *runner.Manager
 	// RunnerChanged requests a reload after a saved environment change.
@@ -153,6 +153,7 @@ func New(cfg Config) http.Handler {
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
 	if cfg.AcpMCP != nil {
 		mux.Handle(engine.AcpMCPPath, cfg.AcpMCP)
+		mux.Handle("POST /machine/{id}/mcp", cfg.AcpMCP)
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
