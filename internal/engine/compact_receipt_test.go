@@ -2,9 +2,58 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/MichaelKinsy/PiG/durable/harness"
 )
+
+func TestUserCannotMoveTheRunnerDuringManualCompaction(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	started := make(chan struct{}, 1)
+	// Keep a real compaction active so the idle check runs before the task ends.
+	gate := &Extension{Name: "compact-gate", Hooks: []durable.HookRegistration{
+		harness.Hook(harness.CompactionTask, &harness.CompactionHooks{BeforeCompact: func(taskCtx context.Context, _ harness.CompactionRequest, _ harness.HookApi) (*harness.CompactionDecision, error) {
+			started <- struct{}{}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-taskCtx.Done():
+				return nil, taskCtx.Err()
+			}
+		}}),
+	}}
+	a := coreEngine(t, Config{Extensions: func(context.Context, ExtensionRuntime) ExtensionSet {
+		return ExtensionSet{Before: map[string][]*Extension{"local-compaction": {gate}}}
+	}})
+	ref := coreCreate(t, a, "alpha", coreOptions("section"))
+	other := coreCreate(t, a, "alpha", coreOptions("echo"))
+	for _, word := range []string{"alpha", "bravo", "charlie", "delta"} {
+		coreWait(t, coreSubmit(t, a, ref, word, strings.Repeat(word+" ", 30000/(len(word)+1)), "section"))
+	}
+	if err := a.Compact(ctx, ref, "keep", "independent", Input{Options: coreOptions("section")}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("manual compaction did not start")
+	}
+	if err := a.CheckIdle(ctx, ref); err != nil {
+		t.Fatalf("compaction should have no live generation or Inbox item: %v", err)
+	}
+	if err := a.SessionRunnerChangeIdle(ctx, ref); !errors.Is(err, ErrBusy) {
+		t.Fatalf("Runner change during compaction: %v", err)
+	}
+	if err := a.SessionRunnerChangeIdle(ctx, other); err != nil {
+		t.Fatalf("compaction blocked a different Session: %v", err)
+	}
+}
 
 func TestUserNativeCompactReceiptRunsAndReplaysOnce(t *testing.T) {
 	t.Parallel()

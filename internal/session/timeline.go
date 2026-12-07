@@ -208,6 +208,7 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{
 			SessionID: sessionID,
 			UpdatedAt: s.now().UnixMilli(),
+			Outcome:   "session stopped or cleared",
 		}); err != nil {
 			return err
 		}

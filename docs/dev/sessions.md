@@ -816,11 +816,30 @@ work opens a fresh sandbox in the same selected Runner; old files do not
 carry over.
 Automations support explicit overrides for Local and SSH Machines only.
 
-A web session sets `runnerId` before its first message with
-`PUT /api/bots/{botId}/sessions/{sessionId}/runner`. A started session returns 409.
+A writable Session, including Main, can set `runnerId` with
+`PUT /api/bots/{botId}/sessions/{sessionId}/runner`. An empty value follows the
+Bot. An explicit ACP model selects its provider's Runner. Selecting an API
+model keeps the current Runner. The owner can then select **Follow bot**.
+If the Bot uses ACP, **Use default** clears an explicit model and makes the
+Session follow the Bot's Runner.
+
+A change to the effective Runner requires an idle Session. Pending inputs,
+native work, active Processes, Processes with unknown results, and unfinished
+Stops block the change. A busy Session returns 409 without saving any changes.
+The same transaction saves the model and Runner, clears the project directory,
+and cancels Monitors for the Session. If the effective Runner stays the same,
+Dex keeps the project and Monitors and does not check for idle state.
+
+The history and execution stay in the Session. Files, Processes, and child
+Sessions do not move. Dex shows a notice after the save. The notice does not
+add a history entry. The first message to a new CLI session uses the existing
+ACP handoff to send context.
+
 `POST /api/bots/{botId}/runner/reset` resets an idle bot's E2B Sandbox.
 `session_new` takes `runnerId`. If omitted, a child of the same bot uses the
-parent's Runner. A child of another bot uses that bot's Runner. `runner_list`
+parent's Runner. A child of another bot uses that bot's Runner. An explicit ACP
+model uses its CLI provider's Runner. A different explicit `runnerId` returns
+an error. `runner_list`
 returns Local and the registered Runners in `runners`, with ID, name, kind, and status, with
 the bot's default first. The stored kind `runner` identifies an Outbound
 Machine that connects through `dex-agent`. An offline Machine remains listed. The tool includes
@@ -837,7 +856,10 @@ records the Runner the history left. A fork before that entry uses the
 recorded Runner as the source of its own boundary check. Files, commands,
 and queued input stay on the source Runner. A fork with no copied history
 gets no notice. A retry with the same ID must request the same Runner. It returns the saved
-fork even if that Runner is unavailable.
+fork even if that Runner is unavailable. A retry after the source Session or
+fork moves can return 409. A fork with a copied explicit ACP model cannot
+select another Runner. The fork boundary check uses recorded fork entries and
+cannot tell where the Session ran before an in-place move.
 
 A change of the Bot's Runner keeps a person's queued text messages without
 attachments when native execution has no record of them. Each message keeps

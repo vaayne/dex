@@ -5,13 +5,13 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { Session, SessionSettingsInput } from "../api/generated/types.gen";
 import { patchSessionSettings } from "../api/generated/sdk.gen";
-import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { listBotRunnersOptions, listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { errorText, refreshSessions } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { SessionActivity } from "./session-activity";
-import { SessionRunner } from "./session-runner";
+import { runnerMoveNotice, SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
@@ -24,18 +24,11 @@ import {
 } from "./ui/dropdown-menu";
 
 // Task overrides apply from the next message. An unset field follows the bot.
-export function SessionSettings({
-  session,
-  settings,
-  started,
-}: {
-  session: Session;
-  settings: Settings;
-  started: boolean;
-}) {
+export function SessionSettings({ session, settings }: { session: Session; settings: Settings }) {
   const botId = useBotId();
   const { notify } = useApp();
   const models = useQuery(listModelsOptions());
+  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const saving = useRef(false);
   const [pending, setPending] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
@@ -43,7 +36,8 @@ export function SessionSettings({
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
-  const modes = settings.providers.find((p) => p.id === provider)?.acpModes ?? [];
+  const cli = settings.providers.find((p) => p.id === provider && p.api === "acp");
+  const modes = cli?.acpModes ?? [];
   const modeId = own.acpMode ?? "";
   const showMode = modes.length > 0 || modeId !== "";
   const modeName = modeId ? (modes.find(({ id }) => id === modeId)?.name ?? modeId) : "CLI default";
@@ -62,7 +56,22 @@ export function SessionSettings({
     setPending(true);
 
     try {
-      await patchSessionSettings({ path: { botId, sessionId: session.id }, body: next, throwOnError: true });
+      const { data: saved } = await patchSessionSettings({
+        path: { botId, sessionId: session.id },
+        body: next,
+        throwOnError: true,
+      });
+
+      const defaultId = settings.bot.runnerId || "local";
+
+      const notice = runnerMoveNotice(
+        session.runnerId || defaultId,
+        saved.runnerId || defaultId,
+        runners.data?.runners ?? [],
+      );
+
+      if (notice) notify(notice);
+
       await refreshSessions(botId);
     } finally {
       saving.current = false;
@@ -76,11 +85,9 @@ export function SessionSettings({
       aria-label="Task settings"
       className="flex min-w-0 items-center gap-0.5 overflow-hidden"
     >
+      <SessionRunner session={session} cli={!!cli} />
       {!session.main ? (
-        <>
-          <SessionRunner session={session} started={started} />
-          <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
-        </>
+        <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
       ) : null}
       <SessionActivity sessionId={session.id} writable={!session.readOnly} />
       <ModelPicker

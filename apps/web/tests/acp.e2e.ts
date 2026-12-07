@@ -1,8 +1,12 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
 import type { ProviderInput, ProviderModelsInput } from "../src/api/generated/types.gen";
@@ -11,10 +15,118 @@ import {
   createRunner,
   deleteProvider,
   deleteRunner,
+  getSettings,
+  issueRunnerCode,
+  listRunners,
   setProvider,
 } from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
+
+const exec = promisify(execFile);
+
+test("the owner adds the same CLI on two Machines", async ({ app, browser, screen }) => {
+  await app.open("/settings/providers");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+  const dir = await mkdtemp(join(tmpdir(), "dex-machines-e2e-"));
+  const agents: ChildProcess[] = [];
+  const runnerIds: string[] = [];
+
+  try {
+    const agent = join(dir, "dex-agent");
+    const cwd = fileURLToPath(new URL("../../..", import.meta.url));
+    const shell = join(dir, "login-shell");
+    const bin = fileURLToPath(new URL("./fixtures/bin", import.meta.url));
+    await exec("go", ["build", "-o", agent, "./cmd/dex-agent"], { cwd });
+    await writeFile(shell, `#!/bin/sh\nprintf '__DEX_LOGIN_ENV__PATH=%s\\0' "$PATH"\n`, { mode: 0o700 });
+
+    async function addProvider(label: string) {
+      const name = `${label} ${Date.now()}`;
+      const state = join(dir, label);
+      await mkdir(state, { mode: 0o700 });
+
+      const { data: machine } = await createRunner({
+        client,
+        body: { kind: "runner", name },
+        throwOnError: true,
+      });
+
+      const path = { runnerId: machine.id };
+      runnerIds.push(machine.id);
+
+      const { data: pairing } = await issueRunnerCode({ client, path, throwOnError: true });
+
+      const env = {
+        ...process.env,
+        HOME: state,
+        SHELL: shell,
+        PATH: [bin, process.env.PATH].join(delimiter),
+      };
+
+      await exec(
+        agent,
+        ["enroll", "-url", origin, "-id", machine.id, "-code", pairing.code, "-state", state],
+        { env },
+      );
+      agents.push(spawn(agent, ["run", "-no-auto-update", "-state", state], { env, stdio: "ignore" }));
+      await expect
+        .poll(async () => {
+          const { data } = await listRunners({ client, throwOnError: true });
+
+          return data.runners.find((runner) => runner.id === machine.id)?.runner?.online;
+        })
+        .toBe(true);
+
+      await screen.getByRole("button", "Add provider", { exact: true }).tap();
+      const dialog = screen.getByRole("dialog", "Add provider");
+      await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+      await dialog.getByLabel("CLI Runner", { exact: true }).selectOption({ value: machine.id });
+      await dialog.getByRole("button", "Add Antigravity", { exact: true }).tap();
+      await expect(dialog).toHaveCount(0);
+      const { data: settings } = await getSettings({ client, throwOnError: true });
+      const saved = settings.providers.filter((p) => p.runnerId === machine.id && p.command === "agy");
+      expect(saved.map((p) => p.name)).toEqual([`Antigravity · ${name}`]);
+
+      return { providerId: saved[0]?.id, runnerId: machine.id };
+    }
+
+    const laptop = await addProvider("Laptop");
+    const desktop = await addProvider("Desktop");
+    expect(laptop.providerId).not.toBe(desktop.providerId);
+    await screen.getByRole("button", "Add provider", { exact: true }).tap();
+    const dialog = screen.getByRole("dialog", "Add provider");
+    await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
+
+    async function checkAdded(id: string) {
+      await dialog.getByLabel("CLI Runner", { exact: true }).selectOption({ value: id });
+      await expect(dialog.getByRole("button", "Added Antigravity", { exact: true })).toBeDisabled();
+    }
+
+    await checkAdded(laptop.runnerId);
+    await checkAdded(desktop.runnerId);
+  } finally {
+    await Promise.all(
+      agents.map(async (agent) => {
+        if (agent.exitCode === null && agent.signalCode === null) {
+          const exited = once(agent, "exit");
+          agent.kill();
+          await exited;
+        }
+      }),
+    );
+
+    const { data: settings } = await getSettings({ client, throwOnError: true });
+    const saved = settings.providers.filter((p) => p.runnerId && runnerIds.includes(p.runnerId));
+    await Promise.all(
+      saved.map((p) => deleteProvider({ client, path: { providerId: p.id }, throwOnError: true })),
+    );
+    await Promise.all(
+      runnerIds.map((id) => deleteRunner({ client, path: { runnerId: id }, throwOnError: true })),
+    );
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("the owner keeps the CLI Runner and options when retrying a listing", async ({
   app,

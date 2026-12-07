@@ -18,10 +18,10 @@ import (
 // ErrAcpRunner rejects ACP input on a Runner other than the provider's Runner.
 var ErrAcpRunner = errors.New("ACP requires the CLI provider's Runner")
 
-type acpRunnerMismatch string
+type acpRunnerMismatchError string
 
-func (e acpRunnerMismatch) Error() string { return string(e) }
-func (e acpRunnerMismatch) Unwrap() error { return ErrAcpRunner }
+func (e acpRunnerMismatchError) Error() string { return string(e) }
+func (e acpRunnerMismatchError) Unwrap() error { return ErrAcpRunner }
 
 // ErrAcpAction rejects actions that cannot start an ACP turn without a new message.
 var ErrAcpAction = errors.New("switch to an API model to continue or compact this session")
@@ -64,7 +64,7 @@ func checkAcpRunner(ctx context.Context, q *sqlc.Queries, p sqlc.Provider, selec
 	if err != nil {
 		return err
 	}
-	return acpRunnerMismatch(fmt.Sprintf("CLI provider %s requires Runner %s. Selected Runner: %s.", p.Name, want, have))
+	return acpRunnerMismatchError(fmt.Sprintf("CLI provider %s requires Runner %s. Selected Runner: %s.", p.Name, want, have))
 }
 
 func explicitAcpProvider(ctx context.Context, q *sqlc.Queries, provider, model string) (sqlc.Provider, error) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/MichaelKinsy/PiG/durable"
+	"github.com/MichaelKinsy/PiG/durable/harness"
 )
 
 // RunnerChangeIdle checks the native state of botID before its default Runner changes. It reads
@@ -13,36 +14,11 @@ import (
 // for any native record of a pending request. A cold bot passes only if the caller has proved it
 // has no native conversation that follows the default.
 func (a *Bots) RunnerChangeIdle(ctx context.Context, botID string, pinned map[int64]bool, pending map[int64][]string, cold bool) error {
-	if !botIDPattern.MatchString(botID) {
-		return ErrInvalidInput
+	h, err := a.runnerChangeHarness(botID, cold)
+	if err != nil || h == nil {
+		return err
 	}
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		return ErrClosed
-	}
-	if a.paused {
-		a.mu.Unlock()
-		return ErrMaintenance
-	}
-	if a.opening[botID] != nil {
-		a.mu.Unlock()
-		return fmt.Errorf("%w: the bot opens or resets", ErrBusy)
-	}
-	res := a.resources[botID]
-	if res == nil {
-		a.mu.Unlock()
-		if cold {
-			return nil
-		}
-		return fmt.Errorf("%w: the bot is not open, so its native queue cannot be checked", ErrBusy)
-	}
-	// Tracking keeps ResetBot and CloseBot from releasing the resource during the reads.
-	a.trackLocked(botID)
-	a.mu.Unlock()
 	defer a.end(botID)
-
-	h := res.harness
 	state, err := h.Inspect(ctx)
 	if err != nil {
 		return fmt.Errorf("%w: the native queue cannot be checked", ErrBusy)
@@ -86,4 +62,60 @@ func (a *Bots) RunnerChangeIdle(ctx context.Context, botID string, pinned map[in
 		}
 	}
 	return ctx.Err()
+}
+
+// SessionRunnerChangeIdle checks one conversation without opening a Runner.
+func (a *Bots) SessionRunnerChangeIdle(ctx context.Context, ref Ref) error {
+	h, err := a.runnerChangeHarness(ref.BotID, false)
+	if err != nil {
+		return err
+	}
+	defer a.end(ref.BotID)
+	id := durable.ConversationId(ref.ID)
+	conversation, err := h.Conversation(ctx, id)
+	if err != nil || conversation == nil {
+		return fmt.Errorf("%w: Dex could not check the native conversation; open the Session and try again", ErrBusy)
+	}
+	state, err := h.Inspect(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: Dex could not check the native queue; try again", ErrBusy)
+	}
+	for _, task := range state.Tasks {
+		if task.Record.ConversationId == id {
+			return fmt.Errorf("%w: wait for the native task to end, or stop it, before you change the Runner", ErrBusy)
+		}
+	}
+	for _, sub := range state.Submissions {
+		if sub.ConversationId == id {
+			return fmt.Errorf("%w: wait for native input to end, or stop it, before you change the Runner", ErrBusy)
+		}
+	}
+	return ctx.Err()
+}
+
+// The caller must release a non-nil Harness with end after its reads.
+func (a *Bots) runnerChangeHarness(botID string, cold bool) (harness.Harness, error) {
+	if !botIDPattern.MatchString(botID) {
+		return nil, ErrInvalidInput
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.closed:
+		return nil, ErrClosed
+	case a.paused:
+		return nil, ErrMaintenance
+	case a.opening[botID] != nil:
+		return nil, fmt.Errorf("%w: the Bot opens or resets", ErrBusy)
+	}
+	res := a.resources[botID]
+	if res == nil {
+		if cold {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%w: Dex could not check the native queue; open the Session and try again", ErrBusy)
+	}
+	// Tracking keeps ResetBot and CloseBot from releasing the resource during the reads.
+	a.trackLocked(botID)
+	return res.harness, nil
 }

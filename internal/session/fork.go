@@ -25,8 +25,8 @@ type Origin struct {
 // to the entry before it. The fork takes the source's model, thinking level and project, and it
 // does not run. A running source contributes only its committed entries. When nothing comes
 // before entryID, the fork is an empty Session with the same settings. Files on disk stay as they are.
-// A non-empty runnerID (local or an SSH environment) selects the environment of the fork;
-// empty keeps the selection of the source.
+// A non-empty runnerID selects the environment of the fork. A copied explicit ACP model
+// requires the CLI provider's Runner. Otherwise an empty value keeps the source selection.
 func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int64, before bool, requestID, runnerID string) (Session, error) {
 	c, err := s.Get(ctx, botID, sessionID)
 	if err != nil {
@@ -82,8 +82,7 @@ var ErrOperationID = errors.New("the operation ID belongs to another request")
 
 var errRepeatedFork = errors.New("fork receipt already exists")
 
-// forkReplay returns the fork of receipt when the retry asks for the same fork. A fork cannot
-// change its environment, so its row tells the environment that the first call selected.
+// forkReplay returns the saved fork when its current Runner matches the retry.
 func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.ForkReceipt, sessionID, entryID int64, before bool, runnerID string) (Session, error) {
 	if receipt.SourceID != sessionID || receipt.EntryID != entryID || receipt.BeforeEntry != boolInt(before) {
 		return Session{}, ErrOperationID
@@ -106,6 +105,16 @@ func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.For
 func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, before bool, runnerID string, store func(context.Context, *sqlc.Queries, sqlc.Session) error) (sqlc.Session, error) {
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
+	}
+	// Read the source again under the fence and keep it until the fork is visible.
+	release, err := s.enterNative(conv.BotID)
+	if err != nil {
+		return sqlc.Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
+	conv, err = s.q.GetSession(ctx, conv.ID)
+	if err != nil {
+		return sqlc.Session{}, err
 	}
 	if !conv.ExecutionID.Valid {
 		return sqlc.Session{}, fmt.Errorf("%w: entry %d is not in this session", engine.ErrInvalidInput, entryID)

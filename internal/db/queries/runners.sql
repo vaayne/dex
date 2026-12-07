@@ -64,6 +64,19 @@ UPDATE sessions SET runner_id = @runner_id, cwd = ''
 WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.execution_id IS NULL AND sessions.forked_from IS NULL
   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = sessions.id);
 
+-- name: SessionMoveBlocker :one
+SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM background_commands b WHERE b.session_id = @session_id AND b.state = 'unknown')
+        THEN 'unknown'
+    WHEN c.abort_pending = 1
+        OR EXISTS (SELECT 1 FROM main_turn_stops m WHERE m.session_id = @session_id)
+        OR EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = @session_id AND s.status = 'pending')
+        OR EXISTS (SELECT 1 FROM background_commands b WHERE b.session_id = @session_id AND b.state IN ('starting', 'running'))
+        THEN 'busy'
+    ELSE ''
+END AS blocker
+FROM sessions c WHERE c.id = @session_id;
+
 -- name: CountDefaultSessionWork :one
 -- A change to the Bot's Runner waits for unsettled input, running Processes, and Stops in
 -- Sessions that follow it. This includes input that PiG accepted but has not run. Session Stop

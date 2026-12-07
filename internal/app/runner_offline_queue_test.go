@@ -249,7 +249,26 @@ func TestUserSeesProcessesAndUnfinishedStopsBlockARunnerChange(t *testing.T) {
 	killAtEnd(t, pidFile(t, leader))
 	// The receipt of the tool turn settles after its answer shows.
 	d.awaitIdle(t, session)
-	desktop := addMachine(t, d, "Desktop")
+	desktop := enrollMachine(t, d)
+	desktop.connect(d)
+	saveMachineACP(t, d, desktop, machineACPInput(t, desktop))
+	settingsPath := sessionPath(session, "settings")
+	runnerPath := sessionPath(session, "runner")
+	model := map[string]string{"provider": acpProviderID, "modelId": "model-a"}
+	project := t.TempDir()
+	d.must(t, http.MethodPut, sessionPath(session, "project"), map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPatch, settingsPath, model, nil, http.StatusConflict)
+	assertProject(t, d, session, project)
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	priorModel := bot.ModelID
+	bot.Provider, bot.ModelID = acpProviderID, "model-a"
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil, http.StatusConflict)
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	if bot.RunnerID != "" || bot.ModelID != priorModel {
+		t.Fatalf("refused Bot save changed its settings: %+v", bot)
+	}
+	assertProject(t, d, session, project)
 
 	// When the owner moves the bot, then the Process blocks, and the move does not stop it.
 	if status, body := putRunner(t, d, desktop.envID); status != http.StatusConflict || !strings.Contains(body, "wait for 1 items") {
@@ -265,6 +284,7 @@ func TestUserSeesProcessesAndUnfinishedStopsBlockARunnerChange(t *testing.T) {
 	waitBgState(t, conn, info.ID, "stopped")
 
 	// Then the Stop still blocks the move, although no input or Process is left.
+	d.must(t, http.MethodPut, runnerPath, map[string]string{"runnerId": desktop.envID}, nil, http.StatusConflict)
 	if status, body := putRunner(t, d, desktop.envID); status != http.StatusConflict {
 		t.Fatalf("move during a Stop: %d %s", status, body)
 	}
@@ -273,11 +293,18 @@ func TestUserSeesProcessesAndUnfinishedStopsBlockARunnerChange(t *testing.T) {
 	execSQL(t, write, `DROP TRIGGER hold_abort`)
 	moveBot(t, d, desktop.envID)
 
-	// A retained Process record without a known end also blocks, even with an empty queue.
+	// A Process without a recorded start or end blocks a move, even with an empty queue.
 	// Change the fixture only after the real process is gone.
-	if _, err := write.ExecContext(t.Context(), `UPDATE background_commands SET state = 'unknown' WHERE id = ?`, strings.TrimPrefix(info.ID, "command-")); err != nil {
+	commandID := strings.TrimPrefix(info.ID, "command-")
+	if _, err := write.ExecContext(t.Context(), `UPDATE background_commands SET state = 'starting' WHERE id = ?`, commandID); err != nil {
 		t.Fatal(err)
 	}
+	d.must(t, http.MethodPut, runnerPath, map[string]string{"runnerId": "local"}, nil, http.StatusConflict)
+	if _, err := write.ExecContext(t.Context(), `UPDATE background_commands SET state = 'unknown' WHERE id = ?`, commandID); err != nil {
+		t.Fatal(err)
+	}
+	assertACPRequestError(t, d, http.MethodPut, runnerPath, map[string]string{"runnerId": "local"},
+		http.StatusConflict, "a Process might still run")
 	if status, body := putRunner(t, d, ""); status != http.StatusConflict || !strings.Contains(body, "Process results are unknown") {
 		t.Fatalf("move with an unknown Process result: %d %s", status, body)
 	}

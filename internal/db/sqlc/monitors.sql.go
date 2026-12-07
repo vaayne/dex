@@ -32,17 +32,18 @@ func (q *Queries) CancelMonitor(ctx context.Context, arg CancelMonitorParams) (i
 
 const cancelMonitorsBySession = `-- name: CancelMonitorsBySession :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'session stopped or cleared', running = 0, updated_at = ?1
-WHERE session_id = ?2 AND state = 'scheduled'
+SET state = 'cancelled', outcome = ?1, running = 0, updated_at = ?2
+WHERE session_id = ?3 AND state = 'scheduled'
 `
 
 type CancelMonitorsBySessionParams struct {
-	UpdatedAt int64 `json:"updated_at"`
-	SessionID int64 `json:"session_id"`
+	Outcome   string `json:"outcome"`
+	UpdatedAt int64  `json:"updated_at"`
+	SessionID int64  `json:"session_id"`
 }
 
 func (q *Queries) CancelMonitorsBySession(ctx context.Context, arg CancelMonitorsBySessionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, cancelMonitorsBySession, arg.UpdatedAt, arg.SessionID)
+	result, err := q.db.ExecContext(ctx, cancelMonitorsBySession, arg.Outcome, arg.UpdatedAt, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}

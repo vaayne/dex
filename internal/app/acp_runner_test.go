@@ -282,6 +282,63 @@ func TestUserSelectsTheAcpProvidersMachine(t *testing.T) {
 	}
 }
 
+func TestUserMovesMainToTheCliMachineAndBack(t *testing.T) {
+	t.Parallel()
+	d, m := machineACP(t)
+	d.setModel(t, "echo")
+	id := d.mainSession(t)
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	project := t.TempDir()
+	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+	d.send(t, id, "Earlier input")
+	w := d.watch(t, id)
+	w.until(t, "local reply", answered("echo: Earlier input"))
+	d.waitSettled(t, id)
+	q := sqlc.New(sessionDB(t, d))
+	before, err := q.GetSession(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Fixing the selection to the current Runner keeps the project.
+	d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": "local"}, nil)
+	assertProject(t, d, id, project)
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "model-a"}, nil)
+	assertProject(t, d, id, "")
+	d.send(t, id, "Machine input")
+	w.until(t, "ACP context handoff", answeredWith("Assistant: echo: Earlier input"))
+	d.waitSettled(t, id)
+	remote, err := q.GetSession(t.Context(), id)
+	if err != nil || remote.ExecutionID != before.ExecutionID || remote.RunnerID != m.envID {
+		t.Fatalf("moved Session = %+v, %v; original execution = %v", remote, err, before.ExecutionID)
+	}
+	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
+	if err != nil || !strings.Contains(string(log), "Earlier input") || !strings.Contains(string(log), "Machine input") {
+		t.Fatalf("Machine prompt: %q, %v", log, err)
+	}
+	var entryID int64
+	for _, entry := range w.tr.items {
+		if entry.Boundary == "runner" {
+			t.Fatal("an in-place move wrote a fork boundary")
+		}
+		if entry.Kind == "assistant" {
+			entryID = entry.EntryID
+		}
+	}
+	assertACPRequestError(t, d, http.MethodPost, path+"/fork", map[string]any{
+		"id": uuid.NewV7().String(), "entryId": entryID, "runnerId": "local",
+	}, http.StatusForbidden, "Selected Runner: local")
+
+	var saved api.Session
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": "faux", "modelId": "echo"}, &saved)
+	if saved.RunnerId == nil || *saved.RunnerId != m.envID {
+		t.Fatalf("API model did not keep the Machine: %+v", saved)
+	}
+	d.must(t, http.MethodPut, path+"/runner", map[string]string{"runnerId": ""}, nil)
+	d.send(t, id, "Back to Local")
+	w.until(t, "reply after following the Bot", answered("echo: Back to Local"))
+}
+
 func TestUserAlignsBotAndChildWithTheCliMachine(t *testing.T) {
 	t.Parallel()
 	d, m := machineACP(t)
@@ -289,17 +346,17 @@ func TestUserAlignsBotAndChildWithTheCliMachine(t *testing.T) {
 	main := d.mainSession(t)
 	mainPath := fmt.Sprintf("/api/bots/default/sessions/%d", main)
 	d.must(t, http.MethodPut, mainPath+"/project", map[string]string{"cwd": t.TempDir()}, nil)
+	parent := newParent(t, d)
 	pinned := d.newSession(t).ID
 	pinnedPath := fmt.Sprintf("/api/bots/default/sessions/%d", pinned)
 	d.must(t, http.MethodPut, pinnedPath+"/runner", map[string]string{"runnerId": "local"}, nil)
 
-	parent := newParent(t, d)
 	var child childRef
 	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
 		"title": "Machine child", "message": "Child turn", "provider": acpProviderID, "modelId": "model-a",
 	}), &child)
 	d.watch(t, child.conversation(t)).until(t, "Machine child reply", answered("new: Child turn"))
-	d.waitSettled(t, parent)
+	waitResults(t, sessionDB(t, d), parent, 1)
 
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
@@ -324,6 +381,33 @@ func TestUserAlignsBotAndChildWithTheCliMachine(t *testing.T) {
 	if err != nil || string(log) != "Child turn\n" {
 		t.Fatalf("Machine prompts: %q, %v", log, err)
 	}
+
+	// An unrelated settings change does not move this pinned Session.
+	var saved api.Session
+	d.must(t, http.MethodPatch, pinnedPath+"/settings", map[string]string{"thinkingLevel": "low"}, &saved)
+	if saved.RunnerId == nil || *saved.RunnerId != "local" {
+		t.Fatalf("thinking level moved the pinned Session: %+v", saved)
+	}
+
+	// Clearing an explicit Local CLI model makes the Session follow the Bot's Machine model.
+	program := filepath.Join(t.TempDir(), "fixture-cli")
+	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, "/api/settings/providers/local-cli", map[string]string{"api": "acp", "command": program}, nil)
+	d.must(t, http.MethodPatch, pinnedPath+"/settings", map[string]string{"provider": "local-cli", "modelId": "default"}, nil)
+	d.must(t, http.MethodPut, pinnedPath+"/project", map[string]string{"cwd": t.TempDir()}, nil)
+	d.send(t, pinned, "Local CLI turn")
+	w := d.watch(t, pinned)
+	w.until(t, "explicit Local CLI reply", answered("new: Local CLI turn"))
+	d.waitSettled(t, pinned)
+	saved = api.Session{}
+	d.must(t, http.MethodPatch, pinnedPath+"/settings", map[string]string{"provider": "", "modelId": ""}, &saved)
+	if saved.RunnerId != nil || saved.Cwd != "" || saved.Settings.ModelID != "" {
+		t.Fatalf("Session did not follow the Bot: %+v", saved)
+	}
+	d.send(t, pinned, "Follow the Machine model")
+	w.until(t, "inherited ACP model reply", answeredWith("Follow the Machine model"))
 }
 
 func TestUserCannotSendAcpInputOnSSH(t *testing.T) {

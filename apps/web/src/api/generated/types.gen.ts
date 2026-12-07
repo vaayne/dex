@@ -5385,6 +5385,10 @@ export type PatchSessionSettingsErrors = {
     /**
      * The request failed.
      */
+    409: Error;
+    /**
+     * The request failed.
+     */
     default: Error;
 };
 
@@ -5422,6 +5426,10 @@ export type SetSessionSettingsErrors = {
      * The request failed.
      */
     404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
     /**
      * The request failed.
      */

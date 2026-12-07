@@ -18,8 +18,6 @@ var (
 	// ErrRunnerInvalid is a session environment that does not exist or that a session cannot
 	// select.
 	ErrRunnerInvalid = errors.New("invalid session Runner")
-	// ErrRunnerLocked is an environment change of a session that has started. Use Fork.
-	ErrRunnerLocked = errors.New("the Runner of a session is set before its first message")
 )
 
 // SessionRunner returns the explicit execution environment of the session ref, or empty when
@@ -119,6 +117,9 @@ func readSessionSelection(ctx context.Context, q *sqlc.Queries, botID string, id
 			if err := checkAcpRunner(ctx, q, provider, effectiveRunner(bot, selected)); err != nil {
 				return sessionSelection{}, err
 			}
+			if settings.ModelID != "" {
+				selected = cmp.Or(provider.RunnerID, runner.LocalID)
+			}
 		}
 	} else {
 		settings = update(settings)
@@ -128,6 +129,14 @@ func readSessionSelection(ctx context.Context, q *sqlc.Queries, botID string, id
 		}
 		if provider.Api == "acp" {
 			selected = cmp.Or(provider.RunnerID, runner.LocalID)
+		} else if settings.ModelID == "" && conv.ModelID != "" {
+			provider, err := explicitAcpProvider(ctx, q, bot.ModelProvider, bot.ModelID)
+			if err != nil {
+				return sessionSelection{}, err
+			}
+			if provider.Api == "acp" {
+				selected = ""
+			}
 		}
 	}
 	return sessionSelection{conv: conv, settings: settings, selected: selected, from: effectiveRunner(bot, conv.RunnerID), to: effectiveRunner(bot, selected)}, nil
@@ -139,19 +148,45 @@ func (s *Service) saveSessionSelection(ctx context.Context, botID string, id int
 		return err
 	}
 	defer unlock()
-	release, err := s.enterNative(botID)
+	selection, err := readSessionSelection(ctx, s.q, botID, id, update, runnerID)
 	if err != nil {
-		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+		return err
 	}
-	defer release()
 	if update != nil && s.checkSettings != nil {
-		selection, err := readSessionSelection(ctx, s.q, botID, id, update, runnerID)
-		if err != nil {
-			return err
-		}
 		if err := s.checkSettings(ctx, selection.settings); err != nil {
 			return err
 		}
+	}
+	changed := selection.from != selection.to
+	if changed {
+		fence := s.botFence(botID)
+		if !fence.TryLock() {
+			return fmt.Errorf("%w: Dex is using the Runner; try the change again", engine.ErrBusy)
+		}
+		defer fence.Unlock()
+		if s.leaseUntil.Load() != 0 {
+			return engine.ErrMaintenance
+		}
+		if err := checkSessionMoveWork(ctx, s.q, id); err != nil {
+			return err
+		}
+		if ref := selection.conv.ExecutionID; ref.Valid {
+			if err := s.engine.SessionRunnerChangeIdle(ctx, engine.Ref{BotID: botID, ID: ref.Int64}); err != nil {
+				return err
+			}
+		}
+		// Order the commit against the maintenance check, without holding the writer during native reads.
+		s.admissionMu.RLock()
+		defer s.admissionMu.RUnlock()
+		if s.leaseUntil.Load() != 0 {
+			return engine.ErrMaintenance
+		}
+	} else {
+		release, err := s.enterNative(botID)
+		if err != nil {
+			return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+		}
+		defer release()
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -160,18 +195,23 @@ func (s *Service) saveSessionSelection(ctx context.Context, botID string, id int
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	selection, err := readSessionSelection(ctx, q, botID, id, update, runnerID)
+	current, err := readSessionSelection(ctx, q, botID, id, update, runnerID)
 	if err != nil {
 		return err
 	}
-	changed := selection.from != selection.to
+	if current.from != selection.from || current.to != selection.to || current.selected != selection.selected ||
+		current.settings != selection.settings || current.conv.ExecutionID != selection.conv.ExecutionID {
+		return fmt.Errorf("%w: the Session settings or Runner changed; try again", engine.ErrBusy)
+	}
 	if changed {
-		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: selection.selected, ID: id, BotID: botID})
-		if err != nil {
+		// Inputs can enter the receipt queue while the fence blocks native admission.
+		if err := checkSessionMoveWork(ctx, q, id); err != nil {
 			return err
 		}
-		if n == 0 {
-			return ErrRunnerLocked
+		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{
+			SessionID: id, UpdatedAt: s.now().UnixMilli(), Outcome: "Session Runner changed",
+		}); err != nil {
+			return err
 		}
 	}
 	c := selection.settings
@@ -185,6 +225,20 @@ func (s *Service) saveSessionSelection(ctx context.Context, botID string, id int
 		return err
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+	return nil
+}
+
+func checkSessionMoveWork(ctx context.Context, q *sqlc.Queries, id int64) error {
+	block, err := q.SessionMoveBlocker(ctx, id)
+	if err != nil {
+		return err
+	}
+	switch block {
+	case "unknown":
+		return fmt.Errorf("%w: a Process might still run on the current Runner; check it there or fork the Session", engine.ErrBusy)
+	case "busy":
+		return fmt.Errorf("%w: wait for input, Processes, or Stops to end before you change the Runner", engine.ErrBusy)
+	}
 	return nil
 }
 

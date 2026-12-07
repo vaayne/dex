@@ -695,9 +695,7 @@ function Session({
       <Composer
         controls={
           <div className="flex min-w-0 items-center gap-1">
-            {session.data ? (
-              <SessionSettings session={session.data} settings={settings} started={!blank} />
-            ) : null}
+            {session.data ? <SessionSettings session={session.data} settings={settings} /> : null}
           </div>
         }
         commands={commands}

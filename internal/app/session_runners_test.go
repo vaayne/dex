@@ -92,8 +92,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 		t.Fatalf("local bash=%q", out)
 	}
 
-	// A started session keeps its environment. A missing environment is refused.
-	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", remote), map[string]any{"runnerId": ""}, nil, http.StatusConflict)
+	// A missing Runner is refused.
 	fresh := d.newSession(t).ID
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", fresh), map[string]any{"runnerId": "missing"}, nil, http.StatusBadRequest)
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", fresh), map[string]any{"runnerId": sandbox.ID}, nil)
@@ -150,6 +149,13 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	d.setModel(t, "bash")
 	if out := taskTurn(t, d, remote, `printf %s "${REMOTE_SSH_MARKER:-local}"`); !strings.Contains(out, "was removed") || out == "bash: local" {
 		t.Fatalf("bash after removal=%q", out)
+	}
+
+	// The owner can return the idle Session to Local without a fork.
+	d.waitSettled(t, remote)
+	d.must(t, http.MethodPut, sessionPath(remote, "runner"), map[string]any{"runnerId": ""}, nil)
+	if out := taskTurn(t, d, remote, `printf %s "${REMOTE_SSH_MARKER:-local}"`); out != "bash: local" {
+		t.Fatalf("bash after following the Bot=%q", out)
 	}
 }
 
