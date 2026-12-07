@@ -133,8 +133,10 @@ while IFS= read -r request; do
         fi
         if [ -e resume-options ]; then
           response '"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"two","options":[{"value":"one"},{"value":"two"}]}]}'
-        else
+        elif [ -e resume-no-options ]; then
           response '"result":{}'
+        else
+          response '"result":{"configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one"},{"value":"two"}]}]}'
         fi
       else
         [ -e saved-session ]

@@ -153,11 +153,12 @@ type AcpTurnHooks struct {
 	OnMetadata      func(AcpMetadata)
 	OnInstructions  func(string)
 	// The prompt goroutine calls these hooks. OnInserted gets the answer before the steered input.
-	OnSteerable func(AcpSteer)
-	OnInserted  func(requestID, answer string)
-	OnRejected  func(requestID string)
-	Revoke      func()
-	Log         *slog.Logger
+	OnSteerable      func(AcpSteer)
+	AllowSteerConfig func(AcpCurrentConfig) bool
+	OnInserted       func(requestID, answer string)
+	OnRejected       func(requestID string)
+	Revoke           func()
+	Log              *slog.Logger
 }
 
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
@@ -277,19 +278,21 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	id, nextID := binding.ExternalID, 2
 	p.sessionID, p.onMetadata = id, hooks.OnMetadata
 	if id != "" {
-		err := p.resume(nextID, id, params)
+		err := p.resume(nextID, id, params, binding.InstructionsHash != "")
 		nextID++
 		_, rpcError := errors.AsType[acpRPCError](err)
 		switch {
 		case err == nil:
 		case ctx.Err() != nil || acpErrorCode(err) == -32000 || errors.Is(err, errAcpPermission):
 			return "", acpSetupFailure(err, "The CLI could not resume the original ACP session.", remote)
-		case rpcError:
+		case rpcError && (p.v1 || acpErrorCode(err) == -32002):
 			if err := hooks.ReplaceSession(ctx, id); err != nil {
 				return "", "Could not reserve a replacement ACP session."
 			}
 			id, p.sessionID, prompt.SeenInput = "", "", 0
 			binding.InstructionsHash = ""
+		case rpcError:
+			return "", acpSetupFailure(err, "The CLI could not resume the original ACP session. No prompt was sent.", remote)
 		default:
 			if !errors.Is(err, outbound.ErrUnknown) && !errors.Is(err, outbound.ErrOffline) {
 				if err := hooks.SetInput(ctx, 0); err != nil {
@@ -313,12 +316,21 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		}
 		// ACP v2 also resumes a new session to get its state without replay.
 		if !p.v1 {
-			if err := p.resume(nextID, id, params); err != nil {
+			if err := p.resume(nextID, id, params, false); err != nil {
 				return "", acpSetupFailure(err, "The CLI could not resume the new ACP session. No prompt was sent.", remote)
 			}
 			nextID++
 		}
 		prompt.Text = prompt.Handoff()
+	}
+	if p.systemPrompt && hooks.OnInstructions != nil {
+		var hash string
+		if instructions != "" {
+			hash = acpInstructionsHash(instructions)
+		}
+		if hash != binding.InstructionsHash {
+			hooks.OnInstructions(hash)
+		}
 	}
 	if err := applyAcpConfigOptions(&p, &nextID, binding); err != nil {
 		return "", acpSetupFailure(err, "ACP could not apply the selected model or mode.", remote)
@@ -421,19 +433,27 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 		instructions += note
 	}
 	if p.systemPrompt && instructions != "" {
-		params["systemPrompt"] = map[string]any{
-			"mode": "append", "content": []acpTextContent{{Type: "text", Text: instructions}},
-		}
+		params["systemPrompt"] = acpSystemPrompt(instructions)
 	}
 	return params, instructions
+}
+
+const acpClearedInstructions = "The previous Bot Instructions no longer apply."
+
+func acpSystemPrompt(instructions string) map[string]any {
+	return map[string]any{"mode": "append", "content": []acpTextContent{{Type: "text", Text: instructions}}}
+}
+
+func acpInstructionsHash(instructions string) string {
+	sum := sha256.Sum256([]byte(instructions))
+	return hex.EncodeToString(sum[:])
 }
 
 func acpInstructionPrefix(instructions, priorHash string) (prefix, hash string) {
 	if instructions == "" && priorHash == "" {
 		return "", ""
 	}
-	sum := sha256.Sum256([]byte(instructions))
-	hash = hex.EncodeToString(sum[:])
+	hash = acpInstructionsHash(instructions)
 	if hash == priorHash {
 		return "", ""
 	}
@@ -441,15 +461,18 @@ func acpInstructionPrefix(instructions, priorHash string) (prefix, hash string) 
 	if priorHash != "" {
 		header = "[Updated Bot Instructions]"
 		if instructions == "" {
-			instructions = "The previous Bot Instructions no longer apply."
+			instructions = acpClearedInstructions
 		}
 	}
 	return header + "\n" + instructions + "\n\n[User Message]\n", hash
 }
 
-func (p *acpRPC) resume(nextID int, id string, params map[string]any) error {
+func (p *acpRPC) resume(nextID int, id string, params map[string]any, hadInstructions bool) error {
 	resume := maps.Clone(params)
 	resume["sessionId"] = id
+	if p.systemPrompt && hadInstructions && resume["systemPrompt"] == nil {
+		resume["systemPrompt"] = acpSystemPrompt(acpClearedInstructions)
+	}
 	method := "session/resume"
 	if p.loadSession {
 		method = "session/load"
@@ -484,8 +507,12 @@ func (p *acpRPC) callSession(id int, method string, params map[string]any) error
 		sessionID = result.ID
 	}
 	updates := p.setup[sessionID]
-	if method == "session/resume" && !p.v1 && (updates == nil || updates.state != "idle") {
-		return errAcpNotIdle
+	v2Resume := method == "session/resume" && !p.v1
+	if v2Resume {
+		if updates == nil || updates.state != "idle" {
+			return errAcpNotIdle
+		}
+		p.config = acpConfigState{}
 	}
 	p.sessionID = sessionID
 	var metadata AcpMetadata
@@ -495,10 +522,14 @@ func (p *acpRPC) callSession(id int, method string, params map[string]any) error
 	}
 	// An explicit list in the response is authoritative. Some adapters only send updates.
 	p.config.merge(result.acpConfigState, p.v1)
-	if updates != nil && updates.config.modeID != "" {
+	if updates != nil && updates.config.modeID != "" && p.v1 {
 		p.config.modeID = updates.config.modeID
 	}
 	metadata.Merge(acpNotification{Type: "available_commands_update", Commands: result.Commands}.metadata())
+	if v2Resume && metadata.Commands == nil {
+		// Neither the response nor a notification for this resume supplied commands.
+		metadata.Commands = []ACPCommand{}
+	}
 	metadata.ProtocolVersion, metadata.ImagePrompt = p.protocolVersion, p.imagePrompt
 	p.report(metadata, true)
 	return nil
@@ -534,13 +565,15 @@ func (p *acpRPC) report(metadata AcpMetadata, configChanged bool) {
 		return
 	}
 	if configChanged {
-		metadata.Config = &AcpCurrentConfig{
-			ModelID: p.config.option("model", p.v1).current(), Mode: p.config.option("mode", p.v1).current(),
-		}
+		metadata.Config = new(p.currentConfig())
 	}
 	if metadata.ProtocolVersion != 0 || metadata.Usage != nil || metadata.Commands != nil || metadata.Config != nil {
 		p.onMetadata(metadata)
 	}
+}
+
+func (p *acpRPC) currentConfig() AcpCurrentConfig {
+	return AcpCurrentConfig{ModelID: p.config.option("model", p.v1).current(), Mode: p.config.option("mode", p.v1).current()}
 }
 
 type acpConfigState struct {
@@ -690,7 +723,7 @@ func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 			continue
 		}
 		opt := p.config.option(selection.category, p.v1)
-		if opt.Type == "" && selection.category == "model" && selection.value == "default" {
+		if opt.current() == selection.value || (opt.Type == "" && selection.category == "model" && selection.value == "default") {
 			continue
 		}
 		available := false
@@ -705,9 +738,6 @@ func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 				continue
 			}
 			return fmt.Errorf("%w: %s %q", errAcpChoice, selection.category, selection.value)
-		}
-		if opt.current() == selection.value {
-			continue
 		}
 		method := "session/set_config_option"
 		params := map[string]any{"sessionId": p.sessionID}
@@ -769,11 +799,12 @@ type acpRPC struct {
 	lastType    string
 	lastAt      time.Time
 
-	// writeMu guards the steered input that the CLI has not inserted yet.
-	steerID      int
-	steerRequest string
-	steerClosed  bool
-	onSteer      func(id string, inserted bool) (done bool)
+	// writeMu guards steer admission and the input that the CLI has not inserted yet.
+	steerID       int
+	steerRequest  string
+	steerClosed   bool
+	steerDisabled bool
+	onSteer       func(id string, inserted bool) (done bool)
 }
 
 // steer sends another prompt during active work. An ACP v2 CLI must insert it now or hold it
@@ -782,7 +813,7 @@ func (p *acpRPC) steer(promptID int) AcpSteer {
 	return func(requestID, text string, claim func() error) error {
 		p.writeMu.Lock()
 		defer p.writeMu.Unlock()
-		if p.steerRequest != "" || p.steerClosed || p.ctx.Err() != nil {
+		if p.steerRequest != "" || p.steerClosed || p.steerDisabled || p.ctx.Err() != nil {
 			return nil
 		}
 		if err := claim(); err != nil {
@@ -929,7 +960,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 	var reason string
 	var visible strings.Builder
 	done := func() bool {
-		if accepted && active && !steerable && hooks.OnSteerable != nil {
+		if accepted && active && !steerable && !p.steerDisabled && hooks.OnSteerable != nil {
 			steerable = true
 			hooks.OnSteerable(p.steer(requestID))
 		}
@@ -1000,6 +1031,16 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 		}
 		var delta string
 		switch u.Type {
+		case "config_option_update", "current_mode_update":
+			config := p.currentConfig()
+			if u.Type == "current_mode_update" {
+				config = AcpCurrentConfig{Mode: u.CurrentModeID}
+			}
+			if hooks.AllowSteerConfig != nil && !hooks.AllowSteerConfig(config) {
+				p.writeMu.Lock()
+				p.steerDisabled = true
+				p.writeMu.Unlock()
+			}
 		case "agent_message", "agent_message_chunk":
 			// Dex only appends answer text. An update to an earlier message ID appears after later messages.
 			// Use one block per message if a CLI sends interleaved updates.
@@ -1134,6 +1175,7 @@ type acpNotification struct {
 	CurrentModeID string            `json:"currentModeId"`
 	Commands      []ACPCommand      `json:"availableCommands"`
 	ACPUsage
+	Cost jsontext.Value `json:"cost"`
 }
 
 func acpSessionUpdate(raw jsontext.Value) (string, acpNotification) {

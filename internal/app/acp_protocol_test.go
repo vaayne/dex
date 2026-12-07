@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
@@ -91,7 +92,7 @@ func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
 				strings.Contains(first, "Dex MCP server") != tc.tools {
 				t.Fatalf("unexpected first prompt: %q", first)
 			}
-			if b := readAcpBinding(t, d, id); b.ProtocolVersion != tc.version || (b.InstructionsHash != "") == tc.native {
+			if b := readAcpBinding(t, d, id); b.ProtocolVersion != tc.version || b.InstructionsHash == "" {
 				t.Fatalf("negotiated protocol or delivered instructions not recorded: %+v", b)
 			}
 		})
@@ -171,10 +172,28 @@ func TestUserKeepsAcpReportsAcrossRestartUntilSessionReplacement(t *testing.T) {
         stream)`, `case "$text" in
         *first)
           update '{"sessionUpdate":"usage_update","used":50,"size":100,"cost":{"amount":1,"currency":"USD"}}'
-          update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"live"}]}' ;;
-        clear-commands) update '{"sessionUpdate":"available_commands_update","availableCommands":[]}' ;;
+          update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"live"}]}'
+          : > acp-live-commands ;;
+        clear-commands)
+          update '{"sessionUpdate":"available_commands_update","availableCommands":[]}'
+          /bin/rm -f acp-live-commands ;;
         stream)`, 1)
-	fixture = strings.Replace(fixture, acpFixtureHello, `"protocolVersion":2,"capabilities":{"session":{}}`, 1)
+	fixture = strings.NewReplacer(
+		acpFixtureHello, `"protocolVersion":2,"capabilities":{"session":{}}`,
+		`      if [ -f acp-commands ]; then`, `      if [ -f acp-live-commands ]; then
+        update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"live"}]}'
+      fi
+      if [ -f acp-clear-cost ]; then
+        update '{"sessionUpdate":"usage_update","used":51,"size":100,"cost":null}'
+        update '{"sessionUpdate":"usage_update","used":52,"size":100}'
+      fi
+      if [ -f acp-commands ]; then`,
+		`      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$request_id" "$options"`, `      if [ -f acp-response-commands ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s,"availableCommands":[{"name":"response"}]}}\n' "$request_id" "$options"
+      else
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$request_id" "$options"
+      fi`,
+	).Replace(fixture)
 	provider := registerAcpFixtureCLI(t, d, "reporting-cli", fixture)
 	if provider.AcpCommands == nil || len(*provider.AcpCommands) != 1 || (*provider.AcpCommands)[0].Name != "usage" {
 		t.Fatalf("unexpected discovery commands: %+v", provider.AcpCommands)
@@ -196,7 +215,7 @@ func TestUserKeepsAcpReportsAcrossRestartUntilSessionReplacement(t *testing.T) {
 	}
 	send("first")
 	reject()
-	// When Dex restarts, details and the first slash command use the active session report.
+	// After restart, details use the saved report. This CLI reannounces its commands in a resume notification.
 	d.stop()
 	d = startDexHome(t, app.Config{DataDir: dir}, home)
 	waitAcpProvider(t, d)
@@ -211,7 +230,24 @@ func TestUserKeepsAcpReportsAcrossRestartUntilSessionReplacement(t *testing.T) {
 	if inputs := readAcpInputs(t, project); len(inputs) != 2 {
 		t.Fatalf("the slash command reached the CLI: %+v", inputs)
 	}
+	writeFile(t, filepath.Join(project, "acp-response-commands"), "")
 	send("sync context")
+	after = api.Session{}
+	d.must(t, http.MethodGet, path, nil, &after)
+	if after.AcpCommands == nil || len(*after.AcpCommands) != 1 || (*after.AcpCommands)[0].Name != "response" {
+		t.Fatalf("the resume response must override commands from an earlier notification: %+v", after.AcpCommands)
+	}
+	for _, marker := range []string{"acp-live-commands", "acp-response-commands"} {
+		if err := os.Remove(filepath.Join(project, marker)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send("without commands")
+	after = api.Session{}
+	d.must(t, http.MethodGet, path, nil, &after)
+	if after.AcpCommands == nil || len(*after.AcpCommands) != 0 {
+		t.Fatalf("a v2 resume with no commands must clear the saved list: %+v", after.AcpCommands)
+	}
 	send("clear-commands")
 	reject()
 
@@ -224,7 +260,13 @@ func TestUserKeepsAcpReportsAcrossRestartUntilSessionReplacement(t *testing.T) {
 	if after.AcpCommands == nil || len(*after.AcpCommands) != 0 {
 		t.Fatalf("expected explicitly empty commands: %+v", after.AcpCommands)
 	}
+	writeFile(t, filepath.Join(project, "acp-clear-cost"), "")
 	send("/usage")
+	after = api.Session{}
+	d.must(t, http.MethodGet, path, nil, &after)
+	if usage := after.AcpUsage; usage == nil || usage.Used != 52 || usage.Cost != nil {
+		t.Fatalf("an explicit null must clear the saved cost even if the next update omits cost: %+v", usage)
+	}
 	if b := readAcpBinding(t, d, id); b.CommandsJson != "[]" || b.ProtocolVersion != 2 || b.InstructionsHash == "" {
 		t.Fatalf("active binding report: %+v", b)
 	}
@@ -235,6 +277,104 @@ func TestUserKeepsAcpReportsAcrossRestartUntilSessionReplacement(t *testing.T) {
 	waitACPFailure(t, d, d.send(t, id, "replace"), "Log in to the CLI on the Dex host. Then send a new message.")
 	if b := readAcpBinding(t, d, id); b.ProtocolVersion != 0 || b.UsageJson != "" || b.CommandsJson != "" || b.InstructionsHash != "" {
 		t.Fatalf("replacement retained metadata: %+v", b)
+	}
+}
+
+func TestUserKeepsAcpSessionWhenNativeInstructionsAreRejectedOrCleared(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	invalid := `      case "$request" in *'Invalid instructions.'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"system prompt exceeds CLI limit"}}\n' "$request_id"; continue ;; esac`
+	fixture := strings.NewReplacer(
+		acpFixtureHello, `"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{}}}`,
+		`      printf '%s\n' new >> acp-creation`, invalid+"\n"+`      printf '%s\n' new >> acp-creation`,
+		`      state=idle`, invalid+"\n"+`      state=idle`,
+	).Replace(acpSessionCLI)
+	registerAcpFixtureCLI(t, d, "native-instructions-cli", fixture)
+	setAcpBotInstructions(t, d, "Previous instructions.")
+	project := t.TempDir()
+	writeFile(t, filepath.Join(project, "acp-capture-mcp"), "")
+	id := newMachineACPSession(t, d, "", project)
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "first answer", answered("new: first"))
+	d.waitSettled(t, id)
+	prior := readAcpBinding(t, d, id)
+	if prior.InstructionsHash == "" {
+		t.Fatal("a successful setup must record the native instructions")
+	}
+
+	setAcpBotInstructions(t, d, "Invalid instructions.")
+	waitACPFailure(t, d, d.send(t, id, "rejected"), "The CLI could not resume the original ACP session. No prompt was sent.")
+	if b := readAcpBinding(t, d, id); b.ExternalID != prior.ExternalID || b.SeenInput != prior.SeenInput || b.InstructionsHash != prior.InstructionsHash {
+		t.Fatalf("a resume parameter error changed the binding: %+v", b)
+	}
+
+	setAcpBotInstructions(t, d, "")
+	d.send(t, id, "after clearing instructions")
+	d.watch(t, id).until(t, "resumed answer", answeredWith("after clearing instructions"))
+	d.waitSettled(t, id)
+	var resumed struct {
+		Params struct {
+			SystemPrompt struct {
+				Mode    string `json:"mode"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"systemPrompt"`
+		} `json:"params"`
+	}
+	raw := waitTaskFile(t, filepath.Join(project, "acp-mcp-resume"))
+	if err := json.Unmarshal([]byte(raw), &resumed); err != nil {
+		t.Fatal(err)
+	}
+	sp := resumed.Params.SystemPrompt
+	if sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" || sp.Content[0].Text != "The previous Bot Instructions no longer apply." {
+		t.Fatalf("resume did not replace the cleared instructions: %+v", sp)
+	}
+	if b := readAcpBinding(t, d, id); b.ExternalID != prior.ExternalID || b.InstructionsHash != "" {
+		t.Fatalf("expected the original CLI session without Bot instructions: %+v", b)
+	}
+}
+
+func TestUserQueuesAcpSteerAfterCliChangesSelectedConfiguration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		settings map[string]string
+		update   string
+	}{
+		{"mode", map[string]string{"acpMode": "default"}, `{"sessionUpdate":"current_mode_update","currentModeId":"auto"}`},
+		{"model", map[string]string{"provider": acpProviderID, "modelId": "model-a"}, `{"sessionUpdate":"config_option_update","configOptions":[{"configId":"model","type":"select","currentValue":"model-b","options":[{"value":"model-b"}]}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := startDex(t, t.TempDir(), "")
+			fixture := strings.Replace(acpSessionCLI, `        stream)`, `        config-change)
+          update '`+tc.update+`'
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Changed configuration."}}'
+          read -r release < acp-release
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          continue ;;
+        stream)`, 1)
+			registerAcpFixtureCLI(t, d, "config-cli", fixture)
+			project := t.TempDir()
+			release := holdAcpMCP(t, project)
+			if err := os.Remove(filepath.Join(project, "acp-capture-mcp")); err != nil {
+				t.Fatal(err)
+			}
+			id := newMachineACPSession(t, d, "", project)
+			d.must(t, http.MethodPatch, sessionPath(id, "settings"), tc.settings, nil)
+			w := d.watch(t, id)
+			d.send(t, id, "config-change")
+			w.until(t, "CLI configuration changed", func(tr *transcript) bool {
+				return tr.running && lastItem(tr).Text == "Changed configuration."
+			})
+			d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": uuid.NewV7().String(), "text": "follow-up", "mode": "steer"}, nil, http.StatusAccepted)
+			if _, err := fmt.Fprintln(release, "release"); err != nil {
+				t.Fatal(err)
+			}
+			w.until(t, "follow-up runs in a separate turn", answered("loaded: follow-up"))
+		})
 	}
 }
 

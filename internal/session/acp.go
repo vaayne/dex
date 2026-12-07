@@ -241,8 +241,13 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
 	if turn.origin == "web" && !turn.session.ParentID.Valid && request.Target != nil {
+		target := *request.Target
+		hooks.AllowSteerConfig = func(config engine.AcpCurrentConfig) bool {
+			return (target.Mode == "" || config.Mode == "" || target.Mode == config.Mode) &&
+				(target.Model.ModelID == "" || config.ModelID == "" || target.Model.ModelID == config.ModelID)
+		}
 		hooks.OnSteerable = func(send engine.AcpSteer) {
-			s.acpSteers.Store(request.Ref, acpSteer{target: *request.Target, send: send})
+			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
 		}
 		defer s.acpSteers.Delete(request.Ref)
 	}

@@ -85,6 +85,41 @@ func TestUserSelectsAcpOptionsReportedDuringV2Setup(t *testing.T) {
 	}
 }
 
+func TestUserDoesNotUseAcpV2OptionsOmittedOnResume(t *testing.T) {
+	t.Parallel()
+	// The CLI advertises model two on create but neither lists nor updates options on resume.
+	a, pin := newACPFixture(t)
+	if err := os.WriteFile(filepath.Join(pin.Cwd, "resume-no-options"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pin.ModelID = "two"
+	_, failure := runACPFixture(t, a, &pin, "hello")
+	if failure != `ACP option is not available: model "two"` {
+		t.Fatalf("expected Dex to reject the unavailable model without a setter, got %q", failure)
+	}
+}
+
+func TestUserKeepsAcpV1ModeReportedWithoutAnOptionsList(t *testing.T) {
+	t.Parallel()
+	a, pin := newACPv1Fixture(t)
+	fixture := strings.Replace(acpFixture, `      options=$(v1Session)
+      update '{"sessionUpdate":"config_option_update","configOptions":'"${options#*'"configOptions":'}"`, `      mode=plan
+      update '{"sessionUpdate":"current_mode_update","currentModeId":"plan"}'`, 1)
+	if err := os.WriteFile(pin.Command, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, failure := runACPFixture(t, a, &pin, "create"); failure != "" {
+		t.Fatal(failure)
+	}
+	if err := os.WriteFile(filepath.Join(pin.Cwd, "v1-load"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pin.Mode = "plan"
+	if answer, failure := runACPFixture(t, a, &pin, "resume"); failure != "" || answer != "fixture resumed: one low plan" {
+		t.Fatalf("expected the existing mode to work without a setter, got %q, %q", answer, failure)
+	}
+}
+
 func TestUserSelectsLegacyAcpOptionsAndReceivesLiveChanges(t *testing.T) {
 	t.Parallel()
 	// Given a v1 CLI that exposes legacy models and modes and sends updates in all three RPC phases.
