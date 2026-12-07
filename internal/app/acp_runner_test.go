@@ -2,8 +2,10 @@ package app_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,14 +14,17 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/host/sysops"
 	"github.com/recally-io/dex/internal/runner/outbound"
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -169,6 +174,119 @@ func TestUserListsAcpModelsAfterMachineReconnectsAtStartup(t *testing.T) {
 		models := d.models(t)
 		return slices.Contains(models, acpProviderID+"/model-a"), models
 	})
+}
+
+const fixtureACPIdleTimeout = "ACP idle deadline reached: Dex received no output line from the CLI for 2 seconds. Earlier work may have changed the project. Check the project before sending a new message."
+
+func TestUserSeesAcpIdleTimeoutOnAMachineWithoutReplay(t *testing.T) {
+	// Given a Machine CLI that accepts a prompt and waits until Dex asks it to cancel.
+	logs := sysops.NewLogBuffer(300)
+	old := slog.Default()
+	slog.SetDefault(slog.New(sysops.TeeHandler(slog.DiscardHandler, logs)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	cfg := app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second}
+	d := startDexWith(t, cfg)
+	m := enrollMachine(t, d)
+	m.connect(d)
+	input := machineACPInput(t, m)
+	program := filepath.Join(m.state, "private-command")
+	fixture := strings.NewReplacer(
+		`[ "$*" = acp ]`, `[ "$*" = private-arg ]`,
+		`session=fixture-$$`, `session=private-external-$$`,
+		`"messageId":"user"`, `"messageId":"private-acceptance"`,
+		"        hold-cancel)", `        hold-private-prompt)
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"private-reply-id","content":{"type":"text","text":"private-reply"}}'
+          update '{"sessionUpdate":"tool_call","toolCallId":"private-tool-id","name":"private-tool-name","status":"private-status","rawInput":"private-input","rawOutput":"private-output"}'
+          update '{"sessionUpdate":"private-event","stopReason":"private-reason"}'
+          reply '{"jsonrpc":"2.0","id":999,"error":{"code":-32603,"message":"private-error"}}'
+          reply 'private-stdout'`,
+	).Replace(acpSessionCLI)
+	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	input["command"], input["args"] = program, "private-arg"
+	saveMachineACP(t, d, m, input)
+	project := t.TempDir()
+	sessionID := newMachineACPSession(t, d, m.envID, project)
+
+	// When the CLI acknowledges the idle cancellation, Dex reports a timeout, not a Stop.
+	const id = "12345678-1234-7000-8000-123456789abc"
+	const text = "hold-private-prompt"
+	send := func(d *dex) {
+		t.Helper()
+		d.must(t, http.MethodPost, sessionPath(sessionID, "messages"), map[string]string{"id": id, "text": text}, nil, http.StatusAccepted)
+	}
+	send(d)
+	waitTaskFile(t, filepath.Join(project, "acp-cancel"))
+	q := sqlc.New(sessionDB(t, d))
+	eventually(t, "settled Machine ACP input", func() (bool, any) {
+		sub, err := q.GetSubmission(t.Context(), id)
+		return err == nil && sub.Status == "unanswered", sub
+	})
+	sub, err := q.GetSubmission(t.Context(), id)
+	if err != nil || sub.Reason.String != fixtureACPIdleTimeout {
+		t.Fatalf("Machine ACP input reason: %q, %v; want %q", sub.Reason.String, err, fixtureACPIdleTimeout)
+	}
+	r, err := q.GetAcpAttempt(t.Context(), id)
+	if err != nil || !r.Failure.Valid || r.Failure.String != fixtureACPIdleTimeout {
+		t.Fatalf("durable ACP failure: %q, %v", r.Failure.String, err)
+	}
+	w := d.watch(t, sessionID)
+	w.until(t, "ACP timeout in the transcript", func(tr *transcript) bool {
+		return !tr.running && slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "error" && it.Reason == fixtureACPIdleTimeout
+		})
+	})
+	w.cancel()
+
+	// Before any explicit repeat, the trace shows one native attempt and no private data.
+	digest := sha256.Sum256([]byte(id))
+	correlation := fmt.Sprintf("request_hash=%x", digest[:16])
+	var attempts []string
+	for _, entry := range logs.Entries(0) {
+		if entry.Message != "ACP turn" {
+			continue
+		}
+		if strings.Contains(entry.Attrs, "private-") || strings.Contains(entry.Attrs, project) ||
+			strings.Contains(entry.Attrs, id) || strings.Contains(entry.Attrs, acpProviderID) {
+			t.Fatal("ACP trace contains private data")
+		}
+		if strings.Contains(entry.Attrs, correlation) {
+			attempts = append(attempts, entry.Attrs)
+		}
+	}
+	if len(attempts) != 1 || strings.Contains(attempts[0], "claim=reused") {
+		t.Fatalf("expected one ACP attempt before explicit repeat: %v", attempts)
+	}
+	for _, field := range []string{"session=", "claim=claimed", "receipt=written", "start_confirmed=true",
+		"protocol=2", "write_attempted=true", "write_completed=true", "v2_accepted=true", "terminal=v2_idle",
+		"outcome=idle_timeout", "stop_reason=cancelled", "timeout_source=dex_stdout_idle", "idle_limit=2s",
+		"exit_confirmed=true", "last_progress=tool_call", "last_progress_at=", "last_stdout_line_at="} {
+		if !strings.Contains(attempts[0], field) {
+			t.Fatalf("ACP timeout trace missing %q: %s", field, attempts[0])
+		}
+	}
+
+	// Then the same request is not sent again, even after Dex restarts.
+	send(d)
+	d.waitSettled(t, sessionID)
+	m.disconnect()
+	d.stop()
+	d = startDexWith(t, cfg)
+	m.connect(d)
+	eventually(t, "ACP catalog after restart", func() (bool, any) {
+		models := d.models(t)
+		return slices.Contains(models, acpProviderID+"/model-a"), models
+	})
+	send(d)
+
+	// A new message can proceed. The wire log contains only the original and new prompts.
+	d.send(t, sessionID, "after timeout")
+	d.watch(t, sessionID).until(t, "new input after a timeout", answered("loaded: after timeout"))
+	wire := awaitAcpInputs(t, project, 2)
+	if len(wire) != 2 || wire[0].text != text || wire[1].text != "after timeout" {
+		t.Fatalf("Machine ACP prompts: %+v", wire)
+	}
 }
 
 func TestUserStreamsAcpTextFromAMachine(t *testing.T) {

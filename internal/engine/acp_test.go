@@ -309,7 +309,7 @@ func runACPFixture(t *testing.T, a *Bots, binding *AcpBinding, text string) (ans
 }
 
 func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text string, stream AcpStream) (answer, failure string) {
-	return a.PromptAcp(ctx, *binding, AcpPrompt{Text: text, Handoff: func() string { return text }}, stream, AcpTurnHooks{
+	result := a.PromptAcp(ctx, *binding, AcpPrompt{Text: text, Handoff: func() string { return text }}, stream, AcpTurnHooks{
 		SetGroup: func(_ context.Context, old, next int) error {
 			if binding.ProcessGroup != old {
 				return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
@@ -334,6 +334,7 @@ func runACPFixtureStream(ctx context.Context, a *Bots, binding *AcpBinding, text
 		SetInput: func(context.Context, int64) error { return nil },
 		Revoke:   func() {},
 	})
+	return result.Answer, result.Failure
 }
 
 func TestAcpCatalogDiscoversSessionOptions(t *testing.T) {
@@ -789,7 +790,8 @@ func TestUserGetsAnAcpIdleFailureWhenCliStdinIsBlocked(t *testing.T) {
 	// A CLI that stops reading can block Dex's write before the idle timer fires.
 	start := time.Now()
 	_, failure := runACPFixtureStream(ctx, a, &binding, "blocked-stdin", AcpStream{})
-	if failure != acpIdleLimitMessage || time.Since(start) > 7*time.Second {
+	const want = "ACP idle deadline reached: Dex received no output line from the CLI for 1 second. Earlier work may have changed the project. Check the project before sending a new message."
+	if failure != want || time.Since(start) > 7*time.Second {
 		t.Fatalf("expected a bounded idle failure, got %q after %s", failure, time.Since(start))
 	}
 	if binding.ProcessGroup != 0 {

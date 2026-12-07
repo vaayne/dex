@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
@@ -70,6 +71,7 @@ while IFS= read -r request; do
         options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]'
       fi
       if [ -f acp-no-options ]; then options='[]'; fi
+      if [ -f acp-hold-resume ]; then IFS= read -r ignored; exit 1; fi
       state=idle
       if [ "$phase" = loaded ]; then
         if [ -f acp-forgot-session ]; then
@@ -149,6 +151,11 @@ while IFS= read -r request; do
           # Keep stdin open without ending the turn.
           IFS= read -r ignored
           exit 1 ;;
+        hold-terminal)
+          IFS= read -r cancel
+          case "$cancel" in *'"method":"session/cancel"'*) ;; *) exit 1 ;; esac
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"max_tokens"}'
+          continue ;;
         hold-cancel)
           printf '%s\n' "$$" > "$text.pid"
           IFS= read -r cancel
@@ -776,6 +783,42 @@ func TestUserCanContinueAfterAcpResumeFails(t *testing.T) {
 	}
 }
 
+func TestUserSeesAcpIdleTimeoutBeforePromptWrite(t *testing.T) {
+	t.Parallel()
+	// Given a Local CLI that does not answer the session resume request.
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	writeFile(t, filepath.Join(project, "acp-hold-resume"), "")
+	sessionID := newMachineACPSession(t, d, "", project)
+
+	// When startup goes idle, Dex can say that it did not send the prompt.
+	id := d.send(t, sessionID, "unsent")
+	waitACPFailure(t, d, id, "ACP idle deadline reached: Dex received no output line from the CLI for 2 seconds. Dex did not send this prompt.")
+	if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no CLI prompt, got %v", err)
+	}
+}
+
+func TestUserSeesConfirmedAcpFailureAtIdleLimit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, text, failure string }{
+		{"rejection", "hold-reject", "The CLI rejected the ACP prompt. The prompt was not inserted."},
+		{"terminal", "hold-terminal", `The ACP turn ended with stop reason "max_tokens".`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI that reports a definite failure during the idle cancellation window.
+			d := startDexWith(t, app.Config{DataDir: t.TempDir(), AcpTimeout: 2 * time.Second})
+			registerAcpProvider(t, d)
+			id := newMachineACPSession(t, d, "", t.TempDir())
+
+			// When the deadline causes a cancel, Dex keeps the reported failure.
+			waitACPFailure(t, d, d.send(t, id, tc.text), tc.failure)
+		})
+	}
+}
+
 func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
 	t.Parallel()
 	// Given the first Main turn is active without a partial answer.
@@ -794,7 +837,7 @@ func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release.Close()
-	d.send(t, id, "hold-cancel")
+	stopped := d.send(t, id, "hold-cancel")
 	pid := filepath.Join(project, "hold-cancel.pid")
 	waitTaskFile(t, pid)
 	w := d.watch(t, id)
@@ -814,6 +857,7 @@ func TestUserResumesQueuedAcpInputAfterMainStop(t *testing.T) {
 
 	// Then the queued input waits for cleanup and resumes the same session.
 	w.until(t, "queued input resumes in the original CLI", answered("loaded: queued next"))
+	waitACPFailure(t, d, stopped, "aborted")
 	log := awaitAcpInputs(t, project, 2)
 	if len(log) != 2 || log[0].session != log[1].session || log[1].text != "queued next" {
 		t.Fatalf("unexpected prompts after Stop: %+v", log)
@@ -900,6 +944,7 @@ func TestUserQueuesAndStopsAcpSession(t *testing.T) {
 		err := syscall.Kill(-pid, 0)
 		return errors.Is(err, syscall.ESRCH), err
 	})
+	waitACPFailure(t, d, active, "stopped")
 	for _, id := range []string{active, native, pending} {
 		if receipt, err := q.GetSubmission(t.Context(), id); err != nil || receipt.Status != "unanswered" || receipt.Answer.Valid {
 			t.Fatalf("stopped input %q: %+v, %v", id, receipt, err)

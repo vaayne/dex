@@ -91,7 +91,7 @@ func TestUserKeepsAcpToolsWhileTheCliSendsOutput(t *testing.T) {
 	}
 
 	// Then the CLI is killed if it ignores cancel, and Dex reports the idle limit.
-	waitACPFailure(t, d, turn, "The CLI sent no output for 30 minutes. Dex stopped it. Send a message to continue.")
+	waitACPFailure(t, d, turn, fixtureACPIdleTimeout)
 	waitTaskPIDGone(t, pid)
 	d.send(t, id, "after idle limit")
 	d.watch(t, id).until(t, "resume after idle limit", answered("loaded: after idle limit"))
