@@ -78,7 +78,7 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 			ReadHeaderTimeout: 5 * time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				// The rest of the unauthenticated workspace API stays in process.
-				if r.URL.Path != engine.AcpMCPPath {
+				if r.URL.EscapedPath() != engine.AcpMCPPath {
 					http.NotFound(w, r)
 					return
 				}
@@ -119,6 +119,8 @@ func (rt *Runtime) shutdown() error {
 	rt.gate.Lock()
 	rt.stop()
 	rt.gate.Unlock()
+	// ACP tools use the grant context instead of the HTTP request context.
+	rt.app.Cancel()
 	var err error
 	if rt.mcpServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

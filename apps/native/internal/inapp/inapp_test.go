@@ -149,7 +149,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	}
 	post(endpoint, "", http.StatusUnauthorized)
 	post(endpoint, acpproc.AcpMCPTokenPrefix+"invalid", http.StatusUnauthorized)
-	servers, release := holdWorkspaceAcpTurn(t, rt.Handler())
+	servers, _ := holdWorkspaceAcpTurn(t, rt.Handler())
 	if err := os.WriteFile(filepath.Join(dataDir, "memory", "native-note.txt"), []byte("loopback tool result"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	if url != endpoint || !strings.HasPrefix(token, acpproc.AcpMCPTokenPrefix) {
 		t.Fatalf("unexpected CLI bridge endpoint %q or missing token", url)
 	}
-	for _, path := range []string{"/", "/api/settings", engine.AcpMCPPath + "/", engine.AcpMCPPath + "/extra"} {
+	for _, path := range []string{"/", "/api/settings", "/api/acp%2Fmcp", "/api%2Facp/mcp", engine.AcpMCPPath + "/", engine.AcpMCPPath + "/extra"} {
 		post("http://"+rt.mcpServer.Addr+path, token, http.StatusNotFound)
 	}
 	const calls = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"native-fixture","version":"1"}}}
@@ -193,9 +193,13 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	if err := json.Unmarshal([]byte(reply), &result); err != nil || result.Result.IsError || len(result.Result.Content) != 1 || result.Result.Content[0].Text != "loopback tool result" {
 		t.Fatalf("ACP MCP read did not return the workspace note: %s (%v)", reply, err)
 	}
-	release()
+	// Close while the fixture CLI still holds the active turn.
+	started := time.Now()
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed >= 5*time.Second {
+		t.Fatalf("closing an active CLI turn took %v", elapsed)
 	}
 	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", rt.mcpServer.Addr)
 	if err == nil {
