@@ -324,6 +324,84 @@ test("user sees terminal Monitor output and notifications without the redundant 
   expect(html).not.toContain("Monitor</span> · terminal check</h3>");
 });
 
+const exitedProcessWake = {
+  kind: "wake",
+  id: "background:p1:end",
+  title: "Browser visual baseline",
+  status: "exited",
+  at: 1000,
+} as const;
+
+test("user sees no empty timeline sections for exited Process wakes", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [
+        exitedProcessWake,
+        { ...exitedProcessWake, id: "background:p2:end", title: "Final Chromium suite", at: 2000 },
+      ],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toBe("");
+});
+
+test("user sees exited Process output without the exited wake heading, while abnormal wakes stay visible", async () => {
+  const items: Item[] = [
+    exitedProcessWake,
+    { kind: "assistant", id: "answer", text: "Baseline captured." },
+    { ...exitedProcessWake, id: "background:p2:end", title: "Trace build", at: 2000 },
+    bash("trace"),
+    {
+      ...exitedProcessWake,
+      id: "background:p3:end",
+      title: "Timed out build",
+      status: "timed_out",
+      reason: "Time limit",
+      at: 3000,
+    },
+    {
+      ...exitedProcessWake,
+      id: "background:p4:end",
+      title: "Stopped build",
+      status: "stopped",
+      reason: "Output limit",
+      at: 4000,
+    },
+    {
+      ...exitedProcessWake,
+      id: "background:p5:end",
+      title: "Noticed exit",
+      reason: "Extra notice",
+      at: 5000,
+    },
+  ];
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items,
+      notifications: [{ id: "done", text: "Process notification", at: 1500 }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("Baseline captured.");
+  expect(html).toContain('aria-label="Notification"');
+  expect(html).toContain("Process notification");
+  expect(html).toContain("Internal trace (silent)");
+  expect(html).toContain("Timed out build</span> · timed out: Time limit");
+  expect(html).toContain("Stopped build</span> · stopped: Output limit");
+  expect(html).toContain("Noticed exit</span> · exited: Extra notice");
+  expect(html).not.toContain("Browser visual baseline</span> · exited");
+  expect(html).not.toContain("Trace build</span> · exited");
+});
+
 test("user sees a silent Process trace folded under its wake", async () => {
   const items: Item[] = [
     { kind: "wake", id: "r1", title: "Build", status: "timed_out", reason: "Time limit" },

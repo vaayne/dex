@@ -1169,14 +1169,16 @@ function SystemSection({
   const { item } = block;
   const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
 
-  const terminalMonitorWake =
+  const wakeId = item.id.toLowerCase();
+
+  const quietWake =
     item.kind === "wake" &&
-    item.id.startsWith("monitor:") &&
-    item.status === "terminal check" &&
-    !item.reason;
+    !item.reason &&
+    ((wakeId.startsWith("monitor:") && item.status === "terminal check") ||
+      (wakeId.startsWith("background:") && item.status === "exited"));
 
   const marker =
-    !terminalMonitorWake &&
+    !quietWake &&
     (item.kind !== "session_result" ||
       ((!child || !isFoldedChildReport(item)) && !isFinalReportAcknowledgment(item, child)));
 
