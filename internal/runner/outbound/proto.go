@@ -100,7 +100,7 @@ type SpawnParams struct {
 	Command    string `json:"command"`
 	Cwd        string `json:"cwd"`
 	BlockGroup int    `json:"blockGroup,omitzero"`
-	// Nil uses the agent preset. An empty list supplies no arguments.
+	// An empty list supplies no arguments. The agent rejects nil.
 	Args []string `json:"args,omitzero"`
 }
 

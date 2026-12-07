@@ -32,14 +32,14 @@ func TestUserManagesLocalACPProvider(t *testing.T) {
 	q := sqlc.New(conn)
 	service := New(q, bots.Catalog, nil, nil)
 	fixture := t.TempDir()
-	good := filepath.Join(fixture, "agy")
+	good := filepath.Join(fixture, "good-agent")
 	bad := filepath.Join(fixture, "bad-agent")
 	missing := filepath.Join(fixture, "missing-agent")
 	login := filepath.Join(fixture, "login-agent")
 	unsupported := filepath.Join(fixture, "unsupported-agent")
 	for path, script := range map[string]string{
 		good: `#!/bin/sh
-[ "$*" = 'acp --disable-telemetry --cli_log_file /dev/null' ] || exit 1
+[ "$*" = 'acp' ] || exit 1
 IFS= read -r line || exit 1
 case "$line" in *'"method":"initialize"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
@@ -68,7 +68,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private
 		}
 	}
 	input := func(command string) Provider {
-		return Provider{ID: "local-cli", API: "acp", Command: command}
+		return Provider{ID: "local-cli", API: "acp", Command: command, Args: "acp"}
 	}
 
 	// Given a CLI that supports ACP v2 sessions, listing models saves nothing.

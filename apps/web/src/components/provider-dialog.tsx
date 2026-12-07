@@ -131,7 +131,7 @@ export function ProviderDialog({
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
-  const [args, setArgs] = useState(initial?.args ?? "");
+  const [args, setArgs] = useState(initial ? (initial.args ?? "") : "acp");
   const [autoApprove, setAutoApprove] = useState(initial?.autoApprove ?? false);
   const [runnerId, setRunnerId] = useState(initial?.runnerId === "local" ? "" : (initial?.runnerId ?? ""));
   const [key, setKey] = useState("");
@@ -246,12 +246,13 @@ export function ProviderDialog({
       const machine = selectedMachine?.name;
       const detectedName = machine ? `${cli.name} · ${machine}` : cli.name;
       const detectedId = freeCliId(cli.id, machine ?? "local", fresh);
+      const detectedArgs = fresh.localClis.find((preset) => preset.id === cli.id)?.args ?? "";
 
       // Keep the saved provider editable if model listing fails.
       setName(detectedName);
       setId(detectedId);
       setCommand(cli.command);
-      setArgs("");
+      setArgs(detectedArgs);
       setAutoApprove(false);
       setIdEdited(true);
       setAllModels(true);
@@ -260,7 +261,14 @@ export function ProviderDialog({
       setListingError("");
       save.mutate({
         path: { providerId: detectedId },
-        body: { name: detectedName, api: "acp", command: cli.command, runnerId, models: [] },
+        body: {
+          name: detectedName,
+          api: "acp",
+          command: cli.command,
+          args: detectedArgs,
+          runnerId,
+          models: [],
+        },
       });
     },
     onError: (error) => notify(`Could not load providers. ${errorText(error)}`),
@@ -519,7 +527,7 @@ export function ProviderDialog({
                 </Field>
                 <Field
                   label="Arguments"
-                  hint="Optional. Separate arguments with spaces. Do not use quotes. Leave empty to use the preset."
+                  hint="Optional. Separate arguments with spaces. Do not use quotes. Leave empty for no arguments."
                 >
                   {({ id: field, describedBy }) => (
                     <Input

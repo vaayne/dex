@@ -234,7 +234,7 @@ func TestUserFindsLocalCLIFromLoginEnvBeforeOpeningBot(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			program := filepath.Join(dir, "codex-acp")
+			program := filepath.Join(dir, "gemini")
 			fixture := strings.NewReplacer(`[ "$*" = acp ]`, `[ "$*" = "" ]`, `[ "$PATH" = /usr/bin:/bin ]`, `:`).Replace(acpFixture)
 			if err := os.WriteFile(program, []byte(fixture), 0700); err != nil {
 				t.Fatal(err)
@@ -245,13 +245,13 @@ func TestUserFindsLocalCLIFromLoginEnvBeforeOpeningBot(t *testing.T) {
 				})}
 			if action == "detect" {
 				if clis := catalog.DetectLocalCLIs(t.Context()); !slices.ContainsFunc(clis, func(cli DetectedCLI) bool {
-					return cli.ID == "codex" && cli.Detected && cli.Path == program
+					return cli.ID == "gemini" && cli.Args == "--acp" && cli.Detected && cli.Path == program
 				}) {
-					t.Fatalf("login-shell Codex was not detected: %+v", clis)
+					t.Fatalf("login-shell Gemini was not detected: %+v", clis)
 				}
 				return
 			}
-			session, err := catalog.probeACP(t.Context(), ProviderSettings{Command: "codex-acp"})
+			session, err := catalog.probeACP(t.Context(), ProviderSettings{Command: "gemini"})
 			if err != nil || session.ID != "fixture-session" {
 				t.Fatalf("probe from login PATH: session %q, error %v", session.ID, err)
 			}
@@ -283,7 +283,7 @@ func newACPFixture(t *testing.T) (*Bots, AcpBinding) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding.Command = program
+	binding.Command, binding.Args = program, "acp"
 	return a, binding
 }
 

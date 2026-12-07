@@ -86,7 +86,9 @@ test("the owner adds the same CLI on two Machines", async ({ app, browser, scree
       await expect(dialog).toHaveCount(0);
       const { data: settings } = await getSettings({ client, throwOnError: true });
       const saved = settings.providers.filter((p) => p.runnerId === machine.id && p.command === "agy");
-      expect(saved.map((p) => p.name)).toEqual([`Antigravity · ${name}`]);
+      expect(saved.map((p) => [p.name, p.args])).toEqual([
+        [`Antigravity · ${name}`, "acp --disable-telemetry --cli_log_file /dev/null"],
+      ]);
 
       return { providerId: saved[0]?.id, runnerId: machine.id };
     }
@@ -252,6 +254,7 @@ test("the owner changes CLI models and switches to an API model in one session",
   await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
   await dialog.getByRole("button", "Add custom CLI", { exact: true }).tap();
   await expect(cli).toHaveValue("");
+  await expect(dialog.getByLabel("Arguments", { exact: true })).toHaveValue("acp");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);

@@ -38,7 +38,7 @@ func machineACPInput(t *testing.T, m *machine) map[string]string {
 	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]string{"api": "acp", "command": program, "runnerId": m.envID}
+	return map[string]string{"api": "acp", "command": program, "args": "acp", "runnerId": m.envID}
 }
 
 func saveMachineACP(t *testing.T, d *dex, m *machine, input map[string]string) api.Provider {
@@ -127,7 +127,7 @@ func TestUserListsAcpModelsOnAMachine(t *testing.T) {
 	}
 
 	// Then the reported command lists models in both preview and save.
-	input := map[string]string{"api": "acp", "command": cli.Command, "runnerId": m.envID}
+	input := map[string]string{"api": "acp", "command": cli.Command, "args": "acp", "runnerId": m.envID}
 	var listed api.ProviderModelList
 	d.must(t, http.MethodPost, "/api/settings/provider-models", input, &listed)
 	if !slices.Contains(listed.Models, api.ProviderModel{Id: "model-a", Name: "Model A"}) {
@@ -347,17 +347,7 @@ func TestUserMustUpdateAnOldAgentToUseAcp(t *testing.T) {
 
 func TestUserUpdatesAnAgentThatCannotPassAcpArguments(t *testing.T) {
 	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	m := enrollMachine(t, d)
-	m.connect(d)
-	input := machineACPInput(t, m)
-	copilot := filepath.Join(m.state, "copilot")
-	input["command"] = copilot
-	fixture := strings.Replace(acpSessionCLI, `[ "$*" = acp ]`, `[ "$*" = --acp ]`, 1)
-	if err := os.WriteFile(copilot, []byte(fixture), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	saveMachineACP(t, d, m, input)
+	d, m := machineACP(t)
 	project := t.TempDir()
 	id := newMachineACPSession(t, d, m.envID, project)
 	m.disconnect()
@@ -399,16 +389,11 @@ func TestUserUpdatesAnAgentThatCannotPassAcpArguments(t *testing.T) {
 	}
 	m.waitOnline(d, true)
 	const upgrade = "Update dex-agent on Laptop to use ACP"
-	// The new preset needs --acp even though the user entered no arguments.
+	// Even a probe with no arguments needs the new spawn capability.
 	assertACPRequestError(t, d, http.MethodPost, "/api/settings/provider-models", map[string]string{
-		"api": "acp", "command": copilot, "runnerId": m.envID,
+		"api": "acp", "command": "fixture-cli", "runnerId": m.envID,
 	}, http.StatusBadRequest, upgrade)
-	// The same check applies when the saved Session uses this Machine for its turn.
 	waitACPFailure(t, d, d.send(t, id, "old agent"), upgrade)
-	// Explicit arguments also require the capability for an otherwise compatible CLI.
-	assertACPRequestError(t, d, http.MethodPost, "/api/settings/provider-models", map[string]string{
-		"api": "acp", "command": "fixture-cli", "args": "--stdio", "runnerId": m.envID,
-	}, http.StatusBadRequest, upgrade)
 	select {
 	case <-spawned:
 		t.Fatal("Dex sent spawn to the old agent")

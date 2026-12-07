@@ -43,6 +43,9 @@ func (c *machineCall) receiveInput(req *jsonrpc2.Request) {
 }
 
 func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnParams, call *machineCall) (SpawnResult, error) {
+	if params.Args == nil {
+		return SpawnResult{}, errors.New("ACP startup arguments are missing; update the Dex server")
+	}
 	if params.BlockGroup < 0 {
 		return SpawnResult{}, errors.New("invalid previous ACP process group")
 	}
@@ -64,11 +67,7 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 			environment = append(environment, key+"="+value)
 		}
 	}
-	args := params.Args
-	if args == nil {
-		args = acpproc.Args(program, "")
-	}
-	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: args, Cwd: cwd, Env: environment})
+	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment})
 	if err != nil {
 		return SpawnResult{}, err
 	}

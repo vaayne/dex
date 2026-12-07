@@ -1750,10 +1750,12 @@ type ItemEventType string
 
 // LocalCLI defines model for LocalCLI.
 type LocalCLI struct {
-	Command  string `json:"command"`
-	Detected bool   `json:"detected"`
-	Id       string `json:"id"`
-	Name     string `json:"name"`
+	// Args Preset startup arguments. Empty means no arguments.
+	Args     *string `json:"args,omitempty"`
+	Command  string  `json:"command"`
+	Detected bool    `json:"detected"`
+	Id       string  `json:"id"`
+	Name     string  `json:"name"`
 
 	// Path Absolute executable path on the Runner, if found.
 	Path *string `json:"path,omitempty"`
@@ -2133,7 +2135,7 @@ type Provider struct {
 	// Api Empty for a built-in provider.
 	Api string `json:"api"`
 
-	// Args Space-separated ACP startup arguments. Empty uses the preset.
+	// Args Space-separated ACP startup arguments. Empty means no arguments.
 	Args *string `json:"args,omitempty"`
 
 	// AutoApprove Grant one-time CLI permission requests during turns.
@@ -2173,7 +2175,7 @@ type ProviderInput struct {
 	// ApiKey Write-only. Empty keeps the saved key.
 	ApiKey *string `json:"apiKey,omitempty"`
 
-	// Args Space-separated ACP startup arguments. Empty uses the preset.
+	// Args Space-separated ACP startup arguments. Empty means no arguments.
 	Args *string `json:"args,omitempty"`
 
 	// AutoApprove Grant one-time CLI permission requests during turns.
@@ -2209,7 +2211,7 @@ type ProviderModelsInput struct {
 	// ApiKey Write-only.
 	ApiKey *string `json:"apiKey,omitempty"`
 
-	// Args Space-separated ACP startup arguments. Empty uses the preset.
+	// Args Space-separated ACP startup arguments. Empty means no arguments.
 	Args *string `json:"args,omitempty"`
 
 	// BaseUrl Required for HTTP providers.

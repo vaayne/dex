@@ -34,21 +34,16 @@ func TestUserKeepsACPArgumentsAcrossUpgrade(t *testing.T) {
 		('codex', 'Codex', 'acp', '/bin/codex-acp', 5),
 		('agy', 'Antigravity', 'acp', 'agy', 6),
 		('gateway', 'Gateway', 'openai-responses', 'other-acp', 7),
-		('copilot', 'Copilot', 'acp', 'copilot', 8),
-		('qwen', 'Qwen', 'acp', 'qwen', 9),
-		('auggie', 'Auggie', 'acp', 'auggie', 10),
-		('cline', 'Cline', 'acp', 'cline', 11),
-		('droid', 'Droid', 'acp', '/opt/bin/droid', 12),
-		('kimi', 'Kimi', 'acp', 'kimi', 13)`); err != nil {
+		('gemini', 'Gemini', 'acp', '/opt/bin/gemini', 8),
+		('custom', 'Custom', 'acp', '/bin/plain', 9)`); err != nil {
 		t.Fatal(err)
 	}
 
-	// When the database upgrades, only commands with a changed preset get explicit arguments.
+	// The upgrade saves the old arguments for each ACP command.
 	if _, err := provider.UpTo(ctx, 20261207031956); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, `SELECT args FROM providers ORDER BY created_at`, "acp", "acp", "", "", "", "", "",
-		"acp", "acp", "acp", "acp", "acp", "")
+	assertTaskBoardRows(t, conn, `SELECT args FROM providers ORDER BY created_at`, "acp", "acp", "", "", "", "acp --disable-telemetry --cli_log_file /dev/null", "", "--acp", "acp")
 }
 
 func TestUserKeepsHTTPProvidersAcrossACPUpgradeAndRollback(t *testing.T) {

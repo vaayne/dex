@@ -98,13 +98,11 @@ For an unlisted CLI, use **Add custom CLI** or enter the command if the field is
 already visible. Enter a trusted executable name from the Runner's PATH or an
 absolute path on the Runner. Do not include spaces or arguments.
 
-Leave **Arguments** empty to use the preset. For an unlisted executable that
-ends in `-acp`, Dex supplies no arguments. For other unlisted executables, Dex
-supplies `acp`. To set different arguments, separate them with spaces. Dex does
-not parse quotes or run a shell. The settings API accepts these arguments as
-`args` on save and for **Load models**. A Machine needs the `spawn-args`
-capability only if the arguments are different from the defaults of the old
-agent. In that case, Dex asks you to update the agent before launch.
+Quick add saves the preset arguments. A new custom CLI starts with `acp` in
+**Arguments**. Dex uses only the saved arguments. Leave the field empty for no
+arguments. Separate arguments with spaces. Dex does not parse quotes or run a
+shell. The settings API accepts `args` on save and for **Load models**. A Machine
+needs the `spawn-args` capability even if the CLI takes no arguments.
 
 The Copilot, Cursor, Qwen, Kimi, Auggie, Cline, Droid, Kilo, Amp, Pi, and Mistral
 Vibe presets come from the [public ACP registry](https://agentclientprotocol.com/get-started/registry).

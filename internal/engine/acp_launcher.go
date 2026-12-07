@@ -42,7 +42,7 @@ type localAcpLauncher struct {
 
 func (l localAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
 	p, err := acpproc.Start(ctx, acpproc.Spec{
-		Program: l.program, Args: acpproc.Args(l.program, binding.Args), Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+		Program: l.program, Args: strings.Fields(binding.Args), Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
 	})
 	if err != nil {
 		return acpProcess{}, err
@@ -196,17 +196,16 @@ func (a *Bots) verifyRemoteAcpTurn(ctx context.Context, binding AcpBinding) (*re
 }
 
 func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
-	params := outbound.SpawnParams{Command: binding.Command, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup}
-	args := acpproc.Args(binding.Command, binding.Args)
-	if l.client.Info().HasCapability(outbound.CapabilitySpawnArgs) {
-		if args == nil {
-			args = []string{}
-		}
-		params.Args = args
-	} else if !acpproc.LegacyArgsMatch(binding.Command, args) {
+	if !l.client.Info().HasCapability(outbound.CapabilitySpawnArgs) {
 		return acpProcess{}, l.updateError(ctx)
 	}
-	p, err := l.client.Spawn(ctx, params)
+	args := strings.Fields(binding.Args)
+	if args == nil {
+		args = []string{}
+	}
+	p, err := l.client.Spawn(ctx, outbound.SpawnParams{
+		Command: binding.Command, Args: args, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup,
+	})
 	if err != nil {
 		return acpProcess{}, err
 	}

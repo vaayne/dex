@@ -34,7 +34,7 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 func localCLIViews(clis []acpproc.CLI) []api.LocalCLI {
 	out := make([]api.LocalCLI, len(clis))
 	for i, cli := range clis {
-		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Path: optional(cli.Path), Detected: cli.Detected}
+		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Args: optional(cli.Args), Path: optional(cli.Path), Detected: cli.Detected}
 	}
 	return out
 }

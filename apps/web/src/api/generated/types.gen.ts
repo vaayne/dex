@@ -1325,6 +1325,10 @@ export type LocalCli = {
     name: string;
     command: string;
     /**
+     * Preset startup arguments. Empty means no arguments.
+     */
+    args?: string;
+    /**
      * Absolute executable path on the Runner, if found.
      */
     path?: string;
@@ -1574,7 +1578,7 @@ export type Provider = {
      */
     command?: string;
     /**
-     * Space-separated ACP startup arguments. Empty uses the preset.
+     * Space-separated ACP startup arguments. Empty means no arguments.
      */
     args?: string;
     /**
@@ -1610,7 +1614,7 @@ export type ProviderInput = {
      */
     command?: string;
     /**
-     * Space-separated ACP startup arguments. Empty uses the preset.
+     * Space-separated ACP startup arguments. Empty means no arguments.
      */
     args?: string;
     /**
@@ -1647,7 +1651,7 @@ export type ProviderModelsInput = {
      */
     command?: string;
     /**
-     * Space-separated ACP startup arguments. Empty uses the preset.
+     * Space-separated ACP startup arguments. Empty means no arguments.
      */
     args?: string;
     /**

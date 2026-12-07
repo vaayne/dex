@@ -135,7 +135,7 @@ func registerAcpProvider(t *testing.T, d *dex) api.Provider {
 		t.Fatal(err)
 	}
 	var provider api.Provider
-	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program}, &provider)
+	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program, "args": "acp"}, &provider)
 	return provider
 }
 
@@ -197,7 +197,7 @@ func TestUserCannotAutoApproveAcpModelDiscoveryPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved api.Provider
-	d.must(t, http.MethodPut, acpSettingsPath, api.ProviderInput{Api: "acp", Command: &program, AutoApprove: new(true)}, &saved)
+	d.must(t, http.MethodPut, acpSettingsPath, api.ProviderInput{Api: "acp", Command: &program, Args: new("acp"), AutoApprove: new(true)}, &saved)
 	if saved.Error == nil || !strings.Contains(*saved.Error, "Dex denied") || saved.AutoApprove == nil || !*saved.AutoApprove {
 		t.Fatalf("expected discovery to deny permission while the provider setting stays on: %+v", saved)
 	}
@@ -282,7 +282,7 @@ func TestUserSwitchesAcpProviderInMain(t *testing.T) {
 	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPut, "/api/settings/providers/fixture-acp-b", map[string]string{"api": "acp", "command": program}, nil)
+	d.must(t, http.MethodPut, "/api/settings/providers/fixture-acp-b", map[string]string{"api": "acp", "command": program, "args": "acp"}, nil)
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": "fixture-acp-b", "modelId": "default"}, nil)
 	d.send(t, id, "second question")
 
