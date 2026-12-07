@@ -532,7 +532,7 @@ func TestUserCannotPromptAcpV1WithAnUnknownMode(t *testing.T) {
 	}
 }
 
-func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
+func TestUserGetsAcpV1PromptErrorAfterAToolCall(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that returns a prompt error after it starts a tool call.
 	a, binding := newACPv1Fixture(t)
@@ -541,8 +541,9 @@ func TestUserGetsUnknownOutcomeAfterAcpV1PromptError(t *testing.T) {
 	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "rpc-error", AcpStream{
 		OnTool: func(update AcpToolUpdate) { tools = append(tools, update) },
 	})
-	// Then Dex warns that the prompt may have changed the project.
-	if answer != "" || failure != AcpUnknownOutcome || len(tools) != 1 || tools[0].ID != "inspect" {
+	// Then Dex reports the error and warns that earlier work may have changed the project.
+	const want = "The CLI returned an error for the prompt. Earlier work may have changed the project. Check the project before sending a new message."
+	if answer != "" || failure != want || len(tools) != 1 || tools[0].ID != "inspect" {
 		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
 	}
 }

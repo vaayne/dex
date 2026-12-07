@@ -31,6 +31,7 @@ const AcpUnknownOutcome = "ACP prompt outcome is unknown. Check the project befo
 
 const (
 	acpDefaultTimeout = 30 * time.Minute
+	acpRPCCancelled   = -32800
 	acpLoginRequired  = "Log in to the CLI on the Dex host."
 	acpUpgrade        = "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."
 )
@@ -127,7 +128,7 @@ type AcpPrompt struct {
 	Handoff            func() string
 }
 
-// AcpTurnHooks update the claimed turn's binding and revoke its tool grant.
+// AcpTurnHooks update the claimed turn's binding, report prompt writes, and revoke its tool grant.
 type AcpTurnHooks struct {
 	SetGroup        func(context.Context, int, int) error
 	ClaimCreation   func(context.Context) error
@@ -136,6 +137,7 @@ type AcpTurnHooks struct {
 	ReplaceSession  func(context.Context, string) error
 	Commands        func() []ACPCommand
 	OnMetadata      func(AcpMetadata)
+	OnPromptWritten func(context.Context, int) // Receives the ACP protocol version.
 	Revoke          func()
 }
 
@@ -147,6 +149,7 @@ const (
 	acpIdleTimeout      acpOutcome = "idle_timeout"
 	acpCompleted        acpOutcome = "completed"
 	acpTerminalFailure  acpOutcome = "terminal_failure"
+	acpRPCFailed        acpOutcome = "rpc_failed"
 	acpRejected         acpOutcome = "rejected"
 	acpPermissionDenied acpOutcome = "permission_denied"
 )
@@ -279,7 +282,7 @@ func (a *Bots) promptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 			case acpSetupFailed, acpUnknown, acpIdleTimeout:
 				trace.Outcome = acpIdleTimeout
 				answer, failure = "", acpIdleFailure(limit, trace.WriteAttempted)
-			case acpCompleted, acpTerminalFailure, acpRejected, acpPermissionDenied:
+			case acpCompleted, acpTerminalFailure, acpRPCFailed, acpRejected, acpPermissionDenied:
 			}
 		}
 		if !trace.StartConfirmed {
@@ -438,6 +441,9 @@ func (a *Bots) promptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		return "", AcpUnknownOutcome
 	}
 	trace.WriteCompleted = true
+	if hooks.OnPromptWritten != nil {
+		hooks.OnPromptWritten(ctx, trace.Protocol)
+	}
 	answer, failure = p.prompt(nextID, stream)
 	idle.Stop()
 	if trace.Outcome == acpRejected {
@@ -777,6 +783,12 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream) (answer, failure string
 				trace.Outcome, trace.Terminal = acpRejected, "v2_rejected"
 				return "", "The CLI rejected the ACP prompt. The prompt was not inserted."
 			}
+			if acpErrorCode(err) == acpRPCCancelled && errors.Is(context.Cause(p.ctx), errAcpIdleLimit) {
+				return "", AcpUnknownOutcome // The idle deadline caused the cancel, not the user.
+			}
+			trace.Outcome = acpRPCFailed
+			// PiG can retry if the error text matches a transient provider error.
+			return "", "The CLI returned an error for the prompt. Earlier work may have changed the project. Check the project before sending a new message."
 		}
 		return "", acpFailure(err, AcpUnknownOutcome)
 	}

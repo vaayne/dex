@@ -200,6 +200,9 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 		report.Store(&next)
 	}
+	hooks.OnPromptWritten = func(ctx context.Context, protocol int) {
+		logger.InfoContext(ctx, "ACP prompt written", "protocol", protocol)
+	}
 	result := s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
 	answer, failure, trace = result.Answer, result.Failure, result.Trace
 	if failure == "" {

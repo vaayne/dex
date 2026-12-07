@@ -211,10 +211,12 @@ return to `idle` from `running` or `requires_action`. The order of the two
 signals can change. With ACP v1, the `session/prompt` response ends the turn
 and contains the stop reason. Only the `end_turn` stop reason indicates success.
 A different or missing stop reason causes the turn to fail.
-If a prompt returns an RPC error without acceptance on ACP v2, Dex reports that
-the CLI did not insert the prompt. An ACP v1 prompt RPC error leaves the outcome
-unknown. Dex also reports an unknown outcome when the connection ends with no
-confirmed result and no idle timeout.
+If the CLI returns an RPC error before it accepts an ACP v2 prompt, Dex reports
+that the CLI did not insert the prompt. For ACP v1 or after ACP v2 acceptance,
+Dex reports that the CLI returned an error for the prompt. Earlier work may
+have changed the project. Check the project before you send a new message.
+Dex reports an unknown outcome when the connection ends with no confirmed
+result and no idle timeout.
 
 The idle limit is 30 minutes without a line on CLI standard output. Even a line
 that has no ACP message resets this limit. An active turn has no total time
@@ -224,14 +226,17 @@ CLI up to 3 seconds to finish before it kills the process group. Dex denies
 permission requests during this time. Otherwise, Dex kills the group at once.
 Model discovery still has a 10-second limit.
 
-Dex reports the idle timeout and its duration. A cancellation from the CLI
-in response to the idle limit does not count as a user Stop. Dex keeps a
-confirmed terminal failure. If Dex tried to write the prompt, earlier work
-may have changed the project. Check the project before sending a new message.
-Dex does not automatically retry that submission. A new message can include
-earlier text as context.
+Dex reports the idle timeout and its duration. If the CLI confirms cancellation
+in response to the idle limit, Dex reports the timeout. Dex keeps a confirmed
+terminal failure or an RPC failure that does not confirm cancellation. If Dex
+tried to write the prompt, earlier work may have changed the project. Check the
+project before you send a new message. Dex does not automatically retry that
+submission. A new message can include earlier text as context.
 
-The `ACP turn` log uses the Dex Session and a hash of the request ID. It records
+Dex logs one `ACP prompt written` entry when the prompt write completes. The
+entry records the Dex Session, a hash of the request ID, and the ACP version.
+
+The `ACP turn` log uses the same Session and request hash. It records
 the durable receipt action, process start and exit confirmation, ACP version,
 prompt write and v2 acceptance, and any timeout or terminal result. It records
 the last recognized ACP event separately from the last stdout line. It keeps
