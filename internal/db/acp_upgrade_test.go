@@ -33,7 +33,13 @@ func TestUserKeepsACPArgumentsAcrossUpgrade(t *testing.T) {
 		('alias', 'Claude alias', 'acp', '/bin/claude-code-acp', 4),
 		('codex', 'Codex', 'acp', '/bin/codex-acp', 5),
 		('agy', 'Antigravity', 'acp', 'agy', 6),
-		('gateway', 'Gateway', 'openai-responses', 'other-acp', 7)`); err != nil {
+		('gateway', 'Gateway', 'openai-responses', 'other-acp', 7),
+		('copilot', 'Copilot', 'acp', 'copilot', 8),
+		('qwen', 'Qwen', 'acp', 'qwen', 9),
+		('auggie', 'Auggie', 'acp', 'auggie', 10),
+		('cline', 'Cline', 'acp', 'cline', 11),
+		('droid', 'Droid', 'acp', '/opt/bin/droid', 12),
+		('kimi', 'Kimi', 'acp', 'kimi', 13)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -41,7 +47,8 @@ func TestUserKeepsACPArgumentsAcrossUpgrade(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 20261207031956); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, `SELECT args FROM providers ORDER BY created_at`, "acp", "acp", "", "", "", "", "")
+	assertTaskBoardRows(t, conn, `SELECT args FROM providers ORDER BY created_at`, "acp", "acp", "", "", "", "", "",
+		"acp", "acp", "acp", "acp", "acp", "")
 }
 
 func TestUserKeepsHTTPProvidersAcrossACPUpgradeAndRollback(t *testing.T) {

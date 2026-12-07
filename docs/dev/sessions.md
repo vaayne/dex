@@ -101,9 +101,8 @@ ends in `-acp`, Dex supplies no arguments. For other unlisted executables, Dex
 supplies `acp`. To set different arguments, separate them with spaces. Dex does
 not parse quotes or run a shell. The settings API accepts these arguments as
 `args` on save and for **Load models**. A Machine needs the `spawn-args`
-capability for explicit arguments or for a preset that uses arguments different
-from those of the old agent. Dex asks you to update the agent before launch if
-it cannot pass the correct arguments.
+capability only if the arguments are different from the defaults of the old
+agent. In that case, Dex asks you to update the agent before launch.
 
 The Copilot, Cursor, Qwen, Kimi, Auggie, Cline, Droid, Kilo, Amp, Pi, and Mistral
 Vibe presets come from the [public ACP registry](https://agentclientprotocol.com/get-started/registry).
