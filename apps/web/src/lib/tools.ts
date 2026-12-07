@@ -87,6 +87,23 @@ const taskSteps = new Map([
   ["task_review", { verb: "Review Task", done: "Reviewed Task" }],
 ]);
 
+const toolKinds = new Map([
+  ["read", { verb: "Read", active: "Reading a file", done: "Read a file" }],
+  ["edit", { verb: "Edit", active: "Editing a file", done: "Edited a file" }],
+  ["write", { verb: "Write", active: "Writing a file", done: "Wrote a file" }],
+  ["delete", { verb: "Delete", active: "Deleting a file", done: "Deleted a file" }],
+  ["move", { verb: "Move", active: "Moving a file", done: "Moved a file" }],
+  ["search", { verb: "Search", active: "Searching", done: "Searched" }],
+  ["execute", { verb: "Run", active: "Running a command", done: "Ran a command" }],
+  ["fetch", { verb: "Fetch", active: "Fetching", done: "Fetched" }],
+  ["think", { verb: "Think", active: "Thinking", done: "Thought" }],
+  ["plan", { verb: "Plan", active: "Updating the plan", done: "Updated the plan" }],
+]);
+
+export function toolKind(tool: ToolItem) {
+  return tool.name.startsWith("ACP: ") ? arg(tool, "kind") : tool.name === "bash" ? "execute" : tool.name;
+}
+
 // An ACP CLI can use the whole command as the tool title. The server adds the prefix.
 // For trace details only, compare that title with the command argument.
 function runsCommand(tool: ToolItem) {
@@ -99,6 +116,25 @@ function runsCommand(tool: ToolItem) {
 // The verb and the main argument of a step row. dex sends only the tool name and its arguments.
 export function describeTool(tool: ToolItem, memory?: string) {
   const path = arg(tool, "path");
+  const kind = toolKind(tool);
+  const acp = tool.name.startsWith("ACP: ") ? toolKinds.get(kind) : undefined;
+
+  if (acp) {
+    const line = tool.args.line;
+    const location = path && typeof line === "number" ? `${path}:${line}` : path;
+    const title = tool.name.slice("ACP: ".length);
+    const prefix = `${acp.verb} `;
+    const label = title.startsWith(prefix) ? title.slice(prefix.length) : title;
+
+    const target =
+      (kind === "execute" && arg(tool, "command")) ||
+      location ||
+      arg(tool, "query") ||
+      arg(tool, "url") ||
+      (kind === "plan" || title === kind ? "" : label);
+
+    return { verb: acp.verb, target };
+  }
 
   if (runsCommand(tool)) {
     const command = arg(tool, "command");
@@ -155,13 +191,8 @@ export function describeTool(tool: ToolItem, memory?: string) {
   return { verb: tool.name, target: JSON.stringify(tool.args) };
 }
 
-// Only exact names of built-in tools have specific group titles. ACP names contain CLI titles,
-// and the transcript does not carry the ACP tool kind.
+// Group titles do not include CLI titles or arguments.
 const toolTitles = new Map([
-  ["bash", { active: "Running a command", done: "Ran a command" }],
-  ["read", { active: "Reading a file", done: "Read a file" }],
-  ["edit", { active: "Editing a file", done: "Edited a file" }],
-  ["write", { active: "Writing a file", done: "Wrote a file" }],
   ["notify_user", { active: "Notifying user", done: "Notified user" }],
   ["session_report", { active: "Reporting to parent", done: "Report to parent" }],
   ["process_start", { active: "Starting a process", done: "Started a process" }],
@@ -193,7 +224,7 @@ export function stepTitle(steps: Step[], memory?: string, thinking = false) {
     done =
       taskSteps.get(tools[0].name)?.done ??
       memoryTitle(tools[0], memory)?.done ??
-      toolTitles.get(tools[0].name)?.done ??
+      (toolKinds.get(toolKind(tools[0])) ?? toolTitles.get(tools[0].name))?.done ??
       "Ran a tool";
   else if (n) done = tools.every((t) => memoryTitle(t, memory)) ? `Used memory ${n} times` : `Ran ${n} tools`;
 
@@ -204,7 +235,7 @@ export function stepTitle(steps: Step[], memory?: string, thinking = false) {
     active: running
       ? (taskSteps.get(running.name)?.verb ??
         memoryTitle(running, memory)?.active ??
-        toolTitles.get(running.name)?.active ??
+        (toolKinds.get(toolKind(running)) ?? toolTitles.get(running.name))?.active ??
         "Running a tool")
       : thinking
         ? "Thinking"

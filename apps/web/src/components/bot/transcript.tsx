@@ -1,4 +1,6 @@
 import {
+  ArrowRight,
+  Brain,
   Check,
   ChevronRight,
   CircleAlert,
@@ -7,8 +9,15 @@ import {
   Copy,
   CornerDownLeft,
   CornerDownRight,
+  FilePenLine,
+  FilePlus2,
   FileText,
   GitBranch,
+  Globe,
+  ListChecks,
+  Search,
+  Terminal,
+  Trash2,
   Bell,
   SquarePen,
 } from "lucide-react";
@@ -28,6 +37,7 @@ import {
   isParentReport,
   seconds,
   stepTitle,
+  toolKind,
   type ContentBlock,
   type Step,
   type SystemBlock,
@@ -224,7 +234,12 @@ function useFull<T extends Step>(step: T) {
 function Output({ tool: brief }: { tool: ToolItem }) {
   const { step: tool, loading, failed } = useFull(brief);
   // The command or the path is the target of the row. The other arguments show here.
-  const extra = Object.entries(tool.args).filter(([key]) => key !== "command" && key !== "path");
+  const acp = tool.name.startsWith("ACP: ");
+
+  const extra = Object.entries(tool.args).filter(
+    ([key]) => key !== "command" && key !== "path" && (!acp || (key !== "kind" && key !== "line")),
+  );
+
   const command = arg(tool, "command");
 
   return (
@@ -255,7 +270,31 @@ function Output({ tool: brief }: { tool: ToolItem }) {
   );
 }
 
-function ToolStatus({ status }: { status: ToolItem["status"] }) {
+const doneIconProps = {
+  role: "img",
+  "aria-label": "Completed",
+  strokeWidth: 2.5,
+  className: "size-3.5 shrink-0 text-muted-foreground",
+};
+
+const doneToolIcons = new Map(
+  Object.entries({
+    read: <FileText {...doneIconProps} />,
+    edit: <FilePenLine {...doneIconProps} />,
+    write: <FilePlus2 {...doneIconProps} />,
+    delete: <Trash2 {...doneIconProps} />,
+    move: <ArrowRight {...doneIconProps} />,
+    search: <Search {...doneIconProps} />,
+    execute: <Terminal {...doneIconProps} />,
+    fetch: <Globe {...doneIconProps} />,
+    think: <Brain {...doneIconProps} />,
+    plan: <ListChecks {...doneIconProps} />,
+  }),
+);
+
+function ToolStatus({ tool }: { tool: ToolItem }) {
+  const { status } = tool;
+
   if (status === "running")
     return (
       <span role="img" aria-label="Running" className="flex size-3.5 shrink-0 items-center justify-center">
@@ -266,14 +305,7 @@ function ToolStatus({ status }: { status: ToolItem["status"] }) {
   if (status === "error")
     return <CircleAlert role="img" aria-label="Failed" className="size-3.5 shrink-0 text-red" />;
 
-  return (
-    <Check
-      role="img"
-      aria-label="Completed"
-      strokeWidth={2.5}
-      className="size-3.5 shrink-0 text-muted-foreground"
-    />
-  );
+  return doneToolIcons.get(toolKind(tool)) ?? <Check {...doneIconProps} />;
 }
 
 function Thought({ thought: brief }: { thought: Step }) {
@@ -322,7 +354,7 @@ function StepLine({
         {thought ? (
           <span aria-hidden className="mx-[4px] size-1.5 shrink-0 rounded-full bg-ring" />
         ) : (
-          <ToolStatus status={step.status} />
+          <ToolStatus tool={step} />
         )}
         <span className="max-w-1/2 shrink-0 text-xs font-medium text-foreground [overflow-wrap:anywhere]">
           {verb}

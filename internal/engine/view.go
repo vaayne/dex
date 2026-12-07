@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -275,20 +276,28 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 // stripAttachedFiles removes the file list that inputText appends. Older entries list workspace
 // paths, newer ones absolute paths, so each line only has to end with the workspace path.
 func stripAttachedFiles(text string, attachments []Attachment) string {
-	head, list, ok := strings.CutLast(text, "Attached files:\n")
-	if !ok {
+	head, lines := attachedFileList(text, attachments)
+	if lines == nil {
 		return text
 	}
-	lines := strings.Split(list, "\n")
+	return strings.TrimRight(head, " \t\r\n")
+}
+
+func attachedFileList(text string, attachments []Attachment) (head string, lines []string) {
+	head, list, ok := strings.CutLast(text, "Attached files:\n")
+	if !ok {
+		return text, nil
+	}
+	lines = strings.Split(list, "\n")
 	if len(lines) != len(attachments) {
-		return text
+		return text, nil
 	}
 	for i, a := range attachments {
 		if !strings.HasPrefix(lines[i], "- ") || !strings.HasSuffix(lines[i], a.Path) {
-			return text
+			return text, nil
 		}
 	}
-	return strings.TrimRight(head, " \t\r\n")
+	return head, lines
 }
 
 func userText(content ai.UserContent) string {
@@ -518,15 +527,25 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 				default:
 					if !committed {
 						item.Status = "running"
+					} else if b.Arguments["kind"] == "plan" {
+						item.Status = "done"
 					}
 				}
 				item.Output, _ = b.Arguments["output"].(string)
 				switch input := b.Arguments["input"].(type) {
 				case map[string]any:
-					item.Args = input
+					item.Args = maps.Clone(input)
 				case nil:
 				default:
 					item.Args = map[string]any{"input": input}
+				}
+				for _, key := range []string{"kind", "path", "line"} {
+					if value, ok := b.Arguments[key]; ok {
+						if item.Args == nil {
+							item.Args = map[string]any{}
+						}
+						item.Args[key] = value
+					}
 				}
 				break
 			}

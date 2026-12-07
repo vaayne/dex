@@ -392,7 +392,8 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		}
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesAcpBinding(binding, target, pin) || !resumable
-		turn.prompt = engine.AcpPrompt{InputID: request.InputID, InputText: request.Text, UserMessage: request.EntryKind == "dex.user",
+		turn.prompt = engine.AcpPrompt{BotID: ref.BotID, Attachments: request.Attachments,
+			InputID: request.InputID, InputText: request.Text, UserMessage: request.EntryKind == "dex.user",
 			Handoff: func() string { return history.Prompt(request) }}
 		if replace {
 			if binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
