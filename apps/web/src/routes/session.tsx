@@ -5,7 +5,13 @@ import { useEffect, useEffectEvent, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
-import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
+import type {
+  AcpUsage,
+  Attachment,
+  UserItem,
+  MessageInput,
+  Session as SessionInfo,
+} from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getHealthOptions,
@@ -57,6 +63,21 @@ import { MainPane, Note } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cn, newId } from "../lib/utils";
+
+const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+function acpUsageLabel({ used, size, cost }: AcpUsage) {
+  const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
+  const context = `Context ${count(used)} / ${count(size)} (${Math.round((100 * used) / size)}%)`;
+
+  if (!cost || !/^[A-Z]{3}$/i.test(cost.currency)) return context;
+
+  const price = new Intl.NumberFormat("en-US", { style: "currency", currency: cost.currency }).format(
+    cost.amount,
+  );
+
+  return `${context} · ${price}`;
+}
 
 export function SessionPage({ sessionId }: { sessionId?: number }) {
   const botId = useBotId();
@@ -552,6 +573,16 @@ function Session({
     ...(isAcp ? [] : [compactCommand]),
   ];
 
+  const cliCommands = acpProvider
+    ? (session.data?.acpCommands ?? acpProvider.acpCommands ?? []).map(({ name, description }) => ({
+        name,
+        help: description,
+        args: "",
+      }))
+    : undefined;
+
+  const usage = isAcp ? session.data?.acpUsage : undefined;
+
   async function sendText(
     text: string,
     attachments: Attachment[],
@@ -699,13 +730,17 @@ function Session({
       ) : null}
       <Composer
         controls={
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2">
             {session.data ? (
               <SessionSettings session={session.data} settings={settings} started={!blank} />
+            ) : null}
+            {usage ? (
+              <span className="px-1 text-xs text-muted-foreground tabular-nums">{acpUsageLabel(usage)}</span>
             ) : null}
           </div>
         }
         commands={commands}
+        cliCommands={cliCommands}
         fix={
           modelReady ? null : settings.providers.length ? (
             <ModelPicker

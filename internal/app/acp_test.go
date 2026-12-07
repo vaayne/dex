@@ -84,6 +84,9 @@ while IFS= read -r request; do
         if [ -f acp-resume-busy ]; then state=running; fi
       fi
       update '{"sessionUpdate":"state_update","state":"'"$state"'","background":[]}'
+      if [ -f acp-commands ]; then
+        update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"usage","description":"Show limits"}]}'
+      fi
       printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$request_id" "$options"
       next=$((request_id + 1)) ;;
     *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
@@ -600,6 +603,91 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	resumedCLI, nextPrompt, _ := strings.Cut(lines[2], " ")
 	if firstCLI != blockedCLI || firstCLI != resumedCLI || blocked != "hold-interrupted" || nextPrompt != "after restart" {
 		t.Fatalf("expected no replay and the same CLI session: %q", log)
+	}
+}
+
+func TestUserSeesAcpReportsAndCanRunACommandAfterHandoff(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that publishes commands after its session/new response.
+	d := startDex(t, t.TempDir(), "")
+	if silent := registerAcpProvider(t, d); silent.ModelCount == nil || *silent.ModelCount == 0 {
+		t.Fatal("a CLI without commands must still list models")
+	}
+	program := filepath.Join(t.TempDir(), "reporting-cli")
+	fixture := strings.Replace(acpSessionCLI, `"$session" "$options" ;;`, `"$session" "$options"
+      update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"usage","description":"Show limits"}]}' ;;`, 1)
+	fixture = strings.Replace(fixture, `case "$text" in
+        stream)`, `case "$text" in
+        first)
+          update '{"sessionUpdate":"usage_update","used":100,"size":1000,"cost":{"amount":0,"currency":"USD"}}'
+          update '{"sessionUpdate":"usage_update","used":200,"size":2000}'
+          printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"other","update":{"sessionUpdate":"usage_update","used":999,"size":999}}}' ;;
+        /usage)
+          update '{"sessionUpdate":"available_commands_update","availableCommands":[]}' ;;
+        stream)`, 1)
+	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var provider struct {
+		AcpCommands []struct {
+			Name string `json:"name"`
+		} `json:"acpCommands"`
+	}
+	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program, "args": "acp"}, &provider)
+	if len(provider.AcpCommands) != 1 || provider.AcpCommands[0].Name != "usage" {
+		t.Fatalf("commands before the first turn: %+v", provider.AcpCommands)
+	}
+	project := t.TempDir()
+	id := newMachineACPSession(t, d, "", project)
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	readReports := func() (report struct {
+		AcpUsage *struct {
+			Used int `json:"used"`
+			Size int `json:"size"`
+			Cost *struct {
+				Amount   float64 `json:"amount"`
+				Currency string  `json:"currency"`
+			} `json:"cost"`
+		} `json:"acpUsage"`
+		AcpCommands *[]struct {
+			Name string `json:"name"`
+		} `json:"acpCommands"`
+	}) {
+		d.must(t, http.MethodGet, path, nil, &report)
+		return report
+	}
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "first reply", answered("new: first"))
+	if u := readReports().AcpUsage; u == nil || u.Used != 200 || u.Size != 2000 || u.Cost == nil || u.Cost.Amount != 0 || u.Cost.Currency != "USD" {
+		t.Fatalf("latest usage with retained cost: %+v", u)
+	}
+
+	// When the CLI has lost its session, a command must not carry the handoff.
+	marker := filepath.Join(project, "acp-forgot-session")
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitACPFailure(t, d, d.send(t, id, "/usage"), "Send a normal message first, then run /usage. The CLI must first receive the earlier messages.")
+	if log := readAcpInputs(t, project); len(log) != 1 {
+		t.Fatalf("the refused command reached the CLI: %+v", log)
+	}
+	if u := readReports().AcpUsage; u != nil {
+		t.Fatalf("the new CLI session has old usage: %+v", u)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then a normal message carries the context, and the next command runs by itself.
+	d.send(t, id, "sync context")
+	d.watch(t, id).until(t, "context delivered", answeredWith("User message:\nsync context"))
+	d.send(t, id, "/usage")
+	d.watch(t, id).until(t, "command reply", answered("loaded: /usage"))
+	if log := readAcpInputs(t, project); len(log) != 3 || log[2].text != "/usage" {
+		t.Fatalf("expected a bare command after handoff: %+v", log)
+	}
+	if commands := readReports().AcpCommands; commands == nil || len(*commands) != 0 {
+		t.Fatalf("an empty report must replace the probe list: %+v", commands)
 	}
 }
 

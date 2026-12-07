@@ -25,7 +25,8 @@ while IFS= read -r request; do
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":2,\"capabilities\":{\"session\":{}}}}" ;;
     *'"method":"session/new"'*)
       session=new
-      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"browser-fixture\",\"configOptions\":$(config)}}" ;;
+      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"browser-fixture\",\"configOptions\":$(config)}}"
+      update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"usage","description":"Show limits"},{"name":"usage-more","description":"Show more limits"},{"name":"new","description":"Conflict with Dex"}]}' ;;
     *'"method":"session/resume"'*'"sessionId":"browser-fixture"'*)
       if [ -z "$session" ]; then
         session=loaded
@@ -45,6 +46,17 @@ while IFS= read -r request; do
       esac
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":$(config)}}" ;;
     *'"method":"session/prompt"'*'"sessionId":"browser-fixture"'*)
+      case "$request" in
+        *'"text":"/'*)
+          text=${request#*'"text":"'}
+          text=${text%%'","type":"text"'*}
+          case "$text" in /us|/usage|'/UsAgE  keep Case'|'/home/me/x is broken') ;; *) exit 1 ;; esac
+          reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"messageId\":\"user\"}}"
+          update '{"sessionUpdate":"state_update","state":"running"}'
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Received: '"$text"'"}}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+          continue ;;
+      esac
       case "$session:$request" in
         new:*'"text":"ACP turn one"'*) answer='ACP created the session' ;;
         loaded:*'"text":"ACP turn two"'*) answer='ACP loaded the same session' ;;
@@ -70,6 +82,7 @@ while IFS= read -r request; do
         done
         update '{"sessionUpdate":"tool_call_update","toolCallId":"check","status":"completed","rawOutput":"Notes checked"}'
       fi
+      update '{"sessionUpdate":"usage_update","used":22900,"size":1000000,"cost":{"amount":0.13,"currency":"USD"}}'
       update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\": $model, $thinking, $mode\"}}"
       update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
     *) exit 1 ;;

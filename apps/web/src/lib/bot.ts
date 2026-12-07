@@ -8,7 +8,7 @@ import {
   listBotsQueryKey,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { queryClient } from "./queries";
+import { queryClient, refreshSessions } from "./queries";
 
 let queue: Promise<void> = Promise.resolve();
 
@@ -75,5 +75,7 @@ async function refreshBot(botId: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: getBotQueryKey({ path: { botId } }) }),
     queryClient.invalidateQueries({ queryKey: listBotsQueryKey() }),
+    // Session details depend on the bot's default model.
+    refreshSessions(botId),
   ]);
 }

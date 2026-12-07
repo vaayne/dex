@@ -567,6 +567,11 @@ export type Session = {
      * The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
      */
     acpHandoff?: boolean;
+    acpUsage?: AcpUsage;
+    /**
+     * Commands reported by this CLI session. An empty list replaces the provider list.
+     */
+    acpCommands?: Array<AcpCommand>;
     /**
      * When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
      */
@@ -1565,6 +1570,20 @@ export type AcpMode = {
     description?: string;
 };
 
+export type AcpCommand = {
+    name: string;
+    description: string;
+};
+
+export type AcpUsage = {
+    used: number;
+    size: number;
+    cost?: {
+        amount: number;
+        currency: string;
+    };
+};
+
 export type Provider = {
     id: string;
     name: string;
@@ -1599,6 +1618,10 @@ export type Provider = {
      */
     modelCount?: number;
     acpModes?: Array<AcpMode>;
+    /**
+     * CLI commands found during model discovery.
+     */
+    acpCommands?: Array<AcpCommand>;
     /**
      * Why the engine could not list this provider's models.
      */

@@ -183,8 +183,19 @@ session. Dex sends up to 64 KiB of earlier context with the next message.
 The handoff keeps text and short tool records. It omits thinking and
 attachments. The new CLI session does not retain private state from the old
 one. An API model reads the Dex transcript and sees CLI tool calls as text.
-Clear and Fork are available with ACP models. Continue and manual Compact
+Clear and Fork are available with ACP models. Continue and Dex Compact
 require an API model. The Runner of a started Session cannot change.
+
+Type `/` to see Dex commands and commands that the CLI reports. Dex owns
+`/clear` and `/new`. Other slash text goes to the CLI as a message. Dex keeps
+its case and trims spaces at the start and end. The CLI can have its own
+`/compact` command. If Dex needs to send earlier messages, send a normal
+message first, then run the CLI command.
+
+If the CLI reports context use, the composer shows the used and total tokens
+and the cost, if available. Dex updates these values after each turn. The
+report stays in memory for the current CLI session. It does not survive a
+restart or a replacement of that CLI session.
 
 Dex saves the CLI process group before it sends requests. On a Machine, Dex
 keeps the group record if the agent cannot confirm that the group is gone. Dex
