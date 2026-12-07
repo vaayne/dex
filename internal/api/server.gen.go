@@ -1345,8 +1345,14 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
+// ACPCommand defines model for ACPCommand.
+type ACPCommand = engine.ACPCommand
+
 // ACPMode defines model for ACPMode.
 type ACPMode = engine.ACPMode
+
+// ACPUsage defines model for ACPUsage.
+type ACPUsage = engine.ACPUsage
 
 // AppendEvent Appends text to the text of the item with this ID.
 type AppendEvent struct {
@@ -2130,7 +2136,9 @@ type PluginTool struct {
 
 // Provider defines model for Provider.
 type Provider struct {
-	AcpModes *[]ACPMode `json:"acpModes,omitempty"`
+	// AcpCommands CLI commands found during model discovery.
+	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
+	AcpModes    *[]ACPMode    `json:"acpModes,omitempty"`
 
 	// Api Empty for a built-in provider.
 	Api string `json:"api"`
@@ -2377,8 +2385,12 @@ type SentMessage struct {
 
 // Session defines model for Session.
 type Session struct {
+	// AcpCommands Commands reported by this CLI session. An empty list replaces the provider list.
+	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
+
 	// AcpHandoff The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
-	AcpHandoff *bool `json:"acpHandoff,omitempty"`
+	AcpHandoff *bool     `json:"acpHandoff,omitempty"`
+	AcpUsage   *ACPUsage `json:"acpUsage,omitempty"`
 
 	// ArchivedAt When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
 	ArchivedAt *int64 `json:"archivedAt,omitempty"`

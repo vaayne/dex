@@ -3825,6 +3825,11 @@ components:
         acpHandoff:
           type: boolean
           description: The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
+        acpUsage: { $ref: "#/components/schemas/ACPUsage" }
+        acpCommands:
+          type: array
+          description: Commands reported by this CLI session. An empty list replaces the provider list.
+          items: { $ref: "#/components/schemas/ACPCommand" }
         archivedAt:
           type: integer
           format: int64
@@ -5038,6 +5043,32 @@ components:
         name: { type: string }
         description: { type: string }
 
+    ACPCommand:
+      x-go-type: engine.ACPCommand
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/engine
+      type: object
+      required: [name, description]
+      properties:
+        name: { type: string }
+        description: { type: string }
+
+    ACPUsage:
+      x-go-type: engine.ACPUsage
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/engine
+      type: object
+      required: [used, size]
+      properties:
+        used: { type: integer, format: int64 }
+        size: { type: integer, format: int64 }
+        cost:
+          type: object
+          required: [amount, currency]
+          properties:
+            amount: { type: number, format: double }
+            currency: { type: string }
+
     Provider:
       type: object
       required: [id, name, api, baseUrl, keySet, models]
@@ -5073,6 +5104,10 @@ components:
         acpModes:
           type: array
           items: { $ref: "#/components/schemas/ACPMode" }
+        acpCommands:
+          type: array
+          description: CLI commands found during model discovery.
+          items: { $ref: "#/components/schemas/ACPCommand" }
         error:
           type: string
           description: Why the engine could not list this provider's models.

@@ -87,6 +87,9 @@ func providerView(p settings.Provider) api.Provider {
 	if len(p.ACPModes) > 0 {
 		out.AcpModes = &p.ACPModes
 	}
+	if p.ACPCommands != nil {
+		out.AcpCommands = &p.ACPCommands
+	}
 	return out
 }
 

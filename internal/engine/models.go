@@ -78,7 +78,7 @@ type providerRegistration struct {
 	settings  ProviderSettings
 	discovery *Discovery
 	cancel    context.CancelFunc
-	acpModes  atomic.Pointer[[]ACPMode]
+	acp       atomic.Pointer[acpDiscovery]
 }
 
 // Discovery is the completion of one configuration operation.
@@ -357,9 +357,9 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		}
 	} else {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
-			models, modes, err := c.fetchModels(refresh.Signal, p)
-			if len(modes) > 0 {
-				r.acpModes.Store(&modes)
+			models, report, err := c.fetchModels(refresh.Signal, p)
+			if p.API == "acp" {
+				r.acp.Store(&report)
 			}
 			out := make([]ai.AnyModel, len(models))
 			for i, m := range models {
@@ -414,13 +414,13 @@ func customModel(p ProviderSettings, id string) *ai.Model {
 	return m
 }
 
-// fetchModels reads the model list and, for ACP providers, the execution modes.
-func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
+// fetchModels reads the model list and, for ACP providers, the modes and commands.
+func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, acpDiscovery, error) {
 	if p.API == "acp" {
 		return c.fetchACPModels(ctx, p)
 	}
 	models, err := fetchHTTPModels(ctx, p)
-	return models, nil, err
+	return models, acpDiscovery{}, err
 }
 
 func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {

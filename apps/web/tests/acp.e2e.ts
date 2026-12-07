@@ -314,14 +314,26 @@ test("the owner changes CLI models and switches to an API model in one session",
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
     await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
+    await composer.fill("/");
+    const options = screen.getByRole("listbox", "Commands").getByRole("option");
+    await expect(options).toHaveCount(3);
+    await expect(options.nth(0)).toContainText("/clear");
+    await expect(options.nth(0)).toContainText("also /new");
+    await expect(options.nth(1)).toContainText("/usage");
     await composer.fill("ACP turn one");
     await send.tap();
     await expect(screen.getByRole("button", /Running ACP: Check notes/)).toBeVisible();
     await expect(screen.getByText("ACP created the session", { exact: true })).toBeVisible();
+    const queue = screen.getByRole("textbox", "Queue a message…");
+    await queue.fill("/usage");
+    await expect(screen.getByRole("button", "Queue message", { exact: true })).toBeEnabled();
+    await queue.press("Enter");
+    await expect(queue).toHaveValue("");
     await writeFile(join(dir, "release-acp"), "");
     await expect(
       screen.getByText("ACP created the session: model-a, low, default", { exact: true }),
     ).toBeVisible();
+    await expect(screen.getByText("Received: /usage", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
     const notes = screen.getByRole("button", "Completed · Used ACP: Check notes", { exact: true });
     await notes.tap();
@@ -375,6 +387,22 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("ACP loaded the same session: model-b, high, auto", { exact: true }),
     ).toBeVisible();
 
+    await expect(screen.getByText("Context 22.9k / 1M (2%) · $0.13", { exact: true })).toBeVisible();
+    await expect(screen.getByText("0 in · 0 out", { exact: true })).toHaveCount(0);
+    await composer.fill("/us");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("/usage ");
+
+    async function sendSlashText(prompt: string) {
+      await composer.fill(prompt);
+      await composer.press("Enter");
+      await expect(screen.getByText(`Received: ${prompt.trim()}`, { exact: true })).toBeVisible();
+      await expect(composer).toHaveValue("");
+    }
+
+    await sendSlashText("/UsAgE  keep Case  ");
+    await sendSlashText("/home/me/x is broken");
+
     // The owner can clear a saved mode after the CLI stops listing modes.
     const url = await browser.url();
     await setProvider({
@@ -404,6 +432,10 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
     await expect(mode).toHaveCount(0);
     await expect(screen.getByRole("button", "Attach files")).toBeVisible();
+    await expect(screen.getByText(/^Context 22/)).toHaveCount(0);
+    await composer.fill("/usage");
+    await composer.press("Enter");
+    await expect(screen.getByText(/^Unknown command \/usage/)).toBeVisible();
     await composer.fill("API turn");
     await send.tap();
     await expect(screen.getByText("echo: API turn", { exact: true })).toBeVisible();
@@ -412,9 +444,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("option", "Model A", { exact: true }).tap();
     await expect(picker).toContainText("Model A");
     await screen.getByRole("combobox", "Search models").press("Escape");
-    await expect(
-      screen.getByText("The next message starts a new CLI session with this conversation as context."),
-    ).toBeVisible();
+    await expect(screen.getByRole("button", "Attach files")).toHaveCount(0);
     await expect(browser).toHaveURL(url);
 
     // A long command or CLI title wraps inside its row on a phone.

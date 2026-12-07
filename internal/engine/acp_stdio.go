@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,7 +124,7 @@ type AcpStream struct {
 // Handoff is only called when Dex creates a new CLI session.
 type AcpPrompt struct {
 	InputID, SeenInput int64
-	Text               string
+	Text, InputText    string
 	Handoff            func() string
 }
 
@@ -134,6 +135,8 @@ type AcpTurnHooks struct {
 	ConfirmCreation func(context.Context, string) error
 	SetInput        func(context.Context, int64) error
 	ReplaceSession  func(context.Context, string) error
+	Commands        func() []ACPCommand
+	OnMetadata      func(AcpMetadata)
 	Revoke          func()
 }
 
@@ -271,6 +274,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		}
 	}
 	id, nextID := binding.ExternalID, 2
+	p.sessionID, p.onMetadata = id, hooks.OnMetadata
 	var session acpSessionResult
 	if id != "" {
 		err := p.resume(nextID, id, params, &session)
@@ -284,7 +288,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 			if err := hooks.ReplaceSession(ctx, id); err != nil {
 				return "", "Could not reserve a replacement ACP session."
 			}
-			id, prompt.SeenInput = "", 0
+			id, p.sessionID, prompt.SeenInput = "", "", 0
 		default:
 			if !errors.Is(err, outbound.ErrUnknown) && !errors.Is(err, outbound.ErrOffline) {
 				if err := hooks.SetInput(ctx, 0); err != nil {
@@ -306,6 +310,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		if err := hooks.ConfirmCreation(ctx, id); err != nil {
 			return "", "Could not save the ACP session. No prompt was sent."
 		}
+		p.sessionID = id
 		// ACP v2 also resumes a new session to get its state without replay.
 		if !p.v1 {
 			if err := p.resume(nextID, id, params, &session); err != nil {
@@ -320,6 +325,12 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	}
 	if ctx.Err() != nil {
 		return "", "The ACP request ended before Dex sent a prompt."
+	}
+	if hooks.Commands != nil && prompt.Text != prompt.InputText && strings.HasPrefix(prompt.InputText, "/") {
+		word := strings.Fields(prompt.InputText)[0]
+		if slices.ContainsFunc(hooks.Commands(), func(c ACPCommand) bool { return c.Name == word[1:] }) {
+			return "", "Send a normal message first, then run " + word + ". The CLI must first receive the earlier messages."
+		}
 	}
 	packet := map[string]any{"id": nextID, "method": "session/prompt", "params": map[string]any{
 		"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": prompt.Text}},
@@ -343,7 +354,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	if err != nil {
 		return "", AcpUnknownOutcome
 	}
-	answer, failure, rejected := p.prompt(nextID, id, stream)
+	answer, failure, rejected := p.prompt(nextID, stream)
 	idle.Stop()
 	if ctx.Err() != nil && failure == "" {
 		return "", AcpUnknownOutcome
@@ -368,8 +379,7 @@ func (p *acpRPC) resume(nextID int, id string, params map[string]any, session *a
 	var state string
 	var options []acpConfigOption
 	var result acpSessionResult
-	if err := p.call(nextID, method, resume, &result, func(raw jsontext.Value) {
-		u := acpSessionUpdate(raw, id)
+	if err := p.call(nextID, method, resume, &result, func(u acpNotification) {
 		switch {
 		case p.loadSession && u.Type == "config_option_update":
 			options = u.ConfigOptions // Keep configuration, not replayed history.
@@ -394,6 +404,7 @@ type acpSessionResult struct {
 	ID            string            `json:"sessionId"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
 	v1            bool
+	commands      []ACPCommand
 }
 
 func (s acpSessionResult) validID() bool { return s.ID != "" && len(s.ID) <= 4096 }
@@ -534,6 +545,8 @@ type acpRPC struct {
 	v1          bool
 	loadSession bool
 	autoApprove bool
+	sessionID   string
+	onMetadata  func(AcpMetadata)
 }
 
 func (p *acpRPC) initialize() error {
@@ -585,7 +598,7 @@ func (p *acpRPC) initialize() error {
 const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
-func (p *acpRPC) prompt(requestID int, id string, stream AcpStream) (answer, failure string, rejected bool) {
+func (p *acpRPC) prompt(requestID int, stream AcpStream) (answer, failure string, rejected bool) {
 	var accepted, active, ended bool
 	var reason string
 	var visible strings.Builder
@@ -610,11 +623,10 @@ func (p *acpRPC) prompt(requestID int, id string, stream AcpStream) (answer, fai
 			accepted = true
 		}
 		return accepted && ended, nil
-	}, func(raw jsontext.Value, denied bool) bool {
+	}, func(u acpNotification, denied bool) bool {
 		if ended {
 			return false // Later updates may be background work.
 		}
-		u := acpSessionUpdate(raw, id)
 		if !p.v1 && u.Type == "state_update" {
 			switch u.State {
 			case "running", "requires_action":
@@ -762,6 +774,8 @@ type acpNotification struct {
 	RawInput      jsontext.Value    `json:"rawInput"`
 	RawOutput     jsontext.Value    `json:"rawOutput"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
+	Commands      []ACPCommand      `json:"availableCommands"`
+	ACPUsage
 }
 
 func acpSessionUpdate(raw jsontext.Value, id string) acpNotification {
@@ -912,7 +926,7 @@ func acpErrorCode(err error) int {
 	return rpc.code
 }
 
-func (p *acpRPC) call(id int, method string, params map[string]any, result any, update func(jsontext.Value)) error {
+func (p *acpRPC) call(id int, method string, params map[string]any, result any, update func(acpNotification)) error {
 	if err := p.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
 		return errors.Join(errAcpTransport, err)
 	}
@@ -924,9 +938,9 @@ func (p *acpRPC) call(id int, method string, params map[string]any, result any, 
 			return false, errors.Join(errAcpTransport, err)
 		}
 		return true, nil
-	}, func(raw jsontext.Value, denied bool) bool {
+	}, func(u acpNotification, denied bool) bool {
 		if !denied && update != nil {
-			update(raw)
+			update(u)
 		}
 		return false
 	})
@@ -934,7 +948,7 @@ func (p *acpRPC) call(id int, method string, params map[string]any, result any, 
 
 // A prompt can finish on a response or on a notification. Other calls finish
 // on their response. Both paths handle agent requests while waiting.
-func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), update func(jsontext.Value, bool) bool) error {
+func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), update func(acpNotification, bool) bool) error {
 	var denied *time.Timer
 	defer func() {
 		if denied != nil {
@@ -964,7 +978,7 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			continue
 		}
 		if packet.Method == "" {
-			if string(packet.ID) != strconv.Itoa(id) {
+			if result == nil || string(packet.ID) != strconv.Itoa(id) {
 				continue
 			}
 			if len(packet.Error) != 0 {
@@ -988,11 +1002,19 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			continue
 		}
 		if len(packet.ID) == 0 {
-			if packet.Method == "session/update" && update(packet.Params, denied != nil) {
-				if denied != nil {
-					return errAcpPermission
+			if packet.Method == "session/update" && p.sessionID != "" {
+				u := acpSessionUpdate(packet.Params, p.sessionID)
+				if denied == nil && p.onMetadata != nil {
+					if metadata := u.metadata(); metadata.Usage != nil || metadata.Commands != nil {
+						p.onMetadata(metadata)
+					}
 				}
-				return nil
+				if update(u, denied != nil) {
+					if denied != nil {
+						return errAcpPermission
+					}
+					return nil
+				}
 			}
 			continue
 		}

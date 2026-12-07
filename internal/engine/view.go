@@ -553,7 +553,9 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 	}
 	if lastText >= 0 && committed {
 		out[lastText].Model = m.Provider + "/" + m.Model
-		out[lastText].Usage = &Usage{Input: m.Usage.Input, Output: m.Usage.Output}
+		if m.API != "acp" {
+			out[lastText].Usage = &Usage{Input: m.Usage.Input, Output: m.Usage.Output}
+		}
 	}
 	switch m.StopReason {
 	case ai.StopReasonError:

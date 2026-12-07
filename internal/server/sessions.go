@@ -136,8 +136,13 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 		return nil, err
 	}
 	out := sessionView(c)
-	if h.Sessions.AcpHandoffHint(ctx, c, botID(ctx)) {
+	report, handoff := h.Sessions.AcpDetails(ctx, c, botID(ctx))
+	if handoff {
 		out.AcpHandoff = new(true)
+	}
+	out.AcpUsage = report.Usage
+	if report.Commands != nil {
+		out.AcpCommands = &report.Commands
 	}
 	return api.GetSession200JSONResponse(out), nil
 }

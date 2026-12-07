@@ -346,14 +346,21 @@ func TestUserSwitchesAcpToAPIAndBack(t *testing.T) {
 	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusAccepted)
 	w.until(t, "API compact is available", compaction("nothing"))
 
-	// Then switching back sends only the missed API context, without replacing the CLI session.
+	// Then the original CLI session needs the missed API context before it can run a command.
+	if err := os.WriteFile(filepath.Join(project, "acp-commands"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
 	d.must(t, http.MethodGet, path, nil, &c)
 	if c.AcpHandoff != nil && *c.AcpHandoff {
 		t.Fatal("the original CLI session is still available")
 	}
+	waitACPFailure(t, d, d.send(t, c.Id, "/usage"), "Send a normal message first, then run /usage. The CLI must first receive the earlier messages.")
+	if log := readAcpInputs(t, project); len(log) != 2 {
+		t.Fatalf("the refused command reached the CLI: %+v", log)
+	}
 	d.send(t, c.Id, "back to ACP")
-	w.until(t, "original CLI gets only the missed context", answered("loaded: Context from earlier in this Dex session:\nUser: API question\nAssistant: API reply\n\nUser message:\nback to ACP"))
+	w.until(t, "original CLI gets only the missed context", answered("loaded: Context from earlier in this Dex session:\nUser: API question\nAssistant: API reply\nUser: /usage\n\nUser message:\nback to ACP"))
 	d.send(t, c.Id, "no more missed history")
 	w.until(t, "missed context was sent once", answered("loaded: no more missed history"))
 }

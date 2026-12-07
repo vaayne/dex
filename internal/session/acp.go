@@ -59,6 +59,11 @@ type acpTurn struct {
 	receipt *sqlc.AcpAttempt
 }
 
+type acpReport struct {
+	providerID string
+	engine.AcpMetadata
+}
+
 // ConfigureAcpMCP enables tool grants for the server host before it starts processing inputs.
 func (s *Service) ConfigureAcpMCP(mcp *engine.AcpMCP) { s.acpMCP = mcp }
 
@@ -138,10 +143,39 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	hooks.SetInput = func(ctx context.Context, input int64) error {
 		return acpWrite(s.q.SetAcpSeenInput(ctx, sqlc.SetAcpSeenInputParams{SessionID: sessionID, SeenInput: input}))
 	}
+	report := &s.sessionGate(sessionID).acpReport
+	providerID := request.Target.Model.Provider
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
-		return acpWrite(s.q.ReplaceAcpSession(ctx, sqlc.ReplaceAcpSessionParams{
+		if err := acpWrite(s.q.ReplaceAcpSession(ctx, sqlc.ReplaceAcpSessionParams{
 			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
-		}))
+		})); err != nil {
+			return err
+		}
+		report.Store(nil)
+		return nil
+	}
+	hooks.Commands = func() []engine.ACPCommand {
+		if prior := report.Load(); prior != nil && prior.Commands != nil {
+			return prior.Commands
+		}
+		return s.engine.Catalog.ACPCommands(providerID)
+	}
+	hooks.OnMetadata = func(update engine.AcpMetadata) {
+		next := acpReport{providerID: providerID}
+		if prior := report.Load(); prior != nil {
+			next.AcpMetadata = prior.AcpMetadata
+		}
+		if update.Usage != nil {
+			usage := *update.Usage
+			if usage.Cost == nil && next.Usage != nil {
+				usage.Cost = next.Usage.Cost
+			}
+			next.Usage = &usage
+		}
+		if update.Commands != nil {
+			next.Commands = update.Commands
+		}
+		report.Store(&next)
 	}
 	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
 	if failure == "" {
@@ -221,7 +255,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		}
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesAcpBinding(binding, target, pin) || !resumable
-		turn.prompt = engine.AcpPrompt{InputID: request.InputID, Handoff: func() string { return history.Prompt(request) }}
+		turn.prompt = engine.AcpPrompt{InputID: request.InputID, InputText: request.Text, Handoff: func() string { return history.Prompt(request) }}
 		if replace {
 			if binding.ProcessGroup != 0 && !s.engine.AcpProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
 				failure = engine.AcpPreviousProcess
@@ -274,40 +308,48 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	if failure != "" {
 		turn.receipt = &sqlc.AcpAttempt{Failure: attempt.Failure}
+	} else if replace {
+		s.sessionGate(conv.ID).acpReport.Store(nil)
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return turn, nil
 }
 
-// AcpHandoffHint predicts a handoff from saved settings and native history.
+// AcpDetails returns reports for the effective provider and predicts a handoff.
 // Claim checks the actual host and canonical directory before reusing a binding.
-func (s *Service) AcpHandoffHint(ctx context.Context, c Session, botID string) bool {
-	if !c.Writable || c.ExecutionID == 0 {
-		return false
+func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (report engine.AcpMetadata, handoff bool) {
+	if c.ExecutionID == 0 {
+		return report, false
 	}
 	bot, err := s.q.GetBot(ctx, botID)
 	if err != nil {
-		return false
+		return report, false
 	}
 	conv, err := s.q.GetSession(ctx, c.ID)
 	if err != nil {
-		return false
+		return report, false
 	}
 	options, err := s.admissionOptions(ctx, s.q, bot, conv)
 	if err != nil || !options.ACP {
-		return false
+		return report, false
+	}
+	if saved := s.sessionGate(c.ID).acpReport.Load(); saved != nil && saved.providerID == options.Model.Provider {
+		report = saved.AcpMetadata
+	}
+	if !c.Writable {
+		return report, false
 	}
 	binding, err := s.q.GetAcpBinding(ctx, c.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false
+		return report, false
 	}
 	history, err := s.engine.AcpHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
 	if err != nil {
-		return false
+		return report, false
 	}
 	changedTarget := binding.ProviderID != options.Model.Provider || binding.RunnerID != options.RunnerID || options.Cwd != history.LastProject()
 	_, resumable := history.Since(binding.SeenInput)
-	return (changedTarget || !c.Busy && !resumable) && history.HasContext()
+	return report, (changedTarget || !c.Busy && !resumable) && history.HasContext()
 }
 
 func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding) bool {

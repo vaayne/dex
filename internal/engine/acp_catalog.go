@@ -52,32 +52,45 @@ func (c *Catalog) IsACP(providerID string) bool {
 	return p != nil && p.settings.API == "acp"
 }
 
+type acpDiscovery struct {
+	modes    []ACPMode
+	commands []ACPCommand
+}
+
 // ACPModes returns the modes from the current provider's completed discovery.
 func (c *Catalog) ACPModes(providerID string) []ACPMode {
+	return slices.Clone(c.acpDiscovery(providerID).modes)
+}
+
+// ACPCommands returns the slash commands from the current provider's completed discovery.
+func (c *Catalog) ACPCommands(providerID string) []ACPCommand {
+	return slices.Clone(c.acpDiscovery(providerID).commands)
+}
+
+func (c *Catalog) acpDiscovery(providerID string) acpDiscovery {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p := c.custom[providerID]
-	if p == nil || p.settings.API != "acp" {
-		return nil
-	}
-	select {
-	case <-p.discovery.done:
-		if modes := p.acpModes.Load(); modes != nil && p.discovery.err == nil && len(p.discovery.failures) == 0 {
-			return slices.Clone(*modes)
+	if p != nil && p.settings.API == "acp" {
+		select {
+		case <-p.discovery.done:
+			if report := p.acp.Load(); report != nil && p.discovery.err == nil && p.discovery.failures[providerID] == "" {
+				return *report
+			}
+		default:
 		}
-	default:
 	}
-	return nil
+	return acpDiscovery{}
 }
 
 func streamACP(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
 	return rejectAcpRequest(model), nil
 }
 
-func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []ACPMode, error) {
+func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, acpDiscovery, error) {
 	session, err := c.probeACP(ctx, p)
 	if err != nil {
-		return nil, nil, err
+		return nil, acpDiscovery{}, err
 	}
 	var models []*ai.Model
 	addModel := func(id, name string) {
@@ -117,7 +130,7 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 	for opt := range acpOption(session.ConfigOptions, "mode", session.v1).choices {
 		modes = append(modes, ACPMode{ID: opt.Value, Name: cmp.Or(opt.Name, opt.Value), Description: opt.Description})
 	}
-	return models, modes, nil
+	return models, acpDiscovery{modes: modes, commands: session.commands}, nil
 }
 
 func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpSessionResult, error) {
@@ -213,6 +226,22 @@ func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBindi
 		return session, errors.New("invalid ACP session ID in model discovery response")
 	default:
 		session.v1 = p.v1
+		p.sessionID = session.ID
+		// Cancel the probe process to interrupt the read if no list arrives in time.
+		timedOut := make(chan struct{})
+		timer := time.AfterFunc(500*time.Millisecond, func() {
+			cancel()
+			close(timedOut)
+		})
+		_ = p.receive(0, nil, func(u acpNotification, denied bool) bool {
+			if !denied {
+				session.commands = u.metadata().Commands
+			}
+			return session.commands != nil
+		})
+		if !timer.Stop() {
+			<-timedOut
+		}
 		return session, nil
 	}
 }
