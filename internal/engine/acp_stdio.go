@@ -819,6 +819,7 @@ type acpRPC struct {
 	onMetadata  func(AcpMetadata)
 	lastType    string
 	lastAt      time.Time
+	tools       map[string]*acpToolOutput // foreground prompt state, read loop only
 
 	// writeMu guards steer admission and the input that the CLI has not inserted yet.
 	steerID       int
@@ -1015,7 +1016,8 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 	}
 	messages := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	thoughts := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
-	tools := map[string]*acpToolOutput{}
+	p.tools = make(map[string]*acpToolOutput)
+	defer func() { p.tools = nil }()
 	err := p.receive(requestID, func(raw jsontext.Value) (bool, error) {
 		if p.v1 {
 			var response struct {
@@ -1123,13 +1125,20 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 			hooks.Log.DebugContext(p.ctx, "ACP notice")
 		case "tool_call", "tool_call_update", "tool_call_content_chunk":
 			reportedWork = true
-			if stream.OnTool != nil && u.ID != "" && len(u.ID) <= 4096 {
-				out := tools[u.ID]
+			if u.ID != "" && len(u.ID) <= 4096 && (stream.OnTool != nil || p.interactions.start != nil) {
+				out := p.tools[u.ID]
 				if out == nil {
 					out = new(acpToolOutput)
-					tools[u.ID] = out
+					p.tools[u.ID] = out
 				}
-				stream.OnTool(u.toolUpdate(out))
+				if p.interactions.start != nil && u.Type != "tool_call_content_chunk" {
+					out.permission.merge(acpPermissionToolCall{
+						Title: u.Title, Name: u.Name, Kind: u.Kind, RawInput: u.RawInput, Locations: u.Locations,
+					})
+				}
+				if stream.OnTool != nil {
+					stream.OnTool(u.toolUpdate(out))
+				}
 			}
 		}
 		return false
@@ -1381,11 +1390,12 @@ func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 }
 
 type acpToolOutput struct {
-	content  strings.Builder
-	raw      string
-	lastText bool
-	location acpToolLocation
-	diffPath string
+	content    strings.Builder
+	raw        string
+	lastText   bool
+	location   acpToolLocation
+	diffPath   string
+	permission acpPermissionToolCall
 }
 
 func (out *acpToolOutput) primaryLocation() acpToolLocation {

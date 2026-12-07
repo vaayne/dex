@@ -83,9 +83,32 @@ type acpPendingInteraction struct {
 }
 
 type acpPermissionToolCall struct {
-	Title     string            `json:"title"`
-	RawInput  jsontext.Value    `json:"rawInput"`
-	Locations []acpToolLocation `json:"locations"`
+	ID        string         `json:"toolCallId"`
+	Title     string         `json:"title"`
+	Name      string         `json:"name"`
+	Kind      string         `json:"kind"`
+	RawInput  jsontext.Value `json:"rawInput"`
+	Locations jsontext.Value `json:"locations"`
+}
+
+func (t *acpPermissionToolCall) merge(update acpPermissionToolCall) {
+	t.Title = cmp.Or(acpPrefix(update.Title, 1024), t.Title)
+	t.Name = cmp.Or(acpPrefix(update.Name, 1024), t.Name)
+	t.Kind = cmp.Or(acpPrefix(update.Kind, 64), t.Kind)
+	// An explicit null or empty value clears the old field. An omitted field keeps it.
+	if len(update.RawInput) != 0 {
+		t.RawInput = boundedAcpPermissionField(update.RawInput)
+	}
+	if len(update.Locations) != 0 {
+		t.Locations = boundedAcpPermissionField(update.Locations)
+	}
+}
+
+func boundedAcpPermissionField(value jsontext.Value) jsontext.Value {
+	if len(value) > acpToolFieldLimit {
+		return nil
+	}
+	return value
 }
 
 func (t acpPermissionToolCall) details() []string {
@@ -111,7 +134,11 @@ func (t acpPermissionToolCall) details() []string {
 			details = append(details, key+": "+acpPrefix(text, 4096))
 		}
 	}
-	for _, loc := range t.Locations {
+	var locations []acpToolLocation
+	if t.Locations.Kind() != jsontext.KindBeginArray || json.Unmarshal(t.Locations, &locations) != nil {
+		return details
+	}
+	for _, loc := range locations {
 		if loc.Path == "" {
 			continue
 		}
@@ -147,7 +174,7 @@ type acpInteractionRequest struct {
 	ElicitationID string          `json:"elicitationId"`
 }
 
-func (r acpInteractionRequest) permission(cli string) (AcpInteraction, bool) {
+func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolOutput) (AcpInteraction, bool) {
 	if len(r.Options) == 0 || len(r.Options) > 16 {
 		return AcpInteraction{}, false
 	}
@@ -164,10 +191,16 @@ func (r acpInteractionRequest) permission(cli string) (AcpInteraction, bool) {
 		}
 		r.Options[i].Name = acpPrefix(cmp.Or(opt.Name, opt.ID), 256)
 	}
-	tool := r.ToolCall
+	inline := r.ToolCall
 	if r.Subject.Type == "tool_call" {
-		tool = r.Subject.ToolCall
+		inline = r.Subject.ToolCall
 	}
+	var tool acpPermissionToolCall
+	tracked := tools[inline.ID]
+	if tracked != nil {
+		tool = tracked.permission
+	}
+	tool.merge(inline)
 	details := tool.details()
 	if r.Subject.Type == "command" && r.Subject.Command != "" {
 		details = append(details, "command: "+acpPrefix(r.Subject.Command, 4096))
@@ -175,16 +208,23 @@ func (r acpInteractionRequest) permission(cli string) (AcpInteraction, bool) {
 			details = append(details, "cwd: "+acpPrefix(r.Subject.Cwd, 4096))
 		}
 	}
-	title := cmp.Or(r.Title, tool.Title, "Permission requested")
-	if tool.Title != "" && tool.Title != title {
-		details = append(details, acpPrefix(tool.Title, 512))
+	toolLabel := cmp.Or(tool.Title, tool.Name, tool.Kind)
+	title := cmp.Or(r.Title, toolLabel)
+	if toolLabel != "" && toolLabel != title {
+		details = append(details, acpPrefix(toolLabel, 512))
 	}
 	if r.Description != "" {
 		details = append(details, acpPrefix(r.Description, 4096))
 	}
+	if inline.ID != "" && title == "" && len(details) == 0 {
+		return AcpInteraction{}, false
+	}
+	if tracked != nil {
+		tracked.permission = tool
+	}
 	return AcpInteraction{
 		Kind: "permission", CLI: cli, Options: r.Options,
-		Title: acpPrefix(title, 512), Detail: acpPrefix(strings.Join(details, "\n"), 4096),
+		Title: acpPrefix(cmp.Or(title, "Permission requested"), 512), Detail: acpPrefix(strings.Join(details, "\n"), 4096),
 	}, true
 }
 
@@ -292,7 +332,7 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, method string, raw jsonte
 				answer = AcpInteractionAnswer{Action: "select", OptionID: req.Options[i].ID}
 			}
 		} else if live && len(id) <= 4096 {
-			if interaction, ok := req.permission(p.interactions.cli); ok {
+			if interaction, ok := req.permission(p.interactions.cli, p.tools); ok {
 				return p.dispatchInteraction(id, "", interaction)
 			}
 		}

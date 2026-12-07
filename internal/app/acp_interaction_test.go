@@ -15,11 +15,21 @@ import (
 
 func acpInteractionFixture(version int) string {
 	fixture := acpSessionCLI
-	tool := `"toolCall":{"toolCallId":"inspect","title":"Read notes.txt","rawInput":{"command":"head notes.txt","path":"notes.txt"},"locations":[{"path":"/project/notes.txt","line":12}]}`
-	permission := `"title":"Read the notes?","subject":{"type":"tool_call",` + tool + `}`
 	if version == 1 {
 		fixture = acpV1ControlsFixture()
-		permission = tool
+	}
+	permissionSubject := func(call string) string {
+		tool := `"toolCall":` + call
+		if version == 1 {
+			return tool
+		}
+		return `"subject":{"type":"tool_call",` + tool + `}`
+	}
+	permission := permissionSubject(`{"toolCallId":"inspect","title":"Read notes.txt","rawInput":{"command":"head notes.txt","path":"notes.txt"},"locations":[{"path":"/project/notes.txt","line":12}]}`)
+	referenceTitle := ""
+	if version == 2 {
+		permission = `"title":"Read the notes?",` + permission
+		referenceTitle = `"title":"Approve file access?",`
 	}
 	return strings.NewReplacer(
 		`      case "$request" in *'"capabilities":'`, `      case "$PWD:$request" in *dex-acp-probe-*:*'"elicitation"'*) exit 1 ;; esac
@@ -43,6 +53,15 @@ func acpInteractionFixture(version int) string {
               case "$advertised" in *'"capabilities":{"elicitation":{"form":{},"url":{}}}'*'"clientCapabilities":{"elicitation":{"form":{},"url":{}}}'*) ;; *) exit 1 ;; esac ;;
           esac
           case "$text" in
+            interaction-reference)
+              update '{"sessionUpdate":"tool_call","toolCallId":"inspect","title":"Tracked title","kind":"execute"}'
+              update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","rawInput":{"command":"head notes.txt"},"locations":[{"path":"/project/notes.txt","line":12}]}'
+              for subject in '`+permissionSubject(`{"toolCallId":"inspect"}`)+`' '`+permissionSubject(`{"toolCallId":"inspect","title":"Inline title","rawInput":{"command":"head newer.txt"},"locations":[]}`)+`'
+              do
+                reply '{"jsonrpc":"2.0","id":"reference","method":"session/request_permission","params":{"sessionId":"'"$session"'",`+referenceTitle+`'"$subject"',"options":[{"optionId":"grant","name":"Allow read","kind":"allow_once"}]}}'
+                IFS= read -r result
+                case "$result" in *'"id":"reference"'*'"optionId":"grant","outcome":"selected"'*) ;; *) exit 1 ;; esac
+              done ;;
             interaction-form)
               for params in \
                 '"sessionId":"'"$session"'","mode":"unknown"' \
@@ -164,6 +183,35 @@ func approveAcpPermissionWhileStreaming(t *testing.T, version int) {
 	d.must(t, http.MethodPost, path, map[string]string{"interactionId": pending.ID, "action": "select", "optionId": "grant"}, nil)
 	w.until(t, "allow option reached the CLI", answered("Still reading while waiting. new: interaction-permission"))
 	waitAcpInteraction(t, d, id, "")
+}
+
+func TestUserSeesAcpPermissionDetailsForAnExistingToolCall(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{1, 2} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			t.Parallel()
+			d := startDex(t, t.TempDir(), "")
+			registerAcpFixtureCLI(t, d, "permission-cli", acpInteractionFixture(version))
+			id := newMachineACPSession(t, d, "", t.TempDir())
+			d.send(t, id, "interaction-reference")
+			for _, want := range []struct{ title, detail string }{
+				{"Tracked title", "command: head notes.txt\nlocation: /project/notes.txt:12"},
+				{"Inline title", "command: head newer.txt"},
+			} {
+				if version == 2 {
+					want.title, want.detail = "Approve file access?", want.detail+"\n"+want.title
+				}
+				pending := waitAcpInteraction(t, d, id, "permission")
+				if pending.Detail != want.detail || pending.Title != want.title {
+					t.Fatalf("permission title/detail = %q / %q, want %q / %q", pending.Title, pending.Detail, want.title, want.detail)
+				}
+				d.must(t, http.MethodPost, sessionPath(id, "acp-interaction"), map[string]string{
+					"interactionId": pending.ID, "action": "select", "optionId": "grant",
+				}, nil)
+			}
+			d.watch(t, id).until(t, "the CLI received both approvals", answered("new: interaction-reference"))
+		})
+	}
 }
 
 func TestUserDoesNotGetAcpInteractionFromAChild(t *testing.T) {
