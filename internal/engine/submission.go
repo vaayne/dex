@@ -22,6 +22,7 @@ import (
 type Submission struct {
 	ID      int64
 	ACP     bool
+	Text    string // the model input, if this call admitted it
 	native  durable.Submission
 	done    chan struct{}
 	outcome Outcome
@@ -106,6 +107,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		return nil, err
 	}
 	var native durable.Submission
+	var text string
 	if record := existing; record != nil {
 		h, err := a.harness(ctx, ref.BotID)
 		if err != nil {
@@ -209,7 +211,8 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			if err != nil {
 				return nil, err
 			}
-			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestId: &input.RequestID, Content: ai.UserText(inputText(input, inputDirectory)), WhenBusy: whenBusy, InputEntry: &durable.InputEntry{Kind: kind, Data: data}}
+			text = inputText(input, inputDirectory)
+			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestId: &input.RequestID, Content: ai.UserText(text), WhenBusy: whenBusy, InputEntry: &durable.InputEntry{Kind: kind, Data: data}}
 			id, err = conversation.Admit(tx, draft)
 			return nil, err
 		})
@@ -227,7 +230,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	}
-	return a.settleSubmission(ctx, ref, conversation, input, native), nil
+	sub := a.settleSubmission(ctx, ref, conversation, input, native)
+	sub.Text = text
+	return sub, nil
 }
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepAcpConfig bool) (string, error) {

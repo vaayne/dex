@@ -154,7 +154,8 @@ func NewAcpMCP(endpoint string, gate ToolGate) (*AcpMCP, error) {
 }
 
 // GrantAcpMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
-func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source TaskContext, pin AcpBinding) ([]AcpMCPServer, func()) {
+// A steered input can change the source during the turn.
+func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID string, source func() TaskContext, pin AcpBinding) ([]AcpMCPServer, func()) {
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {
 		info := pin.remote.client.Info()
@@ -164,7 +165,7 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source T
 		}
 	}
 	b.mu.Lock()
-	resource := b.resources[source.BotID]
+	resource := b.resources[botID]
 	b.mu.Unlock()
 	if resource == nil {
 		return nil, func() {}
@@ -177,7 +178,7 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, source T
 	return a.grant(ctx, resource.acp.selectTools(edit), source, resource.loaded.Vault, command, endpoint)
 }
 
-func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint string) ([]AcpMCPServer, func()) {
+func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint string) ([]AcpMCPServer, func()) {
 	if len(tools) == 0 {
 		return nil, func() {}
 	}
@@ -219,10 +220,10 @@ func (a *AcpMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), acpMCPGrantKey{}, grant.server)))
 }
 
-func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source TaskContext, secrets vault.Snapshot) mcp.ToolHandler {
+func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source func() TaskContext, secrets vault.Snapshot) mcp.ToolHandler {
 	return func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		// The SDK masks HTTP request cancellation for the MCP versions this bridge uses.
-		text, err := a.call(turnCtx, tool, source, req)
+		text, err := a.call(turnCtx, tool, source(), req)
 		switch {
 		case err != nil:
 			text = secrets.Mask(err.Error())

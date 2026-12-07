@@ -143,6 +143,7 @@ type Service struct {
 	wake          chan struct{}
 	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
 	acpTurns      sync.Map // execution Ref -> turn cleanup channel
+	acpSteers     sync.Map // execution Ref -> acpSteer of the active CLI prompt
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
@@ -425,17 +426,6 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		// The writer is held now. Input first makes an archive fail as busy; archive first ends here.
 		if err := db.RequireActive(ctx, q, botID); err != nil {
 			return 0, err
-		}
-		bot, err := q.GetBot(ctx, botID)
-		if err != nil {
-			return 0, err
-		}
-		options, err := s.admissionOptions(ctx, q, bot, conv)
-		if err != nil {
-			return 0, err
-		}
-		if options.ACP && m.WhenBusy == "steer" {
-			m.WhenBusy = "followUp"
 		}
 		if m.SpeechSource != "" || m.AlbumSource != "" {
 			if s.checkStagedInputIn == nil {
@@ -879,6 +869,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
 	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
+	steerAcp := input.ACP && input.WhenBusy == "steer" && !conv.ParentID.Valid && p.Origin == "web" && !strings.HasPrefix(p.Content, "/")
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
 	}
@@ -963,6 +954,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if err != nil {
 		return err
+	}
+	if steerAcp && sub.Text != "" {
+		s.steerAcp(ctx, ref, p.SessionID, p.ID, input, sub.Text)
 	}
 	if trace != nil {
 		trace.InfoContext(ctx, "session input", "phase", "admitted", "native_conversation_id", ref.ID, "native_submission_id", sub.ID, "prior_receipt", p.AdmittedAt.Valid)

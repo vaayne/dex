@@ -101,6 +101,8 @@ while IFS= read -r request; do
       printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$next"
       next=$((next + 1)) ;;
     *'"method":"session/prompt"'*'"sessionId":"'"$session"'"'*)
+      # Dex can steer with the next ID while this shell is busy. The shell holds that prompt.
+      if [ "$request_id" = "$((next + 1))" ]; then next=$request_id; fi
       case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
       text=${request#*'"text":"'}
       text=${text%'","type":"text"}],'*}
@@ -149,6 +151,37 @@ while IFS= read -r request; do
           # Keep stdin open without ending the turn.
           IFS= read -r ignored
           exit 1 ;;
+        steer-*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","name":"Work","status":"in_progress"}'
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"first","content":{"type":"text","text":"Working."}}'
+          printf '%s\n' "$$" > "$text.pid"
+          IFS= read -r request
+          next=$((next + 1))
+          case "$request" in *'"id":'"$next"','*'"method":"session/prompt"'*) ;; *) exit 1 ;; esac
+          steer=${request#*'"text":"'}
+          steer=${steer%'","type":"text"}],'*}
+          printf '%s\n' "$steer" >> acp-prompts
+          printf '%s %s\n' "$session" "$steer" >> acp-prompt-sessions
+          if [ -p acp-release ]; then read -r release < acp-release; fi
+          case "$text" in
+            steer-lost) exit 0 ;;
+            steer-reject)
+              printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32800,"message":"Not inserted"}}\n' "$next"
+              update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+              next=$((next + 1))
+              continue ;;
+            steer-held) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
+          esac
+          update '{"sessionUpdate":"user_message","messageId":"steer","content":[]}'
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"steer"}}\n' "$next"
+          update '{"sessionUpdate":"state_update","state":"running"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'
+          if [ "$steer" = hold ]; then
+            printf '%s\n' "$$" > steered.pid
+            IFS= read -r cancel
+            exit 1
+          fi
+          text="steered $$ $steer" ;;
         hold-cancel)
           printf '%s\n' "$$" > "$text.pid"
           IFS= read -r cancel
@@ -839,6 +872,116 @@ func TestUserKeepsMissedContextWhenAcpV2CancelsBeforeInsertion(t *testing.T) {
 
 	// Then the next message resumes with the unseen input only as context.
 	w.until(t, "original CLI gets the missed input", answered("loaded: Context from earlier in this Dex session:\nUser: hold-reject\n\nUser message:\nafter rejection"))
+}
+
+func TestUserSteersAcpTurn(t *testing.T) {
+	t.Parallel()
+	for _, prompt := range []string{"steer-now", "steer-held"} {
+		t.Run(prompt, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI that inserts a prompt during its work or after it.
+			d := startDex(t, t.TempDir(), "")
+			registerAcpProvider(t, d)
+			project := t.TempDir()
+			id := newMachineACPSession(t, d, "", project)
+			w := d.watch(t, id)
+			d.send(t, id, prompt)
+			pid := strings.TrimSpace(waitTaskFile(t, filepath.Join(project, prompt+".pid")))
+
+			// When the user steers, the same process answers the new message.
+			d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": uuid.NewV7().String(), "text": "change", "mode": "steer"}, nil, http.StatusAccepted)
+			w.until(t, "steered answer", answered("new: steered "+pid+" change"))
+
+			// Then the message comes after the first part, and the next turn has no repeated context.
+			var order []string
+			for _, it := range w.tr.items {
+				order = append(order, it.Kind+":"+it.Text+it.Status)
+			}
+			if want := []string{"user:" + prompt, "tool:done", "assistant:Working.", "user:change", "assistant:new: steered " + pid + " change"}; !slices.Equal(order, want) {
+				t.Fatalf("transcript: %q; want %q", order, want)
+			}
+			d.send(t, id, "next")
+			w.until(t, "next turn", answered("loaded: next"))
+			if log := awaitAcpInputs(t, project, 3); len(log) != 3 {
+				t.Fatalf("unexpected prompts: %+v", log)
+			}
+		})
+	}
+}
+
+func TestUserStopsSteeredAcpTurn(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that still works after it inserted a steered message.
+	d := startDex(t, t.TempDir(), "")
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	id := newMachineACPSession(t, d, "", project)
+	d.send(t, id, "steer-now")
+	waitTaskFile(t, filepath.Join(project, "steer-now.pid"))
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": uuid.NewV7().String(), "text": "hold", "mode": "steer"}, nil, http.StatusAccepted)
+	pid := filepath.Join(project, "steered.pid")
+	waitTaskFile(t, pid)
+	d.watch(t, id).until(t, "response of the steered message", func(tr *transcript) bool {
+		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool { return it.Text == "hold" && !it.Queued })
+	})
+
+	// When the user stops, Dex ends the CLI and the next message works.
+	d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
+	waitTaskPIDGone(t, pid)
+	d.send(t, id, "next")
+	// Stop can come before Dex records that the CLI has the message. The next prompt then repeats it as context.
+	d.watch(t, id).until(t, "next turn after Stop", func(tr *transcript) bool {
+		last := lastItem(tr)
+		return !tr.running && last.Kind == "assistant" && strings.HasPrefix(last.Text, "loaded: ") && strings.HasSuffix(last.Text, "next")
+	})
+}
+
+func TestUserSteerRunsOnceWhenAcpDoesNotInsertIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		prompt string
+		sent   int
+	}{{"steer-reject", 3}, {"steer-lost", 2}} {
+		t.Run(tc.prompt, func(t *testing.T) {
+			t.Parallel()
+			// Given a steered message that the CLI has read but not inserted.
+			d := startDex(t, t.TempDir(), "")
+			registerAcpProvider(t, d)
+			project := t.TempDir()
+			gate := filepath.Join(project, "acp-release")
+			if err := syscall.Mkfifo(gate, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			release, err := os.OpenFile(gate, os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release.Close()
+			id := newMachineACPSession(t, d, "", project)
+			w := d.watch(t, id)
+			d.send(t, id, tc.prompt)
+			waitTaskFile(t, filepath.Join(project, tc.prompt+".pid"))
+			steer := uuid.NewV7().String()
+			d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": steer, "text": "change", "mode": "steer"}, nil, http.StatusAccepted)
+			awaitAcpInputs(t, project, 2)
+
+			// The user cannot withdraw a message that the CLI can already have.
+			d.must(t, http.MethodPost, withdrawPath(id, steer), nil, nil, http.StatusConflict)
+
+			// When the CLI rejects the message, it runs as its own turn. When the CLI exits, Dex does not resend it.
+			if _, err := fmt.Fprintln(release, "release"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.prompt == "steer-reject" {
+				w.until(t, "separate turn", answered("loaded: change"))
+			} else {
+				waitACPFailure(t, d, steer, engine.AcpUnknownOutcome)
+			}
+			if log := awaitAcpInputs(t, project, tc.sent); len(log) != tc.sent {
+				t.Fatalf("unexpected prompts: %+v", log)
+			}
+		})
+	}
 }
 
 func TestUserQueuesAndStopsAcpSession(t *testing.T) {

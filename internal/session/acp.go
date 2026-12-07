@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -87,6 +89,33 @@ func (s *Service) waitAcpTurn(ctx context.Context, ref engine.Ref) (func(), erro
 	return nil, ctx.Err()
 }
 
+type acpSteer struct {
+	target engine.AcpTarget
+	send   engine.AcpSteer
+}
+
+// steerAcp offers a queued input to the active CLI prompt. The input stays in the native queue
+// and runs as its own turn unless the CLI inserts it first.
+func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64, id string, input engine.Input, text string) {
+	value, ok := s.acpSteers.Load(ref)
+	if !ok {
+		return
+	}
+	active := value.(acpSteer) //nolint:forcetypeassert // This map stores acpSteer only.
+	if t := active.target; t.Model != input.Model || t.RunnerID != input.RunnerID || t.Cwd != input.Cwd ||
+		t.ThinkingLevel != input.ThinkingLevel || t.Mode != input.AcpMode {
+		return
+	}
+	if err := active.send(id, text, func() error {
+		if err := s.checkAdmission(ctx, id); err != nil {
+			return err
+		}
+		return s.q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id})
+	}); err != nil {
+		receiptTrace(sessionID, id).WarnContext(ctx, "steer ACP turn", "err", err)
+	}
+}
+
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
 func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (answer, failure string) {
@@ -111,6 +140,10 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
+	var source atomic.Pointer[engine.TaskContext]
+	source.Store(&engine.TaskContext{
+		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
+	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
@@ -118,10 +151,8 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		if err == nil {
 			input.Origin = turn.origin
 			input.Cwd = request.Target.Cwd
-			turn.pin.MCPServers, hooks.Revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, engine.TaskContext{
-				BotID: request.Ref.BotID, ConversationID: request.Ref.ID,
-				SourceRequestID: id, RunInputIDs: []string{id},
-			}, turn.pin)
+			turn.pin.MCPServers, hooks.Revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
+				func() engine.TaskContext { return *source.Load() }, turn.pin)
 			defer hooks.Revoke()
 		} else if ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
@@ -176,6 +207,37 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 			next.Commands = update.Commands
 		}
 		report.Store(&next)
+	}
+	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
+	if turn.origin == "web" && !turn.session.ParentID.Valid && request.Target != nil {
+		hooks.OnSteerable = func(send engine.AcpSteer) {
+			s.acpSteers.Store(request.Ref, acpSteer{target: *request.Target, send: send})
+		}
+		defer s.acpSteers.Delete(request.Ref)
+	}
+	hooks.OnInserted = func(next, answer string) {
+		if err := acpWrite(s.q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
+			SubmissionID: id, Answer: sql.NullString{String: answer, Valid: true},
+		})); err != nil {
+			receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
+		}
+		prior := *source.Load()
+		prior.SourceRequestID, prior.RunInputIDs = next, append(slices.Clone(prior.RunInputIDs), next)
+		source.Store(&prior)
+		id = next
+		receiptTrace(sessionID, id).InfoContext(ctx, "ACP steer inserted")
+		if placed, ok := stream.Next(next); ok {
+			// The CLI has the input even if Stop comes now.
+			if err := hooks.SetInput(context.WithoutCancel(ctx), placed.InputID); err != nil {
+				receiptTrace(sessionID, id).WarnContext(ctx, "save ACP input", "err", err)
+			}
+		}
+	}
+	hooks.OnRejected = func(id string) {
+		// The CLI did not insert the input, so it can run as its own turn.
+		if err := s.q.ReleaseAcpAttempt(context.WithoutCancel(ctx), id); err != nil {
+			receiptTrace(sessionID, id).WarnContext(ctx, "release ACP input", "err", err)
+		}
 	}
 	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
 	if failure == "" {

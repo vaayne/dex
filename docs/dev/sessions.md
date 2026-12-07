@@ -173,8 +173,8 @@ keeps the model and mode settings that Dex used at admission. Dex reads the
 command, arguments, and permission setting when it claims the turn. An input
 that switches between ACP providers or between ACP and an API model waits for
 native work to end. One follow-up can wait in the native queue while the CLI
-runs. ACP does not support steering an active turn. If the selected model or
-mode is not available to the CLI, Dex does not send the prompt.
+runs. If the selected model or mode is not available to the CLI, Dex does not
+send the prompt.
 A CLI without a model option can use the `default` model.
 An unavailable thinking level does not block the prompt.
 
@@ -222,6 +222,23 @@ to its MCP tools at once. If Dex sent a prompt, it sends `session/cancel` and
 gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
+
+A Web message with mode `steer` can join an active ACP v2 turn. Dex puts the
+message in the native follow-up queue and also sends it to the CLI with
+`session/prompt`. When the CLI inserts the message, Dex ends the current
+response. The same CLI process then continues in the response to the new
+message. Open tool cards in the first response show as completed and get no
+more updates. If the CLI rejects the message, it runs as its own turn. If the
+CLI exits before it inserts the message, the outcome is unknown and Dex does
+not send the message again. The user cannot withdraw a message after Dex sends
+it to the CLI.
+
+These messages stay in the queue: messages to ACP v1 CLIs, child Sessions, and
+turns that did not start from Web, slash commands, and messages with a
+different model, mode, or project. A message also waits if another message is
+in the queue or if the CLI did not start its work. Claude can move a running
+command to the background when it gets the message. The command ends with the
+turn if Claude does not wait for it.
 
 Dex logs `ACP prompt written` after it sends the prompt and `ACP turn` at the
 end. Both entries have the Session ID and the request hash. The last entry has
