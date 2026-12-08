@@ -14,12 +14,12 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-func startNativeTestHTTP(t *testing.T, token string) *workspaceClient {
+func startNativeTestHTTP(t *testing.T) *workspaceClient {
 	t.Helper()
-	dex := startNativeDex(t, token)
+	dex := startNativeDex(t, "")
 	remote := httptest.NewServer(dex.Handler())
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	return &workspaceClient{origin: remote.URL, token: token}
+	return &workspaceClient{origin: remote.URL}
 }
 
 func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
@@ -31,7 +31,7 @@ func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
 
 func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	t.Parallel()
-	client := startNativeTestHTTP(t, "")
+	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
 	app := desktopTestWorkspace(t, client)
 	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)

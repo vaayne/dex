@@ -146,7 +146,13 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 						if r.isWeb() {
 							return s.title(page, destinations[i].Get())
 						}
-						return s.title(page, r)
+						name := s.title(page, r)
+						if r.kind == routeChat && selected.Get() == i && depth() == n.Depth() {
+							if session := s.chatSessionName.Get(); session != "" {
+								return name + " · " + session
+							}
+						}
+						return name
 					}
 					screen := base.NavPage{
 						TitleFunc: title, HeaderBackTitle: locales.Back(page), HeaderRight: trailing,
@@ -157,15 +163,15 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 						StyleFunc: func() core.Style { return core.Style{Background: ui.ColorsOf(page).Background()} },
 						Children:  []core.Node{content},
 					}
-					if r.kind == routeChat {
-						screen.TitleFunc = nil
-						screen.HeaderTitle = core.Dynamic(func(cx *core.Scope) core.Node { return s.chatHeading(cx, r) })
-					} else if page.Env().OS() == core.OSIOS {
+					if page.Env().OS() == core.OSIOS {
 						// A titled NSGo screen is one accessibility element in UIKit.
 						// Put the title in the bar so it does not hide the WebKit subtree.
 						screen.TitleFunc = nil
 						screen.HeaderTitle = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
 							Style: ui.TypeTitle.Merge(core.Style{FontSize: 17}), StyleFunc: ui.Colored(ui.ColorsOf(page).Text)}
+					}
+					if r.kind == routeChat {
+						screen.HeaderTitle = core.Dynamic(func(cx *core.Scope) core.Node { return s.chatHeading(cx, r, title) })
 					}
 					return screen
 				})

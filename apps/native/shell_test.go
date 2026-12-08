@@ -1,12 +1,15 @@
 package main
 
 import (
+	"net/http"
 	"slices"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/recally-io/dex/internal/api"
 )
 
 func TestUserOpensEmbeddedPagesOnlyWhileVisible(t *testing.T) {
@@ -35,6 +38,48 @@ func TestUserOpensEmbeddedPagesOnlyWhileVisible(t *testing.T) {
 	app.Find("id:chat-view")
 	if len(app.QueryMounted("id:dex-workspace")) != 0 {
 		t.Fatalf("WebView %v stayed mounted after native handoff", web.ID)
+	}
+}
+
+func TestUserSeesTheActiveSessionInTheMobileChatHeader(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless mobile shell")
+	}
+	dex := startNativeDex(t, "")
+	client := &workspaceClient{origin: localWorkspaceTarget, local: dex.Handler()}
+	setNativeTestModel(t, client, "echo")
+	var child api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &child); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), "default", child.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Workshop notes"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []struct {
+		name string
+		os   core.OS
+	}{{"iOS", core.OSIOS}, {"Android", core.OSAndroid}} {
+		t.Run(platform.name, func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				host := &workspaceHost{target: localWorkspaceTarget}
+				notices := new(nativeNotifications)
+				authExpired := func() { t.Error("local workspace requested sign-in") }
+				s := &workspaceShell{scope: cx, client: client, host: host, notices: notices, authExpired: authExpired,
+					createBot: core.NewSignal(cx, false), search: core.NewSignal(cx, false), chatDrafts: make(map[nativeRoute]*chatDraft),
+					sharedTick: core.NewSignal(cx, 0), artifactsBot: core.NewSignal(cx, ""), chatSessionName: core.NewSignal(cx, "")}
+				s.store = startWorkspaceStore(cx, client, host, notices, authExpired)
+				return s.mobile(cx, func(func() bool) {})
+			}, nsgotest.Environment(core.Environment{OS: platform.os, Idiom: core.IdiomPhone}))
+			app.WaitFor("id:bots-view >> role:button Dex", 15*time.Second)
+			app.AccessibilityAction("id:bots-view >> role:button Dex", core.ActionActivate)
+			app.WaitFor("id:route-header >> text:Dex · Main Chat", 15*time.Second)
+			app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+			const childRow = "id:sessions-view >> role:button Workshop notes"
+			app.WaitFor(childRow, 15*time.Second)
+			app.AccessibilityAction(childRow, core.ActionActivate)
+			app.WaitFor("id:route-header >> text:Dex · Workshop notes", 15*time.Second)
+		})
 	}
 }
 

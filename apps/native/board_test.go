@@ -30,7 +30,7 @@ func submitNativeReview(ctx context.Context, client *workspaceClient, task api.T
 
 func TestUserQuickAddsATaskToTheBoard(t *testing.T) {
 	t.Parallel()
-	client := startNativeTestHTTP(t, "")
+	client := startNativeTestHTTP(t)
 	app := desktopTestWorkspace(t, client)
 	app.ChooseMenu("File", "Open Board")
 	app.WaitFor("id:task-title", 15*time.Second)
@@ -46,6 +46,28 @@ func TestUserQuickAddsATaskToTheBoard(t *testing.T) {
 	if err != nil || len(list.Tasks) != 1 || list.Tasks[0].Title != "Ship a native task" || list.Tasks[0].AssigneeBotId != "default" {
 		t.Fatalf("native task list = %+v, %v", list, err)
 	}
+}
+
+func TestUserSeesTheTaskAndAvatarInANarrowBoardPane(t *testing.T) {
+	t.Parallel()
+	client := startNativeTestHTTP(t)
+	var task api.TaskSummary
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/tasks", api.TaskCreate{Title: "Workshop notes", AssigneeBotId: "default"}, &task); err != nil {
+		t.Fatal(err)
+	}
+	app := desktopTestWorkspace(t, client)
+	app.ChooseMenu("File", "Open Board")
+	row := "id:board-view >> role:button " + task.Key + " · " + task.Title
+	app.WaitFor(row+" >> text:Dex", 15*time.Second)
+	app.Resize(640, 760) // The 240 pt sidebar leaves a 400 pt Board pane.
+	app.WaitForGone(row+" >> text:Dex", 10*time.Second)
+	if width := app.Find("id:board-view").Bounds().Size.Width; width != 400 {
+		t.Fatalf("Board width = %v pt, want 400 pt", width)
+	}
+	app.Find(row + " >> text:" + task.Title)
+	app.Find(row + " >> role:image")
+	app.Resize(1120, 760)
+	app.WaitFor(row+" >> text:Dex", 10*time.Second)
 }
 
 func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {

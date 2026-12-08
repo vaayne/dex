@@ -27,6 +27,8 @@ func ownerReview(task api.TaskSummary) bool {
 }
 
 func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
+	os := cx.Env().OS()
+	narrow := core.NewSignal(cx, os == core.OSIOS || os == core.OSAndroid)
 	tasks := watchView(cx, s, "board", func(ctx context.Context) (api.TaskList, error) {
 		return loadJSON[api.TaskList](ctx, s.client, "/api/tasks?includeClosed=true")
 	})
@@ -131,7 +133,7 @@ func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
 	}, func(r attentionRow) string { return r.key }, func(_ *core.Scope, r func() attentionRow, _ func() int) core.Node {
 		return ui.FormRow{TitleFunc: func() string { return r().title }, DetailFunc: func() string { return s.botName(r().bot) }, OnPress: func() { s.open(r().route) }}
 	})
-	return viewScroll("board-view", filterChip,
+	scroll := viewScroll("board-view", filterChip,
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, Padding: core.Symmetric(6, 10), BorderWidth: 1, CornerRadius: ui.RadiusCard},
 			StyleFunc: surface, Children: []core.Node{
 				ui.Input{Value: title.Get, OnChange: title.Set, Placeholder: locales.TaskTitle(cx), Label: locales.TaskTitle(cx), TestID: "task-title",
@@ -211,7 +213,7 @@ func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
 				}
 				rows := make([]core.Node, 0, len(lane))
 				for j, task := range lane {
-					rows = append(rows, s.boardTaskRow(cx, task, j+1 < len(lane), func() { openTask(task.Key) }))
+					rows = append(rows, s.boardTaskRow(cx, task, j+1 < len(lane), narrow.Get, func() { openTask(task.Key) }))
 				}
 				sections = append(sections, core.View{Style: core.Style{Gap: 6}, Children: []core.Node{heading,
 					core.View{Style: core.Style{BorderWidth: 1, CornerRadius: ui.RadiusCard, Overflow: core.Hidden}, StyleFunc: surface, Children: rows},
@@ -222,9 +224,11 @@ func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
 			}
 			return core.View{Style: core.Style{Gap: 14}, Children: sections}
 		}))
+	scroll.OnLayout = func(b core.Bounds) { narrow.Set(b.Size.Width > 0 && b.Size.Width < 520) }
+	return scroll
 }
 
-func (s *workspaceShell) boardTaskRow(cx *core.Scope, task api.TaskSummary, divider bool, open func()) core.Node {
+func (s *workspaceShell) boardTaskRow(cx *core.Scope, task api.TaskSummary, divider bool, narrow func() bool, open func()) core.Node {
 	name := s.botName(task.AssigneeBotId)
 	muted := ui.Colored(ui.ColorsOf(cx).Muted)
 	children := []core.Node{
@@ -243,9 +247,9 @@ func (s *workspaceShell) boardTaskRow(cx *core.Scope, task api.TaskSummary, divi
 		core.Text{Content: task.Title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})},
 		ui.Badge{Text: taskStatus(cx, task.Status)},
 		botAvatar(task.AssigneeBotId, name, 18),
-	}
-	if os := cx.Env().OS(); os != core.OSIOS && os != core.OSAndroid {
-		children = append(children, core.Text{Content: name, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{MaxWidth: core.Pt(110), FlexShrink: core.Shrink(1)}), StyleFunc: muted})
+		core.Show{When: func() bool { return !narrow() }, Then: func(*core.Scope) core.Node {
+			return core.Text{Content: name, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{MaxWidth: core.Pt(110), FlexShrink: core.Shrink(1)}), StyleFunc: muted}
+		}},
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12)}
 	if divider {

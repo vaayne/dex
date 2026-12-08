@@ -156,7 +156,7 @@ func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled 
 	}
 }
 
-func viewScroll(id string, nodes ...core.Node) core.Node {
+func viewScroll(id string, nodes ...core.Node) core.Scroll {
 	return core.Scroll{TestID: id, Style: ui.FillRest, Children: []core.Node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(820), AlignSelf: core.AlignCenter, Padding: core.All(16), Gap: 16}, Children: nodes}}}
 }
 

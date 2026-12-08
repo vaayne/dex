@@ -80,7 +80,7 @@ func TestUserAnswersAQuestionAndRetriesTheSameNativeMessage(t *testing.T) {
 
 func TestUserChoosesAModelAndSendsAPickedFile(t *testing.T) {
 	t.Parallel()
-	client := startNativeTestHTTP(t, "")
+	client := startNativeTestHTTP(t)
 	path := filepath.Join(t.TempDir(), "picked.txt")
 	if err := os.WriteFile(path, []byte("Picked file contents"), 0600); err != nil {
 		t.Fatal(err)

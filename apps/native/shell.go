@@ -68,12 +68,11 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 	return ""
 }
 
-func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute) core.Node {
-	name := s.title(cx, r)
-	children := []core.Node{core.Text{Content: name, Role: core.RoleHeader, MaxLines: 1,
+func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
+	children := []core.Node{core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
 		Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)}}
 	if r.kind == routeChat && r.botID != "" {
-		children = append([]core.Node{botAvatar(r.botID, name, 22)}, children...)
+		children = append([]core.Node{botAvatar(r.botID, s.title(cx, r), 22)}, children...)
 	}
 	return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: children}
 }

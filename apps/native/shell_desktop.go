@@ -124,7 +124,10 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			ui.SidebarButton{Text: locales.Search(cx), Icon: lucide.Search, Shortcut: "mod+k", OnPress: func() { s.search.Set(true) }},
 		}, SidebarFooter: []core.Node{core.Text{Content: s.workspaceLabel(cx, false), Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}),
 			MaxLines: 1, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, ui.SidebarButton{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace}},
-		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node { return s.chatHeading(cx, active()) })},
+		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			r := active()
+			return s.chatHeading(cx, r, func() string { return s.title(cx, r) })
+		})},
 		Actions: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
 			if r.kind != routeChat {
