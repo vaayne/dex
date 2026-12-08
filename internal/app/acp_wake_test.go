@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -104,13 +103,10 @@ func TestUserDelegatesFromAcpAndReceivesEachChildResult(t *testing.T) {
 	}
 	child := spawn("session_new", map[string]any{"title": "Child fixture", "message": "child first", "cwd": childProject})
 	childClient := connectAcpMCP(t, awaitAcpMCP(t, childProject, "resume"))
-	tools, err := childClient.ListTools(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range tools.Tools {
-		if slices.Contains([]string{"session_new", "session_send", "session_fork"}, tool.Name) {
-			t.Fatalf("child received the parent tool %s", tool.Name)
+	for _, tool := range []string{"session_new", "session_send", "session_fork"} {
+		result := callAcpTool(t, childClient, tool, nil)
+		if !result.IsError || !strings.Contains(acpMCPText(t, result), "unknown tool") {
+			t.Fatalf("child could access parent tool %s: %v", tool, result)
 		}
 	}
 	finishChild := func(ref childRef, totalPrompts, childTurns int) childTurnRow {

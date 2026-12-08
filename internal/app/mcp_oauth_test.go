@@ -26,11 +26,18 @@ type mcpOAuthFixture struct {
 	revoked   atomic.Bool
 }
 
+const mcpFixtureRefreshToken = "12345678901234567"
+
 func startMcpOAuthFixture(t *testing.T) *mcpOAuthFixture {
 	t.Helper()
-	fixture := &mcpOAuthFixture{}
 	notes := &mcptest.Server{Dir: t.TempDir()}
 	writeFile(t, filepath.Join(notes.Dir, "notes.txt"), "read-only fixture fresh-access-token")
+	return startMcpOAuthFixtureWithToken(t, "fresh-access-token", notes)
+}
+
+func startMcpOAuthFixtureWithToken(t *testing.T, token string, notes *mcptest.Server) *mcpOAuthFixture {
+	t.Helper()
+	fixture := &mcpOAuthFixture{}
 	mux := http.NewServeMux()
 	respond := func(w http.ResponseWriter, value any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -39,7 +46,7 @@ func startMcpOAuthFixture(t *testing.T) *mcpOAuthFixture {
 		}
 	}
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer fresh-access-token" || fixture.revoked.Load() {
+		if r.Header.Get("Authorization") != "Bearer "+token || fixture.revoked.Load() {
 			w.Header().Set("WWW-Authenticate", `Basic realm="fallback, realm", Bearer resource_metadata="`+fixture.origin+`/resource", scope="read"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -64,16 +71,16 @@ func startMcpOAuthFixture(t *testing.T) *mcpOAuthFixture {
 			return
 		}
 		if r.Form.Get("grant_type") == "refresh_token" {
-			if r.Form.Get("refresh_token") != "private-refresh-token" {
+			if r.Form.Get("refresh_token") != mcpFixtureRefreshToken {
 				t.Error("wrong refresh token")
 			}
 			fixture.refreshes.Add(1)
 			if fixture.revoked.Load() {
 				w.WriteHeader(http.StatusBadRequest)
-				respond(w, map[string]string{"error": "invalid_grant", "error_description": "private-refresh-token"})
+				respond(w, map[string]string{"error": "invalid_grant", "error_description": mcpFixtureRefreshToken})
 				return
 			}
-			respond(w, map[string]any{"access_token": "fresh-access-token", "token_type": "Bearer", "expires_in": 3600})
+			respond(w, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600})
 			return
 		}
 		fixture.exchanges.Add(1)
@@ -83,7 +90,7 @@ func startMcpOAuthFixture(t *testing.T) *mcpOAuthFixture {
 			respond(w, map[string]string{"error": "invalid_grant"})
 			return
 		}
-		respond(w, map[string]any{"access_token": "old-access-token", "refresh_token": "private-refresh-token", "token_type": "Bearer", "expires_in": 0})
+		respond(w, map[string]any{"access_token": "old-access-token", "refresh_token": mcpFixtureRefreshToken, "token_type": "Bearer", "expires_in": 0})
 	})
 	remote := httptest.NewUnstartedServer(mux)
 	fixture.origin = "http://" + remote.Listener.Addr().String()
@@ -348,7 +355,7 @@ func TestUserAuthorizesRemoteMcpOAuth(t *testing.T) {
 	}
 	var ciphertext []byte
 	err := controlWriteDB(t, data).QueryRowContext(t.Context(), "SELECT ciphertext FROM vault_entries WHERE kind = 'mcp'").Scan(&ciphertext)
-	if err != nil || !bytes.HasPrefix(ciphertext, []byte("age-encryption.org/v1")) || bytes.Contains(ciphertext, []byte("private-refresh-token")) {
+	if err != nil || !bytes.HasPrefix(ciphertext, []byte("age-encryption.org/v1")) || bytes.Contains(ciphertext, []byte(mcpFixtureRefreshToken)) {
 		t.Fatal("the grant is not encrypted")
 	}
 	sessionID := d.newSessionWithMessage(t, `mcp__notes__read {}`)
@@ -359,7 +366,7 @@ func TestUserAuthorizesRemoteMcpOAuth(t *testing.T) {
 	d.send(t, sessionID, `mcp__notes__read {}`)
 	eventually(t, "reauthorize", func() (bool, any) {
 		_, body := d.call(t, http.MethodGet, "/api/bots/default/integrations", nil)
-		return strings.Contains(body, `"oauth":"reauthorize"`) && !strings.Contains(body, "private-refresh-token"), body
+		return strings.Contains(body, `"oauth":"reauthorize"`) && !strings.Contains(body, mcpFixtureRefreshToken), body
 	})
 	w.until(t, "reauthorization action", answeredWith("reauthorize this MCP connection in Integrations"))
 

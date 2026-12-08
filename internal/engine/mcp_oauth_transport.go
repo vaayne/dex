@@ -54,24 +54,6 @@ func (c *mcpOAuthConnection) mask(text string) string {
 	return text
 }
 
-func (c *mcpOAuthConnection) maskJSON(value any) any {
-	switch v := value.(type) {
-	case string:
-		return c.mask(v)
-	case []any:
-		for i, child := range v {
-			v[i] = c.maskJSON(child)
-		}
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for key, child := range v {
-			out[c.mask(key)] = c.maskJSON(child)
-		}
-		return out
-	}
-	return value
-}
-
 func (c *mcpOAuthConnection) token(ctx context.Context, rejected, challenge string, invalidate bool) (string, error) {
 	key := c.entry.grantKey()
 	lock := &c.store.oauthLocks[key[0]%64]

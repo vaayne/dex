@@ -184,7 +184,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	}
 	const calls = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"native-fixture","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_read","arguments":{"path":"native-note.txt"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"call_tool","arguments":{"name":"memory_read","arguments":{"path":"native-note.txt"}}}}
 `
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

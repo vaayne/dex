@@ -13,6 +13,16 @@ import (
 
 func TestUserWorkspaceCancellationUnblocksAnActiveAcpTool(t *testing.T) {
 	t.Parallel()
+	checkAcpToolCancellation(t, false)
+}
+
+func TestUserRevokesAcpGrantWhileCodemodeWaitsForATool(t *testing.T) {
+	t.Parallel()
+	checkAcpToolCancellation(t, true)
+}
+
+func checkAcpToolCancellation(t *testing.T, code bool) {
+	t.Helper()
 	// Keep the turn and the HTTP request alive when the workspace stops.
 	workspace, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -23,9 +33,11 @@ func TestUserWorkspaceCancellationUnblocksAnActiveAcpTool(t *testing.T) {
 	server := httptest.NewServer(bridge)
 	defer server.Close()
 	started := make(chan struct{})
+	exited := make(chan struct{})
 	tool := newContextTextTool("wait_for_cancel", "Wait until Dex cancels the tool.", ObjectSchema(nil, map[string]any{}), true,
 		func(ctx context.Context, _ TaskContext, _ struct{}) (string, error) {
 			close(started)
+			defer close(exited)
 			<-ctx.Done()
 			return "", ctx.Err()
 		})
@@ -37,7 +49,7 @@ func TestUserWorkspaceCancellationUnblocksAnActiveAcpTool(t *testing.T) {
 	}
 	grant, revoke := bridge.grant(t.Context(), map[string]acpMCPTool{tool.name: catalog.tools[registration]}, func() TaskContext {
 		return TaskContext{BotID: "default", SourceRequestID: "active-turn"}
-	}, vault.Snapshot{}, "dex", server.URL)
+	}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
 	defer revoke()
 	var token string
 	for _, env := range grant[0].Env {
@@ -46,11 +58,14 @@ func TestUserWorkspaceCancellationUnblocksAnActiveAcpTool(t *testing.T) {
 		}
 	}
 
-	const calls = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
+	calls := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait_for_cancel","arguments":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"call_tool","arguments":{"name":"wait_for_cancel"}}}
 `
-	clientCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	if code {
+		calls = strings.Replace(calls, `"name":"call_tool","arguments":{"name":"wait_for_cancel"}`, `"name":"codemode","arguments":{"code":"return await tools.wait_for_cancel({});"}`, 1)
+	}
+	clientCtx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	var output strings.Builder
 	done := make(chan error, 1)
@@ -65,16 +80,25 @@ func TestUserWorkspaceCancellationUnblocksAnActiveAcpTool(t *testing.T) {
 		t.Fatal("the tool did not start")
 	}
 
-	stop()
-	shutdown, cancelShutdown := context.WithTimeout(t.Context(), 2*time.Second)
+	if code {
+		revoke()
+	} else {
+		stop()
+	}
+	shutdown, cancelShutdown := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancelShutdown()
 	if err := server.Config.Shutdown(shutdown); err != nil {
 		t.Fatalf("the running tool blocked HTTP drain: %v", err)
 	}
 	select {
 	case err := <-done:
-		if err != nil || !strings.Contains(output.String(), "context canceled") {
+		if err != nil || !strings.Contains(output.String(), `"isError":true`) {
 			t.Fatalf("expected an MCP tool cancellation, got %s (%v)", output.String(), err)
+		}
+		select {
+		case <-exited:
+		default:
+			t.Fatal("the tool was still running after the bridge returned")
 		}
 	case <-shutdown.Done():
 		t.Fatal("the bridge did not receive the tool cancellation")

@@ -188,6 +188,10 @@ func New(cfg Config) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/hooks/"):
 			// Each hook sets its own body limit.
 			mux.ServeHTTP(w, r)
+		case cfg.AcpMCP != nil && (r.URL.Path == engine.AcpMCPPath ||
+			r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "machine" && parts[3] == "mcp"):
+			// The ACP MCP handler uses the same body limit as the stdio bridge.
+			mux.ServeHTTP(w, r)
 		case r.Method == http.MethodPost && (r.URL.Path == "/api/settings/plugins" || r.URL.Path == "/api/settings/plugins/inspect"):
 			packages.ServeHTTP(w, r)
 		case len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "uploads":

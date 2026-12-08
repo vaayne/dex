@@ -5,11 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -18,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
-	"uuid"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
@@ -165,6 +161,7 @@ func acpFileTool(native *durable.ToolRegistration, envFor func(context.Context) 
 }
 
 type acpMCPTool struct {
+	native    *durable.ToolRegistration // Set only for Dex-loaded MCP tools.
 	tool      ContextJSONTool
 	readOnly  bool
 	validator *schema.Validator
@@ -178,6 +175,9 @@ type acpCatalog struct {
 
 func (a AcpTools) compile() error {
 	for registration, tool := range a.tools {
+		if tool.native != nil {
+			continue // The upstream server validates third-party schemas.
+		}
 		validator, err := schema.Compile(tool.tool.schema, schema.CompileOptions{UnresolvedRefs: schema.UnresolvedRefsReject})
 		if err != nil {
 			return fmt.Errorf("compile ACP tool %s schema: %w", registration.Name, err)
@@ -286,7 +286,7 @@ func NewAcpMCP(lifetime context.Context, endpoint string, gate ToolGate) (*AcpMC
 	a.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return r.Context().Value(acpMCPGrantKey{}).(*mcp.Server) //nolint:forcetypeassert // ServeHTTP sets the authorized server.
 	}, &mcp.StreamableHTTPOptions{
-		Stateless: true, JSONResponse: true,
+		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: acpproc.AcpMCPMessageLimit,
 		// A reverse proxy can keep the public Host on a loopback listener. ServeHTTP checks the grant first.
 		DisableLocalhostProtection: true,
 	})
@@ -316,6 +316,10 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	}
 	extensions := resource.acp.selectExtensions(edit)
 	tools := resource.acp.selectTools(extensions)
+	secrets := resource.loaded.Vault
+	maps.DeleteFunc(tools, func(name string, tool acpMCPTool) bool {
+		return tool.native != nil && secrets.Mask(name) != name
+	})
 	if len(tools) == 0 {
 		return func() {}, nil
 	}
@@ -324,14 +328,21 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 		return func() {}, err
 	}
 	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
-	servers, revoke := a.grant(ctx, tools, source, resource.loaded.Vault, command, endpoint)
+	servers, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
 	if len(servers) != 0 {
-		pin.MCPServers, pin.DexPrompt, pin.DexTools = servers, prompt, slices.Sorted(maps.Keys(tools))
+		pin.MCPServers, pin.DexPrompt = servers, prompt
+		pin.DexTools = slices.DeleteFunc(slices.Sorted(maps.Keys(tools)), func(name string) bool { return tools[name].native != nil })
+		pin.DexMCPIndex = nil
+		for _, server := range resource.loaded.serverInfo() {
+			if server.State == "connected" {
+				pin.DexMCPIndex = append(pin.DexMCPIndex, fmt.Sprintf("%s (%d tools)", secrets.Mask(server.Name), len(server.Tools)))
+			}
+		}
 	}
 	return revoke, nil
 }
 
-func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint string) ([]AcpMCPServer, func()) {
+func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint, dataDir string) ([]AcpMCPServer, func()) {
 	if len(tools) == 0 || a.lifetime.Err() != nil {
 		return nil, func() {}
 	}
@@ -341,13 +352,7 @@ func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source 
 		// The stdio bridge forwards the initialize and initialized messages of MCP 2025.
 		SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
 	})
-	for name, tool := range tools {
-		entry := &mcp.Tool{Name: name, Description: tool.tool.description, InputSchema: tool.tool.schema}
-		if tool.readOnly {
-			entry.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
-		}
-		server.AddTool(entry, a.handlerFor(ctx, tool, source, secrets))
-	}
+	acpMetaTools{tools: tools, source: source, secrets: secrets, gate: a.gate, dataDir: dataDir}.register(ctx, server)
 	random := make([]byte, 32)
 	_, _ = rand.Read(random)
 	token := acpproc.AcpMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
@@ -373,86 +378,4 @@ func (a *AcpMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), acpMCPGrantKey{}, grant.server)))
-}
-
-func (a *AcpMCP) handlerFor(turnCtx context.Context, tool acpMCPTool, source func() TaskContext, secrets vault.Snapshot) mcp.ToolHandler {
-	return func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		// The SDK masks HTTP request cancellation for the MCP versions this bridge uses.
-		text, err := a.call(turnCtx, tool, source(), req)
-		switch {
-		case err != nil:
-			text = secrets.Mask(err.Error())
-		case !tool.tool.jsonResult:
-			text = secrets.Mask(text)
-		case secrets.HasMask():
-			text, err = maskAcpJSON(text, secrets)
-			if err != nil {
-				// A JSON error can include part of the original result.
-				text = "Could not mask the JSON tool result."
-			}
-		}
-		return &mcp.CallToolResult{
-			IsError: err != nil,
-			Content: []mcp.Content{&mcp.TextContent{Text: text}},
-		}, nil
-	}
-}
-
-// Mask decoded strings because JSON escapes can hide parts of a Vault value.
-func maskAcpJSON(text string, secrets vault.Snapshot) (string, error) {
-	dec := jsontext.NewDecoder(strings.NewReader(text))
-	var out strings.Builder
-	enc := jsontext.NewEncoder(&out)
-	for {
-		token, err := dec.ReadToken()
-		if errors.Is(err, io.EOF) {
-			return strings.TrimSuffix(out.String(), "\n"), nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if token.Kind() == '"' {
-			token = jsontext.String(secrets.Mask(token.String()))
-		}
-		if err := enc.WriteToken(token); err != nil {
-			return "", err
-		}
-	}
-}
-
-func (a *AcpMCP) call(ctx context.Context, tool acpMCPTool, source TaskContext, req *mcp.CallToolRequest) (string, error) {
-	var args map[string]any
-	if len(req.Params.Arguments) == 0 {
-		args = make(map[string]any)
-	} else if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-		return "", errors.New("tool arguments must be a JSON object")
-	}
-	if valid, err := tool.validator.Check(args); err != nil || !valid {
-		return "", errors.New("tool arguments do not match the tool schema")
-	}
-	invoke, err := tool.tool.decode(args)
-	if err != nil {
-		return "", err
-	}
-	digest, err := ArgumentsDigest(args)
-	if err != nil {
-		return "", err
-	}
-	// A previous call must not count as the call that uses the Owner's approval.
-	source.Key = source.BotID + "/acp:" + source.SourceRequestID + ":" + uuid.NewV4().String()
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	block, err := a.gate(ctx, GateCall{Tool: tool.tool.name, Arguments: args, Digest: digest, botID: source.BotID,
-		context: func(context.Context) (TaskContext, error) { return source, nil }})
-	if err != nil {
-		return "", err
-	}
-	if block != "" {
-		return "", errors.New(block)
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return invoke(ctx, source)
 }

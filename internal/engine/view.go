@@ -526,6 +526,10 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 				item.Output, _ = b.Arguments["output"].(string)
 				switch input := b.Arguments["input"].(type) {
 				case map[string]any:
+					if inner, _ := input["name"].(string); item.Name == "call_tool" && inner != "" {
+						item.Name = inner
+						input, _ = input["arguments"].(map[string]any)
+					}
 					item.Args = maps.Clone(input)
 				case nil:
 				default:

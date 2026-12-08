@@ -70,6 +70,7 @@ type acpPermissionToolCall struct {
 
 type acpPermissionToolState struct {
 	Title, Name, Kind string
+	innerTool         string
 	inputDetail       string
 	locations         jsontext.Value
 	needsTarget       bool
@@ -81,7 +82,21 @@ func (t *acpPermissionToolState) merge(update acpPermissionToolCall) {
 	t.Kind = cmp.Or(acpPrefix(update.Kind, 64), t.Kind)
 	// An explicit null or empty value clears the old field. An omitted field keeps it.
 	if len(update.RawInput) != 0 {
-		t.inputDetail = acpPermissionInputDetail(update.RawInput)
+		raw := update.RawInput
+		t.innerTool = ""
+		if t.Name == acpDexToolPrefix+"call_tool" {
+			var input struct {
+				Name      string         `json:"name"`
+				Arguments jsontext.Value `json:"arguments"`
+			}
+			err := json.Unmarshal(raw, &input)
+			raw = nil
+			if err == nil {
+				t.innerTool = acpPrefix(input.Name, 1024)
+				raw = input.Arguments
+			}
+		}
+		t.inputDetail = acpPermissionInputDetail(raw)
 		t.needsTarget = len(update.RawInput) > acpToolFieldLimit && t.inputDetail == ""
 	}
 	if len(update.Locations) != 0 {
@@ -209,8 +224,14 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 	if tool.needsTarget && len(details) == 0 {
 		return AcpInteraction{}, false
 	}
+	if tool.innerTool != "" {
+		details = append([]string{"tool: " + tool.innerTool}, details...)
+	}
 	toolLabel := cmp.Or(tool.Title, tool.Name, tool.Kind)
 	title := cmp.Or(r.Title, toolLabel)
+	if tool.Name == acpDexToolPrefix+"call_tool" {
+		title = "call_tool"
+	}
 	if toolLabel != "" && toolLabel != title {
 		details = append(details, acpPrefix(toolLabel, 512))
 	}

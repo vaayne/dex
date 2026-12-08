@@ -445,6 +445,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	}
 	registry := harness.CreateRegistry()
 	acpTools := newAcpTools()
+	for _, tool := range loaded.Extension.Tools {
+		acpTools.tools[tool] = acpMCPTool{native: tool}
+	}
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
 		codingTools(session, a.config.BashTimeout, loaded.Vault), vaultExtension(botID, loaded.Vault, acpTools),

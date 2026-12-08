@@ -51,7 +51,7 @@ func TestUserClaudeAcpAppendsBotInstructionsAndFiltersTools(t *testing.T) {
 			t.Fatalf("session/%s metadata = %s; want %s (%v)", method, wire.Params.Meta, want, err)
 		}
 		text := acpNativePromptText(t, wire.Params.SystemPrompt)
-		for _, want := range []string{"You are the main bot loop", instructions, "mcp__dex__<tool>", "Use process_start for background commands."} {
+		for _, want := range []string{"You are the main bot loop", instructions, "tool_search, call_tool, and codemode (mcp__dex__<tool>", "Use process_start for background commands."} {
 			if !strings.Contains(text, want) {
 				t.Errorf("session/%s prompt does not include %q", method, want)
 			}
