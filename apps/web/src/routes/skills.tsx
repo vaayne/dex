@@ -424,9 +424,14 @@ export function useAuthorizeMcp(botId?: string) {
 
       const result = await runNativeMcpOAuth(data.nativeStartUrl, data.nativeNonce);
 
-      await queryClient.invalidateQueries({
-        queryKey: botId ? getBotIntegrationsQueryKey({ path: { botId } }) : getSharedIntegrationsQueryKey(),
-      });
+      if (scope === "dex") {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getSharedIntegrationsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: [{ _id: "getBotIntegrations" }] }),
+        ]);
+      } else if (botId) {
+        await queryClient.invalidateQueries({ queryKey: getBotIntegrationsQueryKey({ path: { botId } }) });
+      }
 
       if (result.status === "error") throw new Error(result.error);
 
