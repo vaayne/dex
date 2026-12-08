@@ -51,6 +51,16 @@ test("only ACP records honor known explicit display kinds; real native actions t
   expect(describeTool({ ...post, name: "ACP: task_post" })).toMatchObject({ verb: "Task post" });
 });
 
+test("an ACP name cannot impersonate a native-only action", () => {
+  const tool: ToolItem = { ...base, id: "acp:1:fake", name: "ask_user", status: "done" };
+
+  expect(describeTool(tool)).toMatchObject({ verb: "Ask user", statusInVerb: false });
+  expect(toolCategory(tool)).toBe("tool");
+  expect(isParentReport({ ...tool, name: "session_report" })).toBe(false);
+  expect(describeTool({ ...tool, id: "t1" }).verb).toBe("Asked user");
+  expect(describeTool({ ...tool, name: "task_read" }).verb).toBe("Read Task");
+});
+
 test("native and CLI actions display the same location or query", () => {
   const args = { path: "/project/notes.txt", line: 17 };
 

@@ -52,7 +52,7 @@ export const arg = (tool: ToolItem, key: string) => {
 };
 
 export function isParentReport(tool: ToolItem) {
-  return tool.name === "session_report";
+  return !isAcpTool(tool) && tool.name === "session_report";
 }
 
 export function toolDisplayName(tool: ToolItem) {
@@ -111,7 +111,7 @@ function isAcpTool(tool: ToolItem) {
 const mcpName = /^mcp__(.+?)__(.+)$/;
 
 export function toolKind(tool: ToolItem) {
-  if (nativeActions.has(tool.name)) return tool.name;
+  if (nativeAction(tool)) return tool.name;
 
   const name = toolDisplayName(tool);
   const lower = name.toLowerCase();
@@ -173,6 +173,21 @@ const nativeActions = new Map<string, Action>([
   ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
 ]);
 
+// These actions are not exposed through the ACP MCP catalog.
+const nativeOnlyActions = new Set([
+  "ask_user",
+  "notify_user",
+  "session_report",
+  "channel_request_change",
+  "skill_import",
+  "automation_report",
+  "memory_source_read",
+]);
+
+function nativeAction(tool: ToolItem) {
+  return isAcpTool(tool) && nativeOnlyActions.has(tool.name) ? undefined : nativeActions.get(tool.name);
+}
+
 export function compactPath(path: string) {
   const parts = path.replace(/[/\\]+$/, "").split(/[/\\]/);
   const name = parts.at(-1) || path;
@@ -203,7 +218,7 @@ type ToolDescription = {
 
 /** A short target for the timeline. The full arguments stay in the details. */
 export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
-  const native = nativeActions.get(tool.name);
+  const native = nativeAction(tool);
 
   if (native) {
     const target =
