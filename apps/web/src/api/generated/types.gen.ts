@@ -563,6 +563,7 @@ export type Session = {
      * True while a message of the session has no answer yet.
      */
     busy: boolean;
+    acpInteraction?: AcpInteraction;
     /**
      * True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
      */
@@ -1575,6 +1576,50 @@ export type CreateBotInput = {
  *
  */
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export type AcpInteraction = {
+    id: string;
+    kind: 'permission' | 'form' | 'url';
+    cli: string;
+    title: string;
+    detail?: string;
+    options?: Array<{
+        optionId: string;
+        name: string;
+        kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
+    }>;
+    fields?: Array<AcpField>;
+    url?: string;
+    host?: string;
+};
+
+export type AcpField = {
+    name: string;
+    label: string;
+    description?: string;
+    type: 'string' | 'boolean' | 'number' | 'integer' | 'array';
+    required?: boolean;
+    choices?: Array<{
+        value: string;
+        label: string;
+    }>;
+    minimum?: number;
+    maximum?: number;
+    minLength?: number;
+    maxLength?: number;
+    minItems?: number;
+    maxItems?: number;
+    format?: string;
+};
+
+export type AcpInteractionAnswer = {
+    interactionId: string;
+    action: 'select' | 'accept' | 'decline' | 'cancel';
+    optionId?: string;
+    answers?: {
+        [key: string]: unknown;
+    };
+};
 
 export type AcpMode = {
     id: string;
@@ -5903,6 +5948,50 @@ export type AbortSessionResponses = {
 };
 
 export type AbortSessionResponse = AbortSessionResponses[keyof AbortSessionResponses];
+
+export type ResolveAcpInteractionData = {
+    body: AcpInteractionAnswer;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/acp-interaction';
+};
+
+export type ResolveAcpInteractionErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ResolveAcpInteractionError = ResolveAcpInteractionErrors[keyof ResolveAcpInteractionErrors];
+
+export type ResolveAcpInteractionResponses = {
+    /**
+     * The response was accepted.
+     */
+    200: Ok;
+};
+
+export type ResolveAcpInteractionResponse = ResolveAcpInteractionResponses[keyof ResolveAcpInteractionResponses];
 
 export type ListSessionMonitorsData = {
     body?: never;

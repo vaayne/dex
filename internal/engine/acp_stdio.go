@@ -159,6 +159,7 @@ type AcpTurnHooks struct {
 	OnMetadata      func(AcpMetadata)
 	OnInstructions  func(string)
 	OnSafeFailure   func()
+	OnInteraction   acpInteractionHook
 	// The prompt goroutine calls these hooks. OnInserted gets the answer before the steered input.
 	OnSteerable      func(AcpSteer)
 	AllowSteerConfig func(AcpCurrentConfig) bool
@@ -215,6 +216,8 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	limit := cmp.Or(a.config.AcpTimeout, acpDefaultTimeout)
 	idle := time.AfterFunc(limit, func() { stopTurn(errAcpIdleLimit) })
 	p := acpRPC{ctx: ctx, cancel: kill, autoApprove: binding.AutoApprove, onLine: func() { idle.Reset(limit) }}
+	p.interactions.onRequest, p.interactions.cli = hooks.OnInteraction, filepath.Base(binding.Command)
+	defer p.interactions.work.Wait()
 	defer func() {
 		idle.Stop()
 		if errors.Is(context.Cause(ctx), errAcpIdleLimit) {
@@ -402,7 +405,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		// ACP v1 has no insertion acknowledgement. A complete write is the delivery boundary.
 		delivered()
 	}
-	answer, failure, rejected, retryable := p.prompt(nextID, stream, hooks, delivered)
+	answer, failure, rejected, retryable := p.prompt(ctx, nextID, stream, hooks, delivered)
 	idle.Stop()
 	if ctx.Err() != nil && failure == "" {
 		return "", AcpUnknownOutcome
@@ -816,6 +819,7 @@ type acpRPC struct {
 	onMetadata  func(AcpMetadata)
 	lastType    string
 	lastAt      time.Time
+	tools       map[string]*acpToolOutput // foreground prompt state, read loop only
 
 	// writeMu guards steer admission and the input that the CLI has not inserted yet.
 	steerID       int
@@ -823,6 +827,7 @@ type acpRPC struct {
 	steerClosed   bool
 	steerDisabled bool
 	onSteer       func(id string, inserted bool) (done bool)
+	interactions  acpInteractions
 }
 
 // steer sends another prompt during active work. An ACP v2 CLI must insert it now or hold it
@@ -918,9 +923,13 @@ func (p *acpRPC) initialize() error {
 		version = cmp.Or(info.Main.Version, version)
 	}
 	info := map[string]string{"name": "dex", "version": version}
+	caps := map[string]any{}
+	if p.interactions.onRequest != nil {
+		caps["elicitation"] = map[string]any{"form": struct{}{}, "url": struct{}{}}
+	}
 	params := map[string]any{
-		"protocolVersion": 2, "capabilities": map[string]any{}, "info": info,
-		"clientCapabilities": map[string]any{}, "clientInfo": info,
+		"protocolVersion": 2, "capabilities": caps, "info": info,
+		"clientCapabilities": caps, "clientInfo": info,
 	}
 	if err := p.call(1, "initialize", params, &hello); err != nil {
 		if acpErrorCode(err) == -32022 {
@@ -973,7 +982,14 @@ func (p *acpRPC) initialize() error {
 const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
-func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected, retryable bool) {
+func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected, retryable bool) {
+	if p.interactions.onRequest != nil {
+		prompt, cancel := context.WithCancel(ctx)
+		p.interactions.start = func(id jsontext.Value, elicitationID string, interaction AcpInteraction) {
+			p.startInteraction(prompt, id, elicitationID, interaction)
+		}
+		defer cancel()
+	}
 	var accepted, inserted, active, ended, steerable, reportedWork bool
 	var reason string
 	var visible strings.Builder
@@ -1000,7 +1016,8 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 	}
 	messages := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	thoughts := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
-	tools := map[string]*acpToolOutput{}
+	p.tools = make(map[string]*acpToolOutput)
+	defer func() { p.tools = nil }()
 	err := p.receive(requestID, func(raw jsontext.Value) (bool, error) {
 		if p.v1 {
 			var response struct {
@@ -1108,13 +1125,20 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 			hooks.Log.DebugContext(p.ctx, "ACP notice")
 		case "tool_call", "tool_call_update", "tool_call_content_chunk":
 			reportedWork = true
-			if stream.OnTool != nil && u.ID != "" && len(u.ID) <= 4096 {
-				out := tools[u.ID]
+			if u.ID != "" && len(u.ID) <= 4096 && (stream.OnTool != nil || p.interactions.start != nil) {
+				out := p.tools[u.ID]
 				if out == nil {
 					out = new(acpToolOutput)
-					tools[u.ID] = out
+					p.tools[u.ID] = out
 				}
-				stream.OnTool(u.toolUpdate(out))
+				if p.interactions.start != nil && u.Type != "tool_call_content_chunk" {
+					out.permission.merge(acpPermissionToolCall{
+						Title: u.Title, Name: u.Name, Kind: u.Kind, RawInput: u.RawInput, Locations: u.Locations,
+					})
+				}
+				if stream.OnTool != nil {
+					stream.OnTool(u.toolUpdate(out))
+				}
 			}
 		}
 		return false
@@ -1127,7 +1151,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 			return "", AcpUnknownOutcome, false, false
 		}
 		// A hook can change the project before the CLI inserts the user message.
-		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true, !active && !reportedWork
+		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true, !active && !reportedWork && !p.interactions.requested
 	}
 	if err != nil {
 		return "", acpFailure(err, AcpUnknownOutcome), false, false
@@ -1366,11 +1390,12 @@ func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 }
 
 type acpToolOutput struct {
-	content  strings.Builder
-	raw      string
-	lastText bool
-	location acpToolLocation
-	diffPath string
+	content    strings.Builder
+	raw        string
+	lastText   bool
+	location   acpToolLocation
+	diffPath   string
+	permission acpPermissionToolState
 }
 
 func (out *acpToolOutput) primaryLocation() acpToolLocation {
@@ -1523,6 +1548,9 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			continue
 		}
 		if len(packet.ID) == 0 {
+			if packet.Method == "$/cancel_request" || packet.Method == "elicitation/complete" {
+				p.cancelInteraction(packet.Method, packet.Params)
+			}
 			if packet.Method == "session/update" && (p.sessionID != "" || p.setup != nil) {
 				sessionID, u := acpSessionUpdate(packet.Params)
 				if sessionID == "" || (p.sessionID != "" && sessionID != p.sessionID) {
@@ -1544,21 +1572,12 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		if packet.ID.Kind() != '"' && packet.ID.Kind() != '0' {
 			continue
 		}
-		if packet.Method == "session/request_permission" {
-			outcome := map[string]string{"outcome": "cancelled"}
-			// Hold the lock from the check to the reply, so an approval cannot follow session/cancel.
-			p.writeMu.Lock()
-			stopping := p.ctx.Err() != nil
-			if p.autoApprove && denied == nil && !stopping {
-				if id := acpAllowOnce(packet.Params); id != "" {
-					outcome = map[string]string{"outcome": "selected", "optionId": id}
+		if packet.Method == "session/request_permission" || packet.Method == "elicitation/create" {
+			err := p.interactionRequest(packet.ID, packet.Method, packet.Params, denied != nil, func() {
+				if denied == nil {
+					denied = time.AfterFunc(3*time.Second, p.cancel)
 				}
-			}
-			if outcome["outcome"] == "cancelled" && denied == nil && !stopping {
-				denied = time.AfterFunc(3*time.Second, p.cancel)
-			}
-			err := p.writeFrame(map[string]any{"id": packet.ID, "result": map[string]any{"outcome": outcome}})
-			p.writeMu.Unlock()
+			})
 			if err != nil {
 				if denied != nil {
 					return errAcpPermission
@@ -1574,23 +1593,6 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			return errors.Join(errAcpTransport, err)
 		}
 	}
-}
-
-func acpAllowOnce(raw jsontext.Value) string {
-	var params struct {
-		Options []struct {
-			Kind string `json:"kind"`
-			ID   string `json:"optionId"`
-		} `json:"options"`
-	}
-	if json.Unmarshal(raw, &params) == nil {
-		for _, option := range params.Options {
-			if option.Kind == "allow_once" {
-				return option.ID
-			}
-		}
-	}
-	return ""
 }
 
 // Bound memory per line, not per turn. Drop an oversized line and resume at

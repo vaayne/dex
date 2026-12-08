@@ -2269,6 +2269,33 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/sessions/{sessionId}/acp-interaction:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: resolveAcpInteraction
+      description: Respond to the active CLI request in a writable top-level Web session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AcpInteractionAnswer" }
+      responses:
+        "200":
+          description: The response was accepted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/sessions/{sessionId}/monitors:
     parameters:
       - in: path
@@ -3822,6 +3849,8 @@ components:
         busy:
           type: boolean
           description: True while a message of the session has no answer yet.
+        acpInteraction:
+          $ref: "#/components/schemas/AcpInteraction"
         acpCanSteer:
           type: boolean
           description: True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
@@ -5040,6 +5069,72 @@ components:
         pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the
         model supports.
       enum: [off, minimal, low, medium, high, xhigh, max]
+
+    AcpInteraction:
+      type: object
+      x-go-type: engine.AcpInteraction
+      required: [id, kind, cli, title]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [permission, form, url] }
+        cli: { type: string }
+        title: { type: string }
+        detail: { type: string }
+        options:
+          type: array
+          items:
+            type: object
+            required: [optionId, name, kind]
+            properties:
+              optionId: { type: string }
+              name: { type: string }
+              kind: {
+                type: string,
+                enum: [allow_once, allow_always, reject_once, reject_always],
+              }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/AcpField" }
+        url: { type: string }
+        host: { type: string }
+
+    AcpField:
+      type: object
+      required: [name, label, type]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        description: { type: string }
+        type: { type: string, enum: [string, boolean, number, integer, array] }
+        required: { type: boolean }
+        choices:
+          type: array
+          items:
+            type: object
+            required: [value, label]
+            properties:
+              value: { type: string }
+              label: { type: string }
+        minimum: { type: number }
+        maximum: { type: number }
+        minLength: { type: integer }
+        maxLength: { type: integer }
+        minItems: { type: integer }
+        maxItems: { type: integer }
+        format: { type: string }
+
+    AcpInteractionAnswer:
+      type: object
+      x-go-type: engine.AcpInteractionAnswer
+      additionalProperties: false
+      required: [interactionId, action]
+      properties:
+        interactionId: { type: string }
+        action: { type: string, enum: [select, accept, decline, cancel] }
+        optionId: { type: string }
+        answers:
+          type: object
+          additionalProperties: true
 
     ACPMode:
       x-go-type: engine.ACPMode

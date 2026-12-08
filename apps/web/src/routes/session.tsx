@@ -22,6 +22,7 @@ import {
   compactSessionMutation,
   forkSessionMutation,
   withdrawMessageMutation,
+  resolveAcpInteractionMutation,
   listModelsOptions,
   listSessionsOptions,
   listBotsOptions,
@@ -47,6 +48,7 @@ import { playHaptic } from "../lib/native-host";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
+import { AcpInteractionCard } from "../components/bot/acp-interaction-card";
 import { ThreadContext } from "../components/bot/thread";
 import { ThreadPanel } from "../components/bot/thread-panel";
 import type { ThreadRef } from "../lib/threads";
@@ -386,6 +388,11 @@ function Session({
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
 
+  const resolveInteraction = useMutation({
+    ...resolveAcpInteractionMutation(),
+    onSuccess: () => void refetchSession(),
+  });
+
   // The native queue is the source of the list: only messages that the stream shows as queued can be withdrawn.
   const queuedActions: QueuedActions = {
     ids: new Set(state.items.flatMap((item) => (item.kind === "user" && item.queued ? [item.id] : []))),
@@ -681,6 +688,8 @@ function Session({
   }
 
   const running = state.running;
+  const interaction = running ? session.data?.acpInteraction : undefined;
+  const resolving = resolveInteraction.variables?.body.interactionId === interaction?.id;
 
   const composer = readOnly ? null : (
     <>
@@ -692,6 +701,20 @@ function Session({
               : "Could not withdraw the message."}
           </Note>
         </div>
+      ) : null}
+      {interaction ? (
+        <AcpInteractionCard
+          key={interaction.id}
+          interaction={interaction}
+          pending={resolving && resolveInteraction.isPending}
+          error={resolving && resolveInteraction.error ? errorText(resolveInteraction.error) : undefined}
+          respond={(answer) =>
+            resolveInteraction.mutate({
+              path: { botId, sessionId },
+              body: { interactionId: interaction.id, ...answer },
+            })
+          }
+        />
       ) : null}
       {session.data?.question ? (
         <QuestionCard

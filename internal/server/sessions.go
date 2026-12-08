@@ -138,6 +138,7 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 	out := sessionView(c)
 	report, handoff, canSteer := h.Sessions.AcpDetails(ctx, c, botID(ctx))
 	out.AcpCanSteer = canSteer
+	out.AcpInteraction = h.Sessions.AcpInteraction(botID(ctx), c)
 	if handoff {
 		out.AcpHandoff = new(true)
 	}
@@ -308,6 +309,23 @@ func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestO
 		return nil, err
 	}
 	return api.AbortSession200JSONResponse{Status: api.OkStatusOk}, nil
+}
+
+func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpInteractionRequestObject) (api.ResolveAcpInteractionResponseObject, error) {
+	if req.Body == nil || req.Body.ID == "" {
+		return nil, errInvalid
+	}
+	c, err := h.writableSession(ctx, req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	if c.ParentID != 0 || !session.Writable(c.ChannelKey) {
+		return nil, errReadOnly
+	}
+	if err := h.Sessions.ResolveAcpInteraction(botID(ctx), c, *req.Body); err != nil {
+		return nil, err
+	}
+	return api.ResolveAcpInteraction200JSONResponse{Status: api.OkStatusOk}, nil
 }
 
 func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMonitorsRequestObject) (api.ListSessionMonitorsResponseObject, error) {

@@ -217,7 +217,7 @@ while IFS= read -r request; do
           case "$request" in
             *'"text":"allow-once"'*) options="$options"',{"kind":"allow_once","optionId":"first-grant"},{"kind":"allow_once","optionId":"second-grant"}' ;;
           esac
-          reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"options":['"$options"']}}'
+          reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"sessionId":"fixture-session","options":['"$options"']}}'
           IFS= read -r decision
           case "$decision" in
             *'"id":"permission"'*'"outcome":{"optionId":"first-grant","outcome":"selected"}'*) : > approved ;;
@@ -234,7 +234,7 @@ while IFS= read -r request; do
         *'"text":"blocked-stdin"'*)
           printf '%s' '{"jsonrpc":"2.0","method":"session/request_permission","id":"'
           /usr/bin/head -c 1048576 /dev/zero | /usr/bin/tr '\000' x
-          reply '","params":{"options":[{"kind":"allow_once","optionId":"grant"}]}}'
+          reply '","params":{"sessionId":"fixture-session","options":[{"kind":"allow_once","optionId":"grant"}]}}'
           # The permission response is larger than the input pipe.
           kill -STOP "$$" ;;
         *'"text":"large"'*)

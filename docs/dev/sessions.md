@@ -383,12 +383,30 @@ response is lost. MCP writes do not have exactly-once delivery. Do not retry a
 write automatically. If the outcome is unknown, check the stored object or
 receipt before you call the tool again.
 
-By default, Dex denies ACP permission requests and ends the turn. If the
-Owner enables **Auto-approve CLI permissions** (`autoApprove`), Dex selects the
-first `allow_once` option and continues the turn. If the CLI offers no such
-option, Dex denies the request. Model discovery always denies these requests.
-This setting lets the CLI run commands and edit files on the Runner without
+During a Web user turn in Main or a top-level Web Session, Dex shows one ACP
+request above the composer. The turn stays active while the Owner answers.
+The permission card shows the available command and paths. Its option labels
+show whether the decision applies once or persists. Dex sends the selected
+option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
+Dex selects the first `allow_once` option. If none is available, Dex cancels
+the request. Auto-approval can let the CLI run commands and edit files without
 asking. It does not change Dex Owner approvals for MCP tool calls.
+
+ACP v1 and v2 can ask for form answers or ask the Owner to open an HTTP or
+HTTPS link. The link card shows the requesting CLI, the target host, and the
+full URL before the Owner can open it. The Owner can open the link in a new
+tab and continue, or decline. Link acceptance
+does not confirm that work on the target site is complete. Forms support up to
+32 fields and 64 choices per field. Integer answers must fit the browser's
+safe integer range. Dex returns a protocol error for an unsupported mode,
+request scope, or form schema. This error does not record an Owner decision.
+
+The pending request is held in memory. Stop, request cancellation, disconnect,
+turn completion, or the bounded wait clear it. A CLI completion notice also
+clears a matching link request. A second concurrent request cannot replace the
+first. Model discovery denies permissions and does not offer elicitation.
+Automations, child sessions, and channel turns do not offer elicitation or
+wait for the Owner. They use the existing permission policy.
 
 The following tools are outside the ACP MCP catalog:
 
