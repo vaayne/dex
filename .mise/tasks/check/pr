@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Check PR policy from a PR number, a JSON file, or standard input"
+set -euo pipefail
+
+exec node .mise/pr-policy/check.mjs pr "$@"

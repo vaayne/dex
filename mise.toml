@@ -2,7 +2,7 @@
 go = "1.27.3"
 golangci-lint = "2.14.0"
 bun = "1.4.3"
-# Development only: the vp (Vite+) launcher runs on Node. dex itself needs no Node.
+# Development only: the Vite+ launcher and PR policy checks use Node.
 node = "26.11.1"
 dprint = "0.63.0"
 prek = "0.5.5"
@@ -50,7 +50,7 @@ depends = ["build:web"]
 run = "go build -o bin/dex ./cmd/dex"
 
 [tasks."hooks:install"]
-description = "Install the prek-managed pre-push hook"
+description = "Install the prek-managed pre-push and commit-msg hooks"
 # Older clones have the pre-commit shim; remove it so commits stay fast.
 run = ["prek uninstall -t pre-commit", "prek install"]
 
