@@ -310,9 +310,12 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := acpNativePromptText(t, wire.Params.SystemPrompt)
+			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
+				"Stop unmanaged shell or CLI processes before the turn ends.":                                           child,
+				"Dex-managed Processes started with process_start can continue across turns under their own lifecycle.": child,
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind == "Web" || kind == "Automation",
-				"This is a child session":                                     strings.HasPrefix(kind, "Child"),
+				"This is a child session":                                     child,
 				"Use session_new, session_send, session_fork for delegation.": slices.Contains(got, "session_new"),
 				"Use process_start for background commands.":                  slices.Contains(got, "process_start"),
 				"Use Dex automation tools for schedules.":                     slices.Contains(got, "automation_create") || slices.Contains(got, "automation_list"),
