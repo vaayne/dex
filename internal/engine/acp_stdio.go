@@ -25,7 +25,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/acpproc"
-	"github.com/recally-io/dex/internal/prompts"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -45,6 +44,8 @@ const (
 const acpClaudeSchedules = "ScheduleWakeup CronCreate CronDelete CronList RemoteTrigger Monitor"
 const acpClaudeHostTools = "EnterWorktree ExitWorktree SendToProject SendToProjectContext PushNotification " +
 	"Skill McpTaskCheck ReportFindings DesignSync EnterPlanMode ExitPlanMode"
+
+const acpNoDexToolNote = "Do not start background work or schedules. Do not use Bash run_in_background. The CLI process ends with the turn."
 
 var (
 	errAcpTransport  = errors.New("ACP connection ended")
@@ -425,9 +426,9 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 		servers = []AcpMCPServer{}
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}
-	note, shared := prompts.AcpNoDexTools, ""
+	note, shared := acpNoDexToolNote, ""
 	if len(servers) != 0 {
-		note, shared = prompts.AcpToolRouting(binding.DexTools), binding.DexPrompt
+		note, shared = acpToolRouting(binding.DexTools), binding.DexPrompt
 	}
 	switch filepath.Base(binding.Command) {
 	case "claude-agent-acp", "claude-code-acp":
@@ -444,6 +445,37 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 	p.setSystemPrompt(params, instructions)
 	return params, instructions
 }
+
+func acpToolRouting(tools []string) string {
+	notes := []string{"Dex tools come from the Dex MCP server (named mcp__dex__<tool> when the CLI adds a prefix). " +
+		"Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools. " +
+		"Do not use Bash run_in_background. The CLI process ends with the turn."}
+	has := func(name string) bool { return slices.Contains(tools, name) }
+	if has("session_new") {
+		delegation := []string{"session_new"}
+		for _, name := range []string{"session_send", "session_fork"} {
+			if has(name) {
+				delegation = append(delegation, name)
+			}
+		}
+		notes = append(notes, "Use "+strings.Join(delegation, ", ")+" for delegation.")
+	}
+	if has("process_start") {
+		notes = append(notes, "Use process_start for background commands.")
+	}
+	if has("automation_create") || has("automation_list") {
+		notes = append(notes, "Use Dex automation tools for schedules.")
+	}
+	if has("memory_read") {
+		notes = append(notes, "Use memory_* for Bot memory.")
+	}
+	if has("skill_list") {
+		notes = append(notes, "Use skill_* for Bot skills.")
+	}
+	return strings.Join(notes, " ")
+}
+
+const acpClearedInstructions = "The previous Bot Instructions no longer apply."
 
 func (p *acpRPC) setSystemPrompt(params map[string]any, instructions string) {
 	if instructions == "" {
@@ -485,7 +517,7 @@ func acpInstructionPrefix(instructions, priorHash string) (prefix, hash string) 
 	if priorHash != "" {
 		header = "[Updated Bot Instructions]"
 		if instructions == "" {
-			instructions = prompts.AcpClearedInstructions
+			instructions = acpClearedInstructions
 		}
 	}
 	return header + "\n" + instructions + "\n\n[User Message]\n", hash
@@ -495,7 +527,7 @@ func (p *acpRPC) resume(nextID int, id string, params map[string]any, instructio
 	resume := maps.Clone(params)
 	resume["sessionId"] = id
 	if hadInstructions && instructions == "" {
-		p.setSystemPrompt(resume, prompts.AcpClearedInstructions)
+		p.setSystemPrompt(resume, acpClearedInstructions)
 	}
 	method := "session/resume"
 	if p.loadSession {

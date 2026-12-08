@@ -8,7 +8,6 @@
     "**/*-lock.json",
     "apps/web/**",
     "internal/db/sqlc/**",
-    "internal/prompts/*.md",
     ".agents/skills/**",
     "docs/assets/*.png"
   ],

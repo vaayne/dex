@@ -14,7 +14,6 @@ The server and native app share the root `go.mod`. The root
 | `internal/app`               | Wiring: business storage, engine, session service, HTTP, channels                   |
 | `internal/session`           | Input intents, business receipts, child session turns and results, source state     |
 | `internal/engine`            | PiG Harnesses, execution storage, model access, tool runtime, transcript projection |
-| `internal/prompts`           | Embedded model prompt text and templates                                            |
 | `internal/db`                | `control.sqlite`, goose migrations, sqlc queries                                    |
 | `internal/server`            | HTTP API handlers of `api/openapi.yaml`, optional web handler at `/`                |
 | `internal/api`               | Generated from `api/openapi.yaml` (`mise run generate:api`)                         |

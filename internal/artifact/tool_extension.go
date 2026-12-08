@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 
 	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/prompts"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
@@ -23,13 +23,15 @@ type Delivery struct {
 // Extension has deliver_file. Its rules name the workspace of the session's environment;
 // when that environment is unavailable, they omit the path, and deliver_file reports the reason.
 func Extension(runtime engine.ExtensionRuntime, deliver func(context.Context, engine.TaskContext, string) (Delivery, error)) *engine.Extension {
+	const format = "To deliver a report or file to the user in Dex, copy it into your workspace at %s, then call deliver_file with its workspace-relative path. This also applies when the project directory is elsewhere. Do the copy yourself; do not ask the user to move files. Files go into this bot’s artifacts directory under their actual names. Existing names are conflicts; choose a different file name rather than overwrite. Share the returned URL, including when reporting to a parent in another bot. Never deliver secrets."
 	return &engine.Extension{Name: "artifact-delivery", Sections: []*durable.PromptSection{
 		harness.Section("artifact-delivery", func(ctx context.Context, input durable.PromptInput) (*string, error) {
 			workspace := "the workspace of this session"
 			if s, err := runtime.Environment(ctx, int64(input.ConversationId)); err == nil {
 				workspace = s.Handle.Workspace()
 			}
-			return new(prompts.ArtifactDelivery(workspace)), nil
+			rules := fmt.Sprintf(format, workspace)
+			return &rules, nil
 		}, harness.SectionOptions{Tag: new(false)}),
 	}, Tools: []*durable.ToolRegistration{{
 		Name: "deliver_file", Description: "Copy a workspace file into this bot's artifacts directory and return its URL. For a Telegram Main input, also queue the file for the original recipient. Existing names are conflicts.",
