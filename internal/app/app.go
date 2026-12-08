@@ -2,7 +2,6 @@
 package app
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -216,17 +215,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	taskToolService := tasktools.New(conn)
 	taskToolService.ConfigureTasks(tasks)
 	taskTools := taskToolService.Handlers()
-	deliverArtifact := func(ctx context.Context, caller engine.TaskContext, path string) (artifact.Delivery, error) {
-		result, body, err := artifacts.DeliverSnapshot(ctx, caller, path)
-		if err != nil {
-			return result, err
-		}
-		queued, err := bots.Bot(caller.BotID).QueueFile(ctx, caller, result.Name, bytes.NewReader(body))
-		if queued {
-			result.ChannelDelivery = "queued"
-		}
-		return result, err
-	}
 	envs := runner.NewManager(runner.ManagerConfig{
 		DataDir:    cfg.DataDir,
 		SSHHome:    cfg.Home,
@@ -323,8 +311,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 							Set: sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Cancel: sessions.ToolMonitorCancel,
 						}),
 					},
-					// Saved runs can select this legacy tool through PiG's default list.
-					"memory": {session.WorkLoopExtension(rt.AcpTools), artifact.Extension(rt, deliverArtifact)},
+					"memory": {session.WorkLoopExtension(rt.AcpTools)},
 				},
 				Optional: optional,
 				Plugins:  botPluginTools(ctx, pluginHost, id),

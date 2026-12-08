@@ -342,7 +342,7 @@ func deferredAcpTool(name string) bool {
 	switch name {
 	case "ask_user", "bot_delete", "notify_user", "session_report",
 		"skill_import", "memory_source_read", "task_dispatch_external", "automation_report",
-		"bash", "read", "write", "edit", "codemode", "tool_search", "deliver_file":
+		"bash", "read", "write", "edit", "codemode", "tool_search":
 		return true
 	}
 	return strings.HasPrefix(name, "channel_") || strings.HasPrefix(name, "mcp_server_")

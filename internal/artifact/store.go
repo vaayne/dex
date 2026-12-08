@@ -27,6 +27,12 @@ var (
 	ErrConflict    = errors.New("artifact file name already exists")
 )
 
+type Delivery struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	URL  string `json:"url"`
+}
+
 type Info struct {
 	Name       string
 	Size       int64

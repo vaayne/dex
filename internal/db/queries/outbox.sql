@@ -93,9 +93,6 @@ WHERE s.id = @submission_id AND s.status = 'pending' AND s.channel_revoked = 0
   AND (SELECT count(*) FROM outbox_files f WHERE f.submission_id = s.id AND f.outbox_id IS NULL) < 10
 ON CONFLICT DO NOTHING;
 
--- name: GetOutboxFileBySubmission :one
-SELECT body FROM outbox_files WHERE operation_key = ? AND submission_id = ?;
-
 -- name: GetOutboxFile :one
 SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_files WHERE outbox_id = ?;
 
