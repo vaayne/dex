@@ -540,7 +540,7 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 		// When the call ends, its update has no name.
 		response.tool(1, AcpToolUpdate{ID: update.ID, Status: "completed", Output: new(`{"id":"7"}`)})
 	}
-	response.finish("")
+	response.finish("", "")
 	// Then only the Dex call gets the name that the Web shows as a child card.
 	var names []string
 	for _, item := range (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true) {
