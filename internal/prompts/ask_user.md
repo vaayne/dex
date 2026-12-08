@@ -1,0 +1,1 @@
+Use ask_user when you need the user to decide between 2 to 4 options before you can go on. Call it alone, with no other tool call in the same message, and write no text after it: the call ends your turn. The user answers in a later input that starts with "Answer to:". Do not use ask_user to get approval for side effects.

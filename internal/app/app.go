@@ -291,7 +291,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			}
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
-				session.FrontDeskExtension(), session.OutboxExtension(id, outbox), session.ChildOutboxExtension(id, outbox),
+				session.FrontDeskExtension(rt.AcpTools), session.OutboxExtension(id, outbox), session.ChildOutboxExtension(id, outbox),
 				session.AskUserExtension(id, sessions.ToolAskUser), bot.ReadExtension(id, rt.AcpTools, botHandlers), bot.ManageExtension(id, rt.AcpTools, botHandlers),
 			}
 			optional = append(optional, pairing.ChannelExtensions(id, pairing.ChannelTools{
@@ -306,7 +306,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			mainTaskTools.Dispatch = func(ctx context.Context, c engine.TaskContext, args tasktools.DispatchArgs) (tasktools.DispatchResult, error) {
 				return taskToolService.DispatchExternal(ctx, c, args, rt, sessions.ToolProcessStart)
 			}
-			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(),
+			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(rt.AcpTools),
 				tasktools.ChildTaskExtension(id, rt.AcpTools, taskTools),
 				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
 				session.ArtifactPublishingExtension(id, outbox))
@@ -324,7 +324,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 						}),
 					},
 					// Saved runs can select this legacy tool through PiG's default list.
-					"memory": {session.WorkLoopExtension(), artifact.Extension(rt, deliverArtifact)},
+					"memory": {session.WorkLoopExtension(rt.AcpTools), artifact.Extension(rt, deliverArtifact)},
 				},
 				Optional: optional,
 				Plugins:  botPluginTools(ctx, pluginHost, id),

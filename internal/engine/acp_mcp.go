@@ -46,16 +46,40 @@ type acpMCPEnvVar struct {
 	Value string `json:"value"`
 }
 
-// AcpTools collects explicit ACP descriptors during assembly of one Bot's extensions.
-// The registration identifies the concrete implementation, even when names collide.
-type AcpTools map[*durable.ToolRegistration]acpMCPTool
+// AcpTools collects the tools and prompt sections that a Bot shares with ACP.
+// A registration identifies the implementation. The zero value collects nothing.
+type AcpTools struct {
+	tools    map[*durable.ToolRegistration]acpMCPTool
+	sections map[*durable.PromptSection]struct{}
+}
 
-// Expose adds an ACP implementation for a native registration. A nil catalog collects nothing.
-func (tools AcpTools) Expose(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool) *durable.ToolRegistration {
-	if tools != nil {
-		tools[native] = acpMCPTool{tool: tool, readOnly: readOnly}
+func newAcpTools() AcpTools {
+	return AcpTools{
+		tools:    make(map[*durable.ToolRegistration]acpMCPTool),
+		sections: make(map[*durable.PromptSection]struct{}),
+	}
+}
+
+// Expose adds an ACP implementation for a native tool registration.
+func (a AcpTools) Expose(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+	if a.tools != nil {
+		a.tools[native] = acpMCPTool{tool: tool, readOnly: readOnly}
 	}
 	return native
+}
+
+// ExposeSection shares this prompt section with ACP. It does not share other
+// sections with the same key.
+func (a AcpTools) ExposeSection(section *durable.PromptSection) *durable.PromptSection {
+	if a.sections != nil {
+		a.sections[section] = struct{}{}
+	}
+	return section
+}
+
+func (a AcpTools) hasSection(section *durable.PromptSection) bool {
+	_, ok := a.sections[section]
+	return ok
 }
 
 // AcpNative registers a shared implementation and opts it in to ACP.
@@ -152,14 +176,14 @@ type acpCatalog struct {
 	registry durable.RegistrySnapshot
 }
 
-func (tools AcpTools) compile() error {
-	for registration, tool := range tools {
+func (a AcpTools) compile() error {
+	for registration, tool := range a.tools {
 		validator, err := schema.Compile(tool.tool.schema, schema.CompileOptions{UnresolvedRefs: schema.UnresolvedRefsReject})
 		if err != nil {
 			return fmt.Errorf("compile ACP tool %s schema: %w", registration.Name, err)
 		}
 		tool.validator = validator
-		tools[registration] = tool
+		a.tools[registration] = tool
 	}
 	return nil
 }
@@ -188,7 +212,7 @@ func (c acpCatalog) selectTools(extensions []*Extension) map[string]acpMCPTool {
 	selected := make(map[string]acpMCPTool)
 	for _, extension := range extensions {
 		for _, native := range extension.Tools {
-			if tool, ok := c.tools[native]; ok {
+			if tool, ok := c.tools.tools[native]; ok {
 				selected[native.Name] = tool
 			} else {
 				// A later extension replaces the native tool, even without an ACP descriptor.
@@ -199,16 +223,19 @@ func (c acpCatalog) selectTools(extensions []*Extension) map[string]acpMCPTool {
 	return selected
 }
 
-func renderAcpPrompt(ctx context.Context, extensions []*Extension, convID int64) (string, error) {
-	var sections []*durable.PromptSection
+func (c acpCatalog) renderPrompt(ctx context.Context, extensions []*Extension, convID int64) (string, error) {
+	// As in PiG, a later registration replaces the earlier one. Resolve keys
+	// before checking which registrations are shared.
+	resolved := harness.NewOrderedMap[*durable.PromptSection]()
 	for _, extension := range extensions {
 		for _, section := range extension.Sections {
-			// Only share audited rules, not local file contents or native-only tool guides.
-			switch section.Key {
-			case "front-desk", "work-loop", "child-rules", "session-rules", "memory-rules", "work-task-rules",
-				"child-work-task-rules", "automation-rules", "bot-read-rules", "bot-manage-rules":
-				sections = append(sections, section)
-			}
+			resolved.Set(section.Key, section)
+		}
+	}
+	var sections []*durable.PromptSection
+	for _, section := range resolved.Values() {
+		if c.tools.hasSection(section) {
+			sections = append(sections, section)
 		}
 	}
 	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationId: durable.ConversationId(convID)}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
@@ -292,7 +319,7 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	if len(tools) == 0 {
 		return func() {}, nil
 	}
-	prompt, err := renderAcpPrompt(ctx, extensions, source().ConversationID)
+	prompt, err := resource.acp.renderPrompt(ctx, extensions, source().ConversationID)
 	if err != nil {
 		return func() {}, err
 	}

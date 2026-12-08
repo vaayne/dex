@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/prompts"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
@@ -18,14 +19,13 @@ type CheckReport struct {
 	ChangeKey string `json:"changeKey,omitempty"`
 }
 
-const routineCheckRules = "Before this automation run ends, call automation_report once with changed, unchanged, or failed, a short summary, and an optional stable change key. Report unchanged only after the required checks succeeded and found no change. Missing reports and execution errors fail the run. A repeated change key marks a duplicate; it does not undo or prevent actions."
-const BoundRoutineCheckSuffix = "\n\nAutomation reporting instructions (for this input only): " + routineCheckRules + " Use notify_user only with path and publishOnly=true to publish a file. Include the returned URL in your result. Do not use this tool to send a notification."
+var BoundRoutineCheckSuffix = prompts.BoundRoutineCheckSuffix
 
 // Keep the existing section and extension name for dedicated Automation sessions.
 func RoutineCheckInstructions() *engine.Extension {
 	return &engine.Extension{Name: "automation-check", Sections: []*durable.PromptSection{
 		harness.Section("automation-check", func(context.Context, durable.PromptInput) (*string, error) {
-			return new(routineCheckRules), nil
+			return new(prompts.AutomationCheck), nil
 		}, harness.SectionOptions{Tag: new(false)}),
 	}}
 }

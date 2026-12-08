@@ -1,0 +1,1 @@
+Dex tools come from the Dex MCP server (named mcp__dex__<tool> when the CLI adds a prefix). Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools. Do not use Bash run_in_background. The CLI process ends with the turn.

@@ -14,19 +14,35 @@ import (
 
 func TestUserAcpPromptSharesOnlyAuditedSections(t *testing.T) {
 	t.Parallel()
-	sections := []*durable.PromptSection{{Key: "session-rules", Render: func(context.Context, durable.PromptInput) (*string, error) {
-		return nil, errors.New("section failed")
-	}}}
-	for _, key := range []string{"front-desk", "memory", "agent-memory", "extension-guide", "skills", "project", "ask-user", "recent-outbox", "artifact-delivery", "automation-check", "memory-rules"} {
-		sections = append(sections, &durable.PromptSection{Key: key, Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
+	// Given extensions that replace both a shared section and a private one.
+	catalog := acpCatalog{tools: newAcpTools()}
+	section := func(key, text string) *durable.PromptSection {
+		return &durable.PromptSection{Key: key, Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
 			if input.ConversationId != 42 {
 				return nil, errors.New("unexpected conversation")
 			}
-			return new(key + " marker"), nil
-		}})
+			return new(text), nil
+		}}
 	}
-	got, err := renderAcpPrompt(t.Context(), []*Extension{{Sections: sections}}, 42)
-	const want = "<front-desk>\nfront-desk marker\n</front-desk>\n\n<memory-rules>\nmemory-rules marker\n</memory-rules>"
+	failing := &durable.PromptSection{Key: "session-rules", Render: func(context.Context, durable.PromptInput) (*string, error) {
+		return nil, errors.New("section failed")
+	}}
+	extensions := []*Extension{
+		{Sections: []*durable.PromptSection{
+			catalog.tools.ExposeSection(section("front-desk", "shared original")),
+			section("memory-rules", "private original"),
+			catalog.tools.ExposeSection(failing),
+			catalog.tools.ExposeSection(section("work-loop", "shared rules")),
+		}},
+		{Sections: []*durable.PromptSection{
+			section("front-desk", "private replacement"),
+			catalog.tools.ExposeSection(section("memory-rules", "shared replacement")),
+		}},
+	}
+
+	// When ACP renders the prompt, only the final shared registrations can appear.
+	got, err := catalog.renderPrompt(t.Context(), extensions, 42)
+	const want = "<memory-rules>\nshared replacement\n</memory-rules>\n\n<work-loop>\nshared rules\n</work-loop>"
 	if err != nil || got != want {
 		t.Fatalf("ACP prompt = %q (%v), want %q", got, err, want)
 	}
