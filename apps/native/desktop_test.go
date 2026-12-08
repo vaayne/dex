@@ -155,6 +155,9 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	app.Press("text:Integrations")
 	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","chrome":true}`)
 	app.Find("id:embedded-upgrade")
+	if len(app.Query("id:dex-workspace")) != 0 {
+		t.Fatal("old server canvas remains visible behind the upgrade notice")
+	}
 	assertMacTitleBar(t, app)
 	app.ChooseMenu("Dex", "Settings…")
 	app.Find("id:settings-index")

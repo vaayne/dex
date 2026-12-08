@@ -8,6 +8,56 @@ import { createBot, patchSessionSettings } from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
 
+test("embedded Markdown links open Web routes in place and hand native routes to the host", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    });
+    Object.assign(window, {
+      __dexHostToken: "markdown-test",
+      dexHost: {
+        postMessage(_token: string, json: string) {
+          sessionStorage.setItem(`markdown-host-${JSON.parse(json).op}`, json);
+        },
+      },
+    });
+  });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Markdown Bot", provider: "faux", modelId: "echo", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const path = `/b/${bot.id}`;
+  await app.open(path);
+  await screen
+    .getByRole("textbox", "Message Markdown Bot")
+    .fill(`[Open Sessions](${path}/sessions) and [Open Board](/board)`);
+  await screen.getByRole("button", "Send message", { exact: true }).click();
+  await browser.evaluate(() => document.documentElement.setAttribute("data-markdown-test", "loaded"));
+
+  const reply = screen.getByRole("article").filter({ hasText: "echo:" });
+
+  await reply.getByRole("link", "Open Sessions", { exact: true }).click();
+  await expect
+    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
+    .toBe(JSON.stringify({ op: "openNativeRoute", route: `${path}/sessions` }));
+  await expect(browser).toHaveURL(path);
+
+  await reply.getByRole("link", "Open Board", { exact: true }).click();
+  await expect(browser).toHaveURL("/board");
+  expect(await browser.evaluate(() => document.documentElement.getAttribute("data-markdown-test"))).toBe(
+    "loaded",
+  );
+});
+
 test("a four-tab host enters Bots directly and gives a failed Chat page a way back", async ({
   app,
   browser,

@@ -171,6 +171,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		core.Show{When: warning.Get, Then: func(cx *core.Scope) core.Node {
 			return core.Text{TestID: "embedded-upgrade", Content: locales.EmbeddedUpgrade(cx), Style: ui.TypeCaption.Merge(core.Style{Padding: core.Symmetric(8, 12)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
 		}},
-		web,
+		core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
+			if warning.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		}, Children: []core.Node{web}},
 	}}
 }

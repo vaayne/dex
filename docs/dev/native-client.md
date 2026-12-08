@@ -20,8 +20,9 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   Native owns Bots, Sessions, the Settings index, Search, and Artifacts.
 - **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route.
   It shows Chat, Board, Task Detail, Integrations, and configuration pages.
-  Hide it on native pages. Keep its document, drafts, and stream until the
-  workspace closes. Switching workspaces, forgetting a workspace, or returning
+  Hiding it on native pages preserves the loaded document, stream, and current
+  Web drafts until the workspace closes. Drafts follow standalone Web rules.
+  Switching workspaces, forgetting a workspace, or returning
   to sign-in removes the canvas. See the
   [embedded pane contract](../../apps/web/AGENTS.md#embedded-pane-contract).
 
