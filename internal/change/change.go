@@ -11,6 +11,7 @@ type Topic string
 
 const (
 	TopicBots        Topic = "bots"
+	TopicSettings    Topic = "settings"
 	TopicSessions    Topic = "sessions"
 	TopicBoard       Topic = "board"
 	TopicAutomations Topic = "automations"

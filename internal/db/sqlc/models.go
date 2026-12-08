@@ -29,9 +29,7 @@ type AcpBinding struct {
 	RunnerID         string         `json:"runner_id"`
 	Cwd              string         `json:"cwd"`
 	SeenInput        int64          `json:"seen_input"`
-	ProtocolVersion  int64          `json:"protocol_version"`
 	UsageJson        string         `json:"usage_json"`
-	CommandsJson     string         `json:"commands_json"`
 	InstructionsHash string         `json:"instructions_hash"`
 }
 

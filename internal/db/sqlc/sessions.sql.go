@@ -478,7 +478,6 @@ SELECT
     c.title,
     c.model_provider,
     c.model_id,
-    c.acp_mode,
     c.parent_id,
     CAST(max(
         c.created_at,
@@ -512,7 +511,6 @@ type ListSessionsRow struct {
 	Title         string        `json:"title"`
 	ModelProvider string        `json:"model_provider"`
 	ModelID       string        `json:"model_id"`
-	AcpMode       string        `json:"acp_mode"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	UpdatedAt     int64         `json:"updated_at"`
 	Pending       int64         `json:"pending"`
@@ -542,7 +540,6 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.Title,
 			&i.ModelProvider,
 			&i.ModelID,
-			&i.AcpMode,
 			&i.ParentID,
 			&i.UpdatedAt,
 			&i.Pending,

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,14 +14,10 @@ import (
 // AcpInteraction is the Owner-facing view of one live CLI request.
 type AcpInteraction struct {
 	ID      string          `json:"id"`
-	Kind    string          `json:"kind"`
 	CLI     string          `json:"cli"`
 	Title   string          `json:"title"`
 	Detail  string          `json:"detail,omitempty"`
-	Options []AcpPermission `json:"options,omitempty"`
-	Fields  []AcpField      `json:"fields,omitempty"`
-	URL     string          `json:"url,omitempty"`
-	Host    string          `json:"host,omitempty"`
+	Options []AcpPermission `json:"options"`
 }
 
 type AcpPermission struct {
@@ -32,10 +27,9 @@ type AcpPermission struct {
 }
 
 type AcpInteractionAnswer struct {
-	ID       string                    `json:"interactionId"`
-	Action   string                    `json:"action"`
-	OptionID string                    `json:"optionId,omitempty"`
-	Answers  map[string]jsontext.Value `json:"answers,omitempty"`
+	InteractionID string `json:"interactionId"`
+	Action        string `json:"action"`
+	OptionID      string `json:"optionId,omitempty"`
 }
 
 type acpInteractionAnswerJSON AcpInteractionAnswer
@@ -46,24 +40,8 @@ func (a *AcpInteractionAnswer) UnmarshalJSON(raw []byte) error {
 
 // Accepts checks both the action and its payload against the particular CLI request.
 func (a AcpInteraction) Accepts(answer AcpInteractionAnswer) bool {
-	if a.Kind == "permission" {
-		return answer.Answers == nil && (answer.Action == "cancel" && answer.OptionID == "" ||
-			answer.Action == "select" && slices.ContainsFunc(a.Options, func(o AcpPermission) bool { return o.ID == answer.OptionID }))
-	}
-	if answer.OptionID != "" {
-		return false
-	}
-	switch answer.Action {
-	case "decline", "cancel":
-		return answer.Answers == nil
-	case "accept":
-		if a.Kind == "url" {
-			return answer.Answers == nil
-		}
-		return a.Kind == "form" && validAcpAnswers(a.Fields, answer.Answers)
-	default:
-		return false
-	}
+	return answer.Action == "cancel" && answer.OptionID == "" ||
+		answer.Action == "select" && slices.ContainsFunc(a.Options, func(o AcpPermission) bool { return o.ID == answer.OptionID })
 }
 
 type acpInteractionHook func(context.Context, AcpInteraction) AcpInteractionAnswer
@@ -71,15 +49,14 @@ type acpInteractionHook func(context.Context, AcpInteraction) AcpInteractionAnsw
 type acpInteractions struct {
 	onRequest acpInteractionHook
 	cli       string
-	start     func(jsontext.Value, string, AcpInteraction) // non-nil only during an interactive prompt
-	pending   *acpPendingInteraction                       // guarded by writeMu
+	promptCtx context.Context
+	pending   *acpPendingInteraction // guarded by writeMu
 	work      sync.WaitGroup
-	requested bool
 }
 
 type acpPendingInteraction struct {
-	rpcID, elicitationID string
-	cancel               context.CancelFunc
+	rpcID  string
+	cancel context.CancelFunc
 }
 
 type acpPermissionToolCall struct {
@@ -190,14 +167,9 @@ type acpInteractionRequest struct {
 		Cwd      string                `json:"cwd"`
 		ToolCall acpPermissionToolCall `json:"toolCall"`
 	} `json:"subject"`
-	Title         string          `json:"title"`
-	Description   string          `json:"description"`
-	Options       []AcpPermission `json:"options"`
-	Mode          string          `json:"mode"`
-	Message       string          `json:"message"`
-	Schema        *acpFormSchema  `json:"requestedSchema"`
-	URL           string          `json:"url"`
-	ElicitationID string          `json:"elicitationId"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Options     []AcpPermission `json:"options"`
 }
 
 func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolOutput) (AcpInteraction, bool) {
@@ -252,49 +224,17 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 		tracked.permission = tool
 	}
 	return AcpInteraction{
-		Kind: "permission", CLI: cli, Options: r.Options,
+		CLI: cli, Options: r.Options,
 		Title: acpPrefix(cmp.Or(title, "Permission requested"), 512), Detail: acpPrefix(strings.Join(details, "\n"), 4096),
 	}, true
 }
 
-func (r acpInteractionRequest) elicitation(cli string) (AcpInteraction, bool) {
-	interaction := AcpInteraction{Kind: r.Mode, CLI: cli, Title: "CLI question", Detail: acpPrefix(r.Message, 4096)}
-	switch r.Mode {
-	case "form":
-		if r.Schema == nil {
-			return AcpInteraction{}, false
-		}
-		fields, ok := r.Schema.fields()
-		interaction.Title = acpPrefix(cmp.Or(r.Schema.Title, interaction.Title), 512)
-		interaction.Fields = fields
-		return interaction, ok
-	case "url":
-		link, err := url.Parse(r.URL)
-		if err != nil || len(r.ElicitationID) == 0 || len(r.ElicitationID) > 4096 || len(r.URL) > 4096 ||
-			!strings.HasPrefix(r.URL, "https://") && !strings.HasPrefix(r.URL, "http://") ||
-			link.Hostname() == "" || link.User != nil || strings.ContainsAny(r.URL, "\\\r\n\t ") {
-			return AcpInteraction{}, false
-		}
-		interaction.Title, interaction.URL, interaction.Host = "Open a link", r.URL, link.Host
-		return interaction, true
-	default:
-		return AcpInteraction{}, false
+func acpInteractionResult(answer AcpInteractionAnswer) map[string]any {
+	outcome := map[string]string{"outcome": "cancelled"}
+	if answer.Action == "select" {
+		outcome = map[string]string{"outcome": "selected", "optionId": answer.OptionID}
 	}
-}
-
-func acpInteractionResult(kind string, answer AcpInteractionAnswer) map[string]any {
-	if kind == "permission" {
-		outcome := map[string]string{"outcome": "cancelled"}
-		if answer.Action == "select" {
-			outcome = map[string]string{"outcome": "selected", "optionId": answer.OptionID}
-		}
-		return map[string]any{"outcome": outcome}
-	}
-	result := map[string]any{"action": cmp.Or(answer.Action, "cancel")}
-	if answer.Action == "accept" && kind == "form" {
-		result["content"] = answer.Answers
-	}
-	return result
+	return map[string]any{"outcome": outcome}
 }
 
 func acpInteractionID(raw jsontext.Value) string {
@@ -310,51 +250,31 @@ func acpInteractionID(raw jsontext.Value) string {
 	return ""
 }
 
-func (p *acpRPC) cancelInteraction(method string, raw jsontext.Value) {
+func (p *acpRPC) cancelInteraction(raw jsontext.Value) {
 	var notice struct {
-		ID            jsontext.Value `json:"requestId"`
-		ElicitationID string         `json:"elicitationId"`
-		SessionID     string         `json:"sessionId"`
+		ID        jsontext.Value `json:"requestId"`
+		SessionID string         `json:"sessionId"`
 	}
 	if json.Unmarshal(raw, &notice) != nil || notice.SessionID != "" && notice.SessionID != p.sessionID {
 		return
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	if pending := p.interactions.pending; pending != nil {
-		if method == "$/cancel_request" && pending.rpcID == acpInteractionID(notice.ID) ||
-			method == "elicitation/complete" && notice.ElicitationID != "" && pending.elicitationID == notice.ElicitationID {
-			pending.cancel()
-		}
+	if pending := p.interactions.pending; pending != nil && pending.rpcID == acpInteractionID(notice.ID) {
+		pending.cancel()
 	}
 }
 
 // interactionRequest handles the write or starts a worker without waiting for the Owner.
 // deny preserves the immediate permission-denial path for noninteractive turns.
-func (p *acpRPC) interactionRequest(id jsontext.Value, method string, raw jsontext.Value, alreadyDenied bool, deny func()) error {
+func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alreadyDenied bool, deny func()) error {
 	var req acpInteractionRequest
 	valid := json.Unmarshal(raw, &req) == nil && req.SessionID != "" && req.SessionID == p.sessionID && len(req.RequestID) == 0
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	live := p.interactions.start != nil
+	live := p.interactions.promptCtx != nil
 	available := !alreadyDenied && p.ctx.Err() == nil && p.interactions.pending == nil
 	answer := AcpInteractionAnswer{Action: "cancel"}
-	if method == "elicitation/create" {
-		if p.interactions.onRequest == nil {
-			return p.writeInteractionError(id, -32601, "Method not supported")
-		}
-		if !valid || !live || len(id) > 4096 {
-			return p.writeInteractionError(id, -32602, "Invalid params")
-		}
-		interaction, ok := req.elicitation(p.interactions.cli)
-		if !ok {
-			return p.writeInteractionError(id, -32602, "Invalid params")
-		}
-		if available {
-			return p.dispatchInteraction(id, req.ElicitationID, interaction)
-		}
-		return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(req.Mode, answer)})
-	}
 	if valid && available {
 		if p.autoApprove {
 			if i := slices.IndexFunc(req.Options, func(opt AcpPermission) bool { return opt.Kind == "allow_once" && opt.ID != "" }); i >= 0 {
@@ -362,31 +282,21 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, method string, raw jsonte
 			}
 		} else if live && len(id) <= 4096 {
 			if interaction, ok := req.permission(p.interactions.cli, p.tools); ok {
-				return p.dispatchInteraction(id, "", interaction)
+				p.startInteraction(p.interactions.promptCtx, id, interaction)
+				return nil
 			}
 		}
 	}
 	if answer.Action == "cancel" && !live && p.ctx.Err() == nil {
 		deny()
 	}
-	return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult("permission", answer)})
-}
-
-// These helpers run under writeMu.
-func (p *acpRPC) writeInteractionError(id jsontext.Value, code int, message string) error {
-	return p.writeFrame(map[string]any{"id": id, "error": map[string]any{"code": code, "message": message}})
-}
-
-func (p *acpRPC) dispatchInteraction(id jsontext.Value, elicitationID string, interaction AcpInteraction) error {
-	p.interactions.requested = true
-	p.interactions.start(id, elicitationID, interaction)
-	return nil
+	return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(answer)})
 }
 
 // startInteraction runs under writeMu. The callback must return when its context ends.
-func (p *acpRPC) startInteraction(prompt context.Context, id jsontext.Value, elicitationID string, interaction AcpInteraction) {
+func (p *acpRPC) startInteraction(prompt context.Context, id jsontext.Value, interaction AcpInteraction) {
 	ctx, cancel := context.WithTimeout(prompt, acpDefaultTimeout)
-	p.interactions.pending = &acpPendingInteraction{rpcID: acpInteractionID(id), elicitationID: elicitationID, cancel: cancel}
+	p.interactions.pending = &acpPendingInteraction{rpcID: acpInteractionID(id), cancel: cancel}
 	p.interactions.work.Go(func() {
 		defer cancel()
 		answer := p.interactions.onRequest(ctx, interaction)
@@ -400,7 +310,7 @@ func (p *acpRPC) startInteraction(prompt context.Context, id jsontext.Value, eli
 		if p.ctx.Err() != nil || ctx.Err() != nil || !interaction.Accepts(answer) {
 			answer = AcpInteractionAnswer{Action: "cancel"}
 		}
-		if err := p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(interaction.Kind, answer)}); err != nil {
+		if err := p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(answer)}); err != nil {
 			p.cancel()
 		}
 	})

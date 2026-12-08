@@ -603,8 +603,8 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 }
 
 const ensureSession = `-- name: EnsureSession :one
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode
@@ -617,6 +617,7 @@ type EnsureSessionParams struct {
 	ModelProvider string `json:"model_provider"`
 	ModelID       string `json:"model_id"`
 	ThinkingLevel string `json:"thinking_level"`
+	AcpMode       string `json:"acp_mode"`
 	CreatedAt     int64  `json:"created_at"`
 }
 
@@ -629,6 +630,7 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.ThinkingLevel,
+		arg.AcpMode,
 		arg.CreatedAt,
 	)
 	var i Session
@@ -953,6 +955,8 @@ SELECT
     c.model_id,
     c.thinking_level,
     c.acp_mode,
+    CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    b.runner_id AS bot_runner_id,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -969,6 +973,7 @@ SELECT
     ) AS INTEGER) AS updated_at,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending
 FROM sessions c
+JOIN bots b ON b.id = c.bot_id
 LEFT JOIN submissions s ON s.session_id = c.id
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id
@@ -983,26 +988,28 @@ type GetSessionDetailsParams struct {
 }
 
 type GetSessionDetailsRow struct {
-	ID              int64          `json:"id"`
-	ParentBotID     sql.NullString `json:"parent_bot_id"`
-	ParentBotName   sql.NullString `json:"parent_bot_name"`
-	ChannelKey      string         `json:"channel_key"`
-	Title           string         `json:"title"`
-	ModelProvider   string         `json:"model_provider"`
-	ModelID         string         `json:"model_id"`
-	ThinkingLevel   string         `json:"thinking_level"`
-	AcpMode         string         `json:"acp_mode"`
-	Cwd             string         `json:"cwd"`
-	RunnerID        string         `json:"runner_id"`
-	CreatedAt       int64          `json:"created_at"`
-	ArchivedAt      sql.NullInt64  `json:"archived_at"`
-	ParentID        sql.NullInt64  `json:"parent_id"`
-	ExecutionID     sql.NullInt64  `json:"execution_id"`
-	ForkedFrom      sql.NullInt64  `json:"forked_from"`
-	ForkedFromTitle sql.NullString `json:"forked_from_title"`
-	ForkedFromKey   sql.NullString `json:"forked_from_key"`
-	UpdatedAt       int64          `json:"updated_at"`
-	Pending         int64          `json:"pending"`
+	ID                int64          `json:"id"`
+	ParentBotID       sql.NullString `json:"parent_bot_id"`
+	ParentBotName     sql.NullString `json:"parent_bot_name"`
+	ChannelKey        string         `json:"channel_key"`
+	Title             string         `json:"title"`
+	ModelProvider     string         `json:"model_provider"`
+	ModelID           string         `json:"model_id"`
+	ThinkingLevel     string         `json:"thinking_level"`
+	AcpMode           string         `json:"acp_mode"`
+	EffectiveProvider string         `json:"effective_provider"`
+	BotRunnerID       string         `json:"bot_runner_id"`
+	Cwd               string         `json:"cwd"`
+	RunnerID          string         `json:"runner_id"`
+	CreatedAt         int64          `json:"created_at"`
+	ArchivedAt        sql.NullInt64  `json:"archived_at"`
+	ParentID          sql.NullInt64  `json:"parent_id"`
+	ExecutionID       sql.NullInt64  `json:"execution_id"`
+	ForkedFrom        sql.NullInt64  `json:"forked_from"`
+	ForkedFromTitle   sql.NullString `json:"forked_from_title"`
+	ForkedFromKey     sql.NullString `json:"forked_from_key"`
+	UpdatedAt         int64          `json:"updated_at"`
+	Pending           int64          `json:"pending"`
 }
 
 func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsParams) (GetSessionDetailsRow, error) {
@@ -1018,6 +1025,8 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 		&i.ModelID,
 		&i.ThinkingLevel,
 		&i.AcpMode,
+		&i.EffectiveProvider,
+		&i.BotRunnerID,
 		&i.Cwd,
 		&i.RunnerID,
 		&i.CreatedAt,

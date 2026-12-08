@@ -81,8 +81,8 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING *;
@@ -259,6 +259,8 @@ SELECT
     c.model_id,
     c.thinking_level,
     c.acp_mode,
+    CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    b.runner_id AS bot_runner_id,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -275,6 +277,7 @@ SELECT
     ) AS INTEGER) AS updated_at,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending
 FROM sessions c
+JOIN bots b ON b.id = c.bot_id
 LEFT JOIN submissions s ON s.session_id = c.id
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id

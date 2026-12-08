@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/recally-io/dex/internal/acpproc/acptest"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -38,30 +39,10 @@ func TestUserManagesLocalACPProvider(t *testing.T) {
 	login := filepath.Join(fixture, "login-agent")
 	unsupported := filepath.Join(fixture, "unsupported-agent")
 	for path, script := range map[string]string{
-		good: `#!/bin/sh
-[ "$*" = 'acp' ] || exit 1
-IFS= read -r line || exit 1
-case "$line" in *'"method":"initialize"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
-IFS= read -r line || exit 1
-case "$line" in *'"method":"session/new"'*'"mcpServers":[]'*) ;; *) exit 1 ;; esac
-printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"probe","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one","name":"Model One"}]},{"configId":"mode","type":"select","currentValue":"normal","options":[{"value":"normal","name":"Normal","description":"Ask before changes"}]}]}}'
-`,
-		bad: `#!/bin/sh
-[ "$*" = 'acp' ] || exit 1
-IFS= read -r line || exit 1
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}'
-`,
-		unsupported: `#!/bin/sh
-IFS= read -r line || exit 1
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"private version detail"}}'
-`,
-		login: `#!/bin/sh
-IFS= read -r line || exit 1
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{}}}}'
-IFS= read -r line || exit 1
-printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private login detail"}}'
-`,
+		good:        acptest.Probe(acptest.V2, `"result":{"sessionId":"probe","configOptions":[{"configId":"model","type":"select","currentValue":"one","options":[{"value":"one","name":"Model One"}]}]}`),
+		bad:         acptest.Probe(`"result":{"protocolVersion":1,"agentCapabilities":{}}`, ""),
+		unsupported: acptest.Probe(`"error":{"code":-32022,"message":"private version detail"}`, ""),
+		login:       acptest.Probe(acptest.V2, `"error":{"code":-32000,"message":"private login detail"}`),
 	} {
 		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
@@ -92,11 +73,6 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private
 	if err != nil || saved.Error != "" || saved.ModelCount != 1 || saved.Name != p.ID || saved.Command != good || saved.KeySet || saved.BaseURL != "" {
 		t.Fatalf("save ACP provider: %+v, %v", saved, err)
 	}
-	wantModes := []engine.ACPMode{{ID: "normal", Name: "Normal", Description: "Ask before changes"}}
-	view, err := service.Get(ctx)
-	if err != nil || len(view.Providers) != 1 || !slices.Equal(view.Providers[0].ACPModes, wantModes) || !slices.Equal(saved.ACPModes, wantModes) {
-		t.Fatalf("discovered modes: saved=%+v, providers=%+v, err=%v", saved.ACPModes, view.Providers, err)
-	}
 	if !bots.Catalog.IsACP(p.ID) {
 		t.Fatal("saved provider is not registered as ACP")
 	}
@@ -124,7 +100,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"private
 			t.Fatalf("provider failure for %s: %+v, %v", test.command, saved, err)
 		}
 		view, err := service.Get(ctx)
-		if err != nil || len(view.Providers) != 1 || view.Providers[0].Error != saved.Error || view.Providers[0].Command != test.command || len(view.Providers[0].ACPModes) != 0 {
+		if err != nil || len(view.Providers) != 1 || view.Providers[0].Error != saved.Error || view.Providers[0].Command != test.command {
 			t.Fatalf("saved provider failure: %+v, %v", view.Providers, err)
 		}
 	}

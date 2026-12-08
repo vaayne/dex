@@ -44,7 +44,7 @@ import {
 } from "../../lib/tools";
 import { markdownOptions } from "../../lib/markdown";
 import { strongText } from "../../lib/strong";
-import { isQueued, isTurnStart, retryAcpMessage, retryMessage } from "../../lib/session-state";
+import { isQueued, isTurnStart, retryMessage } from "../../lib/session-state";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -491,7 +491,6 @@ function ToolCallBlock({
         ) : null}
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <span className={failed ? "font-medium text-red" : "font-medium"}>
-            {complete ? "Completed · " : null}
             {title.active ?? title.done}
             {title.active && failed ? " · Earlier step failed" : null}
           </span>
@@ -1012,13 +1011,8 @@ function TranscriptItem({
   }
 }
 
-function retryable(items: Item[], index: number, acpOnly: boolean, acpRetryBlocked: boolean) {
+function canRetryItem(items: Item[], index: number) {
   const item = items[index];
-
-  if (item?.kind === "error" && item.retryable !== undefined)
-    return !acpRetryBlocked && retryAcpMessage(items, index) !== undefined;
-
-  if (acpOnly) return false;
 
   if (item?.kind === "error" && item.failure) return item.failure !== "nothing_to_answer";
 
@@ -1031,8 +1025,6 @@ export function Transcript({
   running,
   retry,
   canRetry,
-  acpOnlyRetry = false,
-  acpRetryBlocked = false,
   memory,
   queuedActions,
   messageActions,
@@ -1044,8 +1036,6 @@ export function Transcript({
   running: boolean;
   retry: (index: number) => void;
   canRetry: boolean;
-  acpOnlyRetry?: boolean;
-  acpRetryBlocked?: boolean;
   memory?: string;
   queuedActions?: QueuedActions;
   messageActions?: MessageActions;
@@ -1080,7 +1070,7 @@ export function Transcript({
         item={block.item}
         live={running && block.index === items.length - 1}
         retry={() => retry(block.index)}
-        canRetry={canRetry && retryable(items, block.index, acpOnlyRetry, acpRetryBlocked)}
+        canRetry={canRetry && canRetryItem(items, block.index)}
         queuedActions={queuedActions}
         actions={messageActions}
         forkable={!!block.item.entryId && !withNativeCalls.has(block.item.entryId)}

@@ -55,43 +55,28 @@ func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sql
 }
 
 type acpTurn struct {
-	session         sqlc.Session
-	pin             engine.AcpBinding
-	prompt          engine.AcpPrompt
-	origin          string
-	receipt         *sqlc.AcpAttempt
-	preflightFailed bool
-	report          engine.AcpMetadata
+	session sqlc.Session
+	pin     engine.AcpBinding
+	prompt  engine.AcpPrompt
+	origin  string
+	receipt *sqlc.AcpAttempt
+	report  engine.AcpMetadata
 }
 
 func acpBindingReport(binding sqlc.AcpBinding) engine.AcpMetadata {
-	report := engine.AcpMetadata{ProtocolVersion: int(binding.ProtocolVersion)}
+	var report engine.AcpMetadata
 	if binding.UsageJson != "" {
 		_ = json.Unmarshal([]byte(binding.UsageJson), &report.Usage)
-	}
-	if binding.CommandsJson != "" {
-		_ = json.Unmarshal([]byte(binding.CommandsJson), &report.Commands)
 	}
 	return report
 }
 
-func saveAcpReport(ctx context.Context, q *sqlc.Queries, sessionID int64, report engine.AcpMetadata) error {
-	params := sqlc.SetAcpReportParams{SessionID: sessionID, ProtocolVersion: int64(report.ProtocolVersion)}
-	if report.Usage != nil {
-		data, err := json.Marshal(report.Usage)
-		if err != nil {
-			return err
-		}
-		params.UsageJson = string(data)
+func saveAcpUsage(ctx context.Context, q *sqlc.Queries, sessionID int64, usage *engine.ACPUsage) error {
+	data, err := json.Marshal(usage)
+	if err != nil {
+		return err
 	}
-	if report.Commands != nil {
-		data, err := json.Marshal(report.Commands)
-		if err != nil {
-			return err
-		}
-		params.CommandsJson = string(data)
-	}
-	return acpWrite(q.SetAcpReport(ctx, params))
+	return acpWrite(q.SetAcpUsage(ctx, sqlc.SetAcpUsageParams{SessionID: sessionID, UsageJson: string(data)}))
 }
 
 // ConfigureAcpMCP enables tool grants for the server host before it starts processing inputs.
@@ -184,15 +169,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 		return "", acpNotRun
 	}
-	recordSafeFailure := func() {
-		if turn.origin == "web" && request.EntryKind == "dex.user" && stream.OnSafeFailure != nil {
-			stream.OnSafeFailure()
-		}
-	}
 	if r := turn.receipt; r != nil {
-		if turn.preflightFailed {
-			recordSafeFailure()
-		}
 		if r.Answer.Valid {
 			return r.Answer.String, ""
 		}
@@ -204,8 +181,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	source.Store(&engine.TaskContext{
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
-	safeFailure := false
-	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id), OnSafeFailure: func() { safeFailure = true }}
+	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
 	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
 			return s.waitAcpInteraction(ctx, request.Ref.BotID, sessionID, ask)
@@ -241,8 +217,12 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	hooks.SetInput = func(ctx context.Context, input int64) error {
 		return acpWrite(s.q.SetAcpSeenInput(ctx, sqlc.SetAcpSeenInputParams{SessionID: sessionID, SeenInput: input}))
 	}
+	hooks.OnRuntime = func(canSteer bool, modes []engine.ACPMode, commands []engine.ACPCommand) {
+		if s.engine.Catalog.UpdateACPRuntime(request.Target.Model.Provider, canSteer, modes, commands) {
+			s.Changes.Publish(change.TopicSettings)
+		}
+	}
 	report := turn.report
-	providerID := request.Target.Model.Provider
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
 		if err := acpWrite(s.q.ReplaceAcpSession(ctx, sqlc.ReplaceAcpSessionParams{
 			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
@@ -252,24 +232,12 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		report = engine.AcpMetadata{}
 		return nil
 	}
-	hooks.Commands = func() []engine.ACPCommand {
-		if report.Commands != nil {
-			return report.Commands
-		}
-		return s.engine.Catalog.ACPCommands(providerID)
-	}
 	hooks.OnMetadata = func(update engine.AcpMetadata) {
-		protocolChanged := update.ProtocolVersion != 0 && update.ProtocolVersion != report.ProtocolVersion
-		changed := update.Usage != nil || update.Commands != nil || protocolChanged
 		report.Merge(update)
-		if changed {
-			write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			if err := saveAcpReport(write, s.q, sessionID, report); err != nil {
-				hooks.Log.WarnContext(write, "save ACP report", "err", err)
-			} else if protocolChanged {
-				s.Changes.Publish(change.TopicSessions)
-			}
+		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := saveAcpUsage(write, s.q, sessionID, report.Usage); err != nil {
+			hooks.Log.WarnContext(write, "save ACP usage", "err", err)
 		}
 	}
 	hooks.OnInstructions = func(hash string) {
@@ -282,27 +250,24 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
-	if turn.origin == "web" && !turn.session.ParentID.Valid && request.Target != nil {
+	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) && stream.Next != nil {
 		target := *request.Target
-		hooks.AllowSteerConfig = func(config engine.AcpCurrentConfig) bool {
-			return (target.Mode == "" || config.Mode == "" || target.Mode == config.Mode) &&
-				(target.Model.ModelID == "" || config.ModelID == "" || target.Model.ModelID == config.ModelID)
-		}
 		hooks.OnSteerable = func(send engine.AcpSteer) {
 			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
 		}
 		defer s.acpSteers.Delete(request.Ref)
 	}
 	hooks.OnInserted = func(next, answer string) {
-		if err := acpWrite(s.q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
-			SubmissionID: id, Answer: sql.NullString{String: answer, Valid: true},
-		})); err != nil {
-			receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
-		}
+		prevID := id
 		prior := *source.Load()
 		prior.SourceRequestID, prior.RunInputIDs = next, append(slices.Clone(prior.RunInputIDs), next)
 		source.Store(&prior)
 		id = next
+		if err := acpWrite(s.q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
+			SubmissionID: prevID, Answer: sql.NullString{String: answer, Valid: true},
+		})); err != nil {
+			receiptTrace(sessionID, prevID).WarnContext(ctx, "save ACP outcome", "err", err)
+		}
 		receiptTrace(sessionID, id).InfoContext(ctx, "ACP steer inserted")
 		if placed, ok := stream.Next(next); ok {
 			// The CLI has the input even if Stop comes now.
@@ -332,9 +297,6 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	})); err != nil {
 		receiptTrace(sessionID, id).WarnContext(ctx, "save ACP outcome", "err", err)
 		return "", engine.AcpUnknownOutcome
-	}
-	if safeFailure {
-		recordSafeFailure()
 	}
 	return answer, failure
 }
@@ -455,7 +417,6 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	if failure != "" {
 		turn.receipt = &sqlc.AcpAttempt{Failure: attempt.Failure}
-		turn.preflightFailed = true
 	}
 	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 	return turn, nil
@@ -463,41 +424,36 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 
 // AcpDetails returns reports for the effective provider and predicts a handoff.
 // Claim checks the actual host and canonical directory before reusing a binding.
-func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (report engine.AcpMetadata, handoff bool, canSteer *bool) {
-	bot, err := s.q.GetBot(ctx, botID)
-	if err != nil {
-		return report, false, nil
+func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (report engine.AcpMetadata, handoff bool) {
+	if !s.engine.Catalog.IsACP(c.effectiveProvider) {
+		return report, false
 	}
-	conv, err := s.q.GetSession(ctx, c.ID)
-	if err != nil {
-		return report, false, nil
+	provider, err := s.q.GetProvider(ctx, c.effectiveProvider)
+	if err != nil || provider.Api != "acp" {
+		return report, false
 	}
-	options, err := s.admissionOptions(ctx, s.q, bot, conv)
-	if err != nil || !options.ACP {
-		return report, false, nil
+	runnerID := cmp.Or(provider.RunnerID, runner.LocalID)
+	cwd := c.Cwd
+	if runnerID != c.effectiveRunnerID {
+		cwd = ""
 	}
 	binding, err := s.q.GetAcpBinding(ctx, c.ID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		canSteer = new(s.engine.Catalog.ACPProtocolVersion(options.Model.Provider) == 2)
-	case err != nil:
-		return report, false, new(false)
-	default:
-		if binding.ProviderID == options.Model.Provider && binding.RunnerID == options.RunnerID {
-			report = acpBindingReport(binding)
-		}
-		canSteer = new(report.ProtocolVersion == 2)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return report, false
+	}
+	sameTarget := binding.ProviderID == c.effectiveProvider && binding.RunnerID == runnerID
+	if sameTarget {
+		report = acpBindingReport(binding)
 	}
 	if !c.Writable || c.ExecutionID == 0 {
-		return report, false, canSteer
+		return report, false
 	}
 	history, err := s.engine.AcpHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)
 	if err != nil {
-		return report, false, canSteer
+		return report, false
 	}
-	changedTarget := binding.ProviderID != options.Model.Provider || binding.RunnerID != options.RunnerID || options.Cwd != history.LastProject()
 	_, resumable := history.Since(binding.SeenInput)
-	return report, (changedTarget || !c.Busy && !resumable) && history.HasContext(), canSteer
+	return report, (!sameTarget || cwd != history.LastProject() || !c.Busy && !resumable) && history.HasContext()
 }
 
 func matchesAcpBinding(binding sqlc.AcpBinding, target engine.AcpTarget, pin engine.AcpBinding) bool {

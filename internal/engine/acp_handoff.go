@@ -81,7 +81,33 @@ func (h AcpHistory) LastProject() string {
 }
 
 // HasContext reports whether a replacement can carry earlier messages.
-func (h AcpHistory) HasContext() bool { return len(h.lines()) != 0 }
+func (h AcpHistory) HasContext() bool {
+	for i, entry := range h.view.Entries {
+		for _, message := range h.view.Contributions[i] {
+			switch msg := message.(type) {
+			case ai.UserMessage:
+				if handoffUserText(entry, msg) != "" {
+					return true
+				}
+			case ai.AssistantMessage:
+				if h.missed && msg.API == "acp" {
+					continue
+				}
+				for _, block := range msg.Content {
+					switch content := block.(type) {
+					case ai.TextContent:
+						if content.Text != "" {
+							return true
+						}
+					case ai.ToolCall:
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
 
 // Prompt adds earlier context to a new input.
 func (h AcpHistory) Prompt(request AcpRequest) string {
@@ -89,81 +115,42 @@ func (h AcpHistory) Prompt(request AcpRequest) string {
 	if len(lines) == 0 {
 		return request.Text
 	}
-	var size int
-	for _, line := range lines {
-		size += len(line.text) + len(line.output) + 1
-	}
 	var cut int
-	if size > acpHandoffBudget {
-		original := size
-		for i := range lines {
-			size -= len(lines[i].output)
-			lines[i].output = ""
-		}
-		// Reserve room for the count. Drop old turns before shortening the text we keep.
+	if size := handoffSize(lines); size > acpHandoffBudget {
+		// Reserve space for the omission notice. Keep the context head and a suffix of whole turns.
 		const limit = acpHandoffBudget - 80
-		keepFrom := lines[len(lines)-1].turn
-		for _, line := range slices.Backward(lines) {
-			if line.assistant {
-				keepFrom = line.turn
+		headEnd := slices.IndexFunc(lines, func(line handoffLine) bool { return line.turn != 0 })
+		if headEnd < 0 {
+			headEnd = len(lines)
+		}
+		head, turns := lines[:headEnd:headEnd], lines[headEnd:]
+		headLimit := limit
+		if len(turns) > 0 {
+			headLimit /= 2
+		}
+		if handoffSize(head) > headLimit {
+			head = []handoffLine{{text: compactPreview(head[0].text, headLimit-1)}}
+		}
+		left, start := limit-handoffSize(head), len(turns)
+		for start > 0 {
+			first := start - 1
+			for first > 0 && turns[first-1].turn == turns[start-1].turn {
+				first--
+			}
+			cost := handoffSize(turns[first:start])
+			if cost > left {
+				if left > 0 && !slices.ContainsFunc(turns[start:], func(line handoffLine) bool { return line.assistant }) {
+					excerpt := handoffExcerpt(turns[first:start], left)
+					excerpt = append(excerpt, turns[start:]...)
+					turns, start = excerpt, 0
+				}
 				break
 			}
+			left, start = left-cost, first
 		}
-		firstUser := slices.IndexFunc(lines, func(line handoffLine) bool { return line.user })
-		for start := 0; start < len(lines) && size > limit && lines[start].turn < keepFrom; {
-			turn := lines[start].turn
-			end := start + 1
-			for end < len(lines) && lines[end].turn == turn {
-				end++
-			}
-			if turn != 0 {
-				for i := start; i < end; i++ {
-					if i != firstUser {
-						size -= len(lines[i].text) + 1
-						lines[i].text = ""
-					}
-				}
-			}
-			start = end
-		}
-		lines = slices.DeleteFunc(lines, func(line handoffLine) bool { return line.text == "" })
-		if size > limit {
-			// Preserve the start of the first user message and the last pair even if
-			// one entry alone exceeds the budget. Drop excess tool lines in that case.
-			lastUser := -1
-			for i, line := range slices.Backward(lines) {
-				if line.user {
-					lastUser = i
-					break
-				}
-			}
-			firstUser = slices.IndexFunc(lines, func(line handoffLine) bool { return line.user })
-			lastAnswer := -1
-			for i, line := range slices.Backward(lines) {
-				if line.assistant {
-					lastAnswer = i
-					break
-				}
-			}
-			var keep []handoffLine
-			for i, line := range lines {
-				paired := lastAnswer >= 0 && line.user && line.turn == lines[lastAnswer].turn
-				if i == firstUser || i == lastUser || i == lastAnswer || paired || (i == 0 && line.turn == 0) {
-					keep = append(keep, line)
-				}
-			}
-			if len(keep) == 0 {
-				keep = lines[len(lines)-1:]
-			}
-			share := limit/len(keep) - 1
-			size = 0
-			for i := range keep {
-				keep[i].text = compactPreview(keep[i].text, share)
-				size += len(keep[i].text) + 1
-			}
-			lines = keep
-		}
-		cut = original - size
+		head = append(head, turns[start:]...)
+		lines = head
+		cut = size - handoffSize(lines)
 	}
 	var out strings.Builder
 	out.WriteString(acpHandoffHeader)
@@ -191,6 +178,50 @@ type handoffLine struct {
 	cliCall              bool
 }
 
+func handoffSize(lines []handoffLine) (size int) {
+	for _, line := range lines {
+		size += len(line.text) + len(line.output) + 1
+	}
+	return size
+}
+
+// handoffExcerpt keeps the question and answer when the latest turn is too large.
+// With no question or answer, keep the first tool line.
+func handoffExcerpt(lines []handoffLine, budget int) []handoffLine {
+	var kept []handoffLine
+	if i := slices.IndexFunc(lines, func(line handoffLine) bool { return line.user }); i >= 0 {
+		kept = append(kept, lines[i])
+	}
+	for _, line := range slices.Backward(lines) {
+		if line.assistant {
+			kept = append(kept, line)
+			break
+		}
+	}
+	if len(kept) == 0 {
+		kept = append(kept, lines[0])
+	}
+	share := budget/len(kept) - 1
+	if share < len("…") {
+		return nil // compactPreview needs room for the ellipsis.
+	}
+	for i := range kept {
+		kept[i].text = compactPreview(kept[i].text, share)
+		kept[i].output = ""
+	}
+	return kept
+}
+
+func handoffUserText(entry durable.EntryRecord, msg ai.UserMessage) string {
+	if entry.Kind == "dex.user" {
+		if m := metadata(entry.Data); len(m.Attachments) > 0 {
+			return m.Content // The native prompt contains attachment paths.
+		}
+	}
+	_, text := compactText(msg)
+	return text
+}
+
 func (h AcpHistory) lines() []handoffLine {
 	var lines []handoffLine
 	turn := 0
@@ -198,18 +229,13 @@ func (h AcpHistory) lines() []handoffLine {
 		for _, message := range h.view.Contributions[i] {
 			switch msg := message.(type) {
 			case ai.UserMessage:
-				_, text := compactText(msg)
+				text := handoffUserText(entry, msg)
 				switch entry.Kind {
 				case durable.CompactionEntry.Kind, durable.ResetEntry.Kind:
 					if text != "" {
 						lines = append(lines, handoffLine{text: text})
 					}
 				default:
-					if entry.Kind == "dex.user" {
-						if m := metadata(entry.Data); len(m.Attachments) > 0 {
-							text = m.Content // The native prompt contains attachment paths.
-						}
-					}
 					if text != "" {
 						turn++
 						lines = append(lines, handoffLine{text: acpInputLabel(entry.Kind) + text, turn: turn, user: true})

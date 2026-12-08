@@ -43,6 +43,47 @@ VALUES (1, 'cli', 'host', 'confirmed', 1, 123, 456, 0);
 	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('acp_bindings') WHERE name IN ('seen_task', 'needs_context')`)
 }
 
+func TestUserKeepsAcpSessionAndUsageAcrossColumnCleanup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "control.sqlite")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrationFS(t, func(string) bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const before = 20261207153450
+	const after = 20261208040822
+	if _, err := provider.UpTo(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES ('bot', 'Bot', '', '', 1);
+INSERT INTO sessions (id, bot_id, channel_key, created_at, acp_mode) VALUES (1, 'bot', 'main', 1, 'plan');
+INSERT INTO acp_bindings (session_id, provider_id, host_key, external_id, creation_started, seen_input, protocol_version, commands_json, usage_json)
+VALUES (1, 'cli', 'host', 'confirmed', 1, 42, 2, '[]', '{"used":3,"size":10}');
+`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.UpTo(ctx, after); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskBoardRows(t, conn, `SELECT acp_mode FROM sessions`, "plan")
+	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('acp_bindings') WHERE name IN ('protocol_version', 'commands_json')`)
+	assertTaskBoardRows(t, conn, `SELECT json_array(external_id, seen_input, json(usage_json)) FROM acp_bindings`, `["confirmed",42,{"used":3,"size":10}]`)
+	if _, err := provider.DownTo(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskBoardRows(t, conn, `SELECT acp_mode FROM sessions`, "plan")
+	assertTaskBoardRows(t, conn, `SELECT json_array(external_id, seen_input, json(usage_json), protocol_version, commands_json) FROM acp_bindings`, `["confirmed",42,{"used":3,"size":10},0,""]`)
+	assertTaskBoardRows(t, conn, `SELECT * FROM pragma_foreign_key_check`)
+}
+
 func TestUserKeepsACPArgumentsAcrossUpgrade(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

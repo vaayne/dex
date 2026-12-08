@@ -25,17 +25,6 @@ var presets = []struct {
 	{ID: "gemini", Name: "Gemini CLI", Command: "gemini", Args: "--acp"},
 	// PiG reserves "opencode" for the OpenCode Zen HTTP provider.
 	{ID: "opencode-acp", Name: "OpenCode", Command: "opencode", Args: "acp"},
-	{ID: "copilot-acp", Name: "GitHub Copilot", Command: "copilot", Args: "--acp"},
-	{ID: "cursor-agent-acp", Name: "Cursor", Command: "cursor-agent", Args: "acp"},
-	{ID: "qwen-acp", Name: "Qwen Code", Command: "qwen", Args: "--acp"},
-	{ID: "kimi-acp", Name: "Kimi CLI", Command: "kimi", Args: "acp"},
-	{ID: "auggie-acp", Name: "Auggie", Command: "auggie", Args: "--acp"},
-	{ID: "cline-acp", Name: "Cline", Command: "cline", Args: "--acp"},
-	{ID: "droid-acp", Name: "Droid", Command: "droid", Args: "exec --output-format acp-daemon"},
-	{ID: "kilo-acp", Name: "Kilo", Command: "kilo", Args: "acp"},
-	{ID: "amp-acp", Name: "Amp", Command: "amp-acp"},
-	{ID: "pi-acp", Name: "Pi", Command: "pi-acp"},
-	{ID: "vibe-acp", Name: "Mistral Vibe", Command: "vibe-acp"},
 }
 
 // DetectCLIs checks the executable search directories without starting a CLI.

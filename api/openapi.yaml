@@ -2278,7 +2278,7 @@ paths:
       - $ref: "#/components/parameters/SessionId"
     post:
       operationId: resolveAcpInteraction
-      description: Respond to the active CLI request in a writable top-level Web session.
+      description: Respond to the active CLI permission request in a writable top-level Web session.
       requestBody:
         required: true
         content:
@@ -3851,17 +3851,10 @@ components:
           description: True while a message of the session has no answer yet.
         acpInteraction:
           $ref: "#/components/schemas/AcpInteraction"
-        acpCanSteer:
-          type: boolean
-          description: True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
         acpHandoff:
           type: boolean
           description: The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
         acpUsage: { $ref: "#/components/schemas/ACPUsage" }
-        acpCommands:
-          type: array
-          description: Commands reported by this CLI session. An empty list replaces the provider list.
-          items: { $ref: "#/components/schemas/ACPCommand" }
         archivedAt:
           type: integer
           format: int64
@@ -3926,7 +3919,7 @@ components:
         thinkingLevel: { $ref: "#/components/schemas/ThinkingLevel" }
         acpMode: {
           type: string,
-          description: Empty omits the ACP mode override.,
+          description: Empty selects the automatic CLI mode.,
         }
 
     SessionSettingsInput:
@@ -3945,6 +3938,7 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ThinkingLevel"
             - { type: string, enum: [""] }
+
         acpMode: { type: string }
 
     SessionList:
@@ -4599,12 +4593,6 @@ components:
             it, such as aborted, model_error, no_model or nothing_to_answer.
             For an API model, POST .../continue runs the newest failed run
             again, except for nothing_to_answer.
-        retryable:
-          type: boolean
-          description: Set on ACP errors. True only when Dex confirmed that the Web input did not execute in the CLI.
-        retryInputId:
-          type: string
-          description: ID of the original Web input to resend as a new submission when retryable is true.
 
     Usage:
       type: object
@@ -5073,10 +5061,9 @@ components:
     AcpInteraction:
       type: object
       x-go-type: engine.AcpInteraction
-      required: [id, kind, cli, title]
+      required: [id, cli, title, options]
       properties:
         id: { type: string }
-        kind: { type: string, enum: [permission, form, url] }
         cli: { type: string }
         title: { type: string }
         detail: { type: string }
@@ -5092,36 +5079,6 @@ components:
                 type: string,
                 enum: [allow_once, allow_always, reject_once, reject_always],
               }
-        fields:
-          type: array
-          items: { $ref: "#/components/schemas/AcpField" }
-        url: { type: string }
-        host: { type: string }
-
-    AcpField:
-      type: object
-      required: [name, label, type]
-      properties:
-        name: { type: string }
-        label: { type: string }
-        description: { type: string }
-        type: { type: string, enum: [string, boolean, number, integer, array] }
-        required: { type: boolean }
-        choices:
-          type: array
-          items:
-            type: object
-            required: [value, label]
-            properties:
-              value: { type: string }
-              label: { type: string }
-        minimum: { type: number }
-        maximum: { type: number }
-        minLength: { type: integer }
-        maxLength: { type: integer }
-        minItems: { type: integer }
-        maxItems: { type: integer }
-        format: { type: string }
 
     AcpInteractionAnswer:
       type: object
@@ -5130,11 +5087,8 @@ components:
       required: [interactionId, action]
       properties:
         interactionId: { type: string }
-        action: { type: string, enum: [select, accept, decline, cancel] }
+        action: { type: string, enum: [select, cancel] }
         optionId: { type: string }
-        answers:
-          type: object
-          additionalProperties: true
 
     ACPMode:
       x-go-type: engine.ACPMode
@@ -5210,8 +5164,11 @@ components:
           items: { $ref: "#/components/schemas/ACPMode" }
         acpCommands:
           type: array
-          description: CLI commands found during model discovery.
+          description: The latest command list that the CLI reports. Dex keeps it in memory.
           items: { $ref: "#/components/schemas/ACPCommand" }
+        acpCanSteer:
+          type: boolean
+          description: The CLI most recently negotiated ACP v2. An active turn can still require queueing.
         error:
           type: string
           description: Why the engine could not list this provider's models.

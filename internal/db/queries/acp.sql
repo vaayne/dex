@@ -10,16 +10,15 @@ DELETE FROM acp_bindings WHERE session_id = ?;
 -- name: SetAcpSeenInput :execrows
 UPDATE acp_bindings SET seen_input = @seen_input WHERE session_id = @session_id;
 
--- name: SetAcpReport :execrows
-UPDATE acp_bindings SET protocol_version = @protocol_version, usage_json = @usage_json, commands_json = @commands_json
-WHERE session_id = @session_id;
+-- name: SetAcpUsage :execrows
+UPDATE acp_bindings SET usage_json = @usage_json WHERE session_id = @session_id;
 
 -- name: SetAcpInstructionsHash :execrows
 UPDATE acp_bindings SET instructions_hash = @instructions_hash WHERE session_id = @session_id;
 
 -- name: ReplaceAcpSession :execrows
 UPDATE acp_bindings SET external_id = NULL, seen_input = 0, creation_started = 0,
-    protocol_version = 0, usage_json = '', commands_json = '', instructions_hash = ''
+    usage_json = '', instructions_hash = ''
 WHERE session_id = @session_id AND external_id = @external_id;
 
 -- name: ClaimAcpCreation :execrows

@@ -33,7 +33,7 @@ func TestUserSeesAcpDiffsAndUpdatingPlansInLiveAndSavedTranscript(t *testing.T) 
           update '{"sessionUpdate":"plan_update","plan":{"planId":"active","type":"markdown","content":"## Final plan\n- [x] Edit notes"}}'
           update '{"sessionUpdate":"plan_removed","planId":"active"}'`
 			if version == 1 {
-				fixture = acpV1ControlsFixture()
+				fixture = acpV1Fixture()
 				updates = `
           update '{"sessionUpdate":"tool_call","toolCallId":"patch","title":"Change notes","kind":"edit","status":"completed","content":[{"type":"diff","path":"/project/notes.txt","oldText":"original line","newText":"replacement line"}]}'
           update '{"sessionUpdate":"plan","entries":[{"content":"Read notes","priority":"high","status":"completed"},{"content":"Review notes","priority":"medium","status":"pending"}]}'`
@@ -105,46 +105,6 @@ func TestUserSeesAcpDiffsAndUpdatingPlansInLiveAndSavedTranscript(t *testing.T) 
 				}
 			}
 		})
-	}
-}
-
-func TestUserSeesAcpPlanChangesAfterSteer(t *testing.T) {
-	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	fixture := strings.NewReplacer(
-		`        steer-*)`, `        steer-*)
-          update '{"sessionUpdate":"plan_update","plan":{"planId":"same","type":"markdown","content":"Original plan"}}'
-          update '{"sessionUpdate":"plan_update","plan":{"planId":"second","type":"markdown","content":"Plan to remove"}}'`,
-		`          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'`,
-		`          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'
-          update '{"sessionUpdate":"plan_update","plan":{"planId":"same","type":"markdown","content":"Updated plan after steer"}}'
-          update '{"sessionUpdate":"plan_removed","planId":"same"}'
-          update '{"sessionUpdate":"plan_removed","planId":"second"}'`,
-	).Replace(acpSessionCLI)
-	registerAcpFixtureCLI(t, d, "steered-plan-cli", fixture)
-	id := newMachineACPSession(t, d, "", t.TempDir())
-	d.send(t, id, "steer-now")
-	w := d.watch(t, id)
-	w.until(t, "initial CLI plan", func(tr *transcript) bool {
-		return tr.running && lastItem(tr).Text == "Working." && acpToolOfKind(tr.items, "plan").Output == "Original plan"
-	})
-	original := acpToolOfKind(w.tr.items, "plan")
-	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{
-		"id": uuid.NewV7().String(), "text": "change", "mode": "steer",
-	}, nil, http.StatusAccepted)
-	w.until(t, "same CLI handled the steer", answeredWith("steered "))
-	var saved struct {
-		Items []item `json:"items"`
-	}
-	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d/history?before=9007199254740991", id), nil, &saved)
-	for _, items := range [][]item{w.tr.items, saved.Items} {
-		for _, want := range []string{"Updated plan after steer", "Plan removed."} {
-			if !slices.ContainsFunc(items, func(it item) bool {
-				return it.Kind == "tool" && it.Args["kind"] == "plan" && it.ID != original.ID && it.Output == want && it.Status == "done"
-			}) {
-				t.Fatalf("missing completed plan %q in the steered response: %+v", want, items)
-			}
-		}
 	}
 }
 
@@ -243,50 +203,19 @@ func TestUserSendsNativeAcpImagesWithPathFallback(t *testing.T) {
 	}
 }
 
-func TestUserQueuesAnAcpImageInsteadOfSteering(t *testing.T) {
-	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	project := t.TempDir()
-	registerAcpFixtureCLI(t, d, "image-steer-cli", acpImageWireFixture(2))
-	release := holdAcpMCP(t, project)
-	if err := os.Remove(filepath.Join(project, "acp-capture-mcp")); err != nil {
-		t.Fatal(err)
-	}
-	id := newMachineACPSession(t, d, "", project)
-	d.send(t, id, "hold image")
-	w := d.watch(t, id)
-	w.until(t, "CLI can accept a steer", func(tr *transcript) bool {
-		return tr.running && lastItem(tr).Text == "Holding prompt"
-	})
-	pic := d.mustUpload(t, "photo.png", pngImage(t))
-	steer := uuid.NewV7().String()
-	d.must(t, http.MethodPost, sessionPath(id, "messages"), api.MessageInput{
-		Id: steer, Text: "look", Attachments: new([]string{pic.ID}), Mode: new(api.Steer),
-	}, nil, http.StatusAccepted)
-	w.until(t, "image queued", queuedItem(steer))
-	if _, err := fmt.Fprintln(release, "release"); err != nil {
-		t.Fatal(err)
-	}
-	w.until(t, "image ran in a resumed process", answered("loaded: handled prompt"))
-	if blocks := acpImageWire(t, project, "loaded"); len(blocks) != 2 || blocks[1].Type != "image" {
-		t.Fatal("expected a native image after the running turn")
-	}
-}
-
 func acpImageWireFixture(version int) string {
 	fixture := acpSessionCLI
 	switch version {
+	case 0:
+		// ACP v2 must ignore a legacy image flag and a v2 image field of the wrong type.
+		fixture = strings.Replace(fixture, acpFixtureHello, `"protocolVersion":2,"capabilities":{"session":{"prompt":{"image":true},"systemPrompt":{}}},"agentCapabilities":{"promptCapabilities":{"image":true}}`, 1)
 	case 1:
-		fixture = strings.Replace(acpV1ControlsFixture(), `"resume":{}}`, `"resume":{}},"promptCapabilities":{"image":true}`, 1)
+		fixture = strings.Replace(acpV1Fixture(), `"resume":{}}`, `"resume":{}},"promptCapabilities":{"image":true}`, 1)
 	case 2:
 		fixture = strings.Replace(fixture, `"session":{"systemPrompt"`, `"session":{"prompt":{"image":{}},"systemPrompt"`, 1)
 	}
 	finish := `      printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"
       update '{"sessionUpdate":"state_update","state":"running"}'
-      case "$request" in *'"text":"hold image"'*)
-        update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Holding prompt"}}'
-        read -r release < acp-release ;;
-      esac
       update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"'"$phase"': handled prompt"}}'
       update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'`
 	if version == 1 {

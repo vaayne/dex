@@ -2039,7 +2039,7 @@ export const abortSession = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 /**
- * Respond to the active CLI request in a writable top-level Web session.
+ * Respond to the active CLI permission request in a writable top-level Web session.
  */
 export const resolveAcpInteraction = <ThrowOnError extends boolean = false>(options: Options<ResolveAcpInteractionData, ThrowOnError>): RequestResult<ResolveAcpInteractionResponses, ResolveAcpInteractionErrors, ThrowOnError> => (options.client ?? client).post<ResolveAcpInteractionResponses, ResolveAcpInteractionErrors, ThrowOnError>({
     security: [{

@@ -136,8 +136,8 @@ func TestUserListsAcpModelsOnAMachine(t *testing.T) {
 		t.Fatalf("preview models: %+v", listed.Models)
 	}
 	saved := saveMachineACP(t, d, m, input)
-	if saved.AcpModes == nil || !slices.ContainsFunc(*saved.AcpModes, func(mode api.ACPMode) bool { return mode.ID == "auto" }) {
-		t.Fatalf("Machine provider modes: %+v", saved.AcpModes)
+	if saved.RunnerId == nil || *saved.RunnerId != m.envID || saved.Error != nil {
+		t.Fatalf("saved Machine provider: %+v", saved)
 	}
 }
 
@@ -370,24 +370,6 @@ func TestQueuedAcpInputDoesNotUseAProviderFromAnotherRunner(t *testing.T) {
 
 	// Then the follow-up does not run with the new provider's settings.
 	waitACPFailure(t, d, queued, "Local ACP did not run this input.")
-}
-
-func TestUserCannotSendAcpModeMissingOnTheSessionRunner(t *testing.T) {
-	t.Parallel()
-	// Given a Machine CLI that has no mode option in this project.
-	d, m := machineACP(t)
-	project := t.TempDir()
-	if err := os.WriteFile(filepath.Join(project, "acp-default-only"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	id := newMachineACPSession(t, d, m.envID, project)
-	path := fmt.Sprintf("/api/bots/default/sessions/%d/settings", id)
-	d.must(t, http.MethodPatch, path, map[string]string{"acpMode": "auto"}, nil)
-	// The selected mode must be available before Dex sends the prompt.
-	waitACPFailure(t, d, d.send(t, id, "blocked"), `ACP option is not available: mode "auto"`)
-	if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !os.IsNotExist(err) {
-		t.Fatalf("unexpected Machine prompt: %v", err)
-	}
 }
 
 func TestUserSeesOfflineAcpRunnerOnFirstTurn(t *testing.T) {

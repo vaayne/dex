@@ -28,7 +28,7 @@ import {
   listBotsOptions,
   listBotRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { mergeHistory, retryAcpMessage, retryMessage, retryRequest } from "../lib/session-state";
+import { mergeHistory, retryMessage, retryRequest } from "../lib/session-state";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
 import { botModel, findModel } from "../lib/bot";
@@ -380,7 +380,6 @@ function Session({
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
   const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
   const isAcp = Boolean(acpProvider);
-  const canSteer = session.data?.acpCanSteer === true;
 
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
   const modelReady = model.ok || (!isAcp && fallback.ok);
@@ -569,13 +568,8 @@ function Session({
     },
   };
 
-  const cliCommands = acpProvider
-    ? (session.data?.acpCommands ?? acpProvider.acpCommands ?? []).map(({ name, description }) => ({
-        name,
-        help: description,
-        args: "",
-      }))
-    : undefined;
+  const cliCommands = acpProvider?.acpCommands;
+  const cliCompact = cliCommands?.some(({ name }) => name.toLowerCase() === "compact");
 
   const commands: SlashCommand[] = [
     {
@@ -586,16 +580,13 @@ function Session({
       unavailable: empty ? "The context is already empty." : undefined,
       run: (handoff) => clear.submit(handoff),
     },
-    ...(isAcp
-      ? cliCommands?.some(({ name }) => name.toLowerCase() === "compact")
-        ? []
-        : [
-            {
-              ...compactCommand,
-              unavailable: "This CLI does not offer /compact. Use /clear or switch to an API model.",
-            },
-          ]
-      : [compactCommand]),
+    ...(cliCompact
+      ? []
+      : [
+          isAcp
+            ? { ...compactCommand, unavailable: "Use /clear or switch to an API model." }
+            : compactCommand,
+        ]),
   ];
 
   const usage = isAcp ? session.data?.acpUsage : undefined;
@@ -657,19 +648,9 @@ function Session({
   }
 
   function retryText(index: number) {
-    const item = items[index];
-
-    if (item?.kind === "error" && item.retryable !== undefined) {
-      if (failedMessage.current) return;
-
-      const input = retryAcpMessage(items, index);
-
-      if (input) void sendText(input.text, input.attachments ?? []).catch(() => {});
-
-      return;
-    }
-
     if (isAcp) return;
+
+    const item = items[index];
 
     // The run already holds the message, so native continue answers it without a second copy.
     if (item?.kind === "error" && item.failure) {
@@ -803,7 +784,7 @@ function Session({
         }
         files={files}
         running={running}
-        queueOnly={isAcp && !canSteer}
+        queueOnly={isAcp && !acpProvider?.acpCanSteer}
         stoppable={
           isMain
             ? connection === "ready" && running && Boolean(state.runTarget)
@@ -889,9 +870,7 @@ function Session({
           notifications={state.notifications?.entries}
           running={running}
           retry={retryText}
-          canRetry={!readOnly && !reason && !pending}
-          acpOnlyRetry={isAcp}
-          acpRetryBlocked={send.isError}
+          canRetry={!isAcp && !readOnly && !reason && !pending}
           memory={memory}
           queuedActions={readOnly ? undefined : queuedActions}
           messageActions={readOnly ? undefined : messageActions}

@@ -46,9 +46,9 @@ type Options struct {
 	Cwd           string
 	Model         ModelRef
 	ThinkingLevel string
+	AcpMode       string
 	Instructions  string
 	RunnerID      string
-	AcpMode       string
 }
 type Attachment struct {
 	ID       string `json:"id"`

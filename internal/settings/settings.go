@@ -59,23 +59,24 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // Provider is a provider that the user added. API is empty for a pi-ai built-in provider. The API
 // key is write-only: requests send it, responses report only whether one is saved.
 type Provider struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name"`
-	API         string              `json:"api"`
-	BaseURL     string              `json:"baseUrl"`
-	APIKey      string              `json:"apiKey,omitempty"`
-	Command     string              `json:"command,omitempty"`
-	Args        string              `json:"args,omitempty"`
-	AutoApprove bool                `json:"autoApprove,omitzero"`
-	RunnerID    string              `json:"runnerId,omitempty"`
-	KeySet      bool                `json:"keySet"`
-	Models      []string            `json:"models"`
-	ACPModes    []engine.ACPMode    `json:"acpModes,omitempty"`
-	ACPCommands []engine.ACPCommand `json:"acpCommands,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	API         string   `json:"api"`
+	BaseURL     string   `json:"baseUrl"`
+	APIKey      string   `json:"apiKey,omitempty"`
+	Command     string   `json:"command,omitempty"`
+	Args        string   `json:"args,omitempty"`
+	AutoApprove bool     `json:"autoApprove,omitzero"`
+	RunnerID    string   `json:"runnerId,omitempty"`
+	KeySet      bool     `json:"keySet"`
+	Models      []string `json:"models"`
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
-	Error string `json:"error,omitempty"`
+	Error       string              `json:"error,omitempty"`
+	ACPModes    []engine.ACPMode    `json:"acpModes,omitempty"`
+	ACPCommands []engine.ACPCommand `json:"acpCommands,omitempty"`
+	ACPCanSteer bool                `json:"acpCanSteer,omitzero"`
 }
 
 // Service reads and changes settings.
@@ -152,7 +153,8 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	return Provider{
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		Command: r.Command, Args: r.Args, AutoApprove: r.AutoApprove != 0, RunnerID: r.RunnerID,
-		ModelCount: count, Error: msg, ACPModes: s.catalog.ACPModes(r.ID), ACPCommands: s.catalog.ACPCommands(r.ID),
+		ModelCount: count, Error: msg,
+		ACPModes: s.catalog.ACPModes(r.ID), ACPCommands: s.catalog.ACPCommands(r.ID), ACPCanSteer: s.catalog.ACPCanSteer(r.ID),
 	}
 }
 

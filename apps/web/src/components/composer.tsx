@@ -127,8 +127,7 @@ export function Composer({
   placeholder: string;
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
-  /** When present, slash text that Dex does not own goes to the CLI. */
-  cliCommands?: SlashChoice[];
+  cliCommands?: { name: string; description: string }[];
   autoFocus?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
@@ -151,15 +150,18 @@ export function Composer({
   const [hint, setHint] = useState<{ text: string; for: string }>();
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const command = commands || cliCommands ? parseCommand(text) : undefined;
+  const hasCliCommands = !!cliCommands?.length;
+  const command = commands || hasCliCommands ? parseCommand(text) : undefined;
 
-  const menuCommands = [
+  const menuCommands: SlashChoice[] = [
     ...(commands ?? []),
-    ...(cliCommands ?? []).filter((choice) => !findCommand(commands ?? [], choice.name.toLowerCase())),
+    ...(cliCommands ?? [])
+      .filter((choice) => !findCommand(commands ?? [], choice.name.toLowerCase()))
+      .map(({ name, description }) => ({ name, help: description, args: "" })),
   ];
 
   const exact = command && findCommand(menuCommands, command.name);
-  const handlesCommand = command && (!cliCommands || findCommand(commands ?? [], command.name));
+  const handlesCommand = command && (!hasCliCommands || findCommand(commands ?? [], command.name));
   const options = command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
   const highlighted = options[Math.min(active, options.length - 1)];
   const shownHint = hint?.for === text ? hint.text : undefined;
@@ -216,8 +218,7 @@ export function Composer({
     if (await found.run(arg)) onTextChange("");
   }
 
-  // With a CLI, the send button sends a partial name as typed. Only the keyboard and menu complete it.
-  async function send(completes = !cliCommands) {
+  async function send(completes = !hasCliCommands) {
     if (completes && !exact && highlighted) return complete(highlighted);
 
     if (command && handlesCommand) {

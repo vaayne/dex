@@ -30,7 +30,7 @@ type AcpTarget struct {
 	RunnerID      string   `json:"runnerId"`
 	Cwd           string   `json:"cwd"`
 	ThinkingLevel string   `json:"thinkingLevel"`
-	Mode          string   `json:"mode"`
+	Mode          string   `json:"mode,omitempty"`
 	Instructions  string   `json:"instructions,omitempty"`
 }
 
@@ -153,7 +153,7 @@ func isAcpModel(model *ai.Model) bool {
 
 func rejectAcpRequest(model *ai.Model) *ai.AssistantMessageEventStream {
 	response := newAcpResponse(model)
-	response.finish("No eligible ACP input was found.", "")
+	response.finish("No eligible ACP input was found.")
 	return response.stream
 }
 
@@ -209,7 +209,7 @@ func (r *acpRun) advance() (AcpRequest, bool) {
 			prior.tool(r.taskID, AcpToolUpdate{ID: id.id, plan: id.plan, Status: "completed"})
 		}
 	}
-	prior.finish("", "")
+	prior.finish("")
 	r.response = newAcpResponse(nil)
 	select {
 	case s := <-r.next:
@@ -221,6 +221,8 @@ func (r *acpRun) advance() (AcpRequest, bool) {
 		}
 		r.attach(s)
 		return s.request, true
+	case <-r.ctx.Done():
+		return AcpRequest{}, false
 	case <-time.After(acpNextWait):
 		r.cancel()
 		return AcpRequest{}, false
@@ -247,7 +249,7 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 	a.Catalog.mu.Lock()
 	defer a.Catalog.mu.Unlock()
 	if a.Catalog.closed || ctx.Err() != nil {
-		response.finish("The ACP request ended before Dex sent a prompt.", "")
+		response.finish("The ACP request ended before Dex sent a prompt.")
 		return response.stream
 	}
 	// Catalog.Close joins this work so process cleanup and the final receipt can still use storage.
@@ -262,12 +264,10 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 		defer cancel()
 		run := &acpRun{ctx: runCtx, cancel: cancel, next: make(chan acpSegment)}
 		run.attach(segment)
-		var retryInputID string
 		answer, failure := a.config.AcpTurn(runCtx, ticket.request, AcpStream{
-			OnSafeFailure: func() { retryInputID = ticket.request.RequestID },
-			OnText:        func(delta string) { run.response.chunk(delta, false) },
-			OnThinking:    func(delta string) { run.response.chunk(delta, true) },
-			OnTool:        func(update AcpToolUpdate) { run.response.tool(run.taskID, update) },
+			OnText:     func(delta string) { run.response.chunk(delta, false) },
+			OnThinking: func(delta string) { run.response.chunk(delta, true) },
+			OnTool:     func(update AcpToolUpdate) { run.response.tool(run.taskID, update) },
 			Next: func(id string) (AcpRequest, bool) {
 				a.acpRuns.Store(id, run)
 				defer a.acpRuns.Delete(id)
@@ -280,7 +280,7 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 		if failure == "" && answer != "" && !response.hasText {
 			response.chunk(answer, false)
 		}
-		response.finish(failure, retryInputID)
+		response.finish(failure)
 	})
 	return response.stream
 }
@@ -370,7 +370,7 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 		return
 	}
 	if update.plan && !exists && update.Output == nil {
-		// A removal can be the first update after a steer or resume.
+		// A removal can be the first update after a resume.
 		update.Output = new("Plan removed.")
 	}
 	call := ai.ToolCall{ID: id, Namespace: acpToolNamespace}
@@ -427,18 +427,12 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 	_ = r.stream.Push(ai.ToolCallEndEvent{ContentIndex: index, ToolCall: call, Partial: &r.msg})
 }
 
-const acpPreInsertion = "dex.acp.pre_insertion"
-
-func (r *acpResponse) finish(failure, retryInputID string) {
+func (r *acpResponse) finish(failure string) {
 	r.endBlock()
 	// PiG starts a tool round only for StopReasonToolUse. These blocks are
 	// records of calls owned by the CLI, never requests for Dex to run them.
 	if failure != "" {
 		r.msg.StopReason, r.msg.ErrorMessage = ai.StopReasonError, failure
-		if retryInputID != "" {
-			// The native assistant entry keeps the proof with the input it applies to.
-			r.msg.RawStopReason, r.msg.ResponseID = acpPreInsertion, retryInputID
-		}
 		_ = r.stream.Push(ai.ErrorEvent{Reason: r.msg.StopReason, Error: &r.msg})
 	} else {
 		r.msg.StopReason = ai.StopReasonStop

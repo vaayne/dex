@@ -47,7 +47,7 @@ func TestUserRetriesWithContextAfterAcpConfigFailure(t *testing.T) {
 	w.until(t, "first reply", answered("new: earlier"))
 	d.waitSettled(t, c.Id)
 
-	// When a new project causes a replacement and the selected model or mode is no longer offered.
+	// When a new project causes a replacement and the selected model is no longer offered.
 	project = t.TempDir()
 	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
 	marker := filepath.Join(project, "acp-default-only")
@@ -59,14 +59,12 @@ func TestUserRetriesWithContextAfterAcpConfigFailure(t *testing.T) {
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "default", "acpMode": "retired-mode"}, nil)
-	waitACPFailure(t, d, d.send(t, c.Id, "unavailable mode"), `ACP option is not available: mode "retired-mode"`)
 	if _, err := os.Stat(filepath.Join(project, "acp-prompts")); !os.IsNotExist(err) {
 		t.Fatalf("CLI received a prompt before settings passed: %v", err)
 	}
 
 	// Then the valid retry still receives earlier context. An unavailable thought level is ignored.
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"acpMode": "default", "thinkingLevel": "medium"}, nil)
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "default", "thinkingLevel": "medium"}, nil)
 	d.send(t, c.Id, "try again")
 	w.until(t, "retry with history", answeredWith("Assistant: new: earlier"))
 	if last := lastItem(&w.tr); !strings.HasPrefix(last.Text, "new: Context from earlier") || !strings.HasSuffix(last.Text, "User message:\ntry again") {
@@ -86,7 +84,7 @@ func TestUserUsesAcpDefaultWithoutAConfigOption(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.send(t, c.Id, "choices")
-	d.watch(t, c.Id).until(t, "default model without an exposed option", answered("new: default low default"))
+	d.watch(t, c.Id).until(t, "default model without an exposed option", answered("new: default low"))
 }
 
 func TestUserDoesNotReplayAnUnconfirmedAcpPrompt(t *testing.T) {
@@ -169,10 +167,10 @@ func TestUserContinuesAnAcpChildWithItsAPIToolScope(t *testing.T) {
 func TestUserKeepsQueuedAcpTargetsWhenChangingSettings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, provider, model, mode, answer string
+		name, provider, model, answer string
 	}{
-		{"model-and-mode", acpProviderID, "model-b", "auto", "loaded: model-b low auto"},
-		{"provider", "fixture-acp-b", "model-b", "auto", "Assistant: loaded: model-a low default"},
+		{"model", acpProviderID, "model-b", "loaded: model-b low"},
+		{"provider", "fixture-acp-b", "model-b", "Assistant: loaded: model-a low"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -190,7 +188,7 @@ func TestUserKeepsQueuedAcpTargetsWhenChangingSettings(t *testing.T) {
 			path := newAcpSession(t, d, project)
 			var c api.Session
 			d.must(t, http.MethodGet, path, nil, &c)
-			d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "model-a", "acpMode": "default"}, nil)
+			d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "model-a"}, nil)
 			gate := filepath.Join(project, "acp-release")
 			if err := syscall.Mkfifo(gate, 0o600); err != nil {
 				t.Fatal(err)
@@ -207,7 +205,7 @@ func TestUserKeepsQueuedAcpTargetsWhenChangingSettings(t *testing.T) {
 			w.until(t, "native follow-up", queuedItem(queued))
 
 			// When settings change and the user sends another message.
-			d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": tc.provider, "modelId": tc.model, "acpMode": tc.mode}, nil)
+			d.must(t, http.MethodPatch, path+"/settings", map[string]string{"provider": tc.provider, "modelId": tc.model}, nil)
 			third := d.send(t, c.Id, "choices")
 			q := sqlc.New(sessionDB(t, d))
 			if r, err := q.GetSubmission(t.Context(), third); err != nil || r.AdmittedAt.Valid {
@@ -220,7 +218,7 @@ func TestUserKeepsQueuedAcpTargetsWhenChangingSettings(t *testing.T) {
 			// Then the running and queued requests keep their options, and the third uses the new target.
 			w.until(t, "new target reply", answeredWith(tc.answer))
 			d.waitSettled(t, c.Id)
-			for id, want := range map[string]string{first: "new: hold-first", queued: "loaded: model-a low default"} {
+			for id, want := range map[string]string{first: "new: hold-first", queued: "loaded: model-a low"} {
 				r, err := q.GetSubmission(t.Context(), id)
 				if err != nil || r.Answer.String != want {
 					t.Fatalf("input changed target: %+v, %v", r, err)
@@ -346,21 +344,14 @@ func TestUserSwitchesAcpToAPIAndBack(t *testing.T) {
 	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusAccepted)
 	w.until(t, "API compact is available", compaction("nothing"))
 
-	// Then the original CLI session needs the missed API context before it can run a command.
-	if err := os.WriteFile(filepath.Join(project, "acp-commands"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Then the original CLI session receives the missed API context.
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
 	d.must(t, http.MethodGet, path, nil, &c)
 	if c.AcpHandoff != nil && *c.AcpHandoff {
 		t.Fatal("the original CLI session is still available")
 	}
-	waitACPFailure(t, d, d.send(t, c.Id, "/usage"), "Send a normal message first, then run /usage. The CLI must first receive the earlier messages.")
-	if log := readAcpInputs(t, project); len(log) != 2 {
-		t.Fatalf("the refused command reached the CLI: %+v", log)
-	}
 	d.send(t, c.Id, "back to ACP")
-	w.until(t, "original CLI gets only the missed context", answered("loaded: Context from earlier in this Dex session:\nUser: API question\nAssistant: API reply\nUser: /usage\n\nUser message:\nback to ACP"))
+	w.until(t, "original CLI gets only the missed context", answered("loaded: Context from earlier in this Dex session:\nUser: API question\nAssistant: API reply\n\nUser message:\nback to ACP"))
 	d.send(t, c.Id, "no more missed history")
 	w.until(t, "missed context was sent once", answered("loaded: no more missed history"))
 }

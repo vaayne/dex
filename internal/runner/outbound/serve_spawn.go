@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/recally-io/dex/internal/acpproc"
@@ -56,16 +55,14 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	dirs := acpproc.ExecutablePath(m.path, cwd)
-	program, err := acpproc.FindProgram(params.Command, dirs)
+	program, environment, err := acpproc.ResolveProgram(params.Command, acpproc.ExecutablePath(m.path, cwd), func(key string) (string, bool) {
+		if key == "HOME" {
+			return m.home, true
+		}
+		return os.LookupEnv(key)
+	})
 	if err != nil {
 		return SpawnResult{}, fmt.Errorf("cannot find the ACP executable: %w", err)
-	}
-	environment := []string{"HOME=" + m.home, "PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
-	for _, key := range []string{"TMPDIR", "USER", "LOGNAME", "LANG"} {
-		if value, ok := os.LookupEnv(key); ok {
-			environment = append(environment, key+"="+value)
-		}
 	}
 	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment})
 	if err != nil {

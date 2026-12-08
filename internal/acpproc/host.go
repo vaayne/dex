@@ -50,6 +50,22 @@ var machineID = sync.OnceValue(func() string {
 	return ""
 })
 
+// ResolveProgram finds the executable and builds the environment for its process.
+// dirs must come from ExecutablePath. lookup supplies the host-specific values.
+func ResolveProgram(command string, dirs []string, lookup func(string) (string, bool)) (string, []string, error) {
+	program, err := FindProgram(command, dirs)
+	if err != nil {
+		return "", nil, err
+	}
+	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
+	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
+		if value, ok := lookup(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return program, env, nil
+}
+
 func ExecutablePath(path, cwd string) []string {
 	var dirs []string
 	for _, dir := range filepath.SplitList(path) {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -52,51 +51,87 @@ func (c *Catalog) IsACP(providerID string) bool {
 	return p != nil && p.settings.API == "acp"
 }
 
+// ACPMode is an execution mode listed by a CLI.
+type ACPMode struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
 type acpDiscovery struct {
-	acpCapabilities
 	modes    []ACPMode
 	commands []ACPCommand
+	canSteer bool
 }
 
-// ACPProtocolVersion returns the version found by discovery, or zero if not known.
-func (c *Catalog) ACPProtocolVersion(providerID string) int {
-	return c.acpDiscovery(providerID).protocolVersion
-}
-
-// ACPModes returns the modes from the current provider's completed discovery.
-func (c *Catalog) ACPModes(providerID string) []ACPMode {
-	return slices.Clone(c.acpDiscovery(providerID).modes)
-}
-
-// ACPCommands returns the slash commands from the current provider's completed discovery.
-func (c *Catalog) ACPCommands(providerID string) []ACPCommand {
-	return slices.Clone(c.acpDiscovery(providerID).commands)
-}
-
-func (c *Catalog) acpDiscovery(providerID string) acpDiscovery {
+func (c *Catalog) acpRuntime(providerID string) acpDiscovery {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	p := c.custom[providerID]
-	if p != nil && p.settings.API == "acp" {
-		select {
-		case <-p.discovery.done:
-			if report := p.acp.Load(); report != nil && p.discovery.err == nil && p.discovery.failures[providerID] == "" {
-				return *report
-			}
-		default:
+	if r := c.custom[providerID]; r != nil {
+		if state := r.acp.Load(); state != nil {
+			return *state
 		}
 	}
 	return acpDiscovery{}
+}
+
+// ACPModes returns a copy of the last mode list reported by the provider.
+func (c *Catalog) ACPModes(providerID string) []ACPMode {
+	return slices.Clone(c.acpRuntime(providerID).modes)
+}
+
+// ACPCommands returns a copy of the last command list reported by the provider.
+func (c *Catalog) ACPCommands(providerID string) []ACPCommand {
+	return slices.Clone(c.acpRuntime(providerID).commands)
+}
+
+// ACPCanSteer reports whether the provider most recently negotiated ACP v2.
+func (c *Catalog) ACPCanSteer(providerID string) bool {
+	return c.acpRuntime(providerID).canSteer
+}
+
+// UpdateACPRuntime updates the in-memory view. An omitted list keeps the last list.
+func (c *Catalog) UpdateACPRuntime(providerID string, canSteer bool, modes []ACPMode, commands []ACPCommand) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.custom[providerID]
+	if r == nil || r.settings.API != "acp" {
+		return false
+	}
+	for {
+		prior := r.acp.Load()
+		var next acpDiscovery
+		if prior != nil {
+			next = *prior
+		}
+		if next.canSteer == canSteer && (modes == nil || slices.Equal(next.modes, modes)) &&
+			(commands == nil || slices.Equal(next.commands, commands)) {
+			return false
+		}
+		next.canSteer = canSteer
+		if modes != nil {
+			next.modes = slices.Clone(modes)
+		}
+		if commands != nil {
+			next.commands = slices.Clone(commands)
+		}
+		if r.acp.CompareAndSwap(prior, &next) {
+			return true
+		}
+	}
 }
 
 func streamACP(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
 	return rejectAcpRequest(model), nil
 }
 
-func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, acpDiscovery, error) {
+func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings, registration *providerRegistration) ([]*ai.Model, error) {
 	session, err := c.probeACP(ctx, p)
 	if err != nil {
-		return nil, acpDiscovery{}, err
+		return nil, err
+	}
+	if registration != nil {
+		registration.acp.Store(&acpDiscovery{canSteer: !session.v1, modes: session.config.acpModes(session.v1), commands: session.commands})
 	}
 	var models []*ai.Model
 	addModel := func(id, name string) {
@@ -132,16 +167,11 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 			m.ThinkingLevelMap = levels
 		}
 	}
-	var modes []ACPMode
-	for opt := range session.config.option("mode", session.v1).choices {
-		modes = append(modes, ACPMode{ID: opt.Value, Name: cmp.Or(opt.Name, opt.Value), Description: opt.Description})
-	}
-	return models, acpDiscovery{acpCapabilities: session.acpCapabilities, modes: modes, commands: session.commands}, nil
+	return models, nil
 }
 
 type acpProbe struct {
-	acpCapabilities
-	ID       string
+	v1       bool
 	config   acpConfigState
 	commands []ACPCommand
 }
@@ -167,7 +197,7 @@ func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpP
 	}
 
 	path := c.localAcpPath(ctx)
-	program, err := acpproc.FindProgram(settings.Command, path)
+	program, env, err := acpproc.ResolveProgram(settings.Command, path, os.LookupEnv)
 	if err != nil {
 		return acpProbe{}, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
 	}
@@ -177,12 +207,6 @@ func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpP
 	}
 	defer os.RemoveAll(cwd)
 
-	env := []string{"PATH=" + strings.Join(path, string(os.PathListSeparator))}
-	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "TMPDIR"} {
-		if value, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+value)
-		}
-	}
 	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the host"))
 	defer cancel()
 	return probeAcpSession(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Args: settings.Args, Cwd: cwd}, false)
@@ -223,11 +247,6 @@ func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBindi
 		}
 		return session, &privateError{message: acpFailure(err, "invalid ACP initialize response; check the CLI and its login on "+host), cause: err}
 	}
-	p.onMetadata = func(update AcpMetadata) {
-		if update.Commands != nil {
-			session.commands = update.Commands
-		}
-	}
 	err = p.callSession(2, "session/new", map[string]any{"cwd": binding.Cwd, "mcpServers": []any{}})
 	switch {
 	case errors.Is(err, errAcpPermission):
@@ -241,18 +260,5 @@ func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBindi
 	case err != nil:
 		return session, &privateError{message: "Could not open an ACP session for model discovery. Check the CLI on " + cliHost + ".", cause: err}
 	}
-	if session.commands == nil {
-		// Cancel the probe process to interrupt the read if no list arrives in time.
-		timedOut := make(chan struct{})
-		timer := time.AfterFunc(500*time.Millisecond, func() {
-			cancel()
-			close(timedOut)
-		})
-		_ = p.receive(0, nil, func(acpNotification, bool) bool { return session.commands != nil })
-		if !timer.Stop() {
-			<-timedOut
-		}
-	}
-	session.ID, session.acpCapabilities, session.config = p.sessionID, p.acpCapabilities, p.config
-	return session, nil
+	return acpProbe{v1: p.v1, config: p.config, commands: p.commands}, nil
 }
