@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json/v2"
 	"strings"
 	"unicode"
 )
@@ -24,17 +25,55 @@ type ACPUsage struct {
 	Cost *ACPCost `json:"cost,omitzero"`
 }
 
-// AcpMetadata contains reports for one CLI session. A nil field leaves the prior report intact.
+// AcpMetadata contains partial reports for one CLI session.
 type AcpMetadata struct {
-	Usage    *ACPUsage
-	Commands []ACPCommand
+	ProtocolVersion int
+	ImagePrompt     bool
+	Usage           *ACPUsage
+	Commands        []ACPCommand
+	Config          *AcpCurrentConfig
+	costReported    bool
+}
+
+// AcpCurrentConfig reports the CLI's current model and mode, not the saved Dex choices.
+type AcpCurrentConfig struct {
+	ModelID string
+	Mode    string
+}
+
+// Merge applies fields that the CLI reported. An omitted cost keeps the last known cost.
+func (m *AcpMetadata) Merge(update AcpMetadata) {
+	if update.ProtocolVersion != 0 {
+		m.ProtocolVersion, m.ImagePrompt = update.ProtocolVersion, update.ImagePrompt
+	}
+	if update.Usage != nil {
+		usage := *update.Usage
+		if !update.costReported && usage.Cost == nil && m.Usage != nil {
+			usage.Cost = m.Usage.Cost
+		}
+		m.Usage = &usage
+		m.costReported = m.costReported || update.costReported
+	}
+	if update.Commands != nil {
+		m.Commands = update.Commands
+	}
+	if update.Config != nil {
+		m.Config = update.Config
+	}
 }
 
 func (u acpNotification) metadata() AcpMetadata {
 	switch u.Type {
 	case "usage_update":
 		if u.Size > 0 && u.Used >= 0 {
-			return AcpMetadata{Usage: &u.ACPUsage}
+			report := AcpMetadata{Usage: &u.ACPUsage}
+			if len(u.Cost) != 0 {
+				var cost *ACPCost
+				if json.Unmarshal(u.Cost, &cost) == nil {
+					report.Usage.Cost, report.costReported = cost, true
+				}
+			}
+			return report
 		}
 	case "available_commands_update":
 		if u.Commands != nil {

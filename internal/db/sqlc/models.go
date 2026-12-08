@@ -20,15 +20,19 @@ type AcpAttempt struct {
 }
 
 type AcpBinding struct {
-	SessionID       int64          `json:"session_id"`
-	ProviderID      string         `json:"provider_id"`
-	HostKey         string         `json:"host_key"`
-	CreationStarted int64          `json:"creation_started"`
-	ExternalID      sql.NullString `json:"external_id"`
-	ProcessGroup    int64          `json:"process_group"`
-	RunnerID        string         `json:"runner_id"`
-	Cwd             string         `json:"cwd"`
-	SeenInput       int64          `json:"seen_input"`
+	SessionID        int64          `json:"session_id"`
+	ProviderID       string         `json:"provider_id"`
+	HostKey          string         `json:"host_key"`
+	CreationStarted  int64          `json:"creation_started"`
+	ExternalID       sql.NullString `json:"external_id"`
+	ProcessGroup     int64          `json:"process_group"`
+	RunnerID         string         `json:"runner_id"`
+	Cwd              string         `json:"cwd"`
+	SeenInput        int64          `json:"seen_input"`
+	ProtocolVersion  int64          `json:"protocol_version"`
+	UsageJson        string         `json:"usage_json"`
+	CommandsJson     string         `json:"commands_json"`
+	InstructionsHash string         `json:"instructions_hash"`
 }
 
 type Automation struct {

@@ -33,7 +33,11 @@ func TestUserStartsACPOnAnOutboundMachine(t *testing.T) {
 	if result, err := proc.Wait(); err != nil || !result.GroupGone || result.ExitCode != 7 {
 		t.Fatalf("spawn returned %+v, %v", result, err)
 	}
-	params := outbound.SpawnParams{Command: "/bin/true", Cwd: t.TempDir()}
+	command, err := exec.LookPath("true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := outbound.SpawnParams{Command: command, Cwd: t.TempDir()}
 	if proc, err := client.Spawn(ctx, params); proc != nil || err == nil || !strings.Contains(err.Error(), "update the Dex server") {
 		t.Fatalf("Spawn without arguments set: %v, %v", proc, err)
 	}

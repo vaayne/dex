@@ -145,9 +145,11 @@ for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
 including on the first turn. Dex sends the prompt only when the CLI session is
 `idle`. With ACP v1, Dex uses `session/new` options on the first turn. It calls
 `session/resume` on later turns if the CLI supports it. Otherwise Dex calls
-`session/load`. Dex ignores history replay. If the response has no configuration
-options, Dex uses the last configuration update for that session. ACP v1
-requires the CLI to finish history replay before it responds. If it sends
+`session/load`. Dex ignores history replay. Dex accepts configuration and
+current-mode updates during setup and during a prompt. ACP v2 resume replaces
+the configuration options. If the response omits them, Dex uses notifications
+from that resume, if any.
+ACP v1 requires the CLI to finish history replay before it responds. If it sends
 history after that response, Dex cannot distinguish late history from new turn
 output.
 After Stop, a failed prompt, a disconnect, or a restart, the next new message
@@ -156,10 +158,12 @@ missed as context for the new message. Dex records the input just before it
 sends the prompt. If ACP v2 rejects the prompt without inserting it, Dex restores
 the earlier input record.
 
-If the CLI rejects resume or load for a reason other than login, Dex makes one
-replacement session with the full handoff before it sends the prompt. If the
-CLI is busy or its process ends during resume, Dex reports the failure and
-replaces the session on the next message. If the CLI requires login, log in on
+If an ACP v2 CLI reports that the session does not exist, Dex makes one
+replacement with the full handoff. Other resume RPC errors leave the CLI
+binding intact. On ACP v1, Dex also replaces the session when the CLI rejects
+resume or load for reasons other than login. If the CLI is busy or its
+process ends during resume, Dex reports the failure and can replace the
+session on the next message. If the CLI requires login, log in on
 its Runner first. An offline Machine blocks its ACP turns.
 
 After the upgrade to input records, each existing binding gets one replacement
@@ -175,8 +179,11 @@ that switches between ACP providers or between ACP and an API model waits for
 native work to end. One follow-up can wait in the native queue while the CLI
 runs. If the selected model or mode is not available to the CLI, Dex does not
 send the prompt.
-A CLI without a model option can use the `default` model.
-An unavailable thinking level does not block the prompt.
+If ACP v1 configuration options omit the model or mode, Dex uses the
+corresponding legacy `models` or `modes` list. Dex uses `session/set_model`
+or `session/set_mode` for choices from those lists. A CLI without a model
+option can use the `default` model. An unavailable thinking level does not
+block the prompt.
 
 A new provider, host, project, or context boundary can start a new CLI
 session. Dex sends up to 64 KiB of earlier context with the next message.
@@ -193,9 +200,15 @@ its case and trims spaces at the start and end. The CLI can have its own
 message first, then run the CLI command.
 
 If the CLI reports context use, the composer shows the used and total tokens
-and the cost, if available. Dex updates these values after each turn. The
-report stays in memory for the current CLI session. It does not survive a
-restart or a replacement of that CLI session.
+and the cost, if available. Dex saves the latest use, cost, commands, and
+negotiated protocol version (1 or 2) with the CLI binding. These reports survive
+a Dex restart. A usage update that omits cost keeps the last cost. An explicit
+`null` clears it. If Dex has no command report, it uses the provider's
+discovery list. An explicitly empty list suppresses discovery. On ACP v2,
+resume replaces the command list. Dex uses the response list when present.
+If the response omits the list, Dex uses notifications from that resume, if
+any. Otherwise it records an empty list. Dex discards the reports when it
+replaces the CLI session.
 
 Dex saves the CLI process group before it sends requests. On a Machine, Dex
 keeps the group record if the agent cannot confirm that the group is gone. Dex
@@ -236,7 +249,9 @@ it to the CLI.
 These messages stay in the queue: messages to ACP v1 CLIs, child Sessions, and
 turns that did not start from Web, slash commands, and messages with a
 different model, mode, or project. A message also waits if another message is
-in the queue or if the CLI did not start its work. Claude can move a running
+in the queue or if the CLI did not start its work. If the CLI changes away
+from the requested model or mode during a turn, later messages wait in the
+queue until that turn ends. Claude can move a running
 command to the background when it gets the message. The command ends with the
 turn if Claude does not wait for it.
 
@@ -272,16 +287,31 @@ The transcript shows these calls as Dex tools, with a card for each child
 Session. It ignores the call title, which can hold any text. A different MCP
 server with the name `dex` gets the same labels.
 
-Dex appends the Bot instructions and a note to the Claude Code preset. The note
-states these limits. With Dex tools, it also asks for one short sentence when a
-session result or a wake has no new information for the user. It does not add project `AGENTS.md` or other Dex prompt sections.
-Dex saves the Bot instructions with the input at admission. Changed
-instructions apply when a new CLI session starts. Resuming an existing CLI
-session does not replace its instructions. Claude keeps its own settings and
-its built-in file, shell, and search tools.
+Dex saves the Bot instructions with the input at admission. If an ACP v2 CLI
+advertises `capabilities.session.systemPrompt`, Dex appends the instructions
+and any applicable tool note with the top-level `systemPrompt` field on
+`session/new` and `session/resume`. With Dex tools, the Claude note also asks
+for one short sentence when a session result or a wake has no new information
+for the user. If the Bot instructions are cleared and there is no tool note,
+Dex tells the CLI on resume that the previous Bot instructions no longer apply.
+Claude's tool deny list stays in its `_meta` options. Dex does not add project
+`AGENTS.md` or other Dex prompt sections.
+
+For a CLI without native system prompts, Dex puts the instructions before the
+first normal user message of the CLI session. Dex puts changed instructions
+before the next normal user message only once. It never adds the instructions
+to a slash command. Dex records delivery after ACP v2 confirms insertion, or
+after a complete prompt write on ACP v1. A rejected ACP v2 prompt does not
+record delivery.
+
+Dex detects image support from `capabilities.session.prompt.image` on ACP v2
+and `agentCapabilities.promptCapabilities.image` on ACP v1. Dex still sends
+attachments as paths.
 
 A CLI on the Local Runner or on a Machine can call Dex tools during its turn.
-Dex gives the CLI a `dex` MCP server. Claude can call its tools as `mcp__dex__<tool>`.
+Dex supplies the `dex` MCP server and tells the model about these tools only
+when the bridge is available. On ACP v2, the CLI must also advertise
+`capabilities.session.mcp.stdio`. Claude can call the tools as `mcp__dex__<tool>`.
 A Machine needs a version of `dex-agent` that reports its bridge command and URL.
 Dex starts with the Bot's native default extensions and applies the additions
 and removals for the input. Only tools with an ACP registration are available.
