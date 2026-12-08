@@ -18,26 +18,6 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-func (s *workspaceShell) botName(id string) string {
-	for _, b := range s.store.bots.Get() {
-		if b.ID == id {
-			return cmp.Or(b.Name, b.ID)
-		}
-	}
-	return id
-}
-
-func (s *workspaceShell) botPicker(cx *core.Scope, value func() string, change func(string)) core.Node {
-	return ui.Select[string]{Placeholder: locales.ChooseBot(cx), Value: value, OnChange: change,
-		Style: core.Style{Width: core.Pt(150), MinWidth: core.Pt(110), MaxWidth: core.Pt(160)}, OptionsFunc: func() []ui.Option[string] {
-			var options []ui.Option[string]
-			for _, bot := range s.store.bots.Get() {
-				options = append(options, ui.Option[string]{Value: bot.ID, Label: cmp.Or(bot.Name, bot.ID)})
-			}
-			return options
-		}}
-}
-
 func (s *workspaceShell) createBotButton(cx *core.Scope) ui.Button {
 	return ui.Button{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Variant: ui.ButtonGhost, OnPress: func() { s.createBot.Set(true) }}
 }
@@ -259,7 +239,7 @@ func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int6
 		return id, nil
 	}
 	for before := snapshot.HistoryBefore; before > 0; {
-		page, err := s.client.history(ctx, path, transcriptCursor{items: before})
+		page, err := s.client.history(ctx, path, before)
 		if err != nil {
 			return 0, err
 		}

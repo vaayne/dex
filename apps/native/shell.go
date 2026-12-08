@@ -13,15 +13,13 @@ import (
 )
 
 type workspaceShell struct {
-	scope                                                               *core.Scope
+	syncWebRoute                                                        func(nativeRoute)
+	showTabBar                                                          func() bool
+	webOverlayOpen                                                      *core.Signal[bool]
 	activeRoute                                                         func() nativeRoute
 	createBot                                                           *core.Signal[bool]
-	chatDrafts                                                          map[nativeRoute]*chatDraft
-	sharedTick                                                          *core.Signal[int]
-	webSelection                                                        *core.Signal[uint64]
 	artifactAction                                                      viewAction
 	artifactsBot, chatSessionName                                       *core.Signal[string]
-	shareBot                                                            string
 	store                                                               *workspaceStore
 	client                                                              *workspaceClient
 	host                                                                *workspaceHost
@@ -54,7 +52,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		}
 		return cmp.Or(r.botID, locales.MainChat(cx))
 	case routeWeb:
-		path, _, _ := strings.Cut(r.webPath, "?")
+		path, _, _ := strings.Cut(r.path(), "?")
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
 		}
@@ -77,20 +75,28 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: children}
 }
 
-func (s *workspaceShell) chatActions(cx *core.Scope, botID string, compact bool) []core.Node {
+func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, compact bool) []core.Node {
+	botID := r.botID
 	if botID == "" {
 		return nil
 	}
 	sessions := ui.Button{TestID: "open-sessions", Label: locales.Sessions(cx), Icon: lucide.MessagesSquare, Variant: ui.ButtonGhost,
 		OnPress: func() { s.open(nativeRoute{kind: routeSessions, botID: botID}) }}
 	if !compact {
-		sessions.TextFunc = func() string { return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx)) }
+		sessions.TextFunc = func() string { return cmp.Or(s.chatLabel(cx, r), locales.Sessions(cx)) }
 		sessions.TextStyle = core.Style{MaxWidth: core.Pt(180), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}
 	}
 	return []core.Node{sessions,
 		ui.Button{Label: locales.Artifacts(cx), Icon: lucide.FolderOpen, Variant: ui.ButtonGhost, OnPress: func() { s.artifactsBot.Set(botID) }},
 		s.botMenu(cx, botID),
 	}
+}
+
+func (s *workspaceShell) chatLabel(cx *core.Scope, r nativeRoute) string {
+	if r.sessionID == 0 {
+		return locales.MainChat(cx)
+	}
+	return s.chatSessionName.Get()
 }
 
 func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {
@@ -109,26 +115,14 @@ func (s *workspaceShell) page(cx *core.Scope, route nativeRoute) core.Node {
 	switch route.kind {
 	case routeBots:
 		return s.bots()
-	case routeChat:
-		return s.chat(cx, route)
 	case routeSessions:
 		return s.sessions(cx, route.botID)
-	case routeBoard:
-		return s.board(cx, route.botID)
-	case routeTask:
-		return s.taskDetail(cx, route.taskKey)
 	case routeSettingsIndex:
 		return s.settings(cx)
-	case routeWeb:
+	case routeChat, routeBoard, routeTask, routeWeb:
 		return nil
 	}
 	return nil
-}
-
-func (s *workspaceShell) selectWeb(route nativeRoute) {
-	if route.isWeb() {
-		s.webSelection.Update(func(revision uint64) uint64 { return revision + 1 })
-	}
 }
 
 func (s *workspaceShell) defaultBot() string {
@@ -150,8 +144,8 @@ func (s *workspaceShell) routeShares() {
 	}
 	active := s.activeRoute()
 	bot := active.botID
-	if bot == "" && active.isWeb() {
-		if rest, ok := strings.CutPrefix(active.webPath, "/b/"); ok {
+	if bot == "" {
+		if rest, ok := strings.CutPrefix(active.path(), "/b/"); ok {
 			bot, _, _ = strings.Cut(rest, "/")
 		}
 	}
@@ -161,12 +155,29 @@ func (s *workspaceShell) routeShares() {
 	if bot == "" {
 		return
 	}
-	next := nativeRoute{kind: routeChat, botID: bot}
-	s.shareBot = bot
-	if active != next {
+	var navigate bool
+	for i := range s.host.shares {
+		if s.host.shares[i].BotID == "" {
+			s.host.shares[i].BotID = bot
+			navigate = true
+		}
+	}
+	if next := (nativeRoute{kind: routeChat, botID: bot}); navigate && active != next {
 		s.open(next)
 	}
-	s.sharedTick.Update(func(i int) int { return i + 1 })
+	s.deliverShares()
+}
+
+func (s *workspaceShell) deliverShares() {
+	h := s.host
+	if !h.ready || h.send == nil {
+		return
+	}
+	for len(h.shares) > 0 && h.shares[0].BotID != "" {
+		h.send("dex-native-share", h.shares[0])
+		h.shares[0] = sharedDraft{}
+		h.shares = h.shares[1:]
+	}
 }
 
 func routeForQuestion(session api.BoardAttentionSession) nativeRoute {

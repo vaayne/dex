@@ -81,19 +81,42 @@ function EmbeddedShell() {
   useChangeStream();
   useSystemTheme(true);
   const router = useRouter();
+  const location = useRouterState({ select: (state) => state.location });
+  const overlayOpen = useNativeOverlayCount() > 0;
+
+  const reportReadyState = useEffectEvent(() => {
+    postNativeHost({ op: "embeddedRoute", route: location.href });
+    postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
+  });
+
+  const receiveShare = useEffectEvent((share: NativeShare) => {
+    const routeBot = /^\/b\/([\w-]+)/.exec(location.pathname)?.[1];
+    putMainSessionDraft(share.botId ?? routeBot ?? "default", share.text, share.files);
+  });
+
   useEffect(() => {
     const unblock = router.history.block({
       blockerFn: ({ nextLocation }) => handoffNativeRoute(nextLocation.pathname, nextLocation.href),
       enableBeforeUnload: false,
     });
 
-    const disconnect = listenToEmbeddedShell((href) => void router.navigate({ href, replace: true }));
+    const disconnect = listenToEmbeddedShell((href) => void router.navigate({ href, replace: true }), {
+      onShare: receiveShare,
+      onBack: closeTopNativeOverlay,
+      onReady: reportReadyState,
+    });
 
     return () => {
       unblock();
       disconnect();
     };
   }, [router]);
+  useEffect(() => {
+    postNativeHost({ op: "embeddedRoute", route: location.href });
+  }, [location.href]);
+  useEffect(() => {
+    postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
+  }, [overlayOpen]);
 
   return (
     <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">

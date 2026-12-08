@@ -95,14 +95,13 @@ sets the order of the shell and workspace changes.
 - **Desktop:** Use `SidebarShell` for workspace navigation and
   `CommandDialog` for `Cmd+K`. On macOS, let NSGo own the title bar, menus,
   and window material. Keep the main pane opaque.
-- **iOS and Android:** Use `TabShell` for Bots, Board, Integrations, and
-  Settings. Use a `base.Nav` stack of `NavPage` views. Respect safe areas and
-  hide the tab bar on detail pages and when the keyboard or a modal is open.
-- **Core workspace:** Use native views for Bots, Sessions, Board, Task
-  Detail, and Chat. Use `ui/chat` and `ui.TextView` for Chat. Keep Quick Ask
-  on the same native palette in `apps/native/theme.go`.
-- **Secondary pages:** Use `DexEmbedded/1` for Layer 3 only. Show the page
-  inside the native pane without a second sidebar, tab bar, or title bar.
+- **iOS and Android:** Use one native header and tab bar for Bots, Board,
+  Integrations, and Settings. Hide the tab bar on detail pages and when the
+  keyboard or a dialog is open.
+- **Workspace:** Use native Bots, Sessions, and Settings index views. Keep one
+  warm `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
+  Integrations, and configuration. Hide it on native pages. Do not show a
+  second sidebar, tab bar, or title bar. Keep Quick Ask on the native palette.
 
 ### Screen layout parity
 
@@ -114,7 +113,7 @@ sets the order of the shell and workspace changes.
   workspace footer.
 - **Chat.** Use one shell header with Sessions, Artifacts, and Bot settings.
   Put the model and thinking controls beside attachments in the composer.
-  Center the transcript, composer, and decision cards in a 760 pt native column.
+  Use the same Web transcript and composer in the browser and the canvas.
 - **Board.** Use one quick-add bar. Show Owner reviews only in Needs You.
   Hide empty lanes and show counts on the remaining lanes. Use compact task
   rows with a key, status, and assignee. Keep Completed collapsed by default.

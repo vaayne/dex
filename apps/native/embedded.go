@@ -10,24 +10,32 @@ import (
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
-func (s *workspaceShell) routePane(route func() nativeRoute, visible func() bool) core.Node {
-	return core.Show{When: func() bool { return visible() && route().isWeb() }, Then: func(cx *core.Scope) core.Node { return s.embedded(cx, route) },
-		Else: func(*core.Scope) core.Node {
-			return core.Dynamic(func(cx *core.Scope) core.Node {
-				r := route()
-				if !visible() || r.isWeb() {
-					return nil
+func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
+	var initial string
+	return core.View{Style: ui.FillRest, Children: []core.Node{
+		core.Show{When: func() bool {
+			if initial == "" {
+				if r := active(); r.isWeb() {
+					initial = r.path()
 				}
-				return s.page(cx, r)
-			})
-		},
-	}
+			}
+			return initial != ""
+		}, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
+				if !active().isWeb() {
+					return core.Style{Display: core.DisplayNone}
+				}
+				return core.Style{}
+			}, Children: []core.Node{s.embedded(cx, active, initial)}}
+		}},
+		core.Show{When: func() bool { return !active().isWeb() }, Then: func(*core.Scope) core.Node {
+			return core.Dynamic(func(cx *core.Scope) core.Node { return s.page(cx, active()) })
+		}},
+	}}
 }
 
-func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core.Node {
-	initial := core.Untracked(cx, route).webPath
-	lastPath := initial
-	lastSelection := s.webSelection.GetUntracked()
+func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, initial string) core.Node {
+	confirmedPath, pendingPath := "", initial
 	ready := core.NewSignal(cx, false)
 	warning := core.NewSignal(cx, false)
 	controller := new(webview.HostController)
@@ -35,6 +43,15 @@ func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core
 	h.reset()
 	h.pane = controller
 	var stopNotice func() bool
+	navigate := func(r nativeRoute) {
+		path := r.path()
+		if !r.isWeb() || path == "" || path == pendingPath || pendingPath == "" && path == confirmedPath {
+			return
+		}
+		pendingPath = path
+		s.chatSessionName.Set("")
+		controller.Send("dex-native-navigate", path)
+	}
 	reset := func() {
 		if stopNotice != nil {
 			stopNotice()
@@ -42,6 +59,8 @@ func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core
 		}
 		warning.Set(false)
 		ready.Set(false)
+		confirmedPath, pendingPath = "", ""
+		s.webOverlayOpen.Set(false)
 		if h.pane == controller {
 			h.reset()
 		}
@@ -83,8 +102,38 @@ func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core
 			warning.Set(false)
 			ready.Set(true)
 			h.setReady(true)
+			// Commit the latest destination before the new page reports its first route.
+			navigate(active())
 			controller.Send("dex-native-oauth", true)
-			h.route = ""
+			s.deliverShares()
+		case "embeddedRoute":
+			r, ok := parseNativeRoute(msg.Route)
+			if !ready.GetUntracked() || !ok || !r.isWeb() {
+				return
+			}
+			confirmedPath = r.path()
+			if pendingPath != "" {
+				if confirmedPath == pendingPath {
+					pendingPath = ""
+				}
+				return
+			}
+			if current := active(); current.isWeb() && current.path() != confirmedPath {
+				s.chatSessionName.Set("")
+				s.syncWebRoute(r)
+			}
+		case "embeddedTitle":
+			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() {
+				s.chatSessionName.Set(msg.Title)
+			}
+		case "embeddedOverlay":
+			if ready.GetUntracked() {
+				s.webOverlayOpen.Set(msg.Open)
+			}
+		case "saveArtifact":
+			if ready.GetUntracked() && active().isWeb() && notificationSegment(msg.BotID) && validArtifactName(msg.Name) {
+				s.saveArtifact(msg.BotID, msg.Name)
+			}
 		case "openNativeRoute":
 			if r, ok := parseNativeRoute(msg.Route); ok && !r.isWeb() {
 				s.open(r)
@@ -103,10 +152,8 @@ func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core
 	h.send = controller.Send
 	h.onContext = controller.SetReady
 	cx.Effect(func() {
-		path, selection := route().webPath, s.webSelection.Get()
-		if ready.Get() && path != "" && (path != lastPath || selection != lastSelection) {
-			controller.Send("dex-native-navigate", path)
-			lastPath, lastSelection = path, selection
+		if ready.Get() {
+			navigate(active())
 		}
 	})
 	cx.Effect(func() {

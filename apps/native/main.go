@@ -562,11 +562,8 @@ func root(cx *core.Scope) core.Node {
 			}
 			if isMobile {
 				if phase.Get() == online {
-					// TabShell and NavPage own the workspace safe areas.
+					// The workspace uses its own padding so it can follow the tab bar.
 					style.PaddingEnv = core.EnvEdges{}
-					if cx.Env().KeyboardHeight() > 0 {
-						style.PaddingEnv.Bottom = core.EnvKeyboard
-					}
 				} else if cx.Env().KeyboardHeight() > 0 {
 					style.PaddingEnv.Bottom = 0
 				}
@@ -594,7 +591,7 @@ func root(cx *core.Scope) core.Node {
 						requireSignIn()
 					}
 				}
-				s := &workspaceShell{scope: view, createBot: core.NewSignal(view, false), chatDrafts: make(map[nativeRoute]*chatDraft), sharedTick: core.NewSignal(view, 0), client: activeClient, host: &host, local: &local, notices: &notices,
+				s := &workspaceShell{createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
 					search: core.NewSignal(view, false), switchWorkspace: openSettings, forgetWorkspace: forget,
 					quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 					paneFailed: func() {
@@ -609,7 +606,7 @@ func root(cx *core.Scope) core.Node {
 						phase.Set(offline)
 					},
 				}
-				s.webSelection = core.NewSignal(view, uint64(0))
+				s.webOverlayOpen = core.NewSignal(view, false)
 				s.artifactAction = newViewAction(view, s)
 				s.artifactsBot, s.chatSessionName = core.NewSignal(view, ""), core.NewSignal(view, "")
 				s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
@@ -635,7 +632,17 @@ func root(cx *core.Scope) core.Node {
 				})
 				var node core.Node
 				if isMobile {
-					node = s.mobile(view, func(back func() bool) { shellBack = back })
+					body := s.mobile(view, func(back func() bool) { shellBack = back })
+					node = core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
+						padding := core.EnvAll(core.EnvSafeArea)
+						switch {
+						case view.Env().KeyboardHeight() > 0:
+							padding.Bottom = core.EnvKeyboard
+						case s.showTabBar():
+							padding.Bottom = 0
+						}
+						return core.Style{PaddingEnv: padding}
+					}, Children: []core.Node{body}}
 				} else {
 					node = s.desktop(view, func(toggle func()) { toggleSidebar = toggle })
 				}
@@ -643,9 +650,7 @@ func root(cx *core.Scope) core.Node {
 				view.Effect(func() {
 					// A share can arrive before the first Bot list.
 					_ = s.store.bots.Get()
-					if s.shareBot == "" {
-						core.Untracked(view, func() bool { s.routeShares(); return true })
-					}
+					core.Untracked(view, func() bool { s.routeShares(); return true })
 				})
 				if host.route != "" {
 					host.openRoute(host.route)

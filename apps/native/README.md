@@ -18,6 +18,8 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
 - The menu shows **Check for Updates…**. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
+The native shell keeps one warm `DexEmbedded/1` canvas for Chat, Board, Task Detail, Integrations, and configuration. It hides the canvas on Bots, Sessions, and the Settings index.
+
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 
 ## Download the Android app
@@ -30,7 +32,7 @@ The app uses Android System WebView. Keep it up to date; older versions can lack
 
 Dex requests notification permission when it has its first new question or notice to show. A press opens that Session only in the same workspace. Dex does not use notifications to switch workspaces.
 
-On iPhone or Android, select Dex in the share sheet to add text, links, images, or PDFs to the Main composer. On iPhone, open Dex after sharing. The app imports up to 10 files and 10 MiB of file data per batch and lists the skipped files in the draft. The app keeps the share for the selected workspace. The embedded configuration pane does not show a composer. If you switch workspaces before delivery, Dex discards the share.
+On iPhone or Android, select Dex in the share sheet to add text, links, images, or PDFs to the Main composer. On iPhone, open Dex after sharing. The app imports up to 10 files and 10 MiB of file data per batch and lists the skipped files in the draft. The app keeps the share for the selected workspace. The canvas opens the Main composer for the selected Bot. If you switch workspaces before delivery, Dex discards the share.
 
 ## Widgets and Live Activities
 
@@ -40,7 +42,7 @@ On Android 13 or later, Live Updates require notification permission. Dex asks f
 
 ## Open a local workspace
 
-On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the native workspace. The embedded configuration pane sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/acp/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener at startup.
+On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the native workspace. The embedded canvas sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/acp/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener at startup.
 
 - **Mac:** The default is `~/Library/Application Support/io.recally.dex/dex`. A non-empty `DEX_DATA_DIR` in the app's environment changes this path.
 - **iPhone and Android:** The app uses the `dex` subdirectory in its private data directory (the iOS app container or Android `filesDir`). The app ignores `DEX_DATA_DIR`. Mobile tools do not inherit a login shell environment. Shell tools and stdio MCP servers need executables and process support from the device OS.
@@ -59,7 +61,7 @@ To switch between local and remote workspaces, use **Switch Workspace** in the s
 
 If the app cannot reach a saved server at launch or the native workspace view fails, the app shows a recovery screen for that server. **Retry** opens the same server without changing the saved address or clearing sign-in data. **Switch Workspace** opens the connection screen. A network interruption while the workspace view stays open uses the web UI's existing reconnect behavior.
 
-Enter the access token in the **Remote Server** card when Dex asks for it. Run `dex token` on the server to get the token. If Dex cannot save the token in the platform secure store, it leaves the sign-in form open. The embedded configuration pane signs in automatically. If the remote server does not support embedded mode, Dex shows an upgrade notice. Selecting another workspace or selecting **Forget server** deletes the old server token and clears its WebView sign-in. **Forget Workspace** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
+Enter the access token in the **Remote Server** card when Dex asks for it. Run `dex token` on the server to get the token. If Dex cannot save the token in the platform secure store, it leaves the sign-in form open. The embedded canvas signs in automatically. If the remote server does not support embedded mode, Dex shows an upgrade notice. Selecting another workspace or selecting **Forget server** deletes the old server token and clears its WebView sign-in. **Forget Workspace** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
 
 MCP OAuth uses the system authentication session on macOS, iOS, and Android. It works in local and remote workspaces when both the app and server support it. A local workspace opens a temporary loopback relay only when MCP OAuth starts. No OAuth listener opens at startup. The macOS ACP listener is separate. If an older remote server does not support in-app OAuth, open the Dex origin in your browser and start OAuth there.
 

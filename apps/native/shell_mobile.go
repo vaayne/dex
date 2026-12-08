@@ -1,11 +1,9 @@
 package main
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
@@ -32,9 +30,9 @@ func routeTab(r nativeRoute) int {
 	case routeBots, routeChat, routeSessions:
 		return 0
 	case routeWeb:
-		path := r.webPath
+		path, _, _ := strings.Cut(r.path(), "?")
 		switch {
-		case path == "/integrations" || strings.HasPrefix(path, "/integrations?"):
+		case path == "/integrations":
 			return 2
 		case strings.HasPrefix(path, "/settings/"):
 			return 3
@@ -45,148 +43,127 @@ func routeTab(r nativeRoute) int {
 	return 0
 }
 
-func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core.Node {
-	selected := core.NewSignal(cx, 0)
-	roots := []nativeRoute{{kind: routeBots}, {kind: routeBoard}, workspaceWebRoute("/integrations"), {kind: routeSettingsIndex}}
-	names := []func(*core.Scope) string{locales.TabBots, locales.TabBoard, locales.TabIntegrations, locales.TabSettings}
-	icons := []*core.SVG{botsTabIcon, boardTabIcon, integrationsTabIcon, settingsTabIcon}
-	ids := []string{"tab-bots", "tab-board", "tab-integrations", "tab-settings"}
-	var navs []*base.Nav[nativeRoute]
-	var destinations []*core.Signal[nativeRoute]
-	for _, r := range roots {
-		navs = append(navs, base.NewNav(cx, r))
-		destinations = append(destinations, core.NewSignal(cx, r))
-	}
-	current := func(i int) nativeRoute { rs := navs[i].Routes(); return rs[len(rs)-1] }
-	s.activeRoute = func() nativeRoute { return current(selected.Get()) }
-	s.open = func(r nativeRoute) {
-		if r != s.activeRoute() {
-			s.artifactsBot.Set("")
+func mobileParent(r, sessionParent nativeRoute) *nativeRoute {
+	switch r.kind {
+	case routeChat:
+		if r.sessionID > 0 {
+			return new(nativeRoute{kind: routeChat, botID: r.botID})
 		}
-		s.selectWeb(r)
-		index := routeTab(r)
-		// Keep the visible pane for consecutive Web routes. A tab change still
-		// destroys that tab's WebView before the next pane is used.
-		if r.isWeb() && current(selected.GetUntracked()).isWeb() {
-			index = selected.GetUntracked()
+		return new(nativeRoute{kind: routeBots})
+	case routeSessions:
+		if sessionParent.kind == routeChat && sessionParent.botID == r.botID {
+			return &sessionParent
 		}
-		nav := navs[index]
-		if r.isWeb() {
-			destinations[index].Set(r)
-		}
+		return new(nativeRoute{kind: routeChat, botID: r.botID})
+	case routeTask:
+		return new(nativeRoute{kind: routeBoard})
+	case routeWeb:
+		path := r.path()
 		switch {
-		case r == roots[index]:
-			nav.PopToRoot()
-			if current(index) != r {
-				nav.Replace(r)
-			}
-		case r.isWeb() && current(index).isWeb():
-		case r == current(index):
-		case !r.isWeb() && slices.Contains(nav.Routes(), r):
-			nav.Pop(nav.Depth() - slices.Index(nav.Routes(), r))
-		default:
-			if current(index).isWeb() {
-				nav.Pop(1)
-			}
-			if r.kind == routeBoard {
-				nav.PopToRoot()
-				nav.Replace(r)
-			} else {
-				nav.Push(r)
-			}
+		case strings.HasPrefix(path, "/settings/"):
+			return new(nativeRoute{kind: routeSettingsIndex})
+		case strings.HasPrefix(path, "/board/"):
+			return new(nativeRoute{kind: routeBoard})
+		case strings.HasPrefix(path, "/b/"):
+			bot, _, _ := strings.Cut(strings.TrimPrefix(path, "/b/"), "/")
+			return new(nativeRoute{kind: routeChat, botID: bot})
 		}
-		selected.Set(index)
+	case routeBots, routeBoard, routeSettingsIndex:
+	}
+	return nil
+}
+
+func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core.Node {
+	current := core.NewSignal(cx, nativeRoute{kind: routeBots})
+	active := current.Get
+	var sessionParent nativeRoute
+	s.activeRoute, s.syncWebRoute = active, current.Set
+	s.open = func(next nativeRoute) {
+		previous := current.GetUntracked()
+		if next == previous {
+			return
+		}
+		if next.kind == routeSessions {
+			sessionParent = previous
+		}
+		s.artifactsBot.Set("")
+		current.Set(next)
+	}
+	parent := func() *nativeRoute { return mobileParent(active(), sessionParent) }
+	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
+	s.showTabBar = func() bool {
+		return parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && s.artifactsBot.Get() == "" && cx.Env().KeyboardHeight() == 0
 	}
 	back := func() bool {
-		if s.artifactsBot.Get() != "" {
+		switch {
+		case s.artifactsBot.Get() != "":
 			s.artifactsBot.Set("")
-			return true
-		}
-		if s.createBot.Get() {
+		case s.createBot.Get():
 			s.createBot.Set(false)
-			return true
-		}
-		if s.search.Get() {
+		case s.search.Get():
 			s.search.Set(false)
-			return true
+		case activeOverlay():
+			s.host.send("dex-native-back", true)
+		default:
+			if r := parent(); r != nil {
+				s.open(*r)
+			} else {
+				return false
+			}
 		}
-		n := navs[selected.GetUntracked()]
-		if n.Depth() > 0 {
-			n.Pop(1)
-			return true
-		}
-		return false
+		return true
 	}
 	bindBack(back)
-	tabs := make([]ui.ShellTab, len(roots))
-	for i := range tabs {
-		n := navs[i]
-		tabs[i] = ui.ShellTab{TextFunc: func() string { return names[i](cx) }, Icon: func() *core.SVG { return icons[i] }, TestID: ids[i],
-			Content: func(_ *core.Scope) core.Node {
-				return n.Stack(ui.FillRest, func(page *core.Scope, r nativeRoute, depth func() int) base.NavPage {
-					var trailing core.Node
-					if r.kind == routeChat {
-						trailing = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: s.chatActions(page, r.botID, true)}
-					} else if depth() == 0 {
-						items := []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(page), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
-						if r.kind == routeBots {
-							items = append(items, s.createBotButton(page))
-						}
-						trailing = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: items}
-					}
-					var content core.Node
-					if r.isWeb() {
-						content = s.routePane(destinations[i].Get, func() bool { return selected.Get() == i && depth() == n.Depth() && current(i).isWeb() })
-					} else {
-						content = core.Show{When: func() bool { return selected.Get() == i && depth() == n.Depth() }, Then: func(cx *core.Scope) core.Node { return s.page(cx, r) }}
-					}
-					// Keep the controls and WebView below the native bar. A transparent
-					// bar gives scroll views a native top inset and overlays fixed content.
-					title := func() string {
-						if r.isWeb() {
-							return s.title(page, destinations[i].Get())
-						}
-						name := s.title(page, r)
-						if r.kind == routeChat && selected.Get() == i && depth() == n.Depth() {
-							if session := s.chatSessionName.Get(); session != "" {
-								return name + " · " + session
+	roots := [...]nativeRoute{{kind: routeBots}, {kind: routeBoard}, workspaceWebRoute("/integrations"), {kind: routeSettingsIndex}}
+	bar := mobile.TabBar{TestID: "tab-bar", Selected: func() int { return routeTab(active()) }, OnChange: func(i int) {
+		if i >= 0 && i < len(roots) {
+			s.open(roots[i])
+		}
+	}, ItemsFunc: func() []mobile.TabBarItem {
+		return []mobile.TabBarItem{
+			{Title: locales.TabBots(cx), SVG: botsTabIcon},
+			{Title: locales.TabBoard(cx), SVG: boardTabIcon, Badge: mobile.TabBadge{Text: attentionBadge(s.store.attentionCount())}},
+			{Title: locales.TabIntegrations(cx), SVG: integrationsTabIcon},
+			{Title: locales.TabSettings(cx), SVG: settingsTabIcon},
+		}
+	}, Style: core.Style{FlexShrink: core.NoShrink}}
+	return core.View{TestID: "mobile-shell", Style: ui.FillRest, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(44),
+			Padding: core.Symmetric(0, 8), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style { return core.Style{BorderColor: cx.Palette().Border} }, Children: []core.Node{
+				core.Show{When: func() bool { return parent() != nil || activeOverlay() }, Then: func(cx *core.Scope) core.Node {
+					return ui.IconButton{Icon: lucide.ChevronLeft, Label: locales.Back(cx), Size: 40, OnPress: func() { back() }}
+				}},
+				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						r := active()
+						return s.chatHeading(cx, r, func() string {
+							name := s.title(cx, r)
+							if r.kind == routeChat {
+								if label := s.chatLabel(cx, r); label != "" {
+									return name + " · " + label
+								}
 							}
-						}
-						return name
-					}
-					screen := base.NavPage{
-						TitleFunc: title, HeaderBackTitle: locales.Back(page), HeaderRight: trailing,
-						HeaderStyleFunc: func() core.Style {
-							colors := ui.ColorsOf(page)
-							return core.Style{Background: colors.Background(), Color: colors.Text(), TintColor: colors.Text()}
-						},
-						StyleFunc: func() core.Style { return core.Style{Background: ui.ColorsOf(page).Background()} },
-						Children:  []core.Node{content},
-					}
-					if page.Env().OS() == core.OSIOS {
-						// A titled NSGo screen is one accessibility element in UIKit.
-						// Put the title in the bar so it does not hide the WebKit subtree.
-						screen.TitleFunc = nil
-						screen.HeaderTitle = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
-							Style: ui.TypeTitle.Merge(core.Style{FontSize: 17}), StyleFunc: ui.Colored(ui.ColorsOf(page).Text)}
-					}
+							return name
+						})
+					}),
+				}},
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					r := active()
+					var actions []core.Node
 					if r.kind == routeChat {
-						screen.HeaderTitle = core.Dynamic(func(cx *core.Scope) core.Node { return s.chatHeading(cx, r, title) })
+						actions = s.chatActions(cx, r, true)
+					} else if parent() == nil {
+						actions = []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(cx), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
+						if r.kind == routeBots {
+							actions = append(actions, s.createBotButton(cx))
+						}
 					}
-					return screen
-				})
-			},
-		}
-		if i == 1 {
-			tabs[i].Badge = func() mobile.TabBadge { return mobile.TabBadge{Text: attentionBadge(s.store.attentionCount())} }
-		}
-	}
-	return core.View{Style: ui.FillRest, Children: []core.Node{
-		ui.TabShell{TestID: "mobile-shell", Tabs: tabs, Selected: selected.Get, OnChange: func(i int) {
-			s.artifactsBot.Set("")
-			selected.Set(i)
-		}, BarHidden: func() bool {
-			return navs[selected.Get()].Depth() > 0 || s.search.Get() || s.createBot.Get() || cx.Env().KeyboardHeight() > 0
-		}}, s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog(),
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: actions}
+				}),
+			}},
+		s.routePane(active),
+		core.Show{When: s.showTabBar, Then: func(*core.Scope) core.Node { return bar }},
+		s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog(),
 	}}
 }

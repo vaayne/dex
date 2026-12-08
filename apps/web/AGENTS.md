@@ -125,17 +125,19 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 `DexWorkspace/1` and `DexPlatform/<os>`. Keep the standalone Shell unchanged.
 
 - `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
-  and `dexHost` handshake (`op: "ready", embedded: true`). It keeps
-  `dex-native-navigate`, `dex-native-appearance`, `mcpOAuth`, and the file picker. It does not mount
-  the sidebar, drawer, mobile tabs, title bar, or search dialog. It does not
-  send badge, status, notification, or mobile navigation messages.
-- For an embedded Bot sub-page, `BotLayout` renders only the outlet. It
-  does not mount the hidden `MainTimeline`, its SSE stream, or the Bot header
-  and tabs.
-- Hand off `/bots`, `/b/$botId`, `/b/$botId/s/$sessionId`, `/board`, and
-  `/board/$taskKey` with `dexHost` `{op: "openNativeRoute", route}`. Do not
-  navigate the pane to those routes. Keep Layer 3 routes and their query
-  parameters in the pane. See the
+  `dexHost` handshake, MCP OAuth, and the file picker. It does not mount the
+  sidebar, drawer, mobile tabs, title bar, or search dialog. The native store
+  drives badge and status updates.
+- `BotLayout` keeps `BotPane` and `MainTimeline`. Hide the Bot title bar in the
+  canvas. Report the current Web route with `embeddedRoute` and the loaded
+  child session title with `embeddedTitle`. Report open dialogs with
+  `embeddedOverlay`. Close the top Web overlay on `dex-native-back`.
+- Hand off only `/bots`, `/settings`, and `/b/$botId/sessions` with
+  `openNativeRoute`. Keep Chat, Board, task details, Integrations, and
+  configuration routes in the same canvas. Keep Web route query parameters.
+- Apply `dex-native-share` to the Main draft for its `botId`. Use the route
+  Bot or `default` if the message has no Bot ID. Send `saveArtifact` for
+  artifact download links in embedded Markdown. See the
   [native route boundaries](../../docs/dev/native-client.md#native-first-boundaries).
 
 ## Components and theme

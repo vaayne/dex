@@ -587,10 +587,25 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	if err := dexOnAppleMain(func() { page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/board?bot=default"}`) }); err != nil {
 		t.Fatal(err)
 	}
-	if got := await(handoff); got != "/board?bot=default" {
+	for {
+		if got := query(); got == "sse ready|/board?bot=default|true" {
+			break
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("the canvas did not navigate to Board")
+		}
+	}
+	if err := dexOnAppleMain(func() {
+		page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/b/default/sessions"}`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := await(handoff); got != "/b/default/sessions" {
 		t.Fatalf("native handoff = %q", got)
 	}
-	if got := query(); got != "sse ready|/integrations?section=skills|true" {
+	if got := query(); got != "sse ready|/board?bot=default|true" {
 		t.Fatalf("the pane navigated to a native route: %q", got)
 	}
 }

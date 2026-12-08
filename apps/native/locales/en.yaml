@@ -116,14 +116,12 @@ needsAttention: Needs Attention
 navigation: Navigation
 actions: Actions
 noItems: No items to show.
-sessionNumber: Session {id}
 back: Back
 embeddedUpgrade: Upgrade this Dex server to use the embedded workspace pane.
 loading: Loading…
 createBot: Create Bot
 botName: Bot name
 instructions: Instructions (optional)
-chooseBot: Choose Bot
 sessionActions: Session actions
 forkSession: Fork session
 compactSession: Compact session
@@ -134,61 +132,9 @@ unarchiveSession: Unarchive session
 archived: Archived
 idle: Idle
 stalled: Stalled
-waiting: Waiting
 noForkHistory: This session has no committed history to fork.
-addTask: Add task
-taskTitle: Task title
-clearFilter: Clear filter
-chooseTask: Choose an open task
-needsYou: Needs You
-automationSetup: Automation needs setup
-markRead: Mark read
-dismiss: Dismiss
-heldEvent: Held event
-attachEvent: Attach to task
-blocked: Blocked
-active: Active
-later: Later
-completed: Completed
-ready: Ready
-inReview: In review
-cancelled: Cancelled
-ownerReview: Owner review
-reviewNote: Change request note
-approve: Approve
-requestChanges: Request changes
-reviewConflict: This submission changed. Review the latest submission before you approve it.
-openSession: Open Session
-dependencies: Dependencies
-timeline: Timeline
-timelineNotice: Notice
-loadHistory: Load earlier history
-readOnlySession: This session is read-only.
-archiveBot: Archive Bot
-approveTool: Approve tool call
-question: Question
-answer: Answer
-answerQueued: Answer saved
-allowOnce: Allow once
-alwaysAllow: Always allow
-rejectOnce: Reject once
-alwaysReject: Always reject
-modelThinking: Model and thinking
-model: Model
-thinking: Thinking
-botDefault: Bot default
-apply: Apply
 artifacts: Artifacts
 quickLook: Quick Look
 revealFile: Reveal in Finder
-attachFiles: Attach files
-removeAttachment: "Remove attachment: {name}"
-attachmentLimit: Attach up to 10 files per message.
-toolArguments: Arguments
-toolOutput: Output
 saveArtifact: Save
 artifactSaveFailed: Could not save artifact
-uploadingSharedFiles: Uploading shared files…
-pendingSharedFiles: "Files waiting to upload: {names}"
-retrySharedFiles: Retry shared files
-discardSharedFiles: Discard shared files

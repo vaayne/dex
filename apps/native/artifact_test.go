@@ -41,7 +41,8 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	app.WaitFor("role:button Artifacts", 10*time.Second)
 	app.Press("role:button Artifacts")
 	app.WaitFor("text:"+name, 15*time.Second)
-	app.Press("role:button Save")
+	embeddedReady(app)
+	app.Emit(workspaceView, "hostMessage", `{"op":"saveArtifact","botId":"default","name":"notes #1.txt"}`)
 	if !waitQuickAsk(t, checked) {
 		t.Fatal("the download did not use a Bearer header on the workspace API")
 	}
@@ -90,18 +91,5 @@ func TestUserOpensArtifactsForTheActiveBotAfterSwitching(t *testing.T) {
 		}
 		app.Press("role:button Cancel")
 		app.WaitForGone("text:"+step.want, 10*time.Second)
-	}
-}
-
-func TestUserArtifactLinkUsesOneOriginRelativeFile(t *testing.T) {
-	t.Parallel()
-	bot, name, ok := parseArtifactLink("/api/bots/default/artifacts/notes%20%231.txt")
-	if !ok || bot != "default" || name != "notes #1.txt" {
-		t.Fatalf("artifact link = %q, %q, %v", bot, name, ok)
-	}
-	for _, raw := range []string{"https://example.com/api/bots/default/artifacts/notes.txt", "/api/bots/default/artifacts/%2e%2e", "/api/bots/default/artifacts/a%2fb", "/api/bots/default/artifacts/name?x=y"} {
-		if _, _, ok := parseArtifactLink(raw); ok {
-			t.Fatalf("accepted a non-artifact link: %q", raw)
-		}
 	}
 }

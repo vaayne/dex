@@ -10,26 +10,19 @@
 - **Standalone Web (`apps/web`):** Owns the full workspace in the browser.
   Its navigation and sign-in do not change.
 
-Dex opens Bots, Sessions, Board, Task Detail, and Chat in the native shell.
-It uses a WebView for secondary pages. See
+Dex uses a native shell with one warm WebView for each open workspace. See
 [Native app setup](../../apps/native/README.md) for storage, builds, and signing.
 
 ## Native-first boundaries
 
-- **Native shell:** Desktop uses `SidebarShell`. NSGo owns the macOS
-  title bar, material, and menus. Mobile uses `TabShell` and a `base.Nav` stack
-  of `NavPage` views. Native opens `CommandDialog` on `Cmd+K`.
-- **Native workspace:** Native owns Bots, Sessions, Board, Task
-  Detail, and Chat. Use `ui/chat` and `ui.TextView` for the conversation.
-  Set `OpenLinks: false` on Markdown views. In `OnLinkPress`, send known Dex
-  paths to native navigation. For an external HTTP or HTTPS link, ask for
-  native confirmation before opening the browser. Ignore other schemes.
-- **Embedded WebView:** Mount `DexEmbedded/1` only for a visible
-  Layer 3 route. Reuse it between Layer 3 routes and unmount it on exit.
-  It serves `/integrations`, `/settings/{general,providers,runners,secrets,plugins,archived,about}`,
-  `/b/{botId}/{bot,integrations,channels,automations,secrets}`, and
-  `/board/results/{runId}`. The pane sends `openNativeRoute` through `dexHost`
-  for native destinations. Keep MCP OAuth and the file picker. See the
+- **Native shell:** Desktop uses `SidebarShell`. NSGo owns the macOS title bar,
+  material, and menus. Mobile uses one native header and `mobile.TabBar`.
+  Native owns Bots, Sessions, the Settings index, Search, and Artifacts.
+- **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route.
+  It shows Chat, Board, Task Detail, Integrations, and configuration pages.
+  Hide it on native pages. Keep its document, drafts, and stream until the
+  workspace closes. Switching workspaces, forgetting a workspace, or returning
+  to sign-in removes the canvas. See the
   [embedded pane contract](../../apps/web/AGENTS.md#embedded-pane-contract).
 
 ## Connection and sign-in
@@ -61,7 +54,7 @@ The pane uses these signals and transports:
 - The host adds `DexWorkspace/1` to the user agent, followed by
   `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. The
   pane also sends `DexEmbedded/1`. The Web client uses this token to omit
-  its workspace shell and hidden Main timeline.
+  its workspace shell and Bot title bar. `BotLayout` still owns the Main timeline.
 - Web opens `dex-workspace://settings`. The host opens the native workspace
   switcher. This does not select a workspace or clear sign-in data.
 - In local mode, the bridge sends HTTP requests to the in-process Dex server
@@ -91,9 +84,11 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Board, and Search, or toggle the sidebar. The close button hides the main
   window. Use the Dock icon, tray **Show Dex**, or `Control+Option+Cmd+D`
   to restore it. `Cmd+Q` stops the local runtime and exits.
-- **iOS and Android:** `TabShell` owns the Bots, Board, Integrations, and Settings
-  tabs. Each tab has a navigation stack. A pushed page, the search dialog, or
-  the keyboard hides the tab bar. Board shows up to `99+` attention items.
+- **iOS and Android:** Show the tab bar on root routes when the keyboard and
+  dialogs are closed. Back closes a native dialog first, then sends
+  `dex-native-back` for a Web overlay, then opens the parent route. Back from
+  Sessions returns to the Chat that opened it. Board shows up to `99+`
+  attention items.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
   includes Bots, open questions, owner reviews, workspace pages, and macOS
   Quick Ask. It routes directly inside the native window.
@@ -102,30 +97,31 @@ not UI state. Quick Ask and the native store use the same workspace client.
   ready pane. The widget follows the OS surface appearance. The native surfaces
   use the [Teapot theme](../../apps/web/theme/dex-teapot.json).
 - **Pane readiness:** Web sends `{op: "ready", embedded: true}` after it attaches
-  its listeners. Android also triggers readiness after it installs the page
-  token. When an old remote server does not confirm readiness, the native pane
-  shows an upgrade notice. The host sends `dex-native-navigate` to reuse a pane
-  for consecutive configuration pages. An explicit native selection sends the
-  route again even if it matches the last selection. Web sends `openNativeRoute`
-  for native pages and `authRequired` on a 401.
+  its listeners. Android sends a readiness event after it adds the page token.
+  The host sends `dex-native-navigate` when it selects a different Web route.
+  Web confirms the route with `embeddedRoute`, sends a child session title
+  with `embeddedTitle`, and reports open overlays with `embeddedOverlay`.
+  A report cannot replace a native page or an outbound route that Web has not
+  confirmed. A return to the confirmed route only shows the canvas again.
+  Web sends `openNativeRoute` for native pages and `authRequired` on a 401.
 - **MCP OAuth and files:** The ready pane can request `mcpOAuth` with the start
   URL and nonce. The host opens the system session only for the workspace
   origin or local relay. It checks the callback and nonce before sending
   `dex-native-oauth-result`. A pane reset or unmount cancels pending OAuth.
   The pane uses the platform file picker.
 - **Notifications:** The native store seeds open `ask_user` questions on its first
-  load. It notifies only for new IDs. When Chat is inactive or in the
-  background, a new live `notify_user` item can also send a system notification.
-  Initial and historical items do not send notifications. Notification actions focus the app
+  load. It notifies only for new IDs. Web reports new live `notify_user` items
+  when Chat is inactive or in the background. Initial and historical items
+  do not send notifications. Notification actions focus the app
   and open the Session only if the workspace tag matches. Dex does not switch
   workspaces. The app icon badge follows the Board attention count.
 - **Share intake:** Dex holds mobile text, links, images, and PDFs for the
   active workspace. It reads at most 10 files and 10 MiB per batch. Switching
   workspaces drops pending shares. Dex opens Main for the active Bot or the
-  default Bot. It adds the text and uploads files to that Bot's Chat draft.
-  If an upload fails, the file stays in the draft until the user retries or
-  discards it.
-- **Artifacts:** The native **Save** action downloads the file through the
+  default Bot. The host sends `dex-native-share` with that Bot ID after Web
+  reports readiness. Web adds the text and files to the matching Main draft.
+- **Artifacts:** The native **Save** action and Web `saveArtifact` requests
+  download the file through the
   workspace API and opens the system save dialog. It does not send credentials
   to the browser. Only a local macOS workspace can open **Quick Look** or
   **Reveal in Finder**. The host checks that the file is a regular file in the

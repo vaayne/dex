@@ -25,21 +25,19 @@ final class MacSmoke: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         retry.click()
 
-        let composer = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == %@ OR label == %@", "native-composer-input", "Message this Bot…"
-        )).firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        let web = app.webViews.firstMatch
+        let composer = web.descendants(matching: .any)["Message Dex QA"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 15), app.debugDescription)
         composer.click()
         // Digits do not start a phonetic composition when a Chinese input method is active.
         let message = "42"
         composer.typeText(message)
         XCTAssertEqual(composer.value as? String, message)
-        let send = app.buttons["Send"].firstMatch
+        let send = web.buttons["Send message"].firstMatch
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         send.click()
         let echo = "echo: " + message
-        let answer = app.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", echo, echo)).firstMatch
+        let answer = web.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", echo, echo)).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 15), app.debugDescription)
         capture(app, "02-mac-echo")
     }

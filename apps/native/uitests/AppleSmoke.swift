@@ -69,17 +69,17 @@ final class AppleSmoke: XCTestCase {
     }
 
     private var composer: XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", "native-composer-input", "Message this Bot…")).firstMatch
+        app.webViews.textViews["Message Dex QA"].firstMatch
     }
 
-    private var sendButton: XCUIElement { app.buttons["Send"].firstMatch }
+    private var sendButton: XCUIElement { app.webViews.buttons["Send message"].firstMatch }
 
     private func openChat() {
         let bot = app.buttons["Dex QA"].firstMatch
         wait(bot)
         bot.tap()
         wait(composer)
-        XCTAssertFalse(app.webViews.firstMatch.exists)
+        XCTAssertFalse(app.webViews.buttons["Open menu"].exists)
     }
 
     private func send(_ message: String) {
@@ -96,13 +96,13 @@ final class AppleSmoke: XCTestCase {
     }
 
     private func reply(to message: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "echo: " + message, "echo: " + message)).firstMatch
+        app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "echo: " + message, "echo: " + message)).firstMatch
     }
 
     private func waitForReply(to message: String) {
         if !reply(to: message).waitForExistence(timeout: 15) {
             capture("20-missing-reply")
-            XCTFail("Expected the native echo reply. \(app.debugDescription)")
+            XCTFail("Expected an echo reply in the embedded chat. \(app.debugDescription)")
         }
     }
 
@@ -317,7 +317,9 @@ final class AppleSmoke: XCTestCase {
         connect(try XCTUnwrap(fixture["primary"]))
         signIn(try XCTUnwrap(fixture["token"]))
         openChat()
-        app.buttons["Attach files"].tap()
+        app.webViews.buttons["Attach files"].tap()
+        let chooseFiles = app.buttons["Choose Files"].firstMatch
+        if chooseFiles.waitForExistence(timeout: 4) { chooseFiles.tap() }
         let search = app.searchFields.firstMatch
         wait(search)
         search.tap()
@@ -326,7 +328,7 @@ final class AppleSmoke: XCTestCase {
         wait(picked)
         capture("15-attachment-picker")
         picked.tap()
-        wait(control("Remove attachment: dex-qa-image.png"))
+        wait(app.webViews.buttons["Remove dex-qa-image.png"].firstMatch)
         capture("11-attachment-ready")
 
         let message = "Apple QA image " + String(UUID().uuidString.prefix(8))

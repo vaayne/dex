@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
@@ -15,7 +15,7 @@ import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { cn } from "../lib/utils";
-import { isEmbeddedNativeWeb, titleBarDragProps } from "../lib/native-host";
+import { isEmbeddedNativeWeb, postNativeHost, titleBarDragProps } from "../lib/native-host";
 
 /** The name of each page under a bot that is not a session. */
 const pageNames = new Map([
@@ -38,13 +38,7 @@ export function BotLayout() {
 
   return (
     <BotContext.Provider key={botId} value={botId}>
-      {isEmbeddedNativeWeb() ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <Outlet />
-        </div>
-      ) : (
-        <BotView />
-      )}
+      <BotView />
     </BotContext.Provider>
   );
 }
@@ -103,37 +97,56 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: openSession === 0 });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
+  const embedded = isEmbeddedNativeWeb();
+
+  useEffect(() => {
+    if (!embedded || !openSession || !session.data) return;
+    const title = session.data.title ?? "";
+
+    const report = () =>
+      queueMicrotask(() => {
+        if (location.pathname === path) postNativeHost({ op: "embeddedTitle", route: path, title });
+      });
+
+    // The shell must report the route before the host can apply its title.
+    report();
+    window.addEventListener("dex-host-ready", report);
+
+    return () => window.removeEventListener("dex-host-ready", report);
+  }, [embedded, openSession, path, session.data]);
 
   return (
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <header
-          className="dex-pane-titlebar grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-1 border-b border-border pr-2 pl-3 sm:pl-4"
-          {...titleBarDragProps()}
-        >
-          <div className="flex min-w-0 items-center gap-1">
-            {mobileParent ? <MobileBackLink parent={mobileParent} /> : <MenuButton />}
-          </div>
-          <div data-no-drag className="flex min-w-0 items-center justify-center gap-2">
-            <span title={settings.bot.name} className="shrink-0">
-              <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
-            </span>
-            {shown ? (
-              <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
-            ) : (
-              <span className="min-w-0 truncate text-sm font-medium">
-                {pageNames.get(segment ?? "") ?? ""}
+        {!embedded ? (
+          <header
+            className="dex-pane-titlebar grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-1 border-b border-border pr-2 pl-3 sm:pl-4"
+            {...titleBarDragProps()}
+          >
+            <div className="flex min-w-0 items-center gap-1">
+              {mobileParent ? <MobileBackLink parent={mobileParent} /> : <MenuButton />}
+            </div>
+            <div data-no-drag className="flex min-w-0 items-center justify-center gap-2">
+              <span title={settings.bot.name} className="shrink-0">
+                <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
               </span>
-            )}
-          </div>
-          <div className="flex min-w-0 items-center justify-end gap-1">
-            <BotNavigation
-              bot={settings.bot}
-              cwd={shown?.cwd ?? main.data?.cwd ?? ""}
-              sessionId={shown?.id}
-            />
-          </div>
-        </header>
+              {shown ? (
+                <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+              ) : (
+                <span className="min-w-0 truncate text-sm font-medium">
+                  {pageNames.get(segment ?? "") ?? ""}
+                </span>
+              )}
+            </div>
+            <div className="flex min-w-0 items-center justify-end gap-1">
+              <BotNavigation
+                bot={settings.bot}
+                cwd={shown?.cwd ?? main.data?.cwd ?? ""}
+                sessionId={shown?.id}
+              />
+            </div>
+          </header>
+        ) : null}
         <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden">
           <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
             <MainTimeline settings={settings} />

@@ -3,17 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -177,36 +174,6 @@ func (a *workspaceClient) SendMessage(ctx context.Context, botID string, id int6
 
 func (a *workspaceClient) AbortSession(ctx context.Context, botID string, id int64, runTarget string) error {
 	return a.doJSON(ctx, http.MethodPost, sessionPath(botID, id)+"/abort?runTarget="+url.QueryEscape(runTarget), nil, nil)
-}
-
-func (a *workspaceClient) uploadFile(ctx context.Context, botID, filename, mimeType string, data []byte) (api.Attachment, error) {
-	var out api.Attachment
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	header := make(textproto.MIMEHeader)
-	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": "file", "filename": filename}))
-	if mimeType != "" {
-		mediaType, params, err := mime.ParseMediaType(mimeType)
-		if err != nil {
-			return out, err
-		}
-		mimeType = mime.FormatMediaType(mediaType, params)
-	}
-	header.Set("Content-Type", cmp.Or(mimeType, "application/octet-stream"))
-	part, err := writer.CreatePart(header)
-	if err != nil {
-		return out, err
-	}
-	if _, err := part.Write(data); err != nil {
-		return out, err
-	}
-	if err := writer.Close(); err != nil {
-		return out, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
-	defer cancel()
-	err = a.readJSON(ctx, http.MethodPost, botPath(botID)+"/uploads", writer.FormDataContentType(), &body, &out)
-	return out, err
 }
 
 func validArtifactName(name string) bool {

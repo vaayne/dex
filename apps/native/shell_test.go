@@ -1,123 +1,137 @@
 package main
 
 import (
-	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/internal/api"
 )
 
-func TestUserOpensEmbeddedPagesOnlyWhileVisible(t *testing.T) {
-	t.Parallel()
-	if nsgotest.Target() != "" {
-		t.Skip("uses the headless mobile shell")
-	}
-	app := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
-		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	app.WaitFor("id:mobile-shell", 15*time.Second)
-	if len(app.QueryMounted("id:dex-workspace")) != 0 {
-		t.Fatal("Bots mounted a WebView")
-	}
-	app.SelectTab("id:tab-bar", 2)
-	app.Find("id:dex-workspace")
-	app.SelectTab("id:tab-bar", 0)
-	if len(app.QueryMounted("id:dex-workspace")) != 0 {
-		t.Fatal("the hidden Integrations tab kept a mounted WebView")
-	}
-	app.SelectTab("id:tab-bar", 3)
-	app.Find("id:settings-index")
-	app.Press("role:button Providers")
-	web := app.Find("id:dex-workspace")
-	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":true}`)
-	app.Emit("id:dex-workspace", "hostMessage", `{"op":"openNativeRoute","route":"/b/default/s/42"}`)
-	app.Find("id:chat-view")
-	if len(app.QueryMounted("id:dex-workspace")) != 0 {
-		t.Fatalf("WebView %v stayed mounted after native handoff", web.ID)
-	}
+const workspaceView = "id:dex-workspace"
+
+func embeddedReady(app *nsgotest.App) {
+	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
 }
 
-func TestUserSeesTheActiveSessionInTheMobileChatHeader(t *testing.T) {
+func embeddedRoute(app *nsgotest.App, path string) {
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedRoute","route":`+strconv.Quote(path)+`}`)
+}
+
+func webCommand(app *nsgotest.App, event, detail string) bool {
+	return slices.ContainsFunc(app.FindMounted(workspaceView).NativeCommands, func(command nsgotest.NativeCommand) bool {
+		return command.Args == `{"name":`+strconv.Quote(event)+`,"detail":`+detail+`}`
+	})
+}
+
+func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless mobile shell")
 	}
-	dex := startNativeDex(t, "")
-	client := &workspaceClient{origin: localWorkspaceTarget, local: dex.Handler()}
-	setNativeTestModel(t, client, "echo")
-	var child api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &child); err != nil {
-		t.Fatal(err)
+	app := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bots-view", 15*time.Second)
+	app.SelectTab("id:tab-bar", 3)
+	app.WaitFor("id:settings-index", 10*time.Second)
+	app.WaitForGone("id:bots-view", 10*time.Second)
+	app.SelectTab("id:tab-bar", 0)
+	app.WaitFor("id:bots-view >> role:button Dex", 10*time.Second)
+	app.AccessibilityAction("id:bots-view >> role:button Dex", core.ActionActivate)
+	id := app.WaitFor(workspaceView, 10*time.Second).ID
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:route-header >> text:Dex · Main Chat", 10*time.Second)
+	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+	app.WaitFor("id:sessions-view", 10*time.Second)
+	app.WaitForGone(workspaceView, 10*time.Second)
+	if app.FindMounted(workspaceView).ID != id {
+		t.Fatal("Sessions replaced the canvas")
 	}
-	if err := client.SendMessage(t.Context(), "default", child.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Workshop notes"}); err != nil {
-		t.Fatal(err)
+	// The hidden canvas cannot navigate the native page.
+	embeddedRoute(app, "/b/default")
+	app.Find("id:sessions-view")
+	app.Back()
+	app.WaitFor(workspaceView, 10*time.Second)
+	if webCommand(app, "dex-native-navigate", `"/b/default"`) {
+		t.Fatal("returning to Main navigated the canvas again")
 	}
-	for _, platform := range []struct {
-		name string
-		os   core.OS
-	}{{"iOS", core.OSIOS}, {"Android", core.OSAndroid}} {
-		t.Run(platform.name, func(t *testing.T) {
-			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				host := &workspaceHost{target: localWorkspaceTarget}
-				notices := new(nativeNotifications)
-				authExpired := func() { t.Error("local workspace requested sign-in") }
-				s := &workspaceShell{scope: cx, client: client, host: host, notices: notices, authExpired: authExpired,
-					createBot: core.NewSignal(cx, false), search: core.NewSignal(cx, false), chatDrafts: make(map[nativeRoute]*chatDraft),
-					sharedTick: core.NewSignal(cx, 0), artifactsBot: core.NewSignal(cx, ""), chatSessionName: core.NewSignal(cx, "")}
-				s.store = startWorkspaceStore(cx, client, host, notices, authExpired)
-				return s.mobile(cx, func(func() bool) {})
-			}, nsgotest.Environment(core.Environment{OS: platform.os, Idiom: core.IdiomPhone}))
-			app.WaitFor("id:bots-view >> role:button Dex", 15*time.Second)
-			app.AccessibilityAction("id:bots-view >> role:button Dex", core.ActionActivate)
-			app.WaitFor("id:route-header >> text:Dex · Main Chat", 15*time.Second)
-			app.AccessibilityAction("id:open-sessions", core.ActionActivate)
-			const childRow = "id:sessions-view >> role:button Workshop notes"
-			app.WaitFor(childRow, 15*time.Second)
-			app.AccessibilityAction(childRow, core.ActionActivate)
-			app.WaitFor("id:route-header >> text:Dex · Workshop notes", 15*time.Second)
-		})
+	embeddedRoute(app, "/b/default/s/42")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes"}`)
+	app.WaitFor("id:route-header >> text:Dex · Workshop notes", 10*time.Second)
+	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+	app.WaitFor("id:sessions-view", 10*time.Second)
+	app.Back()
+	app.WaitFor("id:route-header >> text:Dex · Workshop notes", 10*time.Second)
+	if app.Find(workspaceView).ID != id {
+		t.Fatal("returning to the child session replaced the canvas")
 	}
+
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
+	app.AccessibilityAction("role:button Artifacts", core.ActionActivate)
+	app.WaitFor("role:dialog Artifacts", 10*time.Second)
+	app.Back()
+	app.WaitForGone("role:dialog Artifacts", 10*time.Second)
+	if webCommand(app, "dex-native-back", "true") {
+		t.Fatal("Back reached Web before closing the native dialog")
+	}
+	app.AccessibilityAction("role:button Back", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-back", "true") })
+	app.Find("id:route-header >> text:Dex · Workshop notes")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":false}`)
+	app.Back()
+	app.WaitFor("id:route-header >> text:Dex · Main Chat", 10*time.Second)
+}
+
+func TestUserSharesToTheChosenBotAfterTheCanvasIsReady(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless mobile share driver")
+	}
+	app := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bots-view >> role:button Dex", 15*time.Second)
+	app.ReceiveShare(core.SharedItem{Text: "Shared notes"})
+	app.WaitFor(workspaceView, 10*time.Second)
+	const draft = `{"botId":"default","text":"Shared notes"}`
+	if webCommand(app, "dex-native-share", draft) {
+		t.Fatal("sent a share before the canvas was ready")
+	}
+	embeddedReady(app)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-share", draft) })
 }
 
 func TestUserSearchesAndMovesBetweenEmbeddedSettingsPages(t *testing.T) {
 	t.Parallel()
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
-	app.WaitFor("id:desktop-shell", 15*time.Second)
+	initial := app.WaitFor(workspaceView, 15*time.Second).ID
 	selectPage := func(title string) {
 		t.Helper()
 		app.Key("mod+k")
 		app.WaitFor("id:command-search", 10*time.Second)
 		app.Type("id:command-search", title)
 		app.WaitFor("id:command-search >> role:option "+title, 10*time.Second)
-		// Select the matched result without hit-testing the list as it reflows.
 		app.Submit("id:command-search")
 		app.WaitForGone("id:command-search", 10*time.Second)
 	}
 	selectPage("General")
-	initial := app.WaitFor("id:dex-workspace", 10*time.Second).ID
-	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":true}`)
-	received := func(path string) bool {
-		return slices.ContainsFunc(app.Find("id:dex-workspace").NativeCommands, func(command nsgotest.NativeCommand) bool {
-			return command.Args == `{"name":"dex-native-navigate","detail":"`+path+`"}`
-		})
-	}
-	// A Web link can change the document URL without changing the native route.
-	// Selecting that native route again must still send a navigation command.
-	selectPage("General")
-	app.WaitUntil(10*time.Second, func() bool { return received("/settings/general") })
-	selectPage("Plugins")
-	app.WaitUntil(10*time.Second, func() bool { return received("/settings/plugins") })
-	if app.Find("id:dex-workspace").ID != initial {
-		t.Fatal("moving between embedded pages replaced the WebView")
-	}
+	embeddedReady(app)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
+	// A late report from the cold-start Chat cannot replace the selected Settings page.
+	embeddedRoute(app, "/b/default")
+	app.Find("id:route-header >> text:General")
+	embeddedRoute(app, "/settings/general")
+	embeddedRoute(app, "/settings/runners")
+	app.WaitFor("id:route-header >> text:Runners", 10*time.Second)
 	app.ChooseMenu("Dex", "Settings…")
-	app.Find("id:settings-index")
-	if app.Exists("id:dex-workspace") {
-		t.Fatal("the native Settings index mounted a WebView")
+	app.WaitFor("id:settings-index", 10*time.Second)
+	app.WaitForGone(workspaceView, 10*time.Second)
+	if app.FindMounted(workspaceView).ID != initial {
+		t.Fatal("the Settings index unmounted the canvas")
+	}
+	selectPage("Runners")
+	if app.WaitFor(workspaceView, 10*time.Second).ID != initial || webCommand(app, "dex-native-navigate", `"/settings/runners"`) {
+		t.Fatal("returning to the confirmed page reloaded the canvas")
 	}
 }
 

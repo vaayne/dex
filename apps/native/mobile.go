@@ -5,31 +5,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
-	"github.com/recally-io/dex/apps/native/locales"
 )
 
 const (
 	maxShareFiles = 10
 	maxShareBytes = 10 << 20
 )
-
-var mobileTabNames = [...]string{"bots", "board", "integrations", "settings"}
-
-const mobileTabCount = len(mobileTabNames)
-
-type mobileNavigation struct {
-	enabled    bool
-	activeTab  int
-	canGoBack  bool
-	hideTabBar bool
-	badgeCount int
-}
 
 // Lucide icons matching the web sidebar (Bot, ListTodo, Cable, Settings) so iOS, Android, macOS, and web share one icon set.
 var (
@@ -39,74 +25,8 @@ var (
 	settingsTabIcon     = core.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>`))
 )
 
-func (h *workspaceHost) setMobileTabs(enabled bool) {
-	nav := h.mobile.Get()
-	if enabled {
-		if !nav.enabled {
-			// Wait for the first route. A notification can open a detail page directly.
-			nav.hideTabBar = true
-		}
-		nav.enabled = true
-	} else {
-		nav = mobileNavigation{badgeCount: nav.badgeCount}
-	}
-	h.mobile.Set(nav)
-	if enabled && h.send != nil {
-		h.send("dex-native-mobile-tabs", true)
-	}
-}
-
-func (h *workspaceHost) showTabBar(phase connectionPhase, keyboard core.Points) bool {
-	if h.mobile == nil || phase != online || keyboard != 0 {
-		return false
-	}
-	nav := h.mobile.Get()
-	return nav.enabled && !nav.hideTabBar
-}
-
-func (h *workspaceHost) mobileTabBar(cx *core.Scope) mobile.TabBar {
-	return mobile.TabBar{
-		TestID: "workspace-tabs",
-		ItemsFunc: func() []mobile.TabBarItem {
-			var badge string
-			if count := h.mobile.Get().badgeCount; count > 99 {
-				badge = "99+"
-			} else if count > 0 {
-				badge = strconv.Itoa(count)
-			}
-			return []mobile.TabBarItem{
-				{Title: locales.TabBots(cx), SVG: botsTabIcon},
-				{Title: locales.TabBoard(cx), SVG: boardTabIcon, Badge: mobile.TabBadge{Text: badge}},
-				{Title: locales.TabIntegrations(cx), SVG: integrationsTabIcon},
-				{Title: locales.TabSettings(cx), SVG: settingsTabIcon},
-			}
-		},
-		Selected: func() int { return h.mobile.Get().activeTab },
-		OnChange: func(index int) {
-			nav := h.mobile.Get()
-			if nav.enabled && !nav.hideTabBar && h.send != nil && index >= 0 && index < mobileTabCount {
-				h.send("dex-native-tab", mobileTabNames[index])
-			}
-		},
-	}
-}
-
-func (h *workspaceHost) mobileBack(phase connectionPhase, restoreWorkspace func()) bool {
-	if phase == switchWorkspace {
-		restoreWorkspace()
-		return true
-	}
-	if phase == online && h.mobile != nil && h.send != nil {
-		nav := h.mobile.Get()
-		if nav.enabled && nav.canGoBack {
-			h.send("dex-native-back", true)
-			return true
-		}
-	}
-	return false
-}
-
 type sharedDraft struct {
+	BotID string       `json:"botId,omitempty"`
 	Text  string       `json:"text"`
 	Files []sharedFile `json:"files,omitzero"`
 }

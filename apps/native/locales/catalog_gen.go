@@ -45,9 +45,6 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"LocalStartFailed":   {"reason"},
 	"NavExternalMessage": {"host"},
-	"SessionNumber":      {"id"},
-	"RemoveAttachment":   {"name"},
-	"PendingSharedFiles": {"names"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -58,9 +55,6 @@ type Translation struct {
 	Texts              map[string]string
 	LocalStartFailed   func(reason string) string
 	NavExternalMessage func(host string) string
-	SessionNumber      func(id string) string
-	RemoveAttachment   func(name string) string
-	PendingSharedFiles func(names string) string
 }
 
 var supplied = map[string]Translation{}
@@ -189,7 +183,6 @@ const (
 	textCreateBot
 	textBotName
 	textInstructions
-	textChooseBot
 	textSessionActions
 	textForkSession
 	textCompactSession
@@ -200,62 +193,12 @@ const (
 	textArchived
 	textIdle
 	textStalled
-	textWaiting
 	textNoForkHistory
-	textAddTask
-	textTaskTitle
-	textClearFilter
-	textChooseTask
-	textNeedsYou
-	textAutomationSetup
-	textMarkRead
-	textDismiss
-	textHeldEvent
-	textAttachEvent
-	textBlocked
-	textActive
-	textLater
-	textCompleted
-	textReady
-	textInReview
-	textCancelled
-	textOwnerReview
-	textReviewNote
-	textApprove
-	textRequestChanges
-	textReviewConflict
-	textOpenSession
-	textDependencies
-	textTimeline
-	textTimelineNotice
-	textLoadHistory
-	textReadOnlySession
-	textArchiveBot
-	textApproveTool
-	textQuestion
-	textAnswer
-	textAnswerQueued
-	textAllowOnce
-	textAlwaysAllow
-	textRejectOnce
-	textAlwaysReject
-	textModelThinking
-	textModel
-	textThinking
-	textBotDefault
-	textApply
 	textArtifacts
 	textQuickLook
 	textRevealFile
-	textAttachFiles
-	textAttachmentLimit
-	textToolArguments
-	textToolOutput
 	textSaveArtifact
 	textArtifactSaveFailed
-	textUploadingSharedFiles
-	textRetrySharedFiles
-	textDiscardSharedFiles
 	numTexts
 )
 
@@ -384,7 +327,6 @@ var keyOfText = [numTexts]string{
 	"createBot",
 	"botName",
 	"instructions",
-	"chooseBot",
 	"sessionActions",
 	"forkSession",
 	"compactSession",
@@ -395,62 +337,12 @@ var keyOfText = [numTexts]string{
 	"archived",
 	"idle",
 	"stalled",
-	"waiting",
 	"noForkHistory",
-	"addTask",
-	"taskTitle",
-	"clearFilter",
-	"chooseTask",
-	"needsYou",
-	"automationSetup",
-	"markRead",
-	"dismiss",
-	"heldEvent",
-	"attachEvent",
-	"blocked",
-	"active",
-	"later",
-	"completed",
-	"ready",
-	"inReview",
-	"cancelled",
-	"ownerReview",
-	"reviewNote",
-	"approve",
-	"requestChanges",
-	"reviewConflict",
-	"openSession",
-	"dependencies",
-	"timeline",
-	"timelineNotice",
-	"loadHistory",
-	"readOnlySession",
-	"archiveBot",
-	"approveTool",
-	"question",
-	"answer",
-	"answerQueued",
-	"allowOnce",
-	"alwaysAllow",
-	"rejectOnce",
-	"alwaysReject",
-	"modelThinking",
-	"model",
-	"thinking",
-	"botDefault",
-	"apply",
 	"artifacts",
 	"quickLook",
 	"revealFile",
-	"attachFiles",
-	"attachmentLimit",
-	"toolArguments",
-	"toolOutput",
 	"saveArtifact",
 	"artifactSaveFailed",
-	"uploadingSharedFiles",
-	"retrySharedFiles",
-	"discardSharedFiles",
 }
 
 // textsEn are the messages without arguments in en.
@@ -577,7 +469,6 @@ var textsEn = i18n.NewTexts(""+
 	"Create Bot"+
 	"Bot name"+
 	"Instructions (optional)"+
-	"Choose Bot"+
 	"Session actions"+
 	"Fork session"+
 	"Compact session"+
@@ -588,62 +479,12 @@ var textsEn = i18n.NewTexts(""+
 	"Archived"+
 	"Idle"+
 	"Stalled"+
-	"Waiting"+
 	"This session has no committed history to fork."+
-	"Add task"+
-	"Task title"+
-	"Clear filter"+
-	"Choose an open task"+
-	"Needs You"+
-	"Automation needs setup"+
-	"Mark read"+
-	"Dismiss"+
-	"Held event"+
-	"Attach to task"+
-	"Blocked"+
-	"Active"+
-	"Later"+
-	"Completed"+
-	"Ready"+
-	"In review"+
-	"Cancelled"+
-	"Owner review"+
-	"Change request note"+
-	"Approve"+
-	"Request changes"+
-	"This submission changed. Review the latest submission before you approve it."+
-	"Open Session"+
-	"Dependencies"+
-	"Timeline"+
-	"Notice"+
-	"Load earlier history"+
-	"This session is read-only."+
-	"Archive Bot"+
-	"Approve tool call"+
-	"Question"+
-	"Answer"+
-	"Answer saved"+
-	"Allow once"+
-	"Always allow"+
-	"Reject once"+
-	"Always reject"+
-	"Model and thinking"+
-	"Model"+
-	"Thinking"+
-	"Bot default"+
-	"Apply"+
 	"Artifacts"+
 	"Quick Look"+
 	"Reveal in Finder"+
-	"Attach files"+
-	"Attach up to 10 files per message."+
-	"Arguments"+
-	"Output"+
 	"Save"+
-	"Could not save artifact"+
-	"Uploading shared files…"+
-	"Retry shared files"+
-	"Discard shared files",
+	"Could not save artifact",
 	[]uint16{
 		3,
 		4,
@@ -767,7 +608,6 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		8,
 		23,
-		10,
 		15,
 		12,
 		15,
@@ -778,62 +618,12 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		4,
 		7,
-		7,
 		46,
-		8,
-		10,
-		12,
-		19,
-		9,
-		22,
-		9,
-		7,
-		10,
-		14,
-		7,
-		6,
-		5,
-		9,
-		5,
-		9,
-		9,
-		12,
-		19,
-		7,
-		15,
-		76,
-		12,
-		12,
-		8,
-		6,
-		20,
-		26,
-		11,
-		17,
-		8,
-		6,
-		12,
-		10,
-		12,
-		11,
-		13,
-		18,
-		5,
-		8,
-		11,
-		5,
 		9,
 		10,
 		16,
-		12,
-		34,
-		9,
-		6,
 		4,
 		23,
-		25,
-		18,
-		20,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -893,15 +683,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NavExternalMessage != nil {
 		s.NavExternalMessage = t.NavExternalMessage
-	}
-	if t.SessionNumber != nil {
-		s.SessionNumber = t.SessionNumber
-	}
-	if t.RemoveAttachment != nil {
-		s.RemoveAttachment = t.RemoveAttachment
-	}
-	if t.PendingSharedFiles != nil {
-		s.PendingSharedFiles = t.PendingSharedFiles
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -1768,26 +1549,6 @@ func NoItems(cx *core.Scope) string { return For(cx).NoItems() }
 // NoItems is the package's NoItems in the language of msgs.
 func (msgs Messages) NoItems() string { return msgs.text(textNoItems) }
 
-// SessionNumber says "Session {id}"
-// in the language the app shows under cx.
-func SessionNumber(cx *core.Scope, id string) string { return For(cx).SessionNumber(id) }
-
-// SessionNumber is the package's SessionNumber in the language of msgs.
-func (msgs Messages) SessionNumber(id string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNumber(id))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SessionNumber; f != nil {
-			return f(id)
-		}
-		switch lang {
-		case "", "en":
-			return "Session " + msgs.arg(id)
-		}
-	}
-}
-
 // Back says "Back"
 // in the language the app shows under cx.
 func Back(cx *core.Scope) string { return For(cx).Back() }
@@ -1829,13 +1590,6 @@ func Instructions(cx *core.Scope) string { return For(cx).Instructions() }
 
 // Instructions is the package's Instructions in the language of msgs.
 func (msgs Messages) Instructions() string { return msgs.text(textInstructions) }
-
-// ChooseBot says "Choose Bot"
-// in the language the app shows under cx.
-func ChooseBot(cx *core.Scope) string { return For(cx).ChooseBot() }
-
-// ChooseBot is the package's ChooseBot in the language of msgs.
-func (msgs Messages) ChooseBot() string { return msgs.text(textChooseBot) }
 
 // SessionActions says "Session actions"
 // in the language the app shows under cx.
@@ -1907,313 +1661,12 @@ func Stalled(cx *core.Scope) string { return For(cx).Stalled() }
 // Stalled is the package's Stalled in the language of msgs.
 func (msgs Messages) Stalled() string { return msgs.text(textStalled) }
 
-// Waiting says "Waiting"
-// in the language the app shows under cx.
-func Waiting(cx *core.Scope) string { return For(cx).Waiting() }
-
-// Waiting is the package's Waiting in the language of msgs.
-func (msgs Messages) Waiting() string { return msgs.text(textWaiting) }
-
 // NoForkHistory says "This session has no committed history to fork."
 // in the language the app shows under cx.
 func NoForkHistory(cx *core.Scope) string { return For(cx).NoForkHistory() }
 
 // NoForkHistory is the package's NoForkHistory in the language of msgs.
 func (msgs Messages) NoForkHistory() string { return msgs.text(textNoForkHistory) }
-
-// AddTask says "Add task"
-// in the language the app shows under cx.
-func AddTask(cx *core.Scope) string { return For(cx).AddTask() }
-
-// AddTask is the package's AddTask in the language of msgs.
-func (msgs Messages) AddTask() string { return msgs.text(textAddTask) }
-
-// TaskTitle says "Task title"
-// in the language the app shows under cx.
-func TaskTitle(cx *core.Scope) string { return For(cx).TaskTitle() }
-
-// TaskTitle is the package's TaskTitle in the language of msgs.
-func (msgs Messages) TaskTitle() string { return msgs.text(textTaskTitle) }
-
-// ClearFilter says "Clear filter"
-// in the language the app shows under cx.
-func ClearFilter(cx *core.Scope) string { return For(cx).ClearFilter() }
-
-// ClearFilter is the package's ClearFilter in the language of msgs.
-func (msgs Messages) ClearFilter() string { return msgs.text(textClearFilter) }
-
-// ChooseTask says "Choose an open task"
-// in the language the app shows under cx.
-func ChooseTask(cx *core.Scope) string { return For(cx).ChooseTask() }
-
-// ChooseTask is the package's ChooseTask in the language of msgs.
-func (msgs Messages) ChooseTask() string { return msgs.text(textChooseTask) }
-
-// NeedsYou says "Needs You"
-// in the language the app shows under cx.
-func NeedsYou(cx *core.Scope) string { return For(cx).NeedsYou() }
-
-// NeedsYou is the package's NeedsYou in the language of msgs.
-func (msgs Messages) NeedsYou() string { return msgs.text(textNeedsYou) }
-
-// AutomationSetup says "Automation needs setup"
-// in the language the app shows under cx.
-func AutomationSetup(cx *core.Scope) string { return For(cx).AutomationSetup() }
-
-// AutomationSetup is the package's AutomationSetup in the language of msgs.
-func (msgs Messages) AutomationSetup() string { return msgs.text(textAutomationSetup) }
-
-// MarkRead says "Mark read"
-// in the language the app shows under cx.
-func MarkRead(cx *core.Scope) string { return For(cx).MarkRead() }
-
-// MarkRead is the package's MarkRead in the language of msgs.
-func (msgs Messages) MarkRead() string { return msgs.text(textMarkRead) }
-
-// Dismiss says "Dismiss"
-// in the language the app shows under cx.
-func Dismiss(cx *core.Scope) string { return For(cx).Dismiss() }
-
-// Dismiss is the package's Dismiss in the language of msgs.
-func (msgs Messages) Dismiss() string { return msgs.text(textDismiss) }
-
-// HeldEvent says "Held event"
-// in the language the app shows under cx.
-func HeldEvent(cx *core.Scope) string { return For(cx).HeldEvent() }
-
-// HeldEvent is the package's HeldEvent in the language of msgs.
-func (msgs Messages) HeldEvent() string { return msgs.text(textHeldEvent) }
-
-// AttachEvent says "Attach to task"
-// in the language the app shows under cx.
-func AttachEvent(cx *core.Scope) string { return For(cx).AttachEvent() }
-
-// AttachEvent is the package's AttachEvent in the language of msgs.
-func (msgs Messages) AttachEvent() string { return msgs.text(textAttachEvent) }
-
-// Blocked says "Blocked"
-// in the language the app shows under cx.
-func Blocked(cx *core.Scope) string { return For(cx).Blocked() }
-
-// Blocked is the package's Blocked in the language of msgs.
-func (msgs Messages) Blocked() string { return msgs.text(textBlocked) }
-
-// Active says "Active"
-// in the language the app shows under cx.
-func Active(cx *core.Scope) string { return For(cx).Active() }
-
-// Active is the package's Active in the language of msgs.
-func (msgs Messages) Active() string { return msgs.text(textActive) }
-
-// Later says "Later"
-// in the language the app shows under cx.
-func Later(cx *core.Scope) string { return For(cx).Later() }
-
-// Later is the package's Later in the language of msgs.
-func (msgs Messages) Later() string { return msgs.text(textLater) }
-
-// Completed says "Completed"
-// in the language the app shows under cx.
-func Completed(cx *core.Scope) string { return For(cx).Completed() }
-
-// Completed is the package's Completed in the language of msgs.
-func (msgs Messages) Completed() string { return msgs.text(textCompleted) }
-
-// Ready says "Ready"
-// in the language the app shows under cx.
-func Ready(cx *core.Scope) string { return For(cx).Ready() }
-
-// Ready is the package's Ready in the language of msgs.
-func (msgs Messages) Ready() string { return msgs.text(textReady) }
-
-// InReview says "In review"
-// in the language the app shows under cx.
-func InReview(cx *core.Scope) string { return For(cx).InReview() }
-
-// InReview is the package's InReview in the language of msgs.
-func (msgs Messages) InReview() string { return msgs.text(textInReview) }
-
-// Cancelled says "Cancelled"
-// in the language the app shows under cx.
-func Cancelled(cx *core.Scope) string { return For(cx).Cancelled() }
-
-// Cancelled is the package's Cancelled in the language of msgs.
-func (msgs Messages) Cancelled() string { return msgs.text(textCancelled) }
-
-// OwnerReview says "Owner review"
-// in the language the app shows under cx.
-func OwnerReview(cx *core.Scope) string { return For(cx).OwnerReview() }
-
-// OwnerReview is the package's OwnerReview in the language of msgs.
-func (msgs Messages) OwnerReview() string { return msgs.text(textOwnerReview) }
-
-// ReviewNote says "Change request note"
-// in the language the app shows under cx.
-func ReviewNote(cx *core.Scope) string { return For(cx).ReviewNote() }
-
-// ReviewNote is the package's ReviewNote in the language of msgs.
-func (msgs Messages) ReviewNote() string { return msgs.text(textReviewNote) }
-
-// Approve says "Approve"
-// in the language the app shows under cx.
-func Approve(cx *core.Scope) string { return For(cx).Approve() }
-
-// Approve is the package's Approve in the language of msgs.
-func (msgs Messages) Approve() string { return msgs.text(textApprove) }
-
-// RequestChanges says "Request changes"
-// in the language the app shows under cx.
-func RequestChanges(cx *core.Scope) string { return For(cx).RequestChanges() }
-
-// RequestChanges is the package's RequestChanges in the language of msgs.
-func (msgs Messages) RequestChanges() string { return msgs.text(textRequestChanges) }
-
-// ReviewConflict says "This submission changed. Review the latest submission before you approve it."
-// in the language the app shows under cx.
-func ReviewConflict(cx *core.Scope) string { return For(cx).ReviewConflict() }
-
-// ReviewConflict is the package's ReviewConflict in the language of msgs.
-func (msgs Messages) ReviewConflict() string { return msgs.text(textReviewConflict) }
-
-// OpenSession says "Open Session"
-// in the language the app shows under cx.
-func OpenSession(cx *core.Scope) string { return For(cx).OpenSession() }
-
-// OpenSession is the package's OpenSession in the language of msgs.
-func (msgs Messages) OpenSession() string { return msgs.text(textOpenSession) }
-
-// Dependencies says "Dependencies"
-// in the language the app shows under cx.
-func Dependencies(cx *core.Scope) string { return For(cx).Dependencies() }
-
-// Dependencies is the package's Dependencies in the language of msgs.
-func (msgs Messages) Dependencies() string { return msgs.text(textDependencies) }
-
-// Timeline says "Timeline"
-// in the language the app shows under cx.
-func Timeline(cx *core.Scope) string { return For(cx).Timeline() }
-
-// Timeline is the package's Timeline in the language of msgs.
-func (msgs Messages) Timeline() string { return msgs.text(textTimeline) }
-
-// TimelineNotice says "Notice"
-// in the language the app shows under cx.
-func TimelineNotice(cx *core.Scope) string { return For(cx).TimelineNotice() }
-
-// TimelineNotice is the package's TimelineNotice in the language of msgs.
-func (msgs Messages) TimelineNotice() string { return msgs.text(textTimelineNotice) }
-
-// LoadHistory says "Load earlier history"
-// in the language the app shows under cx.
-func LoadHistory(cx *core.Scope) string { return For(cx).LoadHistory() }
-
-// LoadHistory is the package's LoadHistory in the language of msgs.
-func (msgs Messages) LoadHistory() string { return msgs.text(textLoadHistory) }
-
-// ReadOnlySession says "This session is read-only."
-// in the language the app shows under cx.
-func ReadOnlySession(cx *core.Scope) string { return For(cx).ReadOnlySession() }
-
-// ReadOnlySession is the package's ReadOnlySession in the language of msgs.
-func (msgs Messages) ReadOnlySession() string { return msgs.text(textReadOnlySession) }
-
-// ArchiveBot says "Archive Bot"
-// in the language the app shows under cx.
-func ArchiveBot(cx *core.Scope) string { return For(cx).ArchiveBot() }
-
-// ArchiveBot is the package's ArchiveBot in the language of msgs.
-func (msgs Messages) ArchiveBot() string { return msgs.text(textArchiveBot) }
-
-// ApproveTool says "Approve tool call"
-// in the language the app shows under cx.
-func ApproveTool(cx *core.Scope) string { return For(cx).ApproveTool() }
-
-// ApproveTool is the package's ApproveTool in the language of msgs.
-func (msgs Messages) ApproveTool() string { return msgs.text(textApproveTool) }
-
-// Question says "Question"
-// in the language the app shows under cx.
-func Question(cx *core.Scope) string { return For(cx).Question() }
-
-// Question is the package's Question in the language of msgs.
-func (msgs Messages) Question() string { return msgs.text(textQuestion) }
-
-// Answer says "Answer"
-// in the language the app shows under cx.
-func Answer(cx *core.Scope) string { return For(cx).Answer() }
-
-// Answer is the package's Answer in the language of msgs.
-func (msgs Messages) Answer() string { return msgs.text(textAnswer) }
-
-// AnswerQueued says "Answer saved"
-// in the language the app shows under cx.
-func AnswerQueued(cx *core.Scope) string { return For(cx).AnswerQueued() }
-
-// AnswerQueued is the package's AnswerQueued in the language of msgs.
-func (msgs Messages) AnswerQueued() string { return msgs.text(textAnswerQueued) }
-
-// AllowOnce says "Allow once"
-// in the language the app shows under cx.
-func AllowOnce(cx *core.Scope) string { return For(cx).AllowOnce() }
-
-// AllowOnce is the package's AllowOnce in the language of msgs.
-func (msgs Messages) AllowOnce() string { return msgs.text(textAllowOnce) }
-
-// AlwaysAllow says "Always allow"
-// in the language the app shows under cx.
-func AlwaysAllow(cx *core.Scope) string { return For(cx).AlwaysAllow() }
-
-// AlwaysAllow is the package's AlwaysAllow in the language of msgs.
-func (msgs Messages) AlwaysAllow() string { return msgs.text(textAlwaysAllow) }
-
-// RejectOnce says "Reject once"
-// in the language the app shows under cx.
-func RejectOnce(cx *core.Scope) string { return For(cx).RejectOnce() }
-
-// RejectOnce is the package's RejectOnce in the language of msgs.
-func (msgs Messages) RejectOnce() string { return msgs.text(textRejectOnce) }
-
-// AlwaysReject says "Always reject"
-// in the language the app shows under cx.
-func AlwaysReject(cx *core.Scope) string { return For(cx).AlwaysReject() }
-
-// AlwaysReject is the package's AlwaysReject in the language of msgs.
-func (msgs Messages) AlwaysReject() string { return msgs.text(textAlwaysReject) }
-
-// ModelThinking says "Model and thinking"
-// in the language the app shows under cx.
-func ModelThinking(cx *core.Scope) string { return For(cx).ModelThinking() }
-
-// ModelThinking is the package's ModelThinking in the language of msgs.
-func (msgs Messages) ModelThinking() string { return msgs.text(textModelThinking) }
-
-// Model says "Model"
-// in the language the app shows under cx.
-func Model(cx *core.Scope) string { return For(cx).Model() }
-
-// Model is the package's Model in the language of msgs.
-func (msgs Messages) Model() string { return msgs.text(textModel) }
-
-// Thinking says "Thinking"
-// in the language the app shows under cx.
-func Thinking(cx *core.Scope) string { return For(cx).Thinking() }
-
-// Thinking is the package's Thinking in the language of msgs.
-func (msgs Messages) Thinking() string { return msgs.text(textThinking) }
-
-// BotDefault says "Bot default"
-// in the language the app shows under cx.
-func BotDefault(cx *core.Scope) string { return For(cx).BotDefault() }
-
-// BotDefault is the package's BotDefault in the language of msgs.
-func (msgs Messages) BotDefault() string { return msgs.text(textBotDefault) }
-
-// Apply says "Apply"
-// in the language the app shows under cx.
-func Apply(cx *core.Scope) string { return For(cx).Apply() }
-
-// Apply is the package's Apply in the language of msgs.
-func (msgs Messages) Apply() string { return msgs.text(textApply) }
 
 // Artifacts says "Artifacts"
 // in the language the app shows under cx.
@@ -2236,54 +1689,6 @@ func RevealFile(cx *core.Scope) string { return For(cx).RevealFile() }
 // RevealFile is the package's RevealFile in the language of msgs.
 func (msgs Messages) RevealFile() string { return msgs.text(textRevealFile) }
 
-// AttachFiles says "Attach files"
-// in the language the app shows under cx.
-func AttachFiles(cx *core.Scope) string { return For(cx).AttachFiles() }
-
-// AttachFiles is the package's AttachFiles in the language of msgs.
-func (msgs Messages) AttachFiles() string { return msgs.text(textAttachFiles) }
-
-// RemoveAttachment says "Remove attachment: {name}"
-// in the language the app shows under cx.
-func RemoveAttachment(cx *core.Scope, name string) string { return For(cx).RemoveAttachment(name) }
-
-// RemoveAttachment is the package's RemoveAttachment in the language of msgs.
-func (msgs Messages) RemoveAttachment(name string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoveAttachment(name))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RemoveAttachment; f != nil {
-			return f(name)
-		}
-		switch lang {
-		case "", "en":
-			return "Remove attachment: " + msgs.arg(name)
-		}
-	}
-}
-
-// AttachmentLimit says "Attach up to 10 files per message."
-// in the language the app shows under cx.
-func AttachmentLimit(cx *core.Scope) string { return For(cx).AttachmentLimit() }
-
-// AttachmentLimit is the package's AttachmentLimit in the language of msgs.
-func (msgs Messages) AttachmentLimit() string { return msgs.text(textAttachmentLimit) }
-
-// ToolArguments says "Arguments"
-// in the language the app shows under cx.
-func ToolArguments(cx *core.Scope) string { return For(cx).ToolArguments() }
-
-// ToolArguments is the package's ToolArguments in the language of msgs.
-func (msgs Messages) ToolArguments() string { return msgs.text(textToolArguments) }
-
-// ToolOutput says "Output"
-// in the language the app shows under cx.
-func ToolOutput(cx *core.Scope) string { return For(cx).ToolOutput() }
-
-// ToolOutput is the package's ToolOutput in the language of msgs.
-func (msgs Messages) ToolOutput() string { return msgs.text(textToolOutput) }
-
 // SaveArtifact says "Save"
 // in the language the app shows under cx.
 func SaveArtifact(cx *core.Scope) string { return For(cx).SaveArtifact() }
@@ -2297,46 +1702,3 @@ func ArtifactSaveFailed(cx *core.Scope) string { return For(cx).ArtifactSaveFail
 
 // ArtifactSaveFailed is the package's ArtifactSaveFailed in the language of msgs.
 func (msgs Messages) ArtifactSaveFailed() string { return msgs.text(textArtifactSaveFailed) }
-
-// UploadingSharedFiles says "Uploading shared files…"
-// in the language the app shows under cx.
-func UploadingSharedFiles(cx *core.Scope) string { return For(cx).UploadingSharedFiles() }
-
-// UploadingSharedFiles is the package's UploadingSharedFiles in the language of msgs.
-func (msgs Messages) UploadingSharedFiles() string { return msgs.text(textUploadingSharedFiles) }
-
-// PendingSharedFiles says "Files waiting to upload: {names}"
-// in the language the app shows under cx.
-func PendingSharedFiles(cx *core.Scope, names string) string {
-	return For(cx).PendingSharedFiles(names)
-}
-
-// PendingSharedFiles is the package's PendingSharedFiles in the language of msgs.
-func (msgs Messages) PendingSharedFiles(names string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PendingSharedFiles(names))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PendingSharedFiles; f != nil {
-			return f(names)
-		}
-		switch lang {
-		case "", "en":
-			return "Files waiting to upload: " + msgs.arg(names)
-		}
-	}
-}
-
-// RetrySharedFiles says "Retry shared files"
-// in the language the app shows under cx.
-func RetrySharedFiles(cx *core.Scope) string { return For(cx).RetrySharedFiles() }
-
-// RetrySharedFiles is the package's RetrySharedFiles in the language of msgs.
-func (msgs Messages) RetrySharedFiles() string { return msgs.text(textRetrySharedFiles) }
-
-// DiscardSharedFiles says "Discard shared files"
-// in the language the app shows under cx.
-func DiscardSharedFiles(cx *core.Scope) string { return For(cx).DiscardSharedFiles() }
-
-// DiscardSharedFiles is the package's DiscardSharedFiles in the language of msgs.
-func (msgs Messages) DiscardSharedFiles() string { return msgs.text(textDiscardSharedFiles) }

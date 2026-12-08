@@ -28,7 +28,7 @@ uv run --script apps/native/uitests/android-smoke.py "$SERIAL" "$FIXTURE" "$PRIM
 
 The test clears app data on the emulator and signs in. It opens **Dex QA** from the **Bots** tab and sends a message to `faux/echo`. After a forced restart, it opens the chat from **Bots** again and checks the reply.
 
-The test opens **Settings** > **General** twice on the primary port. It checks that the second WebView request sends the fixture's marker cookie. After **Switch Workspace**, it signs in on the alternate port and opens **General** there. It checks that the first alternate request does not send the marker. On each port, **Bot defaults** confirms that the WebView can use the authenticated API. The test then forgets the server and checks that a new connection requires sign-in. The script clears app data and removes the two ADB port forwards on exit. Stop the fixture and delete the test emulator after the run.
+The fixture sets a marker cookie on the primary Chat document. After restart, the test checks that the primary WebView sends the marker. It switches ports and checks that the first alternate Chat document request does not send the marker. On each port, the test opens **Settings** > **General** and waits for **Bot defaults**. This confirms that the warm WebView can use the authenticated API after native navigation. The test then forgets the server and checks that a new connection requires sign-in. The script clears app data and removes the two ADB port forwards on exit. Stop the fixture and delete the test emulator after the run.
 
 ## Test iOS
 

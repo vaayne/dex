@@ -6,7 +6,9 @@ type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error"
 type HostMessage =
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
   | { op: "ready"; embedded: true }
-  | { op: "openNativeRoute"; route: string }
+  | { op: "openNativeRoute" | "embeddedRoute"; route: string }
+  | { op: "embeddedTitle"; route: string; title: string }
+  | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
   | { op: "windowDrag" | "windowTitleBarDoubleClick" }
@@ -25,7 +27,7 @@ type HostMessage =
       body: string;
     }
   | { op: "haptic"; name: Haptic }
-  | { op: "revealArtifact" | "quickLookArtifact"; botId: string; name: string };
+  | { op: "revealArtifact" | "quickLookArtifact" | "saveArtifact"; botId: string; name: string };
 
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
@@ -34,7 +36,7 @@ export type NativeMcpOAuthResult = { status: "ok" | "cancelled" } | { status: "e
 let nativeOAuthSupported = false;
 const nativeOAuthWaiters = new Map<string, (result: NativeMcpOAuthResult) => void>();
 
-export type NativeShare = { text: string; files: File[] };
+export type NativeShare = { text: string; files: File[]; botId?: string };
 
 export type NativeCommand = "settings" | "board" | "search" | "toggleSidebar";
 
@@ -132,18 +134,40 @@ export function isEmbeddedNativeWeb(userAgent?: string): boolean {
 }
 
 export function isNativeOwnedRoute(path: string): boolean {
-  const name = path.replace(/\/$/, "");
-
-  if (/^\/(?:bots|settings|board(?:\/(?!results$)[\w-]+)?|b\/[\w-]+(?:\/sessions)?)$/.test(name)) return true;
-
-  const session = /^\/b\/[\w-]+\/s\/([1-9]\d{0,18})$/.exec(name)?.[1];
-
-  return session !== undefined && BigInt(session) <= 9223372036854775807n;
+  return /^\/(?:bots|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
 }
 
 export function handoffNativeRoute(pathname: string, href: string): boolean {
   if (!isNativeOwnedRoute(pathname)) return false;
   postNativeHost({ op: "openNativeRoute", route: href });
+
+  return true;
+}
+
+export function handoffNativeArtifactLink(href: string): boolean {
+  if (!isEmbeddedNativeWeb()) return false;
+  const match = /^\/api\/bots\/([\w-]+)\/artifacts\/([^/?#]+)$/.exec(href);
+  const botId = match?.[1];
+  const segment = match?.[2];
+
+  if (!botId || !segment) return false;
+  let name: string;
+
+  try {
+    name = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+
+  if (
+    !name.trim() ||
+    name === "." ||
+    name === ".." ||
+    /[/\\\p{Cc}]/u.test(name) ||
+    new TextEncoder().encode(name).length > 255
+  )
+    return false;
+  postNativeHost({ op: "saveArtifact", botId, name });
 
   return true;
 }
@@ -345,7 +369,21 @@ function clearNativeOAuth() {
   nativeOAuthWaiters.clear();
 }
 
-export function listenToEmbeddedShell(navigate: (href: string) => void) {
+export function listenToEmbeddedShell(
+  navigate: (href: string) => void,
+  handlers: { onShare?: (share: NativeShare) => void; onBack?: () => void; onReady?: () => void } = {},
+) {
+  function share(event: Event) {
+    if (!(event instanceof CustomEvent)) return;
+    const draft = decodeNativeShare(event.detail);
+
+    if (draft) handlers.onShare?.(draft);
+  }
+
+  function back() {
+    handlers.onBack?.();
+  }
+
   function route(event: Event) {
     if (!(event instanceof CustomEvent)) return;
     const href: unknown = event.detail;
@@ -355,6 +393,7 @@ export function listenToEmbeddedShell(navigate: (href: string) => void) {
 
   function ready() {
     postNativeHost({ op: "ready", embedded: true });
+    handlers.onReady?.();
   }
 
   function oauth(event: Event) {
@@ -362,6 +401,8 @@ export function listenToEmbeddedShell(navigate: (href: string) => void) {
   }
 
   window.addEventListener("dex-native-navigate", route);
+  window.addEventListener("dex-native-share", share);
+  window.addEventListener("dex-native-back", back);
   window.addEventListener("dex-native-oauth", oauth);
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
   window.addEventListener("dex-host-ready", ready);
@@ -369,6 +410,8 @@ export function listenToEmbeddedShell(navigate: (href: string) => void) {
 
   return () => {
     window.removeEventListener("dex-native-navigate", route);
+    window.removeEventListener("dex-native-share", share);
+    window.removeEventListener("dex-native-back", back);
     window.removeEventListener("dex-native-oauth", oauth);
     window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
     window.removeEventListener("dex-host-ready", ready);
@@ -613,5 +656,8 @@ export function decodeNativeShare(value: unknown): NativeShare | null {
     }
   }
 
-  return { text: value.text, files };
+  const botId =
+    "botId" in value && isText(value.botId) && /^[\w-]+$/.test(value.botId) ? value.botId : undefined;
+
+  return botId ? { text: value.text, files, botId } : { text: value.text, files };
 }

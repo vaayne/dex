@@ -98,13 +98,24 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 	return nativeRoute{}, false
 }
 
-func (r nativeRoute) isWeb() bool { return r.kind == routeWeb }
+func (r nativeRoute) isWeb() bool {
+	switch r.kind {
+	case routeChat, routeBoard, routeTask, routeWeb:
+		return true
+	case routeBots, routeSessions, routeSettingsIndex:
+		return false
+	}
+	return false
+}
 
 func (r nativeRoute) path() string {
 	switch r.kind {
 	case routeBots:
 		return "/bots"
 	case routeChat:
+		if r.botID == "" {
+			return ""
+		}
 		base := "/b/" + r.botID
 		if r.sessionID > 0 {
 			return base + "/s/" + strconv.FormatInt(r.sessionID, 10)

@@ -152,7 +152,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 
 func sessionPathForNotice(id int64) string { return "/b/default/s/" + strconv.FormatInt(id, 10) }
 
-func TestUserSeesBotAttentionAndUploadsFilesInTheLocalWorkspace(t *testing.T) {
+func TestUserSeesBotAttentionInTheLocalWorkspace(t *testing.T) {
 	t.Parallel()
 	dex := startNativeDex(t, "")
 	client := &workspaceClient{origin: localWorkspaceTarget, local: dex.Handler()}
@@ -160,10 +160,6 @@ func TestUserSeesBotAttentionAndUploadsFilesInTheLocalWorkspace(t *testing.T) {
 	session, err := client.GetMainSession(t.Context(), "default")
 	if err != nil {
 		t.Fatal(err)
-	}
-	attachment, err := client.uploadFile(t.Context(), "default", "notes.txt", "text/plain", []byte("Test attachment"))
-	if err != nil || attachment.ID == "" || attachment.Name != "notes.txt" {
-		t.Fatalf("upload = %+v, %v", attachment, err)
 	}
 
 	var sessionChanges int

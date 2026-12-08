@@ -4,7 +4,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
 import { highlightCode } from "../../lib/code-highlight";
 import { markdownOptions } from "../../lib/markdown";
-import { useNativeBackOverlay } from "../../lib/native-host";
+import { handoffNativeArtifactLink, useNativeBackOverlay } from "../../lib/native-host";
 import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
@@ -30,7 +30,14 @@ const markdown: Components = {
     const { clipped } = useContext(MarkdownState);
 
     return (
-      <a href={href} tabIndex={clipped ? -1 : undefined} className="font-medium text-primary underline">
+      <a
+        href={href}
+        tabIndex={clipped ? -1 : undefined}
+        className="font-medium text-primary underline"
+        onClick={(event) => {
+          if (href && handoffNativeArtifactLink(href)) event.preventDefault();
+        }}
+      >
         <LinkedImage.Provider value>{children}</LinkedImage.Provider>
       </a>
     );

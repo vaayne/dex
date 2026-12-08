@@ -159,10 +159,3 @@ func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled 
 func viewScroll(id string, nodes ...core.Node) core.Scroll {
 	return core.Scroll{TestID: id, Style: ui.FillRest, Children: []core.Node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(820), AlignSelf: core.AlignCenter, Padding: core.All(16), Gap: 16}, Children: nodes}}}
 }
-
-func focalCard(cx *core.Scope, id string, children ...core.Node) core.Node {
-	return core.View{TestID: id, Style: core.Style{Padding: core.All(12), Gap: 8, BorderWidth: 1, CornerRadius: ui.RadiusCard}, StyleFunc: func() core.Style {
-		p := cx.Palette()
-		return core.Style{BorderColor: p.Accent, Background: p.Surface}
-	}, Children: children}
-}

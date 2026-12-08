@@ -3,13 +3,11 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/internal/api"
 )
 
 func workspaceTag(target string) string {
@@ -70,21 +68,6 @@ func (n *nativeNotifications) clearPending() {
 	n.generation++
 	if n.pending != nil {
 		n.pending = n.pending[:0]
-	}
-}
-
-func (n *nativeNotifications) showLiveChat(cx *core.Scope, target string, route nativeRoute, known, entries []api.TimelineNotification) {
-	if window := cx.CurrentWindow(); cx.Env().Lifecycle() == core.LifecycleActive && (window == nil || window.Visible()) {
-		return
-	}
-	segment := "main"
-	if route.sessionID > 0 {
-		segment = strconv.FormatInt(route.sessionID, 10)
-	}
-	for _, entry := range entries {
-		if !slices.ContainsFunc(known, func(previous api.TimelineNotification) bool { return previous.Id == entry.Id }) {
-			n.show(cx, target, hostMessage{Kind: "notice", BotID: route.botID, SessionSeg: segment, ItemID: entry.Id, Title: "Dex", Body: entry.Text})
-		}
 	}
 }
 

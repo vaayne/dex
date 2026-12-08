@@ -83,14 +83,28 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.WaitForGone("id:sessions-view >> text:Archived", 15*time.Second)
 	app.Press("id:sessions-view >> text:" + extra.Title)
 	app.WaitForGone("id:sessions-view", 10*time.Second)
-	app.WaitFor("id:open-sessions >> text:"+extra.Title, 15*time.Second)
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	extraPath := "/b/" + created.ID + "/s/" + strconv.FormatInt(extra.Id, 10)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(extraPath)) })
+	embeddedRoute(app, extraPath)
 	app.Press("id:open-sessions")
 	app.WaitFor(actions, 10*time.Second)
 	app.Press(actions)
 	app.Press("text:Fork session")
 	app.WaitForGone("id:sessions-view", 15*time.Second)
-	app.WaitFor("id:open-sessions >> text:"+extra.Title+" (fork)", 15*time.Second)
-	app.WaitFor("text:echo: Draft a workshop recap", 15*time.Second)
+	app.WaitUntil(15*time.Second, func() bool {
+		sessions, err := loadJSON[api.SessionList](t.Context(), client, botPath(created.ID)+"/sessions")
+		if err != nil {
+			return false
+		}
+		for _, fork := range sessions.Sessions {
+			if fork.Title == extra.Title+" (fork)" {
+				return webCommand(app, "dex-native-navigate", strconv.Quote("/b/"+created.ID+"/s/"+strconv.FormatInt(fork.Id, 10)))
+			}
+		}
+		return false
+	})
 }
 
 func TestUserForksFromACompletedAssistantEntry(t *testing.T) {

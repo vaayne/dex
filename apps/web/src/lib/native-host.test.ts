@@ -48,14 +48,14 @@ test("the embedded agent requires both capability tokens", () => {
 
 test.each([
   ["/bots", true],
-  ["/b/default", true],
-  ["/b/default/s/9223372036854775807", true],
+  ["/b/default", false],
+  ["/b/default/s/9223372036854775807", false],
   ["/b/default/s/9223372036854775808", false],
   ["/b/default/s/0", false],
   ["/b/default/sessions", true],
   ["/b/default/channels", false],
-  ["/board", true],
-  ["/board/T-27", true],
+  ["/board", false],
+  ["/board/T-27", false],
   ["/board/results/27", false],
   ["/settings", true],
   ["/settings/providers", false],
@@ -66,7 +66,15 @@ test.each([
 test("an embedded pane keeps its query and hands native destinations to the host", () => {
   const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
   const navigated: string[] = [];
-  const stop = listenToEmbeddedShell((href) => navigated.push(href));
+  const shares: Array<string | undefined> = [];
+  let backs = 0;
+
+  const stop = listenToEmbeddedShell((href) => navigated.push(href), {
+    onShare: (share) => shares.push(share.botId),
+    onBack: () => {
+      backs++;
+    },
+  });
 
   try {
     Object.assign(page, { __dexHostToken: "embedded-page" });
@@ -74,11 +82,18 @@ test("an embedded pane keeps its query and hands native destinations to the host
     page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/integrations?section=skills" }));
     page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "//outside.test" }));
     expect(navigated).toEqual(["/integrations?section=skills"]);
-    expect(handoffNativeRoute("/board", "/board?bot=default")).toBe(true);
+    expect(handoffNativeRoute("/b/default/sessions", "/b/default/sessions")).toBe(true);
+    expect(handoffNativeRoute("/board", "/board?bot=default")).toBe(false);
+    page.dispatchEvent(
+      new CustomEvent("dex-native-share", { detail: { text: "Notes", botId: "researcher" } }),
+    );
+    page.dispatchEvent(new CustomEvent("dex-native-back"));
+    expect(shares).toEqual(["researcher"]);
+    expect(backs).toBe(1);
     expect(handoffNativeRoute("/board/results/27", "/board/results/27")).toBe(false);
     expect(messages).toEqual([
       ["embedded-page", { op: "ready", embedded: true }],
-      ["embedded-page", { op: "openNativeRoute", route: "/board?bot=default" }],
+      ["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }],
     ]);
   } finally {
     stop();
@@ -519,10 +534,13 @@ test("Apple receives host operations and only mobile gets haptics", () => {
 test("a share decodes files as browser attachments", async () => {
   const share = decodeNativeShare({
     text: "Notes",
+    botId: "test-bot_1",
     files: [{ name: "notes.txt", mime: "text/plain", data: "aGk=" }],
   });
 
   expect(share?.text).toBe("Notes");
+  expect(share?.botId).toBe("test-bot_1");
+  expect(decodeNativeShare({ text: "Notes", botId: "../other" })?.botId).toBeUndefined();
   expect(share?.files[0]?.name).toBe("notes.txt");
   expect(share?.files[0]?.type).toBe("text/plain");
   expect(await share?.files[0]?.text()).toBe("hi");
