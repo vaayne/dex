@@ -2,6 +2,19 @@
 
 ## CI checks
 
+[PR policy](../../.github/workflows/pr-policy.yml) checks the title, template,
+issue reference, and Web screenshot evidence of each PR. It also checks the
+checklist when the PR is ready for review. Run `mise run check:pr <number>`
+locally. For file input, give the task a JSON file with `title`, `body`, `draft`,
+and a `files` array of paths. The task reads standard input with `-`.
+
+The workflow runs the PR and commit validator tests. To run them locally, use
+`mise exec -- node --test .mise/pr-policy/policy.test.mjs`. Run
+`mise run hooks:install` to install the `commit-msg` hook.
+
+After the workflow reports a result on GitHub, add `PR policy` as a required
+status check in the ruleset for `main`.
+
 [Check](../../.github/workflows/check-fast.yml) runs for each pull request and
 push to `main`. It checks lint, generated file drift, and Web types and format.
 It also builds the Go packages on Linux. It does not run tests. To run the Web
