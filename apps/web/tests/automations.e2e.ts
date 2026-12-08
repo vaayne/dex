@@ -56,7 +56,7 @@ describe("Automation run history", () => {
     await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeVisible();
 
     const message = browser
-      .locator(".dex-pane-body div.rounded-3xl.whitespace-pre-wrap:not([inert] *)")
+      .locator(".dex-pane-body [data-user-message]:not([inert] *)")
       .filter({ hasText: `Follow up on the ${name} result (changed).` })
       .filter({ hasText: `Run transcript: /b/${bot.id}/s/${result.sessionId} (run ${result.runId})` });
 

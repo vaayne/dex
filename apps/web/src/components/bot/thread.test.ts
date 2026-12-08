@@ -6,7 +6,7 @@ import { expect, test } from "vite-plus/test";
 import type { Session, Item, ToolItem } from "../../api/generated/types.gen";
 import { listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { threadCall, threadState } from "../../lib/threads";
-import { describeTool, stepTitle } from "../../lib/tools";
+import { describeTool } from "../../lib/tools";
 import { ThreadContext } from "./thread";
 import { ThreadView } from "./thread-panel";
 import { Steps, Transcript } from "./transcript";
@@ -30,15 +30,14 @@ const sessionTool = (id: string, name: string, args: ToolItem["args"], output: s
 });
 
 test("Task tools show their action and Task key in transcript steps", () => {
-  for (const [name, verb, done] of [
-    ["task_read", "Read Task", "Read Task"],
-    ["task_post", "Post to Task", "Posted to Task"],
-    ["task_review", "Review Task", "Reviewed Task"],
+  for (const [name, verb] of [
+    ["task_read", "Read Task"],
+    ["task_post", "Posted to Task"],
+    ["task_review", "Reviewed Task"],
   ]) {
     const tool = sessionTool("call", name, { id: "T-42" }, "{}");
 
-    expect(describeTool(tool)).toEqual({ verb, target: "T-42" });
-    expect(stepTitle([tool]).done).toBe(done);
+    expect(describeTool(tool)).toMatchObject({ verb, target: "T-42" });
   }
 });
 
@@ -100,19 +99,39 @@ async function render(children: ReactNode, client = seeded()) {
 
 test("user sees one card with native execution status and no copied child text", async () => {
   const html = await render(
-    createElement(Steps, { steps: [bash("a"), created("s1", 7, "Check logs"), bash("b")] }),
+    createElement(Steps, {
+      steps: [bash("a"), bash("more"), created("s1", 7, "Check logs"), bash("b")],
+      active: true,
+    }),
   );
 
   expect(html.match(/Child session: Check logs/g)).toHaveLength(1);
-  expect(html.indexOf("Ran a command")).toBeLessThan(html.indexOf("Child session"));
-  expect(html.indexOf("Child session")).toBeLessThan(html.lastIndexOf("Ran a command"));
+  expect(html.indexOf("Ran 2 commands")).toBeLessThan(html.indexOf("Child session"));
+  expect(html).not.toContain('data-tool="a"');
+  expect(html.indexOf("Child session")).toBeLessThan(html.indexOf('data-tool="b"'));
   expect(html).toContain('data-state="running"');
   expect(html).not.toContain("First line");
   expect(html).not.toContain("Third line");
   // Without a panel, the card opens the child as a session page.
   expect(html).toContain('href="/b/default/s/7"');
-  // The other steps stay collapsed while the card shows.
-  expect(html).not.toContain("echo a");
+  // The live tail shows its target, but its output stays closed.
+  expect(html).toContain(">echo b</span>");
+  expect(html).not.toContain("<pre");
+});
+
+test("a CLI title cannot turn a tool action into a child session card", async () => {
+  const native = created("native", 7, "Real child");
+  const cli = { ...created("cli", 9, "Not a child"), name: "ACP: session_new" };
+  const html = await render(createElement(Steps, { steps: [native, cli] }));
+
+  expect(threadCall(native)?.kind).toBe("card");
+  expect(threadCall(cli)).toBeUndefined();
+  expect(html.match(/Child session:/g)).toHaveLength(1);
+  expect(html).toContain("Child session: Real child");
+  expect(html).toContain('data-tool="cli"');
+  expect(html).toContain(">Session new</span>");
+  expect(html).not.toContain("ACP: ");
+  expect(html).not.toContain("Not a child");
 });
 
 test("user sees the bot of a child in another bot, and one card for each fork", async () => {
@@ -440,13 +459,15 @@ test("user sees a silent dispatch between folded tool traces at its original pos
 
   const card = html.indexOf('aria-label="Child session: Verify the build"');
 
-  expect(html).toMatch(/<details[^>]*>(?:(?!<\/details>).)*Ran a command(?:(?!<\/details>).)*<\/details>/);
+  expect(html).toMatch(
+    /<details[^>]*>(?:(?!<\/details>).)*data-tool="before"(?:(?!<\/details>).)*<\/details>/,
+  );
   expect(html.indexOf("</details>")).toBeLessThan(card);
   expect(card).toBeLessThan(html.lastIndexOf("<details"));
   expect(html).not.toContain("Verify the build</span> completed");
   expect(html.match(/View session/g)).toHaveLength(1);
-  expect(html).not.toContain("echo before");
-  expect(html).not.toContain("echo after");
+  expect(html).toContain(">echo before</span>");
+  expect(html).not.toContain("<pre");
 });
 
 test("user sees the source of a completed result on its silent trace and above its error", async () => {
@@ -529,23 +550,26 @@ test("user sees a child report to its parent as a step, never as a thread line",
     transcript(milestone, final),
   ]);
 
-  expect(
-    groupedHtml.match(/<button\b[^>]*aria-expanded="false"[^>]*>.*?<\/button>/g)?.join(" ") ?? "",
-  ).toContain("Reported to parent 2 times");
+  expect(groupedHtml).toContain(">Reported to parent 2 times</span>");
+  expect(groupedHtml).not.toContain("Half done");
 
   for (const html of [finalHtml, milestoneHtml]) {
-    expect(html).toContain("Reported to parent");
+    expect(html).toContain(">Reported to parent</span>");
     expect(html).not.toContain("Sent to");
     expect(html).not.toContain("Internal trace (silent)");
   }
 
   expect(threadCall(final)).toBeUndefined();
-  expect(describeTool(milestone)).toEqual({ verb: "Report parent", target: "Half done" });
+  expect(describeTool(milestone)).toMatchObject({ verb: "Reported to parent", target: "Half done" });
 
   // A rejected report does not claim that it reached the parent.
-  expect(await transcript(report("rejected", { content: "Batched" }, "error"))).toContain(
-    "Report to parent · 1 failed",
-  );
+  const rejected = await transcript({
+    ...report("rejected", { content: "Batched" }, "error"),
+    output: "Report rejected",
+  });
+
+  expect(rejected).toContain(">Failed to report to parent</span>");
+  expect(rejected).toContain(">Report rejected</pre>");
 
   // A streaming call without arguments yet is still the report of a child.
   expect(await transcript(report("pending", {}, "running"))).not.toContain("Sent to");

@@ -2,10 +2,11 @@
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { Item, ToolItem } from "../api/generated/types.gen";
 import { isSystemInput, isTurnStart, type SystemInput } from "./session-state";
+import { shellExplorationIntent } from "./shell-command";
 
 type ThinkingItem = Extract<Item, { kind: "thinking" }>;
 
-/** A thinking item or a tool call. Consecutive steps of one answer show as one collapsed row. */
+/** A thinking item or a tool call in the order it occurred. */
 export type Step = ThinkingItem | ToolItem;
 
 export type ContentBlock =
@@ -54,194 +55,395 @@ export function isParentReport(tool: ToolItem) {
   return tool.name === "session_report";
 }
 
-// The memory folder is <data dir>/memory. Without the data dir, no call counts as a memory call.
-function inMemory(path: string, memory?: string) {
-  return !!memory && (path === memory || path.startsWith(`${memory}/`));
+export function toolDisplayName(tool: ToolItem) {
+  return tool.name.replace(/^(?:ACP: )+/, "");
 }
 
-function memoryTitle(tool: ToolItem, memory?: string) {
-  if (
-    tool.name === "memory_search" ||
-    (tool.name === "bash" && memory && arg(tool, "command").includes(memory))
-  )
-    return { active: "Searching memory", done: "Searched memory" };
+const kindAliases = new Map([
+  ["bash", "execute"],
+  ["memory_read", "read"],
+  ["skill_read", "read"],
+  ["memory_edit", "edit"],
+  ["skill_edit", "edit"],
+  ["memory_write", "write"],
+  ["skill_write", "write"],
+  ["grep", "search"],
+  ["find", "list"],
+  ["ls", "list"],
+  ["memory_search", "search"],
+]);
 
-  if (!tool.name.startsWith("memory_") && !inMemory(arg(tool, "path"), memory)) return;
+type Action = [running: string, done: string, infinitive: string, ...targets: string[]];
 
-  switch (tool.name) {
-    case "memory_read":
-    case "read":
-      return { active: "Reading memory", done: "Read memory" };
-    case "memory_edit":
-    case "edit":
-      return { active: "Editing memory", done: "Edited memory" };
-    case "memory_write":
-    case "write":
-      return { active: "Writing memory", done: "Wrote memory" };
-  }
+const toolVerbs = new Map<string, Action>([
+  ["read", ["Reading", "Read", "read"]],
+  ["edit", ["Editing", "Edited", "edit"]],
+  ["write", ["Writing", "Wrote", "write"]],
+  ["delete", ["Deleting", "Deleted", "delete"]],
+  ["move", ["Moving", "Moved", "move"]],
+  ["search", ["Searching", "Searched", "search"]],
+  ["list", ["Listing", "Listed", "list"]],
+  ["execute", ["Running", "Ran", "run"]],
+  ["fetch", ["Fetching", "Fetched", "fetch"]],
+  ["web_search", ["Searching web", "Searched web", "search web"]],
+  ["think", ["Thinking", "Thought", "think"]],
+  ["plan", ["Updating plan", "Updated plan", "update plan"]],
+]);
+
+const acpKinds = new Set([
+  "read",
+  "edit",
+  "write",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "fetch",
+  "think",
+  "plan",
+]);
+
+function isAcpTool(tool: ToolItem) {
+  return tool.id.startsWith("acp:") || tool.name.startsWith("ACP: ");
 }
 
-const taskSteps = new Map([
-  ["task_read", { verb: "Read Task", done: "Read Task" }],
-  ["task_post", { verb: "Post to Task", done: "Posted to Task" }],
-  ["task_review", { verb: "Review Task", done: "Reviewed Task" }],
-]);
-
-const toolKinds = new Map([
-  ["read", { verb: "Read", active: "Reading a file", done: "Read a file" }],
-  ["edit", { verb: "Edit", active: "Editing a file", done: "Edited a file" }],
-  ["write", { verb: "Write", active: "Writing a file", done: "Wrote a file" }],
-  ["delete", { verb: "Delete", active: "Deleting a file", done: "Deleted a file" }],
-  ["move", { verb: "Move", active: "Moving a file", done: "Moved a file" }],
-  ["search", { verb: "Search", active: "Searching", done: "Searched" }],
-  ["execute", { verb: "Run", active: "Running a command", done: "Ran a command" }],
-  ["fetch", { verb: "Fetch", active: "Fetching", done: "Fetched" }],
-  ["think", { verb: "Think", active: "Thinking", done: "Thought" }],
-  ["plan", { verb: "Plan", active: "Updating the plan", done: "Updated the plan" }],
-]);
+/** The actual tool kind. Shell exploration only changes its presentation. */
+const mcpName = /^mcp__(.+?)__(.+)$/;
 
 export function toolKind(tool: ToolItem) {
-  return tool.name.startsWith("ACP: ") ? arg(tool, "kind") : tool.name === "bash" ? "execute" : tool.name;
+  if (nativeActions.has(tool.name)) return tool.name;
+
+  const name = toolDisplayName(tool);
+  const lower = name.toLowerCase();
+
+  if (mcpName.test(name)) return name;
+
+  if (lower === "web_search" || lower === "search_web") return "web_search";
+
+  const explicit = arg(tool, "kind").trim();
+
+  if (isAcpTool(tool) && acpKinds.has(explicit)) return explicit;
+
+  return kindAliases.get(lower) ?? (toolVerbs.has(lower) ? lower : name);
 }
 
-// An ACP CLI can use the whole command as the tool title. The server adds the prefix.
-// For trace details only, compare that title with the command argument.
-function runsCommand(tool: ToolItem) {
-  if (tool.name === "bash") return true;
-  const start = arg(tool, "command").trim().split("\n", 1)[0].slice(0, 200);
-
-  return tool.name.startsWith("ACP: ") && !!start && !arg(tool, "path") && tool.name.includes(start);
-}
-
-// The verb and the main argument of a step row. dex sends only the tool name and its arguments.
-export function describeTool(tool: ToolItem, memory?: string) {
-  const path = arg(tool, "path");
+export function isEditTool(tool: ToolItem) {
   const kind = toolKind(tool);
-  const acp = tool.name.startsWith("ACP: ") ? toolKinds.get(kind) : undefined;
 
-  if (acp) {
-    const line = tool.args.line;
-    const location = path && typeof line === "number" ? `${path}:${line}` : path;
-    const title = tool.name.slice("ACP: ".length);
-    const prefix = `${acp.verb} `;
-    const label = title.startsWith(prefix) ? title.slice(prefix.length) : title;
-
-    const target =
-      (kind === "execute" && arg(tool, "command")) ||
-      location ||
-      arg(tool, "query") ||
-      arg(tool, "url") ||
-      (kind === "plan" || title === kind ? "" : label);
-
-    return { verb: acp.verb, target };
-  }
-
-  if (runsCommand(tool)) {
-    const command = arg(tool, "command");
-
-    return memory && command.includes(memory)
-      ? { verb: "Search memory", target: command.replaceAll(memory, "memory") }
-      : { verb: "Run", target: command };
-  }
-
-  if (tool.name === "notify_user") {
-    return { verb: "Notify user", target: arg(tool, "topicKey") || arg(tool, "content") };
-  }
-
-  if (isParentReport(tool)) {
-    return { verb: "Report parent", target: arg(tool, "content") };
-  }
-
-  if (tool.name === "process_start") {
-    return { verb: "Start process", target: arg(tool, "label") || arg(tool, "command") };
-  }
-
-  if (tool.name === "process_list") {
-    return { verb: "List processes", target: "" };
-  }
-
-  if (tool.name === "process_stop") {
-    return { verb: "Stop process", target: arg(tool, "id") };
-  }
-
-  if (tool.name === "monitor_set") {
-    return { verb: "Schedule monitor", target: arg(tool, "at") || arg(tool, "prompt") };
-  }
-
-  if (tool.name === "monitor_list") {
-    return { verb: "List monitors", target: "" };
-  }
-
-  if (tool.name === "monitor_cancel") {
-    return { verb: "Cancel monitor", target: arg(tool, "id") };
-  }
-
-  const taskStep = taskSteps.get(tool.name);
-
-  if (taskStep) return { verb: taskStep.verb, target: arg(tool, "id") };
-
-  if (path) {
-    const verb = tool.name.charAt(0).toUpperCase() + tool.name.slice(1);
-
-    return memory && inMemory(path, memory)
-      ? { verb: `${verb} memory`, target: path.slice(memory.length + 1) || "memory" }
-      : { verb, target: path };
-  }
-
-  return { verb: tool.name, target: JSON.stringify(tool.args) };
+  return (
+    tool.name === "edit" ||
+    tool.name === "memory_edit" ||
+    tool.name === "skill_edit" ||
+    (isAcpTool(tool) && (kind === "edit" || kind === "delete" || kind === "move"))
+  );
 }
 
-// Group titles do not include CLI titles or arguments.
-const toolTitles = new Map([
-  ["notify_user", { active: "Notifying user", done: "Notified user" }],
-  ["session_report", { active: "Reporting to parent", done: "Report to parent" }],
-  ["process_start", { active: "Starting a process", done: "Started a process" }],
-  ["process_list", { active: "Listing processes", done: "Listed processes" }],
-  ["process_stop", { active: "Stopping a process", done: "Stopped a process" }],
-  ["monitor_set", { active: "Scheduling a monitor", done: "Scheduled a monitor" }],
-  ["monitor_list", { active: "Listing monitors", done: "Listed monitors" }],
-  ["monitor_cancel", { active: "Canceling a monitor", done: "Canceled a monitor" }],
+export function toolLocation(tool: ToolItem) {
+  const path = arg(tool, "path");
+  const line = tool.args.line;
+
+  return path && typeof line === "number" ? `${path}:${line}` : path;
+}
+
+// Targets use the exact argument names in the native tool schemas.
+const nativeActions = new Map<string, Action>([
+  ["notify_user", ["Notifying user", "Notified user", "notify user", "topicKey", "content", "path"]],
+  ["session_report", ["Reporting to parent", "Reported to parent", "report to parent", "content"]],
+  ["process_start", ["Starting process", "Started process", "start process", "label", "command"]],
+  ["process_list", ["Listing processes", "Listed processes", "list processes"]],
+  ["process_stop", ["Stopping process", "Stopped process", "stop process", "id"]],
+  ["monitor_set", ["Scheduling monitor", "Scheduled monitor", "schedule monitor", "at", "prompt"]],
+  ["monitor_list", ["Listing monitors", "Listed monitors", "list monitors"]],
+  ["monitor_cancel", ["Canceling monitor", "Canceled monitor", "cancel monitor", "id"]],
+  ["task_read", ["Reading Task", "Read Task", "read Task", "id"]],
+  ["task_post", ["Posting to Task", "Posted to Task", "post to Task", "id"]],
+  ["task_review", ["Reviewing Task", "Reviewed Task", "review Task", "id"]],
+  ["task_split", ["Splitting Task", "Split Task", "split Task", "title", "parentId"]],
+  ["memory_source_read", ["Reading memory source", "Read memory source", "read memory source", "messageId"]],
+  ["skill_import", ["Importing skill", "Imported skill", "import skill", "path"]],
+  [
+    "automation_report",
+    ["Reporting Automation outcome", "Reported Automation outcome", "report Automation outcome", "outcome"],
+  ],
+  ["bot_get", ["Reading Bot", "Read Bot", "read Bot", "bot"]],
+  [
+    "channel_request_change",
+    ["Requesting channel change", "Requested channel change", "request channel change", "operation", "bot"],
+  ],
+  ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
 ]);
 
-/**
- * The header of a steps row. active is set while a call runs or the model thinks; done is the
- * summary after the steps end. thinking is true while the last step is a thought that streams.
- */
-export function stepTitle(steps: Step[], memory?: string, thinking = false) {
-  const tools = steps.filter((step) => step.kind === "tool");
-  const running = tools.find((t) => t.status === "running");
-  const failed = tools.filter((t) => t.status === "error").length;
-  const reports = tools.filter((t) => t.status === "done" && isParentReport(t)).length;
-  const n = tools.length;
-  let done = "";
+export function compactPath(path: string) {
+  const parts = path.replace(/[/\\]+$/, "").split(/[/\\]/);
+  const name = parts.at(-1) || path;
+  const parent = parts.at(-2);
 
-  if (reports) {
-    done = reports === 1 ? "Reported to parent" : `Reported to parent ${reports} times`;
-    const other = n - reports;
+  return /^SKILL\.md(?::\d+)?$/.test(name) && parent ? `${parent}/${name}` : name;
+}
 
-    if (other) done += ` · Ran ${other} ${other === 1 ? "tool" : "tools"}`;
-  } else if (n === 1)
-    done =
-      taskSteps.get(tools[0].name)?.done ??
-      memoryTitle(tools[0], memory)?.done ??
-      (toolKinds.get(toolKind(tools[0])) ?? toolTitles.get(tools[0].name))?.done ??
-      "Ran a tool";
-  else if (n) done = tools.every((t) => memoryTitle(t, memory)) ? `Used memory ${n} times` : `Ran ${n} tools`;
+function explorationIntent(tool: ToolItem, kind: string) {
+  return tool.status !== "error" && kind === "execute" ? shellExplorationIntent(arg(tool, "command")) : null;
+}
 
-  if (steps.some((step) => step.kind === "thinking"))
-    done = done ? `Thought process · ${done}` : "Thought process";
+function actionVerb(tool: ToolItem, action: Action) {
+  const [running, done, infinitive] = action;
+
+  return tool.status === "running" ? running : tool.status === "done" ? done : `Failed to ${infinitive}`;
+}
+
+type ToolDescription = {
+  verb: string;
+  target: string;
+  title?: string;
+  icon: string;
+  mono?: boolean;
+  primary?: boolean;
+  statusInVerb: boolean;
+};
+
+/** A short target for the timeline. The full arguments stay in the details. */
+export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
+  const native = nativeActions.get(tool.name);
+
+  if (native) {
+    const target =
+      native
+        .slice(3)
+        .map((key) => arg(tool, key))
+        .find(Boolean) ?? "";
+
+    const path = arg(tool, "path");
+    const file = !!path && target === path;
+
+    return {
+      verb: actionVerb(tool, native),
+      target: file ? compactPath(path) : target,
+      title: target,
+      icon: tool.name,
+      mono: file || (tool.name === "process_start" && target === arg(tool, "command")),
+      statusInVerb: true,
+    };
+  }
+
+  const realKind = toolKind(tool);
+  const shell = explorationIntent(tool, realKind);
+  const kind = shell?.kind ?? realKind;
+  const name = toolDisplayName(tool);
+  const path = shell?.path ?? toolLocation(tool);
+  const query = shell?.kind === "search" ? shell.query : arg(tool, "query") || arg(tool, "pattern");
+  const mcp = mcpName.exec(name);
+  const action = toolVerbs.get(kind);
+
+  if (mcp || !action) {
+    const label = capitalize((mcp?.[2] ?? name).replace(/_+/g, " ")) || "Tool";
+    const target = query || compactPath(path) || arg(tool, "url") || arg(tool, "id");
+    const server = mcp?.[1];
+
+    return {
+      verb: tool.status === "error" ? `Failed ${label}` : label,
+      target: server ? (target ? `${target} · ${server}` : server) : target,
+      title: server
+        ? [query || path || arg(tool, "url") || arg(tool, "id"), server].filter(Boolean).join(" · ")
+        : query || path || target,
+      icon: mcp ? "mcp" : kind,
+      primary: !!mcp,
+      statusInVerb: tool.status === "error",
+    };
+  }
+
+  const verb = actionVerb(tool, action);
+  const memoryTool = /^memory_(?:read|edit|write|search)$/.test(tool.name);
+  const inMemory = memory && !!path && (path === memory || path.startsWith(`${memory}/`));
+  const actionName = action[2];
+  const lower = name.toLowerCase();
+
+  const namedTarget =
+    kind !== "plan" && lower !== kind && lower !== actionName && !kindAliases.has(lower)
+      ? lower.startsWith(`${actionName} `)
+        ? name.slice(actionName.length + 1)
+        : name
+      : "";
+
+  const icon =
+    kind === "read" && (tool.name === "skill_read" || /(?:^|[/\\])SKILL\.md(?::\d+)?$/.test(path))
+      ? "skill"
+      : kind;
+
+  let target = path ? compactPath(path) : query || arg(tool, "url") || arg(tool, "id") || namedTarget;
+  let title = path || target;
+  let mono = !!path;
+
+  if (kind === "search" || kind === "list") {
+    const subject = kind === "search" ? (query ? `for ${query}` : "") : query ? `matching ${query}` : "files";
+    const prefix = subject ? `${subject} ` : "";
+
+    target = path ? `${prefix}in ${compactPath(path)}` : subject || namedTarget;
+    title = path ? `${prefix}in ${path}` : target;
+  } else if (kind === "execute") {
+    const command = arg(tool, "command");
+
+    if (command) {
+      target = title = command;
+      mono = true;
+    }
+  }
 
   return {
-    active: running
-      ? (taskSteps.get(running.name)?.verb ??
-        memoryTitle(running, memory)?.active ??
-        (toolKinds.get(toolKind(running)) ?? toolTitles.get(running.name))?.active ??
-        "Running a tool")
-      : thinking
-        ? "Thinking"
-        : undefined,
-    done: failed ? `${done} · ${failed} failed` : done,
+    verb: memoryTool || inMemory ? `${verb} memory` : verb,
+    target,
+    title,
+    icon,
+    mono,
+    statusInVerb: true,
   };
+}
+
+function explorationTargets(tools: ToolItem[]) {
+  const paths = new Set<string>();
+  let reads = 0;
+  let searches = 0;
+  let lists = 0;
+
+  for (const tool of tools) {
+    const kind = toolKind(tool);
+    const shell = explorationIntent(tool, kind);
+    const display = shell?.kind ?? kind;
+
+    if (display === "search") searches++;
+    else if (display === "list") lists++;
+    else {
+      const path = shell?.path ?? arg(tool, "path");
+
+      if (path) paths.add(path);
+      else reads++;
+    }
+  }
+
+  const names = [];
+
+  if (paths.size) names.push(`${paths.size} ${paths.size === 1 ? "file" : "files"}`);
+
+  if (reads) names.push(`${reads} ${reads === 1 ? "read" : "reads"}`);
+
+  if (searches) names.push(`${searches} ${searches === 1 ? "search" : "searches"}`);
+
+  if (lists) names.push(`${lists} ${lists === 1 ? "list" : "lists"}`);
+
+  return names.join(", ");
+}
+
+export function isRedactedThought(step: Step) {
+  return step.kind === "thinking" && !step.truncated && !step.text.trim();
+}
+
+const summaryActions = new Map([
+  ["edit", ["edited", "editing", "file"]],
+  ["write", ["wrote", "writing", "file"]],
+  ["delete", ["deleted", "deleting", "file"]],
+  ["move", ["moved", "moving", "file"]],
+  ["execute", ["ran", "running", "command"]],
+  ["fetch", ["fetched", "fetching", "result"]],
+  ["web_search", ["searched web", "searching web", "time"]],
+  ["plan", ["updated", "updating", "plan"]],
+  ["process_start", ["started", "starting", "process", "processes"]],
+]);
+
+export function toolCategory(tool: ToolItem) {
+  const kind = toolKind(tool);
+
+  if (kind === "read" || kind === "search" || kind === "list" || explorationIntent(tool, kind))
+    return "exploration";
+
+  if (isParentReport(tool)) return "report";
+
+  return summaryActions.has(kind) && (kind !== "process_start" || tool.name === kind) ? kind : "tool";
+}
+
+export function toolBundleCategory(tool: ToolItem) {
+  const category = toolCategory(tool);
+
+  return category === "edit" || category === "write" || category === "delete" || category === "move"
+    ? "file changes"
+    : category;
+}
+
+function actionLabel(category: string, count: number, active = false) {
+  if (category === "report") {
+    const verb = active ? "reporting" : "reported";
+
+    return `${verb} to parent${count === 1 ? "" : ` ${count} times`}`;
+  }
+
+  const [done, doing, noun, plural = `${noun}s`] = summaryActions.get(category) ?? ["ran", "running", "tool"];
+
+  return `${active ? doing : done} ${count} ${count === 1 ? noun : plural}`;
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function bundleTitle(category: string, tools: ToolItem[]) {
+  const active = tools.some((tool) => tool.status === "running");
+
+  if (category === "exploration")
+    return { active, text: `${active ? "Exploring" : "Explored"} ${explorationTargets(tools)}` };
+
+  if (category === "file changes") {
+    const changes = new Map<string, number>();
+
+    for (const tool of tools) {
+      const kind = toolCategory(tool);
+
+      changes.set(kind, (changes.get(kind) ?? 0) + 1);
+    }
+
+    return {
+      active,
+      text: capitalize(Array.from(changes, ([kind, count]) => actionLabel(kind, count, active)).join(", ")),
+    };
+  }
+
+  return { active, text: capitalize(actionLabel(category, tools.length, active)) };
+}
+
+/** Completed runs show fixed action labels and counts, never titles, paths, or arguments. */
+export function stepSummary(steps: Step[]) {
+  const counts = new Map<string, number>();
+  const exploration: ToolItem[] = [];
+  let thought = false;
+  let failures = 0;
+  let failedId: string | undefined;
+
+  for (const step of steps) {
+    if (step.kind === "thinking") {
+      if (!isRedactedThought(step)) thought = true;
+      continue;
+    }
+
+    let category = toolCategory(step);
+
+    if (step.status === "error") {
+      failedId ??= step.id;
+      failures++;
+
+      // A nonzero exit still means the command ran. Other failed actions are only attempts.
+      if (category !== "execute") category = "tool";
+    }
+
+    if (category === "exploration") exploration.push(step);
+
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+  }
+
+  const labels = Array.from(counts, ([category, count]) =>
+    category === "exploration" ? `explored ${explorationTargets(exploration)}` : actionLabel(category, count),
+  );
+
+  const actions = capitalize(labels.join(", "));
+  const text = thought ? (actions ? `Thought · ${actions}` : "Thought") : actions;
+
+  return { text: failures ? `${text} · ${failures} failed` : text, failedId };
 }
 
 export const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);

@@ -1,0 +1,264 @@
+import { Check, CodeXml, Copy } from "lucide-react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import type { ParsedLine } from "sugar-high/core";
+import { highlightCode } from "../../lib/code-highlight";
+import { markdownOptions } from "../../lib/markdown";
+import { useNativeBackOverlay } from "../../lib/native-host";
+import { strongText } from "../../lib/strong";
+import { cn } from "../../lib/utils";
+import { Button, buttonVariants } from "../ui/button";
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/dialog";
+
+const MarkdownState = createContext({ streaming: false, clipped: false });
+const LinkedImage = createContext(false);
+const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
+
+const markdown: Components = {
+  p: ({ children }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
+  h1: ({ children }) => <h1 className="mt-4 mb-1.5 text-lg leading-snug font-semibold">{children}</h1>,
+  h2: ({ children }) => <h2 className="mt-4 mb-1.5 text-base leading-snug font-semibold">{children}</h2>,
+  h3: ({ children }) => <h3 className="mt-3 mb-1 text-sm leading-snug font-semibold">{children}</h3>,
+  ul: ({ children }) => (
+    <ul className="my-2.5 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="my-2.5 flex list-decimal flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ol>
+  ),
+  strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
+  a: function MarkdownLink({ href, children }) {
+    const { clipped } = useContext(MarkdownState);
+
+    return (
+      <a href={href} tabIndex={clipped ? -1 : undefined} className="font-medium text-primary underline">
+        <LinkedImage.Provider value>{children}</LinkedImage.Provider>
+      </a>
+    );
+  },
+  img: function MarkdownImage({ alt, node }) {
+    const linked = useContext(LinkedImage);
+    const { clipped } = useContext(MarkdownState);
+    const src = node?.properties.src;
+
+    // Only use the URL that passed ReactMarkdown's transform.
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    if (typeof src !== "string" || !src) return alt;
+
+    const className = "max-h-80 max-w-full rounded-md object-contain";
+
+    return linked ? (
+      <img src={src} alt={alt} loading="lazy" className={className} />
+    ) : (
+      <ImagePreview src={src} alt={alt ?? ""} className={className} tabIndex={clipped ? -1 : undefined} />
+    );
+  },
+  blockquote: ({ children }) => (
+    <blockquote className="my-2.5 border-l-2 border-ring pl-3 text-muted-foreground">{children}</blockquote>
+  ),
+  table: function MarkdownTable({ children }) {
+    const { clipped } = useContext(MarkdownState);
+
+    return (
+      <div className="my-2.5 overflow-x-auto rounded-md shadow-card" tabIndex={clipped ? -1 : undefined}>
+        <table className="w-full text-left text-sm leading-normal">{children}</table>
+      </div>
+    );
+  },
+  th: ({ children }) => (
+    <th className="border-b border-border bg-muted px-3 py-1.5 font-medium">{children}</th>
+  ),
+  td: ({ children }) => <td className="border-b border-border px-3 py-1.5 align-top">{children}</td>,
+  pre: ({ node }) => {
+    const code = node?.children[0];
+
+    if (code?.type !== "element" || code.tagName !== "code") return null;
+
+    const classes = code.properties.className;
+    const language = Array.isArray(classes) ? String(classes[0]).replace(/^language-/, "") : undefined;
+    const text = code.children.map((child) => (child.type === "text" ? child.value : "")).join("");
+
+    // Markdown adds one newline inside <pre><code>. It is not part of the source code.
+    return <CodeBlock text={text.replace(/\n$/, "")} language={language} />;
+  },
+  code: ({ children }) => (
+    <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>
+  ),
+};
+
+function CodeBlock({ text, language }: { text: string; language?: string }) {
+  const { clipped, streaming } = useContext(MarkdownState);
+  const [copied, setCopied] = useState(false);
+  const [wrap, setWrap] = useState(false);
+
+  const lines = useMemo(
+    () => (streaming ? null : highlightCode(text, language)),
+    [text, language, streaming],
+  );
+
+  const tabIndex = clipped ? -1 : undefined;
+
+  useEffect(() => {
+    if (!copied) return;
+
+    const timer = setTimeout(() => setCopied(false), 1500);
+
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <figure className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted shadow-card">
+      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <CodeXml className="size-3.5 shrink-0" />
+          <span className="truncate">{language || "Code"}</span>
+        </span>
+        <div className="flex shrink-0 items-center">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className={touchAction}
+            tabIndex={tabIndex}
+            aria-pressed={wrap}
+            onClick={() => setWrap(!wrap)}
+          >
+            Wrap
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className={touchAction}
+            tabIndex={tabIndex}
+            onClick={() =>
+              void navigator.clipboard.writeText(text).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              )
+            }
+          >
+            {copied ? <Check /> : <Copy />}
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        </div>
+      </figcaption>
+      <pre
+        className={cn(
+          "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground",
+          wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
+        )}
+        tabIndex={tabIndex}
+      >
+        {lines ? <HighlightedLines lines={lines} /> : <code>{text}</code>}
+      </pre>
+    </figure>
+  );
+}
+
+export function HighlightedLines({ lines }: { lines: readonly ParsedLine[] }) {
+  return (
+    <code className="dex-code-highlight">
+      {lines.map((line) => (
+        <Fragment key={line.index}>
+          {line.index > 0 ? "\n" : null}
+          <span data-syntax={line.annotations.join(" ") || undefined}>
+            {line.tokens.map((token, index) => (
+              // Tokens have no keys in the source and never reorder.
+              // oxlint-disable-next-line react/no-array-index-key
+              <span key={index} data-token={token.type}>
+                {token.value}
+              </span>
+            ))}
+          </span>
+        </Fragment>
+      ))}
+    </code>
+  );
+}
+
+export function ImagePreview({
+  src,
+  alt,
+  className,
+  tabIndex,
+}: {
+  src: string;
+  alt: string;
+  className: string;
+  tabIndex?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  useNativeBackOverlay(open, () => setOpen(false));
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        type="button"
+        aria-label={alt ? `Preview image: ${alt}` : "Preview image"}
+        tabIndex={tabIndex}
+        className="inline-block max-w-full rounded-md align-middle"
+      >
+        <img src={src} alt={alt} loading="lazy" className={className} />
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[92dvh] gap-3 overflow-auto rounded-xl p-4 shadow-raised sm:max-w-5xl"
+      >
+        <header className="flex items-center justify-between gap-3">
+          <DialogTitle className="min-w-0 text-base leading-snug font-medium [overflow-wrap:anywhere]">
+            {alt || "Image preview"}
+          </DialogTitle>
+          <DialogClose render={<Button variant="ghost" className={touchAction} />}>Close</DialogClose>
+        </header>
+        <img src={src} alt={alt} className="mx-auto max-h-[65dvh] max-w-full object-contain" />
+        <footer className="flex flex-wrap justify-end gap-2">
+          <a href={src} download className={cn(buttonVariants({ variant: "ghost" }), touchAction)}>
+            Download
+          </a>
+          <a
+            href={src}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(buttonVariants({ variant: "outline" }), touchAction)}
+          >
+            Open image
+          </a>
+        </footer>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Unchanged answers do not parse again when the next answer streams.
+export const Markdown = memo(function Markdown({
+  text,
+  streaming = false,
+  compact = false,
+  clipped = false,
+  user = false,
+}: {
+  text: string;
+  streaming?: boolean;
+  compact?: boolean;
+  clipped?: boolean;
+  user?: boolean;
+}) {
+  const state = useMemo(() => ({ streaming, clipped }), [streaming, clipped]);
+
+  return (
+    <div
+      className={cn(
+        "max-w-[680px] text-sm leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        compact ? "text-muted-foreground [&_p]:my-1.5" : "text-foreground",
+        user && "[&_p]:whitespace-pre-line",
+      )}
+    >
+      <MarkdownState.Provider value={state}>
+        <ReactMarkdown {...markdownOptions} components={markdown}>
+          {strongText(text)}
+        </ReactMarkdown>
+      </MarkdownState.Provider>
+      {streaming ? <span aria-hidden className="stream-caret is-streaming" /> : null}
+    </div>
+  );
+});

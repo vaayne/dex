@@ -331,21 +331,32 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(screen.getByText("/compact: Use /clear or switch to an API model.")).toBeVisible();
     await composer.fill("ACP turn one");
     await send.tap();
-    const running = screen.getByRole("button", "Reading a file", { exact: true });
+    const running = screen.getByRole("button", /^Reading notes\.txt$/);
     await expect(running).toHaveAttribute("aria-expanded", "false");
     await expect(
       screen.getByText("ACP created the session: model-a, low, auto", { exact: true }),
     ).toBeVisible();
+    const liveCommands = screen.getByRole("button", "Running 2 commands", { exact: true });
+    const secondCommand = screen.getByRole("button", /^Running printf second-live$/);
+    await expect(liveCommands).toHaveAttribute("aria-expanded", "false");
+    await expect(secondCommand).toHaveCount(0);
+    await liveCommands.press("Enter");
+    await expect(secondCommand).toBeVisible();
+
     const steer = screen.getByRole("textbox", "Add to this run…");
     await steer.fill("steered follow-up");
     await expect(screen.getByRole("button", "Steer this run", { exact: true })).toBeEnabled();
     await steer.press("Enter");
     await expect(screen.getByText("Received: steered follow-up", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    const notes = screen.getByRole("button", "Read a file", { exact: true });
+    await expect(screen.getByRole("button", "Ran 2 commands", { exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(screen.getByRole("button", /^Ran printf second-live$/)).toHaveCount(0);
+    const notes = screen.getByRole("button", /^Read notes\.txt$/);
     await expect(notes).toHaveAttribute("aria-expanded", "false");
     await notes.press("Enter");
-    await screen.getByRole("button", /^Completed Read notes\.txt$/).press("Enter");
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
     await notes.press("Enter");
 
@@ -482,11 +493,17 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
     await expect(browser).toHaveURL(url);
 
-    // The failed group opens to the first failure. Its closed header does not repeat the diagnostic.
+    // The completed run folds to one summary and opens to its first failure.
     await browser.setViewport({ width: 390, height: 844 });
-    const failed = screen.getByRole("button", /^Ran 2 tools · 1 failed/);
-    await expect(failed).toHaveAttribute("aria-expanded", "true");
-    const fetch = screen.getByRole("button", /^Failed Fetch 0+/);
+
+    const summary = screen.getByRole(
+      "button",
+      "Ran 1 command, ran 2 tools, explored 1 file, 1 search · 1 failed",
+      { exact: true },
+    );
+
+    const fetch = screen.getByRole("button", /^Failed to fetch 0+/);
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(fetch).toHaveAttribute("aria-expanded", "true");
 
     const diagnostic = screen.getByText("cat: synthetic-notes.txt: No such file or directory", {
@@ -494,19 +511,20 @@ test("the owner changes CLI models and switches to an API model in one session",
     });
 
     await expect(diagnostic).toBeVisible();
-    await failed.press("Space");
-    await expect(failed).toHaveAttribute("aria-expanded", "false");
-    await expect(failed).toHaveText(/^Ran 2 tools · 1 failed\s*Open the trace for details\.$/);
+    await summary.press("Space");
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
     await expect(fetch).toHaveCount(0);
     await expect(diagnostic).toHaveCount(0);
-
-    // Long commands and CLI titles still wrap in order in the trace on a phone.
-    await notes.tap();
-    await failed.press("Enter");
+    await summary.press("Enter");
     await expect(diagnostic).toBeVisible();
+
+    // Long commands and CLI titles fit in direct rows. A CLI title does not create a child card.
     const rows = browser.locator("[data-tool] > button");
-    await expect(rows.nth(1)).toHaveText(/^Run\s*printf 0+$/);
-    await expect(rows.nth(2)).toHaveText(/^Fetch 0+/);
+    await expect(rows.nth(1)).toHaveText(/^Ran\s*printf 0+$/);
+    await expect(rows.nth(2)).toHaveText(/^Failed to fetch\s*0+/);
+    await expect(screen.getByRole("button", /^Completed Session new$/)).toBeVisible();
+    await expect(screen.getByRole("region", /^Child session: Not a child session$/)).toHaveCount(0);
+    await expect(rows.filter({ hasText: "ACP: " })).toHaveCount(0);
     await expect
       .poll(() =>
         browser.evaluate(() =>
@@ -517,14 +535,31 @@ test("the owner changes CLI models and switches to an API model in one session",
           ),
         ),
       )
-      .toEqual([true, true, true]);
-    const commandStep = screen.getByRole("button", /^Completed Run printf 0+$/);
+      .toEqual([true, true, true, true, true, true]);
+    const commandStep = screen.getByRole("button", /^Ran printf 0+$/);
+    const commandOutput = screen.getByText("Command finished", { exact: true });
     await commandStep.press("Enter");
+    await expect(diagnostic).toBeVisible();
+    await expect(commandOutput).toBeVisible();
+    await expect(screen.getByText(/^\$ printf 0+$/)).toBeVisible();
+    await expect(screen.getByRole("button", "Copy command")).toBeVisible();
+
+    const file = screen.getByRole("button", /^Read transcript\.tsx$/);
+    await file.press("Enter");
+    await expect(screen.getByText("/workspace/web/transcript.tsx", { exact: true })).toBeVisible();
+    await expect(screen.getByText("Transcript read", { exact: true })).toBeVisible();
+    await expect(commandOutput).toBeVisible();
+    await fetch.press("Space");
+    await expect(diagnostic).toHaveCount(0);
+    await summary.press("Space");
+    await expect(file).toHaveCount(0);
+    await expect(commandOutput).toHaveCount(0);
+    await expect(screen.getByText("Transcript read", { exact: true })).toHaveCount(0);
+    await summary.press("Space");
+    await expect(file).toHaveAttribute("aria-expanded", "true");
+    await expect(commandOutput).toBeVisible();
     await expect(fetch).toHaveAttribute("aria-expanded", "false");
-    await expect(screen.getByText("Command finished", { exact: true })).toBeVisible();
-    await failed.press("Space");
-    await failed.press("Space");
-    await expect(commandStep).toHaveAttribute("aria-expanded", "true");
+    await expect(diagnostic).toHaveCount(0);
 
     // A v1 provider offers Queue even when the previous provider supported Steer.
     await browser.setViewport({ width: 1280, height: 720 });

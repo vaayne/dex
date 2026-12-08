@@ -1,0 +1,223 @@
+/* eslint-disable anti-slop/no-runtime-typeof -- Tool arguments arrive as JSON. */
+import type { ToolItem } from "../api/generated/types.gen";
+import { isEditTool } from "./tools";
+
+export type DiffLine = { kind: "add" | "remove" | "context" | "meta"; text: string };
+
+export function pathExtension(path: string) {
+  const name = path.split(/[/\\]/).at(-1) ?? "";
+  const dot = name.lastIndexOf(".");
+
+  return dot > 0 ? name.slice(dot + 1) : "";
+}
+
+export const highlightLimit = 100_000;
+
+export function prettyJSON(text: string) {
+  if (text.length > highlightLimit || !/^\s*[[{]/.test(text)) return null;
+
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return null;
+  }
+}
+
+function lines(text: string) {
+  return text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
+}
+
+function unifiedDiff(input: string[]): DiffLine[] | null {
+  if (!/^(?:diff --git |--- |@@ )/.test(input[0] ?? "")) return null;
+
+  const rows: DiffLine[] = [];
+  let hunks = 0;
+  let old = 0;
+  let next = 0;
+
+  for (const text of input) {
+    if (hunks && text === "\\ No newline at end of file") rows.push({ kind: "meta", text });
+    else if (old || next) {
+      switch (text[0]) {
+        case "-":
+          old--;
+          rows.push({ kind: "remove", text });
+          break;
+        case "+":
+          next--;
+          rows.push({ kind: "add", text });
+          break;
+        case " ":
+          old--;
+          next--;
+          rows.push({ kind: "context", text });
+          break;
+        default:
+          return null;
+      }
+
+      if (old < 0 || next < 0) return null;
+    } else {
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: |$)/.exec(text);
+
+      if (hunk) {
+        old = Number(hunk[1] ?? 1);
+        next = Number(hunk[2] ?? 1);
+        hunks++;
+      } else if (
+        !/^(?:diff --git |index |--- |\+\+\+ |(?:new file |deleted file |old |new )mode )/.test(text)
+      ) {
+        return null;
+      }
+
+      rows.push({ kind: "meta", text });
+    }
+  }
+
+  return hunks && !old && !next ? rows : null;
+}
+
+function lineDiff(before: string[], after: string[]): DiffLine[] {
+  const rows: DiffLine[] = [];
+  let first = 0;
+  let lastBefore = before.length;
+  let lastAfter = after.length;
+
+  while (first < lastBefore && first < lastAfter && before[first] === after[first]) {
+    rows.push({ kind: "context", text: ` ${before[first++]}` });
+  }
+
+  while (lastBefore > first && lastAfter > first && before[lastBefore - 1] === after[lastAfter - 1]) {
+    lastBefore--;
+    lastAfter--;
+  }
+
+  const old = before.slice(first, lastBefore);
+  const next = after.slice(first, lastAfter);
+  const width = next.length + 1;
+  const cells = (old.length + 1) * width;
+  // Bound quadratic work on large replacements. Show those as one remove/add block.
+  const common = old.length && next.length && cells <= 250_000 ? new Uint32Array(cells) : null;
+
+  if (common) {
+    for (let i = old.length - 1; i >= 0; i--) {
+      for (let j = next.length - 1; j >= 0; j--) {
+        const at = i * width + j;
+
+        common[at] =
+          old[i] === next[j] ? common[at + width + 1] + 1 : Math.max(common[at + width], common[at + 1]);
+      }
+    }
+  }
+
+  let i = 0;
+  let j = 0;
+
+  while (i < old.length || j < next.length) {
+    const at = i * width + j;
+
+    if (common && i < old.length && j < next.length && old[i] === next[j]) {
+      rows.push({ kind: "context", text: ` ${old[i++]}` });
+      j++;
+    } else if (i < old.length && (!common || j === next.length || common[at + width] >= common[at + 1])) {
+      rows.push({ kind: "remove", text: `-${old[i++]}` });
+    } else rows.push({ kind: "add", text: `+${next[j++]}` });
+  }
+
+  for (const text of before.slice(lastBefore)) rows.push({ kind: "context", text: ` ${text}` });
+
+  return rows;
+}
+
+function acpDiff(input: string[]): DiffLine[] | null {
+  const rows: DiffLine[] = [];
+  let start = 0;
+
+  while (start < input.length) {
+    const path = /^--- (.+) \(before\)$/.exec(input[start])?.[1];
+
+    if (!path) return null;
+
+    const split = input.indexOf(`+++ ${path} (after)`, start + 1);
+
+    if (split < 0) return null;
+
+    const next = input.findIndex((text, index) => index > split && /^--- .+ \(before\)$/.test(text));
+    const end = next < 0 ? input.length : next;
+    const before = input.slice(start + 1, split);
+    const after = input.slice(split + 1, end);
+
+    // The ACP wire display puts a separator newline between the before/after sections.
+    if (before.at(-1) === "") before.pop();
+
+    if (next >= 0 && after.at(-1) === "") after.pop();
+    rows.push({ kind: "meta", text: path });
+
+    for (const row of lineDiff(before, after)) rows.push(row);
+    start = end;
+  }
+
+  return rows.length ? rows : null;
+}
+
+function nativeDiff(args: ToolItem["args"]): DiffLine[] | null {
+  const rows: DiffLine[] = [];
+
+  if (Array.isArray(args.edits) && args.edits.length) {
+    for (const edit of args.edits) {
+      const { oldText, newText } = edit ?? {};
+
+      if (typeof oldText !== "string" || typeof newText !== "string") return null;
+
+      for (const row of lineDiff(lines(oldText), lines(newText))) rows.push(row);
+    }
+  } else {
+    const { oldText = args.old_string, newText = args.new_string } = args;
+
+    if (typeof oldText !== "string" || typeof newText !== "string") return null;
+
+    return lineDiff(lines(oldText), lines(newText));
+  }
+
+  return rows;
+}
+
+export function toolDiff(tool: ToolItem): DiffLine[] | null {
+  if (tool.status === "error" || !isEditTool(tool)) return null;
+
+  const input = lines(tool.output);
+
+  return acpDiff(input) ?? unifiedDiff(input) ?? nativeDiff(tool.args);
+}
+
+export type PlanEntry = {
+  text: string;
+  state: "done" | "cancelled" | "running" | "pending";
+  priority?: string;
+};
+
+export function planChecklist(output: string): PlanEntry[] | null {
+  const entries: PlanEntry[] = [];
+
+  for (const line of lines(output)) {
+    if (!line.trim()) continue;
+
+    const match = /^\s*- \[([ xX])\]\s+(.+?)\s*$/.exec(line);
+
+    if (!match) return null;
+
+    const [, marker, content] = match;
+    const priority = / \((high|low) priority\)$/.exec(content);
+    const label = priority ? content.slice(0, priority.index) : content;
+    const status = / \((in progress|cancelled)\)$/.exec(label);
+
+    entries.push({
+      text: status ? label.slice(0, status.index) : label,
+      state:
+        status?.[1] === "cancelled" ? "cancelled" : status ? "running" : marker === " " ? "pending" : "done",
+      priority: priority?.[1],
+    });
+  }
+
+  return entries.length ? entries : null;
+}

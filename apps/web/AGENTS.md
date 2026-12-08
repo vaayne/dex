@@ -44,11 +44,12 @@ in memory. Shared files do not go into session storage.
 each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
-The shared transcript groups consecutive tool calls. Group headers show fixed
-labels, status, and counts without tool arguments, output, or ACP titles. A
-closed failed group points to the trace. Open the group for the trace and
-open a step to load full output. Main can keep its composer mounted while
-hidden. Browser tests must skip
+The shared transcript shows native and CLI actions, thoughts, and child cards
+in order. In the running tail, consecutive actions of the same type share a
+bundle. Reads and searches share one type. After a run ends, two or more
+steps fold into one summary. Empty thoughts show only at the running tail.
+Open a step to load its full data. A failed run opens to its first diagnostic.
+Main can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)

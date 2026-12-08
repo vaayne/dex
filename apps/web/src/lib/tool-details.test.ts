@@ -1,0 +1,122 @@
+import { expect, test } from "vite-plus/test";
+import type { ToolItem } from "../api/generated/types.gen";
+import { pathExtension, planChecklist, prettyJSON, toolDiff } from "./tool-details";
+import { compactPath } from "./tools";
+
+const edit: ToolItem = { kind: "tool", id: "edit", name: "edit", args: {}, status: "done", output: "" };
+
+test("only edit-capable tools can interpret text as a patch", () => {
+  const output = "@@ -1 +1 @@\n-old\n+new";
+  const args = { oldText: "old", newText: "new" };
+
+  for (const name of ["read", "memory_read", "bash", "write", "delete", "move"]) {
+    expect(toolDiff({ ...edit, name, output, args })).toBeNull();
+  }
+
+  for (const name of ["edit", "memory_edit", "skill_edit", "ACP: delete", "ACP: move"]) {
+    expect(toolDiff({ ...edit, name, output, args })).not.toBeNull();
+    expect(toolDiff({ ...edit, name, output, args, status: "error" })).toBeNull();
+  }
+});
+
+test("file extension and JSON output are limited to unambiguous inputs", () => {
+  expect(pathExtension("/with.dot/folder")).toBe("");
+  expect(pathExtension("C:\\work\\types.d.ts")).toBe("ts");
+  expect(pathExtension("/repo/.env")).toBe("");
+  expect(prettyJSON('{"file":"<script>"}')).toBe('{\n  "file": "<script>"\n}');
+  expect(prettyJSON("[1,2]")).toBe("[\n  1,\n  2\n]");
+  expect(prettyJSON("null")).toBeNull();
+  expect(prettyJSON("[bad]")).toBeNull();
+  expect(prettyJSON(`[${" ".repeat(100_000)}]`)).toBeNull();
+});
+
+const changes = (tool: ToolItem) =>
+  toolDiff(tool)?.flatMap(({ kind, text }) => (kind === "add" || kind === "remove" ? [text] : []));
+
+test.each([
+  "",
+  "--- a/example.ts\n+++ b/example.ts\n",
+  "diff --git a/example.ts b/example.ts\nindex abc..xyz 100644\n--- a/example.ts\n+++ b/example.ts\n",
+])("reads a unified patch with prefix %j", (prefix) => {
+  const output = `${prefix}@@ -1,3 +5,3 @@ context\n same\n--- is data\n+++ is also data\n tail\n@@ -10 +14,0 @@\n-last line\n\\ No newline at end of file\n`;
+
+  expect(changes({ ...edit, output })).toEqual(["--- is data", "+++ is also data", "-last line"]);
+});
+
+test.each([
+  "logger output\n@@ -1 +1 @@\n-hello\n+world",
+  "--- file\n+++ file",
+  "@@ -1,2 +1 @@\n-old\n+new",
+  "@@ -1 +1 @@\n+new\n+surprise",
+])("leaves unparseable patch text as plain output: %j", (output) => {
+  expect(toolDiff({ ...edit, output })).toBeNull();
+});
+
+test("ACP before/after snapshots identify changes around retained lines", () => {
+  const output =
+    "--- /root/config (before)\nfirst\nold\n\nmaintained\ngone\nend\n\n+++ /root/config (after)\nfirst\nnew\n\nmaintained\nend\nadded\n";
+
+  expect(toolDiff({ ...edit, name: "ACP: Edit config", args: { kind: "edit" }, output })).toEqual([
+    { kind: "meta", text: "/root/config" },
+    { kind: "context", text: " first" },
+    { kind: "remove", text: "-old" },
+    { kind: "add", text: "+new" },
+    { kind: "context", text: " " },
+    { kind: "context", text: " maintained" },
+    { kind: "remove", text: "-gone" },
+    { kind: "context", text: " end" },
+    { kind: "add", text: "+added" },
+  ]);
+});
+
+test.each([
+  { oldText: "old", newText: "new" },
+  { old_string: "old", new_string: "new" },
+  { edits: [{ oldText: "old", newText: "new" }] },
+])("shows a native edit only when the tool did not fail: %j", (args) => {
+  expect(changes({ ...edit, args })).toEqual(["-old", "+new"]);
+  expect(toolDiff({ ...edit, args, status: "error", output: "No match" })).toBeNull();
+});
+
+test("handles empty sides, several edits, and rejects partial edit arguments", () => {
+  expect(
+    changes({
+      ...edit,
+      args: {
+        edits: [
+          { oldText: "", newText: "inserted" },
+          { oldText: "removed", newText: "" },
+        ],
+      },
+    }),
+  ).toEqual(["+inserted", "-removed"]);
+  expect(toolDiff({ ...edit, args: { edits: [{ oldText: "old", newText: "new" }, null] } })).toBeNull();
+});
+
+test.each([
+  ["/home/agent/apps/web/transcript.tsx:17", "transcript.tsx:17"],
+  ["C:\\repo\\skills\\drafting\\SKILL.md", "drafting/SKILL.md"],
+  ["SKILL.md", "SKILL.md"],
+])("displays %s compactly as %s", (full, compact) => {
+  expect(compactPath(full)).toBe(compact);
+});
+
+test("parses a complete plan checklist with ACP status and priority labels", () => {
+  expect(
+    planChecklist(
+      "- [x] Read files\n\n- [ ] Compare (in progress) (high priority)\n- [ ] Export (cancelled)\n- [ ] Ship (low priority)",
+    ),
+  ).toEqual([
+    { text: "Read files", state: "done" },
+    { text: "Compare", state: "running", priority: "high" },
+    { text: "Export", state: "cancelled" },
+    { text: "Ship", state: "pending", priority: "low" },
+  ]);
+});
+
+test.each(["", "# Plan\n\n- [ ] First", "- [ ] First\nThen discuss", "- [~] First"])(
+  "leaves other plan text as Markdown: %j",
+  (output) => {
+    expect(planChecklist(output)).toBeNull();
+  },
+);
