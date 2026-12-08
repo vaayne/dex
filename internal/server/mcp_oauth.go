@@ -16,8 +16,13 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-const mcpCallbackPath = "/mcp/oauth/callback"
-const mcpOAuthTTL = 10 * time.Minute
+const (
+	mcpStartPath         = "/mcp/oauth/start"
+	mcpCallbackPath      = "/mcp/oauth/callback"
+	mcpNativeCallbackURL = "dex-workspace:/mcp/oauth/callback"
+	mcpOAuthTTL          = 10 * time.Minute
+	mcpStartTTL          = 2 * time.Minute
+)
 
 type mcpOAuthRequestKey struct{}
 type mcpOAuthOrigin struct{ origin, host string }
@@ -28,53 +33,65 @@ type mcpOAuthRequests struct {
 }
 
 type pendingMCPGrant struct {
-	binding string
-	host    string
-	botID   string
-	secure  bool
-	expires time.Time
-	grant   *engine.MCPAuthorization
+	binding      string
+	host         string
+	botID        string
+	secure       bool
+	expires      time.Time
+	grant        *engine.MCPAuthorization
+	native       bool
+	startTicket  string
+	startExpires time.Time
+	authURL      string
+	nonce        string
+}
+
+type mcpOAuthStart struct {
+	link                    string
+	cookie, startURL, nonce *string
 }
 
 func (h *handler) StartMcpOAuth(ctx context.Context, req api.StartMcpOAuthRequestObject) (api.StartMcpOAuthResponseObject, error) {
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	link, cookie, err := h.startMcpOAuth(ctx, botID(ctx), string(req.Body.Scope), req.Name)
+	native := req.Body.Native != nil && *req.Body.Native
+	start, err := h.startMcpOAuth(ctx, botID(ctx), string(req.Body.Scope), req.Name, native)
 	if err != nil {
 		return nil, err
 	}
 	out := api.StartMcpOAuth200JSONResponse{}
-	out.Body.AuthorizationUrl = link
-	out.Headers.SetCookie = &cookie
+	out.Body.AuthorizationUrl, out.Body.NativeStartUrl, out.Body.NativeNonce = start.link, start.startURL, start.nonce
+	out.Headers.SetCookie = start.cookie
 	return out, nil
 }
 
 func (h *handler) StartSharedMcpOAuth(ctx context.Context, req api.StartSharedMcpOAuthRequestObject) (api.StartSharedMcpOAuthResponseObject, error) {
-	link, cookie, err := h.startMcpOAuth(ctx, "", "dex", req.Name)
+	native := req.Body != nil && req.Body.Native != nil && *req.Body.Native
+	start, err := h.startMcpOAuth(ctx, "", "dex", req.Name, native)
 	if err != nil {
 		return nil, err
 	}
 	out := api.StartSharedMcpOAuth200JSONResponse{}
-	out.Body.AuthorizationUrl = link
-	out.Headers.SetCookie = &cookie
+	out.Body.AuthorizationUrl, out.Body.NativeStartUrl, out.Body.NativeNonce = start.link, start.startURL, start.nonce
+	out.Headers.SetCookie = start.cookie
 	return out, nil
 }
 
-func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string) (link, cookie string, err error) {
+func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string, native bool) (mcpOAuthStart, error) {
 	// Only a same-origin browser can start an attempt. Do not trust forwarded headers.
 	request, ok := ctx.Value(mcpOAuthRequestKey{}).(mcpOAuthOrigin)
 	if !ok {
-		return "", "", errInvalid
+		return mcpOAuthStart{}, errInvalid
 	}
 	origin, err := url.Parse(request.origin)
 	if err != nil || origin.Hostname() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" || !strings.EqualFold(origin.Host, request.host) {
-		return "", "", fmt.Errorf("%w: start MCP authorization from the Dex web page", errInvalid)
+		return mcpOAuthStart{}, fmt.Errorf("%w: start MCP authorization from the Dex web page", errInvalid)
 	}
 	secure := origin.Scheme == "https"
 	loopback := origin.Hostname() == "127.0.0.1" || origin.Hostname() == "::1" || origin.Hostname() == "localhost"
 	if !secure && (origin.Scheme != "http" || !loopback) {
-		return "", "", fmt.Errorf("%w: open Dex over HTTPS or on localhost to authorize MCP", errInvalid)
+		return mcpOAuthStart{}, fmt.Errorf("%w: open Dex over HTTPS or on localhost to authorize MCP", errInvalid)
 	}
 	state := rand.Text()
 	requests := &h.mcpOAuth
@@ -82,7 +99,7 @@ func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string) (li
 	maps.DeleteFunc(requests.pending, func(_ string, p pendingMCPGrant) bool { return time.Now().After(p.expires) })
 	if len(requests.pending) >= 128 {
 		requests.mu.Unlock()
-		return "", "", fmt.Errorf("%w: too many pending MCP authorization attempts", errInvalid)
+		return mcpOAuthStart{}, fmt.Errorf("%w: too many pending MCP authorization attempts", errInvalid)
 	}
 	if requests.pending == nil {
 		requests.pending = make(map[string]pendingMCPGrant)
@@ -95,11 +112,52 @@ func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string) (li
 	defer requests.mu.Unlock()
 	if err != nil {
 		delete(requests.pending, state)
-		return "", "", err
+		return mcpOAuthStart{}, err
 	}
-	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: time.Now().Add(mcpOAuthTTL), grant: grant}
+	now := time.Now()
+	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: now.Add(mcpOAuthTTL), grant: grant, native: native}
+	start := mcpOAuthStart{link: link}
+	if native {
+		p.startTicket, p.nonce = rand.Text(), rand.Text()
+		p.startExpires, p.authURL = now.Add(mcpStartTTL), link
+		start.startURL = new(origin.String() + mcpStartPath + "?" + url.Values{"ticket": {p.startTicket}}.Encode())
+		start.nonce = &p.nonce
+	} else {
+		start.cookie = new(mcpOAuthCookie(state, p.binding, p.secure, int(mcpOAuthTTL.Seconds())).String())
+	}
 	requests.pending[state] = p
-	return link, mcpOAuthCookie(state, p.binding, p.secure, int(mcpOAuthTTL.Seconds())).String(), nil
+	return start, nil
+}
+
+func (h *handler) beginNativeMcpOAuth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	ticket := query.Get("ticket")
+	if err == nil && len(query["ticket"]) == 1 && ticket != "" {
+		if state, p, ok := h.mcpOAuth.takeStartTicket(ticket, r.Host); ok {
+			http.SetCookie(w, mcpOAuthCookie(state, p.binding, p.secure, int(mcpOAuthTTL.Seconds())))
+			http.Redirect(w, r, p.authURL, http.StatusFound)
+			return
+		}
+	}
+	writeError(w, http.StatusBadRequest, "invalid or expired MCP authorization request; start again from Integrations")
+}
+
+func (requests *mcpOAuthRequests) takeStartTicket(ticket, host string) (string, pendingMCPGrant, bool) {
+	requests.mu.Lock()
+	defer requests.mu.Unlock()
+	now := time.Now()
+	for state, p := range requests.pending {
+		if p.startTicket != "" && subtle.ConstantTimeCompare([]byte(p.startTicket), []byte(ticket)) == 1 {
+			// Spend the ticket even if the browser used the wrong origin or arrived too late.
+			p.startTicket = ""
+			requests.pending[state] = p
+			valid := p.native && p.grant != nil && now.Before(p.startExpires) && now.Before(p.expires) && strings.EqualFold(host, p.host)
+			return state, p, valid
+		}
+	}
+	return "", pendingMCPGrant{}, false
 }
 
 func mcpOAuthCookie(state, value string, secure bool, age int) *http.Cookie {
@@ -130,8 +188,26 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, mcpOAuthCookie(state, "", p.secure, -1))
+	redirectNative := func(status, message string) {
+		values := url.Values{"nonce": {p.nonce}, "status": {status}}
+		if message != "" {
+			values.Set("error", message)
+		}
+		http.Redirect(w, r, mcpNativeCallbackURL+"?"+values.Encode(), http.StatusSeeOther)
+	}
+	fail := func(message string) {
+		if p.native {
+			redirectNative("error", message)
+		} else {
+			writeError(w, http.StatusBadRequest, message)
+		}
+	}
 	if query.Has("error") || len(query["code"]) != 1 || len(query["iss"]) > 1 {
-		writeError(w, 400, "MCP authorization did not complete; return to Integrations and try again")
+		if p.native && query.Get("error") == "access_denied" {
+			redirectNative("cancelled", "")
+		} else {
+			fail("MCP authorization did not complete; return to Integrations and try again")
+		}
 		return
 	}
 	var iss *string
@@ -141,13 +217,17 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 	destination := "/integrations?section=mcp"
 	if p.botID != "" {
 		if archived, err := h.Bots.Bot(r.Context(), p.botID); err != nil || archived.ArchivedAt != 0 {
-			writeError(w, 400, "the MCP authorization target is no longer available")
+			fail("the MCP authorization target is no longer available")
 			return
 		}
 		destination = "/b/" + url.PathEscape(p.botID) + "/integrations"
 	}
 	if err := h.Engine.FinishMCPAuthorization(r.Context(), p.grant, query.Get("code"), iss); err != nil {
-		writeError(w, 400, "MCP authorization failed; return to Integrations and try again")
+		fail("MCP authorization failed; return to Integrations and try again")
+		return
+	}
+	if p.native {
+		redirectNative("ok", "")
 		return
 	}
 	http.Redirect(w, r, destination, http.StatusSeeOther)

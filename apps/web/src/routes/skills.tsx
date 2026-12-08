@@ -1,6 +1,6 @@
 import { useBotId } from "../lib/bot-scope";
-import type { ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import type {
@@ -12,6 +12,8 @@ import type {
 } from "../api/generated/types.gen";
 import {
   getBotIntegrationsOptions,
+  getBotIntegrationsQueryKey,
+  getSharedIntegrationsQueryKey,
   listBotPluginsOptions,
   reloadBotIntegrationsMutation,
   setBotPluginsMutation,
@@ -24,6 +26,12 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { BotSettingsSwitcher } from "../components/settings-switcher";
 import { Vault } from "../components/vault";
+import {
+  isLocalNativeWorkspace,
+  isNativeWorkspace,
+  runNativeMcpOAuth,
+  supportsNativeOAuth,
+} from "../lib/native-host";
 import { cn } from "../lib/utils";
 
 export type IntegrationSection = "skills" | "mcp";
@@ -366,11 +374,64 @@ function StateBadge({
 }
 
 export function useAuthorizeMcp(botId?: string) {
+  const queryClient = useQueryClient();
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   return useMutation({
-    mutationFn: ({ name, scope }: { name: string; scope: IntegrationScope }) =>
-      botId
-        ? startMcpOAuth({ path: { botId, name }, body: { scope }, throwOnError: true })
-        : startSharedMcpOAuth({ path: { name }, throwOnError: true }),
+    mutationFn: async ({ name, scope }: { name: string; scope: IntegrationScope }) => {
+      const nativeHost = isNativeWorkspace() && supportsNativeOAuth();
+      const inLocal = isLocalNativeWorkspace();
+      const updateApp = "Update the Dex app to authorize MCP servers in a local workspace.";
+
+      if (inLocal && !nativeHost) throw new Error(updateApp);
+
+      const { data } = botId
+        ? await startMcpOAuth({
+            path: { botId, name },
+            body: { scope, native: nativeHost || undefined },
+            throwOnError: true,
+          })
+        : await startSharedMcpOAuth({
+            path: { name },
+            body: nativeHost ? { native: true } : undefined,
+            throwOnError: true,
+          });
+
+      // Back can close the dialog while OAuth discovery is in progress.
+      if (!mounted.current) return { completed: false };
+
+      if (!nativeHost) {
+        window.location.assign(data.authorizationUrl);
+
+        return { completed: false };
+      }
+
+      if (!data.nativeStartUrl || !data.nativeNonce) {
+        if (inLocal) throw new Error(updateApp);
+
+        throw new Error(
+          "This Dex server does not support in-app MCP OAuth. Open Dex in your browser and restart OAuth there, or update the Dex server.",
+        );
+      }
+
+      const result = await runNativeMcpOAuth(data.nativeStartUrl, data.nativeNonce);
+
+      await queryClient.invalidateQueries({
+        queryKey: botId ? getBotIntegrationsQueryKey({ path: { botId } }) : getSharedIntegrationsQueryKey(),
+      });
+
+      if (result.status === "error") throw new Error(result.error);
+
+      return { completed: result.status === "ok" };
+    },
     gcTime: 0,
   });
 }
@@ -417,18 +478,15 @@ export function ServerRow({
             size="sm"
             variant="outline"
             disabled={authorize.isPending}
-            onClick={() =>
-              authorize.mutate(
-                { name: s.name, scope: s.scope },
-                { onSuccess: ({ data }) => window.location.assign(data.authorizationUrl) },
-              )
-            }
+            onClick={() => authorize.mutate({ name: s.name, scope: s.scope })}
           >
-            {authorize.isPending ? "Starting…" : authorizeLabel}
+            {authorize.isPending ? "Authorizing…" : authorizeLabel}
           </Button>
         ) : null}
       </div>
-      {authorize.isError ? <Failure error={authorize.error} title="Could not start authorization" /> : null}
+      {authorize.isError ? (
+        <Failure error={authorize.error} title="Could not complete authorization" />
+      ) : null}
       {s.oauth === "reauthorize" ? (
         <p className="mt-1 text-xs text-red">This connection needs a new grant.</p>
       ) : null}

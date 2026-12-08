@@ -20,9 +20,10 @@ import (
 
 const (
 	// AppleOrigin is the local workspace origin in WebKit.
-	AppleOrigin        = "dex-local://workspace"
-	localHost          = "local.dex.internal"
-	localAndroidOrigin = "https://" + localHost
+	AppleOrigin = "dex-local://workspace"
+	// LocalHost is the synthetic HTTP host for local workspace requests.
+	LocalHost          = "local.dex.internal"
+	localAndroidOrigin = "https://" + LocalHost
 )
 
 //go:embed localbridge.js
@@ -129,7 +130,7 @@ func localHTTP(ctx context.Context, input localRequest, apiOnly bool) (*http.Req
 	if err != nil {
 		return nil, err
 	}
-	req.Host = localHost
+	req.Host = LocalHost
 	req.RequestURI = u.RequestURI()
 	for key, values := range input.Header {
 		switch http.CanonicalHeaderKey(key) {

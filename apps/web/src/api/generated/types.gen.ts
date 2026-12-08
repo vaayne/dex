@@ -6423,7 +6423,9 @@ export type CreateSharedMcpServerResponses = {
 export type CreateSharedMcpServerResponse = CreateSharedMcpServerResponses[keyof CreateSharedMcpServerResponses];
 
 export type StartSharedMcpOAuthData = {
-    body?: never;
+    body?: {
+        native?: boolean;
+    };
     path: {
         name: string;
     };
@@ -6442,10 +6444,12 @@ export type StartSharedMcpOAuthError = StartSharedMcpOAuthErrors[keyof StartShar
 
 export type StartSharedMcpOAuthResponses = {
     /**
-     * The authorization URL and a browser binding cookie.
+     * The authorization URL with a browser binding cookie or native session details.
      */
     200: {
         authorizationUrl: string;
+        nativeStartUrl?: string;
+        nativeNonce?: string;
     };
 };
 
@@ -6590,6 +6594,7 @@ export type CreateMcpServerResponse = CreateMcpServerResponses[keyof CreateMcpSe
 export type StartMcpOAuthData = {
     body: {
         scope: IntegrationScope;
+        native?: boolean;
     };
     path: {
         botId: string;
@@ -6610,10 +6615,12 @@ export type StartMcpOAuthError = StartMcpOAuthErrors[keyof StartMcpOAuthErrors];
 
 export type StartMcpOAuthResponses = {
     /**
-     * The authorization URL and a browser binding cookie.
+     * The authorization URL with a browser binding cookie or native session details.
      */
     200: {
         authorizationUrl: string;
+        nativeStartUrl?: string;
+        nativeNonce?: string;
     };
 };
 

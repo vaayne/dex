@@ -2328,7 +2328,11 @@ export const startSharedMcpOAuth = <ThrowOnError extends boolean = false>(option
             type: 'apiKey'
         }],
     url: '/api/integrations/mcp/{name}/oauth',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

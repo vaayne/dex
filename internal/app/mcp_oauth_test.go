@@ -92,6 +92,131 @@ func startMcpOAuthFixture(t *testing.T) *mcpOAuthFixture {
 	return fixture
 }
 
+func TestUserAuthorizesNativeMcpOAuth(t *testing.T) {
+	t.Parallel()
+	// Given Bot and Dex-level servers and a system browser with no Dex login.
+	fixture := startMcpOAuthFixture(t)
+	data := t.TempDir()
+	config := map[string]any{"type": "http", "url": fixture.origin + "/mcp", "oauth": map[string]string{"clientId": "notes-client", "clientSecret": "vault:NOTES_OAUTH"}}
+	seedMCP(t, data, "default", map[string]any{"bot-notes": config})
+	seedMCP(t, data, "", map[string]any{"shared-notes": config})
+	const ownerToken = "local-dex-owner-test-token"
+	d := startDexWith(t, app.Config{DataDir: data, Token: ownerToken})
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.srv.Client().Jar = jar
+	d.must(t, http.MethodPost, "/api/session", map[string]string{"token": ownerToken}, nil, http.StatusNoContent)
+	for _, scope := range []string{"agent", "dex"} {
+		d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{"scope": scope, "name": "NOTES_OAUTH", "value": "private-client-secret"}, nil)
+	}
+	jar, err = cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	browser := &http.Client{Jar: jar, CheckRedirect: noRedirect}
+	unbound := &http.Client{CheckRedirect: noRedirect}
+	t.Cleanup(browser.CloseIdleConnections)
+	get := func(client *http.Client, target, host string, want int) http.Header {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("GET %s: got %d, want %d", req.URL.Path, resp.StatusCode, want)
+		}
+		return resp.Header
+	}
+	for _, tc := range []struct{ name, path, body, integrations string }{
+		{"bot-notes", "/api/bots/default/integrations/mcp/bot-notes/oauth", `{"scope":"agent","native":true}`, "/api/bots/default/integrations"},
+		{"shared-notes", "/api/integrations/mcp/shared-notes/oauth", `{"native":true}`, "/api/integrations"},
+	} {
+		start := func(body string) (out struct {
+			AuthorizationURL string `json:"authorizationUrl"`
+			NativeStartURL   string `json:"nativeStartUrl"`
+			NativeNonce      string `json:"nativeNonce"`
+		}) {
+			t.Helper()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.srv.URL+tc.path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", d.srv.URL)
+			if body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			resp, err := d.srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if err := json.UnmarshalRead(resp.Body, &out); err != nil || resp.StatusCode != http.StatusOK || out.AuthorizationURL == "" {
+				t.Fatalf("start %s: status %d, error %v, response %+v", tc.name, resp.StatusCode, err, out)
+			}
+			if body == "" {
+				if len(resp.Cookies()) != 1 || out.NativeStartURL != "" || out.NativeNonce != "" {
+					t.Fatal("an empty body must still start browser OAuth")
+				}
+			} else if len(resp.Cookies()) != 0 || !strings.HasPrefix(out.NativeStartURL, d.srv.URL+"/mcp/oauth/start?ticket=") || out.NativeNonce == "" {
+				t.Fatalf("native start did not return a ticket and nonce without a cookie: %+v", out)
+			}
+			return
+		}
+		if tc.name == "shared-notes" {
+			start("")
+		}
+		// When a ticket reaches the wrong host, Dex spends it without starting OAuth.
+		invalid := start(tc.body)
+		get(browser, invalid.NativeStartURL, "wrong.example", http.StatusBadRequest)
+		get(browser, invalid.NativeStartURL, "", http.StatusBadRequest)
+		for _, attempt := range []struct{ key, value, status string }{
+			{"error", "access_denied", "cancelled"},
+			{"error", "server_error", "error"},
+			{"code", "bad", "error"},
+			{"code", "good", "ok"},
+		} {
+			out := start(tc.body)
+			headers := get(browser, out.NativeStartURL, "", http.StatusFound)
+			location := headers.Get("Location")
+			cookie, err := http.ParseSetCookie(headers.Get("Set-Cookie"))
+			if err != nil || location != out.AuthorizationURL || !cookie.HttpOnly {
+				t.Fatalf("start redirect = %q, cookie error = %v; expected provider URL and a binding cookie", location, err)
+			}
+			get(browser, out.NativeStartURL, "", http.StatusBadRequest)
+			auth, err := url.Parse(location)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := auth.Query()
+			fixture.challenge.Store(q.Get("code_challenge"))
+			cb := q.Get("redirect_uri") + "?" + url.Values{"state": {q.Get("state")}, "iss": {fixture.origin + "/tenant"}, attempt.key: {attempt.value}}.Encode()
+			if get(unbound, cb, "", http.StatusBadRequest).Get("Location") != "" {
+				t.Fatal("an unbound callback redirected to the app")
+			}
+			finished := get(browser, cb, "", http.StatusSeeOther).Get("Location")
+			target, err := url.Parse(finished)
+			if err != nil || !strings.HasPrefix(finished, "dex-workspace:/mcp/oauth/callback?") || target.Query().Get("nonce") != out.NativeNonce || target.Query().Get("status") != attempt.status || target.Query().Has("error") != (attempt.status == "error") {
+				t.Fatalf("callback for %s=%s: %v (%v), want %s and the original nonce", attempt.key, attempt.value, target, err, attempt.status)
+			}
+		}
+		// Then Integrations reports the grant on the selected MCP declaration.
+		var view extensions
+		d.must(t, http.MethodGet, tc.integrations, nil, &view)
+		if got := view.server(tc.name).OAuth; got != "authorized" {
+			t.Fatalf("%s OAuth status = %q, want authorized", tc.name, got)
+		}
+	}
+}
+
 func TestUserAuthorizesRemoteMcpOAuth(t *testing.T) {
 	t.Parallel()
 	// Given a protected MCP server and an issuer with OIDC discovery and PKCE.

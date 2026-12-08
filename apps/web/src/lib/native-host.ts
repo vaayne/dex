@@ -8,6 +8,7 @@ type HostMessage =
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
   | { op: "windowDrag" | "windowTitleBarDoubleClick" }
   | { op: "unready" }
+  | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
   | { op: "badge"; count: number }
   | NativeStatus
@@ -24,6 +25,11 @@ type HostMessage =
   | { op: "revealArtifact" | "quickLookArtifact"; botId: string; name: string };
 
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
+
+export type NativeMcpOAuthResult = { status: "ok" | "cancelled" } | { status: "error"; error: string };
+
+let nativeOAuthSupported = false;
+const nativeOAuthWaiters = new Map<string, (result: NativeMcpOAuthResult) => void>();
 
 export type NativeShare = { text: string; files: File[] };
 
@@ -116,6 +122,32 @@ function agentTokens(userAgent?: string) {
 
 export function isNativeWorkspace(userAgent?: string): boolean {
   return agentTokens(userAgent).includes("DexWorkspace/1");
+}
+
+export function isLocalNativeWorkspace(origin?: string, userAgent?: string): boolean {
+  if (!isNativeWorkspace(userAgent)) return false;
+  const location = globalThis.location;
+  const currentOrigin = origin ?? location?.origin;
+
+  return (
+    currentOrigin === "dex-local://workspace" ||
+    currentOrigin === "https://local.dex.internal" ||
+    // WebKit can report an opaque origin for the local scheme.
+    (origin === undefined && location?.protocol === "dex-local:" && location.host === "workspace")
+  );
+}
+
+export function supportsNativeOAuth(): boolean {
+  return nativeOAuthSupported;
+}
+
+export function runNativeMcpOAuth(url: string, nonce: string): Promise<NativeMcpOAuthResult> {
+  if (!nativeOAuthSupported) return Promise.resolve({ status: "cancelled" });
+
+  return new Promise((resolve) => {
+    nativeOAuthWaiters.set(nonce, resolve);
+    postNativeHost({ op: "mcpOAuth", url, nonce });
+  });
 }
 
 export function hostPlatform(userAgent?: string): "macos" | "ios" | "android" | "web" {
@@ -386,6 +418,34 @@ export function listenToNativeShell(
     });
   }
 
+  function oauthCapability(event: Event) {
+    if (ready && event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
+  }
+
+  function oauthResult(event: Event) {
+    if (!ready || !(event instanceof CustomEvent)) return;
+    const detail: unknown = event.detail;
+
+    if (!(detail instanceof Object && "nonce" in detail && isText(detail.nonce) && "status" in detail))
+      return;
+    const { nonce, status } = detail;
+    const resolve = nativeOAuthWaiters.get(nonce);
+
+    if (!resolve) return;
+
+    nativeOAuthWaiters.delete(nonce);
+
+    if (status === "ok" || status === "cancelled") resolve({ status });
+    else
+      resolve({
+        status: "error",
+        error:
+          "error" in detail && isText(detail.error)
+            ? detail.error
+            : "MCP authorization did not complete; return to Integrations and try again",
+      });
+  }
+
   function announceReady() {
     postNativeHost({ op: "ready", commands: true, chrome: mac, mobileTabs: mobile });
   }
@@ -407,6 +467,8 @@ export function listenToNativeShell(
   window.addEventListener("dex-native-mobile-tabs", mobileTabs);
   window.addEventListener("dex-native-tab", mobileTab);
   window.addEventListener("dex-native-back", mobileBack);
+  window.addEventListener("dex-native-oauth", oauthCapability);
+  window.addEventListener("dex-native-oauth-result", oauthResult);
   window.addEventListener("dex-host-ready", hostReady);
 
   if (ready) announceReady();
@@ -422,7 +484,14 @@ export function listenToNativeShell(
     window.removeEventListener("dex-native-mobile-tabs", mobileTabs);
     window.removeEventListener("dex-native-tab", mobileTab);
     window.removeEventListener("dex-native-back", mobileBack);
+    window.removeEventListener("dex-native-oauth", oauthCapability);
+    window.removeEventListener("dex-native-oauth-result", oauthResult);
     window.removeEventListener("dex-host-ready", hostReady);
+
+    nativeOAuthSupported = false;
+
+    for (const resolve of nativeOAuthWaiters.values()) resolve({ status: "cancelled" });
+    nativeOAuthWaiters.clear();
 
     if (ready) {
       handlers.commandHost(false);

@@ -113,6 +113,7 @@ func root(cx *core.Scope) core.Node {
 		}
 	}
 	cx.Cleanup(func() {
+		host.cancelOAuth()
 		// NSGo cancels the scope context after it runs cleanup functions.
 		cancel()
 		closeLocal()

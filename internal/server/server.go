@@ -166,6 +166,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
 	mux.HandleFunc("POST "+pairing.ChannelApprovalPath+"{id}", h.channelApproval)
 	mux.HandleFunc("GET /install-machine.sh", h.machineFile)
+	mux.HandleFunc("GET "+mcpStartPath, h.beginNativeMcpOAuth)
 	mux.HandleFunc("GET "+mcpCallbackPath, h.finishMcpOAuth)
 	mux.HandleFunc("GET /machine-release/{file}", h.machineRelease)
 	if cfg.ChannelWebhooks != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -85,6 +86,117 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 			ready()
 			assertEvents(append(want, want[0])...)
 		})
+	}
+}
+
+func TestUserCompletesMcpOAuthInTheSystemBrowser(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("This test supplies browser responses to the headless host.")
+	}
+	var receive func(string, string)
+	var capability any
+	type result struct{ Nonce, Status, Error string }
+	var results []result
+	browser := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		host := workspaceHost{target: "https://dex.example", send: func(name string, detail any) {
+			switch name {
+			case "dex-native-oauth":
+				capability = detail
+			case "dex-native-oauth-result":
+				raw, err := json.Marshal(detail)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				var reply result
+				if err := json.Unmarshal(raw, &reply, json.MatchCaseInsensitiveNames(true)); err != nil {
+					t.Error(err)
+					return
+				}
+				results = append(results, reply)
+			}
+		}}
+		var notices nativeNotifications
+		receive = func(target, nonce string) {
+			raw, err := json.Marshal(map[string]string{"op": "mcpOAuth", "url": target, "nonce": nonce})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			host.receive(cx, nil, &notices, string(raw))
+		}
+		host.receive(cx, nil, &notices, `{"op":"ready"}`)
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	if capability != true {
+		t.Fatalf("OAuth capability on ready = %v, want true", capability)
+	}
+	const start = "https://DEX.example:443/mcp/oauth/start?ticket="
+	const callback = "dex-workspace:/mcp/oauth/callback"
+	wantResult := func(nonce, status, message string) {
+		t.Helper()
+		if len(results) != 1 || results[0] != (result{nonce, status, message}) {
+			t.Fatalf("OAuth results = %+v, want {%s %s %s}", results, nonce, status, message)
+		}
+		results = nil
+	}
+	// The host must not open pages outside the current workspace's OAuth entry point.
+	for _, invalid := range []string{
+		"https://other.example/mcp/oauth/start?ticket=A", "https://dex.example:444/mcp/oauth/start?ticket=A",
+		"https://dex.example/mcp/oauth/callback?ticket=A", start, start + "A&ticket=B",
+	} {
+		browser.Post(func() { receive(invalid, "invalid") })
+		browser.Settle()
+		wantResult("invalid", "error", "Invalid MCP authorization request.")
+	}
+	if len(browser.AuthSessions) != 0 {
+		t.Fatal("an invalid start URL opened the system browser")
+	}
+
+	// When the owner starts B while A is open, A resolves and B keeps its callback.
+	browser.Post(func() { receive(start+"A", "A") })
+	browser.Settle()
+	if len(browser.AuthSessions) != 1 || browser.AuthSessions[0].URL != start+"A" || browser.AuthSessions[0].Redirect != callback || len(results) != 0 {
+		t.Fatalf("session A did not open and wait: %+v, results %+v", browser.AuthSessions, results)
+	}
+	browser.AuthAnswer = func(session nsgotest.AuthSession) (string, error) {
+		if session.URL != start+"B" {
+			t.Errorf("session B opened %q", session.URL)
+		}
+		return callback + "?nonce=B&status=ok", nil
+	}
+	browser.Post(func() { receive(start+"B", "B") })
+	browser.Settle()
+	if len(browser.AuthSessions) != 2 || !browser.AuthSessions[0].Cancelled || !slices.Equal(results, []result{{Nonce: "A", Status: "cancelled"}, {Nonce: "B", Status: "ok"}}) {
+		t.Fatalf("replacement results = %+v, sessions = %+v", results, browser.AuthSessions)
+	}
+	results = nil
+
+	// The system can deliver any URL with the app scheme. Reject any mismatched result.
+	const incomplete = "MCP authorization did not complete; return to Integrations and try again"
+	for _, tc := range []struct {
+		callback string
+		err      error
+		status   string
+		message  string
+	}{
+		{"dex-workspace://settings?nonce=C&status=ok", nil, "error", incomplete},
+		{"dex-workspace:/settings?nonce=C&status=ok", nil, "error", incomplete},
+		{"other:/mcp/oauth/callback?nonce=C&status=ok", nil, "error", incomplete},
+		{"dex-workspace://wrong/mcp/oauth/callback?nonce=C&status=ok", nil, "error", incomplete},
+		{callback + "?nonce=B&status=ok", nil, "error", incomplete},
+		{callback + "?nonce=C&status=unknown", nil, "error", incomplete},
+		{callback + "?nonce=C&status=cancelled", nil, "cancelled", ""},
+		{callback + "?nonce=C&status=error&error=" + url.QueryEscape("Provider error."), nil, "error", "Provider error."},
+		{"", core.AuthCancelled, "cancelled", ""},
+		{"", core.AuthTimeout, "error", "Authorization timed out."},
+		{"", core.AuthFailed, "error", "Could not open browser authorization."},
+	} {
+		browser.AuthAnswer = func(nsgotest.AuthSession) (string, error) { return tc.callback, tc.err }
+		browser.Post(func() { receive(start+"C", "C") })
+		browser.Settle()
+		wantResult("C", tc.status, tc.message)
 	}
 }
 

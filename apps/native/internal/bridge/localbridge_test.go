@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/apps/native/internal/inapp"
+	"github.com/recally-io/dex/apps/web"
+	"github.com/recally-io/dex/internal/app"
 )
 
 func TestUserLocalWorkspaceServesUIAndFiles(t *testing.T) {
@@ -121,7 +122,10 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 
 func startTestBridge(t *testing.T) *Bridge {
 	t.Helper()
-	instance, err := inapp.Start(t.Context(), inapp.Config{DataDir: t.TempDir(), Mobile: true})
+	dir := t.TempDir()
+	instance, err := app.Start(t.Context(), app.Config{
+		DataDir: dir, Home: dir, ToolEnv: map[string]string{"HOME": dir}, WebHandler: web.Handler(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
