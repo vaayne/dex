@@ -348,6 +348,11 @@ a {
   vertical-align: text-bottom;
 }
 
+/* Keep the caret on the last prose line. It starts a new line after a block such as code. */
+p:has(+ .stream-caret) {
+  display: inline;
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
@@ -383,6 +388,71 @@ a {
 }
 
 /* ── dex ─────────────────────────────────────────────── */
+
+.dex-code-highlight {
+  color: var(--foreground);
+}
+
+.dex-code-highlight [data-token="keyword"] {
+  color: var(--primary);
+}
+
+.dex-code-highlight [data-token="comment"],
+.dex-code-highlight [data-syntax~="diff-meta"],
+.dex-code-highlight [data-syntax~="diff-hunk"] {
+  color: var(--muted-foreground);
+}
+
+.dex-code-highlight [data-token="string"],
+.dex-code-highlight [data-token="jsxliterals"] {
+  color: var(--green);
+}
+
+.dex-code-highlight [data-token="class"] {
+  color: var(--orange);
+}
+
+.dex-code-highlight [data-token="entity"] {
+  color: var(--primary);
+}
+
+.dex-code-highlight [data-token="property"] {
+  font-weight: 600;
+}
+
+/* Chart colors have enough contrast for text only on the dark code surface. */
+.dark .dex-code-highlight [data-token="property"] {
+  color: var(--chart-3);
+}
+
+.dark .dex-code-highlight [data-token="entity"] {
+  color: var(--chart-4);
+}
+
+.dex-code-highlight [data-syntax~="diff-add"] {
+  background-color: var(--green-tint);
+  color: var(--green);
+}
+
+.dex-code-highlight [data-syntax~="diff-remove"] {
+  background-color: var(--red-tint);
+  color: var(--red);
+}
+
+.dex-code-highlight
+  :is(
+    [data-syntax~="diff-add"],
+    [data-syntax~="diff-remove"],
+    [data-syntax~="diff-meta"],
+    [data-syntax~="diff-hunk"]
+  )
+  [data-token] {
+  color: inherit;
+}
+
+.dex-message-fade {
+  mask-image: linear-gradient(currentColor 0 calc(100% - 2lh), transparent);
+}
 
 /* The page title takes focus after navigation; it needs no ring. */
 #page-title:focus-visible {

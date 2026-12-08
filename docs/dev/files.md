@@ -63,10 +63,10 @@ the tool result is saved. Remove the unused artifact or choose a new name.
 A restart does not send a confirmed file again. A crash after Telegram accepts
 the file but before its receipt commits can repeat the file.
 
-Dex keeps `deliver_file` in the legacy default extension list because saved
-PiG runs can inherit that list. The first idle admission removes the tool from
-the Session's selection. Follow-ups admitted while a legacy run is active may
-still see the tool until the next idle admission.
+Dex no longer registers `deliver_file`. Use `notify_user` to publish or send
+new files. Before upgrading, wait for any turn that uses the old tool to end.
+Saved Sessions can continue after the upgrade. Dex still settles and cleans up
+file snapshots that were already staged.
 
 ### Telegram
 

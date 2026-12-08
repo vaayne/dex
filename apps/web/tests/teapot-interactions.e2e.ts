@@ -252,6 +252,84 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
   }
 });
 
+test("a long user message expands without tabbing into clipped content and opens an image preview", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Long message fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  const code = `const file = '${"workspace-path/".repeat(16)}notes.md';`;
+
+  const text = [
+    "**User message fixture**",
+    ...Array.from({ length: 16 }, (_, i) => `Context line ${i + 1}`),
+    "",
+    "[Last link](/board)",
+    "",
+    "![Cat](/assets/bots/cat.webp)",
+    "",
+    "```js",
+    code,
+    "```",
+  ].join("\n");
+
+  await screen.getByRole("textbox", `Message ${bot.name}`).fill(text);
+  await screen.getByRole("button", "Send message").tap();
+
+  const message = browser
+    .locator("[data-user-message]:not([inert] *)")
+    .filter({ hasText: "User message fixture" });
+
+  const expand = message.getByRole("button", "Show more");
+  const link = message.getByRole("link", "Last link");
+  const preview = message.getByRole("button", "Preview image: Cat");
+
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(link).toHaveAttribute("tabindex", "-1");
+  await expect(preview).toHaveAttribute("tabindex", "-1");
+  await expand.press("Enter");
+  await expect(message.getByRole("button", "Show less")).toHaveAttribute("aria-expanded", "true");
+  await expect(link).not.toHaveAttribute("tabindex", "-1");
+
+  const wrap = message.getByRole("button", "Wrap", { exact: true });
+
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
+  await wrap.press("Space");
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const pre = document.querySelector("[data-user-message]:not([inert] *) pre");
+
+        return !!pre && pre.scrollWidth <= pre.clientWidth;
+      }),
+    )
+    .toBe(true);
+
+  await preview.press("Enter");
+  const dialog = screen.getByRole("dialog", "Cat", { exact: true });
+
+  await expect(dialog.getByRole("link", "Download")).toBeVisible();
+  await expect(dialog.getByRole("link", "Open image")).toHaveAttribute("href", "/assets/bots/cat.webp");
+  await dialog.getByRole("button", "Close").press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
+    .toBe("Preview image: Cat");
+  await message.getByRole("button", "Show less").press("Enter");
+  await expect(link).toHaveAttribute("tabindex", "-1");
+});
+
 test("the transcript shows compact command summaries and keeps full output in the trace", async ({
   app,
   browser,
@@ -277,12 +355,12 @@ test("the transcript shows compact command summaries and keeps full output in th
   try {
     await messages.fill(command);
     await screen.getByRole("button", "Send message").tap();
-    const running = screen.getByRole("button", "Running a command", { exact: true });
+    const running = screen.getByRole("button", /^Running .*unchunked-path/);
     await expect(running).toHaveAttribute("aria-expanded", "false");
 
     const dimensions = await browser.evaluate(() => {
-      const row = [...document.querySelectorAll<HTMLButtonElement>(".dex-pane-body button")].find(
-        (button) => button.textContent === "Running a command",
+      const row = [...document.querySelectorAll<HTMLButtonElement>("[data-tool] > button")].find((button) =>
+        button.textContent?.startsWith("Running"),
       )!;
 
       return { height: row.getBoundingClientRect().height, wraps: row.scrollWidth <= row.clientWidth };
@@ -294,10 +372,9 @@ test("the transcript shows compact command summaries and keeps full output in th
     await rm(gate, { recursive: true, force: true });
   }
 
-  const completed = screen.getByRole("button", "Ran a command", { exact: true });
+  const completed = screen.getByRole("button", /^Ran .*unchunked-path/);
   await expect(completed).toHaveAttribute("aria-expanded", "false");
-  await completed.press("Enter");
-  await expect(completed).toHaveAttribute("aria-expanded", "true");
+  await expect(browser.locator("[data-tool] pre")).toHaveCount(0);
   const outputGate = Promise.withResolvers<void>();
 
   await browser.route("**/api/bots/*/sessions/*/items/*", async (route) => {
@@ -306,8 +383,10 @@ test("the transcript shows compact command summaries and keeps full output in th
   });
 
   try {
-    await screen.getByRole("button", /^Completed Run .*unchunked-path/).press("Enter");
+    await completed.press("Enter");
     await expect(screen.getByText("Loading the output…", { exact: true })).toBeVisible();
+    await expect(screen.getByText(/^bash:/)).toBeVisible();
+    await expect(completed).toHaveAttribute("aria-expanded", "true");
   } finally {
     outputGate.resolve();
   }
@@ -320,14 +399,14 @@ test("the transcript shows compact command summaries and keeps full output in th
   const reason = `synthetic tool failure reason ${"diagnostic".repeat(18)}`;
   await messages.fill(`printf '\\n  \\n%s\\n%s' '${reason}' 'end-of-failure-output' >&2; exit 23`);
   await screen.getByRole("button", "Send message").tap();
-  const failed = screen.getByRole("button", /1 failed/);
+  const failed = screen.getByRole("button", /^Failed to run .*synthetic tool failure reason/);
   await expect(failed).toHaveAttribute("aria-expanded", "true");
   const diagnostic = browser.locator("[data-tool] pre").filter({ hasText: "end-of-failure-output" });
 
   await expect(diagnostic).toBeVisible();
   await failed.press("Enter");
   await expect(failed).toHaveAttribute("aria-expanded", "false");
-  await expect(failed).toHaveText(/^Ran a command · 1 failed\s*Open the trace for details\.$/);
+  await expect(failed).toContainText("synthetic tool failure reason");
   await expect(diagnostic).toHaveCount(0);
   await failed.press("Enter");
   await expect(diagnostic).toBeVisible();
@@ -342,14 +421,14 @@ test("the transcript shows compact command summaries and keeps full output in th
       `: > '${started}'; deadline=$((SECONDS+30)); while test -d '${stopGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done`,
     );
     await screen.getByRole("button", "Send message").tap();
-    await expect(screen.getByRole("button", "Running a command", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", /^Running .*started/)).toBeVisible();
     await expect.poll(() => existsSync(started)).toBe(true);
     await screen.getByRole("button", "Stop run", { exact: true }).tap();
     await expect(screen.getByText("Run stopped", { exact: true })).toBeVisible();
     const interrupted = browser.locator("[data-tool]").filter({ hasText: "dex-trace-abort" });
 
-    await expect(interrupted.getByRole("img", "Failed", { exact: true })).toBeVisible();
-    await expect(interrupted.getByRole("img", "Completed", { exact: true })).toHaveCount(0);
+    await expect(interrupted.getByRole("button", /^Failed to run .*started/)).toBeVisible();
+    await expect(interrupted.getByRole("img", "Failed", { exact: true })).toHaveCount(0);
   } finally {
     await rm(stopGate, { recursive: true, force: true });
   }

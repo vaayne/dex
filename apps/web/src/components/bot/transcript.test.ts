@@ -5,6 +5,7 @@ import { createRootRoute, createRouter, createMemoryHistory, RouterProvider } fr
 import { expect, test } from "vite-plus/test";
 import type { Item, ToolItem } from "../../api/generated/types.gen";
 import { blocks } from "../../lib/tools";
+import { ThoughtDetails, ToolDetails } from "./tool-views";
 import { Markdown, Steps, Transcript } from "./transcript";
 
 const tool = (id: string, status: ToolItem["status"], output: string): ToolItem => ({
@@ -22,7 +23,32 @@ const ids = (items: Item[]) =>
     b.kind === "steps" ? b.steps.map((t) => t.id) : b.kind === "item" ? b.item.id : b.kind,
   );
 
-test("thoughts and tool calls between two answers make one collapsed row", async () => {
+test("a completed coding turn folds commands and drops redacted thoughts", async () => {
+  const calls = Array.from({ length: 30 }, (_, i): Item[] => [
+    { kind: "thinking", id: `redacted-${i}`, text: " \n " },
+    tool(`command-${i}`, "done", `detail-${i}`),
+  ]).flat();
+
+  const answer: Item = { kind: "assistant", id: "answer", text: "Done." };
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [...calls, answer],
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain(">Ran 30 commands</span>");
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(html).not.toContain("data-tool");
+  expect(html).not.toContain("Not shared by the provider");
+  expect(html).not.toContain("detail-0");
+});
+
+test("thoughts and actions stand on the timeline in turn order", async () => {
   const first = [
     { kind: "thinking", id: "k1", text: "Look at the files\nthen decide" } as const,
     tool("t1", "done", "one"),
@@ -38,46 +64,160 @@ test("thoughts and tool calls between two answers make one collapsed row", async
 
   expect(ids(items)).toEqual(["u", ["k1", "t1", "t2"], "a", ["t3"]]);
 
-  // A finished row is closed. Its header names the thought and counts the calls.
-  const html = await render(createElement(Steps, { steps: first }));
-  expect(html).toContain("Thought process · Ran 2 tools");
-  expect(html).toContain('aria-expanded="false"');
+  const closed = await render(createElement(Steps, { steps: first }));
+  expect(closed).toContain(">Thought · Ran 2 commands</span>");
+  expect(closed).not.toContain('data-tool="t1"');
+
+  const html = await render(createElement(Steps, { steps: first, active: true }));
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
+  expect(html.indexOf("Look at the files")).toBeLessThan(html.indexOf("Ran 2 commands"));
+  expect(html).not.toContain('data-tool="t1"');
   expect(html).not.toContain("printf one");
-  expect(html).not.toContain("Look at the files");
+  expect(html).not.toContain("then decide");
+  expect(html).not.toContain("<pre");
 
-  // A running command stays closed and does not show its arguments.
-  const running = await render(createElement(Steps, { steps: [first[0], tool("t4", "running", "now")] }));
-  expect(running).toContain(">Running a command<");
-  expect(running).not.toContain("printf now");
-  expect(running).toContain('aria-expanded="false"');
+  const running = await render(
+    createElement(Steps, { steps: [first[0], tool("t4", "running", "now")], active: true }),
+  );
 
-  const thinking = await render(createElement(Steps, { steps: [first[0]], thinking: true }));
+  expect(running).toContain(">Running</span>");
+  expect(running).not.toContain('aria-label="Running"');
+  expect(running).toContain(">printf now</span>");
+  expect(running).not.toContain("<pre");
+
+  const redacted = { kind: "thinking", id: "redacted", text: " " } as const;
+  const thinking = await render(createElement(Steps, { steps: [redacted], active: true }));
   expect(thinking).toContain(">Thinking<");
+  expect(await render(createElement(Steps, { steps: [redacted] }))).toBe("");
+
+  const truncated = await render(createElement(Steps, { steps: [{ ...redacted, truncated: true }] }));
+  expect(truncated).toContain(">Thought<");
 });
 
-test.each([
-  ["matching command", "printf private-command", { command: "printf private-command" }],
-  ["no arguments", "Read private-file", {}],
-])("user sees a generic closed CLI tool group with %s", async (_, title, args) => {
-  const step: ToolItem = {
-    ...tool("cli", "running", "private-output"),
-    name: `ACP: ${title} ${"long-title-".repeat(35)}\nprivate continuation`,
-    args,
+test("the active tail bundles same-category actions but shows failed and single steps directly", async () => {
+  const steps = [
+    tool("command-1", "done", "first"),
+    tool("command-2", "running", "second"),
+    tool("failed", "error", "diagnostic"),
+    tool("single", "done", "single command"),
+    { ...tool("edit-1", "done", ""), name: "edit" },
+    { ...tool("edit-2", "done", ""), name: "ACP: Apply edit", args: { kind: "edit" } },
+    { ...tool("write-1", "done", ""), name: "write" },
+  ];
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: steps,
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain(">Running 2 commands</span>");
+  expect(html).toContain(">Edited 2 files, wrote 1 file</span>");
+  expect(html).not.toContain('data-tool="write-1"');
+  expect(html).toContain('data-tool="single"');
+  expect(html).toContain(">diagnostic</span></pre>");
+  expect(html).not.toContain('data-tool="command-1"');
+  expect(html).not.toContain('data-tool="edit-2"');
+});
+
+test("queued messages leave the active command bundle running", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [
+        tool("command-1", "running", "first"),
+        tool("command-2", "running", "second"),
+        { kind: "user", id: "queued", text: "Follow up", queued: true },
+      ],
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain(">Running 2 commands</span>");
+  expect(html).not.toContain(">Ran 2 commands</span>");
+});
+
+test("a queued message does not end the streaming answer", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [
+        { kind: "assistant", id: "answer", text: "Still answering" },
+        { kind: "user", id: "queued", text: "Follow up", queued: true },
+      ],
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("stream-caret");
+  expect(html).not.toContain('aria-label="Copy answer"');
+});
+
+test("only consecutive non-failed exploration steps bundle and closed bundles do not mount rows", async () => {
+  const read = {
+    ...tool("read-1", "done", "private-output"),
+    name: "read",
+    args: { path: "/private/notes.txt" },
   };
 
-  const running = await render(createElement(Steps, { steps: [step] }));
-  const done = await render(createElement(Steps, { steps: [{ ...step, status: "done" }] }));
+  const search = {
+    ...tool("search-1", "running", "private-output"),
+    name: "ACP: Search project",
+    args: { kind: "search", query: "private-query" },
+  };
 
-  expect(running).toContain(">Running a tool<");
-  expect(done).toContain(">Ran a tool<");
+  const fail = { ...read, id: "failed", status: "error" as const, output: "Read failed" };
+  const later = { ...read, id: "read-2", args: { path: "/other/other.txt" } };
+  const action = tool("run", "done", "run-output");
 
-  for (const html of [running, done]) {
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain(title);
-    expect(html).not.toContain("long-title-");
-    expect(html).not.toContain("private continuation");
-    expect(html).not.toContain("private-output");
-  }
+  const html = await render(
+    createElement(Steps, {
+      active: true,
+      steps: [
+        read,
+        { kind: "thinking", id: "redacted", text: "" },
+        search,
+        fail,
+        later,
+        action,
+        { ...read, id: "read-3" },
+        { ...search, id: "search-2", status: "done" },
+      ],
+    }),
+  );
+
+  expect(html.indexOf("Exploring 1 file, 1 search")).toBeLessThan(html.indexOf('data-tool="failed"'));
+  expect(html.indexOf('data-tool="failed"')).toBeLessThan(html.indexOf('data-tool="read-2"'));
+  expect(html.indexOf('data-tool="run"')).toBeLessThan(html.indexOf("Explored 1 file, 1 search"));
+  expect(html).toContain(">Read failed</pre>");
+  expect(html).not.toContain('data-tool="read-1"');
+  expect(html).not.toContain('data-tool="search-1"');
+  expect(html).not.toContain("private-query");
+  expect(html).not.toContain("private-output");
+});
+
+test("generic CLI actions use a clean name and keep raw arguments and output closed", async () => {
+  const step = {
+    ...tool("cli", "done", "private-output"),
+    name: "ACP: Custom Action",
+    args: { id: "target", private: { note: "private-arg" } },
+  };
+
+  const html = await render(createElement(Steps, { steps: [step] }));
+
+  expect(html).toContain(">Custom Action</span>");
+  expect(html).toContain(">target</span>");
+  expect(html).not.toContain("ACP: ");
+  expect(html).not.toContain("private-arg");
+  expect(html).not.toContain("private-output");
 });
 
 test("user sees the failed call of a step, with its command, time and output", async () => {
@@ -85,12 +225,16 @@ test("user sees the failed call of a step, with its command, time and output", a
     createElement(Steps, { steps: [tool("t1", "done", "one"), tool("t2", "error", "boom")] }),
   );
 
-  expect(html).toContain("Ran 2 tools · 1 failed");
+  expect(html.match(/aria-expanded="true"/g)).toHaveLength(2);
+  expect(html).toContain(">Ran 2 commands · 1 failed</span>");
+  expect(html).toContain(">Failed to run</span>");
+  expect(html).not.toContain('aria-label="Failed"');
   expect(html).toContain("printf one");
   expect(html).toContain("printf boom");
   expect(html).toContain("1.2 s");
-  expect(html).toContain(">boom</pre>");
-  expect(html).not.toContain(">one</pre>");
+  expect(html).toContain(">boom</span></pre>");
+  expect(html).not.toContain(">one</span></pre>");
+  expect(html).toContain('aria-label="Copy command"');
 });
 
 test("user sees which child session returned after a topic change", async () => {
@@ -318,8 +462,276 @@ test("user sees bold text next to CJK punctuation as bold", async () => {
   expect(html).toContain(">ok</strong>");
   expect(html).toContain(">bold</strong>");
   expect(html).toContain("**code**</code>");
-  expect(html).toContain(">**限制：**这篇\n</code>");
+  expect(html).toContain(">**限制：**这篇</code>");
   expect(html).not.toContain("\uE000");
+});
+
+test("user reads formatted Markdown while an answer streams and highlighted code when it ends", async () => {
+  const items: Item[] = [
+    {
+      kind: "assistant",
+      id: "a",
+      text: "**限制：**这篇\n\n```js\nconst example = '<img>';",
+    },
+  ];
+
+  const transcript = (running: boolean) =>
+    render(createElement(Transcript, { sessionId: 1, items, running, retry: () => {}, canRetry: false }));
+
+  const live = await transcript(true);
+  const done = await transcript(false);
+
+  expect(live).toContain(">限制：</strong>这篇");
+  expect(live).toContain("stream-caret");
+  expect(live).toContain("const example = &#x27;&lt;img&gt;&#x27;;</code>");
+  expect(live).not.toContain('data-token="keyword"');
+  expect(done).not.toContain("stream-caret");
+  expect(done).toContain('data-token="keyword">const</span>');
+  expect(done).not.toContain("<img");
+  expect(done).toContain('aria-pressed="false"');
+});
+
+test("user text renders Markdown and keeps the long message available to assistive technology", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [{ kind: "user", id: "u", text: `${"A line of context.\n".repeat(16)}**Last line**` }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("data-user-message");
+  expect(html).toContain("max-h-[15lh]");
+  expect(html).toContain(">Last line</strong>");
+  expect(html).not.toContain(" inert");
+});
+
+test("trace rows show a compact location and the failed output shows the full path", async () => {
+  const path = "/home/bot/skills/review/SKILL.md";
+
+  const failed: ToolItem = {
+    ...tool("fail", "error", "No matching text"),
+    name: "ACP: Edit private file",
+    args: { kind: "edit", path, line: 17, oldText: "before", newText: "unapplied" },
+    durationMs: 995,
+  };
+
+  const success: ToolItem = {
+    ...failed,
+    id: "success",
+    status: "done",
+    args: { kind: "edit", path: "/private/notes.ts", line: 2, oldText: "before", newText: "applied" },
+  };
+
+  const html = await render(createElement(Steps, { steps: [success, failed] }));
+
+  expect(html).toContain(`title="${path}:17">review/SKILL.md:17</span>`);
+  expect(html).toContain(`>${path}</p>`);
+  expect(html).toContain('title="/private/notes.ts:2">notes.ts:2</span>');
+  expect(html).toContain('class="text-green">+1</span><span class="text-red">-1</span>');
+  expect(html.match(/class="text-green">\+/g)).toHaveLength(1);
+  expect(html).toContain(">No matching text</pre>");
+  expect(html).not.toContain('aria-label="Diff"');
+  expect(html).not.toContain("995 ms");
+});
+
+test("opened thought details render Markdown", () => {
+  const html = renderToStaticMarkup(
+    createElement(ThoughtDetails, { text: "**Check first**\n\n- One\n- Two" }),
+  );
+
+  expect(html).toContain(">Check first</strong>");
+  expect(html).toContain("<li>Two</li>");
+});
+
+test("opened tool details display a checklist, Markdown plan, diff, and ANSI text by type", () => {
+  const detail = (name: string, output: string) =>
+    renderToStaticMarkup(
+      createElement(ToolDetails, {
+        tool: { ...tool("t", "done", output), name, args: name === "bash" ? { command: "echo result" } : {} },
+      }),
+    );
+
+  const checklist = detail(
+    "plan",
+    "- [x] Read notes\n- [ ] Rewrite (in progress) (high priority)\n- [ ] Skip (cancelled)",
+  );
+
+  expect(checklist).toContain('aria-label="Plan checklist"');
+  expect(checklist).toContain('line-through">Read notes');
+  expect(checklist).toContain('aria-label="In progress"');
+  expect(checklist).toContain('aria-label="Cancelled"');
+  expect(checklist).toContain(">high priority</span>");
+  expect(detail("plan", "## Review\n\n**Next steps**")).toMatch(
+    /<h2[^>]*>Review<\/h2>.*>Next steps<\/strong>/s,
+  );
+
+  const diff = detail("edit", "@@ -1 +1 @@\n-old\n+new");
+
+  expect(diff).toContain('aria-label="Diff"');
+  expect(diff).toContain('bg-red-tint text-red">-old');
+  expect(diff).toContain('bg-green-tint text-green">+new');
+
+  const terminal = detail("bash", "\x1b[31m<em>result</em>\x1b[0m");
+
+  expect(terminal).toContain("$ echo result</p>");
+  expect(terminal).toContain('class="text-red">&lt;em&gt;result&lt;/em&gt;</span></pre>');
+  expect(terminal).not.toContain("\x1b");
+});
+
+test("expanded edit arguments omit the path and values already shown as a diff", () => {
+  const native: ToolItem = {
+    ...tool("edit", "done", ""),
+    name: "edit",
+    args: {
+      kind: "edit",
+      path: "/project/file",
+      line: 17,
+      oldText: "before",
+      newText: "after",
+      note: "reason",
+    },
+  };
+
+  for (const name of [native.name, "ACP: Edit a file"]) {
+    const html = renderToStaticMarkup(createElement(ToolDetails, { tool: { ...native, name } }));
+
+    expect(html).toContain("note: &quot;reason&quot;");
+    expect(html).toContain("/project/file</p>");
+    expect(html).toContain('aria-label="Diff"');
+    expect(html).not.toMatch(/path:|oldText:|newText:/);
+  }
+});
+
+test("a shell read has an exploratory title but always opens the original command and terminal output", async () => {
+  const output = "@@ -1 +1 @@\n-old\n+new";
+  const command = "cat -n /repo/change.diff";
+  const step = { ...tool("shell-read", "done", output), args: { command } };
+  const row = await render(createElement(Steps, { steps: [step] }));
+  const detail = renderToStaticMarkup(createElement(ToolDetails, { tool: step }));
+
+  expect(row).toContain(">Read</span>");
+  expect(row).toContain(">change.diff</span>");
+  expect(row).not.toContain('class="text-green">+');
+  expect(detail).toContain(`$ ${command}</p>`);
+  expect(detail).toContain("-old\n+new</span></pre>");
+  expect(detail).not.toContain('aria-label="Diff"');
+});
+
+test("reads and completed writes highlight file content without rendering it twice", () => {
+  const content = "const value = '<script>';";
+  const read = { ...tool("read", "done", content), name: "skill_read", args: { path: "/repo/demo/main.ts" } };
+
+  const write = {
+    ...tool("write", "done", "Saved 1 file"),
+    name: "memory_write",
+    args: { path: "/repo/demo/main.ts", content },
+  };
+
+  const detail = (item: ToolItem) => renderToStaticMarkup(createElement(ToolDetails, { tool: item }));
+
+  expect(detail(read)).toContain('data-token="keyword">const</span>');
+  expect(detail({ ...read, args: { path: "plain.txt" } })).not.toContain("data-token=");
+  expect(detail({ ...read, output: content.repeat(5_000) })).not.toContain("data-token=");
+  const saved = detail(write);
+  expect(saved).toContain('data-token="keyword">const</span>');
+  expect(saved).toContain("Saved 1 file</pre>");
+  expect(saved).not.toContain("<script>");
+  expect(saved).not.toContain("content:");
+
+  for (const status of ["running", "error"] as const) {
+    const html = detail({ ...write, status, output: "Diagnostic" });
+    expect(html).toContain("Diagnostic</pre>");
+    expect(html).not.toContain("data-token=");
+  }
+});
+
+test("generic details keep all arguments not shown in full and format JSON as text", () => {
+  const step = {
+    ...tool("custom", "done", '{"file":"<script>"}'),
+    name: "ACP: plugin_sync_data",
+    args: { kind: "artifact", command: "a literal command", path: "/repo/file", line: 42 },
+  };
+
+  const html = renderToStaticMarkup(createElement(ToolDetails, { tool: step }));
+
+  expect(html).toContain("plugin_sync_data</p>");
+  expect(html).toContain("kind: &quot;artifact&quot;");
+  expect(html).toContain("command: &quot;a literal command&quot;");
+  expect(html).toContain("line: 42");
+  expect(html).not.toContain("path:");
+  expect(html).not.toContain("ACP: ");
+  expect(html).toContain("dex-code-highlight");
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).not.toContain("<script>");
+});
+
+test("user messages show raw HTML as literal text", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [{ kind: "user", id: "user", text: "<div>example</div>" }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("&lt;div&gt;example&lt;/div&gt;");
+  expect(html).not.toContain("<div>example</div>");
+});
+
+test("user messages and thoughts do not load external images until requested", async () => {
+  const text =
+    "![tracker](https://example.com/pixel.png)\n\n[![linked tracker](//example.com/linked.png)](/details)";
+
+  const user = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [{ kind: "user", id: "user", text }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  const thought = renderToStaticMarkup(createElement(ThoughtDetails, { text }));
+
+  const plan = renderToStaticMarkup(
+    createElement(ToolDetails, {
+      tool: { ...tool("plan", "done", text), name: "plan", args: {} },
+    }),
+  );
+
+  for (const html of [user, thought, plan]) {
+    expect(html).not.toContain("<img");
+    expect(html).toContain('aria-label="Load image: tracker"');
+    expect(html).toMatch(/<a href="\/details"[^>]*>\[Image: linked tracker\]<\/a>/);
+  }
+
+  const local = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: "![Upload](/api/bots/default/uploads/1)",
+      user: true,
+    }),
+  );
+
+  expect(local).toMatch(/<img[^>]*src="\/api\/bots\/default\/uploads\/1"/);
+});
+
+test("only unlinked Markdown images get a lightbox button and unsafe image URLs are suppressed", () => {
+  const html = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: "![Standalone](/first.png)\n\n[![Linked](/second.png)](/destination)\n\n![Unsafe](javascript:alert%281%29)",
+    }),
+  );
+
+  expect(html).toContain('aria-label="Preview image: Standalone"');
+  expect(html).toMatch(/<a href="\/destination"[^>]*><img[^>]*alt="Linked"[^>]*\/><\/a>/);
+  expect(html).not.toContain("Preview image: Linked");
+  expect(html).not.toContain("javascript:");
 });
 
 test("user sees where and when a message came in below it", async () => {

@@ -97,16 +97,22 @@ while IFS= read -r request; do
         update '{"sessionUpdate":"tool_call_update","toolCallId":"command","kind":"execute","title":"printf '"$long"'","status":"completed","rawInput":{"command":"printf '"$long"'"},"rawOutput":"Command finished"}'
         update '{"sessionUpdate":"tool_call_update","toolCallId":"fetch","kind":"fetch","title":"Read synthetic notes","status":"in_progress"}'
         update '{"sessionUpdate":"tool_call_update","toolCallId":"fetch","title":"Fetch '"$long"'","status":"failed","rawOutput":"cat: synthetic-notes.txt: No such file or directory"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"file","kind":"read","title":"Read code","status":"completed","rawInput":{"path":"/workspace/web/transcript.tsx"},"rawOutput":"Transcript read"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"search","kind":"search","title":"Search code","status":"completed","rawInput":{"query":"Markdown"},"rawOutput":"Search finished"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"spoof","kind":"other","title":"session_new","status":"completed","rawOutput":{"id":"98765","title":"Not a child session"}}'
       fi
       update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\"$answer\"}}"
       update '{"sessionUpdate":"usage_update","used":22900,"size":1000000,"cost":{"amount":0.13,"currency":"USD"}}'
       update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\": $model, $thinking, $mode\"}}"
       if [ "$session" = new ]; then
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"first-live-command","kind":"execute","title":"Run first live command","status":"completed","rawInput":{"command":"printf first-live"},"rawOutput":"first-live"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"second-live-command","kind":"execute","title":"Run second live command","status":"in_progress","rawInput":{"command":"printf second-live"}}'
         IFS= read -r steer
         case "$steer" in *'"method":"session/prompt"'*'"text":"steered follow-up"'*) ;; *) exit 1 ;; esac
         steer_id=${steer#*'"id":'}
         steer_id=${steer_id%%,*}
         update '{"sessionUpdate":"tool_call_update","toolCallId":"check","status":"completed","rawOutput":"Notes checked"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"second-live-command","status":"completed","rawOutput":"second-live"}'
         update '{"sessionUpdate":"user_message","messageId":"steered","content":[]}'
         reply "{\"jsonrpc\":\"2.0\",\"id\":$steer_id,\"result\":{\"messageId\":\"steered\"}}"
         update '{"sessionUpdate":"agent_message_chunk","messageId":"second","content":{"type":"text","text":"Received: steered follow-up"}}'

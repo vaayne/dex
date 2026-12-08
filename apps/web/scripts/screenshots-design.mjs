@@ -329,24 +329,20 @@ export async function captureDesign({ origin, out, before, request, say }) {
           await open(page, origin, sessionPage(fixture.tools));
 
           const running = page.getByRole("button", {
-            name: /^(?:Running a command|Running bash.*review-release)$/,
+            name: /^Running .*review-release/,
           });
 
           await running.waitFor();
 
-          const failed = await page
-            .locator(
-              `main div:not([inert] *):has(> button[aria-expanded]):has([data-tool="${fixture.failed}"]) > button[aria-expanded]`,
-            )
-            .elementHandle();
+          const failed = page.locator(
+            `[data-tool="${fixture.failed}"]:not([inert] *) > button[aria-expanded]`,
+          );
 
           await failed.click();
           await running.scrollIntoViewIfNeeded();
           await shot("tools-collapsed");
-          const done = page.getByRole("button", { name: /^(?:Completed · )?Ran a command$/ });
+          const done = page.getByRole("button", { name: /^Ran .*Bundle verified:/ });
           await done.press("Enter");
-          const step = page.getByRole("button", { name: /(?:Done|Completed) Run .*Bundle verified:/ });
-          await step.press("Enter");
           await failed.press("Enter");
 
           const failure = page

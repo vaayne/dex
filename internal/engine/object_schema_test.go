@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/artifact"
 	"github.com/recally-io/dex/internal/automation"
 	"github.com/recally-io/dex/internal/bot"
 	"github.com/recally-io/dex/internal/channel/pairing"
@@ -36,7 +35,7 @@ func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 	extensions := append(engine.BuiltInSchemaExtensions(),
 		session.CheckExtension(id, nil), automation.ToolExtension(id, acp, automation.ToolHandlers{}),
 		session.Extension(id, acp, session.Handlers{}), session.ReadExtension(id, acp, session.Handlers{}),
-		session.WorkLoopExtension(acp), artifact.Extension(runtime, nil), session.FrontDeskExtension(acp),
+		session.WorkLoopExtension(acp), session.FrontDeskExtension(acp),
 		session.OutboxExtension(id, session.OutboxTools{}), session.ChildOutboxExtension(id, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
 		session.AskUserExtension(id, nil), bot.ReadExtension(id, acp, bot.Handlers{}), bot.ManageExtension(id, acp, bot.Handlers{}),
 		tasktools.TaskExtension(id, acp, tasktools.TaskTools{}),

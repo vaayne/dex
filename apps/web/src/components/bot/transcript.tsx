@@ -5,45 +5,56 @@ import {
   ChevronRight,
   CircleAlert,
   Clock3,
-  CodeXml,
   Copy,
   CornerDownLeft,
   CornerDownRight,
   FilePenLine,
   FilePlus2,
   FileText,
+  Folder,
   GitBranch,
   Globe,
   ListChecks,
+  Plug,
   Search,
   Terminal,
   Trash2,
   Bell,
   SquarePen,
+  Zap,
 } from "lucide-react";
 import { useBotId } from "../../lib/bot-scope";
 import { useNativeBackOverlay } from "../../lib/native-host";
-import { createContext, memo, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import ReactMarkdown, { type Components } from "react-markdown";
 import type { Attachment, Item, Retry, TimelineNotification, ToolItem } from "../../api/generated/types.gen";
 import { getSessionItemOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { formatSize, isImage } from "../../lib/attachments";
 import {
   arg,
   blocks,
+  bundleTitle,
   describeTool,
   isParentReport,
+  isRedactedThought,
   seconds,
-  stepTitle,
-  toolKind,
+  stepSummary,
+  toolBundleCategory,
   type ContentBlock,
   type Step,
   type SystemBlock,
 } from "../../lib/tools";
-import { markdownOptions } from "../../lib/markdown";
-import { strongText } from "../../lib/strong";
+import { useLineOverflow } from "../../lib/line-overflow";
+import { toolDiff } from "../../lib/tool-details";
 import { isQueued, isTurnStart, retryMessage } from "../../lib/session-state";
 import { Button } from "../ui/button";
 import {
@@ -60,107 +71,12 @@ import {
   isFoldedChildReport,
   threadCall,
   type ChildThread,
-  type ThreadCall,
 } from "../../lib/threads";
 import { cn } from "../../lib/utils";
+import { ImagePreview, Markdown } from "./markdown-view";
+import { ThoughtDetails, ToolDetails } from "./tool-views";
 
-const markdown: Components = {
-  p: ({ children }) => <p className="my-3.5 first:mt-0 last:mb-0">{children}</p>,
-  h1: ({ children }) => (
-    <h3 className="mt-6 mb-2 text-xl leading-snug font-semibold text-foreground first:mt-0">{children}</h3>
-  ),
-  h2: ({ children }) => (
-    <h3 className="mt-6 mb-2 text-lg leading-snug font-semibold text-foreground first:mt-0">{children}</h3>
-  ),
-  h3: ({ children }) => (
-    <h4 className="mt-5 mb-1.5 text-base leading-snug font-semibold text-foreground first:mt-0">
-      {children}
-    </h4>
-  ),
-  ul: ({ children }) => (
-    <ul className="my-3 flex list-disc flex-col gap-1.5 pl-5 marker:text-muted-foreground">{children}</ul>
-  ),
-  ol: ({ children }) => (
-    <ol className="my-3 flex list-decimal flex-col gap-1.5 pl-5 marker:text-muted-foreground">{children}</ol>
-  ),
-  strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-  a: ({ href, children }) => (
-    <a href={href} className="font-medium text-primary underline">
-      {children}
-    </a>
-  ),
-  blockquote: ({ children }) => (
-    <blockquote className="my-3 border-l-2 border-ring pl-3 text-muted-foreground">{children}</blockquote>
-  ),
-  table: ({ children }) => (
-    <div className="my-3 overflow-x-auto rounded-md shadow-card">
-      <table className="w-full text-left text-sm leading-normal">{children}</table>
-    </div>
-  ),
-  th: ({ children }) => (
-    <th className="border-b border-border bg-muted px-3 py-1.5 font-medium">{children}</th>
-  ),
-  td: ({ children }) => <td className="border-b border-border px-3 py-1.5 align-top">{children}</td>,
-  pre: ({ children }) => <div className="my-3">{children}</div>,
-  // Fenced code gets a code block. Inline code is a chip.
-  code: ({ className, children }) => {
-    const text = String(children).replace(/\n$/, "");
-
-    return className || text.includes("\n") ? (
-      <CodeBlock language={className?.replace("language-", "")} text={text} />
-    ) : (
-      <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>
-    );
-  },
-};
-
-/** A fenced code block: the language, a Copy button, and a line-numbered listing. */
-function CodeBlock({ language, text }: { language?: string; text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-
-    const timer = setTimeout(() => setCopied(false), 1500);
-
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  return (
-    <figure className="my-2 max-w-full overflow-hidden rounded-md bg-muted shadow-card">
-      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <CodeXml className="size-3.5" />
-          {language || "Code"}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-        >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </figcaption>
-      <pre className="overflow-auto py-2 font-mono text-xs leading-relaxed text-foreground">
-        <code className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)]">
-          {text.split("\n").map((line, index) => (
-            // Lines have no identity of their own; the listing never reorders them.
-            // oxlint-disable-next-line react/no-array-index-key
-            <span key={index} className="contents">
-              <span aria-hidden className="pr-3 pl-3 text-right text-muted-foreground select-none">
-                {index + 1}
-              </span>
-              <span className="min-w-0 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{line || " "}</span>
-            </span>
-          ))}
-        </code>
-      </pre>
-    </figure>
-  );
-}
+export { Markdown } from "./markdown-view";
 
 const today = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
@@ -199,10 +115,6 @@ function Trace({ children }: { children: ReactNode }) {
   );
 }
 
-// Tool output stays plain text, including the reason returned by a failed call.
-const outputBox =
-  "overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]";
-
 // The session of the transcript, to load a step that the server truncated.
 const TranscriptSession = createContext(0);
 
@@ -233,147 +145,187 @@ function useFull<T extends Step>(step: T) {
 
 function Output({ tool: brief }: { tool: ToolItem }) {
   const { step: tool, loading, failed } = useFull(brief);
-  // The command or the path is the target of the row. The other arguments show here.
-  const acp = tool.name.startsWith("ACP: ");
-
-  const extra = Object.entries(tool.args).filter(
-    ([key]) => key !== "command" && key !== "path" && (!acp || (key !== "kind" && key !== "line")),
-  );
-
   const command = arg(tool, "command");
 
   return (
     <div className="mb-1 flex min-w-0 flex-col gap-2 pl-2 sm:pl-6" aria-busy={loading}>
-      {command ? (
-        <div className="flex justify-end">
-          <CopyText text={command} label="Copy command" />
-        </div>
-      ) : null}
-      {extra.length ? (
-        <pre className={cn(outputBox, "max-h-48 text-muted-foreground")}>
-          {extra.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}
-        </pre>
-      ) : null}
-      <pre className={cn(outputBox, "max-h-60 text-foreground")}>
-        {loading
-          ? "Loading the output…"
-          : failed
-            ? "Could not load the output. Close and open the step to try again."
-            : tool.output ||
-              (tool.status === "running"
-                ? "Waiting for tool output…"
-                : tool.status === "error"
-                  ? "The tool ended without a result."
-                  : "No output.")}
-      </pre>
+      <ToolDetails
+        tool={tool}
+        commandAction={command ? <CopyText text={command} label="Copy command" /> : null}
+        notice={
+          loading
+            ? "Loading the output…"
+            : failed
+              ? "Could not load the output. Close and open the step to try again."
+              : undefined
+        }
+      />
     </div>
   );
 }
 
-const doneIconProps = {
-  role: "img",
-  "aria-label": "Completed",
-  strokeWidth: 2.5,
-  className: "size-3.5 shrink-0 text-muted-foreground",
-};
-
 const doneToolIcons = new Map(
   Object.entries({
-    read: <FileText {...doneIconProps} />,
-    edit: <FilePenLine {...doneIconProps} />,
-    write: <FilePlus2 {...doneIconProps} />,
-    delete: <Trash2 {...doneIconProps} />,
-    move: <ArrowRight {...doneIconProps} />,
-    search: <Search {...doneIconProps} />,
-    execute: <Terminal {...doneIconProps} />,
-    fetch: <Globe {...doneIconProps} />,
-    think: <Brain {...doneIconProps} />,
-    plan: <ListChecks {...doneIconProps} />,
+    read: <FileText aria-hidden />,
+    edit: <FilePenLine aria-hidden />,
+    write: <FilePlus2 aria-hidden />,
+    delete: <Trash2 aria-hidden />,
+    move: <ArrowRight aria-hidden />,
+    search: <Search aria-hidden />,
+    list: <Folder aria-hidden />,
+    skill: <Zap aria-hidden />,
+    execute: <Terminal aria-hidden />,
+    fetch: <Globe aria-hidden />,
+    web_search: <Globe aria-hidden />,
+    think: <Brain aria-hidden />,
+    plan: <ListChecks aria-hidden />,
+    mcp: <Plug aria-hidden />,
   }),
 );
 
-function ToolStatus({ tool }: { tool: ToolItem }) {
-  const { status } = tool;
-
-  if (status === "running")
-    return (
-      <span role="img" aria-label="Running" className="flex size-3.5 shrink-0 items-center justify-center">
-        <Spinner />
-      </span>
-    );
-
-  if (status === "error")
-    return <CircleAlert role="img" aria-label="Failed" className="size-3.5 shrink-0 text-red" />;
-
-  return doneToolIcons.get(toolKind(tool)) ?? <Check {...doneIconProps} />;
-}
-
-function Thought({ thought: brief }: { thought: Step }) {
-  const { step, loading, failed } = useFull(brief);
+function ToolStatus({ status, icon, named }: { status: ToolItem["status"]; icon: string; named: boolean }) {
+  const label = status === "running" ? "Running" : status === "error" ? "Failed" : "Completed";
+  const role = named ? undefined : "img";
+  const ariaLabel = named ? undefined : label;
 
   return (
-    <p className="mb-1 ml-6 animate-[fade-up_240ms_var(--ease-out-strong)_both] text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-      {loading
-        ? `${brief.kind === "thinking" ? brief.text : ""}…`
-        : failed
-          ? "Could not load the thought. Close and open the step to try again."
-          : (step.kind === "thinking" && step.text) || "The provider did not share its thought process."}
-    </p>
+    <span
+      role={role}
+      aria-label={ariaLabel}
+      aria-hidden={named || undefined}
+      className={cn(
+        "flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-full",
+        status === "error" ? "text-red" : "text-muted-foreground",
+      )}
+    >
+      {status === "running" ? (
+        <Spinner />
+      ) : status === "error" ? (
+        <CircleAlert aria-hidden />
+      ) : (
+        (doneToolIcons.get(icon) ?? <Check aria-hidden />)
+      )}
+    </span>
   );
 }
 
-/** A line in the trace of a steps row. A click shows the output or the thought below it. */
+function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking" }> }) {
+  const { step, loading, failed } = useFull(brief);
+
+  const text = loading
+    ? `${brief.text}…`
+    : failed
+      ? "Could not load the thought. Close and open the step to try again."
+      : step.text || "The provider did not share its thought process.";
+
+  return <ThoughtDetails loading={loading} text={text} />;
+}
+
+const stepRow =
+  "group/step flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors max-sm:min-h-11 pointer-coarse:min-h-11";
+
+const stepTone = (open: boolean) =>
+  open ? "bg-muted/60 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground";
+
+function StepChevron({ open }: { open: boolean }) {
+  return (
+    <ChevronRight
+      aria-hidden
+      className={cn(
+        "size-3.5 shrink-0 motion-safe:transition-transform",
+        open
+          ? "rotate-90"
+          : "sm:pointer-fine:opacity-0 group-hover/step:opacity-100 group-focus-visible/step:opacity-100",
+      )}
+    />
+  );
+}
+
+/** A timeline or exploration row. Open it to see the output or thought. */
 function StepLine({
   step,
   memory,
   shown,
+  activeThought = false,
   onToggle,
 }: {
   step: Step;
   memory?: string;
   shown: boolean;
+  activeThought?: boolean;
   onToggle: () => void;
 }) {
   const thought = step.kind === "thinking";
 
-  const { verb, target } = thought
-    ? { verb: "Thought", target: step.text.split("\n", 1)[0] || "Not shared by the provider" }
-    : describeTool(step, memory);
+  const description = thought ? undefined : describeTool(step, memory);
+  const verb = description?.verb ?? (activeThought ? "Thinking" : "Thought");
+
+  const target = thought
+    ? activeThought
+      ? ""
+      : step.text.split("\n", 1)[0] || "Not shared by the provider"
+    : (description?.target ?? "");
+
+  const primaryVerb = !target || description?.primary;
+  const diff = !thought && !step.truncated ? toolDiff(step) : null;
+  const duration = thought ? 0 : (step.durationMs ?? 0);
+  let added = 0;
+  let removed = 0;
+
+  for (const row of diff ?? []) {
+    if (row.kind === "add") added++;
+
+    if (row.kind === "remove") removed++;
+  }
 
   return (
     <div data-tool={thought ? undefined : step.id}>
-      <button
-        type="button"
-        aria-expanded={shown}
-        onClick={onToggle}
-        className={cn(
-          "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors max-sm:min-h-11 pointer-coarse:min-h-11",
-          shown ? "bg-muted" : "hover:bg-accent",
-        )}
-      >
-        {thought ? (
+      <button type="button" aria-expanded={shown} onClick={onToggle} className={cn(stepRow, stepTone(shown))}>
+        {activeThought ? (
+          <Spinner />
+        ) : thought ? (
           <span aria-hidden className="mx-[4px] size-1.5 shrink-0 rounded-full bg-ring" />
         ) : (
-          <ToolStatus tool={step} />
+          <ToolStatus
+            status={step.status}
+            icon={description?.icon ?? ""}
+            named={description?.statusInVerb ?? false}
+          />
         )}
-        <span className="max-w-1/2 shrink-0 text-xs font-medium text-foreground [overflow-wrap:anywhere]">
-          {verb}
-        </span>
         <span
           className={cn(
-            "min-w-0 flex-1 text-xs text-muted-foreground",
-            !thought && "font-mono",
-            thought ? "truncate" : "whitespace-pre-wrap [overflow-wrap:anywhere]",
+            "min-w-0 truncate text-sm",
+            target ? "max-w-1/2 shrink-0" : "flex-1",
+            primaryVerb ? "font-medium text-foreground" : "text-muted-foreground",
           )}
-          title={target}
+          title={verb}
         >
-          {target}
+          {verb}
         </span>
-        {!thought && step.durationMs !== undefined ? (
-          <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-            {seconds(step.durationMs)}
+        {target ? (
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-xs",
+              primaryVerb ? "text-muted-foreground" : "font-medium text-foreground",
+              description?.mono && "font-mono",
+            )}
+            title={description?.title ?? target}
+          >
+            {target}
           </span>
         ) : null}
+        {added || removed ? (
+          <span className="flex shrink-0 gap-1 font-mono text-xs tabular-nums">
+            <span className="text-green">+{added}</span>
+            <span className="text-red">-{removed}</span>
+          </span>
+        ) : null}
+        {duration >= 1000 ? (
+          <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+            {seconds(duration)}
+          </span>
+        ) : null}
+        <StepChevron open={shown} />
       </button>
       {shown && thought ? <Thought thought={step} /> : null}
       {shown && !thought ? <Output tool={step} /> : null}
@@ -381,137 +333,230 @@ function StepLine({
   );
 }
 
-/**
- * The thoughts and tool calls between two answers. Each session call shows as a thread card or
- * line in its place in the order. The steps between cards fold into collapsed rows.
- */
+function DirectStepRow({
+  step,
+  memory,
+  activeThought,
+}: {
+  step: Step;
+  memory?: string;
+  activeThought?: boolean;
+}) {
+  const [choice, setChoice] = useState<{ shown: boolean; failed: boolean }>();
+  const failed = step.kind === "tool" && step.status === "error";
+  const shown = choice?.failed === failed ? choice.shown : failed;
+
+  return (
+    <StepLine
+      step={step}
+      memory={memory}
+      shown={shown}
+      activeThought={activeThought}
+      onToggle={() => setChoice({ shown: !shown, failed })}
+    />
+  );
+}
+
+function ActiveSteps({ steps, memory, tail }: { steps: Step[]; memory?: string; tail?: Step }) {
+  const rows: ReactElement[] = [];
+  let bundle: ToolItem[] = [];
+  let category = "";
+
+  function flushBundle() {
+    const first = bundle[0];
+
+    if (!first) return;
+
+    if (bundle.length === 1) rows.push(<DirectStepRow key={first.id} step={first} memory={memory} />);
+    else {
+      const title = bundleTitle(category, bundle);
+
+      rows.push(
+        <StepSummaryBlock
+          key={first.id}
+          steps={bundle}
+          memory={memory}
+          title={title.text}
+          exploring={category === "exploration"}
+          active={title.active}
+        />,
+      );
+    }
+
+    bundle = [];
+  }
+
+  for (const step of steps) {
+    if (step.kind === "tool" && step.status !== "error") {
+      const kind = toolBundleCategory(step);
+
+      if (kind !== category) flushBundle();
+      category = kind;
+      bundle.push(step);
+    } else {
+      flushBundle();
+      rows.push(
+        <DirectStepRow
+          key={step.id}
+          step={step}
+          memory={memory}
+          activeThought={step.kind === "thinking" && step === tail}
+        />,
+      );
+    }
+  }
+
+  flushBundle();
+
+  return <>{rows}</>;
+}
+
+/** Keep thread cards in order. Only the running tail shows individual actions by default. */
 export function Steps({
   steps,
   memory,
-  thinking = false,
+  active = false,
   silent,
   threads = childThreads(steps),
 }: {
   steps: Step[];
   memory?: string;
-  thinking?: boolean;
+  active?: boolean;
   /** The label of the folded trace in a silent System Turn. */
   silent?: string;
   threads?: Map<number, ChildThread>;
 }) {
-  const parts: ({ id: string; call: ThreadCall; child?: ChildThread } | { rest: Step[] })[] = [];
+  const rows: ReactElement[] = [];
+  const tail = active ? steps.at(-1) : undefined;
+  let run: Step[] = [];
 
-  for (const step of steps) {
-    const last = parts.at(-1);
-    const call = step.kind === "tool" ? threadCall(step) : undefined;
+  function flushRun(live: boolean) {
+    const first = run[0];
 
-    if (call) {
-      const child = call.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
+    if (!first) return;
 
-      if (!child || child.anchor === step.id) parts.push({ id: step.id, call, child });
-    } else if (last && "rest" in last) last.rest.push(step);
-    else parts.push({ rest: [step] });
+    let row: ReactElement;
+
+    // A single step keeps its open output when the model starts its answer.
+    if (run.length === 1)
+      row = (
+        <DirectStepRow
+          key={first.id}
+          step={first}
+          memory={memory}
+          activeThought={live && first.kind === "thinking" && first === tail}
+        />
+      );
+    else if (live) row = <ActiveSteps key={first.id} steps={run} memory={memory} tail={tail} />;
+    else {
+      const { text, failedId } = stepSummary(run);
+
+      row = <StepSummaryBlock key={first.id} steps={run} memory={memory} title={text} failedId={failedId} />;
+    }
+
+    rows.push(
+      silent ? (
+        <SilentTrace key={first.id} label={silent}>
+          {row}
+        </SilentTrace>
+      ) : (
+        row
+      ),
+    );
+    run = [];
   }
 
-  if (!parts.length) return null;
+  for (const step of steps) {
+    const call = step.kind === "tool" ? threadCall(step) : undefined;
 
-  return (
-    <div className={cn("flex w-full flex-col", silent && "gap-3")}>
-      {parts.map((part, i) => {
-        if (!("rest" in part) && part.child) return <ChildCard key={part.id} child={part.child} />;
+    if (!call) {
+      if (step === tail || !isRedactedThought(step)) run.push(step);
+      continue;
+    }
 
-        const id = "rest" in part ? part.rest[0].id : part.id;
+    flushRun(false);
+    const child = call.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
 
-        const row =
-          "rest" in part ? (
-            <ToolCallBlock
-              key={id}
-              steps={part.rest}
-              memory={memory}
-              thinking={thinking && i === parts.length - 1}
-            />
-          ) : (
-            <DispatchLine key={id} call={part.call} />
-          );
+    if (child) {
+      if (child.anchor === step.id) rows.push(<ChildCard key={step.id} child={child} />);
+    } else {
+      const row = <DispatchLine key={step.id} call={call} />;
 
-        return silent ? (
-          <SilentTrace key={id} label={silent}>
+      rows.push(
+        silent ? (
+          <SilentTrace key={step.id} label={silent}>
             {row}
           </SilentTrace>
         ) : (
           row
-        );
-      })}
-    </div>
-  );
+        ),
+      );
+    }
+  }
+
+  flushRun(active);
+
+  return rows.length ? <div className={cn("flex w-full flex-col", silent && "gap-3")}>{rows}</div> : null;
 }
 
-/**
- * Consecutive thoughts and tool calls, as one collapsed row. The row opens by itself
- * only when a call failed. thinking is true while the last step is a thought that streams.
- */
-function ToolCallBlock({
+function StepSummaryBlock({
   steps,
   memory,
-  thinking = false,
+  title,
+  failedId,
+  exploring = false,
+  active = false,
 }: {
   steps: Step[];
   memory?: string;
-  thinking?: boolean;
+  title: string;
+  failedId?: string;
+  exploring?: boolean;
+  active?: boolean;
 }) {
-  const failed = steps.find((step) => step.kind === "tool" && step.status === "error");
-  const failedId = failed?.id;
-  const [open, setOpen] = useState<boolean | null>(null);
-  // Until the user picks a line, the first failed call shows its output. A call can fail after
-  // the row first shows, so this is not an initial state.
-  const [picked, setPicked] = useState<string | null>();
-  const selected = picked === undefined ? (failedId ?? null) : picked;
-  const expanded = open ?? !!failedId;
-  const title = stepTitle(steps, memory, thinking);
-  const hasTools = steps.some((step) => step.kind === "tool");
-  const complete = hasTools && !failed && !title.active;
+  const [choice, setChoice] = useState<boolean>();
+  const [picked, setPicked] = useState<Set<string>>();
+  const open = choice ?? !!failedId;
+
+  function toggleStep(id: string) {
+    setPicked((previous) => {
+      const next = new Set(previous ?? (failedId ? [failedId] : []));
+
+      if (!next.delete(id)) next.add(id);
+
+      return next;
+    });
+  }
+
+  const Icon = failedId ? CircleAlert : exploring ? Search : Check;
 
   return (
-    <div className="flex w-full min-w-0 flex-col">
+    <div className="min-w-0">
       <button
         type="button"
-        aria-expanded={expanded}
-        onClick={() => setOpen(!expanded)}
-        className={cn(
-          "flex w-fit max-w-full min-h-8 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent max-sm:min-h-11 pointer-coarse:min-h-11",
-          expanded ? "bg-muted text-foreground" : "text-muted-foreground",
-        )}
+        aria-expanded={open}
+        onClick={() => setChoice(!open)}
+        className={cn(stepRow, stepTone(open), "text-sm")}
       >
-        {title.active ? (
+        {active ? (
           <Spinner />
-        ) : failed ? (
-          <CircleAlert aria-hidden className="size-4 shrink-0 text-red" />
-        ) : complete ? (
-          <Check aria-hidden className="size-4 shrink-0" />
-        ) : null}
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          <span className={failed ? "font-medium text-red" : "font-medium"}>
-            {title.active ?? title.done}
-            {title.active && failed ? " · Earlier step failed" : null}
-          </span>
-          {!expanded && failed ? (
-            <span className="block text-xs text-foreground">Open the trace for details.</span>
-          ) : null}
+        ) : (
+          <Icon aria-hidden className={cn("size-3.5 shrink-0", failedId && "text-red")} />
+        )}
+        <span className="min-w-0 flex-1 truncate font-medium" title={title}>
+          {title}
         </span>
-        <ChevronRight
-          aria-hidden
-          className={cn("size-3.5 shrink-0 motion-safe:transition-transform", expanded && "rotate-90")}
-        />
+        <StepChevron open={open} />
       </button>
-      {expanded ? (
+      {open ? (
         <Trace>
           {steps.map((step) => (
             <StepLine
               key={step.id}
               step={step}
               memory={memory}
-              shown={selected === step.id}
-              onToggle={() => setPicked(selected === step.id ? null : step.id)}
+              shown={picked?.has(step.id) ?? step.id === failedId}
+              onToggle={() => toggleStep(step.id)}
             />
           ))}
         </Trace>
@@ -615,21 +660,12 @@ function Files({ files }: { files: Attachment[] }) {
     <ul aria-label="Attached files" className="flex max-w-full flex-wrap justify-end gap-1.5">
       {files.map((f) =>
         isImage(f.mimeType) ? (
-          <li key={f.id}>
-            <a
-              href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
-              target="_blank"
-              rel="noreferrer"
-              title={f.name}
-              className="block"
-            >
-              <img
-                src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
-                alt={f.name}
-                loading="lazy"
-                className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover shadow-card"
-              />
-            </a>
+          <li key={f.id} className="min-w-0">
+            <ImagePreview
+              src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
+              alt={f.name}
+              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover shadow-card"
+            />
           </li>
         ) : (
           <li key={f.id} className="min-w-0">
@@ -688,16 +724,41 @@ export type QueuedActions = {
   remove: (id: string) => void;
 };
 
-function UserText({ text }: { text: string }) {
+function UserText({ text, queued }: { text: string; queued?: boolean }) {
   const answer = splitAnswer(text);
-
-  if (!answer) return text;
+  const [expanded, setExpanded] = useState(false);
+  const { ref, overflow } = useLineOverflow(15);
+  const id = useId();
+  const clipped = overflow && !expanded;
 
   return (
-    <>
-      <span className="block text-xs text-muted-foreground">{answer.question}</span>
-      {answer.answer}
-    </>
+    <div
+      data-user-message
+      className={cn(
+        "max-w-full rounded-2xl border border-border bg-muted/70 px-3.5 py-2.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]",
+        queued && "opacity-70",
+      )}
+    >
+      <div id={id} className={cn(!expanded && "max-h-[15lh] overflow-hidden", clipped && "dex-message-fade")}>
+        <div ref={ref} className="flow-root">
+          {answer ? <span className="block text-xs text-muted-foreground">{answer.question}</span> : null}
+          <Markdown text={answer?.answer ?? text} clipped={clipped} user />
+        </div>
+      </div>
+      {overflow ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="mt-1 max-sm:min-h-11 pointer-coarse:min-h-11"
+          aria-controls={id}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show less" : "Show more"}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -832,16 +893,7 @@ function TranscriptItem({
               <Files files={item.attachments} />
             </div>
           ) : null}
-          {item.text ? (
-            <div
-              className={cn(
-                "max-w-full rounded-3xl bg-muted px-4 py-3 text-base leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
-                item.queued && "opacity-70",
-              )}
-            >
-              <UserText text={item.text} />
-            </div>
-          ) : null}
+          {item.text ? <UserText text={item.text} queued={item.queued} /> : null}
           {item.queued ? (
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
@@ -936,16 +988,7 @@ function TranscriptItem({
 
       return (
         <article className="group relative min-w-0">
-          {live ? (
-            <div className="max-w-[680px] text-base leading-[1.75] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
-              <span>
-                {item.text}
-                <span aria-hidden className="stream-caret is-streaming" />
-              </span>
-            </div>
-          ) : (
-            <Markdown text={item.text} />
-          )}
+          <Markdown text={item.text} streaming={live} />
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
@@ -1048,6 +1091,9 @@ export function Transcript({
   );
 
   const threads = childThreads(items);
+  let lastActive = items.length - 1;
+
+  while (lastActive >= 0 && isQueued(items[lastActive])) lastActive--;
 
   function content(block: ContentBlock, silent?: string) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
@@ -1060,7 +1106,7 @@ export function Transcript({
           threads={threads}
           memory={memory}
           silent={silent}
-          thinking={running && block.last === items.length - 1 && block.steps.at(-1)?.kind === "thinking"}
+          active={running && block.last === lastActive}
         />
       );
 
@@ -1068,7 +1114,7 @@ export function Transcript({
       <TranscriptItem
         key={block.item.id}
         item={block.item}
-        live={running && block.index === items.length - 1}
+        live={running && block.index === lastActive}
         retry={() => retry(block.index)}
         canRetry={canRetry && canRetryItem(items, block.index)}
         queuedActions={queuedActions}
@@ -1270,15 +1316,3 @@ export function RetryNotice({ retry }: { retry: Retry }) {
     </div>
   );
 }
-
-// Parsing is the main render cost of a long transcript. A keystroke or a streamed token re-renders
-// the transcript, so each answer parses again only when its text changes.
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  return (
-    <div className="max-w-[680px] text-base leading-[1.75] text-foreground [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-      <ReactMarkdown {...markdownOptions} components={markdown}>
-        {strongText(text)}
-      </ReactMarkdown>
-    </div>
-  );
-});

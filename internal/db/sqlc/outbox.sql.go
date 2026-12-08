@@ -181,22 +181,6 @@ func (q *Queries) GetOutboxFile(ctx context.Context, outboxID sql.NullString) (G
 	return i, err
 }
 
-const getOutboxFileBySubmission = `-- name: GetOutboxFileBySubmission :one
-SELECT body FROM outbox_files WHERE operation_key = ? AND submission_id = ?
-`
-
-type GetOutboxFileBySubmissionParams struct {
-	OperationKey string         `json:"operation_key"`
-	SubmissionID sql.NullString `json:"submission_id"`
-}
-
-func (q *Queries) GetOutboxFileBySubmission(ctx context.Context, arg GetOutboxFileBySubmissionParams) ([]byte, error) {
-	row := q.db.QueryRowContext(ctx, getOutboxFileBySubmission, arg.OperationKey, arg.SubmissionID)
-	var body []byte
-	err := row.Scan(&body)
-	return body, err
-}
-
 const getOutboxMessage = `-- name: GetOutboxMessage :one
 SELECT id, event_id, bot_id, session_id, source_submission_id, kind, peer, channel, target, channel_context, topic_key, body, reason, rendered_message, remote_ids, status, retry_at, attempts, error, created_at, delivered_at, deliver_after FROM outbox_messages WHERE id = ?
 `

@@ -409,7 +409,9 @@ The following tools are outside the ACP MCP catalog:
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 - `memory_source_read`: it applies only to Dream sessions.
-- `deliver_file`: it is a legacy native tool.
+
+Dex no longer registers `deliver_file`. See the [file upgrade note](files.md#delivery-and-recovery)
+before upgrading a Session that uses it.
 
 ## Web notifications
 
