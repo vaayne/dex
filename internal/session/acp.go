@@ -217,10 +217,11 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		if err == nil {
 			input.Origin = turn.origin
 			input.Cwd = request.Target.Cwd
-			turn.pin.MCPServers, hooks.Revoke = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
-				func() engine.TaskContext { return *source.Load() }, turn.pin)
+			hooks.Revoke, err = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
+				func() engine.TaskContext { return *source.Load() }, &turn.pin)
 			defer hooks.Revoke()
-		} else if ctx.Err() == nil {
+		}
+		if err != nil && ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
 		}
 	}

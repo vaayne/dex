@@ -261,7 +261,8 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 	for _, kind := range []string{"Main", "Web", "Child", "Child with Task", "Automation"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			d := startDex(t, t.TempDir(), "")
+			dir := t.TempDir()
+			d := startDex(t, dir, "")
 			registerAcpProvider(t, d)
 			project := t.TempDir()
 			release := holdAcpMCP(t, project)
@@ -276,6 +277,10 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				t.Fatalf("unexpected native fixture for %s: %q", kind, native)
 			}
 
+			// These files must not be included in the ACP setup prompt.
+			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
+			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "agent-memory-fixture-marker")
+			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-fixture-marker")
 			// When the CLI lists tools, it gets the same set minus the deferred tools.
 			finish := start(acpProviderID, "default", project)
 			client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
@@ -294,6 +299,33 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			slices.Sort(got)
 			if !slices.Equal(got, want) {
 				t.Errorf("ACP tools = %v\nwant %v", got, want)
+			}
+			var wire struct {
+				Params struct {
+					SystemPrompt jsontext.Value `json:"systemPrompt"`
+				} `json:"params"`
+			}
+			raw := waitTaskFile(t, filepath.Join(project, "acp-mcp-resume"))
+			if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+				t.Fatal(err)
+			}
+			text := acpNativePromptText(t, wire.Params.SystemPrompt)
+			for marker, present := range map[string]bool{
+				"You are the front desk": kind == "Main", "You are the main bot loop": kind == "Web" || kind == "Automation",
+				"This is a child session":                                     strings.HasPrefix(kind, "Child"),
+				"Use session_new, session_send, session_fork for delegation.": slices.Contains(got, "session_new"),
+				"Use process_start for background commands.":                  slices.Contains(got, "process_start"),
+				"Use Dex automation tools for schedules.":                     slices.Contains(got, "automation_create") || slices.Contains(got, "automation_list"),
+				"Use memory_* for Bot memory.":                                slices.Contains(got, "memory_read"), "Use skill_* for Bot skills.": slices.Contains(got, "skill_list"),
+				"MEMORY.md is its entry point.": true, "shared-memory-fixture-marker": false,
+				"A session result is the saved answer":     kind == "Main" || kind == "Web" || kind == "Automation",
+				"Tasks track work on the owner's Board.":   kind == "Main" || kind == "Web",
+				"Manage automations only with user intent": slices.Contains(got, "automation_list"),
+				"agent-memory-fixture-marker":              false, "project-fixture-marker": false,
+			} {
+				if strings.Contains(text, marker) != present {
+					t.Errorf("%s prompt contains %q = %t; want %t", kind, marker, !present, present)
+				}
 			}
 			if _, err := release.WriteString("release\n"); err != nil {
 				t.Fatal(err)

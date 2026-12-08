@@ -302,26 +302,33 @@ For `claude-agent-acp` and `claude-code-acp` on Local or a Machine, Dex sends
 a tool deny list during session setup. The list blocks schedule, background,
 worktree, cross-project, notification, and host-specific workflow tools. If Dex
 gives the CLI its MCP tools, the list also blocks Claude's delegation tools
-and `TaskStop`. Otherwise those tools remain available. The CLI process ends
-with the turn. Use Dex `process_start` for background work when Dex tools are
-available. Without Dex tools, do not start background work.
+and `TaskStop`. Otherwise those tools remain available. In other CLIs,
+tool routing is a prompt instruction. It does not block tools in the CLI's
+permission layer. The CLI process ends with the turn.
 
 For calls to the `dex` MCP server, Claude reports the name `mcp__dex__<tool>`.
 The transcript shows these calls as Dex tools, with a card for each child
 Session. It ignores the call title, which can hold any text. A different MCP
 server with the name `dex` gets the same labels.
 
-Dex saves the Bot instructions with the input at admission. If an ACP v2 CLI
-advertises `capabilities.session.systemPrompt`, Dex appends the instructions
-and any applicable tool note with the top-level `systemPrompt` field on
-`session/new` and `session/resume`. With Dex tools, the Claude note also asks
-for one short sentence when a session result or a wake has no new information
-for the user. If the Bot instructions are cleared and there is no tool note,
-Dex tells the CLI on resume that the previous Bot instructions no longer apply.
-Claude's tool deny list stays in its `_meta` options. Dex does not add project
-`AGENTS.md` or other Dex prompt sections.
+When the CLI can use Dex MCP tools, Dex reuses the selected role, session,
+Memory, Task, automation, and Bot rules from the API model's prompt sections.
+Dex adds the Bot instructions saved at input admission and routing instructions
+for the granted tools. Without MCP support, Dex omits the shared rules and tool
+recommendations. It still tells the CLI not to start background work or
+schedules. Dex does not add project `AGENTS.md`, Memory file contents, or
+native-only tool guides. The CLI can read Memory through the MCP tools if
+Dex grants them.
 
-For a CLI without native system prompts, Dex puts the instructions before the
+For a CLI with native prompt support, Dex sends the assembled prompt on
+`session/new` and on resume. If an ACP v2 CLI advertises `capabilities.session.systemPrompt`, Dex uses the top-level
+`systemPrompt` append field. On ACP v1, Antigravity can advertise
+`agentCapabilities._meta.antigravity.systemPrompt.append`. Dex then sends its
+append text through `_meta.antigravity.systemPrompt` on `session/new` and
+`session/resume` or `session/load`. Clearing the Bot instructions keeps the
+external session and sends the new assembled prompt without those instructions.
+
+For a CLI without a native system prompt, Dex puts the assembled prompt before the
 first normal user message of the CLI session. Dex puts changed instructions
 before the next normal user message only once. It never adds the instructions
 to a slash command. Dex records delivery after ACP v2 confirms insertion, or

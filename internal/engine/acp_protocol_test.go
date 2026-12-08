@@ -1,12 +1,36 @@
 package engine
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/MichaelKinsy/PiG/durable"
 )
+
+func TestUserAcpPromptSharesOnlyAuditedSections(t *testing.T) {
+	t.Parallel()
+	sections := []*durable.PromptSection{{Key: "session-rules", Render: func(context.Context, durable.PromptInput) (*string, error) {
+		return nil, errors.New("section failed")
+	}}}
+	for _, key := range []string{"front-desk", "memory", "agent-memory", "extension-guide", "skills", "project", "ask-user", "recent-outbox", "artifact-delivery", "automation-check", "memory-rules"} {
+		sections = append(sections, &durable.PromptSection{Key: key, Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
+			if input.ConversationId != 42 {
+				return nil, errors.New("unexpected conversation")
+			}
+			return new(key + " marker"), nil
+		}})
+	}
+	got, err := renderAcpPrompt(t.Context(), []*Extension{{Sections: sections}}, 42)
+	const want = "<front-desk>\nfront-desk marker\n</front-desk>\n\n<memory-rules>\nmemory-rules marker\n</memory-rules>"
+	if err != nil || got != want {
+		t.Fatalf("ACP prompt = %q (%v), want %q", got, err, want)
+	}
+}
 
 func TestUserReceivesABoundedAcpPatch(t *testing.T) {
 	t.Parallel()
