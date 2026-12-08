@@ -69,7 +69,7 @@ test.each([
   const done = await render(createElement(Steps, { steps: [{ ...step, status: "done" }] }));
 
   expect(running).toContain(">Running a tool<");
-  expect(done).toContain(">Completed · Ran a tool<");
+  expect(done).toContain(">Ran a tool<");
 
   for (const html of [running, done]) {
     expect(html).toContain('aria-expanded="false"');

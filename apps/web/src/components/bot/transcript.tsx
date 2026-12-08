@@ -491,7 +491,6 @@ function ToolCallBlock({
         ) : null}
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <span className={failed ? "font-medium text-red" : "font-medium"}>
-            {complete ? "Completed · " : null}
             {title.active ?? title.done}
             {title.active && failed ? " · Earlier step failed" : null}
           </span>

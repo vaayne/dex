@@ -294,7 +294,7 @@ test("the transcript shows compact command summaries and keeps full output in th
     await rm(gate, { recursive: true, force: true });
   }
 
-  const completed = screen.getByRole("button", /Completed.*Ran a command/);
+  const completed = screen.getByRole("button", "Ran a command", { exact: true });
   await expect(completed).toHaveAttribute("aria-expanded", "false");
   await completed.press("Enter");
   await expect(completed).toHaveAttribute("aria-expanded", "true");

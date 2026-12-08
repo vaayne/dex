@@ -342,7 +342,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await steer.press("Enter");
     await expect(screen.getByText("Received: steered follow-up", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    const notes = screen.getByRole("button", "Completed · Read a file", { exact: true });
+    const notes = screen.getByRole("button", "Read a file", { exact: true });
     await expect(notes).toHaveAttribute("aria-expanded", "false");
     await notes.press("Enter");
     await screen.getByRole("button", /^Completed Read notes\.txt$/).press("Enter");
