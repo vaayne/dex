@@ -311,11 +311,11 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
 
     const mode = screen.getByRole("button", "Set ACP mode");
-    await expect(mode).toContainText("Auto");
+    await expect(mode).toContainText("Automatic");
     await mode.tap();
-    const automatic = screen.getByRole("menuitemradio", /^Auto Prefers auto/);
+    const automatic = screen.getByRole("menuitemradio", "Automatic", { exact: true });
     await expect(automatic).toHaveAttribute("aria-checked", "true");
-    await expect(automatic).toContainText("may bypass CLI permission prompts");
+    await expect(screen.getByRole("menuitemradio")).toHaveCount(2);
     await automatic.tap();
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");

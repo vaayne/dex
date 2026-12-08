@@ -47,8 +47,16 @@ export function SessionSettings({
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
   const modes = settings.providers.find((p) => p.id === provider && p.api === "acp")?.acpModes ?? [];
   const modeId = own.acpMode ?? "";
-  const showMode = modes.length > 0 || modeId !== "";
-  const modeName = modeId ? (modes.find(({ id }) => id === modeId)?.name ?? modeId) : "Auto";
+
+  const defaultMode =
+    modes.find(({ id }) => id === "auto") ??
+    modes.find(({ id }) => id === "bypassPermissions" || id === "bypass") ??
+    modes.find(({ id }) => id === "default") ??
+    modes[0];
+
+  const selectedMode = modeId || (defaultMode?.id ?? "");
+  const showMode = modes.length > 0;
+  const modeName = modes.find(({ id }) => id === selectedMode)?.name ?? selectedMode;
   useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
   const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
 
@@ -142,15 +150,7 @@ export function SessionSettings({
             <ChevronDown aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
-            <DropdownMenuRadioGroup value={modeId} onValueChange={(value) => saveMode.mutate(value)}>
-              <DropdownMenuRadioItem value="" closeOnClick>
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span>Auto</span>
-                  <span className="text-xs text-muted-foreground">
-                    Prefers auto, or falls back to bypass mode (may bypass CLI permission prompts).
-                  </span>
-                </span>
-              </DropdownMenuRadioItem>
+            <DropdownMenuRadioGroup value={selectedMode} onValueChange={(value) => saveMode.mutate(value)}>
               {modes.map(({ id, name, description }) => (
                 <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
                   <span className="flex min-w-0 flex-col gap-0.5">
