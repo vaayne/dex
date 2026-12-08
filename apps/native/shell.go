@@ -3,16 +3,20 @@ package main
 import (
 	"cmp"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
 )
 
 type workspaceShell struct {
+	scope                                                               *core.Scope
+	activeRoute                                                         func() nativeRoute
+	createBot                                                           *core.Signal[bool]
+	chatDrafts                                                          map[nativeRoute]*chatDraft
+	sharedTick                                                          *core.Signal[int]
+	shareBot                                                            string
 	store                                                               *workspaceStore
 	client                                                              *workspaceClient
 	host                                                                *workspaceHost
@@ -72,51 +76,60 @@ func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {
 }
 
 func (s *workspaceShell) page(cx *core.Scope, route nativeRoute) core.Node {
-	if route.kind == routeSettingsIndex {
+	switch route.kind {
+	case routeBots:
+		return s.bots(cx)
+	case routeChat:
+		return s.chat(cx, route)
+	case routeSessions:
+		return s.sessions(cx, route.botID)
+	case routeBoard:
+		return s.board(cx, route.botID)
+	case routeTask:
+		return s.taskDetail(cx, route.taskKey)
+	case routeSettingsIndex:
 		return s.settings(cx)
+	default:
+		return nil
 	}
-	testID := map[routeKind]string{routeBots: "bots-view", routeChat: "chat-view", routeSessions: "sessions-view", routeBoard: "board-view", routeTask: "task-view"}[route.kind]
-	return core.Scroll{TestID: testID, Style: ui.FillRest, Children: []core.Node{core.View{
-		Style: core.Style{Padding: core.All(20), Gap: 12}, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			action := func(title string, next nativeRoute) core.Node {
-				return ui.FormRow{Title: title, OnPress: func() { s.open(next) }}
-			}
-			var rows []core.Node
-			switch route.kind {
-			case routeBots:
-				for _, b := range s.store.bots.Get() {
-					rows = append(rows, action(cmp.Or(b.Name, b.ID), nativeRoute{kind: routeChat, botID: b.ID}))
-				}
-			case routeBoard:
-				if attention := s.store.attention.Get(); attention != nil {
-					for _, session := range attention.Sessions {
-						if session.Question != nil && (route.botID == "" || route.botID == session.BotId) {
-							rows = append(rows, action(session.Question.Text, routeForQuestion(session)))
-						}
-					}
-					for _, review := range attention.TaskReviews {
-						if route.botID == "" || route.botID == review.AssigneeBotId {
-							rows = append(rows, action(review.Title, nativeRoute{kind: routeTask, taskKey: review.Key}))
-						}
-					}
-				}
-			case routeChat:
-				if route.sessionID > 0 {
-					rows = append(rows, core.Text{Content: locales.SessionNumber(cx, strconv.FormatInt(route.sessionID, 10)), Style: ui.TypeBody})
-				}
-				if route.botID != "" {
-					rows = append(rows, action(locales.Sessions(cx), nativeRoute{kind: routeSessions, botID: route.botID}), action(locales.BotSettings(cx), workspaceWebRoute("/b/"+route.botID+"/bot")))
-				}
-			case routeSessions:
-				rows = append(rows, action(locales.MainChat(cx), nativeRoute{kind: routeChat, botID: route.botID}))
-			case routeTask, routeSettingsIndex, routeWeb:
-			}
-			if len(rows) == 0 {
-				return core.Text{Content: locales.NoItems(cx), Style: ui.TypeBody, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
-			}
-			return ui.FormSection{Children: rows}
-		})},
-	}}}
+}
+
+func (s *workspaceShell) defaultBot() string {
+	first := ""
+	for _, bot := range s.store.bots.Get() {
+		if bot.ID == "default" {
+			return bot.ID
+		}
+		if first == "" && notificationSegment(bot.ID) {
+			first = bot.ID
+		}
+	}
+	return first
+}
+
+func (s *workspaceShell) routeShares() {
+	if len(s.host.shares) == 0 {
+		return
+	}
+	active := s.activeRoute()
+	bot := active.botID
+	if bot == "" && active.isWeb() {
+		if rest, ok := strings.CutPrefix(active.webPath, "/b/"); ok {
+			bot, _, _ = strings.Cut(rest, "/")
+		}
+	}
+	if !notificationSegment(bot) {
+		bot = s.defaultBot()
+	}
+	if bot == "" {
+		return
+	}
+	next := nativeRoute{kind: routeChat, botID: bot}
+	s.shareBot = bot
+	if active != next {
+		s.open(next)
+	}
+	s.sharedTick.Update(func(i int) int { return i + 1 })
 }
 
 func routeForQuestion(session api.BoardAttentionSession) nativeRoute {

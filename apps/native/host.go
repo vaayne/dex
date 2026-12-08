@@ -29,6 +29,7 @@ type workspaceHost struct {
 	mobile       *core.Signal[mobileNavigation]
 	route        string
 	shares       []sharedDraft
+	onShare      func()
 	status       nativeStatus
 	nativeStore  *workspaceStore
 	pane         *webview.HostController
@@ -115,11 +116,15 @@ func (h *workspaceHost) queueShare(generation uint64, draft sharedDraft) {
 		return
 	}
 	h.shares = append(h.shares, draft)
+	if h.onShare != nil {
+		h.onShare()
+		return
+	}
 	h.deliver()
 }
 
 func (h *workspaceHost) deliver() {
-	if h.pane != nil || !h.ready || h.send == nil {
+	if h.onShare != nil || h.pane != nil || !h.ready || h.send == nil {
 		return
 	}
 	if h.route != "" {

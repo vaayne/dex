@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"slices"
 	"strings"
@@ -217,21 +216,8 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 				post(ctx, gen, func() { connection.Set(quickAskDisconnected) })
 				return
 			}
-			streamCtx, stopStream := context.WithCancel(ctx)
-			defer stopStream()
-			seenSnapshot := false
-			err = service.streamSession(streamCtx, sessionPath(bot.ID, session.Id)+"/events", func(kind string, raw []byte) {
-				var e engine.Event
-				if json.Unmarshal(raw, &e) != nil {
-					stopStream()
-					return
-				}
-				e.Type = cmp.Or(kind, e.Type)
-				seenSnapshot = seenSnapshot || e.Type == "snapshot"
-				if !seenSnapshot {
-					stopStream()
-					return
-				}
+			err = service.readTranscript(ctx, sessionPath(bot.ID, session.Id), func(frame transcriptEvent) {
+				e := frame.Event
 				post(ctx, gen, func() {
 					switch e.Type {
 					case "snapshot":
@@ -367,35 +353,9 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 }
 
 func (s *quickAskTranscript) apply(e engine.Event) {
-	switch e.Type {
-	case "run":
-		s.running, s.runTarget = e.Running, e.RunTarget
-	case "item":
-		if e.Item == nil || e.Item.ID == "" {
-			return
-		}
-		at := slices.IndexFunc(s.items, func(item engine.Item) bool { return item.ID == e.Item.ID })
-		if at >= 0 {
-			s.items[at] = *e.Item
-		} else {
-			s.items = append(s.items, *e.Item)
-		}
-		// Live output goes before the queued prompts in the transcript.
-		if !e.Item.Queued {
-			queued := slices.IndexFunc(s.items, func(item engine.Item) bool { return item.Queued })
-			if at < 0 {
-				at = len(s.items) - 1
-			}
-			if queued >= 0 && at > queued {
-				copy(s.items[queued+1:at+1], s.items[queued:at])
-				s.items[queued] = *e.Item
-			}
-		}
-	case "append":
-		if at := slices.IndexFunc(s.items, func(item engine.Item) bool { return item.ID == e.ID }); at >= 0 {
-			s.items[at].Text += e.Text
-		}
-	}
+	state := transcriptState{live: s.items, running: s.running, runTarget: s.runTarget}
+	state.apply(transcriptEvent{Event: e})
+	s.items, s.running, s.runTarget = state.live, state.running, state.runTarget
 }
 
 type quickAskTurn struct {

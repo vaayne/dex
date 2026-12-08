@@ -594,7 +594,7 @@ func root(cx *core.Scope) core.Node {
 						requireSignIn()
 					}
 				}
-				s := &workspaceShell{client: activeClient, host: &host, local: &local, notices: &notices,
+				s := &workspaceShell{scope: view, createBot: core.NewSignal(view, false), chatDrafts: make(map[nativeRoute]*chatDraft), sharedTick: core.NewSignal(view, 0), client: activeClient, host: &host, local: &local, notices: &notices,
 					search: core.NewSignal(view, false), switchWorkspace: openSettings, forgetWorkspace: forget,
 					quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 					paneFailed: func() {
@@ -625,6 +625,7 @@ func root(cx *core.Scope) core.Node {
 						shell = nil
 						host.nativeStore = nil
 						host.navigate = nil
+						host.onShare = nil
 						toggleSidebar = nil
 						shellBack = nil
 					}
@@ -635,6 +636,14 @@ func root(cx *core.Scope) core.Node {
 				} else {
 					node = s.desktop(view, func(toggle func()) { toggleSidebar = toggle })
 				}
+				host.onShare = s.routeShares
+				view.Effect(func() {
+					// A share can arrive before the first Bot list.
+					_ = s.store.bots.Get()
+					if s.shareBot == "" {
+						core.Untracked(view, func() bool { s.routeShares(); return true })
+					}
+				})
 				if host.route != "" {
 					host.openRoute(host.route)
 					host.route = ""

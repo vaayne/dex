@@ -27,21 +27,27 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 	setOpen := func(next bool) { open.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	bindToggle(func() { setOpen(!open.GetUntracked()) })
 	route := core.NewSignal(cx, nativeRoute{kind: routeChat})
-	active := func() nativeRoute {
+	active := core.NewMemo(cx, func() nativeRoute {
 		r := route.Get()
 		if r.kind == routeChat && r.botID == "" {
-			for _, bot := range s.store.bots.Get() {
-				if r.botID == "" || bot.ID == "default" {
-					r.botID = bot.ID
-				}
-				if r.botID == "default" {
-					break
-				}
-			}
+			r.botID = s.defaultBot()
 		}
 		return r
+	}).Get
+	s.activeRoute = active
+	sessionOpen := core.NewSignal(cx, false)
+	sessionBot := core.NewSignal(cx, "")
+	s.open = func(next nativeRoute) {
+		if next.kind == routeSessions {
+			sessionBot.Set(next.botID)
+			sessionOpen.Set(true)
+			return
+		}
+		sessionOpen.Set(false)
+		if next != active() {
+			route.Set(next)
+		}
 	}
-	s.open = route.Set
 	cx.OnKey("mod+k", func() { s.search.Set(true) })
 	side := ui.Sidebar{TestID: "desktop-sidebar", Selected: func() string {
 		r := active()
@@ -54,7 +60,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			s.open(next)
 		}
 	}, SectionsFunc: func() []ui.SidebarSection {
-		bots := ui.SidebarSection{Title: locales.TabBots(cx)}
+		bots := ui.SidebarSection{Title: locales.TabBots(cx), Actions: s.createBotButton(cx)}
 		for _, bot := range s.store.bots.Get() {
 			if !notificationSegment(bot.ID) {
 				continue
@@ -105,7 +111,11 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 				core.Text{ContentFunc: func() string { return attentionBadge(s.store.attentionCount()) }, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Accent)},
 			}},
 		}, SidebarFooter: []core.Node{core.Text{Content: s.workspaceLabel(cx, false), Style: ui.TypeCaption, MaxLines: 1}, ui.SidebarButton{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace}},
-		Header:  []core.Node{core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, Style: ui.TypeTitle}},
-		Content: []core.Node{s.routePane(active, func() bool { return true }), s.commandDialog(cx)},
+		Header: []core.Node{core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, Style: ui.TypeTitle}},
+		Content: []core.Node{s.routePane(active, func() bool { return true }), s.commandDialog(cx), s.createBotDialog(cx),
+			core.Show{When: sessionOpen.Get, Then: func(cx *core.Scope) core.Node {
+				return viewDialog(cx, locales.Sessions(cx), sessionOpen, nil, []core.Node{core.View{Style: core.Style{Height: core.Pt(370)}, Children: []core.Node{s.sessions(cx, sessionBot.Get())}}}, nil)
+			}},
+		},
 	}
 }

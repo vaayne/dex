@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,6 +56,7 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 		destinations = append(destinations, core.NewSignal(cx, r))
 	}
 	current := func(i int) nativeRoute { rs := navs[i].Routes(); return rs[len(rs)-1] }
+	s.activeRoute = func() nativeRoute { return current(selected.Get()) }
 	s.open = func(r nativeRoute) {
 		index := routeTab(r)
 		// Keep the visible pane for consecutive Web routes. A tab change still
@@ -74,6 +76,8 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 			}
 		case r.isWeb() && current(index).isWeb():
 		case r == current(index):
+		case !r.isWeb() && slices.Contains(nav.Routes(), r):
+			nav.Pop(nav.Depth() - slices.Index(nav.Routes(), r))
 		default:
 			if current(index).isWeb() {
 				nav.Pop(1)
@@ -88,6 +92,10 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 		selected.Set(index)
 	}
 	back := func() bool {
+		if s.createBot.Get() {
+			s.createBot.Set(false)
+			return true
+		}
 		if s.search.Get() {
 			s.search.Set(false)
 			return true
@@ -116,12 +124,15 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 						header.OnBack = func() { n.Pop(1) }
 					} else {
 						header.Trailing = []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(page), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
+						if r.kind == routeBots {
+							header.Trailing = append(header.Trailing, s.createBotButton(page))
+						}
 					}
 					var content core.Node
 					if r.isWeb() {
 						content = s.routePane(destinations[i].Get, func() bool { return selected.Get() == i && depth() == n.Depth() && current(i).isWeb() })
 					} else {
-						content = s.page(page, r)
+						content = core.Show{When: func() bool { return selected.Get() == i && depth() == n.Depth() }, Then: func(cx *core.Scope) core.Node { return s.page(cx, r) }}
 					}
 					return ui.NavPage(page, base.NavPage{Children: []core.Node{content}}, header)
 				})
@@ -133,7 +144,7 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 	}
 	return core.View{Style: ui.FillRest, Children: []core.Node{
 		ui.TabShell{TestID: "mobile-shell", Tabs: tabs, Selected: selected.Get, OnChange: func(i int) { selected.Set(i) }, BarHidden: func() bool {
-			return navs[selected.Get()].Depth() > 0 || s.search.Get() || cx.Env().KeyboardHeight() > 0
-		}}, s.commandDialog(cx),
+			return navs[selected.Get()].Depth() > 0 || s.search.Get() || s.createBot.Get() || cx.Env().KeyboardHeight() > 0
+		}}, s.commandDialog(cx), s.createBotDialog(cx),
 	}}
 }
