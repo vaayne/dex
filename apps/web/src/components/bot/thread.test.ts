@@ -464,7 +464,11 @@ test("user sees the source of a completed result on its silent trace and above i
     );
 
   const [silent, failed] = await Promise.all([
-    transcript(created("s1", 7, "Check logs"), result("r1"), bash("verify")),
+    transcript(created("s1", 7, "Check logs"), result("r1"), bash("verify"), {
+      kind: "assistant",
+      id: "blank",
+      text: " \n",
+    }),
     transcript(created("s1", 7, "Check logs"), result("r1"), {
       kind: "error",
       id: "e1",

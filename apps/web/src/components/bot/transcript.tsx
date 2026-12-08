@@ -1187,18 +1187,18 @@ function SystemSection({
   const failed = block.blocks.some((part) => part.kind === "item" && part.item.kind === "error");
   const marker = failed || (!quietWake && !quietResult);
 
-  const silent =
-    !streaming && isSilentSystemTrace(block.blocks)
-      ? marker
-        ? "Internal trace (silent)"
-        : `${item.title} · internal trace`
-      : undefined;
-
   const body = streaming
     ? block.blocks
     : block.blocks.filter(
         (part) => part.kind !== "item" || part.item.kind !== "assistant" || !!part.item.text.trim(),
       );
+
+  const silent =
+    !streaming && isSilentSystemTrace(body)
+      ? marker
+        ? "Internal trace (silent)"
+        : `${item.title} · internal trace`
+      : undefined;
 
   if (!marker && !card && !body.length) return null;
 
