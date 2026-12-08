@@ -324,15 +324,35 @@ references, not image bytes, in the transcript.
 A CLI on the Local Runner or on a Machine can call Dex tools during its turn.
 Dex supplies the `dex` MCP server and tells the model about these tools only
 when the bridge is available. On ACP v2, the CLI must also advertise
-`capabilities.session.mcp.stdio`. Claude can call the tools as `mcp__dex__<tool>`.
-A Machine needs a version of `dex-agent` that reports its bridge command and URL.
-Dex starts with the Bot's native default extensions and applies the additions
-and removals for the input. Only tools with an ACP registration are available.
+`capabilities.session.mcp.stdio`. A Machine needs a version of `dex-agent`
+that reports its bridge command and URL.
+
+The server lists three tools. Claude adds the `mcp__dex__` prefix to their names.
+
+- `tool_search` finds tools by name or purpose. It shows their exact names and
+  input signatures. It returns up to 8 matches by default and accepts a limit
+  of up to 25.
+- `call_tool` calls one tool by exact name. Use it for Owner approval and image
+  results.
+- `codemode` runs JavaScript. Use `await tools["name"](args)` for a call, or
+  `Promise.all` for parallel calls. A script cannot request Owner approval and
+  does not receive images from tools. It can run for 60 seconds by default.
+  The `// @options:` header can set `timeout_ms`, up to 10 minutes. If no VM is
+  available, use `call_tool`.
+
+Dex selects platform tools from the Bot's native extensions and applies the
+additions and removals for the input. The catalog also includes user MCP tools
+that Dex loads for the Bot. It supports Bot and shared Dex declarations over
+stdio and HTTP, including HTTP with OAuth. These tools keep their
+`mcp__<server>__<tool>` names. The setup prompt lists available platform tools
+and connected user MCP servers when the CLI supports system prompt additions.
 The stdio bridge sends a bearer token for each request. It uses `/api/acp/mcp`
-on the Local Runner and `/machine/{id}/mcp` on a Machine. The token expires
-when the turn ends. Dex validates arguments and applies the native tool
-policies, source checks, and Owner approvals. Dex masks Vault values in result
-text and errors. The bridge uses the MCP `initialize` handshake through
+on the Local Runner and `/machine/{id}/mcp` on a Machine. The bridge limits each
+request to 4 MiB. The token expires when the turn ends. Dex validates arguments and applies the native tool
+policies, source checks, and Owner approvals. Each call in a script also passes
+through these policies. Dex masks Vault values and OAuth credentials in tool
+results before a script or the CLI receives them. The bridge uses the MCP
+`initialize` handshake through
 protocol version `2025-11-25`. It does not use HTTP proxies or follow redirects.
 The macOS desktop local workspace uses a random port on `127.0.0.1` and
 serves only the exact `/api/acp/mcp` path on that port. The workspace API and
@@ -340,7 +360,7 @@ Web UI stay in process. Mobile local workspaces do not open a TCP listener and
 do not advertise the bridge. Catalog probes, SSH and E2B Runners also do not
 get the bridge.
 
-The MCP server supports these tools when the native selection permits them:
+The catalog includes these platform tools when the native selection permits them:
 
 - Tasks: `task_read`, `task_post`, `task_split`, `task_assign`, `task_my_workload`,
   `task_list`, `task_new`, `task_update`, `task_review`. A child with a Task has
@@ -381,8 +401,10 @@ receipt before you call the tool again.
 
 During a Web user turn in Main or a top-level Web Session, Dex shows one ACP
 permission request above the composer. The turn stays active while the Owner answers.
-The permission card shows the available command and paths. Its option labels
-show whether the decision applies once or persists. Dex sends the selected
+The permission card shows the available command and paths. For `call_tool`, the
+card also shows the target tool. The CLI can persist its decision for the
+`call_tool` wrapper. Its option labels show whether the decision applies once
+or persists. Dex sends the selected
 option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
 Dex selects the first `allow_once` option. If none is available, Dex cancels
 the request. Auto-approval can let the CLI run commands and edit files without
@@ -404,7 +426,6 @@ The following tools are outside the ACP MCP catalog:
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
 - `task_dispatch_external`: it requires an Outbound Runner.
 - `automation_report`: the ACP prompt does not supply the required reporting instructions.
-- User MCP tools: their results require separate OAuth masking and content handling.
 - Plugin tools: permission checks require a native tool call to pin the plugin.
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.

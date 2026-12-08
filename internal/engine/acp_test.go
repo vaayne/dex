@@ -242,7 +242,10 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	// Given a CLI that calls a Dex tool, another MCP tool, and a command whose title imitates a Dex tool.
 	response := newAcpResponse(nil)
 	for _, update := range []AcpToolUpdate{
-		{ID: "dex", Name: "mcp__dex__session_new", Title: "dex: session_new"},
+		{ID: "dex", Name: "mcp__dex__call_tool", Title: "dex: call_tool", Kind: "execute",
+			Input:    map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Child work"}},
+			location: &acpToolLocation{Path: "note.txt", Line: 2}},
+		{ID: "legacy", Name: "mcp__dex__session_new", Title: "dex: session_new"},
 		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
 		{ID: "bash", Name: "Bash", Title: "mcp__dex__session_new"},
 	} {
@@ -252,12 +255,16 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	}
 	response.finish("")
 	// Then only the Dex call gets the name that the Web shows as a child card.
+	items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
 	var names []string
-	for _, item := range (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true) {
+	for _, item := range items {
 		names = append(names, item.Name)
 	}
-	if want := []string{"session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
+	if want := []string{"session_new", "session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
+	}
+	if args := items[0].Args; len(args) != 4 || args["message"] != "Child work" || args["kind"] != "execute" || args["path"] != "note.txt" || args["line"] != int64(2) {
+		t.Fatalf("unexpected tool card arguments: %+v", args)
 	}
 }
 

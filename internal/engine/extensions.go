@@ -652,8 +652,15 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		if !toolName.MatchString(name) {
 			continue
 		}
+		rawSchema := tool.InputSchema
+		description := tool.Description
+		if auth != nil {
+			description = maskJSONOrText(description, auth.mask)
+			// Mask numbers before decoding the schema into float64 values.
+			rawSchema = []byte(maskJSONOrText(string(rawSchema), auth.mask))
+		}
 		schema := map[string]any{}
-		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+		if err := json.Unmarshal(rawSchema, &schema); err != nil {
 			_ = client.Close()
 			return nil, nil, &privateError{message: "invalid MCP tool schema", cause: err}
 		}
@@ -667,11 +674,6 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 		// Some servers send "required": null, and providers reject the whole request.
 		if schema["required"] == nil {
 			delete(schema, "required")
-		}
-		description := tool.Description
-		if auth != nil {
-			description = auth.mask(description)
-			schema = auth.maskJSON(schema).(map[string]any) //nolint:forcetypeassert // The mask preserves JSON value types.
 		}
 		if description == "" {
 			description = tool.Name
@@ -692,7 +694,7 @@ func (a *botExtensions) connect(ctx context.Context, entry serverEntry, env map[
 					}
 				} else {
 					if auth != nil {
-						block.Text = auth.mask(block.Text)
+						block.Text = maskJSONOrText(block.Text, auth.mask)
 					}
 					output = append(output, ai.TextContent{Text: block.Text})
 				}

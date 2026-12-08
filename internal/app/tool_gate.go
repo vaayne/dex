@@ -43,6 +43,9 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 		case pluginhost.Allow:
 		case pluginhost.Ask:
 			if call.Nested {
+				if _, acp := engine.AcpProjectForTool(ctx); acp {
+					return "A tool policy asks the Owner about this call, and a code mode script cannot ask. Use call_tool for " + call.Tool + ". Nothing ran.", nil
+				}
 				return "A tool policy asks the Owner about this call, and a code mode script cannot ask. Call " + call.Tool + " directly. Nothing ran.", nil
 			}
 			if caller.SourceRequestID == "" {

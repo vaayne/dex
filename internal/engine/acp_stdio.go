@@ -66,7 +66,7 @@ type AcpBinding struct {
 	ProcessGroup                            int
 	MCPServers                              []AcpMCPServer
 	DexPrompt                               string
-	DexTools                                []string
+	DexTools, DexMCPIndex                   []string
 	Instructions, InstructionsHash          string
 }
 
@@ -367,7 +367,7 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}
 	note, shared := acpNoDexToolNote, ""
 	if len(servers) != 0 {
-		note, shared = acpToolRouting(binding.DexTools), binding.DexPrompt
+		note, shared = acpToolRouting(binding.DexTools, binding.DexMCPIndex), binding.DexPrompt
 	}
 	switch filepath.Base(binding.Command) {
 	case "claude-agent-acp", "claude-code-acp":
@@ -385,8 +385,10 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 	return params, instructions
 }
 
-func acpToolRouting(tools []string) string {
-	notes := []string{"Dex tools come from the Dex MCP server (named mcp__dex__<tool> when the CLI adds a prefix). " +
+func acpToolRouting(tools, servers []string) string {
+	notes := []string{"The Dex MCP server offers tool_search, call_tool, and codemode (mcp__dex__<tool> when the CLI adds a prefix). " +
+		"Use tool_search to find a tool. Use call_tool with its exact name and arguments for one call, Owner approval, or images. " +
+		"Use codemode to combine calls in JavaScript with await tools[\"name\"](args). " +
 		"Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools. " +
 		"Do not use Bash run_in_background. The CLI process ends with the turn."}
 	has := func(name string) bool { return slices.Contains(tools, name) }
@@ -410,6 +412,12 @@ func acpToolRouting(tools []string) string {
 	}
 	if has("skill_list") {
 		notes = append(notes, "Use skill_* for Bot skills.")
+	}
+	if len(tools) != 0 {
+		notes = append(notes, "Available Dex tools: "+strings.Join(tools, ", ")+".")
+	}
+	if len(servers) != 0 {
+		notes = append(notes, "Connected user MCP servers: "+strings.Join(servers, ", ")+".")
 	}
 	return strings.Join(notes, " ")
 }

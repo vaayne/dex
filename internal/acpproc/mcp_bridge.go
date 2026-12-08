@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	AcpMCPBridge      = "acp-mcp-bridge"
-	AcpMCPTokenPrefix = "dex_at_"
+	AcpMCPBridge       = "acp-mcp-bridge"
+	AcpMCPTokenPrefix  = "dex_at_"
+	AcpMCPMessageLimit = 4 << 20
 )
 
 // RunAcpMCPBridge relays stdio MCP messages to the HTTP endpoint for this turn.
@@ -30,7 +31,7 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		return http.ErrUseLastResponse
 	}}
 	lines := bufio.NewScanner(in)
-	lines.Buffer(make([]byte, 4096), 256<<10)
+	lines.Buffer(make([]byte, 4096), AcpMCPMessageLimit)
 	var version string
 	for lines.Scan() {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(lines.Bytes()))

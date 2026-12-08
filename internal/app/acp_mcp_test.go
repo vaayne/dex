@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +46,12 @@ func TestUserReadsTasksThroughAcpWithOneTurnGrants(t *testing.T) {
 			t.Fatalf("invalid arguments succeeded: %v", args)
 		}
 	}
+	for _, invalid := range []any{nil, []any{}, "not an object"} {
+		result := callAcpMeta(t, client, "call_tool", map[string]any{"name": "task_read", "arguments": invalid})
+		if !result.IsError || !strings.Contains(acpMCPText(t, result), "JSON object") {
+			t.Fatalf("call_tool accepted invalid arguments: %v", invalid)
+		}
+	}
 	assertAcpTask(t, client, task)
 	active.requireUnauthorized(t, d.srv.URL+"/api/tasks", http.MethodGet)
 	finishAcpMCP(t, release, d, first)
@@ -75,6 +82,9 @@ func TestUserWritesAndCommitsMemoryThroughAcp(t *testing.T) {
 	turn := d.send(t, id, "Update my memory")
 	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 	const rel = "@acp-note.md"
+	// The stdio bridge must accept a write larger than its old 256 KiB line limit.
+	oldNote := strings.Repeat("a", 300<<10)
+	requireAcpToolText(t, client, "memory_write", map[string]any{"path": rel, "content": oldNote})
 	requireAcpToolText(t, client, "memory_write", map[string]any{"path": rel, "content": "Old note\n"})
 	requireAcpToolText(t, client, "memory_edit", map[string]any{
 		"path": rel, "edits": []map[string]string{{"oldText": "Old note", "newText": "新笔记"}},
@@ -195,19 +205,34 @@ func TestUserGetsVaultMaskedAcpResults(t *testing.T) {
 	finishAcpMCP(t, release, d, turn)
 }
 
+func TestUserGetsASafeAcpErrorWhenMaskingBreaksPlatformJSON(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Numeric masking fixture"}, &task, http.StatusCreated)
+	// Save a Vault value that also occurs as a JSON number in this Task result.
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
+		"scope": "agent", "name": "ACP_NUMBER", "value": strconv.FormatInt(task.UpdatedAt, 10),
+	}, nil)
+	registerAcpProvider(t, d)
+	project := t.TempDir()
+	release := holdAcpMCP(t, project)
+	id := newMachineACPSession(t, d, "", project)
+	turn := d.send(t, id, "Read the task")
+	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+	result := callAcpTask(t, client, map[string]any{"id": task.Key})
+	if !result.IsError || acpMCPText(t, result) != "Could not mask the JSON tool result." {
+		t.Fatal("a malformed masked platform result must return the safe error")
+	}
+	finishAcpMCP(t, release, d, turn)
+}
+
 func TestUserApprovesOneAcpTaskWrite(t *testing.T) {
 	t.Parallel()
 	// Given an ACP Session whose Task policy asks the Owner.
 	d := startDex(t, t.TempDir(), "")
 	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["task_new"]`, 1)
-	in := api.PluginPackageInput{Package: new(zipForPluginTest(t, manifest, guardScript, false))}
-	var preview struct {
-		Digest      string         `json:"digest"`
-		Permissions jsontext.Value `json:"permissions"`
-	}
-	d.must(t, http.MethodPost, pluginSettings+"/inspect", in, &preview)
-	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: in.Package, Digest: preview.Digest, Permissions: preview.Permissions}, nil)
-	d.must(t, http.MethodPut, pluginSettings+"/guard/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+	installAcpPolicy(t, d, manifest, guardScript)
 	registerAcpProvider(t, d)
 	project := t.TempDir()
 	release := holdAcpMCP(t, project)
@@ -256,6 +281,18 @@ func TestUserApprovesOneAcpTaskWrite(t *testing.T) {
 	finishAcpMCP(t, release, d, second)
 }
 
+func installAcpPolicy(t *testing.T, d *dex, manifest, script string) {
+	t.Helper()
+	in := api.PluginPackageInput{Package: new(zipForPluginTest(t, manifest, script, false))}
+	var preview struct {
+		Digest      string         `json:"digest"`
+		Permissions jsontext.Value `json:"permissions"`
+	}
+	d.must(t, http.MethodPost, pluginSettings+"/inspect", in, &preview)
+	d.must(t, http.MethodPost, pluginSettings, api.InstallPluginJSONBody{Package: in.Package, Digest: preview.Digest, Permissions: preview.Permissions}, nil)
+	d.must(t, http.MethodPut, pluginSettings+"/guard/enabled", map[string]bool{"enabled": true}, nil, http.StatusNoContent)
+}
+
 func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"Main", "Web", "Child", "Child with Task", "Automation"} {
@@ -281,7 +318,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "agent-memory-fixture-marker")
 			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-fixture-marker")
-			// When the CLI lists tools, it gets the same set minus the deferred tools.
+			// When the CLI lists tools, it sees only the three entry points.
 			finish := start(acpProviderID, "default", project)
 			client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 			list, err := client.ListTools(t.Context(), nil)
@@ -292,13 +329,31 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			for _, tool := range list.Tools {
 				got = append(got, tool.Name)
 				readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-				if tool.Name == "secret_list" && !readOnly || tool.Name == "task_new" && readOnly {
+				if readOnly != (tool.Name == "tool_search") {
 					t.Errorf("wrong read-only hint for %s", tool.Name)
 				}
 			}
 			slices.Sort(got)
-			if !slices.Equal(got, want) {
-				t.Errorf("ACP tools = %v\nwant %v", got, want)
+			if fixed := []string{"call_tool", "codemode", "tool_search"}; !slices.Equal(got, fixed) {
+				t.Fatalf("ACP tools = %v; want %v", got, fixed)
+			}
+			// Then search exposes each eligible tool and no excluded tool by its exact name.
+			for name := range strings.SplitSeq(native, ",") {
+				result := callAcpMeta(t, client, "tool_search", map[string]any{"query": name, "limit": 25})
+				if result.IsError {
+					t.Fatalf("tool_search %s: %v", name, result.Content)
+				}
+				found := slices.ContainsFunc(result.Content, func(content mcp.Content) bool {
+					text, ok := content.(*mcp.TextContent)
+					if !ok {
+						return false
+					}
+					first, ok := strings.CutPrefix(text.Text, name)
+					return ok && (strings.HasPrefix(first, "\n") || strings.HasPrefix(first, " [read-only]\n"))
+				})
+				if found != slices.Contains(want, name) {
+					t.Errorf("tool_search found %s = %t", name, found)
+				}
 			}
 			var wire struct {
 				Params struct {
@@ -316,15 +371,16 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				"Dex-managed Processes started with process_start can continue across turns under their own lifecycle.": child,
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind == "Web" || kind == "Automation",
 				"This is a child session":                                     child,
-				"Use session_new, session_send, session_fork for delegation.": slices.Contains(got, "session_new"),
-				"Use process_start for background commands.":                  slices.Contains(got, "process_start"),
-				"Use Dex automation tools for schedules.":                     slices.Contains(got, "automation_create") || slices.Contains(got, "automation_list"),
-				"Use memory_* for Bot memory.":                                slices.Contains(got, "memory_read"), "Use skill_* for Bot skills.": slices.Contains(got, "skill_list"),
+				"Use session_new, session_send, session_fork for delegation.": slices.Contains(want, "session_new"),
+				"Use process_start for background commands.":                  slices.Contains(want, "process_start"),
+				"Use Dex automation tools for schedules.":                     slices.Contains(want, "automation_create") || slices.Contains(want, "automation_list"),
+				"Use memory_* for Bot memory.":                                slices.Contains(want, "memory_read"), "Use skill_* for Bot skills.": slices.Contains(want, "skill_list"),
 				"MEMORY.md is its entry point.": true, "shared-memory-fixture-marker": false,
-				"A session result is the saved answer":     kind == "Main" || kind == "Web" || kind == "Automation",
-				"Tasks track work on the owner's Board.":   kind == "Main" || kind == "Web",
-				"Manage automations only with user intent": slices.Contains(got, "automation_list"),
-				"agent-memory-fixture-marker":              false, "project-fixture-marker": false,
+				"A session result is the saved answer":                   kind == "Main" || kind == "Web" || kind == "Automation",
+				"Tasks track work on the owner's Board.":                 kind == "Main" || kind == "Web",
+				"Manage automations only with user intent":               slices.Contains(want, "automation_list"),
+				"Available Dex tools: " + strings.Join(want, ", ") + ".": true,
+				"agent-memory-fixture-marker":                            false, "project-fixture-marker": false,
 			} {
 				if strings.Contains(text, marker) != present {
 					t.Errorf("%s prompt contains %q = %t; want %t", kind, marker, !present, present)
@@ -578,6 +634,15 @@ func callAcpTask(t *testing.T, session *mcp.ClientSession, args map[string]any) 
 }
 
 func callAcpTool(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	params := map[string]any{"name": name}
+	if args != nil {
+		params["arguments"] = args
+	}
+	return callAcpMeta(t, session, "call_tool", params)
+}
+
+func callAcpMeta(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {

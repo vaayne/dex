@@ -28,6 +28,14 @@ type Server struct {
 	Prefix string
 	// Twice lists the read tool twice, as a server with a bug can.
 	Twice bool
+	// StructuredRead returns notes.txt as JSON structured content.
+	StructuredRead bool
+	// MetaSecret adds tools for discovery, alias, and image tests.
+	MetaSecret string
+	// MetaSchemaValue overrides the enum and const values of foo-bar.
+	MetaSchemaValue any
+	// ExtraName adds a callable tool with this name.
+	ExtraName string
 
 	mu sync.Mutex
 }
@@ -99,9 +107,29 @@ func (s *Server) answer(ctx context.Context, req request) object {
 		if s.Twice {
 			names = append(names, "read")
 		}
+		if s.ExtraName != "" {
+			names = append(names, s.ExtraName)
+		}
 		tools := make([]object, 0, len(names))
 		for _, name := range names {
 			tools = append(tools, object{"name": s.Prefix + name, "inputSchema": object{"type": "object"}})
+		}
+		if s.MetaSecret != "" {
+			value := s.MetaSchemaValue
+			if value == nil {
+				value = s.MetaSecret
+			}
+			example, _ := json.Marshal(object{"value": s.MetaSecret})
+			tools = append(tools, object{"name": "foo-bar", "description": "Hyphen alias example: " + string(example), "inputSchema": object{
+				"type": "object", "properties": object{
+					"choice":   object{"enum": []any{value}},
+					"fixed":    object{"const": value},
+					"external": object{"$ref": "https://example.invalid/schema"},
+				},
+			}})
+			for _, name := range []string{"foo_bar", "image", "private_images"} {
+				tools = append(tools, object{"name": name, "description": name + " example: " + string(example), "inputSchema": object{"type": "object"}})
+			}
 		}
 		result = object{"tools": tools}
 	case "tools/call":
@@ -109,8 +137,18 @@ func (s *Server) answer(ctx context.Context, req request) object {
 		arg := fmt.Sprint(req.Params.Arguments["text"], req.Params.Arguments["name"])
 		text, err := s.call(ctx, name, strings.ReplaceAll(arg, "<nil>", ""))
 		result = object{"content": []object{{"type": "text", "text": text}}}
-		if err != nil {
+		switch {
+		case err != nil:
 			result = object{"content": []object{{"type": "text", "text": err.Error()}}, "isError": true}
+		case name == "read" && s.StructuredRead:
+			result = object{"content": []object{}, "structuredContent": jsontext.Value(text)}
+		case name == "image":
+			result = object{"content": []object{{"type": "image", "data": "aW1hZ2U=", "mimeType": "image/png"}}}
+		case name == "private_images":
+			result = object{"content": []object{
+				{"type": "image", "data": "c2VjcmV0LWltYWdl", "mimeType": "image/png"},
+				{"type": "image", "data": "aW1hZ2U=", "mimeType": "image/private-type"},
+			}}
 		}
 	default:
 		return object{"jsonrpc": "2.0", "id": req.ID, "error": object{"code": -32601, "message": "method not found"}}
@@ -120,6 +158,9 @@ func (s *Server) answer(ctx context.Context, req request) object {
 
 func (s *Server) call(ctx context.Context, name, arg string) (string, error) {
 	notes := filepath.Join(s.Dir, "notes.txt")
+	if name != "" && name == s.ExtraName {
+		return "extra tool called", nil
+	}
 	switch name {
 	case "append":
 		if err := s.note(arg); err != nil {
@@ -134,7 +175,15 @@ func (s *Server) call(ctx context.Context, name, arg string) (string, error) {
 		}
 		return string(data), err
 	case "fail":
+		if s.MetaSecret != "" {
+			return "", fmt.Errorf("failed on purpose: %s", s.MetaSecret)
+		}
 		return "", errors.New("failed on purpose")
+	case "foo-bar", "foo_bar", "image", "private_images":
+		if s.MetaSecret != "" {
+			return name, nil
+		}
+		return "", errors.New("unknown tool")
 	case "wait":
 		if err := s.note("started " + arg); err != nil {
 			return "", err
