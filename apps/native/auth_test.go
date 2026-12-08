@@ -31,7 +31,7 @@ func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
 	app.Clear("id:server-token")
 	app.Type("id:server-token", token)
 	app.Press("role:button Sign in")
-	app.WaitFor("id:dex-workspace", 10*time.Second)
+	app.WaitFor("id:desktop-shell", 10*time.Second)
 	account := "token:" + dex.URL
 	if got, ok, err := secrets.Get(account); err != nil || !ok || got != token {
 		t.Fatalf("the verified token was not saved in Secrets: %v", err)
@@ -53,7 +53,7 @@ func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
 	app.WaitFor("id:server-token", 10*time.Second)
 	app.Type("id:server-token", secondToken)
 	app.Press("role:button Sign in")
-	app.WaitFor("id:dex-workspace", 10*time.Second)
+	app.WaitFor("id:desktop-shell", 10*time.Second)
 	if _, ok, err := secrets.Get(account); err != nil || ok {
 		t.Fatalf("switch did not delete the previous origin's token: %v", err)
 	}

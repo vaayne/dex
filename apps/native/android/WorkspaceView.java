@@ -47,7 +47,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** NSGo sets origin once per mounted workspace. Only local pages have the Dex API bridge. */
+/** NSGo sets the configuration once per pane. Only local pages have the Dex API bridge. */
 public final class WorkspaceView extends FrameLayout {
     public interface Listener {
         void settings();
@@ -58,10 +58,15 @@ public final class WorkspaceView extends FrameLayout {
         void localStatic(String json);
         void hostMessage(String json);
         void hostReset();
+        void finished();
+        void authRequired();
     }
 
     private Uri origin;
     private boolean local;
+    private boolean embedded;
+    private String initialURL;
+    private String authToken;
     private Listener events;
     private volatile WebView page;
     private FilePickerFragment filePicker;
@@ -75,10 +80,26 @@ public final class WorkspaceView extends FrameLayout {
 
     public void setOnWorkspaceListener(Listener listener) { events = listener; }
 
-    public void setOrigin(String address) {
+    public void setConfig(String raw) {
         if (origin != null) return;
-        local = "local".equals(address);
-        origin = Uri.parse(local ? "https://local.dex.internal/" : address);
+        try {
+            JSONObject config = new JSONObject(raw);
+            String address = config.getString("origin");
+            String path = config.getString("path");
+            if (!path.startsWith("/") || path.startsWith("//") || path.indexOf('\\') >= 0) {
+                events.failure();
+                return;
+            }
+            local = "local".equals(address);
+            embedded = config.getBoolean("embedded");
+            authToken = config.getString("token");
+            String base = local ? "https://local.dex.internal" : address;
+            origin = Uri.parse(base);
+            initialURL = base + path;
+        } catch (JSONException err) {
+            events.failure();
+            return;
+        }
         if (isAttachedToWindow()) mount();
     }
 
@@ -99,14 +120,31 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setAllowContentAccess(false);
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
-        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android DexMobileTabs/1");
+        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android" +
+            (embedded ? " DexEmbedded/1" : " DexMobileTabs/1"));
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());
         page.addJavascriptInterface(new HostInterface(page), "dexHost");
         if (local) page.addJavascriptInterface(new LocalInterface(page), "dexLocal");
         addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        page.loadUrl(origin.toString());
+        if (local || authToken.isEmpty()) {
+            page.loadUrl(initialURL);
+            return;
+        }
+        CookieManager cookies = CookieManager.getInstance();
+        String cookie = "dex_session=" + authToken + "; Path=/; HttpOnly; SameSite=Strict" +
+            ("https".equals(origin.getScheme()) ? "; Secure" : "");
+        WebView mounting = page;
+        cookies.setCookie(origin.toString(), cookie, stored -> {
+            if (page != mounting) return;
+            if (!Boolean.TRUE.equals(stored)) {
+                events.failure();
+                return;
+            }
+            cookies.flush();
+            mounting.loadUrl(initialURL);
+        });
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -407,6 +445,7 @@ public final class WorkspaceView extends FrameLayout {
             hostToken = UUID.randomUUID().toString();
             evaluateHost(view, "window.__dexHostToken = " + JSONObject.quote(hostToken) + ";" +
                 "window.dispatchEvent(new Event('dex-host-ready'));");
+            events.finished();
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
@@ -414,7 +453,13 @@ public final class WorkspaceView extends FrameLayout {
         }
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse response) {
-            if (view == page && req.isForMainFrame() && response.getStatusCode() >= 400) events.failure();
+            if (view != page || !req.isForMainFrame() || !inside(req.getUrl())) return;
+            if (embedded && response.getStatusCode() == 401) {
+                view.stopLoading();
+                events.authRequired();
+            } else if (response.getStatusCode() >= 400) {
+                events.failure();
+            }
         }
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {

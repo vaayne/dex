@@ -5,6 +5,9 @@ type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error"
 
 type HostMessage =
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
+  | { op: "ready"; embedded: true }
+  | { op: "openNativeRoute"; route: string }
+  | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
   | { op: "windowDrag" | "windowTitleBarDoubleClick" }
   | { op: "unready" }
@@ -122,6 +125,27 @@ function agentTokens(userAgent?: string) {
 
 export function isNativeWorkspace(userAgent?: string): boolean {
   return agentTokens(userAgent).includes("DexWorkspace/1");
+}
+
+export function isEmbeddedNativeWeb(userAgent?: string): boolean {
+  return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
+}
+
+export function isNativeOwnedRoute(path: string): boolean {
+  const name = path.replace(/\/$/, "");
+
+  if (/^\/(?:bots|settings|board(?:\/(?!results$)[\w-]+)?|b\/[\w-]+(?:\/sessions)?)$/.test(name)) return true;
+
+  const session = /^\/b\/[\w-]+\/s\/([1-9]\d{0,18})$/.exec(name)?.[1];
+
+  return session !== undefined && BigInt(session) <= 9223372036854775807n;
+}
+
+export function handoffNativeRoute(pathname: string, href: string): boolean {
+  if (!isNativeOwnedRoute(pathname)) return false;
+  postNativeHost({ op: "openNativeRoute", route: href });
+
+  return true;
 }
 
 export function isLocalNativeWorkspace(origin?: string, userAgent?: string): boolean {
@@ -291,6 +315,68 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
+function nativeOAuthResult(event: Event) {
+  if (!(event instanceof CustomEvent)) return;
+  const detail: unknown = event.detail;
+
+  if (!(detail instanceof Object && "nonce" in detail && isText(detail.nonce) && "status" in detail)) return;
+  const { nonce, status } = detail;
+  const resolve = nativeOAuthWaiters.get(nonce);
+
+  if (!resolve) return;
+
+  nativeOAuthWaiters.delete(nonce);
+
+  if (status === "ok" || status === "cancelled") resolve({ status });
+  else
+    resolve({
+      status: "error",
+      error:
+        "error" in detail && isText(detail.error)
+          ? detail.error
+          : "MCP authorization did not complete; return to Integrations and try again",
+    });
+}
+
+function clearNativeOAuth() {
+  nativeOAuthSupported = false;
+
+  for (const resolve of nativeOAuthWaiters.values()) resolve({ status: "cancelled" });
+  nativeOAuthWaiters.clear();
+}
+
+export function listenToEmbeddedShell(navigate: (href: string) => void) {
+  function route(event: Event) {
+    if (!(event instanceof CustomEvent)) return;
+    const href: unknown = event.detail;
+
+    if (isText(href) && /^\/(?!\/)[^\\#]+$/.test(href)) navigate(href);
+  }
+
+  function ready() {
+    postNativeHost({ op: "ready", embedded: true });
+  }
+
+  function oauth(event: Event) {
+    if (event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
+  }
+
+  window.addEventListener("dex-native-navigate", route);
+  window.addEventListener("dex-native-oauth", oauth);
+  window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
+  window.addEventListener("dex-host-ready", ready);
+  ready();
+
+  return () => {
+    window.removeEventListener("dex-native-navigate", route);
+    window.removeEventListener("dex-native-oauth", oauth);
+    window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
+    window.removeEventListener("dex-host-ready", ready);
+    clearNativeOAuth();
+    postNativeHost({ op: "unready" });
+  };
+}
+
 // Set up listeners before announcing readiness. Android may install its token before or after this.
 export function listenToNativeShell(
   ready: boolean,
@@ -423,27 +509,7 @@ export function listenToNativeShell(
   }
 
   function oauthResult(event: Event) {
-    if (!ready || !(event instanceof CustomEvent)) return;
-    const detail: unknown = event.detail;
-
-    if (!(detail instanceof Object && "nonce" in detail && isText(detail.nonce) && "status" in detail))
-      return;
-    const { nonce, status } = detail;
-    const resolve = nativeOAuthWaiters.get(nonce);
-
-    if (!resolve) return;
-
-    nativeOAuthWaiters.delete(nonce);
-
-    if (status === "ok" || status === "cancelled") resolve({ status });
-    else
-      resolve({
-        status: "error",
-        error:
-          "error" in detail && isText(detail.error)
-            ? detail.error
-            : "MCP authorization did not complete; return to Integrations and try again",
-      });
+    if (ready) nativeOAuthResult(event);
   }
 
   function announceReady() {
@@ -488,10 +554,7 @@ export function listenToNativeShell(
     window.removeEventListener("dex-native-oauth-result", oauthResult);
     window.removeEventListener("dex-host-ready", hostReady);
 
-    nativeOAuthSupported = false;
-
-    for (const resolve of nativeOAuthWaiters.values()) resolve({ status: "cancelled" });
-    nativeOAuthWaiters.clear();
+    clearNativeOAuth();
 
     if (ready) {
       handlers.commandHost(false);

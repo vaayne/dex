@@ -29,6 +29,13 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				return root(cx)
 			}, nsgotest.Environment(env))
 			const web = "id:dex-workspace"
+			if platform == core.OSMacOS {
+				app.WaitFor("id:desktop-shell", 15*time.Second)
+				app.Press("text:Integrations")
+			} else {
+				app.WaitFor("id:mobile-shell", 15*time.Second)
+				app.SelectTab("id:tab-bar", 2)
+			}
 			app.WaitFor(web, 15*time.Second)
 			contextEvents := func() []string {
 				var events []string
@@ -55,7 +62,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				}
 			}
 			focus := func(value any) { app.Emit(web, "windowFocus", value) }
-			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","chrome":true}`) }
+			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","embedded":true}`) }
 
 			// Given a page that has not announced readiness, keep system events native.
 			focus(true)

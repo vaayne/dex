@@ -77,19 +77,20 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Press("role:button Retry")
-	app.WaitFor("id:dex-workspace", 15*time.Second)
+	app.WaitFor("id:mobile-shell", 15*time.Second)
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
 		t.Fatalf("saved workspace = %q, want local", got)
 	}
+	app.SelectTab("id:tab-bar", 2)
 	app.Emit("id:dex-workspace", "failure", nil)
 	app.Find("text:Could not open the local workspace")
 	app.Find("id:server-address")
 	app.Press("role:button Retry")
-	app.WaitFor("id:dex-workspace", 15*time.Second)
+	app.WaitFor("id:mobile-shell", 15*time.Second)
 
 	app.OpenLinks(webview.SettingsURL)
 	app.Press("role:button Back to workspace")
-	app.Find("id:dex-workspace")
+	app.Find("id:mobile-shell")
 	app.OpenLinks(webview.SettingsURL)
 	app.Press("role:button Forget local selection")
 	app.WaitUntil(15*time.Second, func() bool {
@@ -132,15 +133,15 @@ func TestUserKeepsTheMobileWorkspaceAboveTheKeyboard(t *testing.T) {
 	}
 
 	app.Press("role:button Open Local Workspace")
-	web := app.WaitFor("id:dex-workspace", 15*time.Second).Bounds()
+	web := app.WaitFor("id:mobile-shell", 15*time.Second).Bounds()
 	if bottom := web.Origin.Y + web.Size.Height; bottom != height-keyboard {
 		t.Errorf("workspace bottom with the keyboard = %v, want %v", bottom, height-keyboard)
 	}
 	env.KeyboardHeight = 0
 	app.SetEnvironment(env)
-	web = app.Find("id:dex-workspace").Bounds()
-	if bottom := web.Origin.Y + web.Size.Height; bottom != height-env.SafeArea.Bottom {
-		t.Errorf("workspace bottom without the keyboard or tabs = %v, want %v", bottom, height-env.SafeArea.Bottom)
+	web = app.Find("id:mobile-shell").Bounds()
+	if bottom := web.Origin.Y + web.Size.Height; bottom != height {
+		t.Errorf("workspace bottom without the keyboard or tabs = %v, want %v", bottom, height)
 	}
 }
 
@@ -358,7 +359,8 @@ func TestUserRetriesFailedRemoteViewOrSwitchesDuringRetry(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: server.URL}))
-			app.WaitFor("id:dex-workspace", 10*time.Second)
+			app.WaitFor("id:desktop-shell", 10*time.Second)
+			app.Press("text:Integrations")
 			app.Emit("id:dex-workspace", "failure", nil)
 			assertRemoteRecovery(t, app, server.URL)
 			app.Find("text:Could not load the workspace view")
@@ -388,10 +390,7 @@ func TestUserRetriesFailedRemoteViewOrSwitchesDuringRetry(t *testing.T) {
 					t.Fatal("Retry must not leave a view or status in explicit setup")
 				}
 			} else {
-				view := app.WaitFor("id:dex-workspace", 10*time.Second)
-				if got := view.NativeProps["origin"]; got != server.URL {
-					t.Fatalf("Retry view origin = %v, want %q", got, server.URL)
-				}
+				app.WaitFor("id:desktop-shell", 10*time.Second)
 			}
 			if got, _ := app.Storage().GetItem(savedOriginKey); got != server.URL || probes.Load() != 2 {
 				t.Fatalf("Retry selection = %q, probes = %d; want %q and two probes", got, probes.Load(), server.URL)
@@ -477,7 +476,7 @@ func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
 		}
 		return root(cx)
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
-	app.WaitFor("id:dex-workspace", 15*time.Second)
+	app.WaitFor("id:desktop-shell", 15*time.Second)
 
 	app.OpenLinks(webview.SettingsURL)
 	app.Clear("id:server-address")
@@ -494,7 +493,7 @@ func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
 	}
 
 	app.Press("role:button Back to workspace")
-	app.WaitFor("id:dex-workspace", 15*time.Second)
+	app.WaitFor("id:desktop-shell", 15*time.Second)
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
 		t.Fatalf("saved workspace after Back = %q, want %q", got, localWorkspaceTarget)
 	}
@@ -508,7 +507,7 @@ func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
 	app.Clear("id:server-address")
 	app.Type("id:server-address", healthy.URL)
 	app.Press("role:button Retry")
-	app.WaitFor("id:dex-workspace", 15*time.Second)
+	app.WaitFor("id:desktop-shell", 15*time.Second)
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != healthy.URL {
 		t.Fatalf("saved workspace after edited Retry = %q, want %q", got, healthy.URL)
 	}

@@ -15,7 +15,7 @@ import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { cn } from "../lib/utils";
-import { titleBarDragProps } from "../lib/native-host";
+import { isEmbeddedNativeWeb, titleBarDragProps } from "../lib/native-host";
 
 /** The name of each page under a bot that is not a session. */
 const pageNames = new Map([
@@ -38,7 +38,13 @@ export function BotLayout() {
 
   return (
     <BotContext.Provider key={botId} value={botId}>
-      <BotView />
+      {isEmbeddedNativeWeb() ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <Outlet />
+        </div>
+      ) : (
+        <BotView />
+      )}
     </BotContext.Provider>
   );
 }

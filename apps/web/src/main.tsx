@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -37,8 +37,8 @@ import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
-import { useSignedOut } from "./lib/session";
-import { supportsNativeMobileTabs } from "./lib/native-host";
+import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
+import { isEmbeddedNativeWeb, supportsNativeMobileTabs } from "./lib/native-host";
 import "./styles.css";
 
 function Missing({ title, description }: { title: string; description: string }) {
@@ -297,8 +297,21 @@ applySavedTheme();
 
 applyNativeShellClass();
 
+function EmbeddedSignInHandoff() {
+  useEffect(() => {
+    window.addEventListener("dex-host-ready", reportEmbeddedAuthRequired);
+    reportEmbeddedAuthRequired();
+
+    return () => window.removeEventListener("dex-host-ready", reportEmbeddedAuthRequired);
+  }, []);
+
+  return null;
+}
+
 function App() {
-  return useSignedOut() ? <SignIn /> : <RouterProvider router={router} />;
+  if (!useSignedOut()) return <RouterProvider router={router} />;
+
+  return isEmbeddedNativeWeb() ? <EmbeddedSignInHandoff /> : <SignIn />;
 }
 
 createRoot(document.getElementById("root")!).render(

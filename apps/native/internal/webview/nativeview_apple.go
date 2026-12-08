@@ -237,10 +237,16 @@ type dexWorkspaceHost struct {
 func (h *dexWorkspaceHost) View() any { return h.container }
 
 func (h *dexWorkspaceHost) SetProp(name string, value any) {
-	if name != "origin" || h.page != nil {
+	if name != "config" || h.page != nil {
 		return
 	}
-	raw, _ := value.(string)
+	encoded, _ := value.(string)
+	var config Config
+	if json.Unmarshal([]byte(encoded), &config) != nil || !config.valid() {
+		h.emit("failure", nil)
+		return
+	}
+	raw := config.Origin
 	address, storeID := bridge.AppleOrigin, dexStoreID(LocalTarget)
 	if raw != LocalTarget {
 		canonical, ok := CanonicalOrigin(raw, runtime.GOOS == "darwin")
@@ -251,7 +257,7 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	page, err := newDexAppleWebView(origin, storeID, h.emit)
+	page, err := newDexAppleWebView(origin, storeID, h.emit, config.Embedded)
 	if err != nil {
 		h.emit("failure", nil)
 		return
@@ -267,7 +273,35 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 			page.observeWindow(h.container.Send(dexSel("window")))
 		}
 	}
-	page.load(address, http.MethodGet)
+	page.loadWorkspace(address, config)
+}
+
+func (w *dexAppleWebView) loadWorkspace(address string, config Config) {
+	target := address + config.InitialPath
+	if config.AuthToken == "" {
+		w.load(target, http.MethodGet)
+		return
+	}
+	// Parse a response cookie against the origin URL. No Domain attribute
+	// means the cookie is host-only. WebKit recognizes the HTTP-only flag.
+	value := (&http.Cookie{Name: "dex_session", Value: config.AuthToken, Path: "/", HttpOnly: true,
+		Secure: w.origin.scheme == "https", SameSite: http.SameSiteStrictMode}).String()
+	fields := dexClass("NSDictionary").Send(dexSel("dictionaryWithObject:forKey:"), dexNSString(value), dexNSString("Set-Cookie"))
+	originURL := dexClass("NSURL").Send(dexSel("URLWithString:"), dexNSString(address))
+	cookies := dexClass("NSHTTPCookie").Send(dexSel("cookiesWithResponseHeaderFields:forURL:"), fields, originURL)
+	cookie := cookies.Send(dexSel("firstObject"))
+	if cookie == 0 {
+		w.emit("failure", nil)
+		return
+	}
+	store := w.view.Send(dexSel("configuration")).Send(dexSel("websiteDataStore")).Send(dexSel("httpCookieStore"))
+	finished := objc.NewBlock(func(objc.Block) {
+		if dexWebViews[w.delegate] == w {
+			w.load(target, http.MethodGet)
+		}
+	})
+	defer finished.Release()
+	store.Send(dexSel("setCookie:completionHandler:"), cookie, finished)
 }
 
 func (h *dexWorkspaceHost) Command(name string, value any) {
@@ -292,6 +326,7 @@ type dexAppleWebView struct {
 	storeID    uuid.UUID
 	emit       func(string, any)
 	local      *dexAppleLocal
+	embedded   bool
 
 	openPanel    objc.ID
 	pickingFiles bool
@@ -348,7 +383,8 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 	return objc.RegisterClass("DexWorkspaceNavigationDelegate", objc.GetClass("NSObject"), nil, nil, methods)
 })
 
-func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) (*dexAppleWebView, error) {
+func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), options ...bool) (*dexAppleWebView, error) {
+	embedded := len(options) > 0 && options[0]
 	if err := dexLoadWebKit(); err != nil {
 		return nil, err
 	}
@@ -367,10 +403,13 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 	if runtime.GOOS == "ios" {
 		agent = "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1"
 	}
+	if embedded {
+		agent = strings.ReplaceAll(agent, " DexMobileTabs/1", "") + " DexEmbedded/1"
+	}
 	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString(agent))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	controller := config.Send(dexSel("userContentController"))
-	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit}
+	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit, embedded: embedded}
 	controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexHost"))
 	if origin.scheme == "dex-local" {
 		w.local = &dexAppleLocal{tasks: make(map[string]objc.ID)}
@@ -388,7 +427,7 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any)) 
 	view.Send(dexSel("setAllowsLinkPreview:"), false)
 	setDexAppleBackground(view)
 	w.view = view
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" && !embedded {
 		w.monitorMouse()
 	}
 	dexWebViews[w.delegate] = w
@@ -549,7 +588,7 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		}
 	case "dexHost":
 		raw := dexGoString(body)
-		if runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
+		if w.embedded || runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
 			w.emit("hostMessage", raw)
 		}
 	}
@@ -772,7 +811,13 @@ func dexNavigationResponse(self objc.ID, _ objc.SEL, _, response, decision objc.
 	allow := w != nil && origin != (dexOrigin{}) && origin == w.origin
 	if allow && w.local == nil && objc.Send[bool](response, dexSel("isForMainFrame")) &&
 		objc.Send[bool](res, dexSel("isKindOfClass:"), dexClass("NSHTTPURLResponse")) {
-		if status := objc.Send[int](res, dexSel("statusCode")); status >= 500 && status < 600 {
+		status := objc.Send[int](res, dexSel("statusCode"))
+		if status == http.StatusUnauthorized && w.embedded {
+			dexDecide(decision, false)
+			w.emit("authRequired", nil)
+			return
+		}
+		if status >= 500 && status < 600 {
 			dexDecide(decision, false)
 			w.emit("failure", nil)
 			return

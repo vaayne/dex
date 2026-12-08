@@ -101,7 +101,8 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	}
 	native := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: remote.URL}),
 		nsgotest.Secrets(map[string]string{tokenAccount(remote.URL): token}), nsgotest.Widgets(true))
-	native.WaitFor("id:dex-workspace", 15*time.Second)
+	native.WaitFor("id:desktop-shell", 15*time.Second)
+	native.Press("text:Integrations")
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 1 })
 	if len(native.Notifications) != 0 {
 		t.Fatal("the app notified for a question already open at launch")

@@ -8,7 +8,11 @@ import {
   decodeNativeShare,
   documentInBackground,
   nativeStatus,
+  handoffNativeRoute,
+  isEmbeddedNativeWeb,
   isLocalNativeWorkspace,
+  isNativeOwnedRoute,
+  listenToEmbeddedShell,
   listenToNativeShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
@@ -35,6 +39,51 @@ function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexMobileTa
 
   return { page, messages };
 }
+
+test("the embedded agent requires both capability tokens", () => {
+  expect(isEmbeddedNativeWeb("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1")).toBe(true);
+  expect(isEmbeddedNativeWeb("DexEmbedded/1")).toBe(false);
+  expect(isEmbeddedNativeWeb("DexWorkspace/1 DexEmbedded/10")).toBe(false);
+});
+
+test.each([
+  ["/bots", true],
+  ["/b/default", true],
+  ["/b/default/s/9223372036854775807", true],
+  ["/b/default/s/9223372036854775808", false],
+  ["/b/default/s/0", false],
+  ["/b/default/sessions", true],
+  ["/b/default/channels", false],
+  ["/board", true],
+  ["/board/T-27", true],
+  ["/board/results/27", false],
+  ["/settings", true],
+  ["/settings/providers", false],
+])("matches native ownership for %s", (path, owned) => {
+  expect(isNativeOwnedRoute(path)).toBe(owned);
+});
+
+test("an embedded pane keeps its query and hands native destinations to the host", () => {
+  const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
+  const navigated: string[] = [];
+  const stop = listenToEmbeddedShell((href) => navigated.push(href));
+
+  try {
+    Object.assign(page, { __dexHostToken: "embedded-page" });
+    page.dispatchEvent(new Event("dex-host-ready"));
+    page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/integrations?section=skills" }));
+    page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "//outside.test" }));
+    expect(navigated).toEqual(["/integrations?section=skills"]);
+    expect(handoffNativeRoute("/board", "/board?bot=default")).toBe(true);
+    expect(handoffNativeRoute("/board/results/27", "/board/results/27")).toBe(false);
+    expect(messages).toEqual([
+      ["embedded-page", { op: "ready", embedded: true }],
+      ["embedded-page", { op: "openNativeRoute", route: "/board?bot=default" }],
+    ]);
+  } finally {
+    stop();
+  }
+});
 
 const mobileHandlers = {
   mobileTabs: () => {},

@@ -53,8 +53,7 @@ func parseNotificationID(id string) (tag, route string, ok bool) {
 
 func (h *workspaceHost) openNotification(id string) {
 	if tag, route, ok := parseNotificationID(id); ok && h.target != "" && tag == workspaceTag(h.target) {
-		h.route = route
-		h.deliver()
+		h.openRoute(route)
 	}
 }
 

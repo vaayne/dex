@@ -10,13 +10,7 @@ import (
 
 const macTitleBarHeight = 48
 
-type macTitleBarState struct {
-	Left     float64 `json:"left"`
-	Merged   bool    `json:"merged"`
-	Material bool    `json:"material"`
-}
-
-func setupMacDesktop(cx *core.Scope, mergedChrome, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) {
+func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(string), openSettings, toggleQuickAsk func()) {
 	w := cx.CurrentWindow()
 	if w == nil {
 		return
@@ -26,13 +20,6 @@ func setupMacDesktop(cx *core.Scope, mergedChrome, commandsReady func() bool, co
 		w.Hide()
 	})
 	desktop.SetWindowMaterial(cx, core.WindowMaterialSidebar)
-	cx.Effect(func() {
-		if mergedChrome() {
-			desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
-		} else {
-			desktop.SetTitleBar(cx, desktop.TitleBarSystem, 0)
-		}
-	})
 	showWindow := w.Focus
 	switchWorkspace := func() { showWindow(); openSettings() }
 	checkUpdates := func() { updater.Check(cx) }

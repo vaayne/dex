@@ -197,6 +197,14 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 	return count, working
 }
 
+func (s *workspaceStore) attentionCount() int {
+	count, _ := attentionForBot(s.attention.Get(), "")
+	if held := s.held.Get(); held != nil {
+		count += int(held.Total)
+	}
+	return count
+}
+
 func (s *workspaceStore) botStatus(bot api.Bot) string {
 	count, working := attentionForBot(s.attention.Get(), bot.ID)
 	if count > 0 {

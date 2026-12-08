@@ -88,3 +88,34 @@ quickAskRunChanged: That run has already changed.
 quickAskSteps: Show work
 quickAskTool: Tool
 quickAskJump: Jump to latest
+workspace: Workspace
+search: Search
+searchPlaceholder: Search Bots, pages, and actions
+sessions: Sessions
+mainChat: Main Chat
+botSettings: Bot Settings
+channels: Channels
+automations: Automations
+vault: Vault
+general: General
+providers: Providers
+runners: Runners
+secrets: Secrets
+plugins: Plugins
+archivedBots: Archived Bots
+about: About
+configuration: Configuration
+appearance: Appearance
+appearanceSystem: System
+appearanceLight: Light
+appearanceDark: Dark
+selected: Selected
+forgetWorkspace: Forget Workspace
+forgetWorkspaceConfirm: This removes the saved selection and sign-in. It keeps local workspace files.
+needsAttention: Needs Attention
+navigation: Navigation
+actions: Actions
+noItems: No items to show.
+sessionNumber: Session {id}
+back: Back
+embeddedUpgrade: Upgrade this Dex server to use the embedded workspace pane.

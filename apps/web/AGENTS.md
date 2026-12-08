@@ -121,12 +121,12 @@ Do not notify for initial data. See the
 
 ### Embedded pane contract
 
-This contract applies when a Stage 2 host adds `DexEmbedded/1` alongside
+This contract applies when the host adds `DexEmbedded/1` alongside
 `DexWorkspace/1` and `DexPlatform/<os>`. Keep the standalone Shell unchanged.
 
 - `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
   and `dexHost` handshake (`op: "ready", embedded: true`). It keeps
-  `dex-native-navigate`, `mcpOAuth`, and the file picker. It does not mount
+  `dex-native-navigate`, `dex-native-appearance`, `mcpOAuth`, and the file picker. It does not mount
   the sidebar, drawer, mobile tabs, title bar, or search dialog. It does not
   send badge, status, notification, or mobile navigation messages.
 - For an embedded Bot sub-page, `BotLayout` renders only the outlet. It

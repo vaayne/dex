@@ -31,6 +31,8 @@ type workspaceHost struct {
 	shares       []sharedDraft
 	status       nativeStatus
 	nativeStore  *workspaceStore
+	pane         *webview.HostController
+	navigate     func(string) bool
 	oauthID      uint64
 	oauthCancel  func()
 }
@@ -52,6 +54,9 @@ func (h *workspaceHost) switchTarget(target string) {
 }
 
 func (h *workspaceHost) openRoute(route string) {
+	if h.navigate != nil && h.navigate(route) {
+		return
+	}
 	if validStatusRoute(route) {
 		h.route = route
 		h.deliver()
@@ -114,7 +119,7 @@ func (h *workspaceHost) queueShare(generation uint64, draft sharedDraft) {
 }
 
 func (h *workspaceHost) deliver() {
-	if !h.ready || h.send == nil {
+	if h.pane != nil || !h.ready || h.send == nil {
 		return
 	}
 	if h.route != "" {
@@ -133,6 +138,7 @@ type hostMessage struct {
 	CanGoBack  bool   `json:"canGoBack"`
 	HideTabBar bool   `json:"hideTabBar"`
 	Op         string `json:"op"`
+	Embedded   bool   `json:"embedded"`
 	Commands   bool   `json:"commands"`
 	Chrome     bool   `json:"chrome"`
 	Value      string `json:"value"`

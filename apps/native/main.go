@@ -99,10 +99,11 @@ func root(cx *core.Scope) core.Node {
 	var local localWorkspace
 	var localHandler http.Handler
 	var activeClient *workspaceClient
-	host := workspaceHost{target: initial, status: startNativeStatus(), onAppearance: cx.SetAppearance}
-	if isMobile {
-		host.mobile = core.NewSignal(cx, mobileNavigation{})
-	}
+	host := workspaceHost{target: initial, status: startNativeStatus()}
+	appearance, setAppearance := nativeAppearance(cx)
+	var shell *workspaceShell
+	var toggleSidebar, toggleQuickAsk func()
+	var shellBack func() bool
 	var notices nativeNotifications
 	setTarget := func(target string) {
 		if target != host.target {
@@ -425,11 +426,11 @@ func root(cx *core.Scope) core.Node {
 	}
 	if isMobile {
 		cx.OnBackPress(func() bool {
-			backPhase := phase.Get()
 			if canReturnNow() {
-				backPhase = switchWorkspace
+				backToWorkspace()
+				return true
 			}
-			return host.mobileBack(backPhase, backToWorkspace)
+			return phase.Get() == online && shellBack != nil && shellBack()
 		})
 	}
 	showWindow := func() {
@@ -449,13 +450,11 @@ func root(cx *core.Scope) core.Node {
 		}
 	})
 	if mac {
-		commandsReady := core.NewSignal(cx, false)
-		chromeReady := core.NewSignal(cx, false)
-		mergedChrome := func() bool {
-			return phase.Get() != online || storeOwner.Get() == localWorkspaceTarget || chromeReady.Get()
-		}
-		host.onCommands = commandsReady.Set
-		host.onChrome = chromeReady.Set
+		cx.Effect(func() {
+			if phase.Get() != online {
+				desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
+			}
+		})
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
 				return quickAskWorkspace{needsAuth: needToken.Get() != ""}
@@ -463,18 +462,24 @@ func root(cx *core.Scope) core.Node {
 			return quickAskWorkspace{client: activeClient, onAuthExpired: requireSignIn}
 		}, nil)
 		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
-		setupMacDesktop(cx, mergedChrome, commandsReady.Get, host.sendCommand, openSettings, panel.Toggle)
-		host.onTitleBar = func() {
-			left, merged := desktop.TitleBar(cx).Left, mergedChrome()
-			if merged && left == 0 && !desktop.FullScreen(cx) {
-				left = 78 // Use the Web first-paint inset until AppKit reports its layout.
+		toggleQuickAsk = panel.Toggle
+		setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
+			if shell == nil {
+				return
 			}
-			state := macTitleBarState{Left: float64(left), Merged: merged, Material: desktop.ShowsMaterial(cx)}
-			if host.ready && host.send != nil {
-				host.send("dex-native-titlebar", state)
+			switch command {
+			case "settings":
+				shell.open(nativeRoute{kind: routeSettingsIndex})
+			case "board":
+				shell.open(nativeRoute{kind: routeBoard})
+			case "search":
+				shell.search.Set(true)
+			case "toggleSidebar":
+				if toggleSidebar != nil {
+					toggleSidebar()
+				}
 			}
-		}
-		cx.Effect(host.onTitleBar)
+		}, openSettings, toggleQuickAsk)
 	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
@@ -548,7 +553,6 @@ func root(cx *core.Scope) core.Node {
 	})
 	showStatus := func() bool { return status.Get() != "" || phase.Get() == offline }
 	showForget := func() bool { return storeOwner.Get() != "" && !busy() }
-	showTabBar := func() bool { return host.showTabBar(phase.Get(), cx.Env().KeyboardHeight()) }
 	return core.View{
 		Style: core.Style{FlexGrow: 1},
 		StyleFunc: func() core.Style {
@@ -557,12 +561,13 @@ func root(cx *core.Scope) core.Node {
 				style.Background = 0
 			}
 			if isMobile {
-				keyboardOpen := cx.Env().KeyboardHeight() > 0
-				switch {
-				case keyboardOpen && phase.Get() == online:
-					style.PaddingEnv.Bottom = core.EnvKeyboard
-				case keyboardOpen || showTabBar():
-					// The connection scroll or tab bar owns the bottom inset.
+				if phase.Get() == online {
+					// TabShell and NavPage own the workspace safe areas.
+					style.PaddingEnv = core.EnvEdges{}
+					if cx.Env().KeyboardHeight() > 0 {
+						style.PaddingEnv.Bottom = core.EnvKeyboard
+					}
+				} else if cx.Env().KeyboardHeight() > 0 {
 					style.PaddingEnv.Bottom = 0
 				}
 			}
@@ -584,47 +589,56 @@ func root(cx *core.Scope) core.Node {
 			Then: func(view *core.Scope) core.Node {
 				target, id := attempt.Get(), mount
 				active := func() bool { return phase.Get() == online && id == mount }
-				leave := func(next connectionPhase) {
-					if !active() {
-						return
-					}
-					if next == offline && target != localWorkspaceTarget && target == stored {
-						recovering.Set(true)
-						message.Set(locales.RemoteViewFailed)
-					}
-					host.reset()
-					canReturn.Set(next == switchWorkspace)
-					phase.Set(next)
-				}
-				host.reset()
-				view.Cleanup(func() {
-					if id == mount {
-						host.nativeStore = nil
-						host.send = nil
-						host.onContext = nil
-						host.reset()
-					}
-				})
-				host.nativeStore = startWorkspaceStore(view, activeClient, &host, &notices, func() {
+				authExpired := func() {
 					if active() {
 						requireSignIn()
 					}
-				})
-				controller := &webview.HostController{
-					OnMessage: func(raw string) {
-						if active() {
-							host.receive(cx, &local, &notices, raw)
+				}
+				s := &workspaceShell{client: activeClient, host: &host, local: &local, notices: &notices,
+					search: core.NewSignal(view, false), switchWorkspace: openSettings, forgetWorkspace: forget,
+					quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
+					paneFailed: func() {
+						if !active() {
+							return
 						}
-					},
-					OnReset: func() {
-						if active() {
-							host.reset()
+						host.reset()
+						if target != localWorkspaceTarget && target == stored {
+							recovering.Set(true)
+							message.Set(locales.RemoteViewFailed)
 						}
+						phase.Set(offline)
 					},
 				}
-				node := webview.View(view, target, localHandler, func() { leave(offline) }, func() { leave(switchWorkspace) }, controller)
-				host.send = controller.Send
-				host.onContext = controller.SetReady
+				s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
+				host.nativeStore = s.store
+				shell = s
+				host.navigate = func(raw string) bool {
+					r, ok := parseNativeRoute(raw)
+					if !active() || !ok {
+						return false
+					}
+					s.open(r)
+					return true
+				}
+				view.Cleanup(func() {
+					if shell == s {
+						shell = nil
+						host.nativeStore = nil
+						host.navigate = nil
+						toggleSidebar = nil
+						shellBack = nil
+					}
+				})
+				var node core.Node
+				if isMobile {
+					node = s.mobile(view, func(back func() bool) { shellBack = back })
+				} else {
+					node = s.desktop(view, func(toggle func()) { toggleSidebar = toggle })
+				}
+				if host.route != "" {
+					host.openRoute(host.route)
+					host.route = ""
+				}
 				return node
 			},
 			Else: func(*core.Scope) core.Node {
@@ -742,9 +756,6 @@ func root(cx *core.Scope) core.Node {
 					}},
 				}
 			},
-		}, core.Show{
-			When: showTabBar,
-			Then: func(view *core.Scope) core.Node { return host.mobileTabBar(view) },
 		}},
 	}
 }

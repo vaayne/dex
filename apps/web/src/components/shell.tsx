@@ -2,7 +2,7 @@ import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { Bot, Cable, ListTodo, PanelLeft, Settings, X } from "lucide-react";
@@ -14,7 +14,10 @@ import {
   type NativeShare,
   closeTopNativeOverlay,
   documentInBackground,
+  handoffNativeRoute,
+  isEmbeddedNativeWeb,
   isNativeWorkspace,
+  listenToEmbeddedShell,
   listenToNativeShell,
   mobileParentRoute,
   mobileTabRoutes,
@@ -24,7 +27,7 @@ import {
   useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
-import { ShellContext } from "./page";
+import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { syncSavedNativeAppearance, useSystemTheme } from "./theme";
@@ -71,6 +74,39 @@ function useSidebarLayout() {
 }
 
 export function Shell() {
+  return isEmbeddedNativeWeb() ? <EmbeddedShell /> : <FullShell />;
+}
+
+function EmbeddedShell() {
+  useChangeStream();
+  useSystemTheme(true);
+  const router = useRouter();
+  useEffect(() => {
+    const unblock = router.history.block({
+      blockerFn: ({ nextLocation }) => handoffNativeRoute(nextLocation.pathname, nextLocation.href),
+      enableBeforeUnload: false,
+    });
+
+    const disconnect = listenToEmbeddedShell((href) => void router.navigate({ href, replace: true }));
+
+    return () => {
+      unblock();
+      disconnect();
+    };
+  }, [router]);
+
+  return (
+    <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">
+      <InPaneContext.Provider value={true}>
+        <BotContext.Provider value="default">
+          <Outlet />
+        </BotContext.Provider>
+      </InPaneContext.Provider>
+    </main>
+  );
+}
+
+function FullShell() {
   useChangeStream();
   const bots = useQuery(listBotsOptions());
   const summary = useQuery(boardAttentionOptions());
