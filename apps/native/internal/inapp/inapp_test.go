@@ -2,23 +2,31 @@ package inapp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/apps/native/internal/bridge"
 	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/mcptest"
 )
 
 func TestUserFindsLoginShellCLIsOnlyInDesktopLocalWorkspace(t *testing.T) {
@@ -115,6 +123,9 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()
 	rt := startWorkspace(t, Config{DataDir: dataDir})
+	if origin := rt.OAuthOrigin(); origin != "" {
+		t.Fatalf("desktop startup opened an OAuth relay at %q", origin)
+	}
 	if rt.mcpServer == nil || rt.mcpListener == nil {
 		t.Fatal("Desktop did not start the MCP listener")
 	}
@@ -211,7 +222,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 func TestUserKeepsMobileWorkspaceOffTheNetwork(t *testing.T) {
 	t.Parallel()
 	rt := startWorkspace(t, Config{DataDir: t.TempDir(), Mobile: true})
-	if rt.mcpServer != nil || rt.mcpListener != nil {
+	if rt.mcpServer != nil || rt.mcpListener != nil || rt.OAuthOrigin() != "" {
 		t.Fatal("Mobile started a TCP listener")
 	}
 	servers, release := holdWorkspaceAcpTurn(t, rt.Handler())
@@ -219,6 +230,180 @@ func TestUserKeepsMobileWorkspaceOffTheNetwork(t *testing.T) {
 		t.Fatal("Mobile advertised an ACP MCP server")
 	}
 	release()
+}
+
+func TestUserCompletesLocalMcpOAuthWhenAnotherStartFails(t *testing.T) {
+	t.Parallel()
+	// Given a mobile workspace with one working provider and one blocked discovery.
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/mcp" {
+			close(entered)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(bad.Close)
+	provider := localOAuthProvider(t)
+	rt := startWorkspace(t, Config{DataDir: t.TempDir(), Mobile: true})
+	t.Cleanup(unblock)
+	if origin := rt.OAuthOrigin(); origin != "" {
+		t.Fatalf("mobile startup opened an OAuth relay at %q", origin)
+	}
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+		req.Host = bridge.LocalHost
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		rt.Handler().ServeHTTP(res, req)
+		return res
+	}
+	const sharedMCP = "/api/integrations/mcp"
+	for name, endpoint := range map[string]string{"broken": bad.URL, "working": provider} {
+		res := post(sharedMCP, fmt.Sprintf(`{"name":%q,"url":%q,"oauth":{"clientId":"local-app"}}`, name, endpoint+"/mcp"))
+		if res.Code != http.StatusCreated {
+			t.Fatalf("add %s: %d %s", name, res.Code, res.Body)
+		}
+	}
+
+	// When A opens the relay, B must reuse it, with its own ticket and nonce.
+	failed := make(chan *httptest.ResponseRecorder, 1)
+	go func() { failed <- post(sharedMCP+"/broken/oauth", `{"native":true}`) }()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first OAuth start never reached discovery")
+	}
+	origin := rt.OAuthOrigin()
+	if !strings.HasPrefix(origin, "http://127.0.0.1:") {
+		t.Fatalf("relay origin = %q, want loopback", origin)
+	}
+	res := post(sharedMCP+"/working/oauth", `{"native":true}`)
+	var out struct {
+		URL   string `json:"nativeStartUrl"`
+		Nonce string `json:"nativeNonce"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil || res.Code != http.StatusOK || !strings.HasPrefix(out.URL, origin+"/mcp/oauth/start?ticket=") || out.Nonce == "" || res.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("second OAuth start: %d %s (%v)", res.Code, res.Body, err)
+	}
+	unblock()
+	select {
+	case result := <-failed:
+		if result.Code != http.StatusBadRequest {
+			t.Fatalf("first OAuth start: %d %s", result.Code, result.Body)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first OAuth start did not fail after release")
+	}
+
+	// Then the browser can follow all redirects after A has failed.
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := &http.Client{Jar: jar, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	t.Cleanup(browser.CloseIdleConnections)
+	request := func(method, target string, want int) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := browser.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != want {
+			body, _ := io.ReadAll(response.Body)
+			t.Fatalf("%s %s: status %d, want %d: %s", method, req.URL.Path, response.StatusCode, want, body)
+		}
+		return response.Header.Get("Location")
+	}
+	for _, path := range []string{"/", "/api/health", "/api/settings", "/mcp/oauth/%73tart"} {
+		request(http.MethodGet, origin+path, http.StatusNotFound)
+	}
+	request(http.MethodPost, out.URL, http.StatusNotFound)
+	request(http.MethodHead, out.URL, http.StatusNotFound)
+	providerURL := request(http.MethodGet, out.URL, http.StatusFound)
+	callback := request(http.MethodGet, providerURL, http.StatusFound)
+	if !strings.HasPrefix(callback, origin+"/mcp/oauth/callback?") {
+		t.Fatalf("provider callback = %q, want a loopback redirect", callback)
+	}
+	if location := request(http.MethodGet, callback, http.StatusSeeOther); location != "dex-workspace:/mcp/oauth/callback?nonce="+url.QueryEscape(out.Nonce)+"&status=ok" {
+		t.Fatalf("native callback = %q", location)
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if origin := rt.OAuthOrigin(); origin != "" {
+		t.Fatalf("closed workspace still reports relay at %q", origin)
+	}
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", strings.TrimPrefix(origin, "http://"))
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("the OAuth relay socket still accepts connections after Close")
+	}
+}
+
+func localOAuthProvider(t *testing.T) string {
+	t.Helper()
+	var challenge atomic.Value
+	var origin string
+	mcp := &mcptest.Server{Dir: t.TempDir()}
+	mux := http.NewServeMux()
+	respond := func(w http.ResponseWriter, value map[string]any) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.MarshalWrite(w, value); err != nil {
+			t.Error(err)
+		}
+	}
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer local-test-token" {
+			mcp.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+origin+`/resource"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	mux.HandleFunc("/resource", func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, map[string]any{"resource": origin + "/mcp", "authorization_servers": []string{origin}})
+	})
+	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, map[string]any{
+			"issuer": origin, "authorization_endpoint": origin + "/authorize", "token_endpoint": origin + "/token",
+			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": []string{"S256"},
+			"token_endpoint_auth_methods_supported": []string{"none"},
+		})
+	})
+	mux.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		challenge.Store(q.Get("code_challenge"))
+		http.Redirect(w, r, q.Get("redirect_uri")+"?"+url.Values{"code": {"fixture-code"}, "state": {q.Get("state")}}.Encode(), http.StatusFound)
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		hash := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
+		if r.Form.Get("code") != "fixture-code" || r.Form.Get("client_id") != "local-app" || base64.RawURLEncoding.EncodeToString(hash[:]) != challenge.Load() {
+			t.Error("token exchange did not match the authorization request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		respond(w, map[string]any{"access_token": "local-test-token", "token_type": "Bearer", "expires_in": 3600})
+	})
+	provider := httptest.NewUnstartedServer(mux)
+	origin = "http://" + provider.Listener.Addr().String()
+	provider.Start()
+	t.Cleanup(provider.Close)
+	return origin
 }
 
 func startWorkspace(t *testing.T, cfg Config) *Runtime {

@@ -48,7 +48,7 @@ The server and native app share the root `go.mod`. The root
 | `plugins/builtin`            | Embedded JS packages for the server and local workspace                             |
 | `apps/web`                   | React UI, built into `apps/web/dist` and embedded                                   |
 | `apps/native`                | Native app entry, theme, and workspace selection                                    |
-| `apps/native/internal/inapp` | Local workspace runtime with no HTTP listener                                       |
+| `apps/native/internal/inapp` | Local workspace runtime and loopback listeners for desktop ACP and local OAuth      |
 
 In `apps/native`, `internal/webview` owns platform WebViews and navigation.
 `internal/bridge` serves local requests and streams SSE.

@@ -218,6 +218,9 @@ func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
 	}
 	host := workspaceHost{target: "https://old.example"}
 	send := func(name string, detail any) {
+		if name != "dex-native-command" && name != "dex-native-command-host" {
+			return
+		}
 		events = append(events, struct {
 			name   string
 			detail any

@@ -303,9 +303,14 @@ select `client_secret_basic` or `client_secret_post` for a confidential client.
 If the provider does not advertise a registration endpoint, dex requires a
 pre-registered client. Dex does not serve Client ID Metadata Documents.
 
-Register `<dex origin>/mcp/oauth/callback` with the provider. Open dex over
-HTTPS or on loopback HTTP. Select **Authorize** or **Reauthorize** on the
-connection in global or Bot Integrations. Dex probes the MCP endpoint without credentials. Dex
+For Web and remote workspaces, register `<dex origin>/mcp/oauth/callback` with
+the provider. Open Dex over HTTPS or on loopback HTTP. For a local native
+workspace, the provider must accept a temporary redirect on `127.0.0.1`.
+For Google, use a **Desktop app** client for a local workspace and a
+**Web application** client for Web or remote workspaces.
+
+Select **Authorize** or **Reauthorize** in global or Bot Integrations. Dex
+probes the MCP endpoint without credentials. Dex
 uses the protected resource metadata and then discovers the issuer with
 RFC 8414 or OIDC. Dex uses a challenged scope when present. Otherwise dex
 uses `oauth.scope` or the scopes in the protected resource metadata, in that
@@ -319,8 +324,8 @@ The authenticated start binds a 10-minute, one-time state to the initiating
 browser, effective declaration, and MCP resource. Dex holds the PKCE verifier
 in memory. The callback consumes state before exchange. Dex does not use the
 regular session cookie on the cross-site return. It uses a separate Lax,
-HttpOnly cookie that the authenticated start set for this attempt. Dex sends
-the resource indicator during authorization, exchange, and refresh.
+HttpOnly cookie for this attempt. Dex sends the resource indicator during
+authorization, exchange, and refresh.
 
 The one dex owner has one grant per declaration level and name. A dex-level
 grant is shared across bots that use that declaration. A same-name bot
@@ -339,9 +344,20 @@ owner selects OAuth again, Dex requires a fresh authorization. The change
 applies at the next idle reload.
 
 `POST /api/integrations/mcp/{name}/oauth` starts authorization for the Dex
-level. Bot overrides do not affect this flow. Its callback opens
-`/integrations?section=mcp`. A callback for a start from a Bot opens
-`/b/{botId}/integrations`. Both mark the affected connections for idle reload.
+level. Bot overrides do not affect this flow. In a browser, the start response
+sets the binding cookie. Its callback opens `/integrations?section=mcp`.
+A browser callback for a start from a Bot opens `/b/{botId}/integrations`.
+
+A native client sends `native: true` to either start endpoint. It gets
+`nativeStartUrl` and `nativeNonce` without a cookie. The system browser opens
+`/mcp/oauth/start` with a single-use ticket that expires after two minutes.
+That endpoint sets the binding cookie and redirects to the provider. Once Dex
+verifies the callback state and cookie, it returns to
+`dex-workspace:/mcp/oauth/callback` with the nonce and result. This scheme is
+only for the return to the app. The provider redirects the system browser to
+Dex's HTTP callback.
+
+A successful callback marks the affected connections for idle reload.
 Dex refreshes an expired token when a refresh token is available.
 On HTTP 401, dex attempts at most one refresh and retry. If the grant no longer
 works, Integrations shows **Reauthorize**. Dex does not fall back to static headers.

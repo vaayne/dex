@@ -3235,6 +3235,8 @@ type PollWechatLoginJSONBody struct {
 
 // StartMcpOAuthJSONBody defines parameters for StartMcpOAuth.
 type StartMcpOAuthJSONBody struct {
+	Native *bool `json:"native,omitempty"`
+
 	// Scope Shared across dex or scoped to one bot.
 	Scope IntegrationScope `json:"scope"`
 }
@@ -3362,6 +3364,11 @@ type SearchMcpCatalogParams struct {
 type SearchSkillCatalogParams struct {
 	Q      *string `form:"q,omitempty" json:"q,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// StartSharedMcpOAuthJSONBody defines parameters for StartSharedMcpOAuth.
+type StartSharedMcpOAuthJSONBody struct {
+	Native *bool `json:"native,omitempty"`
 }
 
 // InstallPluginJSONBody defines parameters for InstallPlugin.
@@ -3552,6 +3559,9 @@ type AttachHeldEventJSONRequestBody AttachHeldEventJSONBody
 
 // CreateSharedMcpServerJSONRequestBody defines body for CreateSharedMcpServer for application/json ContentType.
 type CreateSharedMcpServerJSONRequestBody = McpServerInput
+
+// StartSharedMcpOAuthJSONRequestBody defines body for StartSharedMcpOAuth for application/json ContentType.
+type StartSharedMcpOAuthJSONRequestBody StartSharedMcpOAuthJSONBody
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = NewSession
@@ -11181,7 +11191,9 @@ type StartMcpOAuth200ResponseHeaders struct {
 
 type StartMcpOAuth200JSONResponse struct {
 	Body struct {
-		AuthorizationUrl string `json:"authorizationUrl"`
+		AuthorizationUrl string  `json:"authorizationUrl"`
+		NativeNonce      *string `json:"nativeNonce,omitempty"`
+		NativeStartUrl   *string `json:"nativeStartUrl,omitempty"`
 	}
 	Headers StartMcpOAuth200ResponseHeaders
 }
@@ -14362,6 +14374,7 @@ func (response CreateSharedMcpServerdefaultJSONResponse) VisitCreateSharedMcpSer
 
 type StartSharedMcpOAuthRequestObject struct {
 	Name string `json:"name"`
+	Body *StartSharedMcpOAuthJSONRequestBody
 }
 
 type StartSharedMcpOAuthResponseObject interface {
@@ -14374,7 +14387,9 @@ type StartSharedMcpOAuth200ResponseHeaders struct {
 
 type StartSharedMcpOAuth200JSONResponse struct {
 	Body struct {
-		AuthorizationUrl string `json:"authorizationUrl"`
+		AuthorizationUrl string  `json:"authorizationUrl"`
+		NativeNonce      *string `json:"nativeNonce,omitempty"`
+		NativeStartUrl   *string `json:"nativeStartUrl,omitempty"`
 	}
 	Headers StartSharedMcpOAuth200ResponseHeaders
 }
@@ -20322,6 +20337,16 @@ func (sh *strictHandler) StartSharedMcpOAuth(w http.ResponseWriter, r *http.Requ
 	var request StartSharedMcpOAuthRequestObject
 
 	request.Name = name
+
+	var body StartSharedMcpOAuthJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.StartSharedMcpOAuth(ctx, request.(StartSharedMcpOAuthRequestObject))

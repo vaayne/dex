@@ -99,6 +99,14 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   listeners and the Bot list request succeeds. Android signals when it installs
   the page token, so the Shell can send readiness again. A page reload, a workspace
   change, or removal of the Shell clears readiness.
+- **MCP OAuth:** The host sends `dex-native-oauth` with `true` to the ready
+  Shell on macOS, iOS, and Android. The Shell sends `{op: "mcpOAuth", url, nonce}`
+  with the start URL and nonce from the workspace API. The host opens the system
+  authentication session only for an OAuth start URL on the current workspace's
+  server origin or local relay origin. It sends `dex-native-oauth-result` with
+  `{nonce, status, error?}` after it checks the callback path and nonce. Status
+  is `ok`, `cancelled`, or `error`. A new session cancels the prior one. A
+  workspace switch, Shell reset, or app exit also cancels the active session.
 - **Merged chrome:** Web sets `chrome: true` in its ready message on macOS.
   Local Web reserves 78px for the native controls before first paint. Remote
   Web waits for `dex-native-titlebar` with `merged: true`. The event supplies
@@ -193,9 +201,18 @@ random port on `127.0.0.1` for ACP MCP. The listener accepts only
 `/api/acp/mcp`, with a bearer token for the active CLI turn. The rest of the
 workspace API stays in process. The native binary's `acp-mcp-bridge` command
 runs without opening the UI. Dex closes the listener when the workspace closes.
-The mobile local workspace does not open a TCP listener, offer an ACP MCP
-bridge, or start a login shell. See [the ACP MCP tool catalog](sessions.md#dex-tools-from-an-acp-cli)
-for supported tools and exclusions.
+The mobile local workspace opens no TCP listener at startup. It does not
+provide an ACP MCP bridge or start a login shell. See
+[the ACP MCP tool catalog](sessions.md#dex-tools-from-an-acp-cli) for supported
+tools and exclusions.
+
+On all three platforms, a local MCP OAuth start opens a separate relay on a
+random port on `127.0.0.1`. It serves only `GET /mcp/oauth/start` and
+`GET /mcp/oauth/callback`. It does not serve the workspace UI or API. The local
+runtime closes the relay after 11 minutes of idle time or when the workspace
+closes. A failed or cancelled attempt does not close the relay because another
+attempt can use it. See [MCP browser authorization](skills-and-integrations.md#mcp-browser-authorization)
+for the server contract.
 
 ## Quick Ask, widgets, and Live Activities
 

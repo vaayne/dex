@@ -8,7 +8,10 @@ import {
   decodeNativeShare,
   documentInBackground,
   nativeStatus,
+  isLocalNativeWorkspace,
   listenToNativeShell,
+  runNativeMcpOAuth,
+  supportsNativeOAuth,
   type NativeCommand,
   type NativeShare,
   playHaptic,
@@ -73,6 +76,83 @@ test("a shell waiting for authentication does not accept a share or send ready",
     ["token-first", { op: "ready", commands: true, chrome: false, mobileTabs: true }],
     ["token-first", { op: "unready" }],
   ]);
+});
+
+test("only an authenticated native shell can open MCP OAuth and receive its result", async () => {
+  const { page, messages } = androidHost();
+
+  Object.assign(page, { __dexHostToken: "oauth-page" });
+
+  const handlers = {
+    ...mobileHandlers,
+    navigate: () => {},
+    share: () => {},
+    command: () => {},
+    commandHost: () => {},
+    hostReady: () => {},
+  };
+
+  const notify = (detail: boolean | string) =>
+    page.dispatchEvent(new CustomEvent("dex-native-oauth", { detail }));
+
+  const signingIn = listenToNativeShell(false, handlers);
+
+  try {
+    notify(true);
+    expect(supportsNativeOAuth()).toBe(false);
+  } finally {
+    signingIn?.();
+  }
+
+  let stop = listenToNativeShell(true, handlers);
+
+  try {
+    expect(supportsNativeOAuth()).toBe(false);
+    notify("true");
+    expect(supportsNativeOAuth()).toBe(false);
+    notify(true);
+    expect(supportsNativeOAuth()).toBe(true);
+
+    const url = "https://dex.example/mcp/oauth/start?ticket=one";
+    const outcomes = [{ status: "ok" }, { status: "cancelled" }, { status: "error", error: "Try again." }];
+
+    const deliver = (detail: { nonce: string; status: string; error?: string }) =>
+      page.dispatchEvent(new CustomEvent("dex-native-oauth-result", { detail }));
+
+    const sessions = outcomes.map(({ status }) => {
+      const pending = runNativeMcpOAuth(url, status);
+
+      expect(messages.at(-1)).toEqual(["oauth-page", { op: "mcpOAuth", url, nonce: status }]);
+
+      return pending;
+    });
+
+    deliver({ nonce: "wrong", status: "error", error: "Different session" });
+
+    for (const outcome of outcomes.toReversed()) deliver({ nonce: outcome.status, ...outcome });
+
+    await expect(Promise.all(sessions)).resolves.toEqual(outcomes);
+
+    const pending = runNativeMcpOAuth(url, "shutdown");
+
+    stop?.();
+    stop = undefined;
+    expect(supportsNativeOAuth()).toBe(false);
+    await expect(pending).resolves.toEqual({ status: "cancelled" });
+  } finally {
+    stop?.();
+  }
+});
+
+test("only native pages on the local workspace origins use local OAuth", () => {
+  expect(isLocalNativeWorkspace("https://local.dex.internal", "DexWorkspace/1 DexPlatform/Android")).toBe(
+    true,
+  );
+  expect(isLocalNativeWorkspace("dex-local://workspace", "DexWorkspace/1 DexPlatform/iOS")).toBe(true);
+  expect(isLocalNativeWorkspace("https://local.dex.internal", "Browser")).toBe(false);
+  expect(isLocalNativeWorkspace("https://dex.example", "DexWorkspace/1 DexPlatform/macOS")).toBe(false);
+  vi.stubGlobal("location", new URL("dex-local://workspace/integrations"));
+  expect(isLocalNativeWorkspace(undefined, "DexWorkspace/1 DexPlatform/macOS")).toBe(true);
 });
 
 test.each([

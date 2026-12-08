@@ -888,7 +888,11 @@ function AddedMcpServer({
               onClick={() =>
                 authorize.mutate(
                   { name: added.name, scope },
-                  { onSuccess: ({ data }) => window.location.assign(data.authorizationUrl) },
+                  {
+                    onSuccess: (result) => {
+                      if (result.completed) onClose();
+                    },
+                  },
                 )
               }
             >
@@ -902,9 +906,12 @@ function AddedMcpServer({
         </>
       }
     >
+      {authorize.isError ? (
+        <Failure error={authorize.error} title="Could not complete authorization" />
+      ) : null}
       {authorize.isPending ? (
         <p role="status" className="text-xs text-muted-foreground">
-          Starting browser authorization…
+          Waiting for browser authorization…
         </p>
       ) : integrations.isError ? (
         <Failure
@@ -937,9 +944,6 @@ function AddedMcpServer({
                 ? "Dex connects when this Bot starts or reloads. The MCP servers list shows the connection."
                 : "Bots that use this server connect when they start or reload."}
           </p>
-          {authorize.isError ? (
-            <Failure error={authorize.error} title="Could not start authorization" />
-          ) : null}
         </>
       ) : !hasFreshStatus ? (
         // No list read since the save, or none at all. Wait for it before any idle or auth guidance.

@@ -5,6 +5,7 @@ import { Failure } from "../components/feedback";
 import { Field, Input, RadioSegments, Select, Textarea } from "../components/form";
 import { Button } from "../components/ui/button";
 import type { GoogleMcpAuth } from "../lib/mcp-declaration";
+import { isLocalNativeWorkspace } from "../lib/native-host";
 
 type ClientSecret = { kind: "paste"; value: string } | { kind: "reuse"; name: string; botId?: string };
 
@@ -152,6 +153,7 @@ export function GoogleMcpClientFields({
 }
 
 function GoogleMcpSetup({ preset }: { preset: GoogleMcpAuth & { url: string } }) {
+  const localNative = isLocalNativeWorkspace();
   const redirect = `${window.location.origin}/mcp/oauth/callback`;
   const [copyState, setCopyState] = useState<"copied" | "failed">();
 
@@ -194,21 +196,35 @@ function GoogleMcpSetup({ preset }: { preset: GoogleMcpAuth & { url: string } })
           Set up the OAuth consent screen and add the scopes below. If the audience is External, add test
           users.
         </li>
-        <li>
-          Create a <strong>Web application</strong> OAuth client. Select{" "}
-          <strong>Use this client for an AI-powered agent</strong> and add this authorized redirect URI:
-        </li>
+        {localNative ? (
+          <li>
+            Create a <strong>Desktop app</strong> OAuth client. Select{" "}
+            <strong>Use this client for an AI-powered agent</strong>. Local workspaces use a temporary
+            loopback redirect on <code>127.0.0.1</code>. You do not need to register a redirect URI.
+          </li>
+        ) : (
+          <li>
+            Create a <strong>Web application</strong> OAuth client. Select{" "}
+            <strong>Use this client for an AI-powered agent</strong> and add this authorized redirect URI:
+          </li>
+        )}
       </ol>
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="min-w-0 select-all rounded bg-muted px-2 py-1 text-foreground [overflow-wrap:anywhere]">
-          {redirect}
-        </code>
-        <Button type="button" size="xs" variant="outline" onClick={() => void copyRedirect()}>
-          Copy redirect URI
-        </Button>
-      </div>
-      {copyState ? (
-        <p role="status">{copyState === "copied" ? "Redirect URI copied." : "Select the URI to copy it."}</p>
+      {!localNative ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 select-all rounded bg-muted px-2 py-1 text-foreground [overflow-wrap:anywhere]">
+              {redirect}
+            </code>
+            <Button type="button" size="xs" variant="outline" onClick={() => void copyRedirect()}>
+              Copy redirect URI
+            </Button>
+          </div>
+          {copyState ? (
+            <p role="status">
+              {copyState === "copied" ? "Redirect URI copied." : "Select the URI to copy it."}
+            </p>
+          ) : null}
+        </>
       ) : null}
       {preset.productApi === "chat.googleapis.com" ? (
         <p>To send messages or make other changes, also configure a Chat app.</p>

@@ -2615,9 +2615,17 @@ paths:
     post:
       operationId: startSharedMcpOAuth
       description: Start browser authorization for the named Dex-level MCP declaration.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                native: { type: boolean }
       responses:
         "200":
-          description: The authorization URL and a browser binding cookie.
+          description: The authorization URL with a browser binding cookie or native session details.
           headers:
             Set-Cookie:
               schema: { type: string }
@@ -2628,6 +2636,8 @@ paths:
                 required: [authorizationUrl]
                 properties:
                   authorizationUrl: { type: string }
+                  nativeStartUrl: { type: string }
+                  nativeNonce: { type: string }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/integrations:
@@ -2742,9 +2752,10 @@ paths:
               required: [scope]
               properties:
                 scope: { $ref: "#/components/schemas/IntegrationScope" }
+                native: { type: boolean }
       responses:
         "200":
-          description: The authorization URL and a browser binding cookie.
+          description: The authorization URL with a browser binding cookie or native session details.
           headers:
             Set-Cookie:
               schema: { type: string }
@@ -2755,6 +2766,8 @@ paths:
                 required: [authorizationUrl]
                 properties:
                   authorizationUrl: { type: string }
+                  nativeStartUrl: { type: string }
+                  nativeNonce: { type: string }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/vault:

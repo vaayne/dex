@@ -1,10 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json/v2"
+	"errors"
+	"net/url"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/recally-io/dex/apps/native/internal/webview"
 )
 
 // workspaceHost holds OS events until the active workspace has an authenticated Shell.
@@ -25,6 +30,8 @@ type workspaceHost struct {
 	route        string
 	shares       []sharedDraft
 	status       nativeStatus
+	oauthID      uint64
+	oauthCancel  func()
 }
 
 func (h *workspaceHost) switchTarget(target string) {
@@ -84,6 +91,7 @@ func (h *workspaceHost) setChrome(chrome bool) {
 }
 
 func (h *workspaceHost) reset() {
+	h.cancelOAuth()
 	h.setReady(false)
 	if h.onAppearance != nil {
 		h.onAppearance(core.AppearanceSystem)
@@ -138,6 +146,8 @@ type hostMessage struct {
 	Working    int    `json:"working"`
 	Attention  int    `json:"attention"`
 	Route      string `json:"route"`
+	URL        string `json:"url"`
+	Nonce      string `json:"nonce"`
 }
 
 func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *nativeNotifications, raw string) {
@@ -154,12 +164,17 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 		if h.onTitleBar != nil {
 			h.onTitleBar()
 		}
-		if h.commands && h.send != nil {
-			h.send("dex-native-command-host", true)
+		if h.send != nil {
+			if h.commands {
+				h.send("dex-native-command-host", true)
+			}
+			h.send("dex-native-oauth", true)
 		}
 		if h.mobile != nil {
 			h.setMobileTabs(msg.MobileTabs)
 		}
+	case "mcpOAuth":
+		h.startOAuth(cx, local, msg)
 	case "unready":
 		h.reset()
 	case "mobileNav":
@@ -206,4 +221,110 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 	case "revealArtifact", "quickLookArtifact":
 		openDesktopArtifact(cx, h.target, local, msg)
 	}
+}
+
+const (
+	oauthScheme       = "dex-workspace"
+	oauthCallbackPath = "/mcp/oauth/callback"
+)
+
+type nativeOAuthResult struct {
+	Nonce  string `json:"nonce"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+func (h *workspaceHost) cancelOAuth() {
+	h.oauthID++
+	cancel := h.oauthCancel
+	h.oauthCancel = nil
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (h *workspaceHost) startOAuth(cx *core.Scope, local *localWorkspace, msg hostMessage) {
+	if msg.Nonce == "" || h.send == nil {
+		return
+	}
+	origin := h.target
+	if origin == localWorkspaceTarget && local != nil {
+		origin = local.oauthOrigin()
+	}
+	if !h.ready || !validOAuthStart(msg.URL, origin) {
+		h.send("dex-native-oauth-result", nativeOAuthResult{Nonce: msg.Nonce, Status: "error", Error: "Invalid MCP authorization request."})
+		return
+	}
+
+	// Take ownership before cancellation calls the previous session's completion function.
+	previous := h.oauthCancel
+	h.oauthID++
+	id, generation := h.oauthID, h.generation
+	h.oauthCancel = nil
+	if previous != nil {
+		previous()
+	}
+	completed := false
+	cancel := cx.AuthSession(func(string) string { return msg.URL }, core.AuthSessionOptions{
+		Scheme: oauthScheme, Path: oauthCallbackPath, Timeout: 10 * time.Minute,
+	}, func(callback string, err error) {
+		completed = true
+		if h.oauthID == id {
+			h.oauthCancel = nil
+		}
+		if h.generation == generation && h.send != nil {
+			h.send("dex-native-oauth-result", readOAuthResult(msg.Nonce, callback, err))
+		}
+	})
+	if !completed && h.oauthID == id {
+		h.oauthCancel = cancel
+	}
+}
+
+func validOAuthStart(raw, origin string) bool {
+	// CanonicalOrigin compares hosts and default ports as the WebView does.
+	want, ok := webview.CanonicalOrigin(origin, true)
+	if !ok {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.EscapedPath() != "/mcp/oauth/start" {
+		return false
+	}
+	got, ok := webview.CanonicalOrigin(u.Scheme+"://"+u.Host, true)
+	q, err := url.ParseQuery(u.RawQuery)
+	return ok && want == got && err == nil && len(q["ticket"]) == 1 && q.Get("ticket") != ""
+}
+
+func readOAuthResult(nonce, callback string, err error) nativeOAuthResult {
+	result := nativeOAuthResult{Nonce: nonce, Status: "error"}
+	if err != nil {
+		switch {
+		case errors.Is(err, core.AuthCancelled):
+			result.Status = "cancelled"
+		case errors.Is(err, core.AuthTimeout):
+			result.Error = "Authorization timed out."
+		default:
+			result.Error = "Could not open browser authorization."
+		}
+		return result
+	}
+
+	// Apple can return any URL with the scheme. Check the entire callback here.
+	u, parseErr := url.Parse(callback)
+	if parseErr == nil && u.Scheme == oauthScheme && u.Host == "" && u.User == nil && u.Opaque == "" && u.Fragment == "" && u.EscapedPath() == oauthCallbackPath {
+		q, err := url.ParseQuery(u.RawQuery)
+		if err == nil && len(q["nonce"]) == 1 && q.Get("nonce") == nonce && len(q["status"]) == 1 {
+			switch q.Get("status") {
+			case "ok", "cancelled":
+				result.Status = q.Get("status")
+				return result
+			case "error":
+				result.Error = cmp.Or(q.Get("error"), "MCP authorization failed; return to Integrations and try again")
+				return result
+			}
+		}
+	}
+	result.Error = "MCP authorization did not complete; return to Integrations and try again"
+	return result
 }

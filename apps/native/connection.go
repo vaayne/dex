@@ -63,6 +63,15 @@ func localDataDir(appDir string, mac bool) (string, error) {
 	return filepath.Join(appDir, "dex"), nil
 }
 
+func (w *localWorkspace) oauthOrigin() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.runtime == nil {
+		return ""
+	}
+	return w.runtime.OAuthOrigin()
+}
+
 func (w *localWorkspace) close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
