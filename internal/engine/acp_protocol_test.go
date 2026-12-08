@@ -8,6 +8,27 @@ import (
 	"testing"
 )
 
+func TestUserReceivesABoundedAcpPatch(t *testing.T) {
+	t.Parallel()
+	a, pin := newACPFixture(t)
+	fixture := strings.Replace(acpFixture, `        *'"text":"tool-diff"'*)`, `        *'"text":"tool-diff"'*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"diff","changes":[{"operation":"modify","path":"/project/note"}],"patch":{"format":"git_patch","text":"`+strings.Repeat("p", 40<<10)+`"}}]}'
+          ;;
+        *'"text":"unused-diff"'*)`, 1)
+	if err := os.WriteFile(pin.Command, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var patch string
+	_, failure := runACPFixtureStream(t.Context(), a, &pin, "tool-diff", AcpStream{OnTool: func(u AcpToolUpdate) {
+		if u.Output != nil {
+			patch = *u.Output
+		}
+	}})
+	if failure != "" || patch != strings.Repeat("p", 32<<10) {
+		t.Fatalf("expected the first 32 KiB of the patch, got %d bytes (failure %q)", len(patch), failure)
+	}
+}
+
 func TestUserReceivesAcpCompactionUpdatesSeparatelyFromUsage(t *testing.T) {
 	t.Parallel()
 	a, pin := newACPFixture(t)

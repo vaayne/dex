@@ -780,7 +780,7 @@ func TestUserSeesAcpToolDiffPathsAndJoinedText(t *testing.T) {
 		prompt string
 		output []string
 	}{
-		{"tool-diff", []string{"Diff: new.txt\nDiff: other.txt"}},
+		{"tool-diff", []string{"Diff: old.txt -> new.txt\nDiff: other.txt"}},
 		{"tool-join", []string{"/tmp/pro", "/tmp/project", "/tmp/project\nTerminal: build\ndone"}},
 	} {
 		t.Run(tc.prompt, func(t *testing.T) {

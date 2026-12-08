@@ -328,7 +328,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     ).toBeVisible();
     await composer.fill("ACP turn one");
     await send.tap();
-    const running = screen.getByRole("button", "Running a tool", { exact: true });
+    const running = screen.getByRole("button", "Reading a file", { exact: true });
     await expect(running).toHaveAttribute("aria-expanded", "false");
     await expect(screen.getByText("ACP created the session", { exact: true })).toBeVisible();
     const queue = screen.getByRole("textbox", "Add to this run…");
@@ -345,12 +345,10 @@ test("the owner changes CLI models and switches to an API model in one session",
     ).toBeVisible();
     await expect(screen.getByText("Received: /usage", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    const notes = screen.getByRole("button", "Completed · Ran a tool", { exact: true });
+    const notes = screen.getByRole("button", "Completed · Read a file", { exact: true });
     await expect(notes).toHaveAttribute("aria-expanded", "false");
     await notes.press("Enter");
-    await screen
-      .getByRole("button", /^Completed ACP: Check notes 0+ from the project notes.txt$/)
-      .press("Enter");
+    await screen.getByRole("button", /^Completed Read notes\.txt$/).press("Enter");
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
 
     // The draft cannot go to the old model while the new model is saving.
@@ -515,7 +513,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await browser.setViewport({ width: 390, height: 844 });
     const failed = screen.getByRole("button", /^Ran 2 tools · 1 failed/);
     await expect(failed).toHaveAttribute("aria-expanded", "true");
-    const fetch = screen.getByRole("button", /^Failed ACP: Fetch 0+/);
+    const fetch = screen.getByRole("button", /^Failed Fetch 0+/);
     await expect(fetch).toHaveAttribute("aria-expanded", "true");
 
     const diagnostic = screen.getByText("cat: synthetic-notes.txt: No such file or directory", {
@@ -535,7 +533,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(diagnostic).toBeVisible();
     const rows = browser.locator("[data-tool] > button");
     await expect(rows.nth(1)).toHaveText(/^Run\s*printf 0+$/);
-    await expect(rows.nth(2)).toHaveText(/^ACP: Fetch 0+/);
+    await expect(rows.nth(2)).toHaveText(/^Fetch 0+/);
     await expect
       .poll(() =>
         browser.evaluate(() =>

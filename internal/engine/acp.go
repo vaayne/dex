@@ -36,13 +36,14 @@ type AcpTarget struct {
 
 // AcpRequest identifies one placed input and its generation task.
 type AcpRequest struct {
-	Ref       Ref
-	RequestID string
-	TaskID    int64
-	InputID   int64
-	Target    *AcpTarget
-	EntryKind string
-	Text      string
+	Ref         Ref
+	RequestID   string
+	TaskID      int64
+	InputID     int64
+	Target      *AcpTarget
+	EntryKind   string
+	Text        string
+	Attachments []Attachment
 }
 
 func hasAcpExtension(agent *harness.AgentState) bool {
@@ -132,7 +133,7 @@ func (a *Bots) acpInput(ctx context.Context, botID string, api harness.HookApi) 
 	}
 	for _, message := range entry.Model {
 		if input, ok := message.(ai.UserMessage); ok {
-			return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP, EntryKind: entry.Kind, Text: userText(input.Content)}, nil
+			return AcpRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.ACP, EntryKind: entry.Kind, Text: userText(input.Content), Attachments: m.Attachments}, nil
 		}
 	}
 	return AcpRequest{}, nil
@@ -205,16 +206,18 @@ func (r *acpRun) advance() (AcpRequest, bool) {
 		switch call.Arguments["status"] {
 		case "completed", "failed", "cancelled":
 		default:
-			prior.tool(r.taskID, AcpToolUpdate{ID: id, Status: "completed"})
+			prior.tool(r.taskID, AcpToolUpdate{ID: id.id, plan: id.plan, Status: "completed"})
 		}
 	}
 	prior.finish("", "")
 	r.response = newAcpResponse(nil)
 	select {
 	case s := <-r.next:
-		// Updates for an earlier tool call have no card in this response.
+		// Tool calls stay with the earlier response. A CLI plan can keep changing.
 		for id := range prior.tools {
-			s.response.tools[id] = -1
+			if !id.plan {
+				s.response.tools[id] = -1
+			}
 		}
 		r.attach(s)
 		return s.request, true
@@ -287,6 +290,11 @@ const acpToolNamespace = "dex.acp_tool"
 // acpDexToolPrefix starts the name that Claude reports for a tool of the dex MCP server.
 const acpDexToolPrefix = "mcp__dex__"
 
+type acpToolKey struct {
+	id   string
+	plan bool
+}
+
 type acpResponse struct {
 	stream   *ai.AssistantMessageEventStream
 	msg      ai.AssistantMessage
@@ -294,12 +302,12 @@ type acpResponse struct {
 	thinking bool
 	text     strings.Builder
 	hasText  bool
-	tools    map[string]int
+	tools    map[acpToolKey]int
 }
 
 func newAcpResponse(model *ai.Model) *acpResponse {
 	r := &acpResponse{
-		stream: ai.NewAssistantMessageEventStream(), open: -1, tools: map[string]int{},
+		stream: ai.NewAssistantMessageEventStream(), open: -1, tools: map[acpToolKey]int{},
 		msg: ai.AssistantMessage{API: "acp", StopReason: ai.StopReasonPending,
 			Timestamp: time.Now().UnixMilli(), Content: []ai.AssistantContentBlock{}},
 	}
@@ -351,17 +359,27 @@ func (r *acpResponse) endBlock() {
 }
 
 func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
-	index, exists := r.tools[update.ID]
+	prefix := "acp:"
+	if update.plan {
+		prefix = "acp:plan:"
+	}
+	id := prefix + strconv.FormatInt(int64(taskID), 10) + ":" + update.ID
+	key := acpToolKey{id: update.ID, plan: update.plan}
+	index, exists := r.tools[key]
 	if index < 0 {
 		return
 	}
-	call := ai.ToolCall{ID: "acp:" + strconv.FormatInt(int64(taskID), 10) + ":" + update.ID, Namespace: acpToolNamespace}
+	if update.plan && !exists && update.Output == nil {
+		// A removal can be the first update after a steer or resume.
+		update.Output = new("Plan removed.")
+	}
+	call := ai.ToolCall{ID: id, Namespace: acpToolNamespace}
 	if exists {
 		call = r.msg.Content[index].(ai.ToolCall) //nolint:forcetypeassert // The tool index contains only ToolCall blocks.
 	} else {
 		r.endBlock()
 		index = len(r.msg.Content)
-		r.tools[update.ID] = index
+		r.tools[key] = index
 		r.msg.Content = append(r.msg.Content, call)
 	}
 	args := maps.Clone(call.Arguments)
@@ -382,6 +400,16 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 	}
 	if update.Input != nil {
 		args["input"] = update.Input
+	}
+	if loc := update.location; loc != nil {
+		delete(args, "path")
+		delete(args, "line")
+		if loc.Path != "" {
+			args["path"] = loc.Path
+			if loc.Line > 0 {
+				args["line"] = loc.Line
+			}
+		}
 	}
 	if update.Output != nil {
 		args["output"] = *update.Output

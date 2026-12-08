@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"time"
 
@@ -144,6 +145,8 @@ type Config struct {
 	BashTimeout     time.Duration
 	AcpTimeout      time.Duration
 	AcpRunners      *runner.Runners
+	// OpenUpload opens a Bot upload by ID and reports the type detected from its content.
+	OpenUpload func(botID, uploadID string) (io.ReadCloser, Attachment, error)
 	// AcpTurn runs or recovers the claimed ACP turn for one admitted request.
 	AcpTurn func(ctx context.Context, request AcpRequest, stream AcpStream) (answer, failure string)
 	// Extensions supplies application extensions at bot open and reload. ctx ends with the open.

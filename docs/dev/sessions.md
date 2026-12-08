@@ -262,8 +262,8 @@ not send the message again. The user cannot withdraw a message after Dex sends
 it to the CLI.
 
 These messages stay in the queue: messages to ACP v1 CLIs, child Sessions, and
-turns that did not start from Web, slash commands, and messages with a
-different model, mode, or project. A message also waits if another message is
+turns that did not start from Web, slash commands, messages with attachments,
+and messages with a different model, mode, or project. A message also waits if another message is
 waiting in the native follow-up slot or durable queue, or if the CLI did not
 start its work. If the CLI changes away
 from the requested model or mode during a turn, later messages wait in the
@@ -277,8 +277,8 @@ the outcome and the type and time of the last CLI message before Stop or the
 idle limit. The entries contain no prompts, replies, tool data, or CLI errors.
 
 ACP accepts messages, Task wakes, Process and Monitor wakes, and child results.
-The CLI gets the paths of attached files and reads them with its own tools. Dex
-copies the files to the Bot workspace on the Runner of the CLI. If that Runner
+Dex stages attachments in the Bot workspace on the CLI Runner. The CLI can
+read attachments that Dex sends as paths with its own tools. If that Runner
 is offline before the copy, the message waits and later messages wait behind
 it. A Machine accepts files up to 16 MiB. A larger file fails the message. Each placed input starts one CLI turn. A Task wake waits
 for Main to become idle. A continuous wake or child result resumes the same
@@ -286,10 +286,18 @@ CLI session.
 
 Dex keeps reply text and thinking as first streamed. If the CLI rewrites text that Dex already showed, Dex ignores
 the update. Tool cards show the calls that the CLI reports, including their
-status and any output it supplies. Tool cards do not show ACP v1 diff paths.
-The Session transcript keeps these steps after the turn. Dex limits reply text
-and thinking to 256 KiB each per turn. It limits tool input and output to 32 KiB
-each.
+kind, primary path and line, status, and output. ACP v2 diffs show the patch
+text or a list of file operations. ACP v1 diffs show before and after text.
+An omitted location list preserves the reported location. A null or empty
+list clears it. Dex can still show a path from a diff.
+Dex limits tool input and output to 32 KiB each. It limits reply text and
+thinking to 256 KiB each per turn.
+
+The Session transcript keeps these steps after the turn. Dex shows CLI plans
+as checklist or Markdown text in the trace. Within a response, updates to the
+same plan replace its step. After Steer starts another response, later updates
+appear in that response and the earlier step stays in history. A removal
+marks the plan complete. Notices never enter the transcript or the handoff.
 For `claude-agent-acp` and `claude-code-acp` on Local or a Machine, Dex sends
 a tool deny list during session setup. The list blocks schedule, background,
 worktree, cross-project, notification, and host-specific workflow tools. If Dex
@@ -321,8 +329,13 @@ after a complete prompt write on ACP v1. A rejected ACP v2 prompt does not
 record delivery.
 
 Dex detects image support from `capabilities.session.prompt.image` on ACP v2
-and `agentCapabilities.promptCapabilities.image` on ACP v1. Dex still sends
-attachments as paths.
+and `agentCapabilities.promptCapabilities.image` on ACP v1. If the CLI supports
+images, Dex sends PNG, JPEG, GIF, and WebP as native image blocks. The prompt
+lists their filenames in block order, without the host paths. Dex detects
+the type when it opens the Bot upload. The limit is 8 MiB per image and
+16 MiB per prompt. Other attachments, images over either limit, and images
+for a CLI without image support stay as staged paths. Dex stores attachment
+references, not image bytes, in the transcript.
 
 A CLI on the Local Runner or on a Machine can call Dex tools during its turn.
 Dex supplies the `dex` MCP server and tells the model about these tools only

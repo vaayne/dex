@@ -117,7 +117,9 @@ func (a *Bots) PinAcp(ctx context.Context, cwd string) (AcpBinding, error) {
 type AcpToolUpdate struct {
 	ID, Title, Name, Kind, Status string
 	Input                         any
-	Output                        *string // nil leaves the output unchanged.
+	Output                        *string          // nil leaves the output unchanged.
+	location                      *acpToolLocation // nil leaves the location unchanged.
+	plan                          bool
 }
 
 // AcpStream receives updates in wire order on the prompt goroutine. Each callback is optional.
@@ -138,6 +140,8 @@ type AcpSteer func(requestID, text string, claim func() error) error
 // AcpPrompt carries the new input and the context to use with either CLI session.
 // Handoff is only called when Dex creates a new CLI session.
 type AcpPrompt struct {
+	BotID              string
+	Attachments        []Attachment
 	InputID, SeenInput int64
 	Text, InputText    string
 	Handoff            func() string
@@ -370,7 +374,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		}
 	}
 	packet := map[string]any{"id": nextID, "method": "session/prompt", "params": map[string]any{
-		"sessionId": id, "prompt": []map[string]string{{"type": "text", "text": prompt.Text}},
+		"sessionId": id, "prompt": a.acpPromptContent(prompt, p.imagePrompt),
 	}}
 	p.writeMu.Lock()
 	if err := hooks.SetInput(ctx, prompt.InputID); err != nil {
@@ -1092,6 +1096,16 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 					stream.OnThinking(delta)
 				}
 			}
+		case "plan", "plan_update", "plan_removed":
+			reportedWork = true
+			if stream.OnTool != nil {
+				if update, ok := u.planUpdate(p.v1); ok {
+					stream.OnTool(update)
+				}
+			}
+		case "notice":
+			// Notices are transient. Do not put CLI text in logs or the transcript.
+			hooks.Log.DebugContext(p.ctx, "ACP notice")
 		case "tool_call", "tool_call_update", "tool_call_content_chunk":
 			reportedWork = true
 			if stream.OnTool != nil && u.ID != "" && len(u.ID) <= 4096 {
@@ -1193,8 +1207,8 @@ func acpPrefix(text string, n int) string {
 }
 
 type acpTextContent struct {
-	Type string `json:"type"`
 	Text string `json:"text"`
+	Type string `json:"type"`
 }
 
 // AcpCompactionUpdate is a patch for a CLI-owned compaction, not a Dex context boundary.
@@ -1216,6 +1230,10 @@ type acpNotification struct {
 	Content       jsontext.Value    `json:"content"`
 	RawInput      jsontext.Value    `json:"rawInput"`
 	RawOutput     jsontext.Value    `json:"rawOutput"`
+	Locations     jsontext.Value    `json:"locations"`
+	Plan          acpPlan           `json:"plan"`
+	PlanID        string            `json:"planId"`
+	PlanEntries   []acpPlanEntry    `json:"entries"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
 	CurrentModeID string            `json:"currentModeId"`
 	Commands      []ACPCommand      `json:"availableCommands"`
@@ -1236,8 +1254,29 @@ func acpSessionUpdate(raw jsontext.Value) (string, acpNotification) {
 	return notice.ID, notice.Update
 }
 
-func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
-	update := AcpToolUpdate{
+type acpToolLocation struct {
+	Path string `json:"path"`
+	Line int64  `json:"line"`
+}
+
+func (u acpNotification) toolUpdate(out *acpToolOutput) (update AcpToolUpdate) {
+	priorLocation := out.primaryLocation()
+	defer func() {
+		if location := out.primaryLocation(); location != priorLocation {
+			update.location = new(location)
+		}
+	}()
+	var locations []acpToolLocation
+	if len(u.Locations) != 0 && json.Unmarshal(u.Locations, &locations) == nil {
+		out.location = acpToolLocation{}
+		for _, loc := range locations {
+			if loc.Path != "" {
+				out.location = acpToolLocation{Path: acpPrefix(loc.Path, 4096), Line: max(0, loc.Line)}
+				break
+			}
+		}
+	}
+	update = AcpToolUpdate{
 		ID: u.ID, Title: acpPrefix(u.Title, 1024), Name: acpPrefix(u.Name, 1024),
 		Kind: acpPrefix(u.Kind, 64), Status: acpPrefix(u.Status, 64),
 	}
@@ -1247,13 +1286,13 @@ func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
 		_ = json.Unmarshal(u.RawInput, &update.Input)
 	}
 	if u.Type == "tool_call_content_chunk" {
-		if out.content.Len() == acpToolFieldLimit {
-			return update
-		}
 		var block acpToolContent
 		if json.Unmarshal(u.Content, &block) == nil {
+			out.recordDiffPath(block)
 			previousLen := out.content.Len()
-			block.appendTo(out)
+			if previousLen < acpToolFieldLimit {
+				block.appendTo(out)
+			}
 			if out.content.Len() != previousLen {
 				update.Output = new(out.display())
 			}
@@ -1265,9 +1304,12 @@ func (u acpNotification) toolUpdate(out *acpToolOutput) AcpToolUpdate {
 		var blocks []acpToolContent
 		if json.Unmarshal(u.Content, &blocks) == nil {
 			out.content.Reset()
+			out.diffPath = ""
+			full := false
 			for _, block := range blocks {
-				if !block.appendTo(out) {
-					break
+				out.recordDiffPath(block)
+				if !full {
+					full = !block.appendTo(out)
 				}
 			}
 			patched = true
@@ -1293,9 +1335,18 @@ type acpToolContent struct {
 	Type    string         `json:"type"`
 	Content acpTextContent `json:"content"`
 	Changes []struct {
-		Path string `json:"path"`
+		Operation string `json:"operation"`
+		Path      string `json:"path"`
+		OldPath   string `json:"oldPath"`
 	} `json:"changes"`
-	TerminalID string `json:"terminalId"`
+	Patch struct {
+		Format string `json:"format"`
+		Text   string `json:"text"`
+	} `json:"patch"`
+	Path       string  `json:"path"`
+	OldText    *string `json:"oldText"`
+	NewText    *string `json:"newText"`
+	TerminalID string  `json:"terminalId"`
 }
 
 func (block acpToolContent) appendTo(out *acpToolOutput) bool {
@@ -1305,11 +1356,7 @@ func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 			return out.append(block.Content.Text, true)
 		}
 	case "diff":
-		for _, change := range block.Changes {
-			if change.Path != "" && !out.append("Diff: "+acpPrefix(change.Path, acpToolFieldLimit), false) {
-				return false
-			}
-		}
+		return block.appendDiff(out)
 	case "terminal":
 		if block.TerminalID != "" {
 			return out.append("Terminal: "+acpPrefix(block.TerminalID, acpToolFieldLimit), false)
@@ -1322,6 +1369,34 @@ type acpToolOutput struct {
 	content  strings.Builder
 	raw      string
 	lastText bool
+	location acpToolLocation
+	diffPath string
+}
+
+func (out *acpToolOutput) primaryLocation() acpToolLocation {
+	if out.location.Path != "" {
+		return out.location
+	}
+	return acpToolLocation{Path: out.diffPath}
+}
+
+func (out *acpToolOutput) recordDiffPath(block acpToolContent) {
+	if block.Type != "diff" || out.diffPath != "" {
+		return
+	}
+	var path string
+	if block.OldText != nil || block.NewText != nil {
+		path = block.Path
+	}
+	if path == "" {
+		for _, change := range block.Changes {
+			if change.Path != "" {
+				path = change.Path
+				break
+			}
+		}
+	}
+	out.diffPath = acpPrefix(path, 4096)
 }
 
 func (out *acpToolOutput) display() string {

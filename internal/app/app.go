@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -260,6 +261,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ExecEnv:    execProvider,
 		SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) {
 			return sessions.SessionRunner(ctx, ref)
+		},
+		OpenUpload: func(botID, uploadID string) (io.ReadCloser, engine.Attachment, error) {
+			return upload.New(bot.Home(cfg.DataDir, botID)).Open(uploadID)
 		},
 		AcpTimeout: cfg.AcpTimeout,
 		AcpRunners: envs.Runners(),
