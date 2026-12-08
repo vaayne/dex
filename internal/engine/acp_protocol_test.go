@@ -113,7 +113,7 @@ func TestUserCannotPromptAfterAcpRejectsTheSelectedModel(t *testing.T) {
 	t.Parallel()
 	a, pin := newACPFixture(t)
 	pin.ModelID = "two"
-	if answer, failure := runACPFixture(t, a, &pin, "hello"); answer != "" || failure != "ACP could not apply the selected model or thinking level." {
+	if answer, failure := runACPFixture(t, a, &pin, "hello"); answer != "" || failure != "ACP could not apply the selected model, thinking level, or mode." {
 		t.Fatalf("reply = %q, failure = %q", answer, failure)
 	}
 	if _, err := os.Stat(filepath.Join(pin.Cwd, "prompted")); !errors.Is(err, os.ErrNotExist) {

@@ -51,14 +51,87 @@ func (c *Catalog) IsACP(providerID string) bool {
 	return p != nil && p.settings.API == "acp"
 }
 
+// ACPMode is an execution mode listed by a CLI.
+type ACPMode struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type acpDiscovery struct {
+	modes    []ACPMode
+	commands []ACPCommand
+	canSteer bool
+}
+
+func (c *Catalog) acpRuntime(providerID string) acpDiscovery {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.custom[providerID]; r != nil {
+		if state := r.acp.Load(); state != nil {
+			return *state
+		}
+	}
+	return acpDiscovery{}
+}
+
+// ACPModes returns a copy of the last mode list reported by the provider.
+func (c *Catalog) ACPModes(providerID string) []ACPMode {
+	return slices.Clone(c.acpRuntime(providerID).modes)
+}
+
+// ACPCommands returns a copy of the last command list reported by the provider.
+func (c *Catalog) ACPCommands(providerID string) []ACPCommand {
+	return slices.Clone(c.acpRuntime(providerID).commands)
+}
+
+// ACPCanSteer reports whether the provider most recently negotiated ACP v2.
+func (c *Catalog) ACPCanSteer(providerID string) bool {
+	return c.acpRuntime(providerID).canSteer
+}
+
+// UpdateACPRuntime updates the in-memory view. An omitted list keeps the last list.
+func (c *Catalog) UpdateACPRuntime(providerID string, canSteer bool, modes []ACPMode, commands []ACPCommand) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.custom[providerID]
+	if r == nil || r.settings.API != "acp" {
+		return false
+	}
+	for {
+		prior := r.acp.Load()
+		var next acpDiscovery
+		if prior != nil {
+			next = *prior
+		}
+		if next.canSteer == canSteer && (modes == nil || slices.Equal(next.modes, modes)) &&
+			(commands == nil || slices.Equal(next.commands, commands)) {
+			return false
+		}
+		next.canSteer = canSteer
+		if modes != nil {
+			next.modes = slices.Clone(modes)
+		}
+		if commands != nil {
+			next.commands = slices.Clone(commands)
+		}
+		if r.acp.CompareAndSwap(prior, &next) {
+			return true
+		}
+	}
+}
+
 func streamACP(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.StreamOptions) (*ai.AssistantMessageEventStream, error) {
 	return rejectAcpRequest(model), nil
 }
 
-func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
+func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings, registration *providerRegistration) ([]*ai.Model, error) {
 	session, err := c.probeACP(ctx, p)
 	if err != nil {
 		return nil, err
+	}
+	if registration != nil {
+		registration.acp.Store(&acpDiscovery{canSteer: !session.v1, modes: session.config.acpModes(session.v1), commands: session.commands})
 	}
 	var models []*ai.Model
 	addModel := func(id, name string) {
@@ -98,8 +171,9 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings) ([]*ai
 }
 
 type acpProbe struct {
-	v1     bool
-	config acpConfigState
+	v1       bool
+	config   acpConfigState
+	commands []ACPCommand
 }
 
 func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpProbe, error) {
@@ -186,5 +260,5 @@ func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBindi
 	case err != nil:
 		return session, &privateError{message: "Could not open an ACP session for model discovery. Check the CLI on " + cliHost + ".", cause: err}
 	}
-	return acpProbe{v1: p.v1, config: p.config}, nil
+	return acpProbe{v1: p.v1, config: p.config, commands: p.commands}, nil
 }

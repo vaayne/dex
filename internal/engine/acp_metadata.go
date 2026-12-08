@@ -1,6 +1,31 @@
 package engine
 
-import "encoding/json/v2"
+import (
+	"encoding/json/v2"
+	"strings"
+	"unicode"
+)
+
+// ACPCommand is a CLI slash command without the leading slash.
+type ACPCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func acpCommands(raw []ACPCommand) []ACPCommand {
+	if raw == nil {
+		return nil
+	}
+	commands := make([]ACPCommand, 0, min(len(raw), 128))
+	for _, cmd := range raw[:cap(commands)] {
+		if cmd.Name == "" || len(cmd.Name) > 128 || strings.HasPrefix(cmd.Name, "/") || strings.ContainsFunc(cmd.Name, unicode.IsSpace) {
+			continue
+		}
+		cmd.Description = acpPrefix(cmd.Description, 512)
+		commands = append(commands, cmd)
+	}
+	return commands
+}
 
 // ACPCost is the cumulative cost that the CLI reports in its own currency.
 type ACPCost struct {

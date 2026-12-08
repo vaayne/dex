@@ -73,7 +73,10 @@ type Provider struct {
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
-	Error string `json:"error,omitempty"`
+	Error       string              `json:"error,omitempty"`
+	ACPModes    []engine.ACPMode    `json:"acpModes,omitempty"`
+	ACPCommands []engine.ACPCommand `json:"acpCommands,omitempty"`
+	ACPCanSteer bool                `json:"acpCanSteer,omitzero"`
 }
 
 // Service reads and changes settings.
@@ -151,6 +154,7 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		Command: r.Command, Args: r.Args, AutoApprove: r.AutoApprove != 0, RunnerID: r.RunnerID,
 		ModelCount: count, Error: msg,
+		ACPModes: s.catalog.ACPModes(r.ID), ACPCommands: s.catalog.ACPCommands(r.ID), ACPCanSteer: s.catalog.ACPCanSteer(r.ID),
 	}
 }
 

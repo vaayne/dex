@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -70,6 +71,7 @@ type providerRegistration struct {
 	settings  ProviderSettings
 	discovery *Discovery
 	cancel    context.CancelFunc
+	acp       atomic.Pointer[acpDiscovery]
 }
 
 // Discovery is the completion of one configuration operation.
@@ -348,7 +350,7 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		}
 	} else {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
-			models, err := c.fetchModels(refresh.Signal, p)
+			models, err := c.fetchModels(refresh.Signal, p, r)
 			out := make([]ai.AnyModel, len(models))
 			for i, m := range models {
 				out[i] = m
@@ -383,7 +385,7 @@ type ListedModel struct {
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
 func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	models, err := c.fetchModels(ctx, p)
+	models, err := c.fetchModels(ctx, p, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -403,9 +405,9 @@ func customModel(p ProviderSettings, id string) *ai.Model {
 }
 
 // fetchModels reads the model list.
-func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
+func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registration *providerRegistration) ([]*ai.Model, error) {
 	if p.API == "acp" {
-		return c.fetchACPModels(ctx, p)
+		return c.fetchACPModels(ctx, p, registration)
 	}
 	return fetchHTTPModels(ctx, p)
 }

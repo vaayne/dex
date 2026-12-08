@@ -627,6 +627,10 @@ export type SessionSettings = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel;
+    /**
+     * Empty selects the automatic CLI mode.
+     */
+    acpMode?: string;
 };
 
 /**
@@ -639,6 +643,7 @@ export type SessionSettingsInput = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel | '';
+    acpMode?: string;
 };
 
 export type SessionList = {
@@ -1574,6 +1579,17 @@ export type AcpInteractionAnswer = {
     optionId?: string;
 };
 
+export type AcpMode = {
+    id: string;
+    name: string;
+    description?: string;
+};
+
+export type AcpCommand = {
+    name: string;
+    description: string;
+};
+
 export type AcpUsage = {
     used: number;
     size: number;
@@ -1616,6 +1632,15 @@ export type Provider = {
      * The number of models in the catalog for this provider.
      */
     modelCount?: number;
+    acpModes?: Array<AcpMode>;
+    /**
+     * The latest command list that the CLI reports. Dex keeps it in memory.
+     */
+    acpCommands?: Array<AcpCommand>;
+    /**
+     * The CLI most recently negotiated ACP v2. An active turn can still require queueing.
+     */
+    acpCanSteer?: boolean;
     /**
      * Why the engine could not list this provider's models.
      */

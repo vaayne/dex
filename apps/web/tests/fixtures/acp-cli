@@ -6,17 +6,24 @@ update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"session
 config() {
   printf '%s' '[{"configId":"fixture-model","category":"model","type":"select","name":"Model","currentValue":"'"$model"'","options":[{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},'
   printf '%s' '{"configId":"fixture-thinking","category":"thought_level","type":"select","name":"Thinking","currentValue":"'"$thinking"'","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}'
+  printf '%s' ',{"configId":"mode","category":"mode","type":"select","currentValue":"'"$mode"'","options":[{"value":"auto","name":"Automatic"},{"value":"review","name":"Review"}]}'
   printf ']'
 }
 session=
 model=model-b
 thinking=low
+mode=review
+version=${1-}
 while IFS= read -r request; do
   id=${request#*'"id":'}
   id=${id%%,*}
   case "$request" in
     *'"method":"initialize"'*)
-      reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":2,\"capabilities\":{\"session\":{\"systemPrompt\":{}}}}}" ;;
+      if [ "$version" = --v1 ]; then
+        reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"sessionCapabilities\":{\"resume\":{}},\"_meta\":{\"antigravity\":{\"systemPrompt\":{\"append\":true}}}}}}"
+      else
+        reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":2,\"capabilities\":{\"session\":{\"systemPrompt\":{}}}}}"
+      fi ;;
     *'"method":"session/new"'*)
       session=new
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"browser-fixture\",\"configOptions\":$(config)}}" ;;
@@ -33,11 +40,23 @@ while IFS= read -r request; do
         *'"configId":"fixture-model"'*'"value":"model-b"'*) model=model-b ;;
         *'"configId":"fixture-thinking"'*'"value":"low"'*) thinking=low ;;
         *'"configId":"fixture-thinking"'*'"value":"high"'*) thinking=high ;;
+        *'"configId":"mode"'*'"value":"auto"'*) mode=auto ;;
+        *'"configId":"mode"'*'"value":"review"'*) mode=review ;;
         *) exit 1 ;;
       esac
       reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"configOptions\":$(config)}}" ;;
     *'"method":"session/prompt"'*'"sessionId":"browser-fixture"'*)
       case "$request" in
+        *'v1 fixture turn"'*)
+          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ACP v1 waiting"}}'
+          waits=0
+          until [ -f release-acp ]; do
+            waits=$((waits + 1))
+            [ "$waits" -lt 600 ] || exit 1
+            sleep 0.05
+          done
+          reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"end_turn\"}}"
+          continue ;;
         *'"text":"permission proof"'*)
           reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"messageId\":\"user\"}}"
           update '{"sessionUpdate":"state_update","state":"running"}'
@@ -50,9 +69,9 @@ while IFS= read -r request; do
         *'"text":"reject this input"'*)
           reply "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32602,\"message\":\"Not inserted\"}}"
           continue ;;
-        *'queued follow-up'*|*'transport retry'*|*'/home/me/x is broken'*)
+        *'transport retry'*|*'/home/me/x is broken'*|*'"text":"/compact"'*)
           case "$request" in
-            *'queued follow-up'*) text='queued follow-up' ;;
+            *'"text":"/compact"'*) text='/compact' ;;
             *'transport retry'*) text='transport retry' ;;
             *) text='/home/me/x is broken' ;;
           esac
@@ -80,17 +99,20 @@ while IFS= read -r request; do
         update '{"sessionUpdate":"tool_call_update","toolCallId":"fetch","title":"Fetch '"$long"'","status":"failed","rawOutput":"cat: synthetic-notes.txt: No such file or directory"}'
       fi
       update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\"$answer\"}}"
-      if [ "$session" = new ]; then
-        waits=0
-        until [ -f release-acp ]; do
-          waits=$((waits + 1))
-          [ "$waits" -lt 600 ] || exit 1
-          sleep 0.05
-        done
-        update '{"sessionUpdate":"tool_call_update","toolCallId":"check","status":"completed","rawOutput":"Notes checked"}'
-      fi
       update '{"sessionUpdate":"usage_update","used":22900,"size":1000000,"cost":{"amount":0.13,"currency":"USD"}}'
-      update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\": $model, $thinking\"}}"
+      update "{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"answer\",\"content\":{\"type\":\"text\",\"text\":\": $model, $thinking, $mode\"}}"
+      if [ "$session" = new ]; then
+        IFS= read -r steer
+        case "$steer" in *'"method":"session/prompt"'*'"text":"steered follow-up"'*) ;; *) exit 1 ;; esac
+        steer_id=${steer#*'"id":'}
+        steer_id=${steer_id%%,*}
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"check","status":"completed","rawOutput":"Notes checked"}'
+        update '{"sessionUpdate":"user_message","messageId":"steered","content":[]}'
+        reply "{\"jsonrpc\":\"2.0\",\"id\":$steer_id,\"result\":{\"messageId\":\"steered\"}}"
+        update '{"sessionUpdate":"agent_message_chunk","messageId":"second","content":{"type":"text","text":"Received: steered follow-up"}}'
+      else
+        update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"usage","description":"Show limits"},{"name":"compact","description":"Compact CLI context"}]}'
+      fi
       update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
     *) exit 1 ;;
   esac

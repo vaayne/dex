@@ -120,6 +120,34 @@ while IFS= read -r request; do
           # Keep stdin open without ending the turn.
           IFS= read -r ignored
           exit 1 ;;
+        steer-*)
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","name":"Work","status":"in_progress"}'
+          update '{"sessionUpdate":"agent_message_chunk","messageId":"first","content":{"type":"text","text":"Working."}}'
+          printf '%s\n' "$$" > "$text.pid"
+          IFS= read -r request
+          next=$((next + 1))
+          case "$request" in *'"id":'"$next"','*'"method":"session/prompt"'*) ;; *) exit 1 ;; esac
+          steer=${request#*'"text":"'}
+          steer=${steer%'","type":"text"}],'*}
+          printf '%s\n' "$steer" >> acp-prompts
+          printf '%s %s\n' "$session" "$steer" >> acp-prompt-sessions
+          update '{"sessionUpdate":"user_message_chunk","messageId":"user","content":[]}'
+          if [ -p acp-release ]; then read -r release < acp-release; fi
+          case "$text" in
+            steer-lost) exit 0 ;;
+            steer-reject)
+              printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32800,"message":"Not inserted"}}\n' "$next"
+              update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
+              next=$((next + 1))
+              continue ;;
+            steer-held) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
+          esac
+          update '{"sessionUpdate":"user_message","messageId":"steer","content":[]}'
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"steer"}}\n' "$next"
+          update '{"sessionUpdate":"state_update","state":"running"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'
+          if [ -p acp-after-steer ]; then read -r release < acp-after-steer; fi
+          text="steered $$ $steer" ;;
         hold-cancel)
           printf '%s\n' "$$" > "$text.pid"
           IFS= read -r cancel

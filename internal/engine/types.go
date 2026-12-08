@@ -46,6 +46,7 @@ type Options struct {
 	Cwd           string
 	Model         ModelRef
 	ThinkingLevel string
+	AcpMode       string
 	Instructions  string
 	RunnerID      string
 }

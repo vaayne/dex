@@ -1345,6 +1345,12 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
+// ACPCommand defines model for ACPCommand.
+type ACPCommand = engine.ACPCommand
+
+// ACPMode defines model for ACPMode.
+type ACPMode = engine.ACPMode
+
 // ACPUsage defines model for ACPUsage.
 type ACPUsage = engine.ACPUsage
 
@@ -2136,6 +2142,13 @@ type PluginTool struct {
 
 // Provider defines model for Provider.
 type Provider struct {
+	// AcpCanSteer The CLI most recently negotiated ACP v2. An active turn can still require queueing.
+	AcpCanSteer *bool `json:"acpCanSteer,omitempty"`
+
+	// AcpCommands The latest command list that the CLI reports. Dex keeps it in memory.
+	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
+	AcpModes    *[]ACPMode    `json:"acpModes,omitempty"`
+
 	// Api Empty for a built-in provider.
 	Api string `json:"api"`
 

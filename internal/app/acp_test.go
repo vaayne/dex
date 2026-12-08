@@ -640,9 +640,9 @@ func TestUserQueuesAndStopsAcpSession(t *testing.T) {
 	waitTaskFile(t, filepath.Join(project, "hold-first.pid"))
 
 	// When the user sends three more inputs, the native Inbox holds just one follow-up.
-	second := send("second", "steer")
-	third, fourth := send("third", "steer"), send("fourth", "followUp")
-	w.until(t, "ACP steer waits as a follow-up", func(tr *transcript) bool {
+	second := send("second", "followUp")
+	third, fourth := send("third", "followUp"), send("fourth", "followUp")
+	w.until(t, "ACP follow-up waits in the native inbox", func(tr *transcript) bool {
 		return slices.ContainsFunc(tr.items, func(it item) bool { return it.ID == second && it.Queued && !it.Steer })
 	})
 	for _, id := range []string{third, fourth} {

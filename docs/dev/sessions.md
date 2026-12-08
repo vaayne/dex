@@ -164,8 +164,8 @@ After the upgrade to input records, each existing binding gets one replacement
 CLI session with a handoff.
 
 Use the model picker to change the model, provider, or thinking level. A running
-or queued ACP message keeps the model and thinking level that Dex used at
-admission. Dex reads the command, arguments, and permission setting when it
+or queued ACP message keeps the model, thinking level, and mode that Dex used
+at admission. Dex reads the command, arguments, and permission setting when it
 claims the turn. An input that switches between ACP providers or between ACP
 and an API model waits for native work to end. One follow-up can wait in the
 native queue while the CLI runs. If the selected model is not available to
@@ -173,6 +173,12 @@ the CLI, Dex does not send the prompt. If ACP v1 configuration options omit
 the model, Dex reads the legacy `models` list and uses `session/set_model`.
 A CLI without a model option can use the `default` model. An unavailable
 thinking level does not block the prompt.
+
+Use **Set ACP mode** to select a mode that the CLI lists. The default **Auto**
+prefers `auto`, then `bypassPermissions`, then `bypass`. If the CLI lists none
+of these modes, Dex leaves the mode unchanged. **Bypass modes can skip the
+CLI's permission prompts.** To require the CLI's usual prompts, select its
+prompting mode. Dex MCP tool approvals still apply.
 
 A new provider, host, project, or context boundary can start a new CLI
 session. Dex sends up to 64 KiB of earlier context with the next message.
@@ -183,9 +189,16 @@ Clear and Fork are available with ACP models. Continue and Dex Compact
 require an API model. The Runner of a started Session cannot change.
 
 In Web, type `/` to see Dex commands. `/clear` and `/new` start a new
-context. `/compact` requires an API model. To send a message that starts
-with `/`, put a space before it. The composer removes the space when it
-sends the message.
+context. If the CLI reports slash commands, Web lists them and sends commands
+that Dex does not own as ordinary messages. If the CLI lists `/compact`, Web
+sends it to the CLI. Otherwise Dex `/compact` requires an API model. To send
+slash text as a message without a command list, put a space before `/`.
+
+Dex keeps the latest mode and command lists per provider in memory. Discovery
+reads only the response to `session/new` and updates that arrive before it. A
+turn can update either list, including for providers with explicit model IDs
+that skip discovery. Web refreshes Settings when a list or the negotiated
+Steer capability changes.
 
 If the CLI reports context use, the composer shows the used and total tokens
 and the cost, if available. Dex saves the latest use and cost with the CLI
@@ -223,9 +236,16 @@ gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
 
-A message sent to a busy ACP Session waits as a follow-up. This includes
-messages sent with `mode: steer`. Dex starts each placed input in its own CLI
-turn.
+When an ACP v2 turn in a writable top-level Web Session is active, **Steer**
+can send a plain-text message to that CLI. The Runner, project, model, and
+settings must match. A configuration update from the CLI disables Steer for
+that turn. ACP v1, slash commands, attachments, and other ineligible messages
+use the follow-up queue.
+
+Dex records the steered input before sending it. Once the CLI inserts it,
+Dex starts a new transcript response and attributes later MCP calls to the new
+input. If the CLI explicitly rejects the input before insertion, it runs as
+a queued follow-up. If the outcome is unknown, Dex does not replay it.
 
 Dex logs `ACP prompt written` after it sends the prompt and `ACP turn` at the
 end. Both entries have the Session ID and the request hash. The last entry has

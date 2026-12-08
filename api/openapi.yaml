@@ -3917,6 +3917,10 @@ components:
         provider: { type: string }
         modelId: { type: string }
         thinkingLevel: { $ref: "#/components/schemas/ThinkingLevel" }
+        acpMode: {
+          type: string,
+          description: Empty selects the automatic CLI mode.,
+        }
 
     SessionSettingsInput:
       x-go-type: session.SettingsInput
@@ -3934,6 +3938,8 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ThinkingLevel"
             - { type: string, enum: [""] }
+
+        acpMode: { type: string }
 
     SessionList:
       type: object
@@ -5084,6 +5090,27 @@ components:
         action: { type: string, enum: [select, cancel] }
         optionId: { type: string }
 
+    ACPMode:
+      x-go-type: engine.ACPMode
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/engine
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+
+    ACPCommand:
+      x-go-type: engine.ACPCommand
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/engine
+      type: object
+      required: [name, description]
+      properties:
+        name: { type: string }
+        description: { type: string }
+
     ACPUsage:
       x-go-type: engine.ACPUsage
       x-go-type-import:
@@ -5132,6 +5159,16 @@ components:
         modelCount:
           type: integer
           description: The number of models in the catalog for this provider.
+        acpModes:
+          type: array
+          items: { $ref: "#/components/schemas/ACPMode" }
+        acpCommands:
+          type: array
+          description: The latest command list that the CLI reports. Dex keeps it in memory.
+          items: { $ref: "#/components/schemas/ACPCommand" }
+        acpCanSteer:
+          type: boolean
+          description: The CLI most recently negotiated ACP v2. An active turn can still require queueing.
         error:
           type: string
           description: Why the engine could not list this provider's models.

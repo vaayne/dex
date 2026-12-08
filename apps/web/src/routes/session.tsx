@@ -568,6 +568,9 @@ function Session({
     },
   };
 
+  const cliCommands = acpProvider?.acpCommands;
+  const cliCompact = cliCommands?.some(({ name }) => name.toLowerCase() === "compact");
+
   const commands: SlashCommand[] = [
     {
       name: "clear",
@@ -577,7 +580,13 @@ function Session({
       unavailable: empty ? "The context is already empty." : undefined,
       run: (handoff) => clear.submit(handoff),
     },
-    isAcp ? { ...compactCommand, unavailable: "Use /clear or switch to an API model." } : compactCommand,
+    ...(cliCompact
+      ? []
+      : [
+          isAcp
+            ? { ...compactCommand, unavailable: "Use /clear or switch to an API model." }
+            : compactCommand,
+        ]),
   ];
 
   const usage = isAcp ? session.data?.acpUsage : undefined;
@@ -757,6 +766,7 @@ function Session({
           </div>
         }
         commands={commands}
+        cliCommands={cliCommands}
         fix={
           modelReady ? null : settings.providers.length ? (
             <ModelPicker
@@ -774,7 +784,7 @@ function Session({
         }
         files={files}
         running={running}
-        queueOnly={isAcp}
+        queueOnly={isAcp && !acpProvider?.acpCanSteer}
         stoppable={
           isMain
             ? connection === "ready" && running && Boolean(state.runTarget)

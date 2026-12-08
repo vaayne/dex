@@ -19,6 +19,7 @@ import {
   getSessionHistory,
   issueRunnerCode,
   listRunners,
+  setProvider,
 } from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
@@ -309,6 +310,13 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(picker).toContainText("Model A");
     await screen.getByRole("combobox", "Search models").press("Escape");
 
+    const mode = screen.getByRole("button", "Set ACP mode");
+    await expect(mode).toContainText("Auto");
+    await mode.tap();
+    const automatic = screen.getByRole("menuitemradio", /^Auto Prefers auto/);
+    await expect(automatic).toHaveAttribute("aria-checked", "true");
+    await expect(automatic).toContainText("may bypass CLI permission prompts");
+    await automatic.tap();
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
     await expect(screen.getByRole("button", "Attach files")).toBeVisible();
@@ -325,16 +333,14 @@ test("the owner changes CLI models and switches to an API model in one session",
     await send.tap();
     const running = screen.getByRole("button", "Reading a file", { exact: true });
     await expect(running).toHaveAttribute("aria-expanded", "false");
-    await expect(screen.getByText("ACP created the session", { exact: true })).toBeVisible();
-    const queue = screen.getByRole("textbox", "Queue a message…");
-    await queue.fill("queued follow-up");
-    await expect(screen.getByRole("button", "Steer this run", { exact: true })).toHaveCount(0);
-    await expect(screen.getByRole("button", "Queue message", { exact: true })).toBeEnabled();
-    await queue.press("Enter");
-    await expect(queue).toHaveValue("");
-    await writeFile(join(dir, "release-acp"), "");
-    await expect(screen.getByText("ACP created the session: model-a, low", { exact: true })).toBeVisible();
-    await expect(screen.getByText("Received: queued follow-up", { exact: true })).toBeVisible();
+    await expect(
+      screen.getByText("ACP created the session: model-a, low, auto", { exact: true }),
+    ).toBeVisible();
+    const steer = screen.getByRole("textbox", "Add to this run…");
+    await steer.fill("steered follow-up");
+    await expect(screen.getByRole("button", "Steer this run", { exact: true })).toBeEnabled();
+    await steer.press("Enter");
+    await expect(screen.getByText("Received: steered follow-up", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
     const notes = screen.getByRole("button", "Completed · Read a file", { exact: true });
     await expect(notes).toHaveAttribute("aria-expanded", "false");
@@ -376,16 +382,23 @@ test("the owner changes CLI models and switches to an API model in one session",
     await thinking.getByRole("button", "High", { exact: true }).tap();
     await expect(picker).toContainText("High");
     await screen.getByRole("combobox", "Search models").press("Escape");
+    await mode.tap();
+    await screen.getByRole("menuitemradio", "Review", { exact: true }).tap();
+    await expect(mode).toContainText("Review");
     await send.tap();
     await expect(
-      screen.getByText("ACP loaded the same session: model-b, high", { exact: true }),
+      screen.getByText("ACP loaded the same session: model-b, high, review", { exact: true }),
     ).toBeVisible();
 
     await expect(screen.getByText("Context 22.9k / 1M (2%) · $0.13", { exact: true })).toBeVisible();
     await expect(screen.getByText("0 in · 0 out", { exact: true })).toHaveCount(0);
-    await composer.fill("/usage");
+    await composer.fill("/");
+    await expect(options).toHaveCount(3);
+    await expect(options.nth(1)).toContainText("/usage");
+    await expect(options.nth(2)).toContainText("Compact CLI context");
+    await composer.fill("/compact");
     await composer.press("Enter");
-    await expect(screen.getByText(/^Unknown command \/usage/)).toBeVisible();
+    await expect(screen.getByText("Received: /compact", { exact: true })).toBeVisible();
     await composer.fill(" /home/me/x is broken");
     await composer.press("Enter");
     await expect(screen.getByText("Received: /home/me/x is broken", { exact: true })).toBeVisible();
@@ -512,6 +525,34 @@ test("the owner changes CLI models and switches to an API model in one session",
     await failed.press("Space");
     await failed.press("Space");
     await expect(commandStep).toHaveAttribute("aria-expanded", "true");
+
+    // A v1 provider offers Queue even when the previous provider supported Steer.
+    await browser.setViewport({ width: 1280, height: 720 });
+    const legacy = `${providerId}-v1`;
+    const legacyName = `${name} v1`;
+    await setProvider({
+      client,
+      path: { providerId: legacy },
+      body: { name: legacyName, api: "acp", command, args: "--v1" },
+      throwOnError: true,
+    });
+    await picker.tap();
+    await screen
+      .getByRole("navigation", "Model providers")
+      .getByRole("button", legacyName, { exact: true })
+      .tap();
+    await screen.getByRole("option", "Model A", { exact: true }).tap();
+    await screen.getByRole("combobox", "Search models").press("Escape");
+    await composer.fill("v1 fixture turn");
+    await send.tap();
+    await expect(screen.getByText("ACP v1 waiting", { exact: true })).toBeVisible();
+    const queue = screen.getByRole("textbox", "Queue a message…");
+    await queue.fill("follow-up draft");
+    await expect(screen.getByRole("button", "Queue message", { exact: true })).toBeEnabled();
+    await expect(screen.getByRole("button", "Steer this run", { exact: true })).toHaveCount(0);
+    await queue.fill("");
+    await writeFile(join(dir, "release-acp"), "");
+    await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

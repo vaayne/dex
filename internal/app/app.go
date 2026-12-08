@@ -270,7 +270,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		AcpTurn: func(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (string, string) {
 			return sessions.RunAcpTurn(ctx, request, stream)
 		},
-		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard) },
+		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard, change.TopicSettings) },
 		FakeModel:          cfg.FakeModel,
 		FakeInputSuffix:    session.BoundRoutineCheckSuffix,
 		Extensions: func(ctx context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {

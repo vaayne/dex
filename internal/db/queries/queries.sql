@@ -81,8 +81,8 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING *;
@@ -107,8 +107,8 @@ RETURNING *;
 -- name: CreateFork :one
 -- A fork is a new Session with the settings and the parent of its source. execution_id is NULL when
 -- the fork starts empty, so the first message creates the native conversation.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: ArchiveSession :exec
@@ -134,7 +134,7 @@ SELECT * FROM sessions WHERE id = ?;
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
+UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
 WHERE id = ? AND bot_id = ?;
 
 -- name: SetExecution :exec
@@ -223,6 +223,7 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
+    c.acp_mode,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -257,6 +258,7 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
+    c.acp_mode,
     CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     b.runner_id AS bot_runner_id,
     c.cwd,

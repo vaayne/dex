@@ -204,7 +204,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			if input.ACP {
 				metadata.ACP = &AcpTarget{
 					Model: input.Model, RunnerID: input.RunnerID, Cwd: input.Cwd,
-					ThinkingLevel: input.ThinkingLevel, Instructions: input.Instructions,
+					ThinkingLevel: input.ThinkingLevel, Mode: input.AcpMode, Instructions: input.Instructions,
 				}
 			}
 			data, err := durable.ToJsonValue(metadata)

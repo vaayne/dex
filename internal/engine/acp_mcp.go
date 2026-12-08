@@ -294,6 +294,7 @@ func NewAcpMCP(lifetime context.Context, endpoint string, gate ToolGate) (*AcpMC
 }
 
 // GrantAcpMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
+// When the CLI inserts a steered input, subsequent calls use its source.
 func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID string, source func() TaskContext, pin *AcpBinding) (func(), error) {
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {

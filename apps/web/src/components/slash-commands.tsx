@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { cn } from "../lib/utils";
 
 /** A composer command such as /clear. The text after the name is its argument. */
-export type SlashCommand = {
+export type SlashChoice = {
   name: string;
   aliases?: string[];
   /** The argument hint, for example "[handoff]". */
@@ -10,6 +10,9 @@ export type SlashCommand = {
   help: string;
   /** Why the command cannot run now. The menu shows it greyed out with this reason. */
   unavailable?: string;
+};
+
+export type SlashCommand = SlashChoice & {
   /** Resolves true when the command ran, so the composer clears the draft. */
   run: (arg: string) => Promise<boolean>;
 };
@@ -23,12 +26,12 @@ export function parseCommand(text: string) {
   return { name: match[1].toLowerCase(), arg: match[2]?.trim() ?? "", typingName: match[2] === undefined };
 }
 
-export function findCommand(commands: SlashCommand[], name: string) {
+export function findCommand<T extends SlashChoice>(commands: T[], name: string) {
   return commands.find((command) => command.name.toLowerCase() === name || command.aliases?.includes(name));
 }
 
 /** The commands whose name or alias starts with the typed name. */
-export function matchCommands(commands: SlashCommand[], typed: string) {
+export function matchCommands(commands: SlashChoice[], typed: string) {
   return commands.filter(
     (command) =>
       command.name.toLowerCase().startsWith(typed) ||
@@ -43,9 +46,9 @@ export function SlashMenu({
   onPick,
 }: {
   id: string;
-  options: SlashCommand[];
+  options: SlashChoice[];
   active: number;
-  onPick: (command: SlashCommand) => void;
+  onPick: (command: SlashChoice) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const selected = options[active]?.name;

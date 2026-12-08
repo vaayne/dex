@@ -73,13 +73,13 @@ VALUES (1, 'cli', 'host', 'confirmed', 1, 42, 2, '[]', '{"used":3,"size":10}');
 	if _, err := provider.UpTo(ctx, after); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('sessions') WHERE name = 'acp_mode'`)
+	assertTaskBoardRows(t, conn, `SELECT acp_mode FROM sessions`, "plan")
 	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('acp_bindings') WHERE name IN ('protocol_version', 'commands_json')`)
 	assertTaskBoardRows(t, conn, `SELECT json_array(external_id, seen_input, json(usage_json)) FROM acp_bindings`, `["confirmed",42,{"used":3,"size":10}]`)
 	if _, err := provider.DownTo(ctx, before); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, `SELECT acp_mode FROM sessions`, "")
+	assertTaskBoardRows(t, conn, `SELECT acp_mode FROM sessions`, "plan")
 	assertTaskBoardRows(t, conn, `SELECT json_array(external_id, seen_input, json(usage_json), protocol_version, commands_json) FROM acp_bindings`, `["confirmed",42,{"used":3,"size":10},0,""]`)
 	assertTaskBoardRows(t, conn, `SELECT * FROM pragma_foreign_key_check`)
 }

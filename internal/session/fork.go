@@ -156,7 +156,7 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	}
 	fork, err := q.CreateFork(ctx, sqlc.CreateForkParams{
 		BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
-		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, Cwd: cwd, RunnerID: runnerID,
+		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, AcpMode: conv.AcpMode, Cwd: cwd, RunnerID: runnerID,
 		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
 		CreatedAt: s.now().UnixMilli(),
 	})

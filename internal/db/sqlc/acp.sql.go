@@ -139,6 +139,15 @@ func (q *Queries) GetAcpBinding(ctx context.Context, sessionID int64) (AcpBindin
 	return i, err
 }
 
+const releaseAcpAttempt = `-- name: ReleaseAcpAttempt :exec
+DELETE FROM acp_attempts WHERE submission_id = ? AND answer IS NULL AND failure IS NULL
+`
+
+func (q *Queries) ReleaseAcpAttempt(ctx context.Context, submissionID string) error {
+	_, err := q.db.ExecContext(ctx, releaseAcpAttempt, submissionID)
+	return err
+}
+
 const replaceAcpSession = `-- name: ReplaceAcpSession :execrows
 UPDATE acp_bindings SET external_id = NULL, seen_input = 0, creation_started = 0,
     usage_json = '', instructions_hash = ''

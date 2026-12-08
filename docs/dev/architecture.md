@@ -218,7 +218,9 @@ closes its SSE stream. The browser reconnects for a new snapshot.
 Shell opens `GET /api/events/stream` for Bot, Session, Board, Automation, and
 Artifact queries. Services publish topic hints after control database commits
 or after file and channel runtime changes. The in-memory broker combines hints
-for each client and does not wait for a client to read them.
+for each client and does not wait for a client to read them. ACP mode lists,
+command lists, and the negotiated Steer capability stay in the model catalog.
+When they change, Dex publishes a Settings topic without a database write.
 
 The stream has no event IDs or replay. On each `ready` event, Web refreshes all
 covered queries to recover changes made while disconnected. Native transcript

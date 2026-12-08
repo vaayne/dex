@@ -83,6 +83,13 @@ func providerView(p settings.Provider) api.Provider {
 	}
 	if p.API == "acp" {
 		out.AutoApprove = new(p.AutoApprove)
+		out.AcpCanSteer = new(p.ACPCanSteer)
+		if len(p.ACPModes) != 0 {
+			out.AcpModes = &p.ACPModes
+		}
+		if len(p.ACPCommands) != 0 {
+			out.AcpCommands = &p.ACPCommands
+		}
 	}
 	return out
 }

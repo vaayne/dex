@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -100,6 +102,57 @@ func (s *Service) waitAcpTurn(ctx context.Context, ref engine.Ref) (func(), erro
 	return nil, ctx.Err()
 }
 
+type acpSteer struct {
+	target engine.AcpTarget
+	send   engine.AcpSteer
+}
+
+// steerAcp offers a queued input to the active CLI prompt. The input stays in the native queue
+// and runs as its own turn unless the CLI inserts it first.
+func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64, id string, input engine.Input, text string) {
+	value, ok := s.acpSteers.Load(ref)
+	if !ok {
+		return
+	}
+	active := value.(acpSteer) //nolint:forcetypeassert // This map stores acpSteer only.
+	if t := active.target; t.Model != input.Model || t.RunnerID != input.RunnerID || t.Cwd != input.Cwd ||
+		t.ThinkingLevel != input.ThinkingLevel || t.Mode != input.AcpMode || t.Instructions != input.Instructions {
+		return
+	}
+	if !s.acpTurnIsNext(ctx, sessionID, id) {
+		return
+	}
+	if err := active.send(id, text, func() error {
+		if err := s.checkAdmission(ctx, id); err != nil {
+			return err
+		}
+		return s.q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id})
+	}); err != nil {
+		receiptTrace(sessionID, id).WarnContext(ctx, "steer ACP turn", "err", err)
+	}
+}
+
+// The delivery gate orders this check with admission. Older pending receipts with
+// an ACP attempt already belong to a CLI turn; unclaimed inputs still wait in order.
+func (s *Service) acpTurnIsNext(ctx context.Context, sessionID int64, id string) bool {
+	if s.sessionGate(sessionID).acpBlocked.Load() {
+		return false
+	}
+	pending, err := s.q.ListPendingSubmissions(ctx, sessionID)
+	if err != nil {
+		return false
+	}
+	for _, prior := range pending {
+		if prior.ID == id {
+			return true
+		}
+		if _, err := s.q.GetAcpAttempt(ctx, prior.ID); err != nil {
+			return false
+		}
+	}
+	return false
+}
+
 // RunAcpTurn claims an admitted input before the CLI can see it. A claim without
 // a result means Dex cannot tell whether a prompt ran, so it must never replay it.
 func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (answer, failure string) {
@@ -124,9 +177,10 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
-	source := engine.TaskContext{
+	var source atomic.Pointer[engine.TaskContext]
+	source.Store(&engine.TaskContext{
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
-	}
+	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
 	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
@@ -140,7 +194,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 			input.Origin = turn.origin
 			input.Cwd = request.Target.Cwd
 			hooks.Revoke, err = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
-				func() engine.TaskContext { return source }, &turn.pin)
+				func() engine.TaskContext { return *source.Load() }, &turn.pin)
 			defer hooks.Revoke()
 		}
 		if err != nil && ctx.Err() == nil {
@@ -162,6 +216,11 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	hooks.SetInput = func(ctx context.Context, input int64) error {
 		return acpWrite(s.q.SetAcpSeenInput(ctx, sqlc.SetAcpSeenInputParams{SessionID: sessionID, SeenInput: input}))
+	}
+	hooks.OnRuntime = func(canSteer bool, modes []engine.ACPMode, commands []engine.ACPCommand) {
+		if s.engine.Catalog.UpdateACPRuntime(request.Target.Model.Provider, canSteer, modes, commands) {
+			s.Changes.Publish(change.TopicSettings)
+		}
 	}
 	report := turn.report
 	hooks.ReplaceSession = func(ctx context.Context, externalID string) error {
@@ -188,6 +247,39 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 			SessionID: sessionID, InstructionsHash: hash,
 		})); err != nil {
 			hooks.Log.WarnContext(write, "save ACP instructions record", "err", err)
+		}
+	}
+	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
+	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) && stream.Next != nil {
+		target := *request.Target
+		hooks.OnSteerable = func(send engine.AcpSteer) {
+			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
+		}
+		defer s.acpSteers.Delete(request.Ref)
+	}
+	hooks.OnInserted = func(next, answer string) {
+		prevID := id
+		prior := *source.Load()
+		prior.SourceRequestID, prior.RunInputIDs = next, append(slices.Clone(prior.RunInputIDs), next)
+		source.Store(&prior)
+		id = next
+		if err := acpWrite(s.q.FinishAcpAttempt(ctx, sqlc.FinishAcpAttemptParams{
+			SubmissionID: prevID, Answer: sql.NullString{String: answer, Valid: true},
+		})); err != nil {
+			receiptTrace(sessionID, prevID).WarnContext(ctx, "save ACP outcome", "err", err)
+		}
+		receiptTrace(sessionID, id).InfoContext(ctx, "ACP steer inserted")
+		if placed, ok := stream.Next(next); ok {
+			// The CLI has the input even if Stop comes now.
+			if err := hooks.SetInput(context.WithoutCancel(ctx), placed.InputID); err != nil {
+				receiptTrace(sessionID, id).WarnContext(ctx, "save ACP input", "err", err)
+			}
+		}
+	}
+	hooks.OnRejected = func(id string) {
+		// The CLI did not insert the input, so it can run as its own turn.
+		if err := s.q.ReleaseAcpAttempt(context.WithoutCancel(ctx), id); err != nil {
+			receiptTrace(sessionID, id).WarnContext(ctx, "release ACP input", "err", err)
 		}
 	}
 	answer, failure = s.engine.PromptAcp(ctx, turn.pin, turn.prompt, stream, hooks)
@@ -285,7 +377,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
 	pin.RunnerID = target.RunnerID
-	pin.ModelID, pin.ThinkingLevel = target.Model.ModelID, target.ThinkingLevel
+	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions
 	turn.pin = pin
 
