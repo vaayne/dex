@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -146,7 +147,7 @@ func assertMacTitleBar(t *testing.T, app *nsgotest.App, style core.TitleBarStyle
 func TestUserGetsMergedMacChromeOnlyForCompatibleRemoteWorkspace(t *testing.T) {
 	t.Parallel()
 	app := startMacRemoteWorkspace(t, nil)
-	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	assertMacTitleBar(t, app, desktop.TitleBarSystem, 0)
 	if !slices.ContainsFunc(app.Window, func(w nsgotest.WindowRequest) bool {
 		return w.Action == nsgotest.WindowSetMaterial && w.Material == core.WindowMaterialSidebar
 	}) {
@@ -154,7 +155,7 @@ func TestUserGetsMergedMacChromeOnlyForCompatibleRemoteWorkspace(t *testing.T) {
 	}
 	const web = "id:dex-workspace"
 	app.Emit(web, "hostMessage", `{"op":"ready","commands":true}`)
-	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	assertMacTitleBar(t, app, desktop.TitleBarSystem, 0)
 	app.Emit(web, "hostMessage", `{"op":"ready","commands":true,"chrome":true}`)
 	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
 
@@ -185,11 +186,11 @@ func TestUserGetsMergedMacChromeOnlyForCompatibleRemoteWorkspace(t *testing.T) {
 	app.SetEnvironment(mac)
 	assertInset(macTitleBarState{Merged: true, Material: true})
 	app.Emit(web, "hostMessage", `{"op":"unready"}`)
-	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	assertMacTitleBar(t, app, desktop.TitleBarSystem, 0)
 	app.Emit(web, "hostMessage", `{"op":"ready","chrome":true}`)
 	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
 	app.Emit(web, "hostReset", nil)
-	assertMacTitleBar(t, app, core.TitleBarDefault, 0)
+	assertMacTitleBar(t, app, desktop.TitleBarSystem, 0)
 
 	app.ChooseMenu("Dex", "Switch Workspace…")
 	assertMacTitleBar(t, app, core.TitleBarHidden, 48)

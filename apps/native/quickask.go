@@ -81,7 +81,7 @@ func quickAskNotice(cx *core.Scope, title, detail func(*core.Scope) string, open
 	}}
 }
 
-var quickAskCenter = core.Style{FlexGrow: 1, FlexShrink: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24), Gap: 16}
+var quickAskCenter = core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24), Gap: 16}
 
 func quickAskIntro(cx *core.Scope, title, detail func(*core.Scope) string) core.Node {
 	muted := ui.Colored(ui.ColorsOf(cx).Muted)
@@ -92,7 +92,7 @@ func quickAskIntro(cx *core.Scope, title, detail func(*core.Scope) string) core.
 }
 
 func quickAskLine(cx *core.Scope) core.Node {
-	return core.View{Style: core.Style{Height: core.Pt(0.5), FlexShrink: 0}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Border} }}
+	return core.View{Style: core.Style{Height: core.Pt(0.5), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Border} }}
 }
 
 func quickAskHeader(cx *core.Scope, bot, open core.Node) core.Node {
