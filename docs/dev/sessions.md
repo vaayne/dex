@@ -196,8 +196,11 @@ require an API model. The Runner of a started Session cannot change.
 Type `/` to see Dex commands and commands that the CLI reports. Dex owns
 `/clear` and `/new`. Other slash text goes to the CLI as a message. Dex keeps
 its case and trims spaces at the start and end. The CLI can have its own
-`/compact` command. If Dex needs to send earlier messages, send a normal
-message first, then run the CLI command.
+`/compact` command. If the CLI does not advertise it, the Web composer suggests
+`/clear` or switching to an API model. An advertised `/compact` goes to the CLI;
+Dex does not use its own compact endpoint or replace the CLI session. Dex reads
+ACP v2 compaction status separately from token usage. If Dex needs to send
+earlier messages, send a normal message first, then run the CLI command.
 
 If the CLI reports context use, the composer shows the used and total tokens
 and the cost, if available. Dex saves the latest use, cost, commands, and
@@ -229,6 +232,16 @@ insert the prompt. On ACP v1, Dex reports that the CLI returned an error and
 that earlier work may have changed the project. Dex reports an unknown outcome
 if the connection ends before it can confirm the result.
 
+Web **Retry** is available only for the latest failed ACP turn, and only when
+Dex has proof that the input did not execute. This includes setup failures
+before Dex writes the prompt and ACP v2 rejections before the CLI reports any
+work, if Dex restores the earlier input record. An uninserted prompt can still
+run a hook. Dex restores the earlier input record for that rejection but does
+not offer Retry. v1 prompt errors, idle limits, and unknown outcomes also do
+not qualify. Retry sends the original message and attachments as a new
+submission. While a send lacks transport confirmation, **Try again** keeps
+the same submission ID. ACP does not support **Continue**.
+
 Dex stops a turn if the CLI sends no output line for 30 minutes. An active
 turn has no total time limit. On Stop or at the idle limit, Dex revokes access
 to its MCP tools at once. If Dex sent a prompt, it sends `session/cancel` and
@@ -236,6 +249,8 @@ gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
 
+The Web composer offers **Steer** for ACP v2. It uses the bound CLI version,
+or model discovery if the session has no binding. ACP v1 uses **Queue**.
 A Web message with mode `steer` can join an active ACP v2 turn. Dex puts the
 message in the native follow-up queue and also sends it to the CLI with
 `session/prompt`. When the CLI inserts the message, Dex ends the current
@@ -249,7 +264,8 @@ it to the CLI.
 These messages stay in the queue: messages to ACP v1 CLIs, child Sessions, and
 turns that did not start from Web, slash commands, and messages with a
 different model, mode, or project. A message also waits if another message is
-in the queue or if the CLI did not start its work. If the CLI changes away
+waiting in the native follow-up slot or durable queue, or if the CLI did not
+start its work. If the CLI changes away
 from the requested model or mode during a turn, later messages wait in the
 queue until that turn ends. Claude can move a running
 command to the background when it gets the message. The command ends with the

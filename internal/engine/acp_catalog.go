@@ -58,6 +58,11 @@ type acpDiscovery struct {
 	commands []ACPCommand
 }
 
+// ACPProtocolVersion returns the version found by discovery, or zero if not known.
+func (c *Catalog) ACPProtocolVersion(providerID string) int {
+	return c.acpDiscovery(providerID).protocolVersion
+}
+
 // ACPModes returns the modes from the current provider's completed discovery.
 func (c *Catalog) ACPModes(providerID string) []ACPMode {
 	return slices.Clone(c.acpDiscovery(providerID).modes)

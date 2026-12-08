@@ -8,6 +8,56 @@ import (
 	"testing"
 )
 
+func TestUserReceivesAcpCompactionUpdatesSeparatelyFromUsage(t *testing.T) {
+	t.Parallel()
+	a, pin := newACPFixture(t)
+	fixture := strings.Replace(acpFixture, `        *'"text":"tool-content-patch"'*)`, `        *'"text":"compact"'*)
+          update '{"sessionUpdate":"usage_update","used":10,"size":100}'
+          update '{"sessionUpdate":"compaction_update","compactionId":"compaction","status":"in_progress","used":50,"size":500}'
+          update '{"sessionUpdate":"compaction_update","compactionId":"compaction","status":"failed","error":"No room"}'
+          update '{"sessionUpdate":"compaction_update","compactionId":"next","status":"cancelled"}'
+          update '{"sessionUpdate":"compaction_update","compactionId":"last","status":"completed"}' ;;
+        *'"text":"tool-content-patch"'*)`, 1)
+	if err := os.WriteFile(pin.Command, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var usage []int64
+	var states []string
+	hooks := fixtureAcpHooks(&pin)
+	hooks.OnMetadata = func(update AcpMetadata) {
+		if update.Usage != nil {
+			usage = append(usage, update.Usage.Used)
+		}
+	}
+	stream := AcpStream{OnCompaction: func(update AcpCompactionUpdate) {
+		state := update.ID + ":" + update.Status
+		if update.Error != nil {
+			state += ":" + *update.Error
+		}
+		states = append(states, state)
+	}}
+	_, failure := a.PromptAcp(t.Context(), pin, AcpPrompt{Handoff: func() string { return "compact" }}, stream, hooks)
+	want := []string{"compaction:in_progress", "compaction:failed:No room", "next:cancelled", "last:completed"}
+	if failure != "" || !slices.Equal(states, want) || !slices.Equal(usage, []int64{10}) {
+		t.Fatalf("compaction updates = %v, usage = %v, failure = %q", states, usage, failure)
+	}
+}
+
+func TestUserSeesAcpFailureWithAStructuredStopError(t *testing.T) {
+	t.Parallel()
+	a, pin := newACPFixture(t)
+	fixture := strings.Replace(acpFixture, `        *'"text":"max-tokens"'*)`, `        *'"text":"structured-error"'*)
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"error","background":[],"error":{"code":-32603,"message":"Model failed"}}'
+          exit 0 ;;
+        *'"text":"max-tokens"'*)`, 1)
+	if err := os.WriteFile(pin.Command, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, failure := runACPFixture(t, a, &pin, "structured-error"); failure != `The ACP turn ended with stop reason "error".` {
+		t.Fatalf("the accepted prompt ended with idle/error, got %q", failure)
+	}
+}
+
 func TestUserNegotiatesAcpPromptCapabilities(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

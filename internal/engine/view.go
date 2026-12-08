@@ -40,10 +40,11 @@ type Item struct {
 	Usage      *Usage         `json:"usage,omitzero"`
 	Reason     string         `json:"reason,omitempty"`
 	Aborted    bool           `json:"aborted,omitzero"`
-	// Failure is the reason of the newest failed run, on the error item that ends it. A client
-	// can continue that run.
-	Failure  string `json:"failure,omitempty"`
-	Boundary string `json:"boundary,omitempty"`
+	// Failure is the reason of a failed run. Retryable is set only for ACP errors.
+	Failure      string `json:"failure,omitempty"`
+	Retryable    *bool  `json:"retryable,omitzero"`
+	RetryInputID string `json:"retryInputId,omitempty"`
+	Boundary     string `json:"boundary,omitempty"`
 	// Truncated marks a tool output or a thought that brief left out. Detail returns all of it.
 	Truncated bool `json:"truncated,omitzero"`
 }
@@ -330,12 +331,14 @@ func (p projection) render() []Item {
 	items := []Item{}
 	seen := map[string]bool{}
 	runError := -1
+	var acpInput bool
 	for index, e := range entries {
 		key := fmt.Sprintf("e%d", e.Id)
 		var rendered []Item
 		m := metadata(e.Data)
 		switch e.Kind {
 		case "pi.reset", "pi.compaction":
+			acpInput = false
 			at := int64(0)
 			if obj, ok := e.Data.(durable.JsonObject); ok && obj != nil {
 				v, _ := obj.Get("at")
@@ -378,6 +381,7 @@ func (p projection) render() []Item {
 			switch msg := e.Model[0].(type) {
 			case ai.UserMessage:
 				if isDexInputEntry(e.Kind) || e.Kind == "pi.user" {
+					acpInput = m.ACP != nil
 					m.Kind = inputKindForEntry(e.Kind, m)
 					rendered = []Item{inputItem(m, key, msg.Timestamp, userText(msg.Content))}
 				}
@@ -398,6 +402,9 @@ func (p projection) render() []Item {
 		if runError >= 0 && runError == len(items)-1 {
 			items[runError].Failure = string(f.Reason)
 		} else if item, ok := failureItem(*f); ok {
+			if acpInput {
+				item.Retryable = new(false)
+			}
 			items = append(items, item)
 		}
 	}
@@ -563,7 +570,15 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 	}
 	switch m.StopReason {
 	case ai.StopReasonError:
-		out = append(out, Item{Kind: "error", ID: key + ":error", Reason: cmp.Or(m.ErrorMessage, "The model returned an error.")})
+		item := Item{Kind: "error", ID: key + ":error", Reason: cmp.Or(m.ErrorMessage, "The model returned an error.")}
+		if m.API == "acp" {
+			item.Retryable = new(m.RawStopReason == acpPreInsertion && m.ResponseID != "")
+			if *item.Retryable {
+				item.Failure = string(harness.RunModelError)
+				item.RetryInputID = m.ResponseID
+			}
+		}
+		out = append(out, item)
 	case ai.StopReasonAborted:
 		out = append(out, Item{Kind: "error", ID: key + ":error", Reason: "Stopped.", Aborted: true})
 	case ai.StopReasonPending, ai.StopReasonStop, ai.StopReasonLength, ai.StopReasonToolUse, ai.StopReasonDeferred:

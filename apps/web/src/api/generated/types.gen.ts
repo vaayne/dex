@@ -564,6 +564,10 @@ export type Session = {
      */
     busy: boolean;
     /**
+     * True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
+     */
+    acpCanSteer?: boolean;
+    /**
      * The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
      */
     acpHandoff?: boolean;
@@ -1187,10 +1191,18 @@ export type ErrorItem = {
      */
     aborted?: boolean;
     /**
-     * The reason of the newest failed run, on the error item that ends it, such as aborted, model_error, no_model or nothing_to_answer. POST .../continue runs such a run again, except for nothing_to_answer.
+     * The reason of the newest failed run, on the error item that ends it, such as aborted, model_error, no_model or nothing_to_answer. For an API model, POST .../continue runs the newest failed run again, except for nothing_to_answer.
      *
      */
     failure?: string;
+    /**
+     * Set on ACP errors. True only when Dex confirmed that the Web input did not execute in the CLI.
+     */
+    retryable?: boolean;
+    /**
+     * ID of the original Web input to resend as a new submission when retryable is true.
+     */
+    retryInputId?: string;
 };
 
 export type Usage = {

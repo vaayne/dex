@@ -4,7 +4,7 @@ import { checkSession } from "./session";
 
 const queries = new Map([
   ["bots", ["listBots"]],
-  ["sessions", ["listSessions"]],
+  ["sessions", ["listSessions", "getSession"]],
   ["board", ["getBoardAttention", "listHeldEvents", "listTasks", "getTask", "listTaskExecutions"]],
   ["automations", ["listAutomationResults", "listAutomations", "listAutomationRuns"]],
   ["artifacts", ["listArtifacts"]],
