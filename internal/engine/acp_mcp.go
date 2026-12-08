@@ -15,9 +15,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 	"uuid"
 
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
+	durableenv "github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/MichaelKinsy/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/recally-io/dex/internal/acpproc"
@@ -55,6 +58,83 @@ func (tools AcpTools) Expose(native *durable.ToolRegistration, tool ContextJSONT
 // AcpNative registers a shared implementation and opts it in to ACP.
 func (t ContextJSONTool) AcpNative(botID string, tools AcpTools, readOnly bool) *durable.ToolRegistration {
 	return tools.Expose(t.Native(botID), t, readOnly)
+}
+
+// The shared file tools use Env for file operations. PiG asks for Agent only
+// when it detects an image. ACP file reads cannot send images.
+type acpFileToolAPI struct{ memoryToolAPI }
+
+func (acpFileToolAPI) Agent(context.Context) (durable.Agent, error) {
+	return durable.Agent{}, errors.New("ACP file tools cannot read images; use a UTF-8 text file")
+}
+
+// Check the opened file before PiG decodes it with replacement characters.
+// Use the same reader so this check and the read see the same file.
+func (e confinedFileEnv) OpenBinaryReader(ctx context.Context, path string, opts *durableenv.OpenBinaryReaderOptions) (durableenv.BinaryReader, error) {
+	reader, err := e.ExecutionEnv.OpenBinaryReader(ctx, path, opts)
+	if _, acp := AcpProjectForTool(ctx); err != nil || !acp {
+		return reader, err
+	}
+	if err := checkAcpTextPrefix(ctx, reader); err != nil {
+		_ = reader.Close(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return reader, nil
+}
+
+func checkAcpTextPrefix(ctx context.Context, reader durableenv.BinaryReader) error {
+	const limit = 4 << 10
+	prefix, err := reader.Read(ctx, 0, limit+1)
+	if err != nil {
+		return err
+	}
+	clipped := len(prefix) > limit
+	prefix = prefix[:min(len(prefix), limit)]
+	for len(prefix) > 0 {
+		if clipped && !utf8.FullRune(prefix) {
+			break // The prefix can end in the middle of a valid character.
+		}
+		r, size := utf8.DecodeRune(prefix)
+		if r == 0 || r == utf8.RuneError && size == 1 {
+			return errors.New("ACP file tools cannot read images or binary files; use a UTF-8 text file")
+		}
+		prefix = prefix[size:]
+	}
+	return nil
+}
+
+// acpFileTool runs the same confined operation that native tools use.
+func acpFileTool(native *durable.ToolRegistration, envFor func(context.Context) (durableenv.ExecutionEnv, error)) ContextJSONTool {
+	return newContextTextTool(native.Name, native.Description, native.Parameters, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
+		var env durableenv.ExecutionEnv
+		if envFor != nil {
+			var err error
+			env, err = envFor(ctx)
+			if err != nil {
+				return "", err
+			}
+		}
+		result, err := native.Execute(ctx, args, acpFileToolAPI{memoryToolAPI{env: env}})
+		if err != nil {
+			return "", err
+		}
+		parts := make([]string, 0, len(result.Output)+len(result.Diagnostics))
+		for _, content := range result.Output {
+			text, ok := content.(ai.TextContent)
+			if !ok {
+				return "", errors.New("ACP file tools require a text result")
+			}
+			parts = append(parts, text.Text)
+		}
+		for _, note := range result.Diagnostics {
+			parts = append(parts, note.Message)
+		}
+		text := strings.Join(parts, "\n")
+		if isToolError(result) {
+			return "", errors.New(text)
+		}
+		return text, nil
+	})
 }
 
 type acpMCPTool struct {

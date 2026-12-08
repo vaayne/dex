@@ -459,9 +459,6 @@ func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harne
 				}
 			}
 		}
-		if input.ACP {
-			return
-		}
 		// A failed or aborted execution may have changed host files too.
 		if _, err := a.memory.Commit(settlementCtx, "Update memory from "+input.Source); err != nil {
 			slog.Error("commit bot memory", "agent", ref.BotID, "error", err)

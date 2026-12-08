@@ -49,6 +49,35 @@ func TestUserMemoryRecoversChangesAndRefreshesPrompt(t *testing.T) {
 		t.Fatalf("empty commit: %v %v", changed, err)
 	}
 }
+func TestUserMemoryKeepsCaseVariantPrivatePathsScoped(t *testing.T) {
+	t.Parallel()
+	repo := newMemoryRepo(t.TempDir(), nil)
+	const own = "AgEnTs/MINE/note.md"
+	const other = "AgEnTs/OTHER/note.md"
+	const metadata = "topic/.GiT/metadata"
+	for _, rel := range []string{own, other, metadata} {
+		file := filepath.Join(repo.Dir, rel)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("matching note"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := repo.searchFiles("mine", "matching", "", false, 0)
+	if err != nil || got != own+":1: matching note" {
+		t.Errorf("memory search = %q, %v", got, err)
+	}
+	for _, rel := range []string{other, metadata} {
+		if got, err := repo.confineFile("mine", rel, false); err == nil {
+			t.Errorf("private path accepted: %q", got)
+		}
+	}
+	if got, err := repo.confineFile("mine", own, false); err != nil || got != own {
+		t.Errorf("own path = %q, %v", got, err)
+	}
+}
+
 func TestUserMemoryCreatesNestedRepository(t *testing.T) {
 	t.Parallel()
 	root := newMemoryRepo(t.TempDir(), nil)

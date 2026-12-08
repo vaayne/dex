@@ -183,11 +183,14 @@ func (m *memoryRepo) tools(botID string, acpTools AcpTools) []*durable.ToolRegis
 			return m.searchFiles(botID, args.Query, args.Path, args.CaseSensitive, args.MaxResults)
 		})
 	native := search.native(func(context.Context, durable.ToolExecutionApi) (TaskContext, error) { return TaskContext{}, nil })
+	read := m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe)
+	write := m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe)
+	edit := m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe)
 	return []*durable.ToolRegistration{
 		acpTools.Expose(native, search, true),
-		m.wrapFileTool(tools.CreateReadTool(nil), "memory_read", "Read a file inside dex's long-term memory folder using a memory-relative path such as MEMORY.md, projects/foo.md, or agents/<botId>/MEMORY.md.", botID, false, durable.ReplaySafe),
-		m.wrapFileTool(tools.CreateWriteTool(), "memory_write", "Write a file inside dex's long-term memory folder, creating parent directories as needed. Cannot write inside .git, symlinks, or other bots' folders.", botID, true, durable.ReplayUnsafe),
-		m.wrapFileTool(tools.CreateEditTool(), "memory_edit", "Edit an existing file inside dex's long-term memory folder using exact, non-overlapping replacements.", botID, false, durable.ReplayUnsafe),
+		acpTools.Expose(read, acpFileTool(read, nil), true),
+		acpTools.Expose(write, acpFileTool(write, nil), false),
+		acpTools.Expose(edit, acpFileTool(edit, nil), false),
 	}
 }
 
@@ -211,7 +214,8 @@ func (m *memoryRepo) wrapFileTool(base *durable.ToolRegistration, name, desc, bo
 			cloned := maps.Clone(args)
 			cloned["path"] = rel
 			env := envnode.NewNodeExecutionEnv(envnode.NodeExecutionEnvOptions{Cwd: m.Dir})
-			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionApi: api, env: env})
+			absolute := filepath.Join(m.Dir, filepath.FromSlash(rel))
+			return base.Execute(ctx, cloned, memoryToolAPI{ToolExecutionApi: api, env: confinedFileEnv{env, absolute}})
 		},
 	}
 }
@@ -280,23 +284,29 @@ func resolveMemoryRelPath(botID, raw string, allowRoot bool) (string, error) {
 		return "", fmt.Errorf("memory path %q escapes the memory directory", raw)
 	}
 	for part := range strings.SplitSeq(clean, "/") {
-		if part == ".git" {
+		if strings.EqualFold(part, ".git") {
 			return "", errors.New("access to .git inside memory is forbidden")
 		}
 	}
-	if clean == "agents" {
-		if allowRoot {
-			return "agents/" + botID, nil
+	if owner, scoped := memoryAgentOwner(clean); scoped {
+		if owner == "" {
+			if allowRoot {
+				return clean + "/" + botID, nil
+			}
+			return "", errors.New("agents path must target your own bot directory")
 		}
-		return "", errors.New("agents path must target your own bot directory")
-	}
-	if rest, ok := strings.CutPrefix(clean, "agents/"); ok {
-		owner, _, _ := strings.Cut(rest, "/")
-		if owner != botID {
+		if !strings.EqualFold(owner, botID) {
 			return "", fmt.Errorf("access to agents/%s is forbidden for bot %s", owner, botID)
 		}
 	}
 	return clean, nil
+}
+
+// Apply the same private-folder rule to explicit paths and paths found by search.
+func memoryAgentOwner(rel string) (owner string, scoped bool) {
+	first, rest, _ := strings.Cut(rel, "/")
+	owner, _, _ = strings.Cut(rest, "/")
+	return owner, strings.EqualFold(first, "agents")
 }
 
 func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive bool, maxResults int) (string, error) {
@@ -317,7 +327,7 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 
 	if start != "." {
 		info, err := root.Lstat(filepath.FromSlash(start))
-		if errors.Is(err, os.ErrNotExist) && strings.HasPrefix(strings.TrimSpace(relPath), "agents") {
+		if _, scoped := memoryAgentOwner(start); errors.Is(err, os.ErrNotExist) && scoped {
 			return "No matches found.", nil
 		}
 		if err != nil {
@@ -338,19 +348,17 @@ func (m *memoryRepo) searchFiles(botID, query, relPath string, caseSensitive boo
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.Name() == ".git" || d.Type()&os.ModeSymlink != 0 {
+		if strings.EqualFold(d.Name(), ".git") || d.Type()&os.ModeSymlink != 0 {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if rest, ok := strings.CutPrefix(rel, "agents/"); ok {
-			if owner, _, _ := strings.Cut(rest, "/"); owner != botID {
-				if d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
+		if owner, scoped := memoryAgentOwner(rel); scoped && owner != "" && !strings.EqualFold(owner, botID) {
+			if d.IsDir() {
+				return fs.SkipDir
 			}
+			return nil
 		}
 		if d.IsDir() {
 			return nil
