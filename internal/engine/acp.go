@@ -282,6 +282,9 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 
 const acpToolNamespace = "dex.acp_tool"
 
+// acpDexToolPrefix starts the name that Claude reports for a tool of the dex MCP server.
+const acpDexToolPrefix = "mcp__dex__"
+
 type acpResponse struct {
 	stream   *ai.AssistantMessageEventStream
 	msg      ai.AssistantMessage
@@ -386,6 +389,7 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 	name, _ := args["name"].(string)
 	kind, _ := args["kind"].(string)
 	// The prefix keeps CLI labels out of the UI's Dex tool special cases.
+	// The transcript shows calls to the dex MCP server under their Dex names.
 	call.Name = "ACP: " + cmp.Or(title, name, kind, "tool")
 	r.msg.Content[index] = call
 	// ACP sends whole tool fields, not JSON argument deltas. PiG assigns the

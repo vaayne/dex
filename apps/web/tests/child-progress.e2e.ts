@@ -49,7 +49,6 @@ test("keeps live child progress in one card through reload and a narrow-screen r
   const panel = screen.getByRole("complementary", "Child session");
   const view = card.getByRole("button", "View session", { exact: true });
   const first = card.getByText(reports[0], { exact: true });
-  const result = screen.getByRole("region", `Session result: ${title}`);
 
   try {
     await browser.setViewport({ width: 1280, height: 800 });
@@ -73,7 +72,8 @@ test("keeps live child progress in one card through reload and a narrow-screen r
     await writeFile(release, "done");
     await expect(card.getByText("4 progress reports", { exact: true })).toBeVisible();
     await expect(card.getByText(reports[3], { exact: true })).toBeVisible();
-    await expect(result.getByText(`${title} completed`, { exact: true })).toBeVisible();
+    await expect(card.getByText("Idle", { exact: true })).toBeVisible();
+    await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(0);
     await expect(card).toHaveCount(1);
     await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
     await expect(screen.getByText(`${title} replied`, { exact: true })).toHaveCount(0);
@@ -170,7 +170,7 @@ test("keeps live child progress in one card through reload and a narrow-screen r
     await expect(screen.getByText(concludingText, { exact: true })).toBeVisible();
     await expect(screen.getByText(concludingText, { exact: true })).toHaveCount(1);
     await expect(card.getByText("Idle", { exact: true })).toBeVisible();
-    await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(1);
+    await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(0);
     await expect(card).toHaveCount(1);
     await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
     await expect(card.getByText(/^Last result:/)).toHaveCount(0);
@@ -194,7 +194,7 @@ test("keeps live child progress in one card through reload and a narrow-screen r
       )
       .toEqual(["Run 1", ...reports, "Run 2", "Rechecked the preview."]);
     await expect(screen.getByText(concludingText, { exact: true })).toHaveCount(1);
-    await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(1);
+    await expect(screen.getByText(`${title} completed`, { exact: true })).toHaveCount(0);
     await expect(card).toHaveCount(1);
     await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
 

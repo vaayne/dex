@@ -499,6 +499,10 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 			item.ID = b.ID
 			item.Name = b.Name
 			if m.API == "acp" && b.Namespace == acpToolNamespace {
+				// A CLI can put any text in the title. Only the tool name identifies a Dex tool.
+				if name, _ := b.Arguments["name"].(string); strings.HasPrefix(name, acpDexToolPrefix) {
+					item.Name = strings.TrimPrefix(name, acpDexToolPrefix)
+				}
 				item.Status = "error"
 				switch b.Arguments["status"] {
 				case "completed":

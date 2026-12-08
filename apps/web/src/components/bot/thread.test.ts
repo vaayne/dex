@@ -167,7 +167,7 @@ test("user sees a failed dispatch with its reason and no thread", async () => {
   expect(html).not.toContain("<a ");
 });
 
-test("user sees a result as one line without the answer", async () => {
+test("user sees a failed result as one line and no line for a completed child", async () => {
   const client = seeded();
 
   client.setQueryData(listSessionsOptions({ path: { botId: "default" } }).queryKey, {
@@ -192,7 +192,7 @@ test("user sees a result as one line without the answer", async () => {
     client,
   );
 
-  expect(html).toContain("Check logs</span> completed");
+  expect(html).not.toContain("Check logs</span> completed");
   expect(html).toContain("Build</span> failed: model down");
   expect(html.match(/View session/g)).toHaveLength(2);
   expect(html).toContain('href="/b/coder/s/7"');
@@ -315,12 +315,12 @@ test("user sees terminal Monitor output and notifications without the redundant 
   expect(html).toContain("The check finished.");
   expect(html).toContain('aria-label="Notification"');
   expect(html).toContain("Monitor notification");
-  expect(html).toContain("Internal trace (silent)");
+  expect(html).toContain("Monitor · internal trace</summary>");
   expect(html).toContain("Monitor</span> · check changed");
   expect(html).toContain("Monitor</span> · terminal check: Check failed");
   expect(html).toContain("Build</span> · terminal check");
   expect(html.indexOf("The check finished.")).toBeLessThan(html.indexOf("Monitor notification"));
-  expect(html.indexOf("Monitor notification")).toBeLessThan(html.indexOf("Internal trace (silent)"));
+  expect(html.indexOf("Monitor notification")).toBeLessThan(html.indexOf("Monitor · internal trace"));
   expect(html).not.toContain("Monitor</span> · terminal check</h3>");
 });
 
@@ -394,7 +394,7 @@ test("user sees exited Process output without the exited wake heading, while abn
   expect(html).toContain("Baseline captured.");
   expect(html).toContain('aria-label="Notification"');
   expect(html).toContain("Process notification");
-  expect(html).toContain("Internal trace (silent)");
+  expect(html).toContain("Trace build · internal trace</summary>");
   expect(html).toContain("Timed out build</span> · timed out: Time limit");
   expect(html).toContain("Stopped build</span> · stopped: Output limit");
   expect(html).toContain("Noticed exit</span> · exited: Extra notice");
@@ -443,10 +443,43 @@ test("user sees a silent dispatch between folded tool traces at its original pos
   expect(html).toMatch(/<details[^>]*>(?:(?!<\/details>).)*Ran a command(?:(?!<\/details>).)*<\/details>/);
   expect(html.indexOf("</details>")).toBeLessThan(card);
   expect(card).toBeLessThan(html.lastIndexOf("<details"));
-  expect(html.lastIndexOf("</details>")).toBeLessThan(html.indexOf("Verify the build</span> completed"));
+  expect(html).not.toContain("Verify the build</span> completed");
   expect(html.match(/View session/g)).toHaveLength(1);
   expect(html).not.toContain("echo before");
   expect(html).not.toContain("echo after");
+});
+
+test("user sees the source of a completed result on its silent trace and above its error", async () => {
+  const result = (id: string): Item => ({
+    kind: "session_result",
+    id,
+    title: "Check logs",
+    childSessionId: 7,
+    status: "done",
+  });
+
+  const transcript = (...items: Item[]) =>
+    render(
+      createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+    );
+
+  const [silent, failed] = await Promise.all([
+    transcript(created("s1", 7, "Check logs"), result("r1"), bash("verify"), {
+      kind: "assistant",
+      id: "blank",
+      text: " \n",
+    }),
+    transcript(created("s1", 7, "Check logs"), result("r1"), {
+      kind: "error",
+      id: "e1",
+      reason: "The provider failed",
+    }),
+  ]);
+
+  expect(silent).toContain("Check logs · internal trace</summary>");
+  expect(silent).not.toContain("Check logs</span> completed");
+  expect(failed).toContain("Check logs</span> completed");
+  expect(failed).toContain("The provider failed");
 });
 
 test("user can open the Board from a Task wake", async () => {
@@ -643,7 +676,7 @@ test("user can open a child introduced by an older report and still sees a later
   expect(html.match(/View session/g)).toHaveLength(1);
   expect(html).toContain("1 report");
   expect(html).not.toContain("1 progress report");
-  expect(html.match(/Publish preview<\/span> completed/g)).toHaveLength(1);
+  expect(html).not.toContain("Publish preview</span> completed");
   expect(html.match(/Preview ready/g)).toHaveLength(1);
   expect(html.indexOf("Preview ready")).toBeLessThan(html.indexOf("Please confirm"));
   expect(html.indexOf("Please confirm")).toBeLessThan(html.indexOf("failed: Publish failed"));

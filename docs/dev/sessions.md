@@ -267,8 +267,14 @@ and `TaskStop`. Otherwise those tools remain available. The CLI process ends
 with the turn. Use Dex `process_start` for background work when Dex tools are
 available. Without Dex tools, do not start background work.
 
-Dex appends the Bot instructions and a note about these limits to the Claude
-Code preset. It does not add project `AGENTS.md` or other Dex prompt sections.
+For calls to the `dex` MCP server, Claude reports the name `mcp__dex__<tool>`.
+The transcript shows these calls as Dex tools, with a card for each child
+Session. It ignores the call title, which can hold any text. A different MCP
+server with the name `dex` gets the same labels.
+
+Dex appends the Bot instructions and a note to the Claude Code preset. The note
+states these limits. With Dex tools, it also asks for one short sentence when a
+session result or a wake has no new information for the user. It does not add project `AGENTS.md` or other Dex prompt sections.
 Dex saves the Bot instructions with the input at admission. Changed
 instructions apply when a new CLI session starts. Resuming an existing CLI
 session does not replace its instructions. Claude keeps its own settings and
@@ -591,10 +597,10 @@ explicit reports but do not say if a report ended its turn. The web puts their
 text in the same list without guessing whether they are final.
 
 Final reports and turn outcomes stay at their positions in the conversation.
-When an explicit final report precedes a successful result for the same child
-turn, the report also serves as the completion marker. The transcript keeps
-both engine events and any parent reply. Failures and alerts keep their own
-markers. In the child transcript, `session_report` remains a "Reported to
+A successful outcome without a report has no marker when the child has a card.
+The transcript keeps the engine event and any parent reply. Failures and alerts
+keep their own markers. A result or wake without a marker shows its title on the
+folded trace. If its turn fails, the marker stays. In the child transcript, `session_report` remains a "Reported to
 parent" tool step and keeps its System Turn trace unfolded. Channels have no
 thread. Child sessions stay absent from dream inputs, and dream input selects
 only ordinary messages.
