@@ -325,7 +325,7 @@ func (c *chatScreen) interactions() core.Node {
 }
 
 func (c *chatScreen) interactionCard(cx *core.Scope, id string, nodes ...core.Node) core.Node {
-	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(280), FlexShrink: core.Shrink(1), Padding: core.Symmetric(6, 12)}, Children: []core.Node{focalCard(cx, id, nodes...)}}
+	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(280), FlexShrink: core.NoShrink, Padding: core.Symmetric(6, 12)}, Children: []core.Node{focalCard(cx, id, nodes...)}}
 }
 
 func (c *chatScreen) composer() core.Node {

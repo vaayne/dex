@@ -96,8 +96,18 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 				},
 			}})
 		}
+		boardBadge := attentionBadge(s.store.attentionCount())
+		var badgeNode core.Node
+		if boardBadge != "" {
+			badgeNode = ui.Badge{Text: boardBadge, Variant: ui.BadgeAccent}
+		}
+		boardItem := ui.SidebarItem{ID: "/board", Text: locales.TabBoard(cx), Content: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+				ui.Icon(lucide.ListTodo, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabBoard(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, badgeNode,
+			},
+		}}
 		return []ui.SidebarSection{bots, {Title: locales.Workspace(cx), Items: []ui.SidebarItem{
-			{ID: "/integrations", Text: locales.TabIntegrations(cx), Icon: lucide.Cable}, {ID: "/settings", Text: locales.TabSettings(cx), Icon: lucide.Settings},
+			boardItem, {ID: "/integrations", Text: locales.TabIntegrations(cx), Icon: lucide.Cable}, {ID: "/settings", Text: locales.TabSettings(cx), Icon: lucide.Settings},
 		}}}
 	}}
 	return ui.SidebarShell{Variant: ui.SidebarShellPlain, TestID: "desktop-shell", Open: open.Get, OnOpenChange: setOpen,
@@ -109,10 +119,6 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			core.Text{Content: locales.TabBots(cx), Role: core.RoleHeader, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, s.createBotButton(cx),
 		}}, side}, SidebarActions: []core.Node{
 			ui.SidebarButton{Text: locales.Search(cx), Icon: lucide.Search, Shortcut: "mod+k", OnPress: func() { s.search.Set(true) }},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-				ui.SidebarButton{Text: locales.TabBoard(cx), Icon: lucide.ListTodo, Selected: func() bool { return active().kind == routeBoard }, OnPress: func() { s.open(nativeRoute{kind: routeBoard}) }},
-				core.Text{ContentFunc: func() string { return attentionBadge(s.store.attentionCount()) }, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Accent)},
-			}},
 		}, SidebarFooter: []core.Node{core.Text{Content: s.workspaceLabel(cx, false), Style: ui.TypeCaption, MaxLines: 1}, ui.SidebarButton{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace}},
 		Header: []core.Node{core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, Style: ui.TypeTitle}},
 		Content: []core.Node{s.routePane(active, func() bool { return true }), s.commandDialog(cx), s.createBotDialog(cx),
