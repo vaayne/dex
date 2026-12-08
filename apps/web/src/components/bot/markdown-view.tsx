@@ -1,4 +1,4 @@
-import { Check, CodeXml, Copy } from "lucide-react";
+import { Check, CodeXml, Copy, ImageIcon } from "lucide-react";
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
@@ -10,7 +10,7 @@ import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/dialog";
 
-const MarkdownState = createContext({ streaming: false, clipped: false });
+const MarkdownState = createContext({ streaming: false, clipped: false, deferExternalImages: false });
 const LinkedImage = createContext(false);
 const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
 
@@ -37,7 +37,7 @@ const markdown: Components = {
   },
   img: function MarkdownImage({ alt, node }) {
     const linked = useContext(LinkedImage);
-    const { clipped } = useContext(MarkdownState);
+    const { clipped, deferExternalImages } = useContext(MarkdownState);
     const src = node?.properties.src;
 
     // Only use the URL that passed ReactMarkdown's transform.
@@ -45,11 +45,23 @@ const markdown: Components = {
     if (typeof src !== "string" || !src) return alt;
 
     const className = "max-h-80 max-w-full rounded-md object-contain";
+    const deferred = deferExternalImages && !/^\/(?![/\\\s])/.test(src);
 
-    return linked ? (
-      <img src={src} alt={alt} loading="lazy" className={className} />
-    ) : (
-      <ImagePreview src={src} alt={alt ?? ""} className={className} tabIndex={clipped ? -1 : undefined} />
+    if (linked)
+      return deferred ? (
+        `[Image: ${alt || src}]`
+      ) : (
+        <img src={src} alt={alt} loading="lazy" className={className} />
+      );
+
+    return (
+      <ImagePreview
+        src={src}
+        alt={alt ?? ""}
+        className={className}
+        tabIndex={clipped ? -1 : undefined}
+        deferred={deferred}
+      />
     );
   },
   blockquote: ({ children }) => (
@@ -181,24 +193,42 @@ export function ImagePreview({
   alt,
   className,
   tabIndex,
+  deferred = false,
 }: {
   src: string;
   alt: string;
   className: string;
   tabIndex?: number;
+  deferred?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const action = deferred ? "Load image" : "Preview image";
+  const label = alt ? `${action}: ${alt}` : action;
   useNativeBackOverlay(open, () => setOpen(false));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         type="button"
-        aria-label={alt ? `Preview image: ${alt}` : "Preview image"}
+        aria-label={label}
         tabIndex={tabIndex}
-        className="inline-block max-w-full rounded-md align-middle"
+        className={cn(
+          "inline-block max-w-full rounded-md align-middle",
+          deferred && [
+            buttonVariants({ variant: "secondary", size: "sm" }),
+            touchAction,
+            "text-muted-foreground",
+          ],
+        )}
       >
-        <img src={src} alt={alt} loading="lazy" className={className} />
+        {deferred ? (
+          <>
+            <ImageIcon aria-hidden />
+            <span className="truncate">{label}</span>
+          </>
+        ) : (
+          <img src={src} alt={alt} loading="lazy" className={className} />
+        )}
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
@@ -210,7 +240,14 @@ export function ImagePreview({
           </DialogTitle>
           <DialogClose render={<Button variant="ghost" className={touchAction} />}>Close</DialogClose>
         </header>
-        <img src={src} alt={alt} className="mx-auto max-h-[65dvh] max-w-full object-contain" />
+        {!deferred || open ? (
+          <img
+            src={src}
+            alt={alt}
+            referrerPolicy={deferred ? "no-referrer" : undefined}
+            className="mx-auto max-h-[65dvh] max-w-full object-contain"
+          />
+        ) : null}
         <footer className="flex flex-wrap justify-end gap-2">
           <a href={src} download className={cn(buttonVariants({ variant: "ghost" }), touchAction)}>
             Download
@@ -243,7 +280,12 @@ export const Markdown = memo(function Markdown({
   clipped?: boolean;
   user?: boolean;
 }) {
-  const state = useMemo(() => ({ streaming, clipped }), [streaming, clipped]);
+  const deferExternalImages = user || compact;
+
+  const state = useMemo(
+    () => ({ streaming, clipped, deferExternalImages }),
+    [streaming, clipped, deferExternalImages],
+  );
 
   return (
     <div
@@ -254,7 +296,11 @@ export const Markdown = memo(function Markdown({
       )}
     >
       <MarkdownState.Provider value={state}>
-        <ReactMarkdown {...markdownOptions} components={markdown}>
+        <ReactMarkdown
+          {...markdownOptions}
+          skipHtml={user ? false : markdownOptions.skipHtml}
+          components={markdown}
+        >
           {strongText(text)}
         </ReactMarkdown>
       </MarkdownState.Provider>

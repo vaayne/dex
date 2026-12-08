@@ -30,6 +30,22 @@ test("file extension and JSON output are limited to unambiguous inputs", () => {
   expect(prettyJSON(`[${" ".repeat(100_000)}]`)).toBeNull();
 });
 
+test("pretty JSON preserves large integers, literal string escapes, and empty containers", () => {
+  expect(prettyJSON('{"id":9223372036854775807,"empty":{},"arr":[1,2]}')).toBe(
+    '{\n  "id": 9223372036854775807,\n  "empty": {},\n  "arr": [\n    1,\n    2\n  ]\n}',
+  );
+  expect(prettyJSON(String.raw`{"raw":"a\" b\\ [{,:}]","key":"\u003c","empty":[  ],"num":-0}`)).toBe(
+    [
+      "{",
+      String.raw`  "raw": "a\" b\\ [{,:}]",`,
+      String.raw`  "key": "\u003c",`,
+      '  "empty": [],',
+      '  "num": -0',
+      "}",
+    ].join("\n"),
+  );
+});
+
 const changes = (tool: ToolItem) =>
   toolDiff(tool)?.flatMap(({ kind, text }) => (kind === "add" || kind === "remove" ? [text] : []));
 

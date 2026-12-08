@@ -1091,6 +1091,9 @@ export function Transcript({
   );
 
   const threads = childThreads(items);
+  let lastActive = items.length - 1;
+
+  while (lastActive >= 0 && isQueued(items[lastActive])) lastActive--;
 
   function content(block: ContentBlock, silent?: string) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
@@ -1103,7 +1106,7 @@ export function Transcript({
           threads={threads}
           memory={memory}
           silent={silent}
-          active={running && block.last === items.length - 1}
+          active={running && block.last === lastActive}
         />
       );
 
@@ -1111,7 +1114,7 @@ export function Transcript({
       <TranscriptItem
         key={block.item.id}
         item={block.item}
-        live={running && block.index === items.length - 1}
+        live={running && block.index === lastActive}
         retry={() => retry(block.index)}
         canRetry={canRetry && canRetryItem(items, block.index)}
         queuedActions={queuedActions}

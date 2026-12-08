@@ -124,6 +124,43 @@ test("the active tail bundles same-category actions but shows failed and single 
   expect(html).not.toContain('data-tool="edit-2"');
 });
 
+test("queued messages leave the active command bundle running", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [
+        tool("command-1", "running", "first"),
+        tool("command-2", "running", "second"),
+        { kind: "user", id: "queued", text: "Follow up", queued: true },
+      ],
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain(">Running 2 commands</span>");
+  expect(html).not.toContain(">Ran 2 commands</span>");
+});
+
+test("a queued message does not end the streaming answer", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [
+        { kind: "assistant", id: "answer", text: "Still answering" },
+        { kind: "user", id: "queued", text: "Follow up", queued: true },
+      ],
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("stream-caret");
+  expect(html).not.toContain('aria-label="Copy answer"');
+});
+
 test("only consecutive non-failed exploration steps bundle and closed bundles do not mount rows", async () => {
   const read = {
     ...tool("read-1", "done", "private-output"),
@@ -629,6 +666,59 @@ test("generic details keep all arguments not shown in full and format JSON as te
   expect(html).toContain("dex-code-highlight");
   expect(html).toContain("&lt;script&gt;");
   expect(html).not.toContain("<script>");
+});
+
+test("user messages show raw HTML as literal text", async () => {
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [{ kind: "user", id: "user", text: "<div>example</div>" }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("&lt;div&gt;example&lt;/div&gt;");
+  expect(html).not.toContain("<div>example</div>");
+});
+
+test("user messages and thoughts do not load external images until requested", async () => {
+  const text =
+    "![tracker](https://example.com/pixel.png)\n\n[![linked tracker](//example.com/linked.png)](/details)";
+
+  const user = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: [{ kind: "user", id: "user", text }],
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  const thought = renderToStaticMarkup(createElement(ThoughtDetails, { text }));
+
+  const plan = renderToStaticMarkup(
+    createElement(ToolDetails, {
+      tool: { ...tool("plan", "done", text), name: "plan", args: {} },
+    }),
+  );
+
+  for (const html of [user, thought, plan]) {
+    expect(html).not.toContain("<img");
+    expect(html).toContain('aria-label="Load image: tracker"');
+    expect(html).toMatch(/<a href="\/details"[^>]*>\[Image: linked tracker\]<\/a>/);
+  }
+
+  const local = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: "![Upload](/api/bots/default/uploads/1)",
+      user: true,
+    }),
+  );
+
+  expect(local).toMatch(/<img[^>]*src="\/api\/bots\/default\/uploads\/1"/);
 });
 
 test("only unlinked Markdown images get a lightbox button and unsafe image URLs are suppressed", () => {

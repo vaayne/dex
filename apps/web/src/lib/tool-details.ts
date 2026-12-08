@@ -17,10 +17,51 @@ export function prettyJSON(text: string) {
   if (text.length > highlightLimit || !/^\s*[[{]/.test(text)) return null;
 
   try {
-    return JSON.stringify(JSON.parse(text), null, 2);
+    JSON.parse(text);
   } catch {
     return null;
   }
+
+  // Format the original tokens so numbers and string escapes do not change.
+  let output = "";
+  let depth = 0;
+  let previous = "";
+  let inString = false;
+  let escaped = false;
+
+  for (const char of text) {
+    if (inString) {
+      output += char;
+
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+
+    if (/\s/.test(char)) continue;
+
+    const closes = char === "}" || char === "]";
+    const afterOpening = previous === "{" || previous === "[";
+    const empty = closes && afterOpening;
+
+    if (closes) depth--;
+
+    if (!empty && (closes || afterOpening || previous === ",")) {
+      // The plain output is still available if indentation grows too large.
+      if (output.length + depth * 2 > 4 * highlightLimit) return null;
+
+      output += `\n${"  ".repeat(depth)}`;
+    }
+
+    output += char === ":" ? ": " : char;
+    previous = char;
+
+    if (char === "{" || char === "[") depth++;
+    else if (char === '"') inString = true;
+  }
+
+  return output;
 }
 
 function lines(text: string) {
