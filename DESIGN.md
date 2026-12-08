@@ -104,6 +104,21 @@ sets the order of the shell and workspace changes.
 - **Secondary pages:** Use `DexEmbedded/1` for Layer 3 only. Show the page
   inside the native pane without a second sidebar, tab bar, or title bar.
 
+### Screen layout parity
+
+- **Bot identity.** Web and native use the same mascot for each Bot ID. The
+  default Bot uses the Dex teapot. Show the avatar beside Bot names in the
+  sidebar, Bots list, Chat header, Board rows, and Task Detail.
+- **Desktop sidebar.** Put Board and its attention count first. Put Create Bot
+  in the Bots section title. Pin Integrations and Settings above the muted
+  workspace footer.
+- **Chat.** Use one shell header with Sessions, Artifacts, and Bot settings.
+  Put the model and thinking controls beside attachments in the composer.
+  Center the transcript, composer, and decision cards in a 760 pt native column.
+- **Board.** Use one quick-add bar. Show Owner reviews only in Needs You.
+  Hide empty lanes and show counts on the remaining lanes. Use compact task
+  rows with a key, status, and assignee. Keep Completed collapsed by default.
+
 ## 6. Motion and verification
 
 - Motion must communicate spatial continuity or state change only. Avoid

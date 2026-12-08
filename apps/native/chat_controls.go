@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -17,35 +18,14 @@ import (
 	"github.com/recally-io/dex/internal/upload"
 )
 
-func (c *chatScreen) header() core.Node {
-	cx := c.cx
-	model, artifacts := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return core.View{Style: core.Style{Gap: 4, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColor: cx.Palette().Border} }, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return c.shell.botName(c.route.botID) }, Role: core.RoleHeader, Style: ui.TypeTitle},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
-			ui.Button{TextFunc: func() string {
-				if s := c.meta.value.Get(); s != nil {
-					return sessionName(cx, *s)
-				}
-				return locales.Sessions(cx)
-			}, Label: locales.Sessions(cx), TestID: "open-sessions", Icon: lucide.MessagesSquare, Variant: ui.ButtonSecondary, OnPress: func() { c.shell.open(nativeRoute{kind: routeSessions, botID: c.route.botID}) }},
-			ui.Button{Text: locales.ModelThinking(cx), Variant: ui.ButtonGhost, Disabled: func() bool { m := c.meta.value.Get(); return m == nil || m.ReadOnly }, OnPress: func() { model.Set(true) }},
-			ui.Button{Text: locales.Artifacts(cx), Variant: ui.ButtonGhost, OnPress: func() { artifacts.Set(true) }},
-			c.botMenu(cx),
-		}},
-		core.Show{When: model.Get, Then: func(cx *core.Scope) core.Node { return c.modelDialog(cx, model) }},
-		core.Show{When: artifacts.Get, Then: func(cx *core.Scope) core.Node { return c.artifactDialog(cx, artifacts) }},
-	}}
-}
-
-func (c *chatScreen) botMenu(cx *core.Scope) core.Node {
-	base := "/b/" + c.route.botID
+func (s *workspaceShell) botMenu(cx *core.Scope, botID string) core.Node {
+	path := "/b/" + botID
 	labels := []func(*core.Scope) string{locales.BotSettings, locales.TabIntegrations, locales.Channels, locales.Automations, locales.Vault}
 	var items []core.Node
 	for i, page := range botWebPages {
 		items = append(items, ui.MenuItem{Text: labels[i](cx), OnSelect: func() {
-			if r, ok := parseNativeRoute(base + "/" + page); ok {
-				c.shell.open(r)
+			if r, ok := parseNativeRoute(path + "/" + page); ok {
+				s.open(r)
 			}
 		}})
 	}
@@ -53,6 +33,29 @@ func (c *chatScreen) botMenu(cx *core.Scope) core.Node {
 }
 
 type modelChoice struct{ provider, id string }
+
+func (c *chatScreen) botModel() modelChoice {
+	for _, bot := range c.shell.store.bots.Get() {
+		if bot.ID == c.route.botID {
+			return modelChoice{bot.Provider, bot.ModelID}
+		}
+	}
+	return modelChoice{}
+}
+
+func (c *chatScreen) composerActions(cx *core.Scope, uploadBusy, model *core.Signal[bool]) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+		ui.Button{Label: locales.AttachFiles(cx), Icon: lucide.Paperclip, Variant: ui.ButtonGhost,
+			OnPress: func() { c.pickFiles(uploadBusy) }, Disabled: func() bool { return uploadBusy.Get() || c.meta.value.Get() == nil }},
+		ui.Button{Label: locales.ModelThinking(cx), Icon: lucide.ChevronDown, Variant: ui.ButtonGhost,
+			TextStyle: core.Style{MaxWidth: core.Pt(128), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}, TextFunc: func() string {
+				if meta := c.meta.value.Get(); meta != nil && meta.Settings.ModelID != "" {
+					return meta.Settings.ModelID
+				}
+				return cmp.Or(c.botModel().id, locales.Model(cx))
+			}, OnPress: func() { model.Set(true) }, Disabled: func() bool { meta := c.meta.value.Get(); return meta == nil || meta.ReadOnly }},
+	}}
+}
 
 func (c *chatScreen) modelDialog(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	session := c.meta.value.GetUntracked()
@@ -75,12 +78,7 @@ func (c *chatScreen) modelDialog(cx *core.Scope, open *core.Signal[bool]) core.N
 		if picked := choice.Get(); picked.id != "" {
 			return picked
 		}
-		for _, bot := range c.shell.store.bots.Get() {
-			if bot.ID == c.route.botID {
-				return modelChoice{bot.Provider, bot.ModelID}
-			}
-		}
-		return modelChoice{}
+		return c.botModel()
 	}
 	apply := func() {
 		pick, level := choice.Get(), thinking.Get()
@@ -119,36 +117,49 @@ func (c *chatScreen) modelDialog(cx *core.Scope, open *core.Signal[bool]) core.N
 	}, []core.Node{ui.Button{Text: locales.Apply(cx), OnPress: apply, Disabled: func() bool { return action.busy.Get() || data.value.Get() == nil }}})
 }
 
-func (c *chatScreen) artifactDialog(cx *core.Scope, open *core.Signal[bool]) core.Node {
-	data := watchView(cx, c.shell, "", func(ctx context.Context) (api.ListArtifacts200JSONResponse, error) {
-		return loadJSON[api.ListArtifacts200JSONResponse](ctx, c.shell.client, botPath(c.route.botID)+"/artifacts")
+func (s *workspaceShell) artifactDialog() core.Node {
+	return core.Show{When: func() bool { return s.artifactsBot.Get() != "" }, Then: func(*core.Scope) core.Node {
+		return core.Dynamic(func(cx *core.Scope) core.Node { return s.artifactsForBot(cx, s.artifactsBot.Get()) })
+	}}
+}
+
+func (s *workspaceShell) artifactsForBot(cx *core.Scope, botID string) core.Node {
+	data := watchView(cx, s, "", func(ctx context.Context) (api.ListArtifacts200JSONResponse, error) {
+		return loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, botPath(botID)+"/artifacts")
 	})
-	return viewDialog(cx, locales.Artifacts(cx), open, nil, []core.Node{data.feedback(cx), core.Scroll{Style: core.Style{MaxHeight: core.Pt(340)}, Children: []core.Node{
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			list := data.value.Get()
-			if list == nil {
-				return nil
+	dismiss := func() { s.artifactsBot.Set("") }
+	return ui.Dialog{Title: locales.Artifacts(cx), Open: func() bool { return s.artifactsBot.Get() == botID },
+		OnOpenChange: func(next bool, _ base.Reason) {
+			if !next && s.artifactsBot.GetUntracked() == botID {
+				dismiss()
 			}
-			var rows []core.Node
-			for _, file := range list.Artifacts {
-				tools := []core.Node{ui.Button{Text: locales.SaveArtifact(cx), Variant: ui.ButtonSecondary,
-					OnPress: func() { c.shell.saveArtifact(c.route.botID, file.Name) }, Disabled: c.shell.artifactAction.busy.Get}}
-				if c.shell.client.local != nil && cx.Env().OS() == core.OSMacOS {
-					call := func(op string) {
-						openDesktopArtifact(cx, localWorkspaceTarget, c.shell.local, hostMessage{Op: op, BotID: c.route.botID, Name: file.Name})
-					}
-					tools = append(tools, ui.Menu{Trigger: ui.Button{Icon: lucide.Ellipsis, Label: file.Name, Variant: ui.ButtonGhost}, Children: []core.Node{
-						ui.MenuItem{Text: locales.QuickLook(cx), OnSelect: func() { call("quickLookArtifact") }}, ui.MenuItem{Text: locales.RevealFile(cx), OnSelect: func() { call("revealArtifact") }},
-					}})
+		}, Footer: []core.Node{ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, OnPress: dismiss}},
+		Children: []core.Node{data.feedback(cx), core.Scroll{Style: core.Style{MaxHeight: core.Pt(340)}, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				list := data.value.Get()
+				if list == nil {
+					return nil
 				}
-				rows = append(rows, ui.FormRow{Title: file.Name, Detail: file.ModifiedAt, Control: core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: tools}})
-			}
-			if len(rows) == 0 {
-				return core.Text{Content: locales.NoItems(cx), Style: ui.TypeBody}
-			}
-			return ui.FormSection{Children: rows}
-		}),
-	}}}, nil)
+				var rows []core.Node
+				for _, file := range list.Artifacts {
+					tools := []core.Node{ui.Button{Text: locales.SaveArtifact(cx), Variant: ui.ButtonSecondary,
+						OnPress: func() { s.saveArtifact(botID, file.Name) }, Disabled: s.artifactAction.busy.Get}}
+					if s.client.local != nil && cx.Env().OS() == core.OSMacOS {
+						call := func(op string) {
+							openDesktopArtifact(cx, localWorkspaceTarget, s.local, hostMessage{Op: op, BotID: botID, Name: file.Name})
+						}
+						tools = append(tools, ui.Menu{Trigger: ui.Button{Icon: lucide.Ellipsis, Label: file.Name, Variant: ui.ButtonGhost}, Children: []core.Node{
+							ui.MenuItem{Text: locales.QuickLook(cx), OnSelect: func() { call("quickLookArtifact") }}, ui.MenuItem{Text: locales.RevealFile(cx), OnSelect: func() { call("revealArtifact") }},
+						}})
+					}
+					rows = append(rows, ui.FormRow{Title: file.Name, Detail: file.ModifiedAt, Control: core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: tools}})
+				}
+				if len(rows) == 0 {
+					return core.Text{Content: locales.NoItems(cx), Style: ui.TypeBody}
+				}
+				return ui.FormSection{Children: rows}
+			}),
+		}}}}
 }
 
 func (c *chatScreen) pickFiles(busy *core.Signal[bool]) {

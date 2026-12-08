@@ -28,13 +28,14 @@ func (s *workspaceShell) botName(id string) string {
 }
 
 func (s *workspaceShell) botPicker(cx *core.Scope, value func() string, change func(string)) core.Node {
-	return ui.Select[string]{Placeholder: locales.ChooseBot(cx), Value: value, OnChange: change, OptionsFunc: func() []ui.Option[string] {
-		var options []ui.Option[string]
-		for _, bot := range s.store.bots.Get() {
-			options = append(options, ui.Option[string]{Value: bot.ID, Label: cmp.Or(bot.Name, bot.ID)})
-		}
-		return options
-	}}
+	return ui.Select[string]{Placeholder: locales.ChooseBot(cx), Value: value, OnChange: change,
+		Style: core.Style{Width: core.Pt(150), MinWidth: core.Pt(110), MaxWidth: core.Pt(160)}, OptionsFunc: func() []ui.Option[string] {
+			var options []ui.Option[string]
+			for _, bot := range s.store.bots.Get() {
+				options = append(options, ui.Option[string]{Value: bot.ID, Label: cmp.Or(bot.Name, bot.ID)})
+			}
+			return options
+		}}
 }
 
 func (s *workspaceShell) createBotButton(cx *core.Scope) ui.Button {
@@ -44,7 +45,7 @@ func (s *workspaceShell) createBotButton(cx *core.Scope) ui.Button {
 func (s *workspaceShell) bots() core.Node {
 	return viewScroll("bots-view", ui.FormSection{Children: []core.Node{core.Each(s.store.bots.Get, func(b api.Bot) string { return b.ID }, func(row *core.Scope, bot func() api.Bot, _ func() int) core.Node {
 		name := func() string { b := bot(); return cmp.Or(b.Name, b.ID) }
-		return ui.FormRow{TitleFunc: name, Leading: ui.Avatar{Name: name(), Size: 32}, OnPress: func() { s.open(nativeRoute{kind: routeChat, botID: bot().ID}) },
+		return ui.FormRow{TitleFunc: name, Leading: botAvatar(bot().ID, name(), 32), OnPress: func() { s.open(nativeRoute{kind: routeChat, botID: bot().ID}) },
 			Control: core.Dynamic(func(*core.Scope) core.Node {
 				switch s.store.botStatus(bot()) {
 				case "needs":

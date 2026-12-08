@@ -60,6 +60,9 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 	current := func(i int) nativeRoute { rs := navs[i].Routes(); return rs[len(rs)-1] }
 	s.activeRoute = func() nativeRoute { return current(selected.Get()) }
 	s.open = func(r nativeRoute) {
+		if r != s.activeRoute() {
+			s.artifactsBot.Set("")
+		}
 		s.selectWeb(r)
 		index := routeTab(r)
 		// Keep the visible pane for consecutive Web routes. A tab change still
@@ -95,6 +98,10 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 		selected.Set(index)
 	}
 	back := func() bool {
+		if s.artifactsBot.Get() != "" {
+			s.artifactsBot.Set("")
+			return true
+		}
 		if s.createBot.Get() {
 			s.createBot.Set(false)
 			return true
@@ -118,7 +125,9 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 			Content: func(_ *core.Scope) core.Node {
 				return n.Stack(ui.FillRest, func(page *core.Scope, r nativeRoute, depth func() int) base.NavPage {
 					var trailing core.Node
-					if depth() == 0 {
+					if r.kind == routeChat {
+						trailing = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: s.chatActions(page, r.botID, true)}
+					} else if depth() == 0 {
 						items := []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(page), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
 						if r.kind == routeBots {
 							items = append(items, s.createBotButton(page))
@@ -148,7 +157,10 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 						StyleFunc: func() core.Style { return core.Style{Background: ui.ColorsOf(page).Background()} },
 						Children:  []core.Node{content},
 					}
-					if page.Env().OS() == core.OSIOS {
+					if r.kind == routeChat {
+						screen.TitleFunc = nil
+						screen.HeaderTitle = core.Dynamic(func(cx *core.Scope) core.Node { return s.chatHeading(cx, r) })
+					} else if page.Env().OS() == core.OSIOS {
 						// A titled NSGo screen is one accessibility element in UIKit.
 						// Put the title in the bar so it does not hide the WebKit subtree.
 						screen.TitleFunc = nil
@@ -164,8 +176,11 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 		}
 	}
 	return core.View{Style: ui.FillRest, Children: []core.Node{
-		ui.TabShell{TestID: "mobile-shell", Tabs: tabs, Selected: selected.Get, OnChange: func(i int) { selected.Set(i) }, BarHidden: func() bool {
+		ui.TabShell{TestID: "mobile-shell", Tabs: tabs, Selected: selected.Get, OnChange: func(i int) {
+			s.artifactsBot.Set("")
+			selected.Set(i)
+		}, BarHidden: func() bool {
 			return navs[selected.Get()].Depth() > 0 || s.search.Get() || s.createBot.Get() || cx.Env().KeyboardHeight() > 0
-		}}, s.commandDialog(cx), s.createBotDialog(cx),
+		}}, s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog(),
 	}}
 }

@@ -34,6 +34,10 @@ func TestUserQuickAddsATaskToTheBoard(t *testing.T) {
 	app := desktopTestWorkspace(t, client)
 	app.ChooseMenu("File", "Open Board")
 	app.WaitFor("id:task-title", 15*time.Second)
+	app.WaitFor("id:board-view >> text:No items to show.", 15*time.Second)
+	if app.Exists("id:board-needs-you") || app.Exists("text:Blocked  0") || app.Exists("text:Completed  0") {
+		t.Fatal("the empty Board shows a lane")
+	}
 	app.Type("id:task-title", "Ship a native task")
 	app.WaitUntil(15*time.Second, func() bool { return !app.Find("role:button Add task").Props.Disabled })
 	app.Press("role:button Add task")
@@ -78,6 +82,9 @@ func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {
 	app.ChooseMenu("File", "Open Board")
 	app.WaitFor("id:board-needs-you", 15*time.Second)
 	app.WaitFor("id:board-needs-you >> text:"+task.Key+" · "+task.Title, 15*time.Second)
+	if app.Exists("text:Active  1") {
+		t.Fatal("the Owner review also appears in Active")
+	}
 	app.Press("id:board-needs-you >> text:" + task.Key + " · " + task.Title)
 	app.WaitFor("id:task-review", 15*time.Second)
 	app.Press("role:button Approve")

@@ -10,7 +10,6 @@ import (
 	"uuid"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/recally-io/dex/apps/native/locales"
@@ -60,8 +59,14 @@ func (s *workspaceShell) chat(cx *core.Scope, r nativeRoute) core.Node {
 	var streamingID int64
 	var stop context.CancelFunc
 	cx.Cleanup(func() {
+		s.chatSessionName.Set("")
 		if stop != nil {
 			stop()
+		}
+	})
+	cx.Effect(func() {
+		if current := c.meta.value.Get(); current != nil && s.activeRoute() == r {
+			s.chatSessionName.Set(sessionName(cx, *current))
 		}
 	})
 	cx.Effect(func() {
@@ -97,11 +102,11 @@ func (s *workspaceShell) chat(cx *core.Scope, r nativeRoute) core.Node {
 	conversation := chat.NewConversationState(cx)
 	turns := core.NewMemoFunc(cx, func() []nativeTurn { c.tick.Get(); return projectTurns(&c.state) }, nil)
 	return core.View{TestID: "chat-view", Style: ui.FillRest, Children: []core.Node{
-		c.header(), c.meta.feedback(cx),
+		c.meta.feedback(cx),
 		core.Show{When: func() bool { return c.meta.value.Get() != nil && !c.connected.Get() }, Then: func(*core.Scope) core.Node {
 			return core.Text{Content: locales.QuickAskConnecting(cx), Style: ui.TypeCaption}
 		}},
-		chat.Conversation{State: conversation, JumpLabel: locales.QuickAskJump(cx), ContentWidth: 760, OnLoadMoreAtStart: c.loadMore, Children: []core.Node{
+		chat.Conversation{State: conversation, JumpLabel: locales.QuickAskJump(cx), ContentWidth: chatContentWidth, OnLoadMoreAtStart: c.loadMore, Children: []core.Node{
 			core.Show{When: func() bool { c.tick.Get(); return c.state.cursor != (transcriptCursor{}) }, Then: func(*core.Scope) core.Node {
 				return ui.Button{Text: locales.LoadHistory(cx), OnPress: c.loadMore, Disabled: c.more.Get}
 			}},
@@ -260,6 +265,7 @@ func (c *chatScreen) interactions() core.Node {
 			if interaction.Detail != "" {
 				nodes = append(nodes, c.shell.markdown(cx, func() string { return interaction.Detail }, false))
 			}
+			var options []core.Node
 			for _, opt := range interaction.Options {
 				kind := opt.Kind
 				switch opt.Kind {
@@ -272,9 +278,10 @@ func (c *chatScreen) interactions() core.Node {
 				case "reject_always":
 					kind = locales.AlwaysReject(cx)
 				}
-				nodes = append(nodes, ui.Button{Text: kind + " · " + opt.Name, Variant: ui.ButtonSecondary, Disabled: c.action.busy.Get, OnPress: func() { send("select", opt.ID) }})
+				options = append(options, ui.Button{Text: kind + " · " + opt.Name, Variant: ui.ButtonSecondary, Disabled: c.action.busy.Get, OnPress: func() { send("select", opt.ID) }})
 			}
-			nodes = append(nodes, ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, Disabled: c.action.busy.Get, OnPress: func() { send("cancel", "") }})
+			options = append(options, ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, Disabled: c.action.busy.Get, OnPress: func() { send("cancel", "") }})
+			nodes = append(nodes, actionRow(options...))
 			return c.interactionCard(cx, "acp-interaction", nodes...)
 		}
 		q := meta.question
@@ -315,24 +322,45 @@ func (c *chatScreen) interactions() core.Node {
 				}
 			})
 		}
-		for i, opt := range q.Options {
-			nodes = append(nodes, ui.Button{Text: string(rune('A'+i)) + ". " + opt, Variant: ui.ButtonSecondary, Disabled: c.action.busy.Get, OnPress: func() { submit(opt) }})
+		if len(q.Options) > 0 {
+			options := make([]core.Node, 0, len(q.Options))
+			for i, opt := range q.Options {
+				options = append(options, ui.Button{Text: string(rune('A'+i)) + ". " + opt, Variant: ui.ButtonSecondary, Disabled: c.action.busy.Get, OnPress: func() { submit(opt) }})
+			}
+			nodes = append(nodes, actionRow(options...))
 		}
-		nodes = append(nodes, ui.Input{Label: locales.Answer(cx), Placeholder: locales.Answer(cx), TestID: "question-answer", Value: answer.Get, OnChange: answer.Set, OnSubmit: submit},
-			ui.Button{Text: locales.Answer(cx), OnPress: func() { submit(answer.Get()) }, Disabled: func() bool { return c.action.busy.Get() || strings.TrimSpace(answer.Get()) == "" }})
+		nodes = append(nodes, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+			ui.Input{Label: locales.Answer(cx), Placeholder: locales.Answer(cx), TestID: "question-answer", Value: answer.Get, OnChange: answer.Set, OnSubmit: submit, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
+			ui.Button{Text: locales.Answer(cx), OnPress: func() { submit(answer.Get()) }, Disabled: func() bool { return c.action.busy.Get() || strings.TrimSpace(answer.Get()) == "" }},
+		}})
 		return c.interactionCard(cx, "question-card", nodes...)
 	})
 }
 
+func actionRow(nodes ...core.Node) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: nodes}
+}
+
+const chatContentWidth = 760
+
+func chatColumn(padding core.Points, nodes ...core.Node) core.Node {
+	return core.View{Style: core.Style{Width: core.Pct(100), Padding: core.Symmetric(padding, 12)}, Children: []core.Node{
+		core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(chatContentWidth), AlignSelf: core.AlignCenter, Gap: 4}, Children: nodes},
+	}}
+}
+
 func (c *chatScreen) interactionCard(cx *core.Scope, id string, nodes ...core.Node) core.Node {
-	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(280), FlexShrink: core.NoShrink, Padding: core.Symmetric(6, 12)}, Children: []core.Node{focalCard(cx, id, nodes...)}}
+	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(280), FlexShrink: core.NoShrink}, Children: []core.Node{
+		chatColumn(6, focalCard(cx, id, nodes...)),
+	}}
 }
 
 func (c *chatScreen) composer() core.Node {
 	cx := c.cx
-	uploadBusy := core.NewSignal(cx, false)
+	uploadBusy, model := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	cx.Effect(func() { c.shareEffect(uploadBusy) })
-	return core.View{Style: core.Style{Padding: core.Symmetric(8, 12), Gap: 4}, Children: []core.Node{c.action.feedback(), c.pendingSharedFiles(uploadBusy),
+	return chatColumn(8, c.action.feedback(), c.pendingSharedFiles(uploadBusy),
+		core.Show{When: model.Get, Then: func(cx *core.Scope) core.Node { return c.modelDialog(cx, model) }},
 		core.Show{When: func() bool {
 			meta := c.meta.value.Get()
 			return meta != nil && !meta.ReadOnly && c.sendFailed.Get() &&
@@ -353,10 +381,9 @@ func (c *chatScreen) composer() core.Node {
 				},
 				StopDisabled: func() bool { c.tick.Get(); return !c.connected.Get() || c.state.runTarget == "" || c.action.busy.Get() },
 				Accessory: func(view *core.Scope) core.Node {
-					return ui.Button{Label: locales.AttachFiles(view), Icon: lucide.Paperclip, Variant: ui.ButtonGhost, OnPress: func() { c.pickFiles(uploadBusy) }, Disabled: func() bool { return uploadBusy.Get() || c.meta.value.Get() == nil }}
+					return c.composerActions(view, uploadBusy, model)
 				},
 				HasAttachments: func() bool { return len(c.draft.attachments.Get()) > 0 }, Attachments: func(view *core.Scope) core.Node { return c.attachmentPills(view) },
 			}
-		}},
-	}}
+		}})
 }

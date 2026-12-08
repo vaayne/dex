@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"
@@ -34,13 +35,13 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	setNativeTestModel(t, client, "echo")
 	app := desktopTestWorkspace(t, client)
 	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)
-	app.Press("id:create-bot")
+	app.AccessibilityAction("id:create-bot", core.ActionActivate)
 	app.WaitFor("id:bot-name", 10*time.Second)
 	app.Type("id:bot-name", "Native Workshop")
 	app.Type("id:bot-instructions", "Write concise notes.")
 	app.Press("id:submit-bot")
 	app.WaitFor("id:open-sessions", 15*time.Second)
-	app.WaitFor("id:chat-view >> text:Native Workshop", 15*time.Second)
+	app.WaitFor("id:route-header >> text:Native Workshop", 15*time.Second)
 	bots, err := client.ListBots(t.Context())
 	if err != nil {
 		t.Fatal(err)

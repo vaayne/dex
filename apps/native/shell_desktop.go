@@ -46,6 +46,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 		}
 		sessionOpen.Set(false)
 		if next != active() {
+			s.artifactsBot.Set("")
 			route.Set(next)
 		}
 	}
@@ -61,7 +62,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			s.open(next)
 		}
 	}, SectionsFunc: func() []ui.SidebarSection {
-		bots := ui.SidebarSection{TestID: "sidebar-bots"}
+		bots := ui.SidebarSection{TestID: "sidebar-bots", Title: locales.TabBots(cx), Actions: s.createBotButton(cx)}
 		for _, bot := range s.store.bots.Get() {
 			if !notificationSegment(bot.ID) {
 				continue
@@ -79,12 +80,10 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			var dot core.Node
 			if status := s.store.botStatus(bot); status != "" {
 				dot = core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4}, StyleFunc: func() core.Style {
-					color := ui.ColorsOf(cx).Accent()
+					p := cx.Palette()
+					color := p.Accent
 					if status == "working" {
-						color = core.RGB(0xb45309)
-						if cx.Dark() {
-							color = core.RGB(0xe0a25a)
-						}
+						color = p.Warning
 					}
 					return core.Style{Background: color}
 				}}
@@ -92,7 +91,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			name := cmp.Or(bot.Name, bot.ID)
 			bots.Items = append(bots.Items, ui.SidebarItem{ID: path, Text: name, Menu: menu, Content: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-					ui.Icon(lucide.Bot, 16, ui.ColorsOf(cx).Muted), core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, dot,
+					botAvatar(bot.ID, name, 20), core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, dot,
 				},
 			}})
 		}
@@ -106,22 +105,34 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 				ui.Icon(lucide.ListTodo, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabBoard(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, badgeNode,
 			},
 		}}
-		return []ui.SidebarSection{bots, {Title: locales.Workspace(cx), Items: []ui.SidebarItem{
-			boardItem, {ID: "/integrations", Text: locales.TabIntegrations(cx), Icon: lucide.Cable}, {ID: "/settings", Text: locales.TabSettings(cx), Icon: lucide.Settings},
-		}}}
+		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem}}, bots}
 	}}
+	pinned := func(title string, icon func() *core.SVG, destination nativeRoute, selected func(nativeRoute) bool) core.Node {
+		return ui.SidebarButton{Text: title, Icon: icon, Selected: func() bool { return selected(active()) }, OnPress: func() { s.open(destination) }}
+	}
+	footerNav := core.View{Style: core.Style{Borders: core.Edges{Top: 1}, Padding: core.Symmetric(6, 8), FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style { return core.Style{BorderColor: cx.Palette().Border} }, Children: []core.Node{
+			pinned(locales.TabIntegrations(cx), lucide.Cable, workspaceWebRoute("/integrations"), func(r nativeRoute) bool { return r.isWeb() && routeTab(r) == 2 }),
+			pinned(locales.TabSettings(cx), lucide.Settings, nativeRoute{kind: routeSettingsIndex}, func(r nativeRoute) bool { return routeTab(r) == 3 }),
+		}}
 	return ui.SidebarShell{Variant: ui.SidebarShellPlain, TestID: "desktop-shell", Open: open.Get, OnOpenChange: setOpen,
 		Width: width.Get, OnWidthChange: func(next core.Points) {
 			width.Set(next)
 			_ = storage.SetItem(sidebarWidthKey, strconv.FormatFloat(float64(next), 'f', -1, 64))
 		}, DefaultWidth: 240, MinWidth: 180, MaxWidth: 360,
-		Sidebar: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 12)}, Children: []core.Node{
-			core.Text{Content: locales.TabBots(cx), Role: core.RoleHeader, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, s.createBotButton(cx),
-		}}, side}, SidebarActions: []core.Node{
+		Sidebar: []core.Node{side, footerNav}, SidebarActions: []core.Node{
 			ui.SidebarButton{Text: locales.Search(cx), Icon: lucide.Search, Shortcut: "mod+k", OnPress: func() { s.search.Set(true) }},
-		}, SidebarFooter: []core.Node{core.Text{Content: s.workspaceLabel(cx, false), Style: ui.TypeCaption, MaxLines: 1}, ui.SidebarButton{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace}},
-		Header: []core.Node{core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, Style: ui.TypeTitle}},
-		Content: []core.Node{s.routePane(active, func() bool { return true }), s.commandDialog(cx), s.createBotDialog(cx),
+		}, SidebarFooter: []core.Node{core.Text{Content: s.workspaceLabel(cx, false), Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}),
+			MaxLines: 1, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, ui.SidebarButton{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace}},
+		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node { return s.chatHeading(cx, active()) })},
+		Actions: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			r := active()
+			if r.kind != routeChat {
+				return nil
+			}
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r.botID, false)}
+		})},
+		Content: []core.Node{s.routePane(active, func() bool { return true }), s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog(),
 			core.Show{When: sessionOpen.Get, Then: func(cx *core.Scope) core.Node {
 				return viewDialog(cx, locales.Sessions(cx), sessionOpen, nil, []core.Node{core.View{Style: core.Style{Height: core.Pt(370)}, Children: []core.Node{s.sessions(cx, sessionBot.Get())}}}, nil)
 			}},

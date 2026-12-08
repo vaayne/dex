@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
 )
@@ -18,6 +20,7 @@ type workspaceShell struct {
 	sharedTick                                                          *core.Signal[int]
 	webSelection                                                        *core.Signal[uint64]
 	artifactAction                                                      viewAction
+	artifactsBot, chatSessionName                                       *core.Signal[string]
 	shareBot                                                            string
 	store                                                               *workspaceStore
 	client                                                              *workspaceClient
@@ -63,6 +66,32 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		return locales.Configuration(cx)
 	}
 	return ""
+}
+
+func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute) core.Node {
+	name := s.title(cx, r)
+	children := []core.Node{core.Text{Content: name, Role: core.RoleHeader, MaxLines: 1,
+		Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)}}
+	if r.kind == routeChat && r.botID != "" {
+		children = append([]core.Node{botAvatar(r.botID, name, 22)}, children...)
+	}
+	return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: children}
+}
+
+func (s *workspaceShell) chatActions(cx *core.Scope, botID string, compact bool) []core.Node {
+	if botID == "" {
+		return nil
+	}
+	sessions := ui.Button{TestID: "open-sessions", Label: locales.Sessions(cx), Icon: lucide.MessagesSquare, Variant: ui.ButtonGhost,
+		OnPress: func() { s.open(nativeRoute{kind: routeSessions, botID: botID}) }}
+	if !compact {
+		sessions.TextFunc = func() string { return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx)) }
+		sessions.TextStyle = core.Style{MaxWidth: core.Pt(180), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}
+	}
+	return []core.Node{sessions,
+		ui.Button{Label: locales.Artifacts(cx), Icon: lucide.FolderOpen, Variant: ui.ButtonGhost, OnPress: func() { s.artifactsBot.Set(botID) }},
+		s.botMenu(cx, botID),
+	}
 }
 
 func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {

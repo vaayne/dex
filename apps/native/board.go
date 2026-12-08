@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
@@ -17,6 +20,10 @@ import (
 
 func taskClosed(task api.TaskSummary) bool {
 	return task.Status == api.TaskStatusDone || task.Status == api.TaskStatusCancelled
+}
+
+func ownerReview(task api.TaskSummary) bool {
+	return task.Status == api.TaskStatusInReview && task.ReviewerKind == api.TaskReviewerKindOwner
 }
 
 func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
@@ -86,6 +93,17 @@ func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
 		}},
 	})
 	matches := func(id string) bool { return filter == "" || id == filter }
+	needsCount := func() int {
+		count, _ := attentionForBot(s.store.attention.Get(), filter)
+		if held := s.store.held.Get(); filter == "" && held != nil {
+			count += int(held.Total)
+		}
+		return count
+	}
+	surface := func() core.Style {
+		p := cx.Palette()
+		return core.Style{Background: p.Surface, BorderColor: p.Border}
+	}
 	type attentionRow struct {
 		key, title, bot string
 		route           nativeRoute
@@ -114,51 +132,49 @@ func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
 		return ui.FormRow{TitleFunc: func() string { return r().title }, DetailFunc: func() string { return s.botName(r().bot) }, OnPress: func() { s.open(r().route) }}
 	})
 	return viewScroll("board-view", filterChip,
-		ui.FormSection{Title: locales.AddTask(cx), Children: []core.Node{
-			ui.Input{Value: title.Get, OnChange: title.Set, Placeholder: locales.TaskTitle(cx), Label: locales.TaskTitle(cx), TestID: "task-title", OnSubmit: func(v string) { title.Set(v); add() }},
-			s.botPicker(cx, chosen, assignee.Set), ui.Button{Text: locales.AddTask(cx), OnPress: add, Disabled: func() bool { return action.busy.Get() || strings.TrimSpace(title.Get()) == "" || chosen() == "" }},
-		}}, action.feedback(), tasks.feedback(cx), attachDialog,
-		focalCard(cx, "board-needs-you", core.Text{Content: locales.NeedsYou(cx), Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(ui.ColorsOf(cx).Accent)},
-			core.Show{When: func() bool {
-				count, _ := attentionForBot(s.store.attention.Get(), filter)
-				if held := s.store.held.Get(); filter == "" && held != nil {
-					count += int(held.Total)
-				}
-				return count == 0
-			}, Then: func(*core.Scope) core.Node { return core.Text{Content: locales.NoItems(cx), Style: ui.TypeCaption} }}, stableRows,
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				var needs []core.Node
-				if a := s.store.attention.Get(); a != nil {
-					for _, r := range a.Results {
-						if matches(r.BotId) {
-							path := "/api/automations/results/" + url.PathEscape(r.RunId)
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, Padding: core.Symmetric(6, 10), BorderWidth: 1, CornerRadius: ui.RadiusCard},
+			StyleFunc: surface, Children: []core.Node{
+				ui.Input{Value: title.Get, OnChange: title.Set, Placeholder: locales.TaskTitle(cx), Label: locales.TaskTitle(cx), TestID: "task-title",
+					Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(180)}, OnSubmit: func(v string) { title.Set(v); add() }},
+				s.botPicker(cx, chosen, assignee.Set), ui.Button{Text: locales.AddTask(cx), OnPress: add, Disabled: func() bool { return action.busy.Get() || strings.TrimSpace(title.Get()) == "" || chosen() == "" }},
+			}}, action.feedback(), tasks.feedback(cx), attachDialog,
+		core.Show{When: func() bool { return needsCount() > 0 }, Then: func(cx *core.Scope) core.Node {
+			return focalCard(cx, "board-needs-you", core.Text{Content: locales.NeedsYou(cx), Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(ui.ColorsOf(cx).Accent)}, stableRows,
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					var needs []core.Node
+					if a := s.store.attention.Get(); a != nil {
+						for _, r := range a.Results {
+							if matches(r.BotId) {
+								path := "/api/automations/results/" + url.PathEscape(r.RunId)
+								needs = append(needs, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+									ui.FormRow{Title: cmp.Or(r.Summary, r.AutomationName), Detail: s.botName(r.BotId), OnPress: func() { s.open(workspaceWebRoute("/board/results/" + r.RunId)) }},
+									core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+										ui.Button{Text: locales.MarkRead(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { post(path+"/read", nil) }},
+										ui.Button{Text: locales.Dismiss(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { post(path+"/dismiss", nil) }},
+									}},
+								}})
+							}
+						}
+					}
+					if held := s.store.held.Get(); filter == "" && held != nil {
+						for _, event := range held.Events {
 							needs = append(needs, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-								ui.FormRow{Title: cmp.Or(r.Summary, r.AutomationName), Detail: s.botName(r.BotId), OnPress: func() { s.open(workspaceWebRoute("/board/results/" + r.RunId)) }},
+								ui.FormRow{Title: cmp.Or(event.Content, event.EventType), Detail: locales.HeldEvent(cx), TitleMaxLines: 3},
 								core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-									ui.Button{Text: locales.MarkRead(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { post(path+"/read", nil) }},
-									ui.Button{Text: locales.Dismiss(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { post(path+"/dismiss", nil) }},
+									ui.Button{Text: locales.AttachEvent(cx), Variant: ui.ButtonSecondary, Disabled: action.busy.Get, OnPress: func() { attach.Set(&event); attachTask.Set(""); attachOpen.Set(true) }},
+									ui.Button{Text: locales.Dismiss(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { post("/api/events/held/"+url.PathEscape(event.Id)+"/dismiss", nil) }},
 								}},
 							}})
 						}
 					}
-				}
-				if held := s.store.held.Get(); filter == "" && held != nil {
-					for _, event := range held.Events {
-						needs = append(needs, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-							ui.FormRow{Title: cmp.Or(event.Content, event.EventType), Detail: locales.HeldEvent(cx), TitleMaxLines: 3},
-							core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-								ui.Button{Text: locales.AttachEvent(cx), Variant: ui.ButtonSecondary, Disabled: action.busy.Get, OnPress: func() { attach.Set(&event); attachTask.Set(""); attachOpen.Set(true) }},
-								ui.Button{Text: locales.Dismiss(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { post("/api/events/held/"+url.PathEscape(event.Id)+"/dismiss", nil) }},
-							}},
-						}})
-					}
-				}
-				return core.View{Style: core.Style{Gap: 8}, Children: needs}
-			})), core.Dynamic(func(cx *core.Scope) core.Node {
-			lanes := [4][]core.Node{}
-			if list := tasks.value.Get(); list != nil {
+					return core.View{Style: core.Style{Gap: 8}, Children: needs}
+				}))
+		}}, core.Dynamic(func(cx *core.Scope) core.Node {
+			var lanes [4][]api.TaskSummary
+			list := tasks.value.Get()
+			if list != nil {
 				for _, task := range list.Tasks {
-					if filter != "" && task.AssigneeBotId != filter {
+					if !matches(task.AssigneeBotId) || ownerReview(task) {
 						continue
 					}
 					lane := 1
@@ -170,26 +186,76 @@ func (s *workspaceShell) board(cx *core.Scope, filter string) core.Node {
 					case task.Status == api.TaskStatusBacklog:
 						lane = 2
 					}
-					lanes[lane] = append(lanes[lane], ui.FormRow{Title: task.Key + " · " + task.Title, DetailFunc: func() string { return s.botName(task.AssigneeBotId) + " · " + taskStatus(cx, task.Status) }, OnPress: func() { openTask(task.Key) }})
+					lanes[lane] = append(lanes[lane], task)
 				}
 			}
-			titles := []string{locales.Blocked(cx), locales.Active(cx), locales.Later(cx), locales.Completed(cx)}
-			sections := []core.Node{}
-			for i, title := range titles {
+			titles := [...]string{locales.Blocked(cx), locales.Active(cx), locales.Later(cx), locales.Completed(cx)}
+			var sections []core.Node
+			for i, lane := range lanes {
+				if len(lane) == 0 {
+					continue
+				}
+				title := fmt.Sprintf("%s  %d", titles[i], len(lane))
+				var heading core.Node = core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeTitle}
 				if i == 3 {
-					sections = append(sections, ui.Button{Text: title, Variant: ui.ButtonGhost, OnPress: func() { completed.Set(!completed.Get()) }})
-					if !completed.Get() {
+					expanded := completed.Get()
+					icon := lucide.ChevronRight
+					if expanded {
+						icon = lucide.ChevronDown
+					}
+					heading = ui.Button{Text: title, Icon: icon, Variant: ui.ButtonGhost, Style: core.Style{AlignSelf: core.AlignStart}, OnPress: func() { completed.Set(!expanded) }}
+					if !expanded {
+						sections = append(sections, heading)
 						continue
 					}
 				}
-				rows := lanes[i]
-				if len(rows) == 0 {
-					rows = []core.Node{ui.FormRow{Title: locales.NoItems(cx)}}
+				rows := make([]core.Node, 0, len(lane))
+				for j, task := range lane {
+					rows = append(rows, s.boardTaskRow(cx, task, j+1 < len(lane), func() { openTask(task.Key) }))
 				}
-				sections = append(sections, ui.FormSection{Title: title, Children: rows})
+				sections = append(sections, core.View{Style: core.Style{Gap: 6}, Children: []core.Node{heading,
+					core.View{Style: core.Style{BorderWidth: 1, CornerRadius: ui.RadiusCard, Overflow: core.Hidden}, StyleFunc: surface, Children: rows},
+				}})
+			}
+			if len(sections) == 0 && list != nil && s.store.attention.Get() != nil && s.store.held.Get() != nil && needsCount() == 0 {
+				return core.Text{Content: locales.NoItems(cx), Style: ui.TypeCaption.Merge(core.Style{AlignSelf: core.AlignCenter}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
 			}
 			return core.View{Style: core.Style{Gap: 14}, Children: sections}
 		}))
+}
+
+func (s *workspaceShell) boardTaskRow(cx *core.Scope, task api.TaskSummary, divider bool, open func()) core.Node {
+	name := s.botName(task.AssigneeBotId)
+	muted := ui.Colored(ui.ColorsOf(cx).Muted)
+	children := []core.Node{
+		core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+			p := cx.Palette()
+			color := p.TextMuted
+			switch {
+			case task.Blocked || ownerReview(task):
+				color = p.Warning
+			case task.Status == api.TaskStatusInProgress || task.Status == api.TaskStatusDone:
+				color = p.Success
+			}
+			return core.Style{Background: color}
+		}},
+		core.Text{Content: task.Key, Style: ui.TypeCode, StyleFunc: muted},
+		core.Text{Content: task.Title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})},
+		ui.Badge{Text: taskStatus(cx, task.Status)},
+		botAvatar(task.AssigneeBotId, name, 18),
+	}
+	if os := cx.Env().OS(); os != core.OSIOS && os != core.OSAndroid {
+		children = append(children, core.Text{Content: name, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{MaxWidth: core.Pt(110), FlexShrink: core.Shrink(1)}), StyleFunc: muted})
+	}
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12)}
+	if divider {
+		style.Borders.Bottom = 1
+	}
+	return base.Button{Label: task.Key + " · " + task.Title, OnPress: func(core.PressEvent) { open() }, Style: style,
+		StyleFunc: func() core.Style {
+			p := cx.Palette()
+			return core.Style{BorderColor: p.Border, Hover: &core.Style{Background: p.SurfaceHover}, FocusVisible: ui.FocusRing(cx, -2)}
+		}, Children: children}
 }
 
 func taskStatus(cx *core.Scope, status api.TaskStatus) string {
@@ -230,7 +296,8 @@ func (s *workspaceShell) taskDetail(cx *core.Scope, key string) core.Node {
 		nodes := []core.Node{
 			core.Text{Content: t.Key + " · " + t.Title, Role: core.RoleHeader, Style: ui.TypeHeading},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				ui.Badge{Text: taskStatus(cx, t.Status)}, core.Text{ContentFunc: func() string { return s.botName(t.AssigneeBotId) }, Style: ui.TypeBody},
+				ui.Badge{Text: taskStatus(cx, t.Status)}, botAvatar(t.AssigneeBotId, s.botName(t.AssigneeBotId), 20),
+				core.Text{ContentFunc: func() string { return s.botName(t.AssigneeBotId) }, Style: ui.TypeBody},
 			}},
 		}
 		if t.PrimarySession != nil && t.PrimarySession.SessionId > 0 {
@@ -247,7 +314,7 @@ func (s *workspaceShell) taskDetail(cx *core.Scope, key string) core.Node {
 		return core.View{Style: core.Style{Gap: 12}, Children: nodes}
 	}), core.Show{When: func() bool {
 		detail := data.value.Get()
-		return detail != nil && detail.Task.Status == api.TaskStatusInReview && detail.Task.ReviewerKind == api.TaskReviewerKindOwner
+		return detail != nil && ownerReview(detail.Task)
 	}, Then: func(cx *core.Scope) core.Node {
 		// Keep the editor mounted while the task refreshes in the background.
 		disabled := func() bool {
@@ -284,9 +351,11 @@ func (s *workspaceShell) taskDetail(cx *core.Scope, key string) core.Node {
 			})
 		}
 		return focalCard(cx, "task-review", core.Text{Content: locales.OwnerReview(cx), Role: core.RoleHeader, Style: ui.TypeTitle},
-			ui.Button{Text: locales.Approve(cx), Disabled: disabled, OnPress: func() { submit(api.TaskReviewDecisionApprove) }},
 			ui.Input{Label: locales.ReviewNote(cx), Placeholder: locales.ReviewNote(cx), TestID: "review-note", Value: note.Get, OnChange: note.Set, Multiline: true},
-			ui.Button{Text: locales.RequestChanges(cx), Variant: ui.ButtonSecondary, Disabled: func() bool { return disabled() || strings.TrimSpace(note.Get()) == "" }, OnPress: func() { submit(api.TaskReviewDecisionRequestChanges) }},
+			actionRow(
+				ui.Button{Text: locales.Approve(cx), Disabled: disabled, OnPress: func() { submit(api.TaskReviewDecisionApprove) }},
+				ui.Button{Text: locales.RequestChanges(cx), Variant: ui.ButtonSecondary, Disabled: func() bool { return disabled() || strings.TrimSpace(note.Get()) == "" }, OnPress: func() { submit(api.TaskReviewDecisionRequestChanges) }},
+			),
 		)
 	}}, core.Dynamic(func(cx *core.Scope) core.Node {
 		detail := data.value.Get()
