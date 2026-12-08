@@ -31,33 +31,6 @@ import (
 	"github.com/recally-io/dex/internal/session"
 )
 
-// Defines values for AcpFieldType.
-const (
-	Array   AcpFieldType = "array"
-	Boolean AcpFieldType = "boolean"
-	Integer AcpFieldType = "integer"
-	Number  AcpFieldType = "number"
-	String  AcpFieldType = "string"
-)
-
-// Valid indicates whether the value is a known member of the AcpFieldType enum.
-func (e AcpFieldType) Valid() bool {
-	switch e {
-	case Array:
-		return true
-	case Boolean:
-		return true
-	case Integer:
-		return true
-	case Number:
-		return true
-	case String:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for AppendEventType.
 const (
 	Append AppendEventType = "append"
@@ -1372,37 +1345,8 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
-// ACPCommand defines model for ACPCommand.
-type ACPCommand = engine.ACPCommand
-
-// ACPMode defines model for ACPMode.
-type ACPMode = engine.ACPMode
-
 // ACPUsage defines model for ACPUsage.
 type ACPUsage = engine.ACPUsage
-
-// AcpField defines model for AcpField.
-type AcpField struct {
-	Choices *[]struct {
-		Label string `json:"label"`
-		Value string `json:"value"`
-	} `json:"choices,omitempty"`
-	Description *string      `json:"description,omitempty"`
-	Format      *string      `json:"format,omitempty"`
-	Label       string       `json:"label"`
-	MaxItems    *int         `json:"maxItems,omitempty"`
-	MaxLength   *int         `json:"maxLength,omitempty"`
-	Maximum     *float32     `json:"maximum,omitempty"`
-	MinItems    *int         `json:"minItems,omitempty"`
-	MinLength   *int         `json:"minLength,omitempty"`
-	Minimum     *float32     `json:"minimum,omitempty"`
-	Name        string       `json:"name"`
-	Required    *bool        `json:"required,omitempty"`
-	Type        AcpFieldType `json:"type"`
-}
-
-// AcpFieldType defines model for AcpField.Type.
-type AcpFieldType string
 
 // AcpInteraction defines model for AcpInteraction.
 type AcpInteraction = engine.AcpInteraction
@@ -1693,12 +1637,6 @@ type ErrorItem struct {
 	Id      string        `json:"id"`
 	Kind    ErrorItemKind `json:"kind"`
 	Reason  string        `json:"reason"`
-
-	// RetryInputId ID of the original Web input to resend as a new submission when retryable is true.
-	RetryInputId *string `json:"retryInputId,omitempty"`
-
-	// Retryable Set on ACP errors. True only when Dex confirmed that the Web input did not execute in the CLI.
-	Retryable *bool `json:"retryable,omitempty"`
 }
 
 // ErrorItemKind defines model for ErrorItem.Kind.
@@ -2198,10 +2136,6 @@ type PluginTool struct {
 
 // Provider defines model for Provider.
 type Provider struct {
-	// AcpCommands CLI commands found during model discovery.
-	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
-	AcpModes    *[]ACPMode    `json:"acpModes,omitempty"`
-
 	// Api Empty for a built-in provider.
 	Api string `json:"api"`
 
@@ -2447,12 +2381,6 @@ type SentMessage struct {
 
 // Session defines model for Session.
 type Session struct {
-	// AcpCanSteer True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
-	AcpCanSteer *bool `json:"acpCanSteer,omitempty"`
-
-	// AcpCommands Commands reported by this CLI session. An empty list replaces the provider list.
-	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
-
 	// AcpHandoff The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
 	AcpHandoff     *bool           `json:"acpHandoff,omitempty"`
 	AcpInteraction *AcpInteraction `json:"acpInteraction,omitempty"`

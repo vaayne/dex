@@ -565,18 +565,10 @@ export type Session = {
     busy: boolean;
     acpInteraction?: AcpInteraction;
     /**
-     * True when the ACP binding, or discovery before binding, uses protocol version 2. The active run can still require queueing.
-     */
-    acpCanSteer?: boolean;
-    /**
      * The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
      */
     acpHandoff?: boolean;
     acpUsage?: AcpUsage;
-    /**
-     * Commands reported by this CLI session. An empty list replaces the provider list.
-     */
-    acpCommands?: Array<AcpCommand>;
     /**
      * When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
      */
@@ -635,10 +627,6 @@ export type SessionSettings = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel;
-    /**
-     * Empty omits the ACP mode override.
-     */
-    acpMode?: string;
 };
 
 /**
@@ -651,7 +639,6 @@ export type SessionSettingsInput = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel | '';
-    acpMode?: string;
 };
 
 export type SessionList = {
@@ -1196,14 +1183,6 @@ export type ErrorItem = {
      *
      */
     failure?: string;
-    /**
-     * Set on ACP errors. True only when Dex confirmed that the Web input did not execute in the CLI.
-     */
-    retryable?: boolean;
-    /**
-     * ID of the original Web input to resend as a new submission when retryable is true.
-     */
-    retryInputId?: string;
 };
 
 export type Usage = {
@@ -1579,57 +1558,20 @@ export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhi
 
 export type AcpInteraction = {
     id: string;
-    kind: 'permission' | 'form' | 'url';
     cli: string;
     title: string;
     detail?: string;
-    options?: Array<{
+    options: Array<{
         optionId: string;
         name: string;
         kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
     }>;
-    fields?: Array<AcpField>;
-    url?: string;
-    host?: string;
-};
-
-export type AcpField = {
-    name: string;
-    label: string;
-    description?: string;
-    type: 'string' | 'boolean' | 'number' | 'integer' | 'array';
-    required?: boolean;
-    choices?: Array<{
-        value: string;
-        label: string;
-    }>;
-    minimum?: number;
-    maximum?: number;
-    minLength?: number;
-    maxLength?: number;
-    minItems?: number;
-    maxItems?: number;
-    format?: string;
 };
 
 export type AcpInteractionAnswer = {
     interactionId: string;
-    action: 'select' | 'accept' | 'decline' | 'cancel';
+    action: 'select' | 'cancel';
     optionId?: string;
-    answers?: {
-        [key: string]: unknown;
-    };
-};
-
-export type AcpMode = {
-    id: string;
-    name: string;
-    description?: string;
-};
-
-export type AcpCommand = {
-    name: string;
-    description: string;
 };
 
 export type AcpUsage = {
@@ -1674,11 +1616,6 @@ export type Provider = {
      * The number of models in the catalog for this provider.
      */
     modelCount?: number;
-    acpModes?: Array<AcpMode>;
-    /**
-     * CLI commands found during model discovery.
-     */
-    acpCommands?: Array<AcpCommand>;
     /**
      * Why the engine could not list this provider's models.
      */

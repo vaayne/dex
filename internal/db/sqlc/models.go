@@ -29,9 +29,7 @@ type AcpBinding struct {
 	RunnerID         string         `json:"runner_id"`
 	Cwd              string         `json:"cwd"`
 	SeenInput        int64          `json:"seen_input"`
-	ProtocolVersion  int64          `json:"protocol_version"`
 	UsageJson        string         `json:"usage_json"`
-	CommandsJson     string         `json:"commands_json"`
 	InstructionsHash string         `json:"instructions_hash"`
 }
 
@@ -436,7 +434,6 @@ type Session struct {
 	ForkedFrom    sql.NullInt64 `json:"forked_from"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
-	AcpMode       string        `json:"acp_mode"`
 }
 
 type Submission struct {

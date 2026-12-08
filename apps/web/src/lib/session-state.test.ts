@@ -3,7 +3,6 @@ import {
   applySessionEvent,
   emptySessionState,
   mergeHistory,
-  retryAcpMessage,
   retryMessage,
   retryRequest,
 } from "./session-state";
@@ -84,22 +83,6 @@ describe("session retry", () => {
     // When the user retries the failed response, then the original payload is available.
     expect(retryMessage(state.items, 1)).toEqual(message);
     expect(retryMessage(state.items, 0)).toBeUndefined();
-  });
-
-  test("only an ACP error with proof can resend its original input", () => {
-    const intervening: Item = { ...message, id: "other", text: "Do not resend this" };
-    const proven: Item = { ...failure, failure: "model_error", retryable: true, retryInputId: message.id };
-
-    const unknown: Item = { ...failure, id: "later:error", failure: "model_error", retryable: false };
-
-    expect(retryAcpMessage([message, proven], 1)).toEqual(message);
-    expect(retryAcpMessage([message, intervening, proven], 2)).toBeUndefined();
-    expect(retryAcpMessage([message, proven, intervening], 1)).toBeUndefined();
-    expect(retryAcpMessage([message, proven, intervening, unknown], 1)).toBeUndefined();
-    expect(retryAcpMessage([message, proven, unknown], 1)).toBeUndefined();
-    expect(retryAcpMessage([intervening, proven], 1)).toBeUndefined();
-    expect(retryAcpMessage([message, { ...proven, retryable: false }], 1)).toBeUndefined();
-    expect(retryAcpMessage([message, failure], 1)).toBeUndefined();
   });
 
   const failedSend: MessageInput = {

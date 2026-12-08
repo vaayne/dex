@@ -30,7 +30,6 @@ type AcpTarget struct {
 	RunnerID      string   `json:"runnerId"`
 	Cwd           string   `json:"cwd"`
 	ThinkingLevel string   `json:"thinkingLevel"`
-	Mode          string   `json:"mode"`
 	Instructions  string   `json:"instructions,omitempty"`
 }
 
@@ -153,78 +152,8 @@ func isAcpModel(model *ai.Model) bool {
 
 func rejectAcpRequest(model *ai.Model) *ai.AssistantMessageEventStream {
 	response := newAcpResponse(model)
-	response.finish("No eligible ACP input was found.", "")
+	response.finish("No eligible ACP input was found.")
 	return response.stream
-}
-
-// acpNextWait limits the time without a response after the CLI inserts a steered input.
-const acpNextWait = 10 * time.Second
-
-// acpRun lets one CLI turn continue in the response of a steered input.
-type acpRun struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	detach   func() bool
-	response *acpResponse
-	taskID   durable.TaskId
-	next     chan acpSegment
-}
-
-type acpSegment struct {
-	ctx      context.Context
-	request  AcpRequest
-	response *acpResponse
-}
-
-func (r *acpRun) attach(s acpSegment) {
-	r.response, r.taskID = s.response, durable.TaskId(s.request.TaskID)
-	// PiG cancels the stream context on Stop and shutdown.
-	r.detach = context.AfterFunc(s.ctx, r.cancel)
-}
-
-// join gives the response to the CLI turn that already holds its input.
-func (r *acpRun) join(s acpSegment) bool {
-	select {
-	case r.next <- s:
-		return true
-	case <-r.ctx.Done():
-		return false
-	}
-}
-
-func (r *acpRun) advance() (AcpRequest, bool) {
-	if !r.detach() {
-		return AcpRequest{}, false // Stop came first.
-	}
-	prior := r.response
-	// These cards get no more updates. An open call would show as an error.
-	for id, index := range prior.tools {
-		if index < 0 {
-			continue
-		}
-		call := prior.msg.Content[index].(ai.ToolCall) //nolint:forcetypeassert // The tool index contains only ToolCall blocks.
-		switch call.Arguments["status"] {
-		case "completed", "failed", "cancelled":
-		default:
-			prior.tool(r.taskID, AcpToolUpdate{ID: id.id, plan: id.plan, Status: "completed"})
-		}
-	}
-	prior.finish("", "")
-	r.response = newAcpResponse(nil)
-	select {
-	case s := <-r.next:
-		// Tool calls stay with the earlier response. A CLI plan can keep changing.
-		for id := range prior.tools {
-			if !id.plan {
-				s.response.tools[id] = -1
-			}
-		}
-		r.attach(s)
-		return s.request, true
-	case <-time.After(acpNextWait):
-		r.cancel()
-		return AcpRequest{}, false
-	}
 }
 
 func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, ticket *acpTicket) *ai.AssistantMessageEventStream {
@@ -247,40 +176,23 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 	a.Catalog.mu.Lock()
 	defer a.Catalog.mu.Unlock()
 	if a.Catalog.closed || ctx.Err() != nil {
-		response.finish("The ACP request ended before Dex sent a prompt.", "")
+		response.finish("The ACP request ended before Dex sent a prompt.")
 		return response.stream
 	}
 	// Catalog.Close joins this work so process cleanup and the final receipt can still use storage.
 	a.Catalog.work.Go(func() {
 		_ = response.stream.Push(ai.StartEvent{Partial: &response.msg})
-		segment := acpSegment{ctx: ctx, request: ticket.request, response: response}
-		if active, ok := a.acpRuns.Load(ticket.request.RequestID); ok && active.(*acpRun).join(segment) { //nolint:forcetypeassert // This map stores runs only.
-			return
-		}
-		// The CLI turn can outlive the stream that started it.
-		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		defer cancel()
-		run := &acpRun{ctx: runCtx, cancel: cancel, next: make(chan acpSegment)}
-		run.attach(segment)
-		var retryInputID string
-		answer, failure := a.config.AcpTurn(runCtx, ticket.request, AcpStream{
-			OnSafeFailure: func() { retryInputID = ticket.request.RequestID },
-			OnText:        func(delta string) { run.response.chunk(delta, false) },
-			OnThinking:    func(delta string) { run.response.chunk(delta, true) },
-			OnTool:        func(update AcpToolUpdate) { run.response.tool(run.taskID, update) },
-			Next: func(id string) (AcpRequest, bool) {
-				a.acpRuns.Store(id, run)
-				defer a.acpRuns.Delete(id)
-				return run.advance()
-			},
+		taskID := durable.TaskId(ticket.request.TaskID)
+		answer, failure := a.config.AcpTurn(ctx, ticket.request, AcpStream{
+			OnText:     func(delta string) { response.chunk(delta, false) },
+			OnThinking: func(delta string) { response.chunk(delta, true) },
+			OnTool:     func(update AcpToolUpdate) { response.tool(taskID, update) },
 		})
-		run.detach()
-		response := run.response
 		// An existing receipt can supply a confirmed answer without any deltas.
 		if failure == "" && answer != "" && !response.hasText {
 			response.chunk(answer, false)
 		}
-		response.finish(failure, retryInputID)
+		response.finish(failure)
 	})
 	return response.stream
 }
@@ -366,11 +278,8 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 	id := prefix + strconv.FormatInt(int64(taskID), 10) + ":" + update.ID
 	key := acpToolKey{id: update.ID, plan: update.plan}
 	index, exists := r.tools[key]
-	if index < 0 {
-		return
-	}
 	if update.plan && !exists && update.Output == nil {
-		// A removal can be the first update after a steer or resume.
+		// A removal can be the first update after a resume.
 		update.Output = new("Plan removed.")
 	}
 	call := ai.ToolCall{ID: id, Namespace: acpToolNamespace}
@@ -427,18 +336,12 @@ func (r *acpResponse) tool(taskID durable.TaskId, update AcpToolUpdate) {
 	_ = r.stream.Push(ai.ToolCallEndEvent{ContentIndex: index, ToolCall: call, Partial: &r.msg})
 }
 
-const acpPreInsertion = "dex.acp.pre_insertion"
-
-func (r *acpResponse) finish(failure, retryInputID string) {
+func (r *acpResponse) finish(failure string) {
 	r.endBlock()
 	// PiG starts a tool round only for StopReasonToolUse. These blocks are
 	// records of calls owned by the CLI, never requests for Dex to run them.
 	if failure != "" {
 		r.msg.StopReason, r.msg.ErrorMessage = ai.StopReasonError, failure
-		if retryInputID != "" {
-			// The native assistant entry keeps the proof with the input it applies to.
-			r.msg.RawStopReason, r.msg.ResponseID = acpPreInsertion, retryInputID
-		}
 		_ = r.stream.Push(ai.ErrorEvent{Reason: r.msg.StopReason, Error: &r.msg})
 	} else {
 		r.msg.StopReason = ai.StopReasonStop

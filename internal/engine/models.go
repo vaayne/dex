@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -33,13 +32,6 @@ type ProviderInfo struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Source string `json:"source,omitempty"`
-}
-
-// ACPMode is an execution mode that an ACP provider offers.
-type ACPMode struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
 }
 
 type ModelInfo struct {
@@ -78,7 +70,6 @@ type providerRegistration struct {
 	settings  ProviderSettings
 	discovery *Discovery
 	cancel    context.CancelFunc
-	acp       atomic.Pointer[acpDiscovery]
 }
 
 // Discovery is the completion of one configuration operation.
@@ -357,10 +348,7 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 		}
 	} else {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
-			models, report, err := c.fetchModels(refresh.Signal, p)
-			if p.API == "acp" {
-				r.acp.Store(&report)
-			}
+			models, err := c.fetchModels(refresh.Signal, p)
 			out := make([]ai.AnyModel, len(models))
 			for i, m := range models {
 				out[i] = m
@@ -395,7 +383,7 @@ type ListedModel struct {
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
 func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	models, _, err := c.fetchModels(ctx, p)
+	models, err := c.fetchModels(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -414,13 +402,12 @@ func customModel(p ProviderSettings, id string) *ai.Model {
 	return m
 }
 
-// fetchModels reads the model list and, for ACP providers, the modes and commands.
-func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, acpDiscovery, error) {
+// fetchModels reads the model list.
+func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
 	if p.API == "acp" {
 		return c.fetchACPModels(ctx, p)
 	}
-	models, err := fetchHTTPModels(ctx, p)
-	return models, acpDiscovery{}, err
+	return fetchHTTPModels(ctx, p)
 }
 
 func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {

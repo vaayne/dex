@@ -267,7 +267,6 @@ type SettingsInput struct {
 	Provider      *string `json:"provider,omitempty"`
 	ModelID       *string `json:"modelId,omitempty"`
 	ThinkingLevel *string `json:"thinkingLevel,omitempty"`
-	AcpMode       *string `json:"acpMode,omitempty"`
 }
 
 // PatchSession updates the supplied overrides for the next message of the session.
@@ -284,9 +283,6 @@ func (s *Service) PatchSession(ctx context.Context, botID string, sessionID int6
 		}
 		if input.ThinkingLevel != nil {
 			c.ThinkingLevel = *input.ThinkingLevel
-		}
-		if input.AcpMode != nil {
-			c.AcpMode = *input.AcpMode
 		}
 		return c
 	})
@@ -321,7 +317,7 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{
-		ModelProvider: c.Provider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel, AcpMode: c.AcpMode, ID: sessionID, BotID: botID,
+		ModelProvider: c.Provider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel, ID: sessionID, BotID: botID,
 	}); err != nil {
 		return err
 	}

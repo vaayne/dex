@@ -189,11 +189,11 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. ACP discovery accepts
 ACP v2 with session support or ACP v1 with session resume or load support. It
-reads a catalog from each CLI provider's Runner. Admission saves that Runner
+reads models from each CLI provider's Runner. Admission saves that Runner
 with the turn. The Session project applies only on the same Runner. Dex starts
 a new CLI process for each turn and adds its reply to the native transcript.
-On a Machine, Dex checks the host key and project path before it uses `spawn`.
-The same outbound connection carries ACP stdin and stdout. Dex saves the
+On a Machine, Dex checks the host key, project path, and `spawn-args` capability
+before it uses `spawn`. The same outbound connection carries ACP stdin and stdout. Dex saves the
 process group before it sends the first ACP request. Dex saves the native input
 ID just before it sends the prompt. The next ACP turn waits for process cleanup
 before it reads that record. ACP turns can also receive wakes and child results.
@@ -236,9 +236,11 @@ servers to that CLI. A CLI on Local or on a Machine can call the
 The stdio bridge runs on the CLI host. Both HTTP routes check the same active
 turn grants. Neither an Owner cookie nor a Machine token authorizes a call.
 Dex checks MCP calls against native tool policies and Owner approvals. The
-CLI's own tools run outside this gate. Dex denies ACP permission requests
-unless the provider allows one-time approvals during turns. Discovery always
-denies permission requests.
+CLI's own tools run outside this gate. On a Main or top-level Web user turn,
+Dex can ask the Owner to approve a CLI permission request. If the provider has
+auto-approval enabled, Dex selects `allow_once` when available. Otherwise a
+turn that cannot ask the Owner denies the request. Discovery always denies
+permission requests.
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

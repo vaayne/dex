@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/acpproc/acptest"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -23,197 +25,14 @@ import (
 
 const acpProviderID = "fixture-acp"
 
-const acpSessionCLI = `#!/bin/sh
-set -eu
-[ "$*" = acp ]
-reply() { printf '%s\n' "$1"; }
-check_mcp_servers() {
-  case "$1" in
-    *'"mcpServers":[]'*|*'"mcpServers":[{'*'"type":"stdio"'*) ;;
-    *) printf '%s\n' '{"jsonrpc":"2.0","id":'"$2"',"error":{"code":-32602,"message":"MCP server requires type: stdio"}}'; return 1 ;;
-  esac
-}
-update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$session" "$1"; }
-options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"CLI default"},{"value":"model-a","name":"Model A"},{"value":"model-b","name":"Model B"}]},{"configId":"fast","category":"speed","type":"boolean","currentValue":false},{"configId":"reasoning","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]},{"configId":"execution","category":"mode","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]'
-model=default thinking=low mode=default phase=loaded next=2
-while IFS= read -r request; do
-  request_id=${request#*'"id":'}
-  request_id=${request_id%%,*}
-  case "$request" in
-    *'"method":"initialize"'*)
-      case "$request" in *'"capabilities":'*'"info":{"name":"dex","version":"'*'"protocolVersion":2'*) ;; *) exit 1 ;; esac
-      reply '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{},"mcp":{"stdio":{}}}}}}' ;;
-    *'"method":"session/new"'*)
-      cwd=${request#*'"cwd":"'}
-      cd "${cwd%%'"'*}"
-      if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-new; fi
-      check_mcp_servers "$request" "$next" || continue
-      printf '%s\n' new >> acp-creation
-      if [ -f acp-login-required ]; then
-        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"private login detail"}}\n' "$request_id"
-        continue
-      fi
-      session=fixture-$$
-      printf '%s\n' "$session" > acp-session
-      : > "$session.acp"
-      phase=new
-      next=$((request_id + 1))
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":%s}}\n' "$request_id" "$session" "$options" ;;
-    *'"method":"session/resume"'*)
-      case "$request" in *'"replayFrom"'*) exit 1 ;; esac
-      if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-resume; fi
-      check_mcp_servers "$request" "$next" || continue
-      session=${request#*'"sessionId":"'}
-      session=${session%%'"'*}
-      [ -f "$session.acp" ]
-      if [ -f acp-default-only ]; then
-        options='[{"configId":"model","type":"select","currentValue":"default","options":[{"value":"default","name":"Default"}]}]'
-      fi
-      if [ -f acp-no-options ]; then options='[]'; fi
-      state=idle
-      if [ "$phase" = loaded ]; then
-        if [ -f acp-forgot-session ]; then
-          printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32002,"message":"private session detail"}}\n' "$request_id"
-          continue
-        fi
-        if [ -f acp-resume-login ]; then
-          printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"private login detail"}}\n' "$request_id"
-          continue
-        fi
-        if [ -f acp-resume-exit ]; then exit 0; fi
-        if [ -f acp-resume-busy ]; then state=running; fi
-      fi
-      update '{"sessionUpdate":"state_update","state":"'"$state"'","background":[]}'
-      if [ -f acp-commands ]; then
-        update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"usage","description":"Show limits"}]}'
-      fi
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$request_id" "$options"
-      next=$((request_id + 1)) ;;
-    *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
-      case "$request" in *'"id":'"$next"','*'"type":"id"'*) ;; *) exit 1 ;; esac
-      case "$request" in
-        *'"configId":"model"'*'"value":"model-a"'*) model=model-a ;;
-        *'"configId":"model"'*'"value":"model-b"'*) model=model-b ;;
-        *'"configId":"reasoning"'*'"value":"high"'*) thinking=high ;;
-        *'"configId":"execution"'*'"value":"auto"'*) mode=auto ;;
-        *) exit 1 ;;
-      esac
-      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$next"
-      next=$((next + 1)) ;;
-    *'"method":"session/prompt"'*'"sessionId":"'"$session"'"'*)
-      # Dex can steer with the next ID while this shell is busy. The shell holds that prompt.
-      if [ "$request_id" = "$((next + 1))" ]; then next=$request_id; fi
-      case "$request" in *'"id":'"$next"','*) ;; *) exit 1 ;; esac
-      text=${request#*'"text":"'}
-      text=${text%'","type":"text"}],'*}
-      printf '%s\n' "$text" >> acp-prompts
-      printf '%s %s\n' "$session" "$text" >> acp-prompt-sessions
-      if [ -f acp-reject-prompt ]; then
-        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"Not inserted"}}\n' "$next"
-        continue
-      fi
-      if [ "$text" = hold-reject ]; then
-        printf '%s\n' "$$" > hold-reject.pid
-        IFS= read -r cancel
-        case "$cancel" in *'"method":"session/cancel"'*) ;; *) exit 1 ;; esac
-        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32800,"message":"Not inserted"}}\n' "$next"
-        continue
-      fi
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"user"}}\n' "$next"
-      update '{"sessionUpdate":"state_update","state":"running","background":[]}'
-      if [ -f acp-capture-mcp ] && [ -p acp-release ]; then read -r release < acp-release; fi
-      case "$text" in
-        stream)
-          update '{"sessionUpdate":"agent_thought_chunk","messageId":"answer","content":{"type":"text","text":"Inspecting the project"}}'
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","name":"Inspect project","kind":"read","status":"in_progress","rawInput":{"path":"note.txt"}}'
-          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":"Inspecting"}}}'
-          update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"inspect","content":{"type":"content","content":{"type":"text","text":". Still working"}}}'
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","title":"Temporary output","status":"in_progress","content":[{"type":"content","content":{"type":"text","text":"temporary"}}]}'
-          update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"Found "}}'
-          read -r release < acp-release
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Project inspected"}}]}'
-          update '{"sessionUpdate":"agent_message","messageId":"answer","content":[{"type":"text","text":"Found a note."}]}'
-          read -r release < acp-release
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"temporary","name":"temporary_tool","status":"completed","content":[]}'
-          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
-          continue ;;
-        tool-only)
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"inspect","name":"Inspect project","kind":"read","status":"completed","rawInput":{"path":"private-input.txt"},"rawOutput":"private tool output"}'
-          update '{"sessionUpdate":"agent_thought_chunk","messageId":"answer","content":{"type":"text","text":"private reasoning"}}'
-          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
-          continue ;;
-        disconnect)
-          exit 0 ;;
-        idle-heartbeats)
-          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-            /bin/sleep 0.3
-            reply 'CLI progress notice'
-          done
-          printf '%s\n' "$$" > idle-heartbeats.pid
-          IFS= read -r cancel
-          case "$cancel" in *'"method":"session/cancel"'*) printf '%s\n' "$cancel" > acp-cancel ;; *) exit 1 ;; esac
-          # Keep stdin open without ending the turn.
-          IFS= read -r ignored
-          exit 1 ;;
-        steer-*)
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","name":"Work","status":"in_progress"}'
-          update '{"sessionUpdate":"agent_message_chunk","messageId":"first","content":{"type":"text","text":"Working."}}'
-          printf '%s\n' "$$" > "$text.pid"
-          IFS= read -r request
-          next=$((next + 1))
-          case "$request" in *'"id":'"$next"','*'"method":"session/prompt"'*) ;; *) exit 1 ;; esac
-          steer=${request#*'"text":"'}
-          steer=${steer%'","type":"text"}],'*}
-          printf '%s\n' "$steer" >> acp-prompts
-          printf '%s %s\n' "$session" "$steer" >> acp-prompt-sessions
-          if [ -p acp-release ]; then read -r release < acp-release; fi
-          case "$text" in
-            steer-lost) exit 0 ;;
-            steer-reject)
-              printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32800,"message":"Not inserted"}}\n' "$next"
-              update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}'
-              next=$((next + 1))
-              continue ;;
-            steer-held) update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
-          esac
-          update '{"sessionUpdate":"user_message","messageId":"steer","content":[]}'
-          printf '{"jsonrpc":"2.0","id":%s,"result":{"messageId":"steer"}}\n' "$next"
-          update '{"sessionUpdate":"state_update","state":"running"}'
-          update '{"sessionUpdate":"tool_call_update","toolCallId":"work","status":"completed"}'
-          if [ "$steer" = hold ]; then
-            printf '%s\n' "$$" > steered.pid
-            IFS= read -r cancel
-            exit 1
-          fi
-          text="steered $$ $steer" ;;
-        hold-cancel)
-          printf '%s\n' "$$" > "$text.pid"
-          IFS= read -r cancel
-          case "$cancel" in *'"method":"session/cancel"'*) printf '%s\n' "$cancel" > acp-cancel ;; *) exit 1 ;; esac
-          if [ -p acp-release ]; then read -r release < acp-release; fi
-          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"cancelled"}'
-          continue ;;
-        hold-*)
-          printf '%s\n' "$$" > "$text.pid"
-          if [ -p acp-release ]; then read -r release < acp-release; else read -r release; fi ;;
-      esac
-      if [ "$text" = choices ]; then text="$model $thinking $mode"; fi
-      update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"'"$phase: $text"'"}}'
-      update '{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn"}' ;;
-    *) exit 1 ;;
-  esac
-done
-`
+//go:embed testdata/acp-session.sh
+var acpScript string
 
-func registerAcpProvider(t *testing.T, d *dex) api.Provider {
+var acpSessionCLI = acptest.Shell(acpScript)
+
+func registerAcpProvider(t *testing.T, d *dex) {
 	t.Helper()
-	program := filepath.Join(t.TempDir(), "fixture-cli")
-	if err := os.WriteFile(program, []byte(acpSessionCLI), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var provider api.Provider
-	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program, "args": "acp"}, &provider)
-	return provider
+	registerAcpFixtureCLI(t, d, "fixture-cli", acpSessionCLI)
 }
 
 func newAcpSession(t *testing.T, d *dex, project string) string {
@@ -401,38 +220,37 @@ func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 
 }
 
-func TestUserSwitchesModelAndModeWithinAnAcpSession(t *testing.T) {
+func TestUserSwitchesModelAndThinkingWithinAnAcpSession(t *testing.T) {
 	t.Parallel()
-	// Given a session that ran its first turn with Model A and the default mode.
+	// Given a session that ran its first turn with Model A and low thinking.
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "echo")
-	provider := registerAcpProvider(t, d)
-	if provider.AcpModes == nil || !slices.ContainsFunc(*provider.AcpModes, func(m api.ACPMode) bool { return m.ID == "auto" }) {
-		t.Fatalf("provider modes: %v", provider.AcpModes)
-	}
+	registerAcpProvider(t, d)
 	id := d.newSession(t).ID
 	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
-	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "model-a", "acpMode": "default"}, nil)
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": acpProviderID, "modelId": "model-a"}, nil)
 	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": t.TempDir()}, nil)
 	d.send(t, id, "choices")
 	w := d.watch(t, id)
-	w.until(t, "first ACP choices", answered("new: model-a low default"))
+	w.until(t, "first ACP choices", answered("new: model-a low"))
 
-	// When the user changes the model, thinking level, and mode without changing providers.
+	// When the user changes the model and thinking level without changing providers.
 	var got api.Session
-	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "model-b", "thinkingLevel": "high", "acpMode": "auto"}, &got)
+	d.must(t, http.MethodPatch, path+"/settings", map[string]string{"modelId": "model-b", "thinkingLevel": "high"}, &got)
 	d.must(t, http.MethodGet, path, nil, &got)
-	if got.Settings.Provider != acpProviderID || got.Settings.ModelID != "model-b" || got.Settings.ThinkingLevel != "high" || got.Settings.AcpMode != "auto" {
+	if got.Settings.Provider != acpProviderID || got.Settings.ModelID != "model-b" || got.Settings.ThinkingLevel != "high" {
 		t.Fatalf("saved settings: %+v", got.Settings)
 	}
 
-	// Then the next turn uses all three changes in the original CLI session.
+	// Then the next turn uses both changes in the original CLI session.
 	d.send(t, id, "choices")
-	w.until(t, "updated ACP choices", answered("loaded: model-b high auto"))
+	w.until(t, "updated ACP choices", answered("loaded: model-b high"))
 	var list api.SessionList
 	d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
-	if !slices.ContainsFunc(list.Sessions, func(c api.Session) bool { return c.Id == id && c.Settings.AcpMode == "auto" }) {
-		t.Fatal("session list does not show the saved ACP mode")
+	if !slices.ContainsFunc(list.Sessions, func(c api.Session) bool {
+		return c.Id == id && c.Settings.ModelID == "model-b" && c.Settings.ThinkingLevel == "high"
+	}) {
+		t.Fatal("session list does not show the saved ACP settings")
 	}
 }
 
@@ -642,91 +460,6 @@ func TestUserRestartsWithoutReplayingAcpPrompt(t *testing.T) {
 	}
 }
 
-func TestUserSeesAcpReportsAndCanRunACommandAfterHandoff(t *testing.T) {
-	t.Parallel()
-	// Given a CLI that publishes commands after its session/new response.
-	d := startDex(t, t.TempDir(), "")
-	if silent := registerAcpProvider(t, d); silent.ModelCount == nil || *silent.ModelCount == 0 {
-		t.Fatal("a CLI without commands must still list models")
-	}
-	program := filepath.Join(t.TempDir(), "reporting-cli")
-	fixture := strings.Replace(acpSessionCLI, `"$session" "$options" ;;`, `"$session" "$options"
-      update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"usage","description":"Show limits"}]}' ;;`, 1)
-	fixture = strings.Replace(fixture, `case "$text" in
-        stream)`, `case "$text" in
-        first)
-          update '{"sessionUpdate":"usage_update","used":100,"size":1000,"cost":{"amount":0,"currency":"USD"}}'
-          update '{"sessionUpdate":"usage_update","used":200,"size":2000}'
-          printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"other","update":{"sessionUpdate":"usage_update","used":999,"size":999}}}' ;;
-        /usage)
-          update '{"sessionUpdate":"available_commands_update","availableCommands":[]}' ;;
-        stream)`, 1)
-	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var provider struct {
-		AcpCommands []struct {
-			Name string `json:"name"`
-		} `json:"acpCommands"`
-	}
-	d.must(t, http.MethodPut, "/api/settings/providers/"+acpProviderID, map[string]string{"api": "acp", "command": program, "args": "acp"}, &provider)
-	if len(provider.AcpCommands) != 1 || provider.AcpCommands[0].Name != "usage" {
-		t.Fatalf("commands before the first turn: %+v", provider.AcpCommands)
-	}
-	project := t.TempDir()
-	id := newMachineACPSession(t, d, "", project)
-	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
-	readReports := func() (report struct {
-		AcpUsage *struct {
-			Used int `json:"used"`
-			Size int `json:"size"`
-			Cost *struct {
-				Amount   float64 `json:"amount"`
-				Currency string  `json:"currency"`
-			} `json:"cost"`
-		} `json:"acpUsage"`
-		AcpCommands *[]struct {
-			Name string `json:"name"`
-		} `json:"acpCommands"`
-	}) {
-		d.must(t, http.MethodGet, path, nil, &report)
-		return report
-	}
-	d.send(t, id, "first")
-	d.watch(t, id).until(t, "first reply", answered("new: first"))
-	if u := readReports().AcpUsage; u == nil || u.Used != 200 || u.Size != 2000 || u.Cost == nil || u.Cost.Amount != 0 || u.Cost.Currency != "USD" {
-		t.Fatalf("latest usage with retained cost: %+v", u)
-	}
-
-	// When the CLI has lost its session, a command must not carry the handoff.
-	marker := filepath.Join(project, "acp-forgot-session")
-	if err := os.WriteFile(marker, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	waitACPFailure(t, d, d.send(t, id, "/usage"), "Send a normal message first, then run /usage. The CLI must first receive the earlier messages.")
-	if log := readAcpInputs(t, project); len(log) != 1 {
-		t.Fatalf("the refused command reached the CLI: %+v", log)
-	}
-	if u := readReports().AcpUsage; u != nil {
-		t.Fatalf("the new CLI session has old usage: %+v", u)
-	}
-	if err := os.Remove(marker); err != nil {
-		t.Fatal(err)
-	}
-
-	// Then a normal message carries the context, and the next command runs by itself.
-	d.send(t, id, "sync context")
-	d.watch(t, id).until(t, "context delivered", answeredWith("User message:\nsync context"))
-	d.send(t, id, "/usage")
-	d.watch(t, id).until(t, "command reply", answered("loaded: /usage"))
-	if log := readAcpInputs(t, project); len(log) != 3 || log[2].text != "/usage" {
-		t.Fatalf("expected a bare command after handoff: %+v", log)
-	}
-	if commands := readReports().AcpCommands; commands == nil || len(*commands) != 0 {
-		t.Fatalf("an empty report must replace the probe list: %+v", commands)
-	}
-}
-
 func TestUserReplacesAnAcpSessionInTheSameTurn(t *testing.T) {
 	t.Parallel()
 	// Given a confirmed reply and a CLI that has lost the session.
@@ -876,116 +609,6 @@ func TestUserKeepsMissedContextWhenAcpV2CancelsBeforeInsertion(t *testing.T) {
 
 	// Then the next message resumes with the unseen input only as context.
 	w.until(t, "original CLI gets the missed input", answered("loaded: Context from earlier in this Dex session:\nUser: hold-reject\n\nUser message:\nafter rejection"))
-}
-
-func TestUserSteersAcpTurn(t *testing.T) {
-	t.Parallel()
-	for _, prompt := range []string{"steer-now", "steer-held"} {
-		t.Run(prompt, func(t *testing.T) {
-			t.Parallel()
-			// Given a CLI that inserts a prompt during its work or after it.
-			d := startDex(t, t.TempDir(), "")
-			registerAcpProvider(t, d)
-			project := t.TempDir()
-			id := newMachineACPSession(t, d, "", project)
-			w := d.watch(t, id)
-			d.send(t, id, prompt)
-			pid := strings.TrimSpace(waitTaskFile(t, filepath.Join(project, prompt+".pid")))
-
-			// When the user steers, the same process answers the new message.
-			d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": uuid.NewV7().String(), "text": "change", "mode": "steer"}, nil, http.StatusAccepted)
-			w.until(t, "steered answer", answered("new: steered "+pid+" change"))
-
-			// Then the message comes after the first part, and the next turn has no repeated context.
-			var order []string
-			for _, it := range w.tr.items {
-				order = append(order, it.Kind+":"+it.Text+it.Status)
-			}
-			if want := []string{"user:" + prompt, "tool:done", "assistant:Working.", "user:change", "assistant:new: steered " + pid + " change"}; !slices.Equal(order, want) {
-				t.Fatalf("transcript: %q; want %q", order, want)
-			}
-			d.send(t, id, "next")
-			w.until(t, "next turn", answered("loaded: next"))
-			if log := awaitAcpInputs(t, project, 3); len(log) != 3 {
-				t.Fatalf("unexpected prompts: %+v", log)
-			}
-		})
-	}
-}
-
-func TestUserStopsSteeredAcpTurn(t *testing.T) {
-	t.Parallel()
-	// Given a CLI that still works after it inserted a steered message.
-	d := startDex(t, t.TempDir(), "")
-	registerAcpProvider(t, d)
-	project := t.TempDir()
-	id := newMachineACPSession(t, d, "", project)
-	d.send(t, id, "steer-now")
-	waitTaskFile(t, filepath.Join(project, "steer-now.pid"))
-	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": uuid.NewV7().String(), "text": "hold", "mode": "steer"}, nil, http.StatusAccepted)
-	pid := filepath.Join(project, "steered.pid")
-	waitTaskFile(t, pid)
-	d.watch(t, id).until(t, "response of the steered message", func(tr *transcript) bool {
-		return tr.running && slices.ContainsFunc(tr.items, func(it item) bool { return it.Text == "hold" && !it.Queued })
-	})
-
-	// When the user stops, Dex ends the CLI and the next message works.
-	d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
-	waitTaskPIDGone(t, pid)
-	d.send(t, id, "next")
-	// Stop can come before Dex records that the CLI has the message. The next prompt then repeats it as context.
-	d.watch(t, id).until(t, "next turn after Stop", func(tr *transcript) bool {
-		last := lastItem(tr)
-		return !tr.running && last.Kind == "assistant" && strings.HasPrefix(last.Text, "loaded: ") && strings.HasSuffix(last.Text, "next")
-	})
-}
-
-func TestUserSteerRunsOnceWhenAcpDoesNotInsertIt(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		prompt string
-		sent   int
-	}{{"steer-reject", 3}, {"steer-lost", 2}} {
-		t.Run(tc.prompt, func(t *testing.T) {
-			t.Parallel()
-			// Given a steered message that the CLI has read but not inserted.
-			d := startDex(t, t.TempDir(), "")
-			registerAcpProvider(t, d)
-			project := t.TempDir()
-			gate := filepath.Join(project, "acp-release")
-			if err := syscall.Mkfifo(gate, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			release, err := os.OpenFile(gate, os.O_RDWR, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer release.Close()
-			id := newMachineACPSession(t, d, "", project)
-			w := d.watch(t, id)
-			d.send(t, id, tc.prompt)
-			waitTaskFile(t, filepath.Join(project, tc.prompt+".pid"))
-			steer := uuid.NewV7().String()
-			d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": steer, "text": "change", "mode": "steer"}, nil, http.StatusAccepted)
-			awaitAcpInputs(t, project, 2)
-
-			// The user cannot withdraw a message that the CLI can already have.
-			d.must(t, http.MethodPost, withdrawPath(id, steer), nil, nil, http.StatusConflict)
-
-			// When the CLI rejects the message, it runs as its own turn. When the CLI exits, Dex does not resend it.
-			if _, err := fmt.Fprintln(release, "release"); err != nil {
-				t.Fatal(err)
-			}
-			if tc.prompt == "steer-reject" {
-				w.until(t, "separate turn", answered("loaded: change"))
-			} else {
-				waitACPFailure(t, d, steer, engine.AcpUnknownOutcome)
-			}
-			if log := awaitAcpInputs(t, project, tc.sent); len(log) != tc.sent {
-				t.Fatalf("unexpected prompts: %+v", log)
-			}
-		})
-	}
 }
 
 func TestUserQueuesAndStopsAcpSession(t *testing.T) {

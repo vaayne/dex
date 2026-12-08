@@ -11,7 +11,7 @@ import (
 )
 
 const getSessionByExecution = `-- name: GetSessionByExecution :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?
 `
 
 type GetSessionByExecutionParams struct {
@@ -38,7 +38,6 @@ func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExe
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 	)
 	return i, err
 }
@@ -79,7 +78,7 @@ func (q *Queries) ListChildrenStoppedByParent(ctx context.Context, botID string)
 }
 
 const listSessionsForStop = `-- name: ListSessionsForStop :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id FROM sessions
 WHERE channel_key NOT LIKE 'retired-telegram:%' AND (
     (sessions.id = ?1 AND sessions.bot_id = ?2)
     OR (sessions.parent_id = ?1 AND EXISTS (
@@ -122,7 +121,6 @@ func (q *Queries) ListSessionsForStop(ctx context.Context, arg ListSessionsForSt
 			&i.ForkedFrom,
 			&i.ParentID,
 			&i.RunnerID,
-			&i.AcpMode,
 		); err != nil {
 			return nil, err
 		}

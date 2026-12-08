@@ -21,7 +21,6 @@ SELECT
     c.title,
     c.model_provider,
     c.model_id,
-    c.acp_mode,
     c.parent_id,
     CAST(max(
         c.created_at,

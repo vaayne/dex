@@ -87,7 +87,6 @@ type Bots struct {
 	codeSandbox         *codemode.Sandbox
 	env                 *toolEnv
 	vault               *vault.Store
-	acpRuns             sync.Map // steered request ID -> *acpRun that waits for its response
 	mu                  sync.Mutex
 	resources           map[string]*botResources
 	activity            map[Ref]*activityRecord

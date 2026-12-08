@@ -32,7 +32,7 @@ func TestUserFindsInstalledACPCLIs(t *testing.T) {
 		{ID: "gemini", Name: "Gemini CLI", Command: "gemini", Args: "--acp"},
 		{ID: "opencode-acp", Name: "OpenCode", Command: "opencode", Args: "acp"},
 	}
-	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("CLIs = %+v; want %+v", got, want)
 	}
 	for _, program := range []string{agy, claude} {

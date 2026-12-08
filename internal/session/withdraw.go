@@ -64,12 +64,6 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return WithdrawnMessage{}, err
 	}
-	// A steered input is queued in Dex, but the CLI can already have it.
-	if _, err := s.q.GetAcpAttempt(ctx, id); err == nil {
-		return WithdrawnMessage{}, ErrAlreadyStarted
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return WithdrawnMessage{}, err
-	}
 	// Without a native conversation the input cannot have been admitted. The delivery lock keeps
 	// admission from starting meanwhile.
 	conv, err := s.q.GetSession(ctx, sessionID)

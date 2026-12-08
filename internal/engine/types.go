@@ -48,7 +48,6 @@ type Options struct {
 	ThinkingLevel string
 	Instructions  string
 	RunnerID      string
-	AcpMode       string
 }
 type Attachment struct {
 	ID       string `json:"id"`

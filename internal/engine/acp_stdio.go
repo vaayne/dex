@@ -13,7 +13,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"os"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -61,7 +60,7 @@ var (
 type AcpBinding struct {
 	Command, Args, HostKey, Cwd, ExternalID string
 	AutoApprove                             bool
-	ModelID, ThinkingLevel, Mode, RunnerID  string
+	ModelID, ThinkingLevel, RunnerID        string
 	remote                                  *remoteAcpLauncher
 	CreationStarted                         bool
 	ProcessGroup                            int
@@ -69,44 +68,6 @@ type AcpBinding struct {
 	DexPrompt                               string
 	DexTools                                []string
 	Instructions, InstructionsHash          string
-}
-
-// PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
-func (a *Bots) PinAcpWorkspace(ctx context.Context, botID string) (AcpBinding, error) {
-	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, "workspace"))
-	if err != nil {
-		return AcpBinding{}, err
-	}
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		return AcpBinding{}, err
-	}
-	return a.PinAcp(ctx, cwd)
-}
-
-// PinAcp identifies the host and canonical project path for a local CLI session.
-func (a *Bots) PinAcp(ctx context.Context, cwd string) (AcpBinding, error) {
-	if !filepath.IsAbs(cwd) {
-		return AcpBinding{}, errors.Join(ErrInvalidInput, errors.New("an absolute local project directory is required"))
-	}
-	cwd, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return AcpBinding{}, errors.Join(ErrInvalidInput, err)
-	}
-	info, err := os.Stat(cwd)
-	if err != nil || !info.IsDir() {
-		return AcpBinding{}, errors.Join(ErrInvalidInput, errors.New("the local project directory is unavailable"), err)
-	}
-	if err := ctx.Err(); err != nil {
-		return AcpBinding{}, err
-	}
-	key, err := acpproc.HostKey(a.config.Home)
-	if err := ctx.Err(); err != nil {
-		return AcpBinding{}, err
-	}
-	if err != nil {
-		return AcpBinding{}, errors.Join(ErrInvalidInput, err)
-	}
-	return AcpBinding{HostKey: key, Cwd: cwd}, nil
 }
 
 // AcpToolUpdate contains the tool fields supplied by one CLI notification.
@@ -120,18 +81,10 @@ type AcpToolUpdate struct {
 
 // AcpStream receives updates in wire order on the prompt goroutine. Each callback is optional.
 type AcpStream struct {
-	OnText        func(delta string)
-	OnThinking    func(delta string)
-	OnTool        func(update AcpToolUpdate)
-	OnCompaction  func(AcpCompactionUpdate)
-	OnSafeFailure func()
-	// Next ends the current response. It returns the request whose response gets the later updates.
-	Next func(requestID string) (AcpRequest, bool)
+	OnText     func(delta string)
+	OnThinking func(delta string)
+	OnTool     func(update AcpToolUpdate)
 }
-
-// AcpSteer sends a queued input to the active prompt. It does nothing if the prompt
-// has ended or another input waits. Claim runs before the CLI can see the input.
-type AcpSteer func(requestID, text string, claim func() error) error
 
 // AcpPrompt carries the new input and the context to use with either CLI session.
 // Handoff is only called when Dex creates a new CLI session.
@@ -151,41 +104,26 @@ type AcpTurnHooks struct {
 	ConfirmCreation func(context.Context, string) error
 	SetInput        func(context.Context, int64) error
 	ReplaceSession  func(context.Context, string) error
-	Commands        func() []ACPCommand
 	OnMetadata      func(AcpMetadata)
 	OnInstructions  func(string)
-	OnSafeFailure   func()
 	OnInteraction   acpInteractionHook
-	// The prompt goroutine calls these hooks. OnInserted gets the answer before the steered input.
-	OnSteerable      func(AcpSteer)
-	AllowSteerConfig func(AcpCurrentConfig) bool
-	OnInserted       func(requestID, answer string)
-	OnRejected       func(requestID string)
-	Revoke           func()
-	Log              *slog.Logger
+	Revoke          func()
+	Log             *slog.Logger
 }
 
 // PromptAcp runs one prompt in a new process. The caller claims the turn before
 // calling PromptAcp. Creation and process records must be durable before use.
 func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpPrompt, stream AcpStream, hooks AcpTurnHooks) (answer, failure string) {
-	caller := ctx
-	safeFailure, idleLimit := true, false
-	defer func() {
-		if failure != "" && safeFailure && !idleLimit && caller.Err() == nil && hooks.OnSafeFailure != nil {
-			hooks.OnSafeFailure()
-		}
-	}()
 	if binding.ExternalID == "" && binding.CreationStarted {
 		return "", errAcpCreation
 	}
 	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
 	var launcher acpLauncher
 	if remote {
-		verified, err := a.verifyRemoteAcpTurn(ctx, binding)
-		if err != nil {
-			return "", err.Error()
+		if binding.remote == nil {
+			return "", "The ACP Runner must be pinned before launch."
 		}
-		launcher = verified
+		launcher = binding.remote
 	} else {
 		pin, err := a.PinAcp(ctx, binding.Cwd)
 		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
@@ -217,7 +155,6 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	defer func() {
 		idle.Stop()
 		if errors.Is(context.Cause(ctx), errAcpIdleLimit) {
-			idleLimit = true
 			answer, failure = "", acpIdleLimitMessage
 		}
 		hooks.Log.InfoContext(ctx, "ACP turn", "v1", p.v1, "outcome", acpOutcome(ctx, failure),
@@ -347,16 +284,10 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		}
 	}
 	if err := applyAcpConfigOptions(&p, &nextID, binding); err != nil {
-		return "", acpSetupFailure(err, "ACP could not apply the selected model or mode.", remote)
+		return "", acpSetupFailure(err, "ACP could not apply the selected model or thinking level.", remote)
 	}
 	if ctx.Err() != nil {
 		return "", "The ACP request ended before Dex sent a prompt."
-	}
-	if hooks.Commands != nil && prompt.Text != prompt.InputText && strings.HasPrefix(prompt.InputText, "/") {
-		word := strings.Fields(prompt.InputText)[0]
-		if slices.ContainsFunc(hooks.Commands(), func(c ACPCommand) bool { return c.Name == word[1:] }) {
-			return "", "Send a normal message first, then run " + word + ". The CLI must first receive the earlier messages."
-		}
 	}
 	var delivered func()
 	if p.systemPrompt == acpSystemPromptNone {
@@ -366,9 +297,6 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 				if hooks.OnInstructions != nil {
 					delivered = func() { hooks.OnInstructions(hash) }
 				}
-			} else {
-				// Keep the next normal input queued so it can carry the instructions.
-				hooks.OnSteerable = nil
 			}
 		}
 	}
@@ -390,7 +318,6 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		return "", "The ACP request ended before Dex sent a prompt."
 	}
 	// A failed write can still reach the CLI. Only an explicit rejection can restore the proof.
-	safeFailure = false
 	err = p.writeFrame(packet)
 	p.writeMu.Unlock()
 	if err != nil {
@@ -401,7 +328,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		// ACP v1 has no insertion acknowledgement. A complete write is the delivery boundary.
 		delivered()
 	}
-	answer, failure, rejected, retryable := p.prompt(ctx, nextID, stream, hooks, delivered)
+	answer, failure, rejected := p.prompt(nextID, stream, hooks.Log, delivered)
 	idle.Stop()
 	if ctx.Err() != nil && failure == "" {
 		return "", AcpUnknownOutcome
@@ -412,7 +339,6 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 		if err := hooks.SetInput(cleanup, prompt.SeenInput); err != nil {
 			return "", "The CLI rejected the ACP prompt. Dex could not restore the ACP input record."
 		}
-		safeFailure = retryable
 	}
 	return answer, failure
 }
@@ -537,8 +463,7 @@ func (p *acpRPC) resume(nextID int, id string, params map[string]any, instructio
 }
 
 type acpSessionResult struct {
-	ID       string       `json:"sessionId"`
-	Commands []ACPCommand `json:"availableCommands"`
+	ID string `json:"sessionId"`
 	acpConfigState
 }
 
@@ -573,21 +498,12 @@ func (p *acpRPC) callSession(id int, method string, params map[string]any) error
 	p.sessionID = sessionID
 	var metadata AcpMetadata
 	if updates != nil {
-		p.config.merge(updates.config, p.v1)
+		p.config.merge(updates.config)
 		metadata = updates.acpMetadata
 	}
 	// An explicit list in the response is authoritative. Some adapters only send updates.
-	p.config.merge(result.acpConfigState, p.v1)
-	if updates != nil && updates.config.modeID != "" && p.v1 {
-		p.config.modeID = updates.config.modeID
-	}
-	metadata.Merge(acpNotification{Type: "available_commands_update", Commands: result.Commands}.metadata())
-	if v2Resume && metadata.Commands == nil {
-		// Neither the response nor a notification for this resume supplied commands.
-		metadata.Commands = []ACPCommand{}
-	}
-	metadata.ProtocolVersion, metadata.ImagePrompt = p.protocolVersion, p.imagePrompt
-	p.report(metadata, true)
+	p.config.merge(result.acpConfigState)
+	p.report(metadata)
 	return nil
 }
 
@@ -595,11 +511,12 @@ func (p *acpRPC) callSession(id int, method string, params map[string]any) error
 func (p *acpRPC) observe(id string, u acpNotification) {
 	metadata := u.metadata()
 	if p.setup == nil {
-		p.report(metadata, p.config.observe(u, p.v1))
+		p.config.observe(u)
+		p.report(metadata)
 		return
 	}
 	switch u.Type {
-	case "config_option_update", "current_mode_update", "state_update", "available_commands_update", "usage_update":
+	case "config_option_update", "state_update", "usage_update":
 		updates := p.setup[id]
 		if updates == nil {
 			if len(p.setup) >= 4 {
@@ -611,25 +528,15 @@ func (p *acpRPC) observe(id string, u acpNotification) {
 		if u.Type == "state_update" {
 			updates.state = u.State
 		}
-		updates.config.observe(u, p.v1)
+		updates.config.observe(u)
 		updates.acpMetadata.Merge(metadata)
 	}
 }
 
-func (p *acpRPC) report(metadata AcpMetadata, configChanged bool) {
-	if p.onMetadata == nil {
-		return
-	}
-	if configChanged {
-		metadata.Config = new(p.currentConfig())
-	}
-	if metadata.ProtocolVersion != 0 || metadata.Usage != nil || metadata.Commands != nil || metadata.Config != nil {
+func (p *acpRPC) report(metadata AcpMetadata) {
+	if p.onMetadata != nil && metadata.Usage != nil {
 		p.onMetadata(metadata)
 	}
-}
-
-func (p *acpRPC) currentConfig() AcpCurrentConfig {
-	return AcpCurrentConfig{ModelID: p.config.option("model", p.v1).current(), Mode: p.config.option("mode", p.v1).current()}
 }
 
 type acpConfigState struct {
@@ -637,71 +544,34 @@ type acpConfigState struct {
 	Models        *struct {
 		Current   string `json:"currentModelId"`
 		Available []struct {
-			ID          string `json:"modelId"`
-			Name        string `json:"name"`
-			Description string `json:"description"`
+			ID   string `json:"modelId"`
+			Name string `json:"name"`
 		} `json:"availableModels"`
 	} `json:"models"`
-	Modes *struct {
-		Current   string `json:"currentModeId"`
-		Available []struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			Description string `json:"description"`
-		} `json:"availableModes"`
-	} `json:"modes"`
-	modeID string
 }
 
-func (s *acpConfigState) merge(next acpConfigState, v1 bool) {
+func (s *acpConfigState) merge(next acpConfigState) {
 	if next.ConfigOptions != nil {
 		s.ConfigOptions = next.ConfigOptions
-		if acpOption(next.ConfigOptions, "mode", v1).ID != "" {
-			s.modeID = ""
-		}
 	}
 	if next.Models != nil {
 		s.Models = next.Models
 	}
-	if next.Modes != nil {
-		s.Modes = next.Modes
-		s.modeID = ""
-	}
-	if next.modeID != "" {
-		s.modeID = next.modeID
-	}
 }
 
-func (s *acpConfigState) observe(u acpNotification, v1 bool) bool {
-	switch {
-	case u.Type == "config_option_update" && u.ConfigOptions != nil:
-		s.merge(acpConfigState{ConfigOptions: u.ConfigOptions}, v1)
-	case u.Type == "current_mode_update" && u.CurrentModeID != "":
-		s.modeID = u.CurrentModeID
-	default:
-		return false
+func (s *acpConfigState) observe(u acpNotification) {
+	if u.Type == "config_option_update" && u.ConfigOptions != nil {
+		s.ConfigOptions = u.ConfigOptions
 	}
-	return true
 }
 
 func (s acpConfigState) option(category string, v1 bool) acpConfigOption {
 	opt := acpOption(s.ConfigOptions, category, v1)
-	if opt.ID == "" && v1 {
-		switch {
-		case category == "model" && s.Models != nil:
-			opt.Type, opt.reportedValue = "select", s.Models.Current
-			for _, model := range s.Models.Available {
-				opt.Options = append(opt.Options, acpChoice{Value: model.ID, Name: model.Name, Description: model.Description})
-			}
-		case category == "mode" && s.Modes != nil:
-			opt.Type, opt.reportedValue = "select", s.Modes.Current
-			for _, mode := range s.Modes.Available {
-				opt.Options = append(opt.Options, acpChoice{Value: mode.ID, Name: mode.Name, Description: mode.Description})
-			}
+	if opt.ID == "" && v1 && category == "model" && s.Models != nil {
+		opt.Type, opt.reportedValue = "select", s.Models.Current
+		for _, model := range s.Models.Available {
+			opt.Options = append(opt.Options, acpChoice{Value: model.ID, Name: model.Name})
 		}
-	}
-	if category == "mode" && s.modeID != "" {
-		opt.reportedValue = s.modeID
 	}
 	return opt
 }
@@ -728,11 +598,10 @@ func (opt acpConfigOption) current() string {
 }
 
 type acpChoice struct {
-	Value       string      `json:"value"`
-	Name        string      `json:"name"`
-	Description string      `json:"description"`
-	GroupID     string      `json:"groupId"`
-	Options     []acpChoice `json:"options"`
+	Value   string      `json:"value"`
+	Name    string      `json:"name"`
+	GroupID string      `json:"groupId"`
+	Options []acpChoice `json:"options"`
 }
 
 func acpOption(options []acpConfigOption, category string, v1 bool) acpConfigOption {
@@ -773,7 +642,7 @@ func (opt acpConfigOption) choices(yield func(acpChoice) bool) {
 
 func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 	for _, selection := range []struct{ category, value string }{
-		{"model", binding.ModelID}, {"thought_level", binding.ThinkingLevel}, {"mode", binding.Mode},
+		{"model", binding.ModelID}, {"thought_level", binding.ThinkingLevel},
 	} {
 		if selection.value == "" {
 			continue
@@ -802,8 +671,6 @@ func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 			params["configId"], params["type"], params["value"] = opt.ID, "id", selection.value
 		case selection.category == "model":
 			method, params["modelId"] = "session/set_model", selection.value
-		case selection.category == "mode":
-			method, params["modeId"] = "session/set_mode", selection.value
 		}
 		var result acpConfigState
 		if err := p.call(*nextID, method, params, &result); err != nil {
@@ -811,7 +678,7 @@ func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 		}
 		*nextID++
 		// A model change can change the available values for other options.
-		p.config.merge(result, p.v1)
+		p.config.merge(result)
 	}
 	return nil
 }
@@ -856,53 +723,7 @@ type acpRPC struct {
 	lastAt      time.Time
 	tools       map[string]*acpToolOutput // foreground prompt state, read loop only
 
-	// writeMu guards steer admission and the input that the CLI has not inserted yet.
-	steerID       int
-	steerRequest  string
-	steerClosed   bool
-	steerDisabled bool
-	onSteer       func(id string, inserted bool) (done bool)
-	interactions  acpInteractions
-}
-
-// steer sends another prompt during active work. An ACP v2 CLI must insert it now or hold it
-// until the work ends. Holding writeMu keeps the prompt from following session/cancel.
-func (p *acpRPC) steer(promptID int) AcpSteer {
-	return func(requestID, text string, claim func() error) error {
-		p.writeMu.Lock()
-		defer p.writeMu.Unlock()
-		if p.steerRequest != "" || p.steerClosed || p.steerDisabled || p.ctx.Err() != nil {
-			return nil
-		}
-		if err := claim(); err != nil {
-			return err
-		}
-		p.steerID = max(p.steerID, promptID) + 1
-		p.steerRequest = requestID
-		return p.writeFrame(map[string]any{"id": p.steerID, "method": "session/prompt", "params": map[string]any{
-			"sessionId": p.sessionID, "prompt": []map[string]string{{"type": "text", "text": text}},
-		}})
-	}
-}
-
-// takeSteer returns the waiting input. An empty ID matches its user message, which can precede the response.
-func (p *acpRPC) takeSteer(id string) string {
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
-	if id != "" && id != strconv.Itoa(p.steerID) {
-		return ""
-	}
-	request := p.steerRequest
-	p.steerRequest = ""
-	return request
-}
-
-// closeSteer reports whether the prompt can end. A waiting input keeps it open.
-func (p *acpRPC) closeSteer() bool {
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
-	p.steerClosed = p.steerRequest == ""
-	return p.steerClosed
+	interactions acpInteractions
 }
 
 // saw records the last CLI message before Stop or the idle limit for the turn log.
@@ -967,9 +788,6 @@ func (p *acpRPC) initialize() error {
 	}
 	info := map[string]string{"name": "dex", "version": version}
 	caps := map[string]any{}
-	if p.interactions.onRequest != nil {
-		caps["elicitation"] = map[string]any{"form": struct{}{}, "url": struct{}{}}
-	}
 	params := map[string]any{
 		"protocolVersion": 2, "capabilities": caps, "info": info,
 		"clientCapabilities": caps, "clientInfo": info,
@@ -1042,38 +860,15 @@ func acpAntigravityPrompt(raw jsontext.Value) bool {
 const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
-func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected, retryable bool) {
+func (p *acpRPC) prompt(requestID int, stream AcpStream, log *slog.Logger, delivered func()) (answer, failure string, rejected bool) {
 	if p.interactions.onRequest != nil {
-		prompt, cancel := context.WithCancel(ctx)
-		p.interactions.start = func(id jsontext.Value, elicitationID string, interaction AcpInteraction) {
-			p.startInteraction(prompt, id, elicitationID, interaction)
-		}
+		promptCtx, cancel := context.WithCancel(p.ctx)
+		p.interactions.promptCtx = promptCtx
 		defer cancel()
 	}
-	var accepted, inserted, active, ended, steerable, reportedWork bool
+	var accepted, inserted, active, ended bool
 	var reason string
 	var visible strings.Builder
-	done := func() bool {
-		if accepted && active && !steerable && !p.steerDisabled && hooks.OnSteerable != nil {
-			steerable = true
-			hooks.OnSteerable(p.steer(requestID))
-		}
-		return accepted && ended && p.closeSteer()
-	}
-	p.onSteer = func(id string, inserted bool) bool {
-		request := p.takeSteer(id)
-		switch {
-		case request == "":
-			return false
-		case !inserted:
-			hooks.OnRejected(request)
-		case p.ctx.Err() == nil:
-			ended = false // An earlier idle state ended the work before this input.
-			hooks.OnInserted(request, visible.String())
-			visible.Reset()
-		}
-		return done()
-	}
 	messages := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	thoughts := acpMessages{left: acpTextLimit, shown: map[string]*strings.Builder{}}
 	p.tools = make(map[string]*acpToolOutput)
@@ -1099,13 +894,13 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 				delivered = nil
 			}
 		}
-		return done(), nil
+		return accepted && ended, nil
 	}, func(u acpNotification, denied bool) bool {
-		if !denied && (u.Type == "user_message" || u.Type == "user_message_chunk") {
+		if !p.v1 && !denied && (u.Type == "user_message" || u.Type == "user_message_chunk") {
 			if !accepted && u.MessageID != "" {
 				inserted = true
 			}
-			return p.onSteer("", true)
+			return false
 		}
 		if ended {
 			return false // Later updates may be background work.
@@ -1119,7 +914,7 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 					ended, reason = true, u.StopReason
 				}
 			}
-			return done()
+			return accepted && ended
 		}
 		if denied || p.ctx.Err() != nil {
 			return false // Keep waiting for the end without showing more output.
@@ -1129,33 +924,7 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 		}
 		var delta string
 		switch u.Type {
-		case "compaction_update":
-			if !p.v1 && u.CompactionID != "" && len(u.CompactionID) <= 4096 {
-				reportedWork = true
-				if stream.OnCompaction != nil {
-					var detail *string
-					if u.Error.Kind() == '"' {
-						_ = json.Unmarshal(u.Error, &detail)
-					}
-					stream.OnCompaction(AcpCompactionUpdate{ID: u.CompactionID, Status: u.Status, Error: detail})
-				}
-				switch u.Status {
-				case "in_progress", "completed", "failed", "cancelled":
-					hooks.Log.DebugContext(p.ctx, "ACP compaction", "status", u.Status)
-				}
-			}
-		case "config_option_update", "current_mode_update":
-			config := p.currentConfig()
-			if u.Type == "current_mode_update" {
-				config = AcpCurrentConfig{Mode: u.CurrentModeID}
-			}
-			if hooks.AllowSteerConfig != nil && !hooks.AllowSteerConfig(config) {
-				p.writeMu.Lock()
-				p.steerDisabled = true
-				p.writeMu.Unlock()
-			}
 		case "agent_message", "agent_message_chunk":
-			reportedWork = true
 			// Dex only appends answer text. An update to an earlier message ID appears after later messages.
 			// Use one block per message if a CLI sends interleaved updates.
 			delta = messages.update(u, "\n[ACP answer cut at 256 KiB.]")
@@ -1166,7 +935,6 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 				}
 			}
 		case "agent_thought", "agent_thought_chunk":
-			reportedWork = true
 			if stream.OnThinking != nil {
 				delta = thoughts.update(u, "\n[ACP thinking cut at 256 KiB.]")
 				if delta != "" {
@@ -1174,7 +942,6 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 				}
 			}
 		case "plan", "plan_update", "plan_removed":
-			reportedWork = true
 			if stream.OnTool != nil {
 				if update, ok := u.planUpdate(p.v1); ok {
 					stream.OnTool(update)
@@ -1182,16 +949,15 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 			}
 		case "notice":
 			// Notices are transient. Do not put CLI text in logs or the transcript.
-			hooks.Log.DebugContext(p.ctx, "ACP notice")
+			log.DebugContext(p.ctx, "ACP notice")
 		case "tool_call", "tool_call_update", "tool_call_content_chunk":
-			reportedWork = true
-			if u.ID != "" && len(u.ID) <= 4096 && (stream.OnTool != nil || p.interactions.start != nil) {
+			if u.ID != "" && len(u.ID) <= 4096 && (stream.OnTool != nil || p.interactions.promptCtx != nil) {
 				out := p.tools[u.ID]
 				if out == nil {
 					out = new(acpToolOutput)
 					p.tools[u.ID] = out
 				}
-				if p.interactions.start != nil && u.Type != "tool_call_content_chunk" {
+				if p.interactions.promptCtx != nil && u.Type != "tool_call_content_chunk" {
 					out.permission.merge(acpPermissionToolCall{
 						Title: u.Title, Name: u.Name, Kind: u.Kind, RawInput: u.RawInput, Locations: u.Locations,
 					})
@@ -1205,24 +971,23 @@ func (p *acpRPC) prompt(ctx context.Context, requestID int, stream AcpStream, ho
 	})
 	if _, ok := errors.AsType[acpRPCError](err); ok {
 		if p.v1 {
-			return "", acpPromptError, false, false
+			return "", acpPromptError, false
 		}
 		if accepted || inserted {
-			return "", AcpUnknownOutcome, false, false
+			return "", AcpUnknownOutcome, false
 		}
-		// A hook can change the project before the CLI inserts the user message.
-		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true, !active && !reportedWork && !p.interactions.requested
+		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true
 	}
 	if err != nil {
-		return "", acpFailure(err, AcpUnknownOutcome), false, false
+		return "", acpFailure(err, AcpUnknownOutcome), false
 	}
 	if reason == "" {
-		return "", "The ACP turn ended with no stop reason.", false, false
+		return "", "The ACP turn ended with no stop reason.", false
 	}
 	if reason != "end_turn" {
-		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64)), false, false
+		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64)), false
 	}
-	return visible.String(), "", false, false
+	return visible.String(), "", false
 }
 
 // Keep only the text Dex showed. A whole update cannot change that prefix.
@@ -1295,12 +1060,6 @@ type acpTextContent struct {
 	Type string `json:"type"`
 }
 
-// AcpCompactionUpdate is a patch for a CLI-owned compaction, not a Dex context boundary.
-type AcpCompactionUpdate struct {
-	ID, Status string
-	Error      *string
-}
-
 type acpNotification struct {
 	Type          string            `json:"sessionUpdate"`
 	MessageID     string            `json:"messageId"`
@@ -1319,12 +1078,8 @@ type acpNotification struct {
 	PlanID        string            `json:"planId"`
 	PlanEntries   []acpPlanEntry    `json:"entries"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
-	CurrentModeID string            `json:"currentModeId"`
-	Commands      []ACPCommand      `json:"availableCommands"`
 	ACPUsage
-	CompactionID string         `json:"compactionId"`
-	Error        jsontext.Value `json:"error"`
-	Cost         jsontext.Value `json:"cost"`
+	Cost jsontext.Value `json:"cost"`
 }
 
 func acpSessionUpdate(raw jsontext.Value) (string, acpNotification) {
@@ -1582,9 +1337,6 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		p.saw(cmp.Or(packet.Method, "response"))
 		if packet.Method == "" {
 			if result == nil || string(packet.ID) != strconv.Itoa(id) {
-				if denied == nil && p.onSteer != nil && len(packet.ID) != 0 && p.onSteer(string(packet.ID), len(packet.Error) == 0) {
-					return nil
-				}
 				continue
 			}
 			if len(packet.Error) != 0 {
@@ -1608,8 +1360,8 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			continue
 		}
 		if len(packet.ID) == 0 {
-			if packet.Method == "$/cancel_request" || packet.Method == "elicitation/complete" {
-				p.cancelInteraction(packet.Method, packet.Params)
+			if packet.Method == "$/cancel_request" {
+				p.cancelInteraction(packet.Params)
 			}
 			if packet.Method == "session/update" && (p.sessionID != "" || p.setup != nil) {
 				sessionID, u := acpSessionUpdate(packet.Params)
@@ -1632,8 +1384,8 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 		if packet.ID.Kind() != '"' && packet.ID.Kind() != '0' {
 			continue
 		}
-		if packet.Method == "session/request_permission" || packet.Method == "elicitation/create" {
-			err := p.interactionRequest(packet.ID, packet.Method, packet.Params, denied != nil, func() {
+		if packet.Method == "session/request_permission" {
+			err := p.interactionRequest(packet.ID, packet.Params, denied != nil, func() {
 				if denied == nil {
 					denied = time.AfterFunc(3*time.Second, p.cancel)
 				}

@@ -1964,7 +1964,7 @@ export const abortSessionMutation = (options?: Partial<Options<AbortSessionData>
 };
 
 /**
- * Respond to the active CLI request in a writable top-level Web session.
+ * Respond to the active CLI permission request in a writable top-level Web session.
  */
 export const resolveAcpInteractionMutation = (options?: Partial<Options<ResolveAcpInteractionData>>): UseMutationOptions<ResolveAcpInteractionResponse, ResolveAcpInteractionError, Options<ResolveAcpInteractionData>> => {
     const mutationOptions: UseMutationOptions<ResolveAcpInteractionResponse, ResolveAcpInteractionError, Options<ResolveAcpInteractionData>> = {

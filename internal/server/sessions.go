@@ -136,16 +136,12 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 		return nil, err
 	}
 	out := sessionView(c)
-	report, handoff, canSteer := h.Sessions.AcpDetails(ctx, c, botID(ctx))
-	out.AcpCanSteer = canSteer
+	report, handoff := h.Sessions.AcpDetails(ctx, c, botID(ctx))
 	out.AcpInteraction = h.Sessions.AcpInteraction(botID(ctx), c)
 	if handoff {
 		out.AcpHandoff = new(true)
 	}
 	out.AcpUsage = report.Usage
-	if report.Commands != nil {
-		out.AcpCommands = &report.Commands
-	}
 	return api.GetSession200JSONResponse(out), nil
 }
 
@@ -312,7 +308,7 @@ func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestO
 }
 
 func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpInteractionRequestObject) (api.ResolveAcpInteractionResponseObject, error) {
-	if req.Body == nil || req.Body.ID == "" {
+	if req.Body == nil || req.Body.InteractionID == "" {
 		return nil, errInvalid
 	}
 	c, err := h.writableSession(ctx, req.SessionId)

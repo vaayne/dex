@@ -58,7 +58,7 @@ func (s *Service) ResolveAcpInteraction(botID string, c Session, answer engine.A
 	}
 	active := &s.sessionGate(c.ID).interaction
 	pending := active.Load()
-	if pending == nil || pending.botID != botID || pending.view.ID != answer.ID || pending.ctx.Err() != nil {
+	if pending == nil || pending.botID != botID || pending.view.ID != answer.InteractionID || pending.ctx.Err() != nil {
 		return ErrAcpInteractionClosed
 	}
 	if !pending.view.Accepts(answer) {

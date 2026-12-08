@@ -81,14 +81,15 @@ Channel, Automation, and Dream inputs use `followUp`.
 In **Settings → Providers → Add provider**, select **Local CLI**. Set **CLI
 Runner** to **Local** or an Outbound Machine. Dex lists models and runs the
 CLI on this Runner. An Outbound Machine needs a `dex-agent` with the `spawn`
-capability. SSH and E2B do not support ACP.
+and `spawn-args` capabilities. SSH and E2B do not support ACP.
 
 The settings API accepts `runnerId` for a custom ACP provider and for
 **Load models**. An empty ID selects Local. A saved CLI provider cannot change
 its Runner. Add a provider for each machine that runs the CLI. Before you
 remove a Machine, remove the CLI providers that use it.
 
-Dex lists known CLIs on the selected Runner's PATH without starting them.
+Dex looks for Antigravity, Claude Code, Codex, Gemini CLI, and OpenCode on the
+selected Runner's PATH without starting them.
 Select **Add** next to an installed CLI to save it and list its models. Dex
 includes the Machine name and selects an unused provider ID. **Added** applies
 only to the selected Runner. An Outbound Machine reports its CLIs when the agent connects, so a CLI installed
@@ -104,12 +105,6 @@ arguments. Separate arguments with spaces. Dex does not parse quotes or run a
 shell. The settings API accepts `args` on save and for **Load models**. A Machine
 needs the `spawn-args` capability even if the CLI takes no arguments.
 
-The Copilot, Cursor, Qwen, Kimi, Auggie, Cline, Droid, Kilo, Amp, Pi, and Mistral
-Vibe presets come from the [public ACP registry](https://agentclientprotocol.com/get-started/registry).
-These presets are not tested through Dex. Dex does not detect `goose` because
-the database migration tool uses that name. You can add an ACP CLI called
-`goose` as a custom CLI.
-
 The CLI uses the Runner account's permissions and login. On a Machine, the
 agent resolves the command on the account's login PATH. Dex does not send
 environment variables. ACP does not use a base URL or API key.
@@ -124,8 +119,7 @@ bindings. Automatic detection does not change a saved command. A CLI session
 created with an ACP v1 adapter might not resume with an ACP v2 adapter.
 
 With **All models** enabled, saving runs the same check and opens a CLI session
-in a temporary directory on the Runner. Dex reads models, thinking levels,
-and modes. Dex registers `<provider-id>/default` only if the CLI opens the
+in a temporary directory on the Runner. Dex reads models and thinking levels. Dex registers `<provider-id>/default` only if the CLI opens the
 session and reports no model option. If the CLI requires login, log in on the
 Runner and try **Load models** again. On Local, you can register explicit model
 IDs without discovery. On a Machine, explicit IDs filter the discovered models.
@@ -145,8 +139,8 @@ for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
 including on the first turn. Dex sends the prompt only when the CLI session is
 `idle`. With ACP v1, Dex uses `session/new` options on the first turn. It calls
 `session/resume` on later turns if the CLI supports it. Otherwise Dex calls
-`session/load`. Dex ignores history replay. Dex accepts configuration and
-current-mode updates during setup and during a prompt. ACP v2 resume replaces
+`session/load`. Dex ignores history replay. Dex accepts configuration
+updates during setup and during a prompt. ACP v2 resume replaces
 the configuration options. If the response omits them, Dex uses notifications
 from that resume, if any.
 ACP v1 requires the CLI to finish history replay before it responds. If it sends
@@ -169,21 +163,16 @@ its Runner first. An offline Machine blocks its ACP turns.
 After the upgrade to input records, each existing binding gets one replacement
 CLI session with a handoff.
 
-Use the model picker to change the model, provider, or thinking level. If the
-provider reports modes, use the mode menu to select one. Select **CLI default**
-to clear the saved choice. The menu stays available if the provider no longer
-reports a saved mode. Dex saves changes at once. A running or queued ACP message
-keeps the model and mode settings that Dex used at admission. Dex reads the
-command, arguments, and permission setting when it claims the turn. An input
-that switches between ACP providers or between ACP and an API model waits for
-native work to end. One follow-up can wait in the native queue while the CLI
-runs. If the selected model or mode is not available to the CLI, Dex does not
-send the prompt.
-If ACP v1 configuration options omit the model or mode, Dex uses the
-corresponding legacy `models` or `modes` list. Dex uses `session/set_model`
-or `session/set_mode` for choices from those lists. A CLI without a model
-option can use the `default` model. An unavailable thinking level does not
-block the prompt.
+Use the model picker to change the model, provider, or thinking level. A running
+or queued ACP message keeps the model and thinking level that Dex used at
+admission. Dex reads the command, arguments, and permission setting when it
+claims the turn. An input that switches between ACP providers or between ACP
+and an API model waits for native work to end. One follow-up can wait in the
+native queue while the CLI runs. If the selected model is not available to
+the CLI, Dex does not send the prompt. If ACP v1 configuration options omit
+the model, Dex reads the legacy `models` list and uses `session/set_model`.
+A CLI without a model option can use the `default` model. An unavailable
+thinking level does not block the prompt.
 
 A new provider, host, project, or context boundary can start a new CLI
 session. Dex sends up to 64 KiB of earlier context with the next message.
@@ -193,25 +182,15 @@ one. An API model reads the Dex transcript and sees CLI tool calls as text.
 Clear and Fork are available with ACP models. Continue and Dex Compact
 require an API model. The Runner of a started Session cannot change.
 
-Type `/` to see Dex commands and commands that the CLI reports. Dex owns
-`/clear` and `/new`. Other slash text goes to the CLI as a message. Dex keeps
-its case and trims spaces at the start and end. The CLI can have its own
-`/compact` command. If the CLI does not advertise it, the Web composer suggests
-`/clear` or switching to an API model. An advertised `/compact` goes to the CLI;
-Dex does not use its own compact endpoint or replace the CLI session. Dex reads
-ACP v2 compaction status separately from token usage. If Dex needs to send
-earlier messages, send a normal message first, then run the CLI command.
+In Web, type `/` to see Dex commands. `/clear` and `/new` start a new
+context. `/compact` requires an API model. To send a message that starts
+with `/`, put a space before it. The composer removes the space when it
+sends the message.
 
 If the CLI reports context use, the composer shows the used and total tokens
-and the cost, if available. Dex saves the latest use, cost, commands, and
-negotiated protocol version (1 or 2) with the CLI binding. These reports survive
-a Dex restart. A usage update that omits cost keeps the last cost. An explicit
-`null` clears it. If Dex has no command report, it uses the provider's
-discovery list. An explicitly empty list suppresses discovery. On ACP v2,
-resume replaces the command list. Dex uses the response list when present.
-If the response omits the list, Dex uses notifications from that resume, if
-any. Otherwise it records an empty list. Dex discards the reports when it
-replaces the CLI session.
+and the cost, if available. Dex saves the latest use and cost with the CLI
+binding. A usage update that omits cost keeps the last cost. An explicit
+`null` clears it. Dex discards the report when it replaces the CLI session.
 
 Dex saves the CLI process group before it sends requests. On a Machine, Dex
 keeps the group record if the agent cannot confirm that the group is gone. Dex
@@ -227,20 +206,15 @@ return to `idle` from `running` or `requires_action`. The order of the two
 signals can change. With ACP v1, the `session/prompt` response ends the turn
 and contains the stop reason. Only the `end_turn` stop reason indicates success.
 A different or missing stop reason causes the turn to fail.
-If a prompt returns an RPC error on ACP v2, Dex reports that the CLI did not
-insert the prompt. On ACP v1, Dex reports that the CLI returned an error and
+If ACP v2 returns an RPC error before it accepts or inserts the prompt, Dex
+reports that the CLI did not insert it. After acceptance or insertion, an RPC
+error leaves the outcome unknown. On ACP v1, Dex reports that the CLI returned an error and
 that earlier work may have changed the project. Dex reports an unknown outcome
 if the connection ends before it can confirm the result.
 
-Web **Retry** is available only for the latest failed ACP turn, and only when
-Dex has proof that the input did not execute. This includes setup failures
-before Dex writes the prompt and ACP v2 rejections before the CLI reports any
-work, if Dex restores the earlier input record. An uninserted prompt can still
-run a hook. Dex restores the earlier input record for that rejection but does
-not offer Retry. v1 prompt errors, idle limits, and unknown outcomes also do
-not qualify. Retry sends the original message and attachments as a new
-submission. While a send lacks transport confirmation, **Try again** keeps
-the same submission ID. ACP does not support **Continue**.
+The ACP transcript does not offer **Retry** for a failed turn. While a send
+lacks transport confirmation, **Try again** keeps the same submission ID.
+ACP does not support **Continue**.
 
 Dex stops a turn if the CLI sends no output line for 30 minutes. An active
 turn has no total time limit. On Stop or at the idle limit, Dex revokes access
@@ -249,32 +223,14 @@ gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
 
-The Web composer offers **Steer** for ACP v2. It uses the bound CLI version,
-or model discovery if the session has no binding. ACP v1 uses **Queue**.
-A Web message with mode `steer` can join an active ACP v2 turn. Dex puts the
-message in the native follow-up queue and also sends it to the CLI with
-`session/prompt`. When the CLI inserts the message, Dex ends the current
-response. The same CLI process then continues in the response to the new
-message. Open tool cards in the first response show as completed and get no
-more updates. If the CLI rejects the message, it runs as its own turn. If the
-CLI exits before it inserts the message, the outcome is unknown and Dex does
-not send the message again. The user cannot withdraw a message after Dex sends
-it to the CLI.
-
-These messages stay in the queue: messages to ACP v1 CLIs, child Sessions, and
-turns that did not start from Web, slash commands, messages with attachments,
-and messages with a different model, mode, or project. A message also waits if another message is
-waiting in the native follow-up slot or durable queue, or if the CLI did not
-start its work. If the CLI changes away
-from the requested model or mode during a turn, later messages wait in the
-queue until that turn ends. Claude can move a running
-command to the background when it gets the message. The command ends with the
-turn if Claude does not wait for it.
+A message sent to a busy ACP Session waits as a follow-up. This includes
+messages sent with `mode: steer`. Dex starts each placed input in its own CLI
+turn.
 
 Dex logs `ACP prompt written` after it sends the prompt and `ACP turn` at the
 end. Both entries have the Session ID and the request hash. The last entry has
-the outcome and the type and time of the last CLI message before Stop or the
-idle limit. The entries contain no prompts, replies, tool data, or CLI errors.
+the negotiated protocol version, the outcome, and the type and time of the
+last CLI message before Stop or the idle limit. The entries contain no prompts, replies, tool data, or CLI errors.
 
 ACP accepts messages, Task wakes, Process and Monitor wakes, and child results.
 Dex stages attachments in the Bot workspace on the CLI Runner. The CLI can
@@ -295,9 +251,7 @@ thinking to 256 KiB each per turn.
 
 The Session transcript keeps these steps after the turn. Dex shows CLI plans
 as checklist or Markdown text in the trace. Within a response, updates to the
-same plan replace its step. After Steer starts another response, later updates
-appear in that response and the earlier step stays in history. A removal
-marks the plan complete. Notices never enter the transcript or the handoff.
+same plan replace its step. A removal marks the plan complete. Notices never enter the transcript or the handoff.
 For `claude-agent-acp` and `claude-code-acp` on Local or a Machine, Dex sends
 a tool deny list during session setup. The list blocks schedule, background,
 worktree, cross-project, notification, and host-specific workflow tools. If Dex
@@ -405,7 +359,7 @@ write automatically. If the outcome is unknown, check the stored object or
 receipt before you call the tool again.
 
 During a Web user turn in Main or a top-level Web Session, Dex shows one ACP
-request above the composer. The turn stays active while the Owner answers.
+permission request above the composer. The turn stays active while the Owner answers.
 The permission card shows the available command and paths. Its option labels
 show whether the decision applies once or persists. Dex sends the selected
 option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
@@ -413,21 +367,11 @@ Dex selects the first `allow_once` option. If none is available, Dex cancels
 the request. Auto-approval can let the CLI run commands and edit files without
 asking. It does not change Dex Owner approvals for MCP tool calls.
 
-ACP v1 and v2 can ask for form answers or ask the Owner to open an HTTP or
-HTTPS link. The link card shows the requesting CLI, the target host, and the
-full URL before the Owner can open it. The Owner can open the link in a new
-tab and continue, or decline. Link acceptance
-does not confirm that work on the target site is complete. Forms support up to
-32 fields and 64 choices per field. Integer answers must fit the browser's
-safe integer range. Dex returns a protocol error for an unsupported mode,
-request scope, or form schema. This error does not record an Owner decision.
-
 The pending request is held in memory. Stop, request cancellation, disconnect,
-turn completion, or the bounded wait clear it. A CLI completion notice also
-clears a matching link request. A second concurrent request cannot replace the
-first. Model discovery denies permissions and does not offer elicitation.
-Automations, child sessions, and channel turns do not offer elicitation or
-wait for the Owner. They use the existing permission policy.
+turn completion, or the bounded wait clear it. A second concurrent request
+cannot replace the first. Model discovery denies permissions. Automations,
+child sessions, and channel turns use the configured permission policy without
+waiting for the Owner.
 
 The following tools are outside the ACP MCP catalog:
 

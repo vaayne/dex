@@ -84,12 +84,6 @@ func providerView(p settings.Provider) api.Provider {
 	if p.API == "acp" {
 		out.AutoApprove = new(p.AutoApprove)
 	}
-	if len(p.ACPModes) > 0 {
-		out.AcpModes = &p.ACPModes
-	}
-	if p.ACPCommands != nil {
-		out.AcpCommands = &p.ACPCommands
-	}
 	return out
 }
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,7 +20,6 @@ import (
 
 const (
 	AcpPreviousProcess = "The previous ACP process has not exited. Check the project and the original process before sending a new message."
-	acpRemoteHostGone  = "The original ACP host, home, or project directory is unavailable."
 	acpRunnerOffline   = "Runner is offline"
 )
 
@@ -51,18 +51,55 @@ func (l localAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpPro
 }
 
 func (a *Bots) localAcpLauncher(binding AcpBinding) (localAcpLauncher, error) {
-	path := a.Catalog.acpPath(binding.Cwd)
-	program, err := acpproc.FindProgram(binding.Command, path)
+	program, env, err := acpproc.ResolveProgram(binding.Command, a.Catalog.acpPath(binding.Cwd), func(key string) (string, bool) {
+		if key == "HOME" {
+			return a.config.Home, true
+		}
+		value := a.config.BaseEnv[key]
+		return value, value != ""
+	})
 	if err != nil {
 		return localAcpLauncher{}, err
 	}
-	env := []string{"HOME=" + a.config.Home, "PATH=" + strings.Join(path, string(os.PathListSeparator))}
-	for _, key := range []string{"TMPDIR", "USER", "LOGNAME", "LANG"} {
-		if value := a.config.BaseEnv[key]; value != "" {
-			env = append(env, key+"="+value)
-		}
-	}
 	return localAcpLauncher{program: program, env: env}, nil
+}
+
+// PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
+func (a *Bots) PinAcpWorkspace(ctx context.Context, botID string) (AcpBinding, error) {
+	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, "workspace"))
+	if err != nil {
+		return AcpBinding{}, err
+	}
+	if err := os.MkdirAll(cwd, 0o700); err != nil {
+		return AcpBinding{}, err
+	}
+	return a.PinAcp(ctx, cwd)
+}
+
+// PinAcp identifies the host and canonical project path for a local CLI session.
+func (a *Bots) PinAcp(ctx context.Context, cwd string) (AcpBinding, error) {
+	if !filepath.IsAbs(cwd) {
+		return AcpBinding{}, errors.Join(ErrInvalidInput, errors.New("an absolute local project directory is required"))
+	}
+	cwd, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return AcpBinding{}, errors.Join(ErrInvalidInput, err)
+	}
+	info, err := os.Stat(cwd)
+	if err != nil || !info.IsDir() {
+		return AcpBinding{}, errors.Join(ErrInvalidInput, errors.New("the local project directory is unavailable"), err)
+	}
+	if err := ctx.Err(); err != nil {
+		return AcpBinding{}, err
+	}
+	key, err := acpproc.HostKey(a.config.Home)
+	if err := ctx.Err(); err != nil {
+		return AcpBinding{}, err
+	}
+	if err != nil {
+		return AcpBinding{}, errors.Join(ErrInvalidInput, err)
+	}
+	return AcpBinding{HostKey: key, Cwd: cwd}, nil
 }
 
 type remoteAcpLauncher struct {
@@ -90,7 +127,7 @@ func (c *Catalog) remoteAcpLauncher(ctx context.Context, id string) (*remoteAcpL
 	}
 	launcher := &remoteAcpLauncher{client: client, runners: c.acpRunners, id: id}
 	info := client.Info()
-	if !info.HasCapability(outbound.MethodSpawn) {
+	if !info.HasCapability(outbound.MethodSpawn) || !info.HasCapability(outbound.CapabilitySpawnArgs) {
 		return nil, launcher.updateError(ctx)
 	}
 	if info.AcpHostKey == "" {
@@ -172,33 +209,7 @@ func remoteAcpPathError(err error, message string) error {
 	return &privateError{message: message, cause: err}
 }
 
-func (a *Bots) verifyRemoteAcpTurn(ctx context.Context, binding AcpBinding) (*remoteAcpLauncher, error) {
-	if binding.remote != nil {
-		return binding.remote, nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	launcher, err := a.Catalog.remoteAcpLauncher(ctx, binding.RunnerID)
-	if err != nil {
-		return nil, err
-	}
-	if launcher.client.Info().AcpHostKey != binding.HostKey {
-		return nil, &privateError{message: acpRemoteHostGone}
-	}
-	cwd, err := launcher.directory(ctx, binding.Cwd)
-	if err != nil {
-		return nil, remoteAcpPathError(err, acpRemoteHostGone)
-	}
-	if cwd != binding.Cwd {
-		return nil, &privateError{message: acpRemoteHostGone}
-	}
-	return launcher, nil
-}
-
 func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
-	if !l.client.Info().HasCapability(outbound.CapabilitySpawnArgs) {
-		return acpProcess{}, l.updateError(ctx)
-	}
 	args := strings.Fields(binding.Args)
 	if args == nil {
 		args = []string{}

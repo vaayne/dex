@@ -107,8 +107,8 @@ RETURNING *;
 -- name: CreateFork :one
 -- A fork is a new Session with the settings and the parent of its source. execution_id is NULL when
 -- the fork starts empty, so the first message creates the native conversation.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: ArchiveSession :exec
@@ -134,7 +134,7 @@ SELECT * FROM sessions WHERE id = ?;
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
+UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
 WHERE id = ? AND bot_id = ?;
 
 -- name: SetExecution :exec
@@ -223,7 +223,6 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
-    c.acp_mode,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -258,7 +257,8 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
-    c.acp_mode,
+    CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    b.runner_id AS bot_runner_id,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -275,6 +275,7 @@ SELECT
     ) AS INTEGER) AS updated_at,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending
 FROM sessions c
+JOIN bots b ON b.id = c.bot_id
 LEFT JOIN submissions s ON s.session_id = c.id
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id

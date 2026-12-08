@@ -23,6 +23,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -30,15 +31,17 @@ import (
 type Session struct {
 	Cwd string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
-	RunnerID   string
-	ID         int64
-	ChannelKey string
-	Title      string
-	CreatedAt  int64
-	UpdatedAt  int64 // latest conversation or input activity
-	Busy       bool  // a message has no answer yet
-	ArchivedAt int64 // zero when the session is not archived
-	Settings   Settings
+	RunnerID          string
+	ID                int64
+	ChannelKey        string
+	Title             string
+	CreatedAt         int64
+	UpdatedAt         int64 // latest conversation or input activity
+	Busy              bool  // a message has no answer yet
+	ArchivedAt        int64 // zero when the session is not archived
+	Settings          Settings
+	effectiveProvider string
+	effectiveRunnerID string
 	// Writable is true when the web UI can send input to the session now. Main, Session and child
 	// sessions are always writable.
 	Writable bool
@@ -66,7 +69,6 @@ type Settings struct {
 	Provider      string `json:"provider,omitempty"`
 	ModelID       string `json:"modelId,omitempty"`
 	ThinkingLevel string `json:"thinkingLevel,omitempty"`
-	AcpMode       string `json:"acpMode,omitempty"`
 }
 
 // ChannelContext records the platform identity that authorized channel input.
@@ -143,7 +145,6 @@ type Service struct {
 	wake          chan struct{}
 	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
 	acpTurns      sync.Map // execution Ref -> turn cleanup channel
-	acpSteers     sync.Map // execution Ref -> acpSteer of the active CLI prompt
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
@@ -696,7 +697,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 	for i, r := range rows {
 		sessions[i] = Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID], StoppedByParent: stoppedByParent[r.ID],
 		}
 		if r.BotID != botID {
@@ -771,9 +772,10 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	}
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
-		ForkedFrom: forkOrigin(r),
+		ForkedFrom:        forkOrigin(r),
+		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 	}
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
 	return c, nil
@@ -869,8 +871,6 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
 	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
-	steerAcp := input.ACP && input.WhenBusy == "steer" && !conv.ParentID.Valid && p.Origin == "web" &&
-		len(attachments) == 0 && !strings.HasPrefix(p.Content, "/")
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
 	}
@@ -956,9 +956,6 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err != nil {
 		return err
 	}
-	if steerAcp && sub.Text != "" {
-		s.steerAcp(ctx, ref, p.SessionID, p.ID, input, sub.Text)
-	}
 	if trace != nil {
 		trace.InfoContext(ctx, "session input", "phase", "admitted", "native_conversation_id", ref.ID, "native_submission_id", sub.ID, "prior_receipt", p.AdmittedAt.Valid)
 	}
@@ -1004,7 +1001,7 @@ func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id stri
 
 // sessionOptions are the run settings of a session: its own model and thinking level, else the bot's.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
-	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID), AcpMode: conv.AcpMode}
+	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID)}
 	if conv.ModelID != "" {
 		options.Model = engine.ModelRef{Provider: conv.ModelProvider, ModelID: conv.ModelID}
 	}

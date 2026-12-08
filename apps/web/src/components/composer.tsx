@@ -14,14 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { Textarea } from "./ui/textarea";
-import {
-  findCommand,
-  matchCommands,
-  parseCommand,
-  SlashMenu,
-  type SlashChoice,
-  type SlashCommand,
-} from "./slash-commands";
+import { findCommand, matchCommands, parseCommand, SlashMenu, type SlashCommand } from "./slash-commands";
 import { cn } from "../lib/utils";
 
 // The file chip from upstream PromptBar.tsx, with a thumbnail, the upload state and the error.
@@ -105,7 +98,6 @@ export function Composer({
   onTextChange,
   placeholder,
   commands,
-  cliCommands,
   autoFocus = false,
 }: {
   /** Actions for the current context. */
@@ -127,8 +119,6 @@ export function Composer({
   placeholder: string;
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
-  /** When present, slash text that Dex does not own goes to the CLI. */
-  cliCommands?: SlashChoice[];
   autoFocus?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
@@ -151,16 +141,9 @@ export function Composer({
   const [hint, setHint] = useState<{ text: string; for: string }>();
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const command = commands || cliCommands ? parseCommand(text) : undefined;
-
-  const menuCommands = [
-    ...(commands ?? []),
-    ...(cliCommands ?? []).filter((choice) => !findCommand(commands ?? [], choice.name.toLowerCase())),
-  ];
-
-  const exact = command && findCommand(menuCommands, command.name);
-  const handlesCommand = command && (!cliCommands || findCommand(commands ?? [], command.name));
-  const options = command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
+  const command = commands ? parseCommand(text) : undefined;
+  const exact = command && findCommand(commands ?? [], command.name);
+  const options = command?.typingName && !dismissed ? matchCommands(commands ?? [], command.name) : [];
   const highlighted = options[Math.min(active, options.length - 1)];
   const shownHint = hint?.for === text ? hint.text : undefined;
 
@@ -175,7 +158,7 @@ export function Composer({
   const canSend = (!!text.trim() || !!files?.ready.length) && !blocked && !disabledReason && !pending;
 
   const hasDraft = !!text.trim() || !!files?.files.length;
-  const hasRunMenu = stoppable && hasDraft && !handlesCommand;
+  const hasRunMenu = stoppable && hasDraft && !command;
   const [runMenuOpen, setRunMenuOpen] = useState(false);
 
   if (!hasRunMenu && runMenuOpen) setRunMenuOpen(false);
@@ -189,7 +172,7 @@ export function Composer({
     if (autoFocus) area.current?.focus();
   }, [autoFocus]);
 
-  function complete(picked: SlashChoice) {
+  function complete(picked: SlashCommand) {
     onTextChange(`/${picked.name} `);
     setActive(0);
     area.current?.focus();
@@ -216,11 +199,10 @@ export function Composer({
     if (await found.run(arg)) onTextChange("");
   }
 
-  // With a CLI, the send button sends a partial name as typed. Only the keyboard and menu complete it.
-  async function send(completes = !cliCommands) {
-    if (completes && !exact && highlighted) return complete(highlighted);
+  async function send() {
+    if (!exact && highlighted) return complete(highlighted);
 
-    if (command && handlesCommand) {
+    if (command) {
       if (!pending) await runCommand(command.name, command.arg);
 
       return;
@@ -369,7 +351,7 @@ export function Composer({
               e.nativeEvent.keyCode !== 229
             ) {
               e.preventDefault();
-              void send(true).catch(() => {});
+              void send().catch(() => {});
             }
           }}
         />
@@ -469,9 +451,9 @@ export function Composer({
               type="submit"
               variant="default"
               size="icon-sm"
-              aria-label={handlesCommand ? "Run command" : sendLabel}
-              title={handlesCommand ? "Run command (Enter)" : blocked || sendLabel}
-              disabled={handlesCommand ? pending : !canSend}
+              aria-label={command ? "Run command" : sendLabel}
+              title={command ? "Run command (Enter)" : blocked || sendLabel}
+              disabled={command ? pending : !canSend}
               className={cn(
                 "shrink-0 rounded-md transition-[background-color,border-color,color,box-shadow,translate] duration-200 pointer-coarse:size-11",
                 // A disabled button is gray, so the accent color always means "you can send".
