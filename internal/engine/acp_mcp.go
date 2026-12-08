@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -21,6 +23,7 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/MichaelKinsy/PiG/durable/harness"
 	"github.com/MichaelKinsy/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/recally-io/dex/internal/acpproc"
@@ -161,31 +164,60 @@ func (tools AcpTools) compile() error {
 	return nil
 }
 
-func (c acpCatalog) selectTools(edit ExtensionEdit) map[string]acpMCPTool {
+func (c acpCatalog) selectExtensions(edit ExtensionEdit) []*Extension {
 	names := make([]string, 0, len(c.defaults)+len(edit.Add))
 	for _, extension := range c.defaults {
 		names = append(names, extension.Name)
 	}
 	names = append(names, edit.Add...)
 	seen := make(map[string]bool, len(names))
-	selected := make(map[string]acpMCPTool)
+	var selected []*Extension
 	for _, name := range names {
 		if seen[name] || slices.Contains(edit.Remove, name) || slices.Contains(edit.RemoveWhenIdle, name) {
 			continue
 		}
 		seen[name] = true
 		if extension := c.registry.Extension(name); extension != nil {
-			for _, native := range extension.Tools {
-				if tool, ok := c.tools[native]; ok {
-					selected[native.Name] = tool
-				} else {
-					// A later extension replaces the native tool, even without an ACP descriptor.
-					delete(selected, native.Name)
-				}
+			selected = append(selected, extension)
+		}
+	}
+	return selected
+}
+
+func (c acpCatalog) selectTools(extensions []*Extension) map[string]acpMCPTool {
+	selected := make(map[string]acpMCPTool)
+	for _, extension := range extensions {
+		for _, native := range extension.Tools {
+			if tool, ok := c.tools[native]; ok {
+				selected[native.Name] = tool
+			} else {
+				// A later extension replaces the native tool, even without an ACP descriptor.
+				delete(selected, native.Name)
 			}
 		}
 	}
 	return selected
+}
+
+func renderAcpPrompt(ctx context.Context, extensions []*Extension, convID int64) (string, error) {
+	var sections []*durable.PromptSection
+	for _, extension := range extensions {
+		for _, section := range extension.Sections {
+			// Only share audited rules, not local file contents or native-only tool guides.
+			switch section.Key {
+			case "front-desk", "work-loop", "child-rules", "session-rules", "memory-rules", "work-task-rules",
+				"child-work-task-rules", "automation-rules", "bot-read-rules", "bot-manage-rules":
+				sections = append(sections, section)
+			}
+		}
+	}
+	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationId: durable.ConversationId(convID)}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
+		slog.WarnContext(ctx, "skip ACP prompt section", "section", section.Key)
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(rendered.Values(), "\n\n"), ctx.Err()
 }
 
 type acpMCPGrant struct {
@@ -236,27 +268,40 @@ func NewAcpMCP(lifetime context.Context, endpoint string, gate ToolGate) (*AcpMC
 
 // GrantAcpMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
 // A steered input can change the source during the turn.
-func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID string, source func() TaskContext, pin AcpBinding) ([]AcpMCPServer, func()) {
+func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID string, source func() TaskContext, pin *AcpBinding) (func(), error) {
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {
 		info := pin.remote.client.Info()
 		command, endpoint = info.AcpMCPCommand, info.AcpMCPURL
 		if command == "" || endpoint == "" {
-			return nil, func() {}
+			return func() {}, nil
 		}
 	}
 	b.mu.Lock()
 	resource := b.resources[botID]
 	b.mu.Unlock()
 	if resource == nil {
-		return nil, func() {}
+		return func() {}, nil
 	}
 	var edit ExtensionEdit
 	if b.config.InputExtensions != nil {
 		edit = b.config.InputExtensions(input)
 	}
+	extensions := resource.acp.selectExtensions(edit)
+	tools := resource.acp.selectTools(extensions)
+	if len(tools) == 0 {
+		return func() {}, nil
+	}
+	prompt, err := renderAcpPrompt(ctx, extensions, source().ConversationID)
+	if err != nil {
+		return func() {}, err
+	}
 	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
-	return a.grant(ctx, resource.acp.selectTools(edit), source, resource.loaded.Vault, command, endpoint)
+	servers, revoke := a.grant(ctx, tools, source, resource.loaded.Vault, command, endpoint)
+	if len(servers) != 0 {
+		pin.MCPServers, pin.DexPrompt, pin.DexTools = servers, prompt, slices.Sorted(maps.Keys(tools))
+	}
+	return revoke, nil
 }
 
 func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint string) ([]AcpMCPServer, func()) {

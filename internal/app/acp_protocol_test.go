@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	acpFixtureHello = `"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{},"mcp":{"stdio":{}}}}`
-	acpRejected     = "The CLI rejected the ACP prompt. The prompt was not inserted."
+	acpFixtureHello  = `"protocolVersion":2,"capabilities":{"session":{"systemPrompt":{},"mcp":{"stdio":{}}}}`
+	acpRejected      = "The CLI rejected the ACP prompt. The prompt was not inserted."
+	acpLifecycleNote = "Do not start background work or schedules. Do not use Bash run_in_background. The CLI process ends with the turn."
 )
 
 func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
@@ -83,17 +84,99 @@ func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
 				if p.Meta != nil || (len(p.MCPServers) != 0) != tc.tools || (p.SystemPrompt != nil) != tc.native {
 					t.Fatalf("session/%s has unexpected setup fields: %+v", method, p)
 				}
-				if sp := p.SystemPrompt; sp != nil && (sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" || sp.Content[0].Text != "Keep each reply short.") {
+				if sp := p.SystemPrompt; sp != nil && (sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" || sp.Content[0].Text != "Keep each reply short.\n\n"+acpLifecycleNote) {
 					t.Fatalf("session/%s has unexpected system prompt: %+v", method, sp)
 				}
 			}
 			first := awaitAcpInputs(t, project, 1)[0].text
-			if tc.native && first != "hello" || !tc.native && !strings.HasPrefix(first, "[Bot Instructions]\nKeep each reply short.") ||
-				strings.Contains(first, "Dex MCP server") != tc.tools {
+			if tc.native && first != "hello" || !tc.native && (!strings.HasPrefix(first, "[Bot Instructions]\n") || !strings.Contains(first, "Keep each reply short.")) ||
+				strings.Contains(first, "Dex MCP server") != tc.tools || strings.Contains(first, "You are the main bot loop") != tc.tools {
 				t.Fatalf("unexpected first prompt: %q", first)
 			}
 			if b := readAcpBinding(t, d, id); b.ProtocolVersion != tc.version || b.InstructionsHash == "" {
 				t.Fatalf("negotiated protocol or delivered instructions not recorded: %+v", b)
+			}
+		})
+	}
+}
+
+func acpNativePromptText(t *testing.T, raw []byte) string {
+	t.Helper()
+	var sp struct {
+		Mode    string `json:"mode"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &sp); err != nil || sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" {
+		t.Fatalf("unexpected native system prompt: %s (%v)", raw, err)
+	}
+	return sp.Content[0].Text
+}
+
+func TestUserAntigravityAppendsAndClearsInstructionsInTheSameAcpSession(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{"resume", "load"} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			d := startDex(t, t.TempDir(), "")
+			capability := `"sessionCapabilities":{"resume":{}}`
+			if method == "load" {
+				capability = `"loadSession":true`
+			}
+			fixture := strings.Replace(acpV1ControlsFixture(), `"sessionCapabilities":{"resume":{}}`, capability+`,"_meta":{"antigravity":{"systemPrompt":{"append":true}}}`, 1)
+			if method == "load" {
+				fixture = strings.Replace(fixture, `"method":"session/resume"`, `"method":"session/load"`, 1)
+			}
+			registerAcpFixtureCLI(t, d, "agy", fixture)
+			project := t.TempDir()
+			writeFile(t, filepath.Join(project, "acp-capture-mcp"), "")
+			id := newMachineACPSession(t, d, "", project)
+			read := func(method string) string {
+				t.Helper()
+				var wire struct {
+					Params struct {
+						Meta struct {
+							Antigravity struct {
+								SystemPrompt struct {
+									Append string `json:"append"`
+								} `json:"systemPrompt"`
+							} `json:"antigravity"`
+						} `json:"_meta"`
+						SystemPrompt any `json:"systemPrompt"`
+					} `json:"params"`
+				}
+				if err := json.Unmarshal([]byte(waitTaskFile(t, filepath.Join(project, "acp-mcp-"+method))), &wire); err != nil || wire.Params.SystemPrompt != nil {
+					t.Fatalf("unexpected session/%s system prompt: %+v (%v)", method, wire, err)
+				}
+				return wire.Params.Meta.Antigravity.SystemPrompt.Append
+			}
+			const marker = "Antigravity fixture instructions."
+			setAcpBotInstructions(t, d, marker)
+			d.send(t, id, "first")
+			d.watch(t, id).until(t, "first answer", answered("new: first"))
+			d.waitSettled(t, id)
+			first := read("new")
+			if !strings.Contains(first, marker) || !strings.Contains(first, "Use memory_* for Bot memory.") {
+				t.Fatal("session/new did not append the Bot instructions and granted tool guidance")
+			}
+			prior := readAcpBinding(t, d, id)
+			setAcpBotInstructions(t, d, "")
+			d.send(t, id, "after clearing")
+			d.watch(t, id).until(t, "resumed answer", answered("loaded: after clearing"))
+			d.waitSettled(t, id)
+			// The fixture names its setup capture by phase for both resume methods.
+			updated := read("resume")
+			if strings.Contains(updated, marker) || !strings.Contains(updated, "Use memory_* for Bot memory.") {
+				t.Fatalf("session/%s did not deliver the new assembled prompt", method)
+			}
+			binding := readAcpBinding(t, d, id)
+			if binding.ExternalID != prior.ExternalID || binding.InstructionsHash == "" || binding.InstructionsHash == prior.InstructionsHash {
+				t.Fatalf("expected a new instruction hash on the original CLI session: %+v", binding)
+			}
+			if log := awaitAcpInputs(t, project, 2); log[0].text != "first" || log[1].text != "after clearing" {
+				t.Fatalf("native instructions leaked into user messages: %+v", log)
 			}
 		})
 	}
@@ -328,10 +411,10 @@ func TestUserKeepsAcpSessionWhenNativeInstructionsAreRejectedOrCleared(t *testin
 		t.Fatal(err)
 	}
 	sp := resumed.Params.SystemPrompt
-	if sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" || sp.Content[0].Text != "The previous Bot Instructions no longer apply." {
+	if sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" || sp.Content[0].Text != acpLifecycleNote {
 		t.Fatalf("resume did not replace the cleared instructions: %+v", sp)
 	}
-	if b := readAcpBinding(t, d, id); b.ExternalID != prior.ExternalID || b.InstructionsHash != "" {
+	if b := readAcpBinding(t, d, id); b.ExternalID != prior.ExternalID || b.InstructionsHash == "" || b.InstructionsHash == prior.InstructionsHash {
 		t.Fatalf("expected the original CLI session without Bot instructions: %+v", b)
 	}
 }
