@@ -160,9 +160,9 @@ Session owns the effect writer. Session invokes the bound checks in that
 transaction. See [channel intake and delivery](channels.md#shared-channels).
 
 The native app starts and stops the local runtime when the Owner opens or
-leaves a local workspace. It sends local requests directly to an
-`http.Handler` without a TCP listener. See the [Native Client](native-client.md)
-for the Web and native contract.
+leaves a local workspace. It sends local Web requests directly to an
+`http.Handler`. Only the desktop ACP MCP bridge uses a loopback TCP listener.
+See the [Native Client](native-client.md) for the Web and native contract.
 
 ## Service and updates
 

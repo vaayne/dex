@@ -195,6 +195,7 @@ type acpMCPGrant struct {
 
 // AcpMCP serves only active ACP turns. It stores no bearer tokens or grants on disk.
 type AcpMCP struct {
+	lifetime        context.Context
 	url, executable string
 	gate            ToolGate
 	handler         *mcp.StreamableHTTPHandler
@@ -216,13 +217,13 @@ func AcpProjectForTool(ctx context.Context) (AcpToolProject, bool) {
 	return project, ok
 }
 
-// NewAcpMCP creates the shared ACP grant handler.
-func NewAcpMCP(endpoint string, gate ToolGate) (*AcpMCP, error) {
+// NewAcpMCP creates the shared ACP grant handler. The App lifetime bounds every grant.
+func NewAcpMCP(lifetime context.Context, endpoint string, gate ToolGate) (*AcpMCP, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve Dex MCP bridge: %w", err)
 	}
-	a := &AcpMCP{url: endpoint, executable: executable, gate: gate}
+	a := &AcpMCP{lifetime: lifetime, url: endpoint, executable: executable, gate: gate}
 	a.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return r.Context().Value(acpMCPGrantKey{}).(*mcp.Server) //nolint:forcetypeassert // ServeHTTP sets the authorized server.
 	}, &mcp.StreamableHTTPOptions{
@@ -259,10 +260,11 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 }
 
 func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint string) ([]AcpMCPServer, func()) {
-	if len(tools) == 0 {
+	if len(tools) == 0 || a.lifetime.Err() != nil {
 		return nil, func() {}
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(a.lifetime, cancel) //nolint:contextcheck // The App can stop independently of the turn.
 	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
 		// The stdio bridge forwards the initialize and initialized messages of MCP 2025.
 		SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
@@ -282,6 +284,7 @@ func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source 
 	return []AcpMCPServer{{Type: "stdio", Name: "dex", Command: command, Args: []string{acpproc.AcpMCPBridge}, Env: []acpMCPEnvVar{
 		{Name: "DEX_MCP_URL", Value: endpoint}, {Name: "DEX_MCP_TOKEN", Value: token},
 	}}}, func() {
+		stop()
 		cancel()
 		a.grants.Delete(hash)
 	}
@@ -292,7 +295,7 @@ func (a *AcpMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	value, found := a.grants.Load(sha256.Sum256([]byte(token)))
 	grant, _ := value.(acpMCPGrant)
-	if !bearer || !found || grant.ctx.Err() != nil {
+	if !bearer || !found || grant.ctx.Err() != nil || a.lifetime.Err() != nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "An active ACP turn token is required.", http.StatusUnauthorized)
 		return

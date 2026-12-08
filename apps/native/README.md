@@ -39,7 +39,7 @@ On Android 13 or later, Live Updates require notification permission. Dex asks f
 
 ## Open a local workspace
 
-On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the embedded web UI. The WebView sends requests directly to Dex through a native bridge. Local mode does not start an HTTP server, open a TCP port, or use loopback. It does not require a Dex access token.
+On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the embedded web UI. The WebView sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/acp/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener.
 
 - **Mac:** The default is `~/Library/Application Support/io.recally.dex/dex`. A non-empty `DEX_DATA_DIR` in the app's environment changes this path.
 - **iPhone and Android:** The app uses the `dex` subdirectory in its private data directory (the iOS app container or Android `filesDir`). The app ignores `DEX_DATA_DIR`. Mobile tools do not inherit a login shell environment. Shell tools and stdio MCP servers need executables and process support from the device OS.
@@ -68,7 +68,7 @@ The root `go.mod` pins NSGo. Run `mise exec -- go tool nsgo` from
 - `apps/native/` owns app startup, workspace selection, theme, and platform build inputs.
 - `internal/webview/` hosts the platform views and handles navigation. The stub on other platforms exists for Go builds and headless tests.
 - `internal/bridge/` sends local workspace requests directly to the Dex handler.
-- `internal/inapp/` starts and stops the local runtime without an HTTP listener. It supplies the embedded web handler to the shared core.
+- `internal/inapp/` starts and stops the local runtime and supplies the embedded web handler. The desktop ACP MCP bridge uses a separate loopback listener. Mobile opens no listener.
 
 ## Build for local development
 

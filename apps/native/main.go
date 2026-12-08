@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,6 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/recally-io/dex/internal/acpproc"
 )
 
 const savedOriginKey = "dex.origin"
@@ -32,10 +37,23 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == acpproc.AcpMCPBridge {
+		if err := runAcpMCPBridge(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	nsgo.Run(root, append([]nsgo.Option{
 		nsgo.WindowSize(1120, 760),
 		nsgo.WindowConstraints(core.WindowConstraints{MinWidth: 760, MinHeight: 520}),
 	}, webview.Options()...)...)
+}
+
+func runAcpMCPBridge() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return acpproc.RunAcpMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
 }
 
 func root(cx *core.Scope) core.Node {

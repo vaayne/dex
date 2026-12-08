@@ -337,6 +337,8 @@ the type when it opens the Bot upload. The limit is 8 MiB per image and
 for a CLI without image support stay as staged paths. Dex stores attachment
 references, not image bytes, in the transcript.
 
+### Dex tools from an ACP CLI
+
 A CLI on the Local Runner or on a Machine can call Dex tools during its turn.
 Dex supplies the `dex` MCP server and tells the model about these tools only
 when the bridge is available. On ACP v2, the CLI must also advertise
@@ -350,7 +352,11 @@ when the turn ends. Dex validates arguments and applies the native tool
 policies, source checks, and Owner approvals. Dex masks Vault values in result
 text and errors. The bridge uses the MCP `initialize` handshake through
 protocol version `2025-11-25`. It does not use HTTP proxies or follow redirects.
-Catalog probes, SSH and E2B Runners, and the embedded App do not get the bridge.
+The macOS desktop local workspace uses a random port on `127.0.0.1` and
+serves only the exact `/api/acp/mcp` path on that port. The workspace API and
+Web UI stay in process. Mobile local workspaces do not open a TCP listener and
+do not advertise the bridge. Catalog probes, SSH and E2B Runners also do not
+get the bridge.
 
 The MCP server supports these tools when the native selection permits them:
 
