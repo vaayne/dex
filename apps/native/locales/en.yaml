@@ -34,6 +34,16 @@ localViewFailed: Could not open the local workspace. Try again.
 address: Server address
 addressPlaceholder: https://dex.example.com
 connect: Connect
+signIn: Sign in
+tokenLabel: Access token
+tokenPlaceholder: Enter the Dex access token
+tokenMissing: Enter the access token from `dex token` on the server.
+tokenRejected: The access token is not valid or has expired. Try again.
+secureStoreUnavailable: The secure store is not available. Unlock it before you sign in.
+readTokenFailed: Could not read the saved access token. Enter it again.
+saveTokenFailed: Could not save the access token in the secure store. Try again.
+clearTokenFailed: Could not delete the saved access token. Try again.
+questionNotification: "Dex: Question for you"
 backToWorkspace: Back to workspace
 retry: Retry
 forget: Forget server
@@ -61,7 +71,7 @@ quickAskMainWindow: Open Main Window
 quickAskOfflineTitle: Connect to a workspace
 quickAskOffline: Open the main window to connect before you use Quick Ask.
 quickAskAuthTitle: Sign in with Dex
-quickAskAuth: Use the main window to chat in a workspace that requires sign-in.
+quickAskAuth: Sign in in the main window to use Quick Ask.
 quickAskEmptyTitle: Start with a question
 quickAskEmpty: Send a message to Main. You can continue the conversation in Dex.
 quickAskPrompt: Message this Bot…

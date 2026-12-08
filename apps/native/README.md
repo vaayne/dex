@@ -1,6 +1,6 @@
 # Dex native apps
 
-The app can run a local Dex workspace or open a workspace on an existing Dex server. The app shell does not store remote Dex access tokens.
+The app can run a local Dex workspace or connect to an existing Dex server. It stores remote access tokens in the platform secure store: Keychain on macOS and iOS, and Keystore-backed storage on Android.
 
 ## Download the Mac app
 
@@ -11,7 +11,7 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 ## Use Dex on macOS
 
 - Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Quick Ask…**, **Switch Workspace**, and **Quit Dex**.
-- Press `Control+Option+Cmd+Space` to open or hide **Quick Ask**. Use it to chat with a Bot in a local workspace or an open Dex service at `127.0.0.1`. For a workspace that requires sign-in, use the main window.
+- Press `Control+Option+Cmd+Space` to open or hide **Quick Ask**. Use it in a local workspace, an open Dex service at `127.0.0.1`, or a remote workspace after you sign in. To sign in again, open the main window.
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
@@ -58,7 +58,7 @@ To switch between local and remote workspaces, select **Switch workspace** at th
 
 If the app cannot reach a saved server at launch or the native workspace view fails, the app shows a recovery screen for that server. **Retry** opens the same server without changing the saved address or clearing sign-in data. **Switch Workspace** opens the connection screen. A network interruption while the workspace view stays open uses the web UI's existing reconnect behavior.
 
-Enter the access token on the Dex login page when it asks for one. The web view keeps its own login data across retries and restarts. Switching away from a remote workspace or selecting **Forget server** clears its sign-in data. **Forget local selection** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
+Enter the access token in the **Remote Server** card when Dex asks for it. Run `dex token` on the server to get the token. If Dex cannot save the token in the platform secure store, it leaves the sign-in form open. The current WebView still has a separate sign-in. It can keep its own login across retries and restarts. Selecting another workspace or selecting **Forget server** deletes the old server token and clears its WebView sign-in. **Forget local selection** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
 
 MCP OAuth uses the system authentication session on macOS, iOS, and Android. It works in local and remote workspaces when both the app and server support it. A local workspace opens a temporary loopback relay only when MCP OAuth starts. No OAuth listener opens at startup. The macOS ACP listener is separate. If an older remote server does not support in-app OAuth, open the Dex origin in your browser and start OAuth there.
 

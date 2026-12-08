@@ -30,6 +30,7 @@ type workspaceHost struct {
 	route        string
 	shares       []sharedDraft
 	status       nativeStatus
+	nativeStore  *workspaceStore
 	oauthID      uint64
 	oauthCancel  func()
 }
@@ -203,23 +204,31 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 			}
 		}
 	case "notify":
-		notices.show(cx, h.target, msg)
+		if h.nativeStore == nil || msg.Kind == "notice" {
+			notices.show(cx, h.target, msg)
+		}
 	case "badge":
-		notices.badge = max(msg.Count, 0)
-		cx.SetBadge(notices.badge)
-		if h.mobile != nil {
-			nav := h.mobile.Get()
-			nav.badgeCount = notices.badge
-			h.mobile.Set(nav)
+		if h.nativeStore == nil {
+			h.setBadge(cx, notices, max(msg.Count, 0))
 		}
 	case "status":
-		if h.target != "" && msg.Working >= 0 && msg.Attention >= 0 && (msg.Route == "" || validStatusRoute(msg.Route)) {
+		if h.nativeStore == nil && h.target != "" && msg.Working >= 0 && msg.Attention >= 0 && (msg.Route == "" || validStatusRoute(msg.Route)) {
 			h.status.update(h.target, workspaceStatus{Working: msg.Working, Attention: msg.Attention, Title: msg.Title, Route: msg.Route})
 		}
 	case "haptic":
 		playHostHaptic(cx, msg.Name)
 	case "revealArtifact", "quickLookArtifact":
 		openDesktopArtifact(cx, h.target, local, msg)
+	}
+}
+
+func (h *workspaceHost) setBadge(cx *core.Scope, notices *nativeNotifications, count int) {
+	notices.badge = count
+	cx.SetBadge(count)
+	if h.mobile != nil {
+		nav := h.mobile.Get()
+		nav.badgeCount = count
+		h.mobile.Set(nav)
 	}
 }
 

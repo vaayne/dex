@@ -89,15 +89,20 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 
 ## 5. Cross-platform shell parity
 
-- **macOS (`dex-native-titlebar`)**: Clear window traffic lights in the 48px
-  merged header, use `titleBarDragProps()` on non-interactive chrome only, and
-  keep main panes opaque.
-- **iOS / Android (`dex-mobile`, `DexMobileTabs/1`)**: Keep the shipped
-  four-tab native structure (Bots, Board, Integrations, Settings), respect safe
-  areas and `useNativeBackOverlay`, and adapt complex Desktop dialogs to
-  mobile-friendly sheets when updating mobile overlays.
-- **Quick Ask (`nsgo/ui`)**: Keep instant task dispatch visually aligned with
-  `apps/native/theme.go`.
+The [native client contract](docs/dev/native-client.md#native-first-boundaries)
+sets the order of the shell and workspace changes.
+
+- **Desktop:** Use `SidebarShell` for workspace navigation and
+  `CommandDialog` for `Cmd+K`. On macOS, let NSGo own the title bar, menus,
+  and window material. Keep the main pane opaque.
+- **iOS and Android:** Use `TabShell` for Bots, Board, Integrations, and
+  Settings. Use a `base.Nav` stack of `NavPage` views. Respect safe areas and
+  hide the tab bar on detail pages and when the keyboard or a modal is open.
+- **Core workspace:** Use native views for Bots, Sessions, Board, Task
+  Detail, and Chat. Use `ui/chat` and `ui.TextView` for Chat. Keep Quick Ask
+  on the same native palette in `apps/native/theme.go`.
+- **Secondary pages:** Use `DexEmbedded/1` for Layer 3 only. Show the page
+  inside the native pane without a second sidebar, tab bar, or title bar.
 
 ## 6. Motion and verification
 

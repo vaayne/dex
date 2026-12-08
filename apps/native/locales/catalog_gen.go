@@ -96,6 +96,16 @@ const (
 	textAddress
 	textAddressPlaceholder
 	textConnect
+	textSignIn
+	textTokenLabel
+	textTokenPlaceholder
+	textTokenMissing
+	textTokenRejected
+	textSecureStoreUnavailable
+	textReadTokenFailed
+	textSaveTokenFailed
+	textClearTokenFailed
+	textQuestionNotification
 	textBackToWorkspace
 	textRetry
 	textForget
@@ -180,6 +190,16 @@ var keyOfText = [numTexts]string{
 	"address",
 	"addressPlaceholder",
 	"connect",
+	"signIn",
+	"tokenLabel",
+	"tokenPlaceholder",
+	"tokenMissing",
+	"tokenRejected",
+	"secureStoreUnavailable",
+	"readTokenFailed",
+	"saveTokenFailed",
+	"clearTokenFailed",
+	"questionNotification",
 	"backToWorkspace",
 	"retry",
 	"forget",
@@ -262,6 +282,16 @@ var textsEn = i18n.NewTexts(""+
 	"Server address"+
 	"https://dex.example.com"+
 	"Connect"+
+	"Sign in"+
+	"Access token"+
+	"Enter the Dex access token"+
+	"Enter the access token from `dex token` on the server."+
+	"The access token is not valid or has expired. Try again."+
+	"The secure store is not available. Unlock it before you sign in."+
+	"Could not read the saved access token. Enter it again."+
+	"Could not save the access token in the secure store. Try again."+
+	"Could not delete the saved access token. Try again."+
+	"Dex: Question for you"+
 	"Back to workspace"+
 	"Retry"+
 	"Forget server"+
@@ -288,7 +318,7 @@ var textsEn = i18n.NewTexts(""+
 	"Connect to a workspace"+
 	"Open the main window to connect before you use Quick Ask."+
 	"Sign in with Dex"+
-	"Use the main window to chat in a workspace that requires sign-in."+
+	"Sign in in the main window to use Quick Ask."+
 	"Start with a question"+
 	"Send a message to Main. You can continue the conversation in Dex."+
 	"Message this Bot…"+
@@ -341,6 +371,16 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		23,
 		7,
+		7,
+		12,
+		26,
+		54,
+		56,
+		64,
+		54,
+		63,
+		51,
+		21,
 		17,
 		5,
 		13,
@@ -367,7 +407,7 @@ var textsEn = i18n.NewTexts(""+
 		22,
 		57,
 		16,
-		65,
+		44,
 		21,
 		65,
 		19,
@@ -722,6 +762,76 @@ func Connect(cx *core.Scope) string { return For(cx).Connect() }
 // Connect is the package's Connect in the language of msgs.
 func (msgs Messages) Connect() string { return msgs.text(textConnect) }
 
+// SignIn says "Sign in"
+// in the language the app shows under cx.
+func SignIn(cx *core.Scope) string { return For(cx).SignIn() }
+
+// SignIn is the package's SignIn in the language of msgs.
+func (msgs Messages) SignIn() string { return msgs.text(textSignIn) }
+
+// TokenLabel says "Access token"
+// in the language the app shows under cx.
+func TokenLabel(cx *core.Scope) string { return For(cx).TokenLabel() }
+
+// TokenLabel is the package's TokenLabel in the language of msgs.
+func (msgs Messages) TokenLabel() string { return msgs.text(textTokenLabel) }
+
+// TokenPlaceholder says "Enter the Dex access token"
+// in the language the app shows under cx.
+func TokenPlaceholder(cx *core.Scope) string { return For(cx).TokenPlaceholder() }
+
+// TokenPlaceholder is the package's TokenPlaceholder in the language of msgs.
+func (msgs Messages) TokenPlaceholder() string { return msgs.text(textTokenPlaceholder) }
+
+// TokenMissing says "Enter the access token from `dex token` on the server."
+// in the language the app shows under cx.
+func TokenMissing(cx *core.Scope) string { return For(cx).TokenMissing() }
+
+// TokenMissing is the package's TokenMissing in the language of msgs.
+func (msgs Messages) TokenMissing() string { return msgs.text(textTokenMissing) }
+
+// TokenRejected says "The access token is not valid or has expired. Try again."
+// in the language the app shows under cx.
+func TokenRejected(cx *core.Scope) string { return For(cx).TokenRejected() }
+
+// TokenRejected is the package's TokenRejected in the language of msgs.
+func (msgs Messages) TokenRejected() string { return msgs.text(textTokenRejected) }
+
+// SecureStoreUnavailable says "The secure store is not available. Unlock it before you sign in."
+// in the language the app shows under cx.
+func SecureStoreUnavailable(cx *core.Scope) string { return For(cx).SecureStoreUnavailable() }
+
+// SecureStoreUnavailable is the package's SecureStoreUnavailable in the language of msgs.
+func (msgs Messages) SecureStoreUnavailable() string { return msgs.text(textSecureStoreUnavailable) }
+
+// ReadTokenFailed says "Could not read the saved access token. Enter it again."
+// in the language the app shows under cx.
+func ReadTokenFailed(cx *core.Scope) string { return For(cx).ReadTokenFailed() }
+
+// ReadTokenFailed is the package's ReadTokenFailed in the language of msgs.
+func (msgs Messages) ReadTokenFailed() string { return msgs.text(textReadTokenFailed) }
+
+// SaveTokenFailed says "Could not save the access token in the secure store. Try again."
+// in the language the app shows under cx.
+func SaveTokenFailed(cx *core.Scope) string { return For(cx).SaveTokenFailed() }
+
+// SaveTokenFailed is the package's SaveTokenFailed in the language of msgs.
+func (msgs Messages) SaveTokenFailed() string { return msgs.text(textSaveTokenFailed) }
+
+// ClearTokenFailed says "Could not delete the saved access token. Try again."
+// in the language the app shows under cx.
+func ClearTokenFailed(cx *core.Scope) string { return For(cx).ClearTokenFailed() }
+
+// ClearTokenFailed is the package's ClearTokenFailed in the language of msgs.
+func (msgs Messages) ClearTokenFailed() string { return msgs.text(textClearTokenFailed) }
+
+// QuestionNotification says "Dex: Question for you"
+// in the language the app shows under cx.
+func QuestionNotification(cx *core.Scope) string { return For(cx).QuestionNotification() }
+
+// QuestionNotification is the package's QuestionNotification in the language of msgs.
+func (msgs Messages) QuestionNotification() string { return msgs.text(textQuestionNotification) }
+
 // BackToWorkspace says "Back to workspace"
 // in the language the app shows under cx.
 func BackToWorkspace(cx *core.Scope) string { return For(cx).BackToWorkspace() }
@@ -924,7 +1034,7 @@ func QuickAskAuthTitle(cx *core.Scope) string { return For(cx).QuickAskAuthTitle
 // QuickAskAuthTitle is the package's QuickAskAuthTitle in the language of msgs.
 func (msgs Messages) QuickAskAuthTitle() string { return msgs.text(textQuickAskAuthTitle) }
 
-// QuickAskAuth says "Use the main window to chat in a workspace that requires sign-in."
+// QuickAskAuth says "Sign in in the main window to use Quick Ask."
 // in the language the app shows under cx.
 func QuickAskAuth(cx *core.Scope) string { return For(cx).QuickAskAuth() }
 

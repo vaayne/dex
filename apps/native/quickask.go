@@ -3,11 +3,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
-	"net/http"
-	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"uuid"
 
@@ -22,9 +20,9 @@ import (
 )
 
 type quickAskWorkspace struct {
-	online       bool
-	target       string
-	localHandler http.Handler
+	client        *workspaceClient
+	needsAuth     bool
+	onAuthExpired func()
 }
 
 type quickAskDraft struct {
@@ -51,20 +49,22 @@ func openQuickAsk(cx *core.Scope, workspace func() quickAskWorkspace, showWindow
 		}, Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
 			state := workspace()
 			// Watch workspace changes even while the composer is unmounted.
-			if !state.online || state.target != saved.target {
-				saved.target, saved.botID, saved.pending = state.target, "", api.MessageInput{}
+			var target string
+			if state.client != nil {
+				target = state.client.origin
+			}
+			if target == "" || target != saved.target {
+				saved.target, saved.botID, saved.pending = target, "", api.MessageInput{}
 				saved.text.Set("")
 			}
 			return core.Show{When: w.Visible, Then: func(view *core.Scope) core.Node {
 				switch {
-				case !state.online:
-					return quickAskNotice(view, locales.QuickAskOfflineTitle, locales.QuickAskOffline, openMain)
-				case state.target == localWorkspaceTarget && state.localHandler != nil:
-					return quickAskChat(view, panelCX, quickAskAPI{local: state.localHandler}, &saved, openMain, openRoute)
-				case strings.HasPrefix(state.target, "http://127.0.0.1:"):
-					return quickAskChat(view, panelCX, quickAskAPI{origin: state.target}, &saved, openMain, openRoute)
-				default:
+				case state.needsAuth:
 					return quickAskNotice(view, locales.QuickAskAuthTitle, locales.QuickAskAuth, openMain)
+				case state.client == nil:
+					return quickAskNotice(view, locales.QuickAskOfflineTitle, locales.QuickAskOffline, openMain)
+				default:
+					return quickAskChat(view, panelCX, state, &saved, openMain, openRoute)
 				}
 			}}
 		})}}
@@ -126,7 +126,8 @@ type quickAskTranscript struct {
 	runTarget string
 }
 
-func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskDraft, openMain func(), openRoute func(string)) core.Node {
+func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *quickAskDraft, openMain func(), openRoute func(string)) core.Node {
+	service := workspace.client
 	lifetime := cx.Context()
 	bots := core.NewSignalFunc[[]quickAskBot](cx, nil, nil)
 	selected := core.NewSignal(cx, quickAskBot{})
@@ -138,7 +139,7 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 	var generation uint64
 	var requestCtx context.Context
 	var cancel context.CancelFunc
-	var sessionPath string
+	var sessionID int64
 
 	post := func(ctx context.Context, gen uint64, apply func()) {
 		cx.Post(func() {
@@ -151,6 +152,9 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 		if errors.Is(err, errDexAuthRequired) {
 			connection.Set(quickAskAuth)
 			cancel()
+			if workspace.onAuthExpired != nil {
+				workspace.onAuthExpired()
+			}
 			return
 		}
 		connection.Set(quickAskDisconnected)
@@ -181,13 +185,13 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 		feedback.Set("")
 		go func() {
 			if bot.ID == "" {
-				var response api.ListBots200JSONResponse
-				if err := service.json(ctx, http.MethodGet, "/api/bots", nil, &response); err != nil {
+				entries, err := service.ListBots(ctx)
+				if err != nil {
 					post(ctx, gen, func() { problem(err) })
 					return
 				}
 				var list []quickAskBot
-				for _, entry := range response.Bots {
+				for _, entry := range entries {
 					if notificationSegment(entry.ID) {
 						list = append(list, quickAskBot{ID: entry.ID, Name: cmp.Or(entry.Name, entry.ID)})
 					}
@@ -204,9 +208,8 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 				choice := bot
 				post(ctx, gen, func() { bots.Set(list); selectBot(choice) })
 			}
-			base := "/api/bots/" + bot.ID + "/sessions/"
-			var session api.Session
-			if err := service.json(ctx, http.MethodGet, base+"main", nil, &session); err != nil {
+			session, err := service.GetMainSession(ctx, bot.ID)
+			if err != nil {
 				post(ctx, gen, func() { problem(err) })
 				return
 			}
@@ -214,12 +217,25 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 				post(ctx, gen, func() { connection.Set(quickAskDisconnected) })
 				return
 			}
-			path := base + strconv.FormatInt(session.Id, 10)
-			err := service.events(ctx, path+"/events", func(e engine.Event) {
+			streamCtx, stopStream := context.WithCancel(ctx)
+			defer stopStream()
+			seenSnapshot := false
+			err = service.streamSession(streamCtx, sessionPath(bot.ID, session.Id)+"/events", func(kind string, raw []byte) {
+				var e engine.Event
+				if json.Unmarshal(raw, &e) != nil {
+					stopStream()
+					return
+				}
+				e.Type = cmp.Or(kind, e.Type)
+				seenSnapshot = seenSnapshot || e.Type == "snapshot"
+				if !seenSnapshot {
+					stopStream()
+					return
+				}
 				post(ctx, gen, func() {
 					switch e.Type {
 					case "snapshot":
-						sessionPath = path
+						sessionID = session.Id
 						transcript.Set(quickAskTranscript{items: e.Items, running: e.Running, runTarget: e.RunTarget})
 						connection.Set(quickAskReady)
 					case "run", "item", "append":
@@ -239,13 +255,19 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 		s := transcript.Get()
 		return ready() && s.running && s.runTarget != "" && !writing.Get()
 	}
-	write := func(path string, input *api.MessageInput) {
-		ctx, gen := requestCtx, generation
+	write := func(input *api.MessageInput, runTarget string) {
+		ctx, gen, id := requestCtx, generation, sessionID
 		target, botID, sentDraft := saved.target, saved.botID, draft.GetUntracked()
 		writing.Set(true)
 		feedback.Set("")
 		go func() {
-			err := service.json(ctx, http.MethodPost, path, input, nil)
+			var err error
+			if input != nil {
+				err = service.SendMessage(ctx, botID, id, *input)
+			} else {
+				err = service.AbortSession(ctx, botID, id, runTarget)
+			}
+			_, conflict := errors.AsType[*workspaceConflictError](err)
 			if input != nil && err == nil {
 				// The panel keeps the draft after the send's chat scope closes.
 				panelCX.Post(func() {
@@ -265,7 +287,7 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 					problem(err)
 				case input != nil && err != nil:
 					feedback.Set(locales.QuickAskSendFailed(cx))
-				case errors.Is(err, errQuickAskRunChanged):
+				case conflict:
 					feedback.Set(locales.QuickAskRunChanged(cx))
 				case err != nil:
 					feedback.Set(locales.QuickAskStopFailed(cx))
@@ -283,11 +305,11 @@ func quickAskChat(cx, panelCX *core.Scope, service quickAskAPI, saved *quickAskD
 			input = api.MessageInput{Id: uuid.NewV7().String(), Text: text}
 		}
 		saved.pending = input
-		write(sessionPath+"/messages", &input)
+		write(&input, "")
 	}
 	stop := func() {
 		if core.Untracked(cx, canStop) {
-			write(sessionPath+"/abort?runTarget="+url.QueryEscape(transcript.GetUntracked().runTarget), nil)
+			write(nil, transcript.GetUntracked().runTarget)
 		}
 	}
 

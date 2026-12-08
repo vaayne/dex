@@ -56,9 +56,9 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 
 func startMacRemoteWorkspace(t *testing.T, onQuitRequest func(*core.QuitRequest)) *nsgotest.App {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
 		if err := cx.Storage().SetItem(savedOriginKey, server.URL); err != nil {
@@ -329,11 +329,11 @@ func TestUserClosesQuickAskWithCommandWAndReopensIt(t *testing.T) {
 	app := startMacRemoteWorkspace(t, nil)
 	app.ChooseMenu("File", "Quick Ask…")
 	panel := app.Surface("index:1")
-	panel.WaitFor("text:Sign in with Dex", 10*time.Second)
+	panel.WaitFor("role:button Reconnect", 10*time.Second)
 	panel.Key("mod+w")
-	panel.WaitForGone("text:Sign in with Dex", 10*time.Second)
+	panel.WaitForGone("id:composer", 10*time.Second)
 	app.ChooseMenu("File", "Quick Ask…")
-	panel.WaitFor("text:Sign in with Dex", 10*time.Second)
+	panel.WaitFor("role:button Reconnect", 10*time.Second)
 	app.Find("id:dex-workspace")
 }
 

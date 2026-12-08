@@ -2,46 +2,85 @@
 
 ## Ownership
 
-| Layer                       | Owns                                                                                                                                       |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Web React (`apps/web`)      | Full workspace UI: Sessions, chat, Timeline, files, Skills, schedules, Bots, and Settings.                                                 |
-| NSGo native (`apps/native`) | OS lifecycle, the connection screen and workspace switcher, the local `inapp` runtime, isolated WebViews, and desktop and mobile services. |
+- **Native (`apps/native`, NSGo):** Owns the OS lifecycle, workspace selection,
+  the local `inapp` runtime, remote token sign-in through `core.Secrets`, and
+  Quick Ask. The native store reads `/api/events/stream` and drives the badge,
+  widgets, Live Activities, and `ask_user` notifications. Native also owns
+  share intake.
+- **Standalone Web (`apps/web`):** Owns the full workspace in the browser.
+  Its navigation and sign-in do not change.
 
-Web, macOS, iOS, and Android use the same workspace UI. The native host uses
-`WKWebView` on macOS and iOS and `WorkspaceView` on Android. See
+The native client still uses the full WebView shell in Stage 1. The next
+stages move navigation and primary views into NSGo. See
 [Native app setup](../../apps/native/README.md) for storage, builds, and signing.
 
-## Boundaries
+## Native-first boundaries
 
-1. **Split by window or surface.** Use native controls for the connection
-   screen, mobile tab bar, macOS title bar and menus, and the floating Quick Ask
-   panel. Use the WebView for full workspace pages. Do not put native controls
-   on a workspace page.
-2. **Keep the Web and native contract small.** Use these signals and transports:
-   - The host adds `DexWorkspace/1` to the user agent, followed by
-     `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. Web uses
-     these tokens for native styles and platform actions. Hosts that support
-     the four mobile tabs also add `DexMobileTabs/1` on iOS and Android.
-   - Web opens `dex-workspace://settings`. The host opens the native workspace
-     switcher. This does not select a workspace or clear sign-in data.
-   - In local mode, the bridge sends HTTP requests to the in-process Dex server
-     and returns HTTP responses, including SSE. Apple uses `dex-local://workspace`.
-     Android uses `https://local.dex.internal`. The Web bridge does not open a
-     TCP listener. Remote workspaces use the server origin and do not use the
-     local bridge.
-   - Local and remote pages can use the separate `dexHost` OS service bridge.
-     WebKit accepts messages only from the main frame at the workspace origin.
-     Android puts a new token in the top document at that origin after each load.
-     Android accepts messages only with the live WebView and its current token.
-     The host returns named JSON events at the workspace origin. On Android each
-     event also checks the receiving page token. Only local workspaces can
-     use `dexLocal` or the native `eval` command.
+- **Native shell (Stage 2):** Desktop uses `SidebarShell`. NSGo owns the macOS
+  title bar, material, and menus. Mobile uses `TabShell` and a `base.Nav` stack
+  of `NavPage` views. Native opens `CommandDialog` on `Cmd+K`.
+- **Native workspace (Stage 3):** Native owns Bots, Sessions, Board, Task
+  Detail, and Chat. Use `ui/chat` and `ui.TextView` for the conversation.
+  Set `OpenLinks: false` on Markdown views. In `OnLinkPress`, send known Dex
+  paths to native navigation. For an external HTTP or HTTPS link, ask for
+  native confirmation before opening the browser. Ignore other schemes.
+- **Embedded WebView (Stage 2):** Mount `DexEmbedded/1` only for a visible
+  Layer 3 route. Reuse it between Layer 3 routes and unmount it on exit.
+  It serves `/integrations`, `/settings/{general,providers,runners,secrets,plugins,archived,about}`,
+  `/b/{botId}/{bot,integrations,channels,automations,secrets}`, and
+  `/board/results/{runId}`. The pane sends `openNativeRoute` through `dexHost`
+  for native destinations. Keep MCP OAuth and the file picker. See the
+  [embedded pane contract](../../apps/web/AGENTS.md#embedded-pane-contract).
 
-Do not copy React state into the native host. The Shell publishes a small OS
-status summary. Quick Ask reads Main from the workspace API. It does not use
-Web draft or transcript state. The local bridge carries HTTP, not UI state.
+## Connection and sign-in
 
-## Phase 1: Current
+Native checks `/api/health` without a credential. Only macOS `127.0.0.1`
+may return success without authentication. If the server returns 401, Dex
+checks the access token from `core.Secrets` or the native sign-in form. Dex
+uses a Bearer header and does not follow redirects. The account is
+`token:<canonical origin>`. Dex requests `SecretWhenUnlockedThisDeviceOnly`
+where the platform supports it. Tokens never go into plain app storage. If
+Dex cannot save the token in the secure store, it leaves the form open.
+A 401 from the native workspace API returns to that form.
+
+Stage 2 will set a host-only `dex_session` cookie in the workspace's WebView
+before it loads. Set `HttpOnly`, `SameSite=Strict`, and `Path=/`. Set `Secure`
+on HTTPS. On Apple, wait for the isolated `WKWebsiteDataStore` cookie write
+before loading. On Android, write through `CookieManager` and flush before
+loading. Do not pass the token to JavaScript. An embedded 401 returns to
+native sign-in. Stage 1 keeps the full WebView's separate sign-in.
+
+On switch or forget, run `ClearSiteData` and delete the old origin's token
+with `Secrets.Delete`. Keep data for two ports on the same host separate.
+Android cookies are host-scoped, so clearing before a switch is mandatory.
+
+## Stage 1 WebView bridge
+
+The full WebView uses these signals and transports:
+
+- The host adds `DexWorkspace/1` to the user agent, followed by
+  `DexPlatform/macOS`, `DexPlatform/iOS`, or `DexPlatform/Android`. Web uses
+  these tokens for native styles and platform actions. Hosts that support
+  the four mobile tabs also add `DexMobileTabs/1` on iOS and Android.
+- Web opens `dex-workspace://settings`. The host opens the native workspace
+  switcher. This does not select a workspace or clear sign-in data.
+- In local mode, the bridge sends HTTP requests to the in-process Dex server
+  and returns HTTP responses, including SSE. Apple uses `dex-local://workspace`.
+  Android uses `https://local.dex.internal`. The Web bridge does not open a
+  TCP listener. Remote workspaces use the server origin and do not use the
+  local bridge.
+- Local and remote pages can use the separate `dexHost` OS service bridge.
+  WebKit accepts messages only from the main frame at the workspace origin.
+  Android puts a new token in the top document at that origin after each load.
+  Android accepts messages only with the live WebView and its current token.
+  The host returns named JSON events at the workspace origin. On Android each
+  event also checks the receiving page token. Only local workspaces can
+  use `dexLocal` or the native `eval` command.
+
+Do not copy React state into the native host. The local bridge carries HTTP,
+not UI state. Quick Ask and the native store use the same workspace client.
+
+## Stage 1 shell
 
 - **Remote workspace recovery:** For a saved remote origin, Dex shows a
   native recovery screen if the initial check or the current workspace view
@@ -93,7 +132,7 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
 - **macOS global shortcut:** Press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) to
   restore and focus the main window.
 
-## Phase 2: OS services
+## Stage 1 OS services
 
 - **Shell readiness:** The Shell signals readiness after it attaches its event
   listeners and the Bot list request succeeds. Android signals when it installs
@@ -167,9 +206,9 @@ Web draft or transcript state. The local bridge carries HTTP, not UI state.
   OS surface appearance. System title material and notifications keep OS styling.
 - **Notifications:** The first new notice or question requests OS permission.
   Board attention covers open `ask_user` questions in active sessions. It excludes
-  archived sessions and automation runs. Dex does not notify for questions already
-  open at the first Board load. Dex notifies when the window is not in focus, the
-  document is hidden, or a different route is open. `notify_user` covers new notices
+  archived sessions and automation runs. The native store records questions
+  already open at the first load and notifies only for new question IDs.
+  `notify_user` covers new notices
   in mounted session streams while the WebView is live and the document is hidden
   or out of focus. It does not replay the initial page of notices. The app icon
   badge follows the Board attention count where the OS supports it.
@@ -220,21 +259,21 @@ for the server contract.
   press `Control+Option+Cmd+Space`. The panel opens Main for the default Bot or
   the first available Bot. Click the Bot name to select the next Bot. Choose
   **Open in Dex** to open that Bot in the main window.
-- **Quick Ask connections:** The panel uses the in-process API for a local
-  workspace. It uses HTTP without redirects or sign-in details for an open
-  loopback workspace at `127.0.0.1`. For HTTPS, an HTTP 401 response, or an
-  offline workspace, use the main window. Quick Ask does not read the
-  WebView's sign-in data.
+- **Quick Ask connections:** The panel uses the same client as the native
+  store. It works with an in-process workspace, an open macOS loopback
+  server, or a signed-in remote server. If sign-in is necessary, open the
+  main window. Quick Ask does not read the WebView's sign-in data.
 - **Quick Ask conversation:** The panel loads recent items from the Main
   Session stream. Escape, `Cmd+W`, or loss of focus hides the panel and closes
   the stream. **Reconnect** gets a new snapshot. A send retry uses the same
   message ID while the draft and Bot stay the same. **Stop** uses the run
   target from the live stream. A conflict cannot stop a later run.
-- **Dex Status widget:** The Shell sends working and attention counts after
-  Board attention loads. It sends a change in counts, title, or route. It
-  sends the current status again when Android supplies a page token. The
-  widget shows this status in small, medium, rectangular, and circular sizes
-  where the OS supports them.
+- **Dex Status widget:** The native store loads Bots, Board attention, and
+  held events when the change stream is ready. It refreshes the affected
+  data on invalidation. It sends changes in counts, title, or route to the
+  OS. The widget supports small, medium, rectangular, and circular sizes
+  where the OS supports them. The host ignores duplicate badge, status,
+  and `ask_user` messages from the full WebView.
 - **Live Activity:** Dex adopts a running Dex activity at startup. It waits
   for the first status before it decides whether work is complete. A workspace
   switch or forget clears the widget and dismisses the running activity at once.

@@ -113,15 +113,30 @@ The application menu sends `dex-native-command` for Settings, Board, Search, and
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
-allowlist. Shell uses Board attention for new open questions
-and the badge. After Board attention loads, Shell sends the native `status`
-operation for widgets and Live Activities. It sends a change in working count,
-attention count, title, or route. It sends the current status again on Android
-`dex-host-ready`. Use the first busy Session for the title and route, then the
-first Session with an open question. Use `/board` for other attention.
-`useSessionStream` uses new notices from mounted sessions for `notify_user`.
+allowlist. Current native hosts ignore `badge`, `status`, and `notify` with
+`kind: "ask"`. The full Shell still sends these messages for older hosts.
+`useSessionStream` sends new notices from mounted sessions for `notify_user`.
 Do not notify for initial data. See the
 [Native Client](../../docs/dev/native-client.md) for the full contract.
+
+### Embedded pane contract
+
+This contract applies when a Stage 2 host adds `DexEmbedded/1` alongside
+`DexWorkspace/1` and `DexPlatform/<os>`. Keep the standalone Shell unchanged.
+
+- `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
+  and `dexHost` handshake (`op: "ready", embedded: true`). It keeps
+  `dex-native-navigate`, `mcpOAuth`, and the file picker. It does not mount
+  the sidebar, drawer, mobile tabs, title bar, or search dialog. It does not
+  send badge, status, notification, or mobile navigation messages.
+- For an embedded Bot sub-page, `BotLayout` renders only the outlet. It
+  does not mount the hidden `MainTimeline`, its SSE stream, or the Bot header
+  and tabs.
+- Hand off `/bots`, `/b/$botId`, `/b/$botId/s/$sessionId`, `/board`, and
+  `/board/$taskKey` with `dexHost` `{op: "openNativeRoute", route}`. Do not
+  navigate the pane to those routes. Keep Layer 3 routes and their query
+  parameters in the pane. See the
+  [native route boundaries](../../docs/dev/native-client.md#native-first-boundaries).
 
 ## Components and theme
 

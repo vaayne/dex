@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/recally-io/dex/apps/native/internal/inapp"
 )
@@ -86,34 +85,48 @@ func (w *localWorkspace) close() error {
 
 var errDexAuthRequired = errors.New("remote Dex authentication is required")
 
-func probeDex(ctx context.Context, origin string, mac bool, transport http.RoundTripper) error {
-	client := http.Client{
-		Transport: transport,
-		Timeout:   4 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/health", nil)
+type probeResult struct {
+	authRequired bool
+	err          error
+}
+
+func probeDex(ctx context.Context, origin string, mac bool, transport http.RoundTripper) probeResult {
+	client := workspaceClient{origin: origin, transport: transport}
+	status, err := healthStatus(ctx, &client)
 	if err != nil {
-		return err
+		return probeResult{err: err}
 	}
-	resp, err := client.Do(req)
+	switch status {
+	case http.StatusUnauthorized:
+		return probeResult{authRequired: true}
+	case http.StatusOK:
+		u, err := url.Parse(origin)
+		if err == nil && mac && u.Hostname() == "127.0.0.1" {
+			return probeResult{}
+		}
+		return probeResult{err: errDexAuthRequired}
+	default:
+		return probeResult{err: healthStatusError(status)}
+	}
+}
+
+func healthStatus(ctx context.Context, client *workspaceClient) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
+	defer cancel()
+	req, err := client.request(ctx, http.MethodGet, "/api/health", nil)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	resp, err := client.send(req, false)
+	if err != nil {
+		return 0, err
 	}
 	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusUnauthorized:
-		return nil
-	case http.StatusOK:
-		if mac && req.URL.Hostname() == "127.0.0.1" {
-			return nil
-		}
-		return errDexAuthRequired
-	default:
-		return fmt.Errorf("health check for Dex returned HTTP %d", resp.StatusCode)
-	}
+	return resp.StatusCode, nil
+}
+
+func healthStatusError(status int) error {
+	return fmt.Errorf("health check for Dex returned HTTP %d", status)
 }
 
 func probeErrorSummary(err error) string {
