@@ -32,14 +32,15 @@ func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 	t.Parallel()
 	const id = "bot"
 	runtime := engine.ExtensionRuntime{BotID: id}
+	var acp engine.AcpTools
 	extensions := append(engine.BuiltInSchemaExtensions(),
-		session.CheckExtension(id, nil), automation.ToolExtension(id, nil, automation.ToolHandlers{}),
-		session.Extension(id, nil, session.Handlers{}), session.ReadExtension(id, nil, session.Handlers{}),
-		session.WorkLoopExtension(), artifact.Extension(runtime, nil), session.FrontDeskExtension(),
+		session.CheckExtension(id, nil), automation.ToolExtension(id, acp, automation.ToolHandlers{}),
+		session.Extension(id, acp, session.Handlers{}), session.ReadExtension(id, acp, session.Handlers{}),
+		session.WorkLoopExtension(acp), artifact.Extension(runtime, nil), session.FrontDeskExtension(acp),
 		session.OutboxExtension(id, session.OutboxTools{}), session.ChildOutboxExtension(id, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
-		session.AskUserExtension(id, nil), bot.ReadExtension(id, nil, bot.Handlers{}), bot.ManageExtension(id, nil, bot.Handlers{}),
-		tasktools.TaskExtension(id, nil, tasktools.TaskTools{}),
-		session.ChildExtension(), session.DreamMessageExtension(id, nil), session.RoutineCheckInstructions(),
+		session.AskUserExtension(id, nil), bot.ReadExtension(id, acp, bot.Handlers{}), bot.ManageExtension(id, acp, bot.Handlers{}),
+		tasktools.TaskExtension(id, acp, tasktools.TaskTools{}),
+		session.ChildExtension(acp), session.DreamMessageExtension(id, nil), session.RoutineCheckInstructions(),
 	)
 	extensions = append(extensions, pairing.ChannelExtensions(id, pairing.ChannelTools{})...)
 	count := 0

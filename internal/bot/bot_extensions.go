@@ -85,7 +85,7 @@ func ReadExtension(botID string, acp engine.AcpTools, h Handlers) *engine.Extens
 				}
 				return h.Get(ctx, c, a.Bot)
 			}),
-	}, Sections: []*durable.PromptSection{harness.Section("bot-read-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botReadRules), nil }, harness.SectionOptions{Tag: new(false)})}}
+	}, Sections: []*durable.PromptSection{acp.ExposeSection(harness.Section("bot-read-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botReadRules), nil }, harness.SectionOptions{Tag: new(false)}))}}
 }
 
 // ManageExtension adds the tools that change bots. Only a user-input turn in Main or a Session has
@@ -160,7 +160,7 @@ func ManageExtension(botID string, acp engine.AcpTools, h Handlers) *engine.Exte
 			}),
 		},
 	}
-	return &engine.Extension{Name: "bot-manage", Tools: tools, Sections: []*durable.PromptSection{harness.Section("bot-manage-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botManageRules), nil }, harness.SectionOptions{Tag: new(false)})}}
+	return &engine.Extension{Name: "bot-manage", Tools: tools, Sections: []*durable.PromptSection{acp.ExposeSection(harness.Section("bot-manage-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botManageRules), nil }, harness.SectionOptions{Tag: new(false)}))}}
 }
 
 func botIDSchema(field string) map[string]any {

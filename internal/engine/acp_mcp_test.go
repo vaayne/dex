@@ -30,12 +30,12 @@ func TestUserWorkspaceCancellationUnblocksAnActiveAcpTool(t *testing.T) {
 			return "", ctx.Err()
 		})
 	registration := tool.Native("default")
-	catalog := make(AcpTools)
+	catalog := newAcpTools()
 	catalog.Expose(registration, tool, true)
 	if err := catalog.compile(); err != nil {
 		t.Fatal(err)
 	}
-	grant, revoke := bridge.grant(t.Context(), map[string]acpMCPTool{tool.name: catalog[registration]}, func() TaskContext {
+	grant, revoke := bridge.grant(t.Context(), map[string]acpMCPTool{tool.name: catalog.tools[registration]}, func() TaskContext {
 		return TaskContext{BotID: "default", SourceRequestID: "active-turn"}
 	}, vault.Snapshot{}, "dex", server.URL)
 	defer revoke()

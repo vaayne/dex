@@ -130,7 +130,7 @@ func (m *memoryRepo) Extension(botID string, acpTools AcpTools, source func(cont
 	return &durable.Extension{
 		Name: "memory",
 		Sections: []*durable.PromptSection{
-			{Key: "memory-rules", Tag: new(false), Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
+			acpTools.ExposeSection(&durable.PromptSection{Key: "memory-rules", Tag: new(false), Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				rules := memoryRules(m.Dir, botID)
 				if source != nil {
 					from, err := source(ctx, input.ConversationId)
@@ -142,7 +142,7 @@ func (m *memoryRepo) Extension(botID string, acpTools AcpTools, source func(cont
 					}
 				}
 				return new(rules), nil
-			}},
+			}}),
 			{Key: "memory", Render: func(context.Context, durable.PromptInput) (*string, error) {
 				return loadMemory(filepath.Join(m.Dir, "MEMORY.md"))
 			}},

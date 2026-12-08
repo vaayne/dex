@@ -255,7 +255,7 @@ func Extension(botID string, acp engine.AcpTools, handlers Handlers) *engine.Ext
 		})
 	tools = append(tools, acp.Expose(native, project, false))
 	return &engine.Extension{Name: "sessions", Tools: tools, Sections: []*durable.PromptSection{
-		harness.Section("session-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(sessionRules), nil }, harness.SectionOptions{Tag: new(false)}),
+		acp.ExposeSection(harness.Section("session-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(sessionRules), nil }, harness.SectionOptions{Tag: new(false)})),
 	}}
 }
 
@@ -334,20 +334,20 @@ Only then decide how to end the turn. Use notify_user for a significant update t
 
 The outcome is done, failed, or interrupted. A done result is the claim of the child. Inspect files and test results before you accept it. If the answer is cut, call session_read with the child ID, the turn ID, and the offset to read the rest of it. Call session_list to see the state of every child. It shows every child of this conversation with its bot name. For a failed result, inspect the failure and do not repeat an attempt without new evidence. An interrupted result means that the process restarted during the turn. Files or other side effects may exist, and the result names the queued inputs that were withdrawn. Check what already happened before taking any next step. Use session_send to continue in the same context only within the scope already authorized. After handling the internal work, tell the user what happened via notify_user where available and permitted. A stopped run sends no result. Respect Stop and wait for new user authorization.`
 
-func WorkLoopExtension() *engine.Extension {
-	return rulesExtension("work-loop", workLoopRules)
+func WorkLoopExtension(acp engine.AcpTools) *engine.Extension {
+	return rulesExtension(acp, "work-loop", workLoopRules)
 }
 
-func FrontDeskExtension() *engine.Extension {
-	return rulesExtension("front-desk", frontDeskRules)
+func FrontDeskExtension(acp engine.AcpTools) *engine.Extension {
+	return rulesExtension(acp, "front-desk", frontDeskRules)
 }
 
-func ChildExtension() *engine.Extension {
-	return rulesExtension("child-rules", childRules)
+func ChildExtension(acp engine.AcpTools) *engine.Extension {
+	return rulesExtension(acp, "child-rules", childRules)
 }
 
-func rulesExtension(name, text string) *engine.Extension {
+func rulesExtension(acp engine.AcpTools, name, text string) *engine.Extension {
 	return &engine.Extension{Name: name, Sections: []*durable.PromptSection{
-		harness.Section(name, func(context.Context, durable.PromptInput) (*string, error) { return &text, nil }, harness.SectionOptions{Tag: new(false)}),
+		acp.ExposeSection(harness.Section(name, func(context.Context, durable.PromptInput) (*string, error) { return new(text), nil }, harness.SectionOptions{Tag: new(false)})),
 	}}
 }
