@@ -30,7 +30,7 @@ func setupMacDesktop(cx *core.Scope, mergedChrome, commandsReady func() bool, co
 		if mergedChrome() {
 			desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
 		} else {
-			desktop.SetTitleBar(cx, core.TitleBarDefault, 0)
+			desktop.SetTitleBar(cx, desktop.TitleBarSystem, 0)
 		}
 	})
 	showWindow := w.Focus

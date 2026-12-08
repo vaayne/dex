@@ -94,7 +94,7 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 		Props:     map[string]any{"origin": origin},
 		Ref:       ref,
 		TestID:    "dex-workspace",
-		Style:     core.Style{FlexGrow: 1, FlexShrink: 1},
+		Style:     core.Style{FlexGrow: 1},
 		OnEvent: func(event string, data any) {
 			if !active {
 				return

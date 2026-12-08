@@ -405,7 +405,7 @@ func root(cx *core.Scope) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 					Children: []core.Node{
-						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: 1}},
+						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}},
 						core.Show{When: current, Then: func(*core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: 4, BorderWidth: 1},
@@ -462,7 +462,7 @@ func root(cx *core.Scope) core.Node {
 	showForget := func() bool { return storeOwner.Get() != "" && !busy() }
 	showTabBar := func() bool { return host.showTabBar(phase.Get(), cx.Env().KeyboardHeight()) }
 	return core.View{
-		Style: core.Style{FlexGrow: 1, FlexShrink: 1},
+		Style: core.Style{FlexGrow: 1},
 		StyleFunc: func() core.Style {
 			style := core.Style{PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: cx.Palette().Background}
 			if mac && desktop.ShowsMaterial(cx) {
@@ -536,7 +536,7 @@ func root(cx *core.Scope) core.Node {
 			Else: func(*core.Scope) core.Node {
 				connectionStyle := core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), AlignSelf: core.AlignCenter, Padding: core.All(padding), Gap: 24}
 				return core.Scroll{
-					Style: core.Style{FlexGrow: 1, FlexShrink: 1, PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}},
+					Style: core.Style{FlexGrow: 1, PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}},
 					Children: []core.Node{core.Show{
 						When: recovering.Get,
 						Then: func(*core.Scope) core.Node {
@@ -602,7 +602,7 @@ func root(cx *core.Scope) core.Node {
 													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
 													Children: []core.Node{
 														core.Text{ContentFunc: status.Get, TestID: "connection-status",
-															Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: 1}),
+															Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1}),
 															StyleFunc: ui.Colored(func() core.Color {
 																if phase.Get() == offline || message.Get() != nil {
 																	return colors.Danger()
