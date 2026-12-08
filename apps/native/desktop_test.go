@@ -31,7 +31,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 		return root(cx)
 	})
 	workspace := app.WaitFor("id:desktop-shell", 15*time.Second).ID
-	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	assertMacTitleBar(t, app)
 
 	if app.CloseWindow() {
 		t.Fatal("closing the main window destroyed it instead of hiding it")
@@ -129,12 +129,13 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 	}
 }
 
-func assertMacTitleBar(t *testing.T, app *nsgotest.App, style core.TitleBarStyle, height core.Points) {
+func assertMacTitleBar(t *testing.T, app *nsgotest.App) {
 	t.Helper()
+	const height core.Points = 48
 	for _, request := range slices.Backward(app.Window) {
 		if request.Action == nsgotest.WindowSetTitleBar {
-			if request.TitleBar != style || request.Height != height {
-				t.Fatalf("title bar (%v, %v), want (%v, %v)", request.TitleBar, request.Height, style, height)
+			if request.TitleBar != core.TitleBarHidden || request.Height != height {
+				t.Fatalf("title bar (%v, %v), want (%v, %v)", request.TitleBar, request.Height, core.TitleBarHidden, height)
 			}
 			return
 		}
@@ -145,7 +146,7 @@ func assertMacTitleBar(t *testing.T, app *nsgotest.App, style core.TitleBarStyle
 func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	t.Parallel()
 	app := startMacRemoteWorkspace(t, nil)
-	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	assertMacTitleBar(t, app)
 	if !slices.ContainsFunc(app.Window, func(w nsgotest.WindowRequest) bool {
 		return w.Action == nsgotest.WindowSetMaterial && w.Material == core.WindowMaterialSidebar
 	}) {
@@ -154,11 +155,11 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	app.Press("text:Integrations")
 	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","chrome":true}`)
 	app.Find("id:embedded-upgrade")
-	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	assertMacTitleBar(t, app)
 	app.ChooseMenu("Dex", "Settings…")
 	app.Find("id:settings-index")
 	app.ChooseMenu("Dex", "Switch Workspace…")
-	assertMacTitleBar(t, app, core.TitleBarHidden, 48)
+	assertMacTitleBar(t, app)
 	mac := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 48, Left: 78}}
 	app.SetEnvironment(mac)
 	if view := app.Find("id:connection-title-bar"); view.Bounds().Size.Height != 48 || view.Props.WindowDrag != core.WindowDragOn {

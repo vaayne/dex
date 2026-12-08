@@ -42,6 +42,7 @@ func validInitialPath(raw string) bool {
 	return err == nil && strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") && !strings.ContainsAny(raw, "\\#") && !u.IsAbs() && u.Host == ""
 }
 
+//nolint:gosec // G124: This checks syntax only. The platform sets Secure when writing the HTTPS cookie.
 func (c Config) valid() bool {
 	return validInitialPath(c.InitialPath) && (c.AuthToken == "" ||
 		(c.Origin != LocalTarget && (&http.Cookie{Name: "dex_session", Value: c.AuthToken}).Valid() == nil))

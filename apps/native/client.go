@@ -18,12 +18,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/recally-io/dex/apps/native/internal/bridge"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/artifact"
 )
 
-const workspaceRequestTimeout = 4 * time.Second
+const (
+	workspaceRequestTimeout  = 4 * time.Second
+	workspaceTransferTimeout = 2 * time.Minute
+)
 
 type workspaceClient struct {
 	origin    string
@@ -40,6 +45,7 @@ func (a *workspaceClient) request(ctx context.Context, method, path string, body
 	if a.local != nil {
 		origin = "https://" + bridge.LocalHost
 	}
+	//nolint:gosec // G704: CanonicalOrigin validates the workspace origin. API paths are origin-relative and redirects are disabled.
 	req, err := http.NewRequestWithContext(ctx, method, origin+path, body)
 	if err != nil {
 		return nil, err
@@ -56,7 +62,7 @@ func (a *workspaceClient) request(ctx context.Context, method, path string, body
 func (a *workspaceClient) send(req *http.Request, stream bool) (*http.Response, error) {
 	if a.local != nil {
 		if stream {
-			return localWorkspaceStream(req, a.local)
+			return localWorkspaceStream(req, a.local, false)
 		}
 		w := httptest.NewRecorder()
 		a.local.ServeHTTP(w, req)
@@ -65,7 +71,7 @@ func (a *workspaceClient) send(req *http.Request, stream bool) (*http.Response, 
 	client := http.Client{Transport: a.transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	return client.Do(req)
+	return client.Do(req) //nolint:gosec // G704: CanonicalOrigin validates the workspace origin and redirects are disabled.
 }
 
 type workspaceConflictError struct {
@@ -104,12 +110,12 @@ func (a *workspaceClient) doJSON(ctx context.Context, method, path string, input
 		}
 		body = bytes.NewReader(raw)
 	}
+	ctx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
+	defer cancel()
 	return a.readJSON(ctx, method, path, "application/json", body, output)
 }
 
 func (a *workspaceClient) readJSON(ctx context.Context, method, path, contentType string, body io.Reader, output any) error {
-	ctx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
-	defer cancel()
 	req, err := a.request(ctx, method, path, body)
 	if err != nil {
 		return err
@@ -197,8 +203,49 @@ func (a *workspaceClient) uploadFile(ctx context.Context, botID, filename, mimeT
 	if err := writer.Close(); err != nil {
 		return out, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
+	defer cancel()
 	err = a.readJSON(ctx, http.MethodPost, botPath(botID)+"/uploads", writer.FormDataContentType(), &body, &out)
 	return out, err
+}
+
+func validArtifactName(name string) bool {
+	return strings.TrimSpace(name) != "" && name != "." && name != ".." && len(name) <= 255 &&
+		!strings.ContainsAny(name, "/\\") && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, name string) ([]byte, string, error) {
+	if !notificationSegment(botID) || !validArtifactName(name) {
+		return nil, "", artifact.ErrInvalidName
+	}
+	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
+	defer cancel()
+	req, err := a.request(ctx, http.MethodGet, botPath(botID)+"/artifacts/"+url.PathEscape(name), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	var resp *http.Response
+	if a.local != nil {
+		resp, err = localWorkspaceStream(req, a.local, true)
+	} else {
+		resp, err = a.send(req, false)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if err := workspaceStatusError(resp); err != nil {
+		return nil, "", err
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, artifact.MaxSize+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) > artifact.MaxSize {
+		return nil, "", errors.New("artifact exceeds the 20 MiB limit")
+	}
+	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	return data, contentType, nil
 }
 
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {
@@ -289,12 +336,12 @@ func (a *workspaceClient) streamChanges(ctx context.Context, onReady func(), onI
 
 // Closing the reader interrupts a blocked Flush, so workspace shutdown can
 // wait for ServeHTTP without waiting for the panel to read the stream.
-func localWorkspaceStream(req *http.Request, handler http.Handler) (*http.Response, error) {
+func localWorkspaceStream(req *http.Request, handler http.Handler, direct bool) (*http.Response, error) {
 	ctx, cancel := context.WithCancel(req.Context())
 	r, pipe := io.Pipe()
 	stop := context.AfterFunc(ctx, func() { _ = r.CloseWithError(ctx.Err()) })
 	headers := make(chan *http.Response, 1)
-	w := &workspaceStreamWriter{header: make(http.Header), pipe: pipe, headers: headers}
+	w := &workspaceStreamWriter{header: make(http.Header), pipe: pipe, headers: headers, direct: direct}
 	go func() {
 		defer pipe.Close()
 		handler.ServeHTTP(w, req.WithContext(ctx))
@@ -325,6 +372,7 @@ type workspaceStreamWriter struct {
 	pipe    *io.PipeWriter
 	headers chan *http.Response
 	sent    bool
+	direct  bool
 	body    bytes.Buffer
 }
 
@@ -339,6 +387,9 @@ func (w *workspaceStreamWriter) WriteHeader(status int) {
 
 func (w *workspaceStreamWriter) Write(p []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
+	if w.direct {
+		return w.pipe.Write(p)
+	}
 	return w.body.Write(p)
 }
 

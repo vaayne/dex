@@ -284,6 +284,7 @@ func (w *dexAppleWebView) loadWorkspace(address string, config Config) {
 	}
 	// Parse a response cookie against the origin URL. No Domain attribute
 	// means the cookie is host-only. WebKit recognizes the HTTP-only flag.
+	//nolint:gosec // G124: HTTPS cookies are Secure. Plain HTTP is limited to macOS 127.0.0.1.
 	value := (&http.Cookie{Name: "dex_session", Value: config.AuthToken, Path: "/", HttpOnly: true,
 		Secure: w.origin.scheme == "https", SameSite: http.SameSiteStrictMode}).String()
 	fields := dexClass("NSDictionary").Send(dexSel("dictionaryWithObject:forKey:"), dexNSString(value), dexNSString("Set-Cookie"))

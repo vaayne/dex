@@ -57,7 +57,9 @@ func TestUserAnswersAQuestionAndRetriesTheSameNativeMessage(t *testing.T) {
 	app.WaitFor("id:native-composer-input", 15*time.Second)
 	app.Type("id:native-composer-input", `ask_user {"question":"Which notes?","options":["First","Second"]}`)
 	app.WaitUntil(15*time.Second, func() bool { return !app.Find("role:button Send").Props.Disabled })
-	app.Press("role:button Send")
+	// Submit from the focused editor, without pointer hit testing while the
+	// multi-line composer resizes to fit the tool prompt.
+	app.Key("enter")
 	app.WaitFor("id:question-card", 15*time.Second)
 	app.Find("id:question-card >> text:Which notes?")
 	q, err := client.GetSession(t.Context(), "default", session.Id)
@@ -147,6 +149,42 @@ func TestUserSharesToNativeMainAndCanRemoveTheAttachment(t *testing.T) {
 	}
 }
 
+func TestUserRetriesOnlyFailedSharedFilesAfterLeavingChat(t *testing.T) {
+	t.Parallel()
+	dex := startNativeDex(t, "")
+	var requests atomic.Int32
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/uploads") && requests.Add(1) == 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		dex.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	app := desktopTestWorkspace(t, &workspaceClient{origin: remote.URL})
+	app.WaitFor("id:native-composer-input", 15*time.Second)
+	file := func(name string) core.SharedItem {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return core.SharedItem{Name: name, Path: path, MIME: "text/plain"}
+	}
+	app.ReceiveShare(core.SharedItem{Text: "Shared text"}, file("first.txt"), file("retry.txt"))
+	app.WaitFor("role:button Remove attachment: first.txt", 15*time.Second)
+	app.WaitFor("text:Files waiting to upload: retry.txt", 15*time.Second)
+	app.ChooseMenu("File", "Open Board")
+	app.WaitFor("id:board-view", 10*time.Second)
+	app.Press("id:desktop-sidebar >> text:Dex")
+	app.WaitFor("role:button Retry shared files", 10*time.Second)
+	app.Press("role:button Retry shared files")
+	app.WaitFor("role:button Remove attachment: retry.txt", 15*time.Second)
+	app.WaitForGone("role:button Retry shared files", 10*time.Second)
+	if requests.Load() != 3 || app.Find("id:native-composer-input").Text != "Shared text" {
+		t.Fatal("retry duplicated the successful upload or lost the text draft")
+	}
+}
+
 func TestUserConfirmsExternalMarkdownLinksAndKeepsDexLinksNative(t *testing.T) {
 	t.Parallel()
 	var routed nativeRoute
@@ -203,6 +241,7 @@ func TestUserKeepsBothHistoryStreamsAndToolResultsAcrossReconnect(t *testing.T) 
 	})
 	var connections atomic.Int32
 	drop := make(chan struct{})
+	hydrate, publish := make(chan struct{}), make(chan struct{})
 	mux.HandleFunc("GET "+sessionPath+"/events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(kind, body string) {
@@ -217,7 +256,18 @@ func TestUserKeepsBothHistoryStreamsAndToolResultsAcrossReconnect(t *testing.T) 
 			send("append", `{"id":"reply","text":" reply"}`)
 			send("item", `{"item":{"id":"report","kind":"session_result","title":"Child project","childSessionId":99,"entryId":11,"at":1600}}`)
 			send("child", `{"botId":"default","sessionId":99,"state":"waiting"}`)
+			select {
+			case <-hydrate:
+			case <-r.Context().Done():
+				return
+			}
 			send("notifications", `{"initial":true,"notifications":[{"id":"new","text":"Current notice","at":1700}],"nextBeforeNotification":"notice-cursor"}`)
+			select {
+			case <-publish:
+			case <-r.Context().Done():
+				return
+			}
+			send("notifications", `{"notifications":[{"id":"fresh","text":"Live native notification","at":1800}]}`)
 			select {
 			case <-drop:
 				return
@@ -253,7 +303,9 @@ func TestUserKeepsBothHistoryStreamsAndToolResultsAcrossReconnect(t *testing.T) 
 	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
 	app := desktopTestWorkspace(t, &workspaceClient{origin: server.URL})
 	app.WaitFor("text:Live reply", 15*time.Second)
-	app.Find("text:Current notice")
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Lifecycle: core.LifecycleInactive})
+	close(hydrate)
+	app.WaitFor("text:Current notice", 10*time.Second)
 	app.Find("text:Waiting")
 	app.Press("role:button Stop")
 	if target := waitQuickAsk(t, stopped); target != "run-1" {
@@ -278,6 +330,15 @@ func TestUserKeepsBothHistoryStreamsAndToolResultsAcrossReconnect(t *testing.T) 
 	}
 	app.Press("text:Inspect notes")
 	app.WaitFor("text:Full tool output", 10*time.Second)
+	if len(app.Notifications) != 0 {
+		t.Fatal("initial or historical notices raised system notifications")
+	}
+	close(publish)
+	app.WaitUntil(10*time.Second, func() bool { return len(app.Notifications) == 1 })
+	notice := app.Notifications[0]
+	if notice.Body != "Live native notification" {
+		t.Fatalf("notification = %+v", notice)
+	}
 	close(drop)
 	app.WaitFor("text:Reconnected reply", 15*time.Second)
 	app.Find("text:Earlier prompt")
@@ -285,4 +346,9 @@ func TestUserKeepsBothHistoryStreamsAndToolResultsAcrossReconnect(t *testing.T) 
 	if len(app.QueryMounted("text:Current prompt")) != 1 {
 		t.Fatal("reconnect duplicated the overlap")
 	}
+	app.ChooseMenu("File", "Open Board")
+	app.WaitFor("id:board-view", 10*time.Second)
+	app.PressNotification(notice.ID)
+	app.WaitFor("id:chat-view", 10*time.Second)
+	app.WaitFor("text:Reconnected reply", 10*time.Second)
 }

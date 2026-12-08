@@ -131,16 +131,17 @@ func (c *chatScreen) artifactDialog(cx *core.Scope, open *core.Signal[bool]) cor
 			}
 			var rows []core.Node
 			for _, file := range list.Artifacts {
-				var tools core.Node
+				tools := []core.Node{ui.Button{Text: locales.SaveArtifact(cx), Variant: ui.ButtonSecondary,
+					OnPress: func() { c.shell.saveArtifact(c.route.botID, file.Name) }, Disabled: c.shell.artifactAction.busy.Get}}
 				if c.shell.client.local != nil && cx.Env().OS() == core.OSMacOS {
 					call := func(op string) {
 						openDesktopArtifact(cx, localWorkspaceTarget, c.shell.local, hostMessage{Op: op, BotID: c.route.botID, Name: file.Name})
 					}
-					tools = ui.Menu{Trigger: ui.Button{Icon: lucide.Ellipsis, Label: file.Name, Variant: ui.ButtonGhost}, Children: []core.Node{
+					tools = append(tools, ui.Menu{Trigger: ui.Button{Icon: lucide.Ellipsis, Label: file.Name, Variant: ui.ButtonGhost}, Children: []core.Node{
 						ui.MenuItem{Text: locales.QuickLook(cx), OnSelect: func() { call("quickLookArtifact") }}, ui.MenuItem{Text: locales.RevealFile(cx), OnSelect: func() { call("revealArtifact") }},
-					}}
+					}})
 				}
-				rows = append(rows, ui.FormRow{Title: file.Name, Detail: file.ModifiedAt, Control: tools})
+				rows = append(rows, ui.FormRow{Title: file.Name, Detail: file.ModifiedAt, Control: core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: tools}})
 			}
 			if len(rows) == 0 {
 				return core.Text{Content: locales.NoItems(cx), Style: ui.TypeBody}
@@ -177,11 +178,11 @@ func (c *chatScreen) pickFiles(busy *core.Signal[bool]) {
 				return sharedFile{}, upload.ErrTooLarge
 			}
 			return sharedFile{Name: f.Name, MIME: f.MIME, Data: bytes}, nil
-		})
+		}, nil)
 	})
 }
 
-func (c *chatScreen) attachmentPills(cx *core.Scope) core.Node {
+func (c *chatScreen) attachmentPills(_ *core.Scope) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
 		core.Each(c.draft.attachments.Get, func(a api.Attachment) string { return a.ID }, func(row *core.Scope, read func() api.Attachment, _ func() int) core.Node {
 			return ui.Button{TextFunc: func() string { return read().Name }, LabelFunc: func() string { return locales.RemoveAttachment(row, read().Name) }, Icon: lucide.X, Variant: ui.ButtonSecondary, OnPress: func() {
@@ -192,7 +193,7 @@ func (c *chatScreen) attachmentPills(cx *core.Scope) core.Node {
 	}}
 }
 
-func (c *chatScreen) uploadFiles(busy *core.Signal[bool], n int, read func(int) (sharedFile, error)) {
+func (c *chatScreen) uploadFiles(busy *core.Signal[bool], n int, read func(int) (sharedFile, error), uploaded func([]int)) {
 	ctx := c.action.ctx
 	if busy.GetUntracked() || ctx.Err() != nil {
 		return
@@ -209,6 +210,7 @@ func (c *chatScreen) uploadFiles(busy *core.Signal[bool], n int, read func(int) 
 	busy.Set(true)
 	go func() {
 		var attached []api.Attachment
+		var recovered []int
 		var problem error
 		for i := range n {
 			if ctx.Err() != nil {
@@ -222,6 +224,7 @@ func (c *chatScreen) uploadFiles(busy *core.Signal[bool], n int, read func(int) 
 			result, err := c.shell.client.uploadFile(ctx, c.route.botID, file.Name, file.MIME, file.Data)
 			if err == nil {
 				attached = append(attached, result)
+				recovered = append(recovered, i)
 			} else {
 				problem = err
 				if errors.Is(err, errDexAuthRequired) {
@@ -229,8 +232,11 @@ func (c *chatScreen) uploadFiles(busy *core.Signal[bool], n int, read func(int) 
 				}
 			}
 		}
-		postCurrent(c.cx, ctx, func() {
+		postCurrent(ctx, c.cx, func() {
 			c.draft.attachments.Update(func(old []api.Attachment) []api.Attachment { return append(slices.Clone(old), attached...) })
+			if uploaded != nil {
+				uploaded(recovered)
+			}
 			c.report(problem)
 			busy.Set(false)
 		})
@@ -264,6 +270,48 @@ func (c *chatScreen) shareEffect(busy *core.Signal[bool]) {
 		c.draft.text.Set(strings.Join(texts, "\n\n"))
 	}
 	if len(files) != 0 {
-		c.uploadFiles(busy, len(files), func(i int) (sharedFile, error) { return files[i], nil })
+		pending := c.draft.shared.GetUntracked()
+		c.draft.shared.Set(append(slices.Clone(pending), files...))
+		c.uploadSharedFiles(busy)
 	}
+}
+
+func (c *chatScreen) uploadSharedFiles(busy *core.Signal[bool]) {
+	files := c.draft.shared.GetUntracked()
+	if len(files) == 0 {
+		return
+	}
+	c.uploadFiles(busy, len(files), func(i int) (sharedFile, error) { return files[i], nil }, func(saved []int) {
+		// Keep failed and unattempted files in the workspace draft. If the chat
+		// closes during upload, the pending files are still available on return.
+		var remaining []sharedFile
+		for i, f := range files {
+			if !slices.Contains(saved, i) {
+				remaining = append(remaining, f)
+			}
+		}
+		c.draft.shared.Set(remaining)
+	})
+}
+
+func (c *chatScreen) pendingSharedFiles(busy *core.Signal[bool]) core.Node {
+	return core.Show{When: func() bool { return len(c.draft.shared.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+			core.Text{ContentFunc: func() string {
+				if busy.Get() {
+					return locales.UploadingSharedFiles(cx)
+				}
+				files := c.draft.shared.Get()
+				names := make([]string, 0, len(files))
+				for _, f := range files {
+					names = append(names, f.Name)
+				}
+				return locales.PendingSharedFiles(cx, strings.Join(names, ", "))
+			}, Style: ui.TypeCaption},
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
+				ui.Button{Text: locales.RetrySharedFiles(cx), Variant: ui.ButtonSecondary, Disabled: busy.Get, OnPress: func() { c.uploadSharedFiles(busy) }},
+				ui.Button{Text: locales.DiscardSharedFiles(cx), Variant: ui.ButtonGhost, Disabled: busy.Get, OnPress: func() { c.draft.shared.Set(nil); c.action.problem.Set("") }},
+			}},
+		}}
+	}}
 }

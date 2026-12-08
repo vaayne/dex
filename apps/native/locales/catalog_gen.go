@@ -47,6 +47,7 @@ var Parameters = map[string][]string{
 	"NavExternalMessage": {"host"},
 	"SessionNumber":      {"id"},
 	"RemoveAttachment":   {"name"},
+	"PendingSharedFiles": {"names"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -59,6 +60,7 @@ type Translation struct {
 	NavExternalMessage func(host string) string
 	SessionNumber      func(id string) string
 	RemoveAttachment   func(name string) string
+	PendingSharedFiles func(names string) string
 }
 
 var supplied = map[string]Translation{}
@@ -249,6 +251,11 @@ const (
 	textAttachmentLimit
 	textToolArguments
 	textToolOutput
+	textSaveArtifact
+	textArtifactSaveFailed
+	textUploadingSharedFiles
+	textRetrySharedFiles
+	textDiscardSharedFiles
 	numTexts
 )
 
@@ -439,6 +446,11 @@ var keyOfText = [numTexts]string{
 	"attachmentLimit",
 	"toolArguments",
 	"toolOutput",
+	"saveArtifact",
+	"artifactSaveFailed",
+	"uploadingSharedFiles",
+	"retrySharedFiles",
+	"discardSharedFiles",
 }
 
 // textsEn are the messages without arguments in en.
@@ -626,7 +638,12 @@ var textsEn = i18n.NewTexts(""+
 	"Attach files"+
 	"Attach up to 10 files per message."+
 	"Arguments"+
-	"Output",
+	"Output"+
+	"Save"+
+	"Could not save artifact"+
+	"Uploading shared files…"+
+	"Retry shared files"+
+	"Discard shared files",
 	[]uint16{
 		3,
 		4,
@@ -812,6 +829,11 @@ var textsEn = i18n.NewTexts(""+
 		34,
 		9,
 		6,
+		4,
+		23,
+		25,
+		18,
+		20,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -877,6 +899,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoveAttachment != nil {
 		s.RemoveAttachment = t.RemoveAttachment
+	}
+	if t.PendingSharedFiles != nil {
+		s.PendingSharedFiles = t.PendingSharedFiles
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -2258,3 +2283,60 @@ func ToolOutput(cx *core.Scope) string { return For(cx).ToolOutput() }
 
 // ToolOutput is the package's ToolOutput in the language of msgs.
 func (msgs Messages) ToolOutput() string { return msgs.text(textToolOutput) }
+
+// SaveArtifact says "Save"
+// in the language the app shows under cx.
+func SaveArtifact(cx *core.Scope) string { return For(cx).SaveArtifact() }
+
+// SaveArtifact is the package's SaveArtifact in the language of msgs.
+func (msgs Messages) SaveArtifact() string { return msgs.text(textSaveArtifact) }
+
+// ArtifactSaveFailed says "Could not save artifact"
+// in the language the app shows under cx.
+func ArtifactSaveFailed(cx *core.Scope) string { return For(cx).ArtifactSaveFailed() }
+
+// ArtifactSaveFailed is the package's ArtifactSaveFailed in the language of msgs.
+func (msgs Messages) ArtifactSaveFailed() string { return msgs.text(textArtifactSaveFailed) }
+
+// UploadingSharedFiles says "Uploading shared files…"
+// in the language the app shows under cx.
+func UploadingSharedFiles(cx *core.Scope) string { return For(cx).UploadingSharedFiles() }
+
+// UploadingSharedFiles is the package's UploadingSharedFiles in the language of msgs.
+func (msgs Messages) UploadingSharedFiles() string { return msgs.text(textUploadingSharedFiles) }
+
+// PendingSharedFiles says "Files waiting to upload: {names}"
+// in the language the app shows under cx.
+func PendingSharedFiles(cx *core.Scope, names string) string {
+	return For(cx).PendingSharedFiles(names)
+}
+
+// PendingSharedFiles is the package's PendingSharedFiles in the language of msgs.
+func (msgs Messages) PendingSharedFiles(names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PendingSharedFiles(names))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PendingSharedFiles; f != nil {
+			return f(names)
+		}
+		switch lang {
+		case "", "en":
+			return "Files waiting to upload: " + msgs.arg(names)
+		}
+	}
+}
+
+// RetrySharedFiles says "Retry shared files"
+// in the language the app shows under cx.
+func RetrySharedFiles(cx *core.Scope) string { return For(cx).RetrySharedFiles() }
+
+// RetrySharedFiles is the package's RetrySharedFiles in the language of msgs.
+func (msgs Messages) RetrySharedFiles() string { return msgs.text(textRetrySharedFiles) }
+
+// DiscardSharedFiles says "Discard shared files"
+// in the language the app shows under cx.
+func DiscardSharedFiles(cx *core.Scope) string { return For(cx).DiscardSharedFiles() }
+
+// DiscardSharedFiles is the package's DiscardSharedFiles in the language of msgs.
+func (msgs Messages) DiscardSharedFiles() string { return msgs.text(textDiscardSharedFiles) }

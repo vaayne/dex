@@ -14,7 +14,7 @@ mise exec -- bash apps/native/uitests/fixture.sh
 
 Wait for `QA_READY`. Keep the process running. The process prints its temporary directory and five app-facing URLs. It does not print the QA token or certificate keys. Stop the process with Control-C to remove its data, keys and temporary homes.
 
-The two Dex processes use fresh data and `faux/echo`. The token process uses `--require-token --stored-token`. Caddy adds `Secure` to `dex_session` on the HTTPS routes. The fixture checks the unauthenticated health status at the upstream and the proxies. The navigation origin serves a small QA page at `/` and uses the authenticated Dex upstream for `/api/health`.
+The two Dex processes use fresh data and `faux/echo`. The token process uses `--require-token --stored-token`. Caddy adds `Secure` to `dex_session` on the HTTPS routes. The fixture checks the unauthenticated health status at the upstream and the proxies. The navigation origin serves a small QA page at `/settings/general`. It uses the authenticated Dex upstream for the API.
 
 ## Android emulator
 
@@ -28,7 +28,7 @@ uv run --script apps/native/uitests/android-smoke.py "$SERIAL" "$FIXTURE" "$PRIM
 
 The test clears app data on the emulator and signs in. It opens **Dex QA** from the **Bots** tab and sends a message to `faux/echo`. After a forced restart, it opens the chat from **Bots** again and checks the reply.
 
-The test returns to **Bots**, taps the native **Settings** tab, and taps **Switch workspace**. It connects to a different port on the same host and checks that the user must sign in again. It signs in on the second port, forgets the server, and checks that a new connection to that origin requires sign-in. The script clears app data and removes the two ADB port forwards on exit. Stop the fixture and delete the test emulator after the run.
+The test opens the embedded **Settings** > **General** page on both ports. It waits for **Bot defaults** to check that the WebView can use the authenticated API. The test uses **Switch Workspace** to connect to a different port on the same host and checks that the user must sign in again. It signs in on the second port, forgets the server, and checks that a new connection to that origin requires sign-in. The script clears app data and removes the two ADB port forwards on exit. Stop the fixture and delete the test emulator after the run.
 
 ## Test iOS
 
@@ -43,9 +43,9 @@ mise exec -- bash apps/native/uitests/run-ios.sh \
   .local/apple-v1/qa/ios
 ```
 
-The runner makes and deletes its own simulator. It tests TLS before it adds the QA root to that simulator. It does not change host trust. Use `QA_SIM_RUNTIME` and `QA_SIM_DEVICE_TYPE` if the default iOS 26.5 runtime or iPhone 17 type is not available. Set `QA_IOS_ONLY=attachment` before the command to run only the Photos picker and attachment test.
+The runner makes and deletes its own simulator. It tests TLS before it adds the QA root to that simulator. It does not change host trust. Use `QA_SIM_RUNTIME` and `QA_SIM_DEVICE_TYPE` if the default iOS 26.5 runtime or iPhone 17 type is not available. Set `QA_IOS_ONLY=attachment` before the command to run only the native Files picker and attachment test. The runner adds a test image to the Documents folder of a disposable simulator copy.
 
-Set `QA_IOS_ONLY=switch` to check the workspace switcher on the sign-in page and in the native **Settings** tab. After sign-in and after relaunch, the test opens **Dex QA** from **Bots**. To switch workspaces from chat, it taps **Back to Bots**, then **Settings**, then **Switch workspace**. The test also checks that a different port requires sign-in and that forgetting a server clears its login.
+Set `QA_IOS_ONLY=switch` to check native sign-in and the workspace switcher in the **Settings** tab. After sign-in and after relaunch, the test opens **Dex QA** from **Bots**. To switch workspaces from chat, it taps **Back**, then **Settings**, then **Switch Workspace**. The test also checks that a different port requires sign-in and that forgetting a server clears its login.
 
 Set `QA_IOS_ONLY=focus` to check chat input in the app and in Safari. Both clients sign in to the primary HTTPS fixture and open a chat with an existing reply. The tests check the input and Send button while typing and after the reply. Both clients send with the keyboard open.
 

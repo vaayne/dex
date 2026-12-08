@@ -20,6 +20,7 @@ import (
 type chatDraft struct {
 	text            *core.Signal[string]
 	attachments     *core.Signal[[]api.Attachment]
+	shared          *core.Signal[[]sharedFile]
 	pending, answer api.MessageInput
 }
 
@@ -52,7 +53,7 @@ func (s *workspaceShell) chat(cx *core.Scope, r nativeRoute) core.Node {
 	})
 	draft := s.chatDrafts[r]
 	if draft == nil {
-		draft = &chatDraft{text: core.NewSignal(s.scope, ""), attachments: core.NewSignalFunc[[]api.Attachment](s.scope, nil, nil)}
+		draft = &chatDraft{text: core.NewSignal(s.scope, ""), attachments: core.NewSignalFunc[[]api.Attachment](s.scope, nil, nil), shared: core.NewSignalFunc[[]sharedFile](s.scope, nil, nil)}
 		s.chatDrafts[r] = draft
 	}
 	c := &chatScreen{cx: cx, shell: s, route: r, meta: meta, draft: draft, tick: core.NewSignal(cx, 0), connected: core.NewSignal(cx, false), more: core.NewSignal(cx, false), sendFailed: core.NewSignal(cx, false), action: newViewAction(cx, s)}
@@ -75,15 +76,23 @@ func (s *workspaceShell) chat(cx *core.Scope, r nativeRoute) core.Node {
 		ctx, cancel := context.WithCancel(c.action.ctx)
 		stop = cancel
 		path := sessionPath(r.botID, current.Id)
+		hydrated := false
 		go s.client.followTranscript(ctx, path, func(e transcriptEvent) {
-			postCurrent(cx, ctx, func() {
+			postCurrent(ctx, cx, func() {
+				if e.Type == "notifications" {
+					if e.Initial {
+						hydrated = true
+					} else if hydrated {
+						s.notices.showLiveChat(cx, s.host.target, r, c.state.notices, e.Notifications)
+					}
+				}
 				c.state.apply(e)
 				c.changed()
 				if e.Type == "snapshot" {
 					c.connected.Set(true)
 				}
 			})
-		}, func() { postCurrent(cx, ctx, func() { c.connected.Set(false) }) }, func() { postCurrent(cx, ctx, s.authExpired) })
+		}, func() { postCurrent(ctx, cx, func() { hydrated = false; c.connected.Set(false) }) }, func() { postCurrent(ctx, cx, s.authExpired) })
 	})
 	conversation := chat.NewConversationState(cx)
 	turns := core.NewMemoFunc(cx, func() []nativeTurn { c.tick.Get(); return projectTurns(&c.state) }, nil)
@@ -117,7 +126,7 @@ func (c *chatScreen) loadMore() {
 	path := sessionPath(c.route.botID, current.Id)
 	go func() {
 		page, err := c.shell.client.history(ctx, path, cursor)
-		postCurrent(c.cx, ctx, func() {
+		postCurrent(ctx, c.cx, func() {
 			c.more.Set(false)
 			if err != nil {
 				c.report(err)
@@ -159,7 +168,7 @@ func attachmentIDs(input api.MessageInput) []string {
 
 func (c *chatScreen) send() {
 	current := c.meta.value.GetUntracked()
-	if current == nil || current.ReadOnly || c.action.busy.GetUntracked() || !c.connected.GetUntracked() {
+	if current == nil || current.ReadOnly || c.action.busy.GetUntracked() || !c.connected.GetUntracked() || len(c.draft.shared.GetUntracked()) > 0 {
 		return
 	}
 	draft := c.draft.text.GetUntracked()
@@ -275,9 +284,9 @@ func (c *chatScreen) interactions() core.Node {
 		header := locales.Question(cx)
 		if q.Action != nil {
 			switch *q.Action {
-			case api.SessionQuestionAction("archive"):
+			case api.SessionQuestionActionArchive:
 				header = locales.ArchiveBot(cx)
-			case api.SessionQuestionAction("tool"):
+			case api.SessionQuestionActionTool:
 				header = locales.ApproveTool(cx)
 			}
 		}
@@ -323,7 +332,7 @@ func (c *chatScreen) composer() core.Node {
 	cx := c.cx
 	uploadBusy := core.NewSignal(cx, false)
 	cx.Effect(func() { c.shareEffect(uploadBusy) })
-	return core.View{Style: core.Style{Padding: core.Symmetric(8, 12), Gap: 4}, Children: []core.Node{c.action.feedback(),
+	return core.View{Style: core.Style{Padding: core.Symmetric(8, 12), Gap: 4}, Children: []core.Node{c.action.feedback(), c.pendingSharedFiles(uploadBusy),
 		core.Show{When: func() bool {
 			meta := c.meta.value.Get()
 			return meta != nil && !meta.ReadOnly && c.sendFailed.Get() &&
@@ -331,13 +340,17 @@ func (c *chatScreen) composer() core.Node {
 				slices.EqualFunc(c.draft.attachments.Get(), attachmentIDs(c.draft.pending), func(a api.Attachment, id string) bool { return a.ID == id })
 		}, Then: func(cx *core.Scope) core.Node {
 			return ui.Button{Text: locales.Retry(cx), Variant: ui.ButtonSecondary, OnPress: c.send,
-				Disabled: func() bool { return !c.connected.Get() || c.action.busy.Get() || uploadBusy.Get() }}
+				Disabled: func() bool {
+					return !c.connected.Get() || c.action.busy.Get() || uploadBusy.Get() || len(c.draft.shared.Get()) > 0
+				}}
 		}},
 		core.Show{When: func() bool { return c.meta.value.Get() != nil && c.meta.value.Get().ReadOnly }, Then: func(*core.Scope) core.Node {
 			return core.Text{Content: locales.ReadOnlySession(cx), TestID: "read-only-session", Style: ui.TypeBody}
 		}, Else: func(*core.Scope) core.Node {
 			return chat.Composer{TestID: "native-composer", Draft: c.draft.text.Get, OnDraftChange: c.draft.text.Set, Label: locales.QuickAskPrompt(cx), Placeholder: locales.QuickAskPrompt(cx), SendLabel: locales.QuickAskSend(cx), StopLabel: locales.QuickAskStop(cx), OnSend: c.send, OnStop: c.stop,
-				Running: func() bool { c.tick.Get(); return c.state.running }, SendDisabled: func() bool { return !c.connected.Get() || c.action.busy.Get() || uploadBusy.Get() },
+				Running: func() bool { c.tick.Get(); return c.state.running }, SendDisabled: func() bool {
+					return !c.connected.Get() || c.action.busy.Get() || uploadBusy.Get() || len(c.draft.shared.Get()) > 0
+				},
 				StopDisabled: func() bool { c.tick.Get(); return !c.connected.Get() || c.state.runTarget == "" || c.action.busy.Get() },
 				Accessory: func(view *core.Scope) core.Node {
 					return ui.Button{Label: locales.AttachFiles(view), Icon: lucide.Paperclip, Variant: ui.ButtonGhost, OnPress: func() { c.pickFiles(uploadBusy) }, Disabled: func() bool { return uploadBusy.Get() || c.meta.value.Get() == nil }}

@@ -122,8 +122,8 @@ func (c *chatScreen) renderTurn(cx *core.Scope, t func() nativeTurn, state *chat
 			}}
 		}
 	}
-	reasoning := func(cx *core.Scope) core.Node {
-		return core.Each(func() []engine.Item { return t().thoughts }, func(i engine.Item) string { return i.ID }, func(row *core.Scope, item func() engine.Item, at func() int) core.Node {
+	reasoning := func(_ *core.Scope) core.Node {
+		return core.Each(func() []engine.Item { return t().thoughts }, func(i engine.Item) string { return i.ID }, func(_ *core.Scope, item func() engine.Item, at func() int) core.Node {
 			started := time.Now()
 			if item().At > 0 {
 				started = time.UnixMilli(item().At)
@@ -161,9 +161,10 @@ func (c *chatScreen) renderTurn(cx *core.Scope, t func() nativeTurn, state *chat
 						chat.ActivityRow{Conversation: state, Activity: func() chat.Activity {
 							i := read()
 							status := chat.Completed
-							if i.Status == "error" {
+							switch i.Status {
+							case "error":
 								status = chat.Failed
-							} else if i.Status == "running" {
+							case "running":
 								status = chat.Running
 							}
 							return chat.Activity{ID: i.ID, Action: cmp.Or(i.Name, locales.QuickAskTool(view)), Status: status, Mono: true, Content: func(open *core.Scope) core.Node { return c.itemContent(open, read) }}
@@ -176,7 +177,7 @@ func (c *chatScreen) renderTurn(cx *core.Scope, t func() nativeTurn, state *chat
 	}
 }
 
-func (c *chatScreen) childCard(cx *core.Scope, item func() engine.Item) core.Node {
+func (c *chatScreen) childCard(_ *core.Scope, item func() engine.Item) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		c.tick.Get()
 		entry := item()
@@ -212,7 +213,7 @@ func (c *chatScreen) childCard(cx *core.Scope, item func() engine.Item) core.Nod
 	})
 }
 
-func (c *chatScreen) itemContent(cx *core.Scope, item func() engine.Item) core.Node {
+func (c *chatScreen) itemContent(_ *core.Scope, item func() engine.Item) core.Node {
 	return core.Dynamic(func(view *core.Scope) core.Node {
 		i := item()
 		if !i.Truncated || i.EntryID <= 0 {

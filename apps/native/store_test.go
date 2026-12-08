@@ -22,7 +22,12 @@ import (
 
 func startNativeDex(t *testing.T, token string) *app.App {
 	t.Helper()
-	dir, home := t.TempDir(), t.TempDir()
+	return startNativeDexInDir(t, token, t.TempDir())
+}
+
+func startNativeDexInDir(t *testing.T, token, dir string) *app.App {
+	t.Helper()
+	home := t.TempDir()
 	dex, err := app.Start(t.Context(), app.Config{
 		DataDir: dir, Home: home, ToolEnv: map[string]string{"HOME": home, "PATH": os.Getenv("PATH"), "DEX_DATA_DIR": dir},
 		Token: token, FakeModel: true,
@@ -100,10 +105,13 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 		}
 	}
 	native := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: remote.URL}),
-		nsgotest.Secrets(map[string]string{tokenAccount(remote.URL): token}), nsgotest.Widgets(true))
+		nsgotest.Secrets(map[string]string{tokenAccount(remote.URL): token}), nsgotest.Widgets(true), nsgotest.Size(1120, 760))
 	native.WaitFor("id:desktop-shell", 15*time.Second)
-	native.Press("text:Integrations")
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 1 })
+	native.ChooseMenu("Dex", "Settings…")
+	native.WaitFor("id:settings-index >> role:button General", 10*time.Second)
+	native.Press("id:settings-index >> role:button General")
+	native.WaitFor("id:dex-workspace", 10*time.Second)
 	if len(native.Notifications) != 0 {
 		t.Fatal("the app notified for a question already open at launch")
 	}

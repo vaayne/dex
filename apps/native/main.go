@@ -609,6 +609,8 @@ func root(cx *core.Scope) core.Node {
 						phase.Set(offline)
 					},
 				}
+				s.webSelection = core.NewSignal(view, uint64(0))
+				s.artifactAction = newViewAction(view, s)
 				s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 				host.nativeStore = s.store
 				shell = s
@@ -718,7 +720,7 @@ func root(cx *core.Scope) core.Node {
 										core.Show{When: func() bool { return needToken.Get() != "" }, Then: func(*core.Scope) core.Node {
 											return ui.Input{Value: tokenDraft.Get, OnChange: tokenDraft.Set, Disabled: busy, Masked: true,
 												OnSubmit: func(value string) { tokenDraft.Set(value); submit() }, NoAutoCorrect: true,
-												AutoCapitalize: core.AutoCapitalizeNone, ReturnKeyType: core.ReturnKeyGo,
+												AutoComplete: core.AutoCompleteOff, AutoCapitalize: core.AutoCapitalizeNone, ReturnKeyType: core.ReturnKeyGo,
 												PlaceholderFunc: label(locales.TokenPlaceholder), LabelFunc: label(locales.TokenLabel),
 												Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-token"}
 										}},

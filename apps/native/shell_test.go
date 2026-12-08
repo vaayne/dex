@@ -40,23 +40,34 @@ func TestUserOpensEmbeddedPagesOnlyWhileVisible(t *testing.T) {
 
 func TestUserSearchesAndMovesBetweenEmbeddedSettingsPages(t *testing.T) {
 	t.Parallel()
-	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
 	app.WaitFor("id:desktop-shell", 15*time.Second)
-	app.Key("mod+k")
-	app.Find("id:command-search")
-	app.Press("text:Providers")
-	initial := app.Find("id:dex-workspace").ID
-	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":true}`)
-	app.Key("mod+k")
-	app.Press("text:Plugins")
-	view := app.Find("id:dex-workspace")
-	if view.ID != initial {
-		t.Fatal("moving between embedded pages replaced the WebView")
+	selectPage := func(title string) {
+		t.Helper()
+		app.Key("mod+k")
+		app.WaitFor("id:command-search", 10*time.Second)
+		app.Type("id:command-search", title)
+		option := "id:command-search >> role:option " + title
+		app.WaitFor(option, 10*time.Second)
+		app.Press(option)
+		app.WaitForGone("id:command-search", 10*time.Second)
 	}
-	if !slices.ContainsFunc(view.NativeCommands, func(command nsgotest.NativeCommand) bool {
-		return command.Args == `{"name":"dex-native-navigate","detail":"/settings/plugins"}`
-	}) {
-		t.Fatal("the embedded pane did not receive the new route")
+	selectPage("General")
+	initial := app.WaitFor("id:dex-workspace", 10*time.Second).ID
+	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","embedded":true}`)
+	received := func(path string) bool {
+		return slices.ContainsFunc(app.Find("id:dex-workspace").NativeCommands, func(command nsgotest.NativeCommand) bool {
+			return command.Args == `{"name":"dex-native-navigate","detail":"`+path+`"}`
+		})
+	}
+	// A Web link can change the document URL without changing the native route.
+	// Selecting that native route again must still send a navigation command.
+	selectPage("General")
+	app.WaitUntil(10*time.Second, func() bool { return received("/settings/general") })
+	selectPage("Plugins")
+	app.WaitUntil(10*time.Second, func() bool { return received("/settings/plugins") })
+	if app.Find("id:dex-workspace").ID != initial {
+		t.Fatal("moving between embedded pages replaced the WebView")
 	}
 	app.ChooseMenu("Dex", "Settings…")
 	app.Find("id:settings-index")

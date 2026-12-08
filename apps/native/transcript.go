@@ -17,8 +17,8 @@ import (
 // The server streams the engine projection plus child and notification events.
 type transcriptEvent struct {
 	engine.Event           `json:"-"`
-	SessionId              int64                      `json:"sessionId"`
-	BotId                  string                     `json:"botId"`
+	SessionID              int64                      `json:"sessionId"`
+	BotID                  string                     `json:"botId"`
 	State                  string                     `json:"state"`
 	Initial                bool                       `json:"initial"`
 	Notifications          []api.TimelineNotification `json:"notifications"`
@@ -74,15 +74,16 @@ func (s *transcriptState) apply(e transcriptEvent) {
 		item := *e.Item
 		at := slices.IndexFunc(s.live, func(i engine.Item) bool { return i.ID == item.ID })
 		queued := slices.IndexFunc(s.live, func(i engine.Item) bool { return i.Queued })
-		if at >= 0 {
+		switch {
+		case at >= 0:
 			s.live[at] = item
 			if !item.Queued && queued >= 0 && queued < at && isTranscriptPrompt(item.Kind) {
 				copy(s.live[queued+1:at+1], s.live[queued:at])
 				s.live[queued] = item
 			}
-		} else if !item.Queued && queued >= 0 {
+		case !item.Queued && queued >= 0:
 			s.live = slices.Insert(s.live, queued, item)
-		} else {
+		default:
 			s.live = append(s.live, item)
 		}
 	case "append":
@@ -94,9 +95,9 @@ func (s *transcriptState) apply(e transcriptEvent) {
 			s.children = make(map[int64]childStatus)
 		}
 		if e.State == "unavailable" {
-			delete(s.children, e.SessionId)
+			delete(s.children, e.SessionID)
 		} else {
-			s.children[e.SessionId] = childStatus{e.BotId, e.State}
+			s.children[e.SessionID] = childStatus{e.BotID, e.State}
 		}
 	case "notifications":
 		if e.Initial && len(e.Notifications) > 0 && s.noticeHead != e.Notifications[0].Id {

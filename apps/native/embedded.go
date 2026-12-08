@@ -27,6 +27,7 @@ func (s *workspaceShell) routePane(route func() nativeRoute, visible func() bool
 func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core.Node {
 	initial := core.Untracked(cx, route).webPath
 	lastPath := initial
+	lastSelection := s.webSelection.GetUntracked()
 	ready := core.NewSignal(cx, false)
 	warning := core.NewSignal(cx, false)
 	controller := new(webview.HostController)
@@ -102,10 +103,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, route func() nativeRoute) core
 	h.send = controller.Send
 	h.onContext = controller.SetReady
 	cx.Effect(func() {
-		path := route().webPath
-		if ready.Get() && path != lastPath && path != "" {
+		path, selection := route().webPath, s.webSelection.Get()
+		if ready.Get() && path != "" && (path != lastPath || selection != lastSelection) {
 			controller.Send("dex-native-navigate", path)
-			lastPath = path
+			lastPath, lastSelection = path, selection
 		}
 	})
 	cx.Effect(func() {

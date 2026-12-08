@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 func startNativeTestHTTP(t *testing.T, token string) *workspaceClient {
@@ -70,7 +71,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	})
 	app.Press("id:open-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
-	app.Find("id:sessions-view >> text:Main Chat")
+	app.WaitFor("id:sessions-view >> text:Main Chat", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:"+extra.Title, 15*time.Second)
 	actions := "id:session-actions-" + strconv.FormatInt(extra.Id, 10)
 	app.Press(actions)
@@ -82,4 +83,26 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.Press("id:sessions-view >> text:" + extra.Title)
 	app.WaitForGone("id:sessions-view", 10*time.Second)
 	app.WaitFor("id:open-sessions >> text:"+extra.Title, 15*time.Second)
+	app.Press("id:open-sessions")
+	app.WaitFor(actions, 10*time.Second)
+	app.Press(actions)
+	app.Press("text:Fork session")
+	app.WaitForGone("id:sessions-view", 15*time.Second)
+	app.WaitFor("id:open-sessions >> text:"+extra.Title+" (fork)", 15*time.Second)
+	app.WaitFor("text:echo: Draft a workshop recap", 15*time.Second)
+}
+
+func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
+	t.Parallel()
+	items := []engine.Item{
+		{Kind: "assistant", EntryID: 10},
+		{Kind: "assistant", EntryID: 11}, {Kind: "tool", EntryID: 11},
+		{Kind: "user", EntryID: 12},
+	}
+	if got := finishedAssistantEntry(items); got != 10 {
+		t.Fatalf("fork entry = %d, want completed assistant entry 10", got)
+	}
+	if got := finishedAssistantEntry(items[1:]); got != 0 {
+		t.Fatalf("forked without a valid answer at entry %d", got)
+	}
 }

@@ -186,3 +186,9 @@ removeAttachment: "Remove attachment: {name}"
 attachmentLimit: Attach up to 10 files per message.
 toolArguments: Arguments
 toolOutput: Output
+saveArtifact: Save
+artifactSaveFailed: Could not save artifact
+uploadingSharedFiles: Uploading shared files…
+pendingSharedFiles: "Files waiting to upload: {names}"
+retrySharedFiles: Retry shared files
+discardSharedFiles: Discard shared files

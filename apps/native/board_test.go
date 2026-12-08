@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,9 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-func submitNativeReview(t *testing.T, client *workspaceClient, task api.TaskSummary) error {
-	t.Helper()
-	ctx := t.Context()
+func submitNativeReview(ctx context.Context, client *workspaceClient, task api.TaskSummary) error {
 	req, err := client.request(ctx, http.MethodPatch, "/api/tasks/"+task.Key, strings.NewReader(`{"status":"in_review"}`))
 	if err != nil {
 		return err
@@ -38,7 +37,7 @@ func TestUserQuickAddsATaskToTheBoard(t *testing.T) {
 	app.Type("id:task-title", "Ship a native task")
 	app.WaitUntil(15*time.Second, func() bool { return !app.Find("role:button Add task").Props.Disabled })
 	app.Press("role:button Add task")
-	app.WaitFor("text:Ship a native task", 15*time.Second)
+	app.WaitFor("role:button T-1 · Ship a native task", 15*time.Second)
 	list, err := loadJSON[api.TaskList](t.Context(), client, "/api/tasks?includeClosed=true")
 	if err != nil || len(list.Tasks) != 1 || list.Tasks[0].Title != "Ship a native task" || list.Tasks[0].AssigneeBotId != "default" {
 		t.Fatalf("native task list = %+v, %v", list, err)
@@ -56,7 +55,7 @@ func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {
 			var task api.TaskSummary
 			err := client.doJSON(r.Context(), http.MethodPost, r.URL.Path, api.TaskReview{Decision: api.TaskReviewDecisionRequestChanges, Note: new("Revised in another window")}, &task)
 			if err == nil {
-				err = submitNativeReview(t, client, task)
+				err = submitNativeReview(r.Context(), client, task)
 			}
 			if err != nil {
 				fail.Store(&err)
@@ -72,7 +71,7 @@ func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {
 	if err := client.doJSON(t.Context(), http.MethodPost, "/api/tasks", api.TaskCreate{Title: "Review native work", AssigneeBotId: "default", Status: new(api.TaskCreateStatus("in_progress")), ReviewerKind: new(api.TaskReviewerKindOwner), Note: new("Check the **notes**.")}, &task); err != nil {
 		t.Fatal(err)
 	}
-	if err := submitNativeReview(t, client, task); err != nil {
+	if err := submitNativeReview(t.Context(), client, task); err != nil {
 		t.Fatal(err)
 	}
 	app := desktopTestWorkspace(t, client)
@@ -98,7 +97,8 @@ func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {
 	if detail.Task.Status != api.TaskStatusInReview {
 		t.Fatalf("the second submission was auto-approved: %s", detail.Task.Status)
 	}
-	if !app.WaitFor("role:button Request changes", 15*time.Second).Props.Disabled {
+	app.WaitUntil(15*time.Second, func() bool { return !app.Find("role:button Approve").Props.Disabled })
+	if !app.Find("role:button Request changes").Props.Disabled {
 		t.Fatal("the change request did not require a note")
 	}
 	app.Type("id:review-note", "Check the retry path")
@@ -109,7 +109,7 @@ func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {
 	if detail.Task.Status != api.TaskStatusInProgress || detail.Entries[len(detail.Entries)-1].Content != "Check the retry path" {
 		t.Fatalf("request changes did not save the note: %+v", detail)
 	}
-	if err := submitNativeReview(t, client, detail.Task); err != nil {
+	if err := submitNativeReview(t.Context(), client, detail.Task); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:task-review", 15*time.Second)

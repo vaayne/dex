@@ -87,9 +87,17 @@ reinstall() {
 }
 
 run_attachment() {
+  # Expose Documents to Files in this disposable simulator copy only.
+  local copy="$work/Dex.app" data
+  ditto "$app" "$copy" || return $?
+  plutil -insert UIFileSharingEnabled -bool YES "$copy/Info.plist" || return $?
+  plutil -replace LSSupportsOpeningDocumentsInPlace -bool YES "$copy/Info.plist" || return $?
+  codesign --force --sign - --preserve-metadata=entitlements "$copy" || return $?
+  xcrun simctl uninstall "$device" "$bundle" || return $?
+  xcrun simctl install "$device" "$copy" || return $?
+  data=$(xcrun simctl get_app_container "$device" "$bundle" data) || return $?
   printf 'P3\n2 2\n255\n230 30 30 30 230 30\n30 30 230 250 250 250\n' > "$work/file.ppm" || return $?
-  sips -s format png "$work/file.ppm" --out "$work/dex-qa-image.png" >/dev/null || return $?
-  xcrun simctl addmedia "$device" "$work/dex-qa-image.png" || return $?
+  sips -s format png "$work/file.ppm" --out "$data/Documents/dex-qa-image.png" >/dev/null || return $?
   run_test attachment testUserAttachesAndSendsAnImage
 }
 

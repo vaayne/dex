@@ -16,6 +16,8 @@ type workspaceShell struct {
 	createBot                                                           *core.Signal[bool]
 	chatDrafts                                                          map[nativeRoute]*chatDraft
 	sharedTick                                                          *core.Signal[int]
+	webSelection                                                        *core.Signal[uint64]
+	artifactAction                                                      viewAction
 	shareBot                                                            string
 	store                                                               *workspaceStore
 	client                                                              *workspaceClient
@@ -78,7 +80,7 @@ func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {
 func (s *workspaceShell) page(cx *core.Scope, route nativeRoute) core.Node {
 	switch route.kind {
 	case routeBots:
-		return s.bots(cx)
+		return s.bots()
 	case routeChat:
 		return s.chat(cx, route)
 	case routeSessions:
@@ -89,8 +91,15 @@ func (s *workspaceShell) page(cx *core.Scope, route nativeRoute) core.Node {
 		return s.taskDetail(cx, route.taskKey)
 	case routeSettingsIndex:
 		return s.settings(cx)
-	default:
+	case routeWeb:
 		return nil
+	}
+	return nil
+}
+
+func (s *workspaceShell) selectWeb(route nativeRoute) {
+	if route.isWeb() {
+		s.webSelection.Update(func(revision uint64) uint64 { return revision + 1 })
 	}
 }
 

@@ -38,6 +38,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 	sessionOpen := core.NewSignal(cx, false)
 	sessionBot := core.NewSignal(cx, "")
 	s.open = func(next nativeRoute) {
+		s.selectWeb(next)
 		if next.kind == routeSessions {
 			sessionBot.Set(next.botID)
 			sessionOpen.Set(true)
@@ -60,7 +61,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			s.open(next)
 		}
 	}, SectionsFunc: func() []ui.SidebarSection {
-		bots := ui.SidebarSection{Title: locales.TabBots(cx), Actions: s.createBotButton(cx)}
+		bots := ui.SidebarSection{TestID: "sidebar-bots"}
 		for _, bot := range s.store.bots.Get() {
 			if !notificationSegment(bot.ID) {
 				continue
@@ -104,7 +105,9 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			width.Set(next)
 			_ = storage.SetItem(sidebarWidthKey, strconv.FormatFloat(float64(next), 'f', -1, 64))
 		}, DefaultWidth: 240, MinWidth: 180, MaxWidth: 360,
-		Sidebar: []core.Node{side}, SidebarActions: []core.Node{
+		Sidebar: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 12)}, Children: []core.Node{
+			core.Text{Content: locales.TabBots(cx), Role: core.RoleHeader, Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, s.createBotButton(cx),
+		}}, side}, SidebarActions: []core.Node{
 			ui.SidebarButton{Text: locales.Search(cx), Icon: lucide.Search, Shortcut: "mod+k", OnPress: func() { s.search.Set(true) }},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 				ui.SidebarButton{Text: locales.TabBoard(cx), Icon: lucide.ListTodo, Selected: func() bool { return active().kind == routeBoard }, OnPress: func() { s.open(nativeRoute{kind: routeBoard}) }},

@@ -20,7 +20,7 @@ func loadJSON[T any](ctx context.Context, client *workspaceClient, path string) 
 	return value, err
 }
 
-func postCurrent(cx *core.Scope, ctx context.Context, apply func()) {
+func postCurrent(ctx context.Context, cx *core.Scope, apply func()) {
 	cx.Post(func() {
 		if ctx.Err() == nil {
 			apply()
@@ -56,7 +56,7 @@ func watchView[T any](cx *core.Scope, s *workspaceShell, topic string, fetch fun
 				return
 			}
 			loaded, err := fetch(ctx)
-			postCurrent(cx, ctx, func() {
+			postCurrent(ctx, cx, func() {
 				if errors.Is(err, errDexAuthRequired) {
 					s.authExpired()
 					return
@@ -126,7 +126,7 @@ func (a viewAction) run(work func(context.Context) error, done func(error)) {
 	a.problem.Set("")
 	go func() {
 		err := work(ctx)
-		postCurrent(a.cx, ctx, func() {
+		postCurrent(ctx, a.cx, func() {
 			a.busy.Set(false)
 			if errors.Is(err, errDexAuthRequired) {
 				a.shell.authExpired()

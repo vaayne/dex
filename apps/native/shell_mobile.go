@@ -29,6 +29,8 @@ func routeTab(r nativeRoute) int {
 		return 1
 	case routeSettingsIndex:
 		return 3
+	case routeBots, routeChat, routeSessions:
+		return 0
 	case routeWeb:
 		path := r.webPath
 		switch {
@@ -58,6 +60,7 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 	current := func(i int) nativeRoute { rs := navs[i].Routes(); return rs[len(rs)-1] }
 	s.activeRoute = func() nativeRoute { return current(selected.Get()) }
 	s.open = func(r nativeRoute) {
+		s.selectWeb(r)
 		index := routeTab(r)
 		// Keep the visible pane for consecutive Web routes. A tab change still
 		// destroys that tab's WebView before the next pane is used.
@@ -112,7 +115,7 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 	for i := range tabs {
 		n := navs[i]
 		tabs[i] = ui.ShellTab{TextFunc: func() string { return names[i](cx) }, Icon: func() *core.SVG { return icons[i] }, TestID: ids[i],
-			Content: func(tab *core.Scope) core.Node {
+			Content: func(_ *core.Scope) core.Node {
 				return n.Stack(ui.FillRest, func(page *core.Scope, r nativeRoute, depth func() int) base.NavPage {
 					header := ui.NavHeader{TitleFunc: func() string {
 						if r.isWeb() {

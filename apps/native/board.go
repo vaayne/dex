@@ -216,7 +216,7 @@ func (s *workspaceShell) taskDetail(cx *core.Scope, key string) core.Node {
 		return loadJSON[api.TaskDetail](ctx, s.client, path)
 	})
 	note := core.NewSignal(cx, "")
-	conflictAt := core.NewSignal[*api.TaskDetail](cx, nil)
+	conflictAt := core.NewSignal(cx, int64(0))
 	warning := core.NewSignal(cx, false)
 	action := newViewAction(cx, s)
 	return viewScroll("task-view", data.feedback(cx), core.Show{When: warning.Get, Then: func(cx *core.Scope) core.Node {
@@ -244,42 +244,56 @@ func (s *workspaceShell) taskDetail(cx *core.Scope, key string) core.Node {
 				break
 			}
 		}
-		if t.Status == api.TaskStatusInReview && t.ReviewerKind == api.TaskReviewerKindOwner {
-			disabled := func() bool { return action.busy.Get() || conflictAt.Get() == detail }
-			submit := func(decision api.TaskReviewDecision) {
-				if disabled() {
+		return core.View{Style: core.Style{Gap: 12}, Children: nodes}
+	}), core.Show{When: func() bool {
+		detail := data.value.Get()
+		return detail != nil && detail.Task.Status == api.TaskStatusInReview && detail.Task.ReviewerKind == api.TaskReviewerKindOwner
+	}, Then: func(cx *core.Scope) core.Node {
+		// Keep the editor mounted while the task refreshes in the background.
+		disabled := func() bool {
+			detail := data.value.Get()
+			return detail == nil || action.busy.Get() || conflictAt.Get() == detail.Task.ReviewSeq
+		}
+		submit := func(decision api.TaskReviewDecision) {
+			if disabled() {
+				return
+			}
+			seq := data.value.Get().Task.ReviewSeq
+			input := api.TaskReview{Decision: decision, ReviewSeq: &seq}
+			if decision == api.TaskReviewDecisionRequestChanges {
+				trim := strings.TrimSpace(note.Get())
+				if trim == "" {
 					return
 				}
-				input := api.TaskReview{Decision: decision, ReviewSeq: new(t.ReviewSeq)}
-				if decision == api.TaskReviewDecisionRequestChanges {
-					trim := strings.TrimSpace(note.Get())
-					if trim == "" {
-						return
-					}
-					input.Note = &trim
-				}
-				action.run(func(ctx context.Context) error {
-					return s.client.doJSON(ctx, http.MethodPost, path+"/review", input, nil)
-				}, func(err error) {
-					if _, ok := errors.AsType[*workspaceConflictError](err); ok {
-						conflictAt.Set(detail)
-						warning.Set(true)
-						action.problem.Set("")
-						note.Set("")
-						data.refresh()
-					} else if err == nil {
-						warning.Set(false)
-						note.Set("")
-						data.refresh()
-					}
-				})
+				input.Note = &trim
 			}
-			nodes = append(nodes, focalCard(cx, "task-review", core.Text{Content: locales.OwnerReview(cx), Role: core.RoleHeader, Style: ui.TypeTitle},
-				ui.Button{Text: locales.Approve(cx), Disabled: disabled, OnPress: func() { submit(api.TaskReviewDecisionApprove) }},
-				ui.Input{Label: locales.ReviewNote(cx), Placeholder: locales.ReviewNote(cx), TestID: "review-note", Value: note.Get, OnChange: note.Set, Multiline: true},
-				ui.Button{Text: locales.RequestChanges(cx), Variant: ui.ButtonSecondary, Disabled: func() bool { return disabled() || strings.TrimSpace(note.Get()) == "" }, OnPress: func() { submit(api.TaskReviewDecisionRequestChanges) }},
-			))
+			action.run(func(ctx context.Context) error {
+				return s.client.doJSON(ctx, http.MethodPost, path+"/review", input, nil)
+			}, func(err error) {
+				if _, ok := errors.AsType[*workspaceConflictError](err); ok {
+					conflictAt.Set(seq)
+					warning.Set(true)
+					action.problem.Set("")
+					note.Set("")
+					data.refresh()
+				} else if err == nil {
+					warning.Set(false)
+					note.Set("")
+					data.refresh()
+				}
+			})
 		}
+		return focalCard(cx, "task-review", core.Text{Content: locales.OwnerReview(cx), Role: core.RoleHeader, Style: ui.TypeTitle},
+			ui.Button{Text: locales.Approve(cx), Disabled: disabled, OnPress: func() { submit(api.TaskReviewDecisionApprove) }},
+			ui.Input{Label: locales.ReviewNote(cx), Placeholder: locales.ReviewNote(cx), TestID: "review-note", Value: note.Get, OnChange: note.Set, Multiline: true},
+			ui.Button{Text: locales.RequestChanges(cx), Variant: ui.ButtonSecondary, Disabled: func() bool { return disabled() || strings.TrimSpace(note.Get()) == "" }, OnPress: func() { submit(api.TaskReviewDecisionRequestChanges) }},
+		)
+	}}, core.Dynamic(func(cx *core.Scope) core.Node {
+		detail := data.value.Get()
+		if detail == nil {
+			return nil
+		}
+		var nodes []core.Node
 		if len(detail.Dependencies) > 0 {
 			section := ui.FormSection{Title: locales.Dependencies(cx)}
 			for _, dep := range detail.Dependencies {

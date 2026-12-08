@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 func (s *workspaceShell) botName(id string) string {
@@ -40,7 +41,7 @@ func (s *workspaceShell) createBotButton(cx *core.Scope) ui.Button {
 	return ui.Button{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Variant: ui.ButtonGhost, OnPress: func() { s.createBot.Set(true) }}
 }
 
-func (s *workspaceShell) bots(cx *core.Scope) core.Node {
+func (s *workspaceShell) bots() core.Node {
 	return viewScroll("bots-view", ui.FormSection{Children: []core.Node{core.Each(s.store.bots.Get, func(b api.Bot) string { return b.ID }, func(row *core.Scope, bot func() api.Bot, _ func() int) core.Node {
 		name := func() string { b := bot(); return cmp.Or(b.Name, b.ID) }
 		return ui.FormRow{TitleFunc: name, Leading: ui.Avatar{Name: name(), Size: 32}, OnPress: func() { s.open(nativeRoute{kind: routeChat, botID: bot().ID}) },
@@ -123,7 +124,7 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 			requestID = uuid.NewV7().String()
 			pending[key] = requestID
 		}
-		var fork api.Session
+		var fork api.ForkSession201JSONResponse
 		entry := forkEntries[key]
 		noHistory := locales.NoForkHistory(cx)
 		action.run(func(ctx context.Context) error {
@@ -158,8 +159,8 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 				delete(pending, key)
 				delete(forkEntries, key)
 				sessions.refresh()
-				if fork.Id > 0 {
-					s.open(nativeRoute{kind: routeChat, botID: targetBot, sessionID: fork.Id})
+				if fork.SessionId > 0 {
+					s.open(nativeRoute{kind: routeChat, botID: targetBot, sessionID: fork.SessionId})
 				}
 			}
 		})
@@ -241,22 +242,51 @@ func sessionActivity(cx *core.Scope, c api.Session) string {
 }
 
 func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
+	readCtx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
 	defer cancel()
-	var latest int64
-	received := false
-	err := s.client.readTranscript(ctx, path, func(e transcriptEvent) {
-		if e.Type != "snapshot" {
-			return
+	var snapshot *transcriptEvent
+	err := s.client.readTranscript(readCtx, path, func(e transcriptEvent) {
+		if e.Type == "snapshot" {
+			snapshot = &e
+			cancel()
 		}
-		received = true
-		for _, item := range e.Items {
-			latest = max(latest, item.EntryID)
-		}
-		cancel()
 	})
-	if received {
-		return latest, nil
+	if snapshot == nil {
+		return 0, err
 	}
-	return 0, err
+	if id := finishedAssistantEntry(snapshot.Items); id > 0 {
+		return id, nil
+	}
+	for before := snapshot.HistoryBefore; before > 0; {
+		page, err := s.client.history(ctx, path, transcriptCursor{items: before})
+		if err != nil {
+			return 0, err
+		}
+		if id := finishedAssistantEntry(page.Items); id > 0 {
+			return id, nil
+		}
+		if page.NextBefore >= before {
+			break
+		}
+		before = page.NextBefore
+	}
+	return 0, nil
+}
+
+func finishedAssistantEntry(items []engine.Item) int64 {
+	// A single committed assistant entry can contain both text and tool
+	// calls. Forking there would copy a call without its result.
+	tools := make(map[int64]bool)
+	for _, item := range items {
+		if item.Kind == "tool" {
+			tools[item.EntryID] = true
+		}
+	}
+	var entry int64
+	for _, item := range items {
+		if item.Kind == "assistant" && !tools[item.EntryID] {
+			entry = max(entry, item.EntryID)
+		}
+	}
+	return entry
 }
