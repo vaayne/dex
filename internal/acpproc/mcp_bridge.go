@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -56,6 +57,16 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 			// A notification has no JSON-RPC reply.
 			continue
 		case http.StatusOK:
+		case http.StatusBadRequest:
+			// Forward JSON-RPC errors (such as pre-initialize probe rejections like server/discover)
+			// so stdio clients can fall back to initialize instead of losing the bridge.
+			if compact, ok := jsonRPCErrorLine(body); ok {
+				if _, err := fmt.Fprintf(out, "%s\n", compact); err != nil {
+					return err
+				}
+				continue
+			}
+			return fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode)
 		default:
 			return fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode)
 		}
@@ -75,4 +86,19 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		}
 	}
 	return lines.Err()
+}
+
+func jsonRPCErrorLine(body []byte) ([]byte, bool) {
+	var msg struct {
+		JSONRPC string         `json:"jsonrpc"`
+		Error   jsontext.Value `json:"error"`
+	}
+	if err := json.Unmarshal(body, &msg); err != nil || msg.JSONRPC != "2.0" || msg.Error.Kind() != '{' {
+		return nil, false
+	}
+	compact := jsontext.Value(bytes.Clone(body))
+	if err := compact.Compact(); err != nil {
+		return nil, false
+	}
+	return []byte(compact), true
 }
