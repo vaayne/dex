@@ -60,7 +60,12 @@ final class AppleSmoke: XCTestCase {
         replace(tokenInput, with: token)
         app.buttons["Sign in"].tap()
         let dismiss = app.sheets["Save Password?"].buttons["Not Now"].firstMatch
-        if dismiss.waitForExistence(timeout: 4) { dismiss.tap() }
+        if dismiss.waitForExistence(timeout: 4) {
+            dismiss.tap()
+            if !dismiss.waitForNonExistence(timeout: 3), dismiss.isHittable {
+                dismiss.tap()
+            }
+        }
     }
 
     private var composer: XCUIElement {
@@ -87,11 +92,18 @@ final class AppleSmoke: XCTestCase {
     private func submit(_ message: String) {
         XCTAssertTrue(sendButton.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         sendButton.tap()
-        wait(reply(to: message))
+        waitForReply(to: message)
     }
 
     private func reply(to message: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "echo: " + message, "echo: " + message)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "echo: " + message, "echo: " + message)).firstMatch
+    }
+
+    private func waitForReply(to message: String) {
+        if !reply(to: message).waitForExistence(timeout: 15) {
+            capture("20-missing-reply")
+            XCTFail("Expected the native echo reply. \(app.debugDescription)")
+        }
     }
 
     private struct Session: Decodable {
@@ -238,7 +250,7 @@ final class AppleSmoke: XCTestCase {
         XCTAssertTrue(committed, "The background answer must be committed before the app comes to the foreground.")
         XCTAssertTrue(app.state == .runningBackground || app.state == .runningBackgroundSuspended)
         app.activate()
-        wait(reply(to: background))
+        waitForReply(to: background)
         capture("06-background-catch-up")
     }
 
@@ -282,7 +294,11 @@ final class AppleSmoke: XCTestCase {
         capture("07-switched-sign-in")
         signIn(token)
         openChat()
-        switchWorkspaceFromSettings()
+
+        // A server without a Settings link can still open the native switcher.
+        app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
+        wait(address)
+        XCTAssertEqual(address.value as? String, alternate)
         control("Forget server").tap()
         XCTAssertTrue(control("Forget server").waitForNonExistence(timeout: 15))
         wait(address)
@@ -294,12 +310,6 @@ final class AppleSmoke: XCTestCase {
         connect(alternate)
         wait(tokenInput)
         capture("09-forgotten-sign-in")
-
-        // An older server has no settings link. The system link must still work.
-        app.terminate()
-        app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
-        wait(address)
-        XCTAssertEqual(address.value as? String, alternate)
     }
 
     @MainActor
@@ -344,8 +354,12 @@ final class AppleSmoke: XCTestCase {
         let general = control("General")
         wait(general)
         general.tap()
-        let link = app.webViews.links["Ordinary outside link"]
-        wait(link)
+        let link = app.webViews.links["Ordinary outside link"].firstMatch
+        if !link.waitForExistence(timeout: 15) {
+            capture("21-missing-general-link")
+            XCTFail("Expected the link in embedded General settings. \(app.debugDescription)")
+            return
+        }
         link.tap()
         let alert = app.alerts.firstMatch
         wait(alert.staticTexts["Open Link in Browser?"])

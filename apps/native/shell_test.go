@@ -47,9 +47,9 @@ func TestUserSearchesAndMovesBetweenEmbeddedSettingsPages(t *testing.T) {
 		app.Key("mod+k")
 		app.WaitFor("id:command-search", 10*time.Second)
 		app.Type("id:command-search", title)
-		option := "id:command-search >> role:option " + title
-		app.WaitFor(option, 10*time.Second)
-		app.Press(option)
+		app.WaitFor("id:command-search >> role:option "+title, 10*time.Second)
+		// Select the matched result without hit-testing the list as it reflows.
+		app.Submit("id:command-search")
 		app.WaitForGone("id:command-search", 10*time.Second)
 	}
 	selectPage("General")

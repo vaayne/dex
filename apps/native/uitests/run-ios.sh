@@ -81,9 +81,25 @@ run_test() {
   return "$status"
 }
 
-reinstall() {
-  xcrun simctl uninstall "$device" "$bundle"
-  xcrun simctl install "$device" "$app"
+reset_trusted_case() {
+  xcrun simctl uninstall "$device" "$bundle" || return $?
+  # Uninstall removes the app container, but not its saved access tokens.
+  xcrun simctl keychain "$device" reset || return $?
+  xcrun simctl keychain "$device" add-root-cert "$fixture/ca.pem" || return $?
+  xcrun simctl install "$device" "${1:-$app}"
+}
+
+run_trusted() {
+  reset_trusted_case || return $?
+  run_test "$@"
+}
+
+run_native() {
+  local failed=0
+  run_trusted trusted testUserConnectsSignsInAndCatchesUpAfterBackground || failed=1
+  run_trusted switch testUserSwitchesAndForgetsTheServer || failed=1
+  run_trusted navigation testUserSeesDifferentPromptsForLinksAndSilentOAuth || failed=1
+  return "$failed"
 }
 
 run_attachment() {
@@ -93,8 +109,7 @@ run_attachment() {
   plutil -insert UIFileSharingEnabled -bool YES "$copy/Info.plist" || return $?
   plutil -replace LSSupportsOpeningDocumentsInPlace -bool YES "$copy/Info.plist" || return $?
   codesign --force --sign - --preserve-metadata=entitlements "$copy" || return $?
-  xcrun simctl uninstall "$device" "$bundle" || return $?
-  xcrun simctl install "$device" "$copy" || return $?
+  reset_trusted_case "$copy" || return $?
   data=$(xcrun simctl get_app_container "$device" "$bundle" data) || return $?
   printf 'P3\n2 2\n255\n230 30 30 30 230 30\n30 30 230 250 250 250\n' > "$work/file.ppm" || return $?
   sips -s format png "$work/file.ppm" --out "$data/Documents/dex-qa-image.png" >/dev/null || return $?
@@ -103,43 +118,26 @@ run_attachment() {
 
 run_focus() {
   local failed=0
-  run_test focus-dex testUserCanSendWithoutZoomingInDex || failed=1
-  run_test focus-safari testUserCanSendWithoutZoomingInSafari || failed=1
+  run_trusted focus-dex testUserCanSendWithoutZoomingInDex || failed=1
+  run_trusted focus-safari testUserCanSendWithoutZoomingInSafari || failed=1
   return "$failed"
 }
 
 "${xcode[@]}" build-for-testing > "$output/ui-build.log" 2>&1
 case ${QA_IOS_ONLY:-all} in
-  focus)
-    xcrun simctl keychain "$device" add-root-cert "$fixture/ca.pem"
-    run_focus
-    ;;
-  switch)
-    xcrun simctl keychain "$device" add-root-cert "$fixture/ca.pem"
-    run_test switch testUserSwitchesAndForgetsTheServer
-    ;;
-  attachment)
-    xcrun simctl keychain "$device" add-root-cert "$fixture/ca.pem"
-    run_attachment
-    ;;
+  native) run_native ;;
+  focus) run_focus ;;
+  switch) run_trusted switch testUserSwitchesAndForgetsTheServer ;;
+  attachment) run_attachment ;;
   all)
     run_test untrusted testUserCannotConnectToUntrustedTLS || untrusted=$?
-    # Trust only this new simulator.
-    xcrun simctl keychain "$device" add-root-cert "$fixture/ca.pem"
-    reinstall
-    run_test trusted testUserConnectsSignsInAndCatchesUpAfterBackground || trusted=$?
-    reinstall
-    run_test switch testUserSwitchesAndForgetsTheServer || switched=$?
-    reinstall
+    run_native || native=$?
     run_attachment || attached=$?
-    reinstall
-    run_test navigation testUserSeesDifferentPromptsForLinksAndSilentOAuth || navigated=$?
-    reinstall
     run_focus || focused=$?
-    (( ${untrusted:-0} == 0 && ${trusted:-0} == 0 && ${switched:-0} == 0 && ${attached:-0} == 0 && ${navigated:-0} == 0 && ${focused:-0} == 0 ))
+    (( ${untrusted:-0} == 0 && ${native:-0} == 0 && ${attached:-0} == 0 && ${focused:-0} == 0 ))
     ;;
   *)
-    printf 'QA_IOS_ONLY must be all, attachment, focus or switch.\n' >&2
+    printf 'QA_IOS_ONLY must be all, native, attachment, focus or switch.\n' >&2
     exit 2
     ;;
 esac

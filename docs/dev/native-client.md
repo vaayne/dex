@@ -105,22 +105,29 @@ not UI state. Quick Ask and the native store use the same workspace client.
   its listeners. Android also triggers readiness after it installs the page
   token. When an old remote server does not confirm readiness, the native pane
   shows an upgrade notice. The host sends `dex-native-navigate` to reuse a pane
-  for consecutive configuration pages. Web sends `openNativeRoute` for native
-  pages and `authRequired` on a 401.
+  for consecutive configuration pages. An explicit native selection sends the
+  route again even if it matches the last selection. Web sends `openNativeRoute`
+  for native pages and `authRequired` on a 401.
 - **MCP OAuth and files:** The ready pane can request `mcpOAuth` with the start
   URL and nonce. The host opens the system session only for the workspace
   origin or local relay. It checks the callback and nonce before sending
   `dex-native-oauth-result`. A pane reset or unmount cancels pending OAuth.
   The pane uses the platform file picker.
 - **Notifications:** The native store seeds open `ask_user` questions on its first
-  load. It notifies only for new IDs. Native notification actions focus the app
+  load. It notifies only for new IDs. When Chat is inactive or in the
+  background, a new live `notify_user` item can also send a system notification.
+  Initial and historical items do not send notifications. Notification actions focus the app
   and open the Session only if the workspace tag matches. Dex does not switch
   workspaces. The app icon badge follows the Board attention count.
 - **Share intake:** Dex holds mobile text, links, images, and PDFs for the
   active workspace. It reads at most 10 files and 10 MiB per batch. Switching
   workspaces drops pending shares. Dex opens Main for the active Bot or the
   default Bot. It adds the text and uploads files to that Bot's Chat draft.
-- **Artifacts:** Only a local macOS workspace can open **Quick Look** or
+  If an upload fails, the file stays in the draft until the user retries or
+  discards it.
+- **Artifacts:** The native **Save** action downloads the file through the
+  workspace API and opens the system save dialog. It does not send credentials
+  to the browser. Only a local macOS workspace can open **Quick Look** or
   **Reveal in Finder**. The host checks that the file is a regular file in the
   Bot artifact directory.
 - **Updates:** Stable Mac and Android releases update from their appcasts.

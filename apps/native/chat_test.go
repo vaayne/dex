@@ -175,7 +175,9 @@ func TestUserRetriesOnlyFailedSharedFilesAfterLeavingChat(t *testing.T) {
 	app.WaitFor("text:Files waiting to upload: retry.txt", 15*time.Second)
 	app.ChooseMenu("File", "Open Board")
 	app.WaitFor("id:board-view", 10*time.Second)
-	app.Press("id:desktop-sidebar >> text:Dex")
+	const bot = "id:desktop-sidebar >> role:button Dex"
+	app.WaitFor(bot, 10*time.Second)
+	app.AccessibilityAction(bot, core.ActionActivate)
 	app.WaitFor("role:button Retry shared files", 10*time.Second)
 	app.Press("role:button Retry shared files")
 	app.WaitFor("role:button Remove attachment: retry.txt", 15*time.Second)

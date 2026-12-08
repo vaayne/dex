@@ -1,6 +1,7 @@
 """Run against a disposable emulator that already trusts the Dex QA fixture CA."""
 
 import argparse
+import json
 import re
 import subprocess
 import time
@@ -90,7 +91,6 @@ def run():
         tap("Settings", kind="android.widget.LinearLayout")
 
     def open_general_settings():
-        open_settings()
         tap("General")
         # A successful authenticated API load renders this Web-only heading.
         get("Bot defaults")
@@ -103,6 +103,15 @@ def run():
     def start():
         adb("shell", "am", "start", "-n", "io.recally.dex/dev.oneo.nsgo.NsgoActivity")
 
+    def general_requests(origin):
+        path = args.fixture / f"cookie-{urlsplit(origin).port}.log"
+        if not path.exists():
+            return []
+        # Ignore a line if Caddy is still writing it.
+        return [json.loads(line) for line in path.read_text().rpartition("\n")[0].splitlines()]
+
+    primary_start = len(general_requests(args.primary))
+    alternate_start = len(general_requests(args.alternate))
     ports = [f"tcp:{urlsplit(origin).port}" for origin in (args.primary, args.alternate)]
     for port in ports:
         adb("reverse", port, port)
@@ -114,21 +123,29 @@ def run():
         open_chat()
         marker = f"AndroidQA{time.time_ns()}"
         send(marker)
-        tap("Back")
-        open_general_settings()
         adb("shell", "am", "force-stop", "io.recally.dex")
         start()
         open_chat()
         get("echo: " + marker)
         tap("Back")
         open_settings()
+        open_general_settings()
+        # Prove the marker is in CookieManager immediately before the switch.
+        open_general_settings()
+        primary_requests = general_requests(args.primary)[primary_start:]
+        if len(primary_requests) < 2 or primary_requests[-1].get("qa_primary_cookie") != "present":
+            raise AssertionError("Primary WebView did not return the marker cookie")
         switch_workspace_from_settings()
         connect(args.alternate)
         sign_in()
         open_chat()
         get("echo: " + marker)
         tap("Back")
+        open_settings()
         open_general_settings()
+        alternate_requests = general_requests(args.alternate)[alternate_start:]
+        if not alternate_requests or alternate_requests[0].get("qa_primary_cookie") is not None:
+            raise AssertionError("The first alternate WebView request must not carry the primary marker cookie")
         switch_workspace_from_settings()
         tap("Forget server")
         get("Connect to Dex")

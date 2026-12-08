@@ -67,6 +67,13 @@ for port in "$https_port" "$alt_port" "$open_port" "$nav_port"; do
     "$port" "$work" "$work" >> "$work/Caddyfile"
   if [[ "$port" == "$nav_port" ]]; then
     printf '  handle /settings/general {\n    root * "%s/nav"\n    rewrite * /index.html\n    file_server\n  }\n' "$work" >> "$work/Caddyfile"
+  elif [[ "$port" == "$https_port" || "$port" == "$alt_port" ]]; then
+    # Log only General document requests and the marker result, without headers.
+    printf '  log {\n    output file "%s/cookie-%s.log"\n    format filter {\n      wrap json\n      fields {\n        request>headers delete\n        resp_headers delete\n      }\n    }\n  }\n' "$work" "$port" >> "$work/Caddyfile"
+    printf '  @notGeneral not path /settings/general\n  log_skip @notGeneral\n  @primaryMarker {\n    path /settings/general\n    header_regexp Cookie "(^|; *)dex_qa_primary=1(;|$)"\n  }\n  log_append @primaryMarker qa_primary_cookie present\n  header /settings/general Cache-Control no-store\n' >> "$work/Caddyfile"
+    if [[ "$port" == "$https_port" ]]; then
+      printf '  header /settings/general +Set-Cookie "dex_qa_primary=1; Path=/; HttpOnly; Secure; SameSite=None"\n' >> "$work/Caddyfile"
+    fi
   fi
   printf '  handle {\n    reverse_proxy 127.0.0.1:%s {\n      header_down Set-Cookie "^(dex_session=.*)$" "$1; Secure"\n    }\n  }\n}\n' "$upstream" >> "$work/Caddyfile"
 done

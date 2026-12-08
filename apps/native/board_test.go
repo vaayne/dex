@@ -97,7 +97,10 @@ func TestUserReviewsTheLatestTaskAfterAConflict(t *testing.T) {
 	if detail.Task.Status != api.TaskStatusInReview {
 		t.Fatalf("the second submission was auto-approved: %s", detail.Task.Status)
 	}
-	app.WaitUntil(15*time.Second, func() bool { return !app.Find("role:button Approve").Props.Disabled })
+	app.WaitUntil(15*time.Second, func() bool {
+		buttons := app.Query("role:button Approve")
+		return len(buttons) == 1 && !buttons[0].Props.Disabled
+	})
 	if !app.Find("role:button Request changes").Props.Disabled {
 		t.Fatal("the change request did not require a note")
 	}

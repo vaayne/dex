@@ -117,19 +117,13 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 		tabs[i] = ui.ShellTab{TextFunc: func() string { return names[i](cx) }, Icon: func() *core.SVG { return icons[i] }, TestID: ids[i],
 			Content: func(_ *core.Scope) core.Node {
 				return n.Stack(ui.FillRest, func(page *core.Scope, r nativeRoute, depth func() int) base.NavPage {
-					header := ui.NavHeader{TitleFunc: func() string {
-						if r.isWeb() {
-							return s.title(page, destinations[i].Get())
-						}
-						return s.title(page, r)
-					}, BackLabel: locales.Back(page)}
-					if depth() > 0 {
-						header.OnBack = func() { n.Pop(1) }
-					} else {
-						header.Trailing = []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(page), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
+					var trailing core.Node
+					if depth() == 0 {
+						items := []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(page), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
 						if r.kind == routeBots {
-							header.Trailing = append(header.Trailing, s.createBotButton(page))
+							items = append(items, s.createBotButton(page))
 						}
+						trailing = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: items}
 					}
 					var content core.Node
 					if r.isWeb() {
@@ -137,7 +131,31 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 					} else {
 						content = core.Show{When: func() bool { return selected.Get() == i && depth() == n.Depth() }, Then: func(cx *core.Scope) core.Node { return s.page(cx, r) }}
 					}
-					return ui.NavPage(page, base.NavPage{Children: []core.Node{content}}, header)
+					// Keep the controls and WebView below the native bar. A transparent
+					// bar gives scroll views a native top inset and overlays fixed content.
+					title := func() string {
+						if r.isWeb() {
+							return s.title(page, destinations[i].Get())
+						}
+						return s.title(page, r)
+					}
+					screen := base.NavPage{
+						TitleFunc: title, HeaderBackTitle: locales.Back(page), HeaderRight: trailing,
+						HeaderStyleFunc: func() core.Style {
+							colors := ui.ColorsOf(page)
+							return core.Style{Background: colors.Background(), Color: colors.Text(), TintColor: colors.Text()}
+						},
+						StyleFunc: func() core.Style { return core.Style{Background: ui.ColorsOf(page).Background()} },
+						Children:  []core.Node{content},
+					}
+					if page.Env().OS() == core.OSIOS {
+						// A titled NSGo screen is one accessibility element in UIKit.
+						// Put the title in the bar so it does not hide the WebKit subtree.
+						screen.TitleFunc = nil
+						screen.HeaderTitle = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
+							Style: ui.TypeTitle.Merge(core.Style{FontSize: 17}), StyleFunc: ui.Colored(ui.ColorsOf(page).Text)}
+					}
+					return screen
 				})
 			},
 		}
