@@ -428,6 +428,7 @@ export function Steps({
   silent?: string;
   threads?: Map<number, ChildThread>;
 }) {
+  const sessionId = useContext(TranscriptSession);
   const rows: ReactElement[] = [];
   const tail = active ? steps.at(-1) : undefined;
   let run: Step[] = [];
@@ -502,7 +503,14 @@ export function Steps({
   for (const step of steps) {
     const ref = step.kind === "tool" ? versionRef(step) : undefined;
 
-    if (ref) rows.push(<VersionCard key={`artifact-${step.id}`} version={ref} />);
+    if (ref)
+      rows.push(
+        <VersionCard
+          key={`artifact-${step.id}`}
+          version={ref}
+          sessionId={sessionId > 0 ? sessionId : undefined}
+        />,
+      );
   }
 
   return rows.length ? <div className={cn("flex w-full flex-col", silent && "gap-3")}>{rows}</div> : null;

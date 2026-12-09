@@ -857,8 +857,9 @@ function TaskContextCards({
 function DeliverableCard({ deliverable }: { deliverable: VersionRef }) {
   const history = useQuery(listArtifactVersionsOptions({ path: { artifactId: deliverable.id } }));
   const name = history.data?.artifact.name ?? deliverable.name;
+  const botId = history.data?.artifact.botId;
 
-  return <VersionCard version={{ ...deliverable, name }} />;
+  return <VersionCard version={{ ...deliverable, name }} botId={botId} />;
 }
 
 function TaskInlineLink({ task }: { task: TaskRef }) {

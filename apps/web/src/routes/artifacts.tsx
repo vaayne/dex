@@ -2,18 +2,18 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CodeXml,
+  Copy,
   Download,
   Ellipsis,
+  ExternalLink,
   Eye,
-  File,
   FileCode,
-  FileText,
   FolderSearch,
-  Image as ImageIcon,
-  LayoutGrid,
   MessageSquarePlus,
   Pencil,
   Trash2,
@@ -43,6 +43,14 @@ import {
 import { putSessionDraft } from "../lib/session-draft";
 import { sessionTime } from "../lib/sessions";
 import { cn } from "../lib/utils";
+import {
+  ArtifactIcon,
+  artifactHtmlPattern,
+  artifactImagePattern,
+  artifactMarkdownPattern,
+  artifactTextPattern,
+  artifactUiSpecPattern,
+} from "../components/artifact-icon";
 import { Confirm } from "../components/confirm";
 import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
@@ -66,45 +74,32 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 // Only the first 256 KiB of a text file shows in the preview.
 const textLimit = 256 * 1024;
 
-const markdownPattern = /\.(md|mdown|markdown)$/i;
-const imagePattern = /\.(png|jpe?g|gif|webp|svg)$/i;
-const uiSpecPattern = /\.ui\.json$/i;
-const textPattern = /\.(txt|json|csv|log|ya?ml|toml|xml|css|js|ts|tsx|jsx|go|py|sh|sql|rs)$/i;
-const htmlPattern = /\.html?$/i;
+export { ArtifactIcon };
 
 function reference(item: Artifact, version: number) {
   return `Continue editing the artifact ${item.name} (ID ${item.id}, version ${version}). Copy it into your working directory with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`;
 }
 
-export function ArtifactIcon({ name, className }: { name: string; className?: string }) {
-  if (uiSpecPattern.test(name)) return <LayoutGrid aria-hidden className={className} />;
-
-  if (imagePattern.test(name)) return <ImageIcon aria-hidden className={className} />;
-
-  if (markdownPattern.test(name)) return <FileText aria-hidden className={className} />;
-
-  if (textPattern.test(name) || htmlPattern.test(name)) return <FileCode aria-hidden className={className} />;
-
-  return <File aria-hidden className={className} />;
-}
-
 export function ArtifactsPage({
   artifactId,
+  versionNumber,
   sessionId,
   botFilter,
   onSelectArtifact,
+  onSelectVersion,
   onBotFilterChange,
 }: {
   artifactId?: string;
+  versionNumber?: number;
   sessionId?: number;
   botFilter?: string;
   onSelectArtifact: (id?: string) => void;
+  onSelectVersion: (version?: number) => void;
   onBotFilterChange: (bot?: string) => void;
 }) {
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [versionNumber, setVersionNumber] = useState<number>();
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -128,7 +123,6 @@ export function ArtifactsPage({
   const mobileDetailOpen = Boolean(explicitlySelected);
 
   useNativeBackOverlay(mobileDetailOpen, () => {
-    setVersionNumber(undefined);
     setVersionsOpen(false);
     setEditing(false);
     setConfirm(false);
@@ -152,11 +146,11 @@ export function ArtifactsPage({
   const fileName = current?.fileName ?? active?.fileName ?? "";
 
   const localMac = isNativeMac() && getWorkspaceInfo()?.isLocal;
-  const uiSpec = Boolean(active) && uiSpecPattern.test(fileName);
-  const markdown = Boolean(active) && markdownPattern.test(fileName);
-  const image = Boolean(active) && imagePattern.test(fileName);
-  const text = Boolean(active) && !uiSpec && textPattern.test(fileName);
-  const html = Boolean(active) && htmlPattern.test(fileName);
+  const uiSpec = Boolean(active) && artifactUiSpecPattern.test(fileName);
+  const markdown = Boolean(active) && artifactMarkdownPattern.test(fileName);
+  const image = Boolean(active) && artifactImagePattern.test(fileName);
+  const text = Boolean(active) && !uiSpec && artifactTextPattern.test(fileName);
+  const html = Boolean(active) && artifactHtmlPattern.test(fileName);
 
   const content = useQuery({
     queryKey: ["artifact-content", url],
@@ -186,7 +180,6 @@ export function ArtifactsPage({
     mutationFn: (id: string) => deleteArtifact({ path: { artifactId: id }, throwOnError: true }),
     onSuccess: async () => {
       setConfirm(false);
-      setVersionNumber(undefined);
       onSelectArtifact(undefined);
       await refresh();
     },
@@ -219,7 +212,6 @@ export function ArtifactsPage({
   });
 
   const selectItem = (id: string) => {
-    setVersionNumber(undefined);
     setVersionsOpen(false);
     setEditing(false);
     setConfirm(false);
@@ -422,7 +414,7 @@ export function ArtifactsPage({
                                     aria-pressed={currentEntry}
                                     aria-label={`Version ${entry.version}`}
                                     onClick={() => {
-                                      setVersionNumber(entry.version);
+                                      onSelectVersion(entry.version);
                                       setVersionsOpen(false);
                                     }}
                                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
@@ -597,27 +589,7 @@ export function ArtifactsPage({
                   <img className="max-h-[72vh] max-w-full object-contain" src={url} alt={active.name} />
                 </div>
               ) : html ? (
-                // Native hosts inject the host bridge into every frame (Android dexLocal needs no token),
-                // so native never frames Artifact HTML. The server CSP sandbox is a second layer on Web.
-                isNativeWorkspace() ? (
-                  <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-lg border border-border bg-card px-6 py-10 text-center">
-                    <FileCode aria-hidden className="size-8 text-muted-foreground" />
-                    <p className="text-sm font-medium text-foreground">{active.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {localMac
-                        ? "Use Quick Look or Download to view this HTML file safely."
-                        : "Save this file to open it."}
-                    </p>
-                  </div>
-                ) : (
-                  <iframe
-                    className="h-[72vh] min-h-[420px] w-full rounded-lg border border-border bg-card"
-                    title={active.name}
-                    sandbox="allow-scripts"
-                    referrerPolicy="no-referrer"
-                    src={url}
-                  />
-                )
+                <HtmlArtifactPreview key={url} name={active.name} url={url} localMac={Boolean(localMac)} />
               ) : (
                 <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-lg border border-border bg-card px-6 py-10 text-center">
                   <ArtifactIcon name={active.name} className="size-8 text-muted-foreground" />
@@ -684,5 +656,119 @@ export function ArtifactsPage({
         />
       ) : null}
     </MainPane>
+  );
+}
+
+function HtmlArtifactPreview({ name, url, localMac }: { name: string; url: string; localMac: boolean }) {
+  const nativeHost = isNativeWorkspace();
+  const [view, setView] = useState<"preview" | "source">("preview");
+  const [copied, setCopied] = useState(false);
+
+  const source = useQuery({
+    queryKey: ["artifact-content", url],
+    enabled: view === "source" && Boolean(url),
+    queryFn: async () => {
+      const response = await fetch(url);
+
+      if (!response.ok) throw new Error("Could not load file");
+
+      return (await response.text()).slice(0, textLimit);
+    },
+  });
+
+  const copySource = () => {
+    if (!source.data) return;
+
+    void navigator.clipboard?.writeText(source.data).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  return (
+    <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-muted/35 px-3 py-1.5">
+        <span className="font-mono text-xs text-muted-foreground">
+          {nativeHost ? "HTML" : "HTML · Sandboxed preview"}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {view === "source" && source.data ? (
+            <Button size="xs" variant="ghost" onClick={copySource} className="h-6 gap-1 px-2 text-xs">
+              {copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+              <span>{copied ? "Copied" : "Copy"}</span>
+            </Button>
+          ) : null}
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => setView((prev) => (prev === "source" ? "preview" : "source"))}
+            className="h-6 gap-1 px-2 text-xs"
+          >
+            {view === "source" ? (
+              <>
+                <Eye className="size-3" aria-hidden />
+                <span>Preview</span>
+              </>
+            ) : (
+              <>
+                <CodeXml className="size-3" aria-hidden />
+                <span>Source</span>
+              </>
+            )}
+          </Button>
+          {!nativeHost ? (
+            <a
+              className={buttonVariants({
+                variant: "ghost",
+                size: "xs",
+                className: "h-6 gap-1 px-2 text-xs",
+              })}
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ExternalLink className="size-3" aria-hidden />
+              <span>Open in new tab</span>
+            </a>
+          ) : null}
+        </div>
+      </div>
+
+      {view === "source" ? (
+        source.isPending ? (
+          <div className="p-6">
+            <Loading />
+          </div>
+        ) : source.isError ? (
+          <div className="p-6">
+            <Failure title="Could not load file" error={source.error} retry={() => void source.refetch()} />
+          </div>
+        ) : (
+          <pre className="max-h-[72vh] overflow-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+            {source.data}
+          </pre>
+        )
+      ) : nativeHost ? (
+        // Native hosts inject the host bridge into every frame (Android dexLocal needs no token),
+        // so native never frames Artifact HTML. The server CSP sandbox is a second layer on Web.
+        <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-12 text-center">
+          <FileCode aria-hidden className="size-8 text-muted-foreground" />
+          <p className="text-sm font-medium text-foreground">{name}</p>
+          <p className="text-xs text-muted-foreground">
+            {localMac
+              ? "Use Quick Look or Download to view this HTML file safely."
+              : "Save this file to open it."}
+          </p>
+        </div>
+      ) : (
+        <iframe
+          className="h-[72vh] min-h-[420px] w-full bg-card"
+          title={name}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          src={url}
+        />
+      )}
+    </div>
   );
 }
