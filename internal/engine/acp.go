@@ -290,6 +290,29 @@ const acpToolNamespace = "dex.acp_tool"
 // acpDexToolPrefix starts the name that Claude reports for a tool of the dex MCP server.
 const acpDexToolPrefix = "mcp__dex__"
 
+// acpDexTool finds the Dex tool and its arguments in a CLI call to the dex MCP server. It is the
+// one place that knows how each CLI reports such a call:
+//   - Claude names the call mcp__dex__<tool> and sends the arguments as its input.
+//   - Antigravity sends no name and puts {ServerName, ToolName, Arguments} in its input.
+//
+// A call_tool call opens to the tool that it calls. The model writes the input, so only a call
+// that has no name can use the input form.
+func acpDexTool(name string, input any) (tool string, args map[string]any, ok bool) {
+	args, _ = input.(map[string]any)
+	switch server, _ := args["ServerName"].(string); {
+	case strings.HasPrefix(name, acpDexToolPrefix):
+		tool = strings.TrimPrefix(name, acpDexToolPrefix)
+	case name == "" && server == "dex":
+		tool, _ = args["ToolName"].(string)
+		args, _ = args["Arguments"].(map[string]any)
+	}
+	if inner, _ := args["name"].(string); tool == "call_tool" && inner != "" {
+		tool = inner
+		args, _ = args["arguments"].(map[string]any)
+	}
+	return tool, args, tool != ""
+}
+
 type acpToolKey struct {
 	id   string
 	plan bool

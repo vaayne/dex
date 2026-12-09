@@ -219,6 +219,7 @@ type item struct {
 	// Boundary is reset or compaction on a boundary item.
 	Boundary string         `json:"boundary"`
 	Name     string         `json:"name"`
+	CLIKind  string         `json:"cliKind"`
 	Status   string         `json:"status"`
 	Args     map[string]any `json:"args"`
 	Output   string         `json:"output"`

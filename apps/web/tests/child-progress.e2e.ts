@@ -63,7 +63,7 @@ test("keeps live child progress in one card through reload and a narrow-screen r
     );
     const one = card.getByText("1 progress report", { exact: true });
     await expect(one).toBeVisible();
-    await expect(card.getByText("Running", { exact: true })).toBeVisible();
+    await expect(card.getByRole("img", "Running", { exact: true })).toBeVisible();
     await expect(first).not.toBeVisible();
     await one.press("Enter");
     await expect(first).toBeVisible();
@@ -164,7 +164,7 @@ test("keeps live child progress in one card through reload and a narrow-screen r
       }),
     );
     await expect(card.getByText("5 progress reports", { exact: true })).toBeVisible();
-    await expect(card.getByText("Running", { exact: true })).toBeVisible();
+    await expect(card.getByRole("img", "Running", { exact: true })).toBeVisible();
     await expect(card.getByText("Run 2", { exact: true })).toBeVisible();
     await writeFile(release, "done");
     await expect(screen.getByText(concludingText, { exact: true })).toBeVisible();

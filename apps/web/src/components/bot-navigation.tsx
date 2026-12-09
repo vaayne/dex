@@ -169,10 +169,7 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
           ) : runningCount > 0 ? (
             <>
               <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-              <span className="font-mono tabular-nums">
-                {runningCount}
-                <span className="hidden sm:inline"> running</span>
-              </span>
+              <span className="font-mono tabular-nums">{runningCount}</span>
             </>
           ) : (
             <ListTree size={15} aria-hidden />
@@ -231,9 +228,11 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
                       )}
                     />
                     <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                      {stalled ? "stalled" : item.busy ? "running" : "done"}
-                    </span>
+                    {stalled ? (
+                      <span className="shrink-0 font-mono text-xs text-orange">stalled</span>
+                    ) : (
+                      <span className="sr-only">{item.busy ? "running" : "done"}</span>
+                    )}
                     <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
                   </Link>
                 );

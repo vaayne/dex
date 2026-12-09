@@ -282,8 +282,17 @@ tool routing is a prompt instruction. It does not block tools in the CLI's
 permission layer. The CLI process ends with the turn.
 
 For calls to the `dex` MCP server, Claude reports the name `mcp__dex__<tool>`.
-The transcript shows these calls as Dex tools, with a card for each child
-Session. It ignores the call title, which can hold any text. A different MCP
+Antigravity sends no name and puts `ServerName`, `ToolName`, and `Arguments` in
+the input. `acpDexTool` in `internal/engine/acp.go` is the only code that reads
+these forms. It also opens `call_tool` to the tool that it calls. The
+transcript projection, the permission card, and the handoff text use it.
+
+The projection gives a Dex tool call from a CLI the same item as a native call:
+the Dex name and arguments, with argument hiding for sensitive tools. A tool
+that the CLI runs itself keeps the CLI title as its name and gets `cliKind`,
+the ACP kind. Clients treat a name as a Dex tool only when `cliKind` is empty,
+so a title that imitates a Dex tool gets no Dex card. The projection ignores
+the call title for Dex tools, because it can hold any text. A different MCP
 server with the name `dex` gets the same labels.
 
 When the CLI can use Dex MCP tools, Dex reuses the selected role, session,
@@ -412,16 +421,18 @@ asking. It does not change Dex Owner approvals for MCP tool calls.
 
 The pending request is held in memory. Stop, request cancellation, disconnect,
 turn completion, or the bounded wait clear it. A second concurrent request
-cannot replace the first. Model discovery denies permissions. Automations,
-child sessions, and channel turns use the configured permission policy without
-waiting for the Owner.
+cannot replace the first. Model discovery denies permissions and stops.
+Automations, child sessions, and channel turns use the configured permission policy without
+waiting for the Owner. When Dex cannot ask, it selects a `reject_once` option or
+cancels the request. The CLI reports that tool call as failed and continues the
+turn.
 
 The following tools are outside the ACP MCP catalog:
 
 - `ask_user` and `bot_delete`: they must end the turn after they record an approval or question.
 - `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
 - `session_report`: final reports require turn control.
-- `channel_*`: ACP tool cards do not hide sensitive arguments for these tools.
+- `channel_*`: their arguments can be sensitive. ACP transcript cards now hide them as native cards do. Check the permission card before adding these tools.
 - `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
 - `task_dispatch_external`: it requires an Outbound Runner.

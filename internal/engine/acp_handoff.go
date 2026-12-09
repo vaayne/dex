@@ -307,6 +307,9 @@ func acpToolLine(call ai.ToolCall) string {
 	title, _ := call.Arguments["title"].(string)
 	status, _ := call.Arguments["status"].(string)
 	oneLine := func(s string) string { return compactPreview(strings.Join(strings.Fields(s), " "), 160) }
+	if tool, _, ok := acpDexTool(name, call.Arguments["input"]); ok {
+		name, title = tool, ""
+	}
 	name = cmp.Or(name, call.Name)
 	line := "Tool: " + oneLine(name)
 	if title != "" && title != name {

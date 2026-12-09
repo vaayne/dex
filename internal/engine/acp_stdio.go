@@ -1000,6 +1000,8 @@ const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
 func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected bool) {
+	p.interactions.prompting = true
+	defer func() { p.interactions.prompting = false }()
 	if p.interactions.onRequest != nil {
 		promptCtx, cancel := context.WithCancel(p.ctx)
 		p.interactions.promptCtx = promptCtx

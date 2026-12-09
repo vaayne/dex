@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
@@ -50,6 +51,7 @@ type acpInteractions struct {
 	onRequest acpInteractionHook
 	cli       string
 	promptCtx context.Context
+	prompting bool                   // read loop only
 	pending   *acpPendingInteraction // guarded by writeMu
 	work      sync.WaitGroup
 }
@@ -70,7 +72,7 @@ type acpPermissionToolCall struct {
 
 type acpPermissionToolState struct {
 	Title, Name, Kind string
-	innerTool         string
+	dexTool           string
 	inputDetail       string
 	locations         jsontext.Value
 	needsTarget       bool
@@ -83,17 +85,15 @@ func (t *acpPermissionToolState) merge(update acpPermissionToolCall) {
 	// An explicit null or empty value clears the old field. An omitted field keeps it.
 	if len(update.RawInput) != 0 {
 		raw := update.RawInput
-		t.innerTool = ""
-		if t.Name == acpDexToolPrefix+"call_tool" {
-			var input struct {
-				Name      string         `json:"name"`
-				Arguments jsontext.Value `json:"arguments"`
-			}
-			err := json.Unmarshal(raw, &input)
-			raw = nil
-			if err == nil {
-				t.innerTool = acpPrefix(input.Name, 1024)
-				raw = input.Arguments
+		t.dexTool = ""
+		// Only a dex MCP call needs a full decode. Other inputs can be large write bodies.
+		if strings.HasPrefix(t.Name, acpDexToolPrefix) || t.Name == "" && bytes.Contains(raw, []byte(`"ServerName"`)) {
+			var input any
+			if json.Unmarshal(raw, &input) == nil {
+				if tool, args, ok := acpDexTool(t.Name, input); ok {
+					t.dexTool = acpPrefix(tool, 1024)
+					raw, _ = json.Marshal(args)
+				}
 			}
 		}
 		t.inputDetail = acpPermissionInputDetail(raw)
@@ -224,13 +224,11 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 	if tool.needsTarget && len(details) == 0 {
 		return AcpInteraction{}, false
 	}
-	if tool.innerTool != "" {
-		details = append([]string{"tool: " + tool.innerTool}, details...)
-	}
 	toolLabel := cmp.Or(tool.Title, tool.Name, tool.Kind)
 	title := cmp.Or(r.Title, toolLabel)
-	if tool.Name == acpDexToolPrefix+"call_tool" {
-		title = "call_tool"
+	if tool.dexTool != "" {
+		// The card names a Dex tool as the transcript does. The CLI label adds nothing.
+		title, toolLabel = tool.dexTool, ""
 	}
 	if toolLabel != "" && toolLabel != title {
 		details = append(details, acpPrefix(toolLabel, 512))
@@ -248,6 +246,14 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 		CLI: cli, Options: r.Options,
 		Title: acpPrefix(cmp.Or(title, "Permission requested"), 512), Detail: acpPrefix(strings.Join(details, "\n"), 4096),
 	}, true
+}
+
+// pick selects the first option of this kind, or cancels.
+func (r acpInteractionRequest) pick(kind string) AcpInteractionAnswer {
+	if i := slices.IndexFunc(r.Options, func(opt AcpPermission) bool { return opt.Kind == kind && opt.ID != "" }); i >= 0 {
+		return AcpInteractionAnswer{Action: "select", OptionID: r.Options[i].ID}
+	}
+	return AcpInteractionAnswer{Action: "cancel"}
 }
 
 func acpInteractionResult(answer AcpInteractionAnswer) map[string]any {
@@ -287,7 +293,7 @@ func (p *acpRPC) cancelInteraction(raw jsontext.Value) {
 }
 
 // interactionRequest handles the write or starts a worker without waiting for the Owner.
-// deny preserves the immediate permission-denial path for noninteractive turns.
+// deny keeps the fast permission-denial path outside a prompt turn, such as model discovery.
 func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alreadyDenied bool, deny func()) error {
 	var req acpInteractionRequest
 	valid := json.Unmarshal(raw, &req) == nil && req.SessionID != "" && req.SessionID == p.sessionID && len(req.RequestID) == 0
@@ -298,9 +304,7 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alrea
 	answer := AcpInteractionAnswer{Action: "cancel"}
 	if valid && available {
 		if p.autoApprove {
-			if i := slices.IndexFunc(req.Options, func(opt AcpPermission) bool { return opt.Kind == "allow_once" && opt.ID != "" }); i >= 0 {
-				answer = AcpInteractionAnswer{Action: "select", OptionID: req.Options[i].ID}
-			}
+			answer = req.pick("allow_once")
 		} else if live && len(id) <= 4096 {
 			if interaction, ok := req.permission(p.interactions.cli, p.tools); ok {
 				p.startInteraction(p.interactions.promptCtx, id, interaction)
@@ -309,7 +313,12 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alrea
 		}
 	}
 	if answer.Action == "cancel" && !live && p.ctx.Err() == nil {
-		deny()
+		if p.interactions.prompting {
+			// Decline only this tool call. The CLI reports the failure and continues the turn.
+			answer = req.pick("reject_once")
+		} else {
+			deny()
+		}
 	}
 	return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(answer)})
 }

@@ -83,9 +83,22 @@ const stateLabels: Record<ThreadState, string> = {
 };
 
 export function StateBadge({ state }: { state: ThreadState }) {
+  if (state === "running") {
+    return (
+      <span
+        role="img"
+        aria-label={stateLabels.running}
+        title={stateLabels.running}
+        data-state={state}
+        className="flex shrink-0 items-center"
+      >
+        <Spinner />
+      </span>
+    );
+  }
+
   return (
     <Badge variant={stateStyle[state]} data-state={state}>
-      {state === "running" ? <Spinner /> : null}
       {stateLabels[state]}
     </Badge>
   );
