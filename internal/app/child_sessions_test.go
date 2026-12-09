@@ -436,16 +436,110 @@ func TestUserOtherSessionsCannotSendToOrStopAChild(t *testing.T) {
 	if turns := childTurns(t, conn, child.conversation(t)); len(turns) != 1 {
 		t.Fatalf("an outsider added a turn: %+v", turns)
 	}
-	// And a child has no session tools: its own call of session_new fails and creates nothing.
-	nested := spawnChild(t, d, parent, "Nested", childJSON(t, map[string]any{"title": "grandchild", "message": "hi"}), "spawn")
-	rows := waitResults(t, conn, parent, 2)
-	if got := resultBody(t, rows[1].content)["answer"].(string); !strings.HasPrefix(got, "spawn error") {
-		t.Fatalf("child called a session tool: %s", got)
+}
+
+// childrenOf returns the IDs of the direct children of a session.
+func childrenOf(t *testing.T, conn *sql.DB, parent int64) []int64 {
+	t.Helper()
+	rows, err := conn.QueryContext(t.Context(), `SELECT id FROM sessions WHERE parent_id = ? ORDER BY id`, parent)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var grandchildren int
-	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ?`, nested.conversation(t)).Scan(&grandchildren); err != nil || grandchildren != 0 {
-		t.Fatalf("grandchildren: %d %v", grandchildren, err)
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+func TestUserChildSessionsDelegateToTheirOwnChildren(t *testing.T) {
+	t.Parallel()
+	// Given a parent session.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := taskResultDB(t, dir)
+	parent := newParent(t, d)
+	// When its child creates a grandchild.
+	child := spawnChild(t, d, parent, "Middle", childJSON(t, map[string]any{
+		"title": "Grandchild", "message": "deep", "provider": "faux", "modelId": "echo",
+	}), "spawn")
+	middle := child.conversation(t)
+	if rows := waitResults(t, conn, parent, 1); !strings.HasPrefix(resultBody(t, rows[0].content)["answer"].(string), "spawn: ") {
+		t.Fatalf("child result: %+v", rows[0])
+	}
+	// Then the grandchild runs, and its result goes to the child.
+	grandchildren := childrenOf(t, conn, middle)
+	if len(grandchildren) != 1 {
+		t.Fatalf("grandchildren: %v", grandchildren)
+	}
+	if rows := waitResults(t, conn, middle, 1); resultBody(t, rows[0].content)["answer"] != "echo: deep" {
+		t.Fatalf("grandchild result: %+v", rows[0])
+	}
+}
+
+func TestUserChildSessionsStopAtTheDepthLimit(t *testing.T) {
+	t.Parallel()
+	// Given a chain of children that each create one more child.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := taskResultDB(t, dir)
+	parent := newParent(t, d)
+	message := childJSON(t, map[string]any{"title": "Level 4", "message": "too deep", "provider": "faux", "modelId": "echo"})
+	for level := 3; level >= 2; level-- {
+		message = childJSON(t, map[string]any{"title": fmt.Sprintf("Level %d", level), "message": message, "provider": "faux", "modelId": "spawn"})
+	}
+	spawnChild(t, d, parent, "Level 1", message, "spawn")
+	// When the level 3 child tries to create a level 4 child.
+	ids := []int64{parent}
+	for level := 1; level <= 3; level++ {
+		var next []int64
+		eventually(t, fmt.Sprintf("level %d child", level), func() (bool, any) {
+			next = childrenOf(t, conn, ids[len(ids)-1])
+			return len(next) == 1, next
+		})
+		ids = append(ids, next[0])
+	}
+	// Then the call fails, and no level 4 child exists.
+	turns := waitDoneChildTurns(t, conn, ids[3], 1)
+	if !strings.HasPrefix(turns[0].answer, "spawn error") || !strings.Contains(turns[0].answer, "level 3") {
+		t.Fatalf("level 3 answer: %+v", turns[0])
+	}
+	if deeper := childrenOf(t, conn, ids[3]); len(deeper) != 0 {
+		t.Fatalf("level 4 children: %v", deeper)
+	}
+}
+
+func TestUserStopReachesGrandchildOfAnIdleChild(t *testing.T) {
+	t.Parallel()
+	// Given a child that started a long grandchild and then went idle.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	conn := taskResultDB(t, dir)
+	parent := newParent(t, d)
+	child := spawnChild(t, d, parent, "Middle", childJSON(t, map[string]any{
+		"title": "Grandchild", "message": taskGate(t, dir, "deep"), "provider": "faux", "modelId": "bash",
+	}), "spawn")
+	waitResults(t, conn, parent, 1)
+	waitTaskFile(t, filepath.Join(dir, "deep.pid"))
+	grandchildren := childrenOf(t, conn, child.conversation(t))
+	if len(grandchildren) != 1 {
+		t.Fatalf("grandchildren: %v", grandchildren)
+	}
+	// When the user stops the parent.
+	d.must(t, http.MethodPost, sessionPath(parent, "abort"), nil, nil)
+	// Then the grandchild turn stops.
+	eventually(t, "stopped grandchild", func() (bool, any) {
+		turns := childTurns(t, conn, grandchildren[0])
+		return len(turns) == 1 && turns[0].status == "unanswered" && turns[0].reason == "stopped", turns
+	})
 }
 
 type readTurn struct {

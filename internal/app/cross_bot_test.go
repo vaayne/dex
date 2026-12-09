@@ -271,14 +271,14 @@ func TestUserOnlyTheParentOperatesAChildInAnotherBot(t *testing.T) {
 	if turns := childTurns(t, s.conn, child.conversation(t)); len(turns) != before {
 		t.Fatalf("an outsider added a turn: %+v", turns)
 	}
-	// And a child cannot give work to a bot: it has no session tools.
+	// And a child can give work to another bot with its own session tools.
 	nested := parent.newChild(map[string]any{"title": "Nested", "message": childJSON(t, map[string]any{"bot": "Coder", "title": "grandchild", "message": "hi"}), "provider": "faux", "modelId": "spawn"})
 	rows := waitResults(t, s.conn, parent.id, 2)
-	if got, _ := resultBody(t, rows[1].content)["answer"].(string); !strings.HasPrefix(got, "spawn error") {
-		t.Fatalf("a child called a session tool: %s", got)
+	if got, _ := resultBody(t, rows[1].content)["answer"].(string); !strings.HasPrefix(got, "spawn: ") {
+		t.Fatalf("a child could not call a session tool: %s", got)
 	}
 	var grandchildren int
-	if err := s.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ?`, nested.conversation(t)).Scan(&grandchildren); err != nil || grandchildren != 0 {
+	if err := s.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ? AND bot_id <> ?`, nested.conversation(t), "default").Scan(&grandchildren); err != nil || grandchildren != 1 {
 		t.Fatalf("grandchildren: %d %v", grandchildren, err)
 	}
 }

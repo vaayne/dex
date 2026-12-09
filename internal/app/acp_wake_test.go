@@ -103,10 +103,10 @@ func TestUserDelegatesFromAcpAndReceivesEachChildResult(t *testing.T) {
 	}
 	child := spawn("session_new", map[string]any{"title": "Child fixture", "message": "child first", "cwd": childProject})
 	childClient := connectAcpMCP(t, awaitAcpMCP(t, childProject, "resume"))
+	// A child has its own session tools. An empty call fails on its arguments, not on the tool name.
 	for _, tool := range []string{"session_new", "session_send", "session_fork"} {
-		result := callAcpTool(t, childClient, tool, nil)
-		if !result.IsError || !strings.Contains(acpMCPText(t, result), "unknown tool") {
-			t.Fatalf("child could access parent tool %s: %v", tool, result)
+		if result := callAcpTool(t, childClient, tool, nil); strings.Contains(acpMCPText(t, result), "unknown tool") {
+			t.Fatalf("child has no session tool %s: %v", tool, result)
 		}
 	}
 	finishChild := func(ref childRef, totalPrompts, childTurns int) childTurnRow {

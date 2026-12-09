@@ -143,7 +143,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 	if page, err := r.service.ToolSessionRead(t.Context(), foreign, ReadArgs{ID: child.ID}); err != nil || page.BotID != "bot" {
 		t.Fatalf("foreign read: %+v, %v", page, err)
 	}
-	// When the child calls a management tool, the handler rejects it, whatever tools the child has.
+	// When the child manages sessions, it reaches only its own children.
 	childID, err := strconv.ParseInt(child.ID, 10, 64)
 	if err != nil {
 		t.Fatal(err)
@@ -157,11 +157,11 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	asChild := engine.TaskContext{BotID: "bot", ConversationID: childRef.ID, SourceRequestID: turnID(source.Key), Key: "bot/child-new"}
-	if _, err := r.service.ToolSessionNew(t.Context(), asChild, NewArgs{Title: "Grandchild", Message: "no"}); !errors.Is(err, errSessionInvalid) {
+	if _, err := r.service.ToolSessionNew(t.Context(), asChild, NewArgs{Title: "Grandchild", Message: "yes"}); err != nil {
 		t.Fatalf("child new: %v", err)
 	}
-	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, errSessionInvalid) {
-		t.Fatalf("child send: %v", err)
+	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("child send to itself: %v", err)
 	}
 	// A child may read.
 	if _, err := r.service.ToolSessionList(t.Context(), asChild, ListArgs{Scope: "all"}); err != nil {

@@ -47,7 +47,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	switch {
 	case input.Child:
 		edit = engine.ExtensionEdit{
-			Remove: []string{"sessions", "work-loop", "front-desk", "automations", "outbox", "tasks"},
+			Remove: []string{"work-loop", "front-desk", "automations", "outbox", "tasks"},
 			Add:    []string{"child-rules", "child-outbox", "artifact-tools"},
 		}
 		if input.ChildHasTask {

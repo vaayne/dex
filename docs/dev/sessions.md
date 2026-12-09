@@ -407,8 +407,8 @@ card also shows the target tool. The CLI can persist its decision for the
 or persists. Dex sends the selected
 option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
 Dex selects the first `allow_once` option. If none is available, Dex cancels
-the request. A child of Main or of a Web Session always uses auto-approval: it
-cannot ask the Owner, and only the Owner writes to its parent. Auto-approval can
+the request. A child whose tree root is Main or a Web Session always uses
+auto-approval: it cannot ask the Owner, and only the Owner writes to that root. Auto-approval can
 let the CLI run commands and edit files without asking. It does not change Dex Owner
 approvals for MCP tool calls.
 
@@ -581,9 +581,13 @@ writing child separate files or directories. The tools are:
 
 Each session, list row and match names its bot (`bot` and `botId`).
 
-Only a parent can send to, stop or fork a child. A child has no parent session
-tools, automation tools, or `ask_user`. The app selects the child extensions for
-each input, and the handlers also check the caller.
+Only a parent can send to, stop or fork a child. A child can create its own
+children, so a tree of Sessions can form. Main and top-level Sessions are level 0;
+a child at level 3 (`maxSessionDepth`) cannot create or manage children, which
+stops runaway delegation. A child has no automation tools or `ask_user`. The app
+selects the child extensions for each input, and the handlers also check the
+caller. A child that waits for its own children reports the combined result to
+its parent with `session_report` when their results arrive.
 
 ### Child reports
 
