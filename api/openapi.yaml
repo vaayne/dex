@@ -2249,7 +2249,7 @@ paths:
         An ended or foreign target returns 409. Stop cannot cancel a successor task.
         It keeps queued input, child sessions, background commands and Monitors.
         On other writable sessions, omit runTarget to cancel the session. Session
-        cancellation withdraws pending input and can stop child work. Processes
+        cancellation withdraws pending input from that session only. Processes
         and remote work may continue. Cancellation does not undo prior actions.
         Automation and channel sessions return 403.
       parameters:
@@ -3970,9 +3970,6 @@ components:
           type: integer
           format: int64
           description: The earliest start of a tool that runs now. Only the session list sets it, and only while the session is busy and runs a tool.
-        stoppedWithParent:
-          type: boolean
-          description: True when a cascading Stop on the parent would act on this child. Web Stop on Main does not cascade. Only the session list sets it.
 
     SessionOrigin:
       type: object
@@ -4798,7 +4795,10 @@ components:
         type: { type: string, enum: [child] }
         sessionId: { type: integer, format: int64 }
         botId: { type: string }
-        state: { type: string, enum: [waiting, running, idle, unavailable] }
+        state: {
+          type: string,
+          enum: [waiting, running, idle, unavailable, attention],
+        }
 
     SnapshotEvent:
       type: object

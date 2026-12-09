@@ -604,10 +604,6 @@ export type Session = {
      * The earliest start of a tool that runs now. Only the session list sets it, and only while the session is busy and runs a tool.
      */
     toolStartedAt?: number;
-    /**
-     * True when a cascading Stop on the parent would act on this child. Web Stop on Main does not cascade. Only the session list sets it.
-     */
-    stoppedWithParent?: boolean;
 };
 
 /**
@@ -1282,7 +1278,7 @@ export type ChildEvent = {
     type: 'child';
     sessionId: number;
     botId: string;
-    state: 'waiting' | 'running' | 'idle' | 'unavailable';
+    state: 'waiting' | 'running' | 'idle' | 'unavailable' | 'attention';
 };
 
 export type SnapshotEvent = {

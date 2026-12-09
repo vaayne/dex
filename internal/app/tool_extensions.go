@@ -27,7 +27,7 @@ func botPluginTools(ctx context.Context, host *pluginhost.Service, botID string)
 
 func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	dream := input.Origin == "dream" || strings.Contains(input.Source, "/dream/")
-	interactive := !input.Automation && !input.Child && !dream
+	interactive := !input.Automation && !dream
 	var edit engine.ExtensionEdit
 	if input.Automation {
 		edit.Remove = append(edit.Remove, "automations", "outbox")
@@ -46,10 +46,9 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	}
 	switch {
 	case input.Child:
-		edit = engine.ExtensionEdit{
-			Remove: []string{"sessions", "work-loop", "front-desk", "automations", "outbox", "tasks"},
-			Add:    []string{"child-rules", "child-outbox", "artifact-tools"},
-		}
+		// Board roles stay scoped to the linked Task, not the parent Session.
+		edit.Remove = append(edit.Remove, "tasks")
+		edit.Add = append(edit.Add, "child-rules", "child-outbox")
 		if input.ChildHasTask {
 			edit.Add = append(edit.Add, "child-tasks")
 		} else {

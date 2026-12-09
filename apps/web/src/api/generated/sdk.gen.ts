@@ -2021,7 +2021,7 @@ export const getSessionItem = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * On Main, Stop cancels only the native foreground task identified by runTarget. An ended or foreign target returns 409. Stop cannot cancel a successor task. It keeps queued input, child sessions, background commands and Monitors. On other writable sessions, omit runTarget to cancel the session. Session cancellation withdraws pending input and can stop child work. Processes and remote work may continue. Cancellation does not undo prior actions. Automation and channel sessions return 403.
+ * On Main, Stop cancels only the native foreground task identified by runTarget. An ended or foreign target returns 409. Stop cannot cancel a successor task. It keeps queued input, child sessions, background commands and Monitors. On other writable sessions, omit runTarget to cancel the session. Session cancellation withdraws pending input from that session only. Processes and remote work may continue. Cancellation does not undo prior actions. Automation and channel sessions return 403.
  *
  */
 export const abortSession = <ThrowOnError extends boolean = false>(options: Options<AbortSessionData, ThrowOnError>): RequestResult<AbortSessionResponses, AbortSessionErrors, ThrowOnError> => (options.client ?? client).post<AbortSessionResponses, AbortSessionErrors, ThrowOnError>({

@@ -187,14 +187,13 @@ func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing
 	}
 }
 
-func TestUserChildCanPublishFileButCannotNotify(t *testing.T) {
+func TestUserChildCanPublishFilesAndNotify(t *testing.T) {
 	t.Parallel()
 	// Given a parent with an authorized user destination and a child with workspace files.
 	data := t.TempDir()
 	tg := newFakeTelegram(t)
 	d := startTelegram(t, tg, data, 42)
 	telegramSource(t, data, "child.txt", []byte("child report"))
-	telegramSource(t, data, "blocked.txt", []byte("not sent"))
 	parent := newParent(t, d)
 
 	// When a child publishes, its turn continues and the parent receives the URL in its result.
@@ -205,18 +204,10 @@ func TestUserChildCanPublishFileButCannotNotify(t *testing.T) {
 		return len(rows) == 1 && strings.Contains(rows[0].content, `/api/artifacts/`) && strings.Contains(rows[0].content, `/versions/1`), rows
 	})
 
-	// Then a send attempt from a child fails without publishing that file or notifying Telegram.
-	spawnChild(t, d, parent, "Denied report", `notify_user {"content":"Denied","path":"blocked.txt"}`, "direct")
-	eventually(t, "parent receives child denial", func() (bool, any) {
-		rows := resultRows(t, conn, parent)
-		return len(rows) == 2 && strings.Contains(rows[1].content, "not available"), rows
-	})
-	if got := listArtifacts(t, d, "default"); len(got) != 1 || got[0].Name != "child.txt" {
-		t.Fatalf("child artifacts = %+v", got)
-	}
-	if got := tgSends(tg); len(got) != 0 {
-		t.Fatalf("child sent notifications: %+v", got)
-	}
+	// A delegated turn can also notify its own Web session.
+	notice := spawnChild(t, d, parent, "Notify owner", `notify_user {"content":"Child report is ready"}`, "tool")
+	waitTimelineNotice(t, d.watch(t, notice.conversation(t)), "Child report is ready", true)
+	waitResults(t, conn, parent, 2)
 	published := artifactNamed(t, d, "default", "child.txt")
 	spawnChild(t, d, parent, "Copy report", `artifact_get {"id":"`+published.ID+`"}`, "tool")
 	eventually(t, "parent receives the child's upload path", func() (bool, any) {

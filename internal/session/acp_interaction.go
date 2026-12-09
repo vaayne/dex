@@ -26,9 +26,11 @@ func (s *Service) waitAcpInteraction(ctx context.Context, botID string, sessionI
 		return engine.AcpInteractionAnswer{Action: "cancel"}
 	}
 	s.Changes.Publish(change.TopicSessions)
+	s.signal(sessionID)
 	defer func() {
 		if active.CompareAndSwap(pending, nil) {
 			s.Changes.Publish(change.TopicSessions)
+			s.signal(sessionID)
 		}
 	}()
 	select {
@@ -41,7 +43,7 @@ func (s *Service) waitAcpInteraction(ctx context.Context, botID string, sessionI
 
 // AcpInteraction returns a request only for the writable Web session that owns it.
 func (s *Service) AcpInteraction(botID string, c Session) *engine.AcpInteraction {
-	if !c.Writable || c.ParentID != 0 || !Writable(c.ChannelKey) {
+	if !c.Writable || !Writable(c.ChannelKey) {
 		return nil
 	}
 	pending := s.sessionGate(c.ID).interaction.Load()
@@ -53,7 +55,7 @@ func (s *Service) AcpInteraction(botID string, c Session) *engine.AcpInteraction
 
 // ResolveAcpInteraction validates and claims one response for the authenticated session.
 func (s *Service) ResolveAcpInteraction(botID string, c Session, answer engine.AcpInteractionAnswer) error {
-	if !c.Writable || c.ParentID != 0 || !Writable(c.ChannelKey) {
+	if !c.Writable || !Writable(c.ChannelKey) {
 		return ErrAcpInteractionClosed
 	}
 	active := &s.sessionGate(c.ID).interaction
@@ -68,6 +70,7 @@ func (s *Service) ResolveAcpInteraction(botID string, c Session, answer engine.A
 		return ErrAcpInteractionClosed
 	}
 	s.Changes.Publish(change.TopicSessions)
+	s.signal(c.ID)
 	pending.done <- answer
 	return nil
 }

@@ -70,6 +70,7 @@ function useThreadState(id: number) {
 
 const stateStyle: Record<ThreadState, "secondary" | "outline" | "destructive"> = {
   running: "secondary",
+  attention: "secondary",
   waiting: "outline",
   unavailable: "outline",
   idle: "outline",
@@ -77,6 +78,7 @@ const stateStyle: Record<ThreadState, "secondary" | "outline" | "destructive"> =
 
 const stateLabels: Record<ThreadState, string> = {
   idle: "Idle",
+  attention: "Needs attention",
   waiting: "Waiting to run",
   unavailable: "Status unavailable",
   running: "Running",
