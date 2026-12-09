@@ -37,6 +37,9 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 	}).Get
 	s.activeRoute, s.syncWebRoute = active, route.Set
 	s.open = func(next nativeRoute) {
+		if next.kind == routeSettingsIndex {
+			next = workspaceWebRoute("/settings/general")
+		}
 		if next != active() {
 			s.artifactsBot.Set("")
 			route.Set(next)

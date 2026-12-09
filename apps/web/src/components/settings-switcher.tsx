@@ -1,8 +1,9 @@
 import { useContext, type ComponentProps, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Archive, Info, KeyRound, Plug, Server, Settings, SlidersHorizontal } from "lucide-react";
+import { Archive, Blocks, Info, KeyRound, Plug, Server, SlidersHorizontal } from "lucide-react";
 import { FramedPage, ShellContext } from "./page";
 import { useBotId } from "../lib/bot-scope";
+import { isNativeMobile } from "../lib/native-host";
 import { cn } from "../lib/utils";
 
 /**
@@ -95,7 +96,7 @@ export const globalPages = [
     to: "/settings/plugins",
     label: "Plugins",
     group: "configuration",
-    icon: Settings,
+    icon: Blocks,
     summary: "Packages and event sources",
   },
   {
@@ -126,35 +127,27 @@ export function SettingsPage({
   ...props
 }: ComponentProps<typeof FramedPage> & { page: GlobalPage }) {
   const { nativeMobileTabs } = useContext(ShellContext);
+  const hideSideNavigation = nativeMobileTabs || isNativeMobile();
 
   return (
     <FramedPage
       {...props}
       sideNavigation={
-        nativeMobileTabs ? undefined : (
+        hideSideNavigation ? undefined : (
           <nav
             aria-label="Settings pages"
-            className="flex shrink-0 flex-wrap gap-1 border-b border-border px-4 py-2 md:block md:w-52 md:space-y-5 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-6"
+            className="flex shrink-0 flex-wrap gap-1 border-b border-border px-4 py-2 md:block md:w-52 md:space-y-1 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-5"
           >
-            {settingsGroups.map((group) => (
-              <div key={group.id} className="contents md:block">
-                <p className="mb-1 hidden px-2 text-xs font-medium text-muted-foreground md:block">
-                  {group.label}
-                </p>
-                {globalPages.map(({ to, label, icon: Icon, group: id }) =>
-                  id === group.id ? (
-                    <Link
-                      key={to}
-                      to={to}
-                      aria-current={active === to ? "page" : undefined}
-                      className="flex min-h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                    >
-                      <Icon className="hidden size-4 md:block" aria-hidden />
-                      {label}
-                    </Link>
-                  ) : null,
-                )}
-              </div>
+            {globalPages.map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                aria-current={active === to ? "page" : undefined}
+                className="flex min-h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              >
+                <Icon className="hidden size-4 md:block" aria-hidden />
+                {label}
+              </Link>
             ))}
           </nav>
         )

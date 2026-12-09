@@ -131,8 +131,18 @@ export function MainPane({
   headerTitle?: ReactNode;
   sideNavigation?: ReactNode;
 }) {
-  if (useContext(InPaneContext))
-    return <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>;
+  if (useContext(InPaneContext)) {
+    if (!sideNavigation) {
+      return <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>;
+    }
+
+    return (
+      <div className="dex-pane-body flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
+        {sideNavigation}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+      </div>
+    );
+  }
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -188,7 +198,7 @@ export function FramedPage(props: PageProps) {
     <MainPane headerTitle={headerTitle} sideNavigation={sideNavigation}>
       <div
         className={cn(
-          "w-full px-4 py-5 sm:px-6 sm:py-8",
+          "mx-auto w-full px-4 py-5 sm:px-6 sm:py-8",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
           contentClassName,
         )}
@@ -232,14 +242,19 @@ function PanePage({
   badge,
   actions,
   toolbar,
+  sideNavigation,
   wide,
   contentClassName,
   children,
 }: PageProps) {
   return (
-    <MainPane>
+    <MainPane sideNavigation={sideNavigation}>
       <div
-        className={cn("w-full px-6 pt-6 pb-10", wide ? "max-w-[1120px]" : "max-w-[816px]", contentClassName)}
+        className={cn(
+          "mx-auto w-full px-6 pt-6 pb-10",
+          wide ? "max-w-[1120px]" : "max-w-[816px]",
+          contentClassName,
+        )}
       >
         <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">

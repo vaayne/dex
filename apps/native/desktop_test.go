@@ -160,7 +160,7 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	}
 	assertMacTitleBar(t, app)
 	app.ChooseMenu("Dex", "Settings…")
-	app.Find("id:settings-index")
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	app.ChooseMenu("Dex", "Switch Workspace…")
 	assertMacTitleBar(t, app)
 	mac := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 48, Left: 78}}

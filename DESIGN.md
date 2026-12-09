@@ -119,6 +119,12 @@ sets the order of the shell and workspace changes.
   isolated session). Put the model and thinking controls beside attachments in the
   composer. Use the same Web transcript and composer in the browser and the
   canvas.
+- **Settings.** On Desktop (Web and macOS), open the two-column Settings view
+  directly at General with one Appearance segmented control, a compact native
+  Workspace row when embedded, and a flat left list of all seven pages. On iOS
+  and Android, keep the native Settings index with a compact Workspace card,
+  segmented Appearance control, and one icon-and-summary card matching the same
+  order.
 - **Board.** Use one quick-add bar. Show Owner reviews only in Needs You.
   Hide empty lanes and show counts on the remaining lanes. Use compact task
   rows with a key, status, and assignee. Keep Completed collapsed by default.

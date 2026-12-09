@@ -59,6 +59,9 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
 		}
+		if strings.HasPrefix(path, "/settings/") && !ui.Touch(cx) {
+			return locales.TabSettings(cx)
+		}
 		for _, page := range configurationPages {
 			if page.route.path() == path {
 				return page.label(cx)

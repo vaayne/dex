@@ -138,6 +138,15 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			if r, ok := parseNativeRoute(msg.Route); ok && !r.isWeb() {
 				s.open(r)
 			}
+		case "appearance":
+			if ready.GetUntracked() {
+				for _, option := range appearances {
+					if option.key == msg.Value {
+						s.setAppearance(option.value)
+						break
+					}
+				}
+			}
 		case "authRequired":
 			s.authExpired()
 		case "unready":

@@ -164,12 +164,19 @@ const (
 	textAutomations
 	textVault
 	textGeneral
+	textGeneralSummary
 	textProviders
+	textProvidersSummary
 	textRunners
+	textRunnersSummary
 	textSecrets
+	textSecretsSummary
 	textPlugins
+	textPluginsSummary
 	textArchivedBots
+	textArchivedSummary
 	textAbout
+	textAboutSummary
 	textConfiguration
 	textAppearance
 	textAppearanceSystem
@@ -311,12 +318,19 @@ var keyOfText = [numTexts]string{
 	"automations",
 	"vault",
 	"general",
+	"generalSummary",
 	"providers",
+	"providersSummary",
 	"runners",
+	"runnersSummary",
 	"secrets",
+	"secretsSummary",
 	"plugins",
+	"pluginsSummary",
 	"archivedBots",
+	"archivedSummary",
 	"about",
+	"aboutSummary",
 	"configuration",
 	"appearance",
 	"appearanceSystem",
@@ -456,12 +470,19 @@ var textsEn = i18n.NewTexts(""+
 	"Automations"+
 	"Vault"+
 	"General"+
+	"Models, thinking, and default Runner"+
 	"Providers"+
+	"Model APIs and local CLIs"+
 	"Runners"+
+	"Local, SSH, and sandbox Runners"+
 	"Secrets"+
+	"Shared vault and 1Password"+
 	"Plugins"+
+	"Packages and event sources"+
 	"Archived Bots"+
+	"Find and restore archived Bots"+
 	"About"+
+	"Version, updates, and logs"+
 	"Configuration"+
 	"Appearance"+
 	"System"+
@@ -598,12 +619,19 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		5,
 		7,
+		36,
 		9,
+		25,
 		7,
+		31,
 		7,
+		26,
 		7,
+		26,
 		13,
+		30,
 		5,
+		26,
 		13,
 		10,
 		6,
@@ -1481,12 +1509,26 @@ func General(cx *core.Scope) string { return For(cx).General() }
 // General is the package's General in the language of msgs.
 func (msgs Messages) General() string { return msgs.text(textGeneral) }
 
+// GeneralSummary says "Models, thinking, and default Runner"
+// in the language the app shows under cx.
+func GeneralSummary(cx *core.Scope) string { return For(cx).GeneralSummary() }
+
+// GeneralSummary is the package's GeneralSummary in the language of msgs.
+func (msgs Messages) GeneralSummary() string { return msgs.text(textGeneralSummary) }
+
 // Providers says "Providers"
 // in the language the app shows under cx.
 func Providers(cx *core.Scope) string { return For(cx).Providers() }
 
 // Providers is the package's Providers in the language of msgs.
 func (msgs Messages) Providers() string { return msgs.text(textProviders) }
+
+// ProvidersSummary says "Model APIs and local CLIs"
+// in the language the app shows under cx.
+func ProvidersSummary(cx *core.Scope) string { return For(cx).ProvidersSummary() }
+
+// ProvidersSummary is the package's ProvidersSummary in the language of msgs.
+func (msgs Messages) ProvidersSummary() string { return msgs.text(textProvidersSummary) }
 
 // Runners says "Runners"
 // in the language the app shows under cx.
@@ -1495,12 +1537,26 @@ func Runners(cx *core.Scope) string { return For(cx).Runners() }
 // Runners is the package's Runners in the language of msgs.
 func (msgs Messages) Runners() string { return msgs.text(textRunners) }
 
+// RunnersSummary says "Local, SSH, and sandbox Runners"
+// in the language the app shows under cx.
+func RunnersSummary(cx *core.Scope) string { return For(cx).RunnersSummary() }
+
+// RunnersSummary is the package's RunnersSummary in the language of msgs.
+func (msgs Messages) RunnersSummary() string { return msgs.text(textRunnersSummary) }
+
 // Secrets says "Secrets"
 // in the language the app shows under cx.
 func Secrets(cx *core.Scope) string { return For(cx).Secrets() }
 
 // Secrets is the package's Secrets in the language of msgs.
 func (msgs Messages) Secrets() string { return msgs.text(textSecrets) }
+
+// SecretsSummary says "Shared vault and 1Password"
+// in the language the app shows under cx.
+func SecretsSummary(cx *core.Scope) string { return For(cx).SecretsSummary() }
+
+// SecretsSummary is the package's SecretsSummary in the language of msgs.
+func (msgs Messages) SecretsSummary() string { return msgs.text(textSecretsSummary) }
 
 // Plugins says "Plugins"
 // in the language the app shows under cx.
@@ -1509,6 +1565,13 @@ func Plugins(cx *core.Scope) string { return For(cx).Plugins() }
 // Plugins is the package's Plugins in the language of msgs.
 func (msgs Messages) Plugins() string { return msgs.text(textPlugins) }
 
+// PluginsSummary says "Packages and event sources"
+// in the language the app shows under cx.
+func PluginsSummary(cx *core.Scope) string { return For(cx).PluginsSummary() }
+
+// PluginsSummary is the package's PluginsSummary in the language of msgs.
+func (msgs Messages) PluginsSummary() string { return msgs.text(textPluginsSummary) }
+
 // ArchivedBots says "Archived Bots"
 // in the language the app shows under cx.
 func ArchivedBots(cx *core.Scope) string { return For(cx).ArchivedBots() }
@@ -1516,12 +1579,26 @@ func ArchivedBots(cx *core.Scope) string { return For(cx).ArchivedBots() }
 // ArchivedBots is the package's ArchivedBots in the language of msgs.
 func (msgs Messages) ArchivedBots() string { return msgs.text(textArchivedBots) }
 
+// ArchivedSummary says "Find and restore archived Bots"
+// in the language the app shows under cx.
+func ArchivedSummary(cx *core.Scope) string { return For(cx).ArchivedSummary() }
+
+// ArchivedSummary is the package's ArchivedSummary in the language of msgs.
+func (msgs Messages) ArchivedSummary() string { return msgs.text(textArchivedSummary) }
+
 // About says "About"
 // in the language the app shows under cx.
 func About(cx *core.Scope) string { return For(cx).About() }
 
 // About is the package's About in the language of msgs.
 func (msgs Messages) About() string { return msgs.text(textAbout) }
+
+// AboutSummary says "Version, updates, and logs"
+// in the language the app shows under cx.
+func AboutSummary(cx *core.Scope) string { return For(cx).AboutSummary() }
+
+// AboutSummary is the package's AboutSummary in the language of msgs.
+func (msgs Messages) AboutSummary() string { return msgs.text(textAboutSummary) }
 
 // Configuration says "Configuration"
 // in the language the app shows under cx.

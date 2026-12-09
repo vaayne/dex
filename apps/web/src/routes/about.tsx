@@ -19,7 +19,6 @@ import { Failure, Loading, Spinner } from "../components/feedback";
 import { RadioSegments } from "../components/form";
 import { Facts, Mono, Note, Panel, Section } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
-import { ThemeToggle } from "../components/theme";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { useApp } from "../lib/app-state";
@@ -229,10 +228,6 @@ export function AboutPage() {
       title="About"
       description="Server status, upgrades, backups, and recent logs."
     >
-      <Section title="Appearance" caption="Applies to this browser.">
-        <ThemeToggle />
-      </Section>
-
       <Section
         title="This server"
         caption="Check for releases, switch between stable and release candidates, or restart the server in place."

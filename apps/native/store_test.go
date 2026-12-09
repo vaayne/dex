@@ -109,8 +109,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	native.WaitFor("id:desktop-shell", 15*time.Second)
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 1 })
 	native.ChooseMenu("Dex", "Settings…")
-	native.WaitFor("id:settings-index >> role:button General", 10*time.Second)
-	native.Press("id:settings-index >> role:button General")
+	native.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	native.WaitFor("id:dex-workspace", 10*time.Second)
 	if len(native.Notifications) != 0 {
 		t.Fatal("the app notified for a question already open at launch")

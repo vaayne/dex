@@ -126,18 +126,18 @@ func TestUserSearchesAndMovesBetweenEmbeddedSettingsPages(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
 	// A late report from the cold-start Chat cannot replace the selected Settings page.
 	embeddedRoute(app, "/b/default")
-	app.Find("id:route-header >> text:General")
+	app.Find("id:route-header >> text:Settings")
 	embeddedRoute(app, "/settings/general")
 	embeddedRoute(app, "/settings/runners")
-	app.WaitFor("id:route-header >> text:Runners", 10*time.Second)
+	app.Find("id:route-header >> text:Settings")
 	app.ChooseMenu("Dex", "Settings…")
-	app.WaitFor("id:settings-index", 10*time.Second)
-	app.WaitForGone(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
 	if app.FindMounted(workspaceView).ID != initial {
-		t.Fatal("the Settings index unmounted the canvas")
+		t.Fatal("Settings unmounted the canvas")
 	}
-	selectPage("Runners")
-	if app.WaitFor(workspaceView, 10*time.Second).ID != initial || webCommand(app, "dex-native-navigate", `"/settings/runners"`) {
+	embeddedRoute(app, "/settings/general")
+	selectPage("General")
+	if app.WaitFor(workspaceView, 10*time.Second).ID != initial {
 		t.Fatal("returning to the confirmed page reloaded the canvas")
 	}
 }
@@ -149,11 +149,14 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	if app.Appearance != core.AppearanceLight {
 		t.Fatal("Dex did not restore the saved appearance")
 	}
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
 	app.Press("id:sidebar-settings")
-	app.WaitFor("id:settings-index", 10*time.Second)
-	app.Press("role:button Dark")
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
+	app.Emit(workspaceView, "hostMessage", `{"op":"appearance","value":"dark"}`)
 	if saved, _ := app.Storage().GetItem(appearanceKey); saved != "dark" || app.Appearance != core.AppearanceDark {
-		t.Fatalf("appearance = %v; saved = %q", app.Appearance, saved)
+		t.Fatalf("desktop appearance = %v; saved = %q", app.Appearance, saved)
 	}
 	app.Press("id:sidebar-search")
 	app.WaitFor("id:command-search", 10*time.Second)
@@ -161,6 +164,19 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	app.WaitForGone("id:command-search", 10*time.Second)
 	app.Press("id:sidebar-workspace")
 	app.WaitFor("text:Switch Workspace", 10*time.Second)
+
+	if nsgotest.Target() != "" {
+		return
+	}
+	mobile := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
+		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, appearanceKey: "light"}))
+	mobile.WaitFor("id:bots-view", 15*time.Second)
+	mobile.SelectTab("id:tab-bar", 3)
+	mobile.WaitFor("id:settings-index", 10*time.Second)
+	mobile.Press("id:settings-appearance >> text:Dark")
+	if saved, _ := mobile.Storage().GetItem(appearanceKey); saved != "dark" || mobile.Appearance != core.AppearanceDark {
+		t.Fatalf("mobile appearance = %v; saved = %q", mobile.Appearance, saved)
+	}
 }
 
 func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {

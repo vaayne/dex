@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 )
@@ -13,13 +14,30 @@ type routeLabel struct {
 	route nativeRoute
 }
 
+type settingsPageSpec struct {
+	label   func(*core.Scope) string
+	summary func(*core.Scope) string
+	icon    func() *core.SVG
+	route   nativeRoute
+}
+
+var settingsPageSpecs = []settingsPageSpec{
+	{locales.General, locales.GeneralSummary, lucide.SlidersHorizontal, workspaceWebRoute("/settings/general")},
+	{locales.Providers, locales.ProvidersSummary, lucide.Plug, workspaceWebRoute("/settings/providers")},
+	{locales.Runners, locales.RunnersSummary, lucide.Server, workspaceWebRoute("/settings/runners")},
+	{locales.Secrets, locales.SecretsSummary, lucide.KeyRound, workspaceWebRoute("/settings/secrets")},
+	{locales.Plugins, locales.PluginsSummary, lucide.Blocks, workspaceWebRoute("/settings/plugins")},
+	{locales.Archived, locales.ArchivedSummary, lucide.Archive, workspaceWebRoute("/settings/archived")},
+	{locales.About, locales.AboutSummary, lucide.Info, workspaceWebRoute("/settings/about")},
+}
+
 var configurationPages = []routeLabel{
 	{locales.General, workspaceWebRoute("/settings/general")},
 	{locales.Providers, workspaceWebRoute("/settings/providers")},
 	{locales.Runners, workspaceWebRoute("/settings/runners")},
 	{locales.Secrets, workspaceWebRoute("/settings/secrets")},
 	{locales.Plugins, workspaceWebRoute("/settings/plugins")},
-	{locales.ArchivedBots, workspaceWebRoute("/settings/archived")},
+	{locales.Archived, workspaceWebRoute("/settings/archived")},
 	{locales.About, workspaceWebRoute("/settings/about")},
 }
 
@@ -58,9 +76,13 @@ func nativeAppearance(cx *core.Scope) (*core.Signal[core.Appearance], func(core.
 }
 
 func (s *workspaceShell) settings(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	wsIcon := lucide.Globe
+	if s.client.local != nil {
+		wsIcon = lucide.Laptop
+	}
 	workspace := ui.FormSection{Title: locales.Workspace(cx), Children: []core.Node{
-		ui.FormRow{Title: locales.CurrentWorkspace(cx), Detail: s.workspaceLabel(cx, true)},
-		ui.FormRow{Title: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace},
+		ui.FormRow{Leading: ui.Icon(wsIcon, 18, colors.Muted), LeadingWidth: 22, Title: s.workspaceLabel(cx, true), Value: func() string { return locales.SwitchWorkspace(cx) }, Label: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace},
 		ui.FormRow{Title: locales.ForgetWorkspace(cx), Variant: ui.FormRowDanger, OnPress: func() {
 			cx.ShowAlert(core.AlertConfig{Title: locales.ForgetWorkspace(cx), Message: locales.ForgetWorkspaceConfirm(cx), Cancelable: true,
 				Actions: []core.AlertAction{{Label: locales.NavCancel(cx)}, {Label: locales.ForgetWorkspace(cx)}}}, func(index int) {
@@ -70,21 +92,37 @@ func (s *workspaceShell) settings(cx *core.Scope) core.Node {
 			})
 		}},
 	}}
-	appearance := ui.FormSection{Title: locales.Appearance(cx)}
+	appearanceOptions := make([]ui.Option[core.Appearance], 0, len(appearances))
 	for _, option := range appearances {
-		appearance.Children = append(appearance.Children, ui.FormRow{Title: option.label(cx), Value: func() string {
-			if s.appearance.Get() == option.value {
-				return locales.Selected(cx)
-			}
-			return ""
-		}, OnPress: func() { s.setAppearance(option.value) }})
+		appearanceOptions = append(appearanceOptions, ui.Option[core.Appearance]{Value: option.value, Label: option.label(cx)})
 	}
-	config := ui.FormSection{Title: locales.Configuration(cx)}
-	for _, page := range configurationPages {
-		config.Children = append(config.Children, ui.FormRow{Title: page.label(cx), OnPress: func() { s.open(page.route) }})
+	appearance := core.View{
+		Style: core.Style{Gap: 8},
+		Children: []core.Node{
+			core.Text{Content: locales.Appearance(cx), Style: ui.TypeCaption.Merge(core.Style{Padding: core.Symmetric(0, 4)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)},
+			ui.Tabs[core.Appearance]{
+				TestID:   "settings-appearance",
+				Variant:  ui.TabsSegmented,
+				Equal:    true,
+				Label:    locales.Appearance(cx),
+				Options:  appearanceOptions,
+				Value:    s.appearance.Get,
+				OnChange: s.setAppearance,
+			},
+		},
+	}
+	pages := ui.FormSection{}
+	for _, page := range settingsPageSpecs {
+		pages.Children = append(pages.Children, ui.FormRow{
+			Leading:      ui.Icon(page.icon, 18, colors.Muted),
+			LeadingWidth: 22,
+			Title:        page.label(cx),
+			Detail:       page.summary(cx),
+			OnPress:      func() { s.open(page.route) },
+		})
 	}
 	return core.Scroll{TestID: "settings-index", Style: ui.FillRest, Children: []core.Node{core.View{
-		Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(660), AlignSelf: core.AlignCenter, Padding: core.All(20), Gap: 20},
-		Children: []core.Node{workspace, appearance, config},
+		Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(660), AlignSelf: core.AlignCenter, Padding: core.All(16), Gap: 20},
+		Children: []core.Node{workspace, appearance, pages},
 	}}}
 }

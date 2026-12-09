@@ -102,12 +102,19 @@ channels: Channels
 automations: Automations
 vault: Vault
 general: General
+generalSummary: Models, thinking, and default Runner
 providers: Providers
+providersSummary: Model APIs and local CLIs
 runners: Runners
+runnersSummary: Local, SSH, and sandbox Runners
 secrets: Secrets
+secretsSummary: Shared vault and 1Password
 plugins: Plugins
+pluginsSummary: Packages and event sources
 archivedBots: Archived Bots
+archivedSummary: Find and restore archived Bots
 about: About
+aboutSummary: Version, updates, and logs
 configuration: Configuration
 appearance: Appearance
 appearanceSystem: System
