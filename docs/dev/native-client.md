@@ -122,11 +122,15 @@ not UI state. Quick Ask and the native store use the same workspace client.
   default Bot. The host sends `dex-native-share` with that Bot ID after Web
   reports readiness. Web adds the text and files to the matching Main draft.
 - **Artifacts:** The native list shows the latest Version of each Artifact
-  that the selected Bot published. Rename and delete use the Artifact ID. **Save** and Web `saveArtifact`
+  that the selected Bot published. The **All bots** switch lists every Artifact
+  and adds the Bot name to each row. The **Versions** row item shows the
+  Versions of one Artifact, newest first, with **Save** for each. **Cancel**
+  returns to the list. On mobile, hardware Back closes the whole dialog from
+  the Versions view. Rename and delete use the Artifact ID. **Save** and Web `saveArtifact`
   requests download a fixed Version through the authenticated workspace API
   and open the system save dialog. Legacy links download Version 1 by its old
   name. Only a local macOS workspace can use **Quick Look** or **Reveal in
-  Finder**. The shared resolver opens `<data dir>/artifacts` as one `os.Root`
+  Finder**, for the latest Version or for a listed Version. The shared resolver opens `<data dir>/artifacts` as one `os.Root`
   and accepts only a regular file. The bridge accepts the Artifact ID and Version.
   It does not accept a host path. The native canvas does not preview Artifact HTML. Upgrade old
   native clients with the server because they use the former list and Save

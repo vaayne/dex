@@ -78,6 +78,9 @@ cannot read Dex data, but it can draw a fake form and send typed text out
 through an image request. To remove this risk, serve Artifact bytes from a
 separate origin.
 
+Task Detail lists the Version URLs of `artifact` entries as Deliverables. See
+[Tasks](tasks.md).
+
 The Web Artifacts panel lists one scope at a time: This session, This bot
 (default), or All bots. The All bots rows show the Bot name. A selected Artifact
 shows its Versions, newest first, with time, Bot, and a link to the Session. The
