@@ -623,7 +623,8 @@ against them:
   child takes the model, thinking level and workspace defaults of that bot, not
   the settings of the parent. Admission reads the bot of the child, so the
   child runs with the instructions, memory section, skills, MCP servers, and
-  vault of that bot. A child still cannot create children.
+  vault of that bot. Such a child can create its own children, within the same
+  depth limit as other children.
 - A result goes to `sessions.parent_id` in the settlement transaction, in the
   bot of the parent. The parent Session takes it from the same receipt queue as its other inputs.
 - No call path holds two Session delivery gates. A session tool runs in its own
@@ -726,8 +727,9 @@ An invalid task target cannot select Session cancellation. The separate
 `session_stop` tool cancels a child Session. Channel `/stop` and a Web Stop
 without a target on a writable session other than Main also request Session
 cancellation. This action withdraws pending inputs and stops eligible work. This includes background commands,
-Monitors and child work the parent started. A child with pending user input
-keeps its run. Its parent inputs can be withdrawn only if they are still queued
+Monitors and work that the parent started in its descendants at any level. The
+walk passes through an idle child, so Stop also reaches the grandchildren that
+it waits for. A descendant with only pending user input keeps its run. Its parent inputs can be withdrawn only if they are still queued
 or not yet admitted when the target processes the request. For a child in another
 Bot or with a busy delivery gate, Stop can return before the target checks the
 queue. A queued parent input can enter execution in this interval. If it does,
