@@ -174,12 +174,14 @@ const nativeActions = new Map<string, Action>([
   ["artifact_publish", ["Publishing artifact", "Published artifact", "publish artifact", "path"]],
   ["artifact_list", ["Listing artifacts", "Listed artifacts", "list artifacts"]],
   ["artifact_get", ["Reading artifact", "Read artifact", "read artifact", "id"]],
+  ["genui_catalog", ["Reading UI catalog", "Read UI catalog", "read UI catalog"]],
   ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
 ]);
 
 // These actions are not exposed through the ACP MCP catalog.
 const nativeOnlyActions = new Set([
   "ask_user",
+  "genui_catalog",
   "notify_user",
   "session_report",
   "channel_request_change",

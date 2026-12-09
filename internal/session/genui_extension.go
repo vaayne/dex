@@ -14,13 +14,13 @@ import (
 //go:embed genui_prompt_gen.txt
 var genUICatalogPrompt string
 
-const genUIRules = "For ordinary answers, use plain Markdown. When structured interactive UI helps (forms, decision cards, metric dashboards, tabbed summaries, or comparison tables), call ui_guide first to read the exact component catalog and ```spec JSONL format, or publish a *.ui.json file with artifact_publish for a persistent view. For free-form custom pages or bespoke visualizations outside the catalog, publish an *.html Artifact instead."
+const genUIRules = "For ordinary answers, use plain Markdown. When structured interactive UI helps (forms, decision cards, metric dashboards, tabbed summaries, or comparison tables), call genui_catalog first to read the exact component catalog and ```spec JSONL format, or publish a *.ui.json file with artifact_publish for a persistent view. For free-form custom pages or bespoke visualizations outside the catalog, publish an *.html Artifact instead."
 
-// GenUIExtension exposes the interactive UI guide tool and brief routing guidance to interactive sessions.
+// GenUIExtension exposes the interactive UI catalog tool and brief routing guidance to interactive sessions.
 func GenUIExtension() *engine.Extension {
 	prompt := strings.TrimSpace(genUICatalogPrompt)
 	tool := &durable.ToolRegistration{
-		Name:        "ui_guide",
+		Name:        "genui_catalog",
 		Description: "Return the Dex Generative UI component catalog, actions, and ```spec JSONL syntax before emitting an interactive UI block or *.ui.json Artifact.",
 		Parameters:  engine.ObjectSchema(nil, map[string]any{}),
 		Replay:      durable.ReplaySafe,
