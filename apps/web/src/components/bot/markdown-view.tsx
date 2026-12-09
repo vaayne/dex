@@ -10,8 +10,15 @@ import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/dialog";
+import { GenUIMarkdownBlock } from "./genui-view";
 
-const MarkdownState = createContext({ streaming: false, clipped: false, deferExternalImages: false });
+const MarkdownState = createContext({
+  streaming: false,
+  clipped: false,
+  deferExternalImages: false,
+  allowGenUI: false,
+});
+
 const LinkedImage = createContext(false);
 const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
 
@@ -109,7 +116,8 @@ const markdown: Components = {
     <th className="border-b border-border bg-muted px-3 py-1.5 font-medium">{children}</th>
   ),
   td: ({ children }) => <td className="border-b border-border px-3 py-1.5 align-top">{children}</td>,
-  pre: ({ node }) => {
+  pre: function MarkdownPre({ node }) {
+    const { streaming, allowGenUI } = useContext(MarkdownState);
     const code = node?.children[0];
 
     if (code?.type !== "element" || code.tagName !== "code") return null;
@@ -119,7 +127,13 @@ const markdown: Components = {
     const text = code.children.map((child) => (child.type === "text" ? child.value : "")).join("");
 
     // Markdown adds one newline inside <pre><code>. It is not part of the source code.
-    return <CodeBlock text={text.replace(/\n$/, "")} language={language} />;
+    const body = text.replace(/\n$/, "");
+
+    if (language === "spec" && allowGenUI) {
+      return <GenUIMarkdownBlock text={body} streaming={streaming} />;
+    }
+
+    return <CodeBlock text={body} language={language} />;
   },
   code: ({ children }) => (
     <code className="inline rounded-md bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>
@@ -310,10 +324,11 @@ export const Markdown = memo(function Markdown({
   user?: boolean;
 }) {
   const deferExternalImages = user || compact;
+  const allowGenUI = !user && !compact;
 
   const state = useMemo(
-    () => ({ streaming, clipped, deferExternalImages }),
-    [streaming, clipped, deferExternalImages],
+    () => ({ streaming, clipped, deferExternalImages, allowGenUI }),
+    [streaming, clipped, deferExternalImages, allowGenUI],
   );
 
   return (

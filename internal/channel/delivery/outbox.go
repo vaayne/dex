@@ -148,6 +148,7 @@ func (m *Manager) renderMessage(ctx context.Context, bot channel.Bot, r sqlc.Out
 }
 
 func finalMessage(bot channel.Bot, body, reason string) (channel.Part, error) {
+	body = summarizeSpecBlocks(body)
 	fallback := channel.Reply{Status: "done", Answer: "Full answer in Web."}
 	if reason != "" && body == "" {
 		fallback = channel.Reply{Status: "unanswered", Reason: "The request did not complete. See Web for details."}

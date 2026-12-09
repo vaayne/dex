@@ -88,8 +88,10 @@ when multiple Bots exist) in a master-detail layout on desktop and a drill-down
 list on mobile. A selected Artifact shows its Version selector, newest first,
 with time, Bot, and a link to the Session. The selected Version drives the
 preview, Download, Quick Look, Reveal in Finder, and Continue editing. The
-preview shows Markdown, images (including SVG, in `<img>`), and the first 256 KiB
-of plain-text and source files. Web shows HTML in
+preview shows Markdown, `*.ui.json` Generative UI specs (rendered safely in-app
+across Web and native clients with the Teapot Precision catalog), images
+(including SVG, in `<img>`), and the first 256 KiB of plain-text and source
+files. Web shows HTML in
 `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">`. Native hosts
 never frame Artifact HTML and prompt to use Quick Look or save the file. The
 reason: a native host injects its bridge into frames (Android `dexLocal` needs

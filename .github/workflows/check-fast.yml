@@ -32,6 +32,7 @@ jobs:
       - run: mise run check:api-drift
       - run: mise run check:plugin-drift
       - run: mise run check:theme-drift
+      - run: mise run check:genui-drift
       - run: git diff --check
 
   web:

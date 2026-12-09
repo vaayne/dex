@@ -49,6 +49,7 @@ import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
 import { AcpInteractionCard } from "../components/bot/acp-interaction-card";
+import { GenUIActionContext } from "../components/bot/genui-view";
 import { ThreadContext } from "../components/bot/thread";
 import { ThreadPanel } from "../components/bot/thread-panel";
 import type { ThreadRef } from "../lib/threads";
@@ -815,6 +816,22 @@ function Session({
     </>
   );
 
+  const sendReplyRef = useRef(sendText);
+
+  useEffect(() => {
+    sendReplyRef.current = sendText;
+  });
+
+  const canReplyGenUI = !readOnly && !reason;
+
+  const genUIActions = useMemo(
+    () => ({
+      interactive: canReplyGenUI,
+      onReply: (text: string) => sendReplyRef.current(text, []),
+    }),
+    [canReplyGenUI],
+  );
+
   const transcript =
     sessionId && session.isPending ? (
       <div className="flex h-60 items-center justify-center">
@@ -864,17 +881,19 @@ function Session({
             setState((previous) => mergeHistory(previous, page, beforeNotification))
           }
         />
-        <Transcript
-          sessionId={sessionId}
-          items={items}
-          notifications={state.notifications?.entries}
-          running={running}
-          retry={retryText}
-          canRetry={!isAcp && !readOnly && !reason && !pending}
-          memory={memory}
-          queuedActions={readOnly ? undefined : queuedActions}
-          messageActions={readOnly ? undefined : messageActions}
-        />
+        <GenUIActionContext.Provider value={genUIActions}>
+          <Transcript
+            sessionId={sessionId}
+            items={items}
+            notifications={state.notifications?.entries}
+            running={running}
+            retry={retryText}
+            canRetry={!isAcp && !readOnly && !reason && !pending}
+            memory={memory}
+            queuedActions={readOnly ? undefined : queuedActions}
+            messageActions={readOnly ? undefined : messageActions}
+          />
+        </GenUIActionContext.Provider>
         {state.retry && !isAcp ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&
