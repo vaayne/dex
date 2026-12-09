@@ -260,7 +260,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		},
 		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard, change.TopicSettings) },
 		FakeModel:          cfg.FakeModel,
-		FakeInputSuffix:    session.BoundRoutineCheckSuffix,
+		FakeInputSuffixes:  []string{session.BoundRoutineCheckSuffix, session.ChannelReplySuffix},
 		Extensions: func(ctx context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
 			id := rt.BotID
 			sessionHandlers := session.Handlers{

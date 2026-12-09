@@ -200,7 +200,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				}
 				input.Content = content
 			}
-			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
+			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", HasSuffix: input.ModelSuffix != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
 			if input.ACP {
 				metadata.ACP = &AcpTarget{
 					Model: input.Model, RunnerID: input.RunnerID, Cwd: input.Cwd,

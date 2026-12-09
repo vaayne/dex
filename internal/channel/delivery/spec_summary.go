@@ -9,7 +9,7 @@ import (
 
 const (
 	specOpenNotice   = "[Interactive UI — open in Dex]"
-	maxSummaryLines  = 6
+	maxSummaryLines  = 8
 	maxSummaryLength = 140
 )
 
@@ -192,6 +192,61 @@ func extractElementSummary(typ string, props map[string]any, add func(string)) {
 	case "Text":
 		if text := str("text"); text != "" {
 			add(text)
+		}
+	case "Table":
+		if caption := str("caption"); caption != "" {
+			add(caption)
+		}
+		extractTableSummary(props, add)
+	}
+}
+
+func extractTableSummary(props map[string]any, add func(string)) {
+	rawCols, _ := props["columns"].([]any)
+	rawRows, _ := props["rows"].([]any)
+	if len(rawCols) == 0 || len(rawRows) == 0 {
+		return
+	}
+	type col struct{ key, label string }
+	cols := make([]col, 0, len(rawCols))
+	for _, item := range rawCols {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		key, _ := m["key"].(string)
+		label, _ := m["label"].(string)
+		if key == "" {
+			continue
+		}
+		cols = append(cols, col{key: key, label: strings.TrimSpace(label)})
+	}
+	if len(cols) == 0 {
+		return
+	}
+	for _, item := range rawRows {
+		row, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		parts := make([]string, 0, len(cols))
+		for _, c := range cols {
+			val, exists := row[c.key]
+			if !exists || val == nil {
+				continue
+			}
+			formatted := strings.TrimSpace(fmt.Sprint(val))
+			if formatted == "" {
+				continue
+			}
+			if c.label != "" {
+				parts = append(parts, c.label+": "+formatted)
+			} else {
+				parts = append(parts, formatted)
+			}
+		}
+		if len(parts) > 0 {
+			add(strings.Join(parts, " | "))
 		}
 	}
 }

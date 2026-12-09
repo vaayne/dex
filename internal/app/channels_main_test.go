@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	dexsession "github.com/recally-io/dex/internal/session"
 )
 
 type channelSend struct {
@@ -130,7 +132,11 @@ func TestUserChannelMainSharesContextAndRoutesReplies(t *testing.T) {
 
 			// When the owner sends from the channel, the model reads main's context.
 			e.send("channel context")
-			e.wait(t, `context: ["web context","channel context"]`)
+			wantContext, err := json.Marshal([]string{"web context", "channel context" + dexsession.ChannelReplySuffix})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.wait(t, "context: "+string(wantContext))
 			var id string
 			var conversation int64
 			if err := conn.QueryRowContext(t.Context(), "SELECT id, session_id FROM submissions WHERE origin=? AND kind='message'", e.peer).Scan(&id, &conversation); err != nil {
@@ -169,7 +175,11 @@ func TestUserChannelMainSharesContextAndRoutesReplies(t *testing.T) {
 			e.wait(t, "Context cleared.")
 			d.setModel(t, "context")
 			e.send("after clear")
-			e.wait(t, `context: ["after clear"]`)
+			wantAfterClear, err := json.Marshal([]string{"after clear" + dexsession.ChannelReplySuffix})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.wait(t, "context: "+string(wantAfterClear))
 			for _, sent := range e.sends() {
 				if sent.Text == "(empty answer)" {
 					t.Fatalf("Clear sent a model reply: %+v", sent)

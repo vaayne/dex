@@ -59,6 +59,28 @@ func TestSummarizeSpecBlocks(t *testing.T) {
 		}
 	})
 
+	t.Run("summarizes table caption and rows cleanly", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Join([]string{
+			"```spec",
+			`{"op":"add","path":"/root","value":"tbl"}`,
+			`{"op":"add","path":"/elements/tbl","value":{"type":"Table","props":{"caption":"Service Comparison","columns":[{"key":"name","label":"Service"},{"key":"latency","label":"P95"}],"rows":[{"name":"API","latency":"42ms"},{"name":"Worker","latency":"110ms"}]}}}`,
+			"```",
+		}, "\n")
+
+		got := summarizeSpecBlocks(body)
+		for _, want := range []string{
+			"Service Comparison",
+			"Service: API | P95: 42ms",
+			"Service: Worker | P95: 110ms",
+			specOpenNotice,
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("table summary missing %q:\n%s", want, got)
+			}
+		}
+	})
+
 	t.Run("leaves ordinary markdown and non-spec code blocks untouched", func(t *testing.T) {
 		t.Parallel()
 		body := "Normal reply:\n\n```json\n{\"ok\":true}\n```"

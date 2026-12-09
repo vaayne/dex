@@ -889,6 +889,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if input.Origin == "automation" && input.Kind == "message" && !input.Automation {
 		input.ModelSuffix = BoundRoutineCheckSuffix
+	} else if isChannelOrigin(input.Origin) && input.Kind == "message" {
+		input.ModelSuffix = ChannelReplySuffix
 	}
 	if input.Kind == "wake" && isMonitorEvent(input.RequestID) {
 		input.RequireRunner = true

@@ -67,7 +67,7 @@ func TestUserMaintenanceStopDefersColdCancellationUntilRelease(t *testing.T) {
 	if err = r.bots.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	next, err := engine.New(engine.Config{DataDir: r.dir, Vault: vaulttest.New(t, r.dir), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true})
+	next, err := engine.New(engine.Config{DataDir: r.dir, Vault: vaulttest.New(t, r.dir), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true, FakeInputSuffixes: []string{BoundRoutineCheckSuffix, ChannelReplySuffix}})
 	if err != nil {
 		t.Fatal(err)
 	}

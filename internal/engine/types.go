@@ -96,6 +96,7 @@ type inputMetadata struct {
 	Content   string `json:"content"`
 	// The field name is part of saved PiG transcripts.
 	HasTask     bool         `json:"hasTask,omitzero"`
+	HasSuffix   bool         `json:"hasSuffix,omitzero"`
 	Kind        string       `json:"kind,omitempty"`
 	Origin      string       `json:"origin"`
 	Source      string       `json:"source"`
@@ -140,11 +141,11 @@ type Config struct {
 	// OnModelsDiscovered runs when an asynchronous model catalog refresh ends.
 	OnModelsDiscovered func()
 	FakeModel          bool
-	// FakeInputSuffix is model guidance that the faux command fixtures omit from arguments.
-	FakeInputSuffix string
-	BashTimeout     time.Duration
-	AcpTimeout      time.Duration
-	AcpRunners      *runner.Runners
+	// FakeInputSuffixes lists model guidance suffixes that faux command fixtures omit from arguments.
+	FakeInputSuffixes []string
+	BashTimeout       time.Duration
+	AcpTimeout        time.Duration
+	AcpRunners        *runner.Runners
 	// OpenUpload opens a Bot upload by ID and reports the type detected from its content.
 	OpenUpload func(botID, uploadID string) (io.ReadCloser, Attachment, error)
 	// AcpTurn runs or recovers the claimed ACP turn for one admitted request.

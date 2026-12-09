@@ -154,6 +154,8 @@ func metadata(value any) inputMetadata {
 	m := inputMetadata{RequestID: text("requestId"), Content: text("content"), Kind: text("kind"), Origin: text("origin"), Source: text("source"), Title: text("taskTitle")}
 	flag, _ := obj.Get("hasTask")
 	m.HasTask, _ = flag.(bool)
+	suffixFlag, _ := obj.Get("hasSuffix")
+	m.HasSuffix, _ = suffixFlag.(bool)
 	if raw, ok := obj.Get("acp"); ok {
 		if target, err := durable.FromJsonValue[AcpTarget](raw); err == nil {
 			m.ACP = &target
@@ -261,7 +263,7 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 			}
 		}
 	default:
-		if m.HasTask {
+		if m.HasTask || m.HasSuffix {
 			text = m.Content
 		} else if len(m.Attachments) > 0 {
 			text = stripAttachedFiles(text, m.Attachments)
