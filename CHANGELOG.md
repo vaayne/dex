@@ -7,25 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.21.0] - 2026-12-09
+
+This release covers all changes since `v0.20.0`, including `v0.21.0-rc.1` through `v0.21.0-rc.9`.
+
 ### Added
 
-- Install the signed ARM64 Android APK to connect to an existing HTTPS Dex server. Chat, reopen the workspace, and switch servers from Settings.
-- Connect the Mac or iPhone app to an existing Dex server. Switch servers from Settings or the sign-in page. Mac releases include an ad hoc signed Apple silicon app; iPhone builds still require Xcode (#382, #383, #384).
-
-### Fixed
-
-- Keep the chat input at a readable size on iPhone in Safari and the app (#379, #381).
+- **Generative UI in chat and Artifacts**: Render inline ` ```spec ` JSONL blocks in chat and `*.ui.json` Artifacts with a 17-component Teapot Precision catalog and allowlisted `reply`, `copy`, and `open_url` actions. Models load the catalog on demand through `genui_catalog`, while external IM turns keep LLM prompt caches intact via a model-only channel hint and plain-text fallback summaries (including `Table` rows) (#553, #557).
+- **Global versioned Artifacts and HTML previews**: Store published Bot files as immutable versions in one global store (`/api/artifacts*`) while keeping legacy links working. Browse version history, `VersionCard` in-app navigation, Task deliverables, and previews across Web and native clients, including Web-only sandboxed HTML and SVG previews with `Source` / `Preview` and `Open in new tab` controls. Native apps keep HTML unframed so the host bridge stays isolated (#548, #549, #550, #551, #555).
+- **Native hybrid apps (macOS, iOS, Android)**: Ship an ad hoc signed Apple silicon Mac DMG (`dex-<version>-macos-arm64.dmg`) and a signed ARM64 Android APK (`dex-<version>-android-arm64.apk`) with automatic updates between stable releases; iPhone builds still require Xcode. Native clients pair OS chrome, Keychain sign-in, in-process zero-HTTP local workspaces, remote workspace switching, `Cmd+K` search, macOS menu bar and Quick Ask (`Control+Option+Command+Space`), iOS and Android widgets and Live Activities, and native MCP OAuth (`ASWebAuthenticationSession` and Chrome Custom Tabs) with a single warm `DexEmbedded/1` canvas for Chat, Board, Task Detail, and settings forms (#382, #383, #384, #390, #393, #460, #463, #464, #466, #467, #538, #542, #546).
+- **ACP Local CLI providers**: Run local and remote ACP CLI coding agents (including Claude Code, Antigravity `agy` over ACP v1, and additional CLI presets) on Local or Outbound Machine Runners with auto-detection, live streaming of text, thinking traces, tool diffs, and plans, native image attachments (up to 8 MiB per image and 16 MiB per prompt), CLI usage and cost reporting, slash commands, Web Steer, safe Retry, live in-turn permission approvals and forms, and mid-session switching between ACP and API models (#423, #424, #425, #426, #430, #431, #432, #433, #459, #461, #462, #498, #499, #512, #515, #516, #520, #521, #523, #525, #526).
+- **ACP `dex` MCP meta-tools and custom MCP access**: Expose session-scoped Dex platform tools (Tasks, Sessions, Bots, Memory, Skills, Automations, Processes, Monitors) and user-configured custom MCP tools (Bot-scoped and shared, stdio, HTTP, and HTTP with OAuth) to ACP CLIs on Local Runners, Outbound Machines, and Desktop local workspaces through three meta-tools (`tool_search`, `call_tool`, `codemode`) with `ToolGate` approvals, vault and OAuth secret masking, and Git sync for memory and Skills (#500, #503, #506, #514, #527, #528, #544).
+- **JavaScript plugins**: Host JS plugin packages from **Integrations** with built-in Webhook and GitHub packages, Source polling and signed webhooks, Bot-scoped plugin tools such as `github_comment`, `task.changed` Hooks, and Owner tool approvals (#414, #415, #417, #419, #422).
+- **Files with `notify_user` and Quiet Hours**: Send a message with an attached file, or publish a file link, in one `notify_user` call. Configure global Quiet Hours (`PUT /api/settings/quiet-hours`) to hold channel notifications until the window ends without holding direct replies, questions, or Web notices (#444, #450).
+- **Vault opt-in for commands and expanded MCP presets**: Pass `vault: true` to `bash`, `process_start`, and `monitor_set` to inject all vault secrets as environment variables (explicit `env` entries keep priority). Browse 100 official MCP presets with product icons and search in English and Chinese (#447, #473, #484).
+- **Live Activity and Board shortcuts**: Show running and stalled background sessions from the Bot header, batch selected Automation results on the Board, and navigate Board Tasks with `J`, `K`, and `N` on desktop (#504, #505, #508, #510).
 
 ### Changed
 
-- **Colors**: The accent color is the sage green of the teapot avatar. The grays lose their pink cast, also in dark mode. The open Bot in the sidebar has the same mark as the open page. The send button is gray until you can send. Messages and the composer share one column.
-- **Release downloads**: The release notes start with a table that tells which file to download. The app files now have the names that NSGo gives them: `dex-<version>-macos-arm64.dmg` and `dex-<version>-android-arm64.apk`. The Mac app comes as a disk image, not a ZIP. Update scripts that download them by name. The `dex_` and `dex-agent_` archive names do not change.
-- **App updates**: Stable Mac and Android releases update themselves from the next stable release. On the Mac, use **Check for Updates…** or wait for the daily check. Release candidates update only to the next stable release. Install this release by hand once; later stable releases then arrive on their own.
-- **PiG**: Upgrade to v0.9.0.
+- **Teapot Precision visual language and unified navigation**: Adopt the Teapot Precision design system with kiln terracotta accents, 24 shared Bot mascot avatars, unified Web, macOS, and iOS sidebars (full-width Search, Board and Integrations above Bots, compact workspace and Settings footer), left-aligned clickable breadcrumbs, five flat Bot chat header actions (`New isolated session`, Sessions popover, Artifacts popover, Automations, Bot settings), a desktop resizable icon rail, and a mobile 4-tab layout with keyboard-aware bottom sheets (#472, #474, #476, #477, #501, #502, #504, #505, #507, #508, #546, #551).
+- **Simplified Settings and Bot profile**: Narrow Global Settings to five areas (General, Providers, Runners, Secrets, About), move Plugins into Integrations, fold Archived bots into General, and unify Bot configuration into one Bot profile page embedding Channels with drill-downs for Bot Integrations and Bot Secrets (#468, #546).
+- **ACP session lifecycle, prompt sharing, and Runner binding**: Require ACP v2 for standard CLI providers (Antigravity `agy` stays supported on ACP v1), bind each CLI provider to one Runner, replace total turn timeouts with a 30-minute idle limit, resume CLI sessions across Stop, failure, or restart, and share Bot instructions and Dex system prompt rules with ACP turns (#455, #465, #512, #513, #517, #521, #532, #534, #536).
+- **Vault storage in SQLite**: Move age-encrypted vault entries from `<data dir>/vault/*.age` into `control.sqlite` on first start so database backups include secrets. Keep `identity.txt` alongside backups and delete the old `*.age` files after verifying the upgrade (#448).
+- **Live SSE invalidations and cleaner transcripts**: Push change hints over `GET /api/events/stream` to reduce polling, upgrade Web transcript rendering, group child session progress into single cards, and keep collapsed tool groups and quiet background exits compact (#443, #487, #518, #519, #522, #540).
+- **Release packaging and runtime dependencies**: Standardize native release artifact names (`dex-<version>-macos-arm64.dmg` and `dex-<version>-android-arm64.apk`), enable self-updates between stable releases, add a download table to release notes, and upgrade PiG to `v0.9.0` and NSGo to `v0.5.0` (#482, #511, #538).
+
+### Fixed
+
+- **Mobile input and native workspace recovery**: Keep the chat input at a readable size on iPhone Safari and native apps, retry saved remote workspaces without clearing sign-in state or drafts, reuse hashed Web assets, support native WebView file choosers on macOS, iOS, and Android, keep macOS Quick Ask drafts across focus changes, retry Mac sign-out WebKit cleanup, and let Android Back close open popovers first (#379, #381, #451, #471, #494).
+- **Recovery and error clarity**: Recover inputs blocked by an offline Runner, explain how to retry denied Task creation, and separate ACP idle-limit notices from CLI execution errors (#435, #493, #517).
 
 ### Removed
 
-- **Go GitHub and Email plugins**: Remove the old adapters, their routes, tools, and **Settings → Integrations** page. The upgrade drops their settings and credentials, so back up `control.sqlite` first if you need them. It keeps their Task history, links, and held Events, and closes their open waits with a Timeline note. Install the JS GitHub plugin from **Settings → Plugins** and enter new credentials. It does not create Tasks from new issues. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#411).
+- **Go GitHub and Email plugins**: Remove the legacy Go adapters, their routes, tools, and old **Settings → Integrations** page. The upgrade drops their settings and credentials while keeping Task history and links. Migrate GitHub workflows to the JS GitHub plugin under **Integrations**. See [Removed Go plugins](docs/dev/plugins.md#removed-go-plugins) (#411, #428).
+- **`deliver_file` tool**: Retire the legacy `deliver_file` tool in favor of `notify_user` and `artifact_publish` (#540).
+
+### Upgrade and rollback
+
+- **Back up `control.sqlite` and `identity.txt` before you upgrade.** This release migrates vault entries into `control.sqlite`, moves published artifacts into the global versioned store, and removes the old Go GitHub and Email plugin settings and credentials.
+- **ACP CLI providers and Machines**: Standard local CLI providers now require ACP v2 (except Antigravity `agy` on ACP v1). Update `dex-agent` on Outbound Machines to `v0.21.0` so remote ACP CLIs can use Dex MCP tools; existing CLI sessions are replaced once on upgrade with up to 64 KiB of prior conversation context.
+- **Native apps**: Install `v0.21.0` manually once to move onto the `DexEmbedded/1` shell and `.dmg` / `.apk` auto-update feed; native apps require a `v0.21.0` server for the embedded canvas.
+- **Clean up old vault files**: After verifying secrets work post-upgrade, delete legacy `<data dir>/vault/*.age` files.
 
 ## [v0.20.0] - 2026-11-27
 
@@ -150,7 +172,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.0...HEAD
+[v0.21.0]: https://github.com/vaayne/dex/compare/v0.20.0...v0.21.0
 [v0.20.0]: https://github.com/vaayne/dex/compare/v0.19.1...v0.20.0
 [v0.19.1]: https://github.com/vaayne/dex/compare/v0.19.0...v0.19.1
 [v0.19.0]: https://github.com/vaayne/dex/compare/v0.18.0...v0.19.0
