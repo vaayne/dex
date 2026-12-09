@@ -195,8 +195,8 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and archives a Session", async ({ screen, browser }) => {
-    await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "Sessions", { exact: true }).tap();
+    await screen.getByRole("button", "Sessions", { exact: true }).tap();
+    await screen.getByRole("link", "All sessions", { exact: true }).tap();
     await expect(browser).toHaveURL("/b/default/sessions");
     await screen.getByRole("heading", "Sessions").waitFor();
 

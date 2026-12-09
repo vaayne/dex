@@ -137,29 +137,21 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						r := active()
-						return s.chatHeading(cx, r, func() string {
-							name := s.title(cx, r)
-							if r.kind == routeChat {
-								if label := s.chatLabel(cx, r); label != "" {
-									return name + " · " + label
-								}
-							}
-							return name
-						})
+						return s.chatHeading(cx, r, func() string { return s.title(cx, r) })
 					}),
 				}},
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					r := active()
 					var actions []core.Node
 					if r.kind == routeChat {
-						actions = s.chatActions(cx, r, true)
+						actions = s.chatActions(cx, r)
 					} else if parent() == nil {
-						actions = []core.Node{ui.Button{Icon: lucide.Search, Label: locales.Search(cx), Variant: ui.ButtonGhost, OnPress: func() { s.search.Set(true) }}}
+						actions = []core.Node{ui.IconButton{Icon: lucide.Search, Label: locales.Search(cx), Size: 32, IconSize: 16, OnPress: func() { s.search.Set(true) }}}
 						if r.kind == routeBots {
-							actions = append(actions, s.createBotButton(cx))
+							actions = append(actions, ui.IconButton{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Size: 32, IconSize: 16, OnPress: func() { s.createBot.Set(true) }})
 						}
 					}
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: actions}
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: actions}
 				}),
 			}},
 		s.routePane(active),

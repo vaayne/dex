@@ -205,6 +205,20 @@ func (s *workspaceStore) attentionCount() int {
 	return count
 }
 
+func (s *workspaceStore) runningSpawnedCount(botID string) int {
+	attention := s.attention.Get()
+	if attention == nil {
+		return 0
+	}
+	var running int
+	for _, session := range attention.Sessions {
+		if session.BotId == botID && !session.Main && session.Busy {
+			running++
+		}
+	}
+	return running
+}
+
 func (s *workspaceStore) botStatus(bot api.Bot) string {
 	count, working := attentionForBot(s.attention.Get(), bot.ID)
 	if count > 0 {

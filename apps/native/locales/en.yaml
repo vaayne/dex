@@ -92,7 +92,11 @@ workspace: Workspace
 search: Search
 searchPlaceholder: Search Bots, pages, and actions
 sessions: Sessions
+allSessions: All sessions
+noBackgroundSessions: No background sessions yet.
 mainChat: Main Chat
+newIsolatedSession: New isolated session
+runningSessions: "{count} running"
 botSettings: Bot Settings
 channels: Channels
 automations: Automations

@@ -1,16 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  Activity,
-  CalendarClock,
-  ChevronRight,
-  Ellipsis,
-  FolderOpen,
-  List,
-  Plus,
-  Settings,
-} from "lucide-react";
+import { CalendarClock, ChevronRight, Ellipsis, FolderOpen, ListTree, Plus, Settings } from "lucide-react";
 import type { Bot, Session } from "../api/generated/types.gen";
 import { createBotSession, setSessionProject } from "../api/generated/sdk.gen";
 import { listBotsOptions, listSessionsOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -61,10 +52,10 @@ function useNewSession(cwd: string, created: (session: Session) => void) {
 }
 
 /**
- * Progressive observability controls at the right of the Bot title bar:
- * 1. Live Activity Pill (surfaces running/stalled spawned sessions; recedes to a quiet icon when idle)
- * 2. Artifacts toggle on Desktop/Pad when viewing a session
- * 3. Decluttered Bot overflow menu (Sessions, Automations, Settings, and low-priority New session)
+ * Unified top-right controls for a Bot chat:
+ * 1. Sessions (quiet ListTree icon when idle; morphs into a live running/stalled pill when background sessions run)
+ * 2. Artifacts toggle when viewing a session
+ * 3. Decluttered Bot overflow menu (Automations, Bot settings, and New isolated session)
  */
 export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; sessionId?: number }) {
   const botId = bot.id!;
@@ -105,10 +96,10 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   const hasLiveActivity = stalledCount > 0 || runningCount > 0;
 
   const activityLabel = stalledCount
-    ? `Activity: ${stalledCount} stalled`
+    ? `Sessions: ${stalledCount} stalled`
     : runningCount
-      ? `Activity: ${runningCount} running`
-      : "Session activity";
+      ? `Sessions: ${runningCount} running`
+      : "Sessions";
 
   const automationLabel = [
     "Automations",
@@ -129,6 +120,10 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
     .filter(Boolean)
     .join(", ");
 
+  const onChildSession = Boolean(
+    sessionId && sessions.data?.sessions.some((s) => s.id === sessionId && !s.main),
+  );
+
   return (
     <>
       <Popover open={activityOpen} onOpenChange={setActivityOpen}>
@@ -145,7 +140,7 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
                   ? "h-7 gap-1.5 rounded-full border border-orange/30 bg-orange-tint px-2.5 text-xs font-medium text-orange hover:bg-orange-tint/80"
                   : runningCount > 0
                     ? "h-7 gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                    : "hidden text-muted-foreground sm:inline-flex",
+                    : "text-muted-foreground",
               )}
             />
           }
@@ -167,22 +162,37 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
               </span>
             </>
           ) : (
-            <Activity size={15} aria-hidden />
+            <ListTree size={15} aria-hidden />
           )}
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] p-0">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
-            <span className="text-xs font-semibold text-foreground">{bot.name} activity</span>
+            <span className="text-xs font-semibold text-foreground">{bot.name} sessions</span>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">
               {spawned.length} {spawned.length === 1 ? "session" : "sessions"}
             </span>
           </div>
-          {recentActivity.length === 0 ? (
+          {!onChildSession && recentActivity.length === 0 ? (
             <p className="px-3 py-5 text-center text-xs text-muted-foreground">
               No background sessions yet. Ask {bot.name} in Main to start work.
             </p>
           ) : (
             <div className="flex flex-col gap-0.5 p-1.5">
+              {onChildSession ? (
+                <Link
+                  to="/b/$botId"
+                  params={{ botId }}
+                  onClick={() => {
+                    selectTab();
+                    setActivityOpen(false);
+                  }}
+                  className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
+                >
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
+                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">Main Chat</span>
+                  <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
+                </Link>
+              ) : null}
               {recentActivity.map((item) => {
                 const targetBotId = sessionBotId(item, botId);
                 const sid = String(item.id);
@@ -241,10 +251,7 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
           aria-label="Artifacts"
           title="Artifacts"
           onClick={() => setArtifactsOpen((open) => !open)}
-          className={cn(
-            "hidden shrink-0 text-muted-foreground sm:inline-flex",
-            artifactsOpen && "bg-accent text-foreground",
-          )}
+          className={cn("shrink-0 text-muted-foreground", artifactsOpen && "bg-accent text-foreground")}
         >
           <FolderOpen size={15} aria-hidden />
         </Button>
@@ -271,9 +278,6 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
           ) : null}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1rem)]">
-          <DropdownMenuItem render={<Link to="/b/$botId/sessions" params={{ botId }} />} onClick={selectTab}>
-            <List size={15} /> All sessions
-          </DropdownMenuItem>
           <DropdownMenuItem
             render={<Link to="/b/$botId/automations" params={{ botId }} />}
             onClick={selectTab}
@@ -289,11 +293,6 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
               />
             ) : null}
           </DropdownMenuItem>
-          {sessionId ? (
-            <DropdownMenuItem className="sm:hidden" onClick={() => setArtifactsOpen(true)}>
-              <FolderOpen size={15} /> Artifacts
-            </DropdownMenuItem>
-          ) : null}
           <DropdownMenuItem
             render={<Link to="/b/$botId/bot" params={{ botId }} />}
             onClick={selectTab}

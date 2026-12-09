@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net/http"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,16 +15,47 @@ import (
 
 func (s *workspaceShell) botMenu(cx *core.Scope, botID string) core.Node {
 	path := "/b/" + botID
-	labels := []func(*core.Scope) string{locales.BotSettings, locales.TabIntegrations, locales.Channels, locales.Automations, locales.Vault}
-	var items []core.Node
-	for i, page := range botWebPages {
-		items = append(items, ui.MenuItem{Text: labels[i](cx), OnSelect: func() {
+	openPage := func(page string) func() {
+		return func() {
 			if r, ok := parseNativeRoute(path + "/" + page); ok {
 				s.open(r)
 			}
-		}})
+		}
 	}
-	return ui.Menu{Trigger: ui.Button{Label: locales.BotSettings(cx), Icon: lucide.Ellipsis, Variant: ui.ButtonGhost}, Children: items}
+	return ui.Menu{
+		Trigger: ui.Button{Label: locales.BotSettings(cx), Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Side: 32, IconSize: 16, Style: core.Style{CornerRadius: 8}},
+		Children: []core.Node{
+			ui.MenuItem{Text: locales.Automations(cx), Icon: lucide.CalendarClock, OnSelect: openPage("automations")},
+			ui.MenuItem{Text: locales.BotSettings(cx), Icon: lucide.Settings, OnSelect: openPage("bot")},
+			ui.MenuSeparator{},
+			ui.MenuItem{Text: locales.NewIsolatedSession(cx), Icon: lucide.Plus, OnSelect: func() { s.newIsolatedSession(cx, botID) }},
+		},
+	}
+}
+
+func (s *workspaceShell) newIsolatedSession(cx *core.Scope, botID string) {
+	ctx := cx.Context()
+	go func() {
+		var created api.Session
+		err := s.client.doJSON(ctx, http.MethodPost, botPath(botID)+"/sessions", nil, &created)
+		cx.Post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			if errors.Is(err, errDexAuthRequired) {
+				s.authExpired()
+				return
+			}
+			if err != nil {
+				cx.ShowAlert(core.AlertConfig{Title: locales.NewIsolatedSession(cx), Message: viewError(err),
+					Actions: []core.AlertAction{{Label: locales.NavCancel(cx)}}}, nil)
+				return
+			}
+			if created.Id > 0 {
+				s.open(nativeRoute{kind: routeChat, botID: botID, sessionID: created.Id})
+			}
+		})
+	}()
 }
 
 func (s *workspaceShell) artifactDialog() core.Node {

@@ -380,15 +380,15 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expect(browser).toHaveURL("/b/default");
 
   const botMenu = screen.getByRole("button", "Bot menu: Dex");
-  const sessionsItem = screen.getByRole("menuitem", "Sessions");
+  const settingsItem = screen.getByRole("menuitem", "Bot settings");
 
   await botMenu.click();
-  await expect(sessionsItem).toBeVisible();
+  await expect(settingsItem).toBeVisible();
   await back();
-  await expect(sessionsItem).toBeHidden();
+  await expect(settingsItem).toBeHidden();
   await expect(browser).toHaveURL("/b/default");
-  await botMenu.click();
-  await sessionsItem.click();
+  await screen.getByRole("button", "Sessions", { exact: true }).click();
+  await screen.getByRole("link", "All sessions", { exact: true }).click();
   await expect(browser).toHaveURL("/b/default/sessions");
   await botMenu.click();
   await screen.getByRole("menuitem", "New isolated session").click();
@@ -437,8 +437,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await writeFile(join(artifactsDir, fileName), "Mobile artifact");
 
   try {
-    await screen.getByRole("button", /^Bot menu/).click();
-    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+    await screen.getByRole("button", "Artifacts", { exact: true }).click();
     const artifacts = screen.getByRole("dialog", "Artifacts");
     await artifacts.getByRole("button", fileName).click();
     await expectNav("none", true, true);
@@ -803,8 +802,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
-  await screen.getByRole("button", /^Bot menu/).click();
-  await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+  await screen.getByRole("button", "Artifacts", { exact: true }).click();
   const artifacts = screen.getByRole("dialog", "Artifacts");
 
   await expect(artifacts.getByText("No artifacts yet.")).toBeVisible();

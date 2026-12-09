@@ -42,8 +42,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	id := app.WaitFor(workspaceView, 10*time.Second).ID
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
-	app.WaitFor("id:route-header >> text:Dex · Main Chat", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
 	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+	app.WaitFor("id:all-sessions", 10*time.Second)
+	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
 	if app.FindMounted(workspaceView).ID != id {
@@ -59,11 +61,13 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	}
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes"}`)
-	app.WaitFor("id:route-header >> text:Dex · Workshop notes", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+	app.WaitFor("id:all-sessions", 10*time.Second)
+	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.Back()
-	app.WaitFor("id:route-header >> text:Dex · Workshop notes", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 	if app.Find(workspaceView).ID != id {
 		t.Fatal("returning to the child session replaced the canvas")
 	}
@@ -78,10 +82,13 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	}
 	app.AccessibilityAction("role:button Back", core.ActionActivate)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-back", "true") })
-	app.Find("id:route-header >> text:Dex · Workshop notes")
+	app.Find("id:route-header >> text:Workshop notes")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":false}`)
 	app.Back()
-	app.WaitFor("id:route-header >> text:Dex · Main Chat", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+	if app.Exists("id:route-header >> text:Workshop notes") {
+		t.Fatal("Back did not return to Main Chat")
+	}
 }
 
 func TestUserSharesToTheChosenBotAfterTheCanvasIsReady(t *testing.T) {

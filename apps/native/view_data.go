@@ -143,7 +143,9 @@ func (a viewAction) run(work func(context.Context) error, done func(error)) {
 }
 
 func (a viewAction) feedback() core.Node {
-	return core.Text{ContentFunc: a.problem.Get, LiveRegion: core.LiveRegionPolite, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(a.cx).Danger)}
+	return core.Show{When: func() bool { return a.problem.Get() != "" }, Then: func(*core.Scope) core.Node {
+		return core.Text{ContentFunc: a.problem.Get, LiveRegion: core.LiveRegionPolite, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(a.cx).Danger)}
+	}}
 }
 
 func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled func() bool, children, actions []core.Node) ui.Dialog {

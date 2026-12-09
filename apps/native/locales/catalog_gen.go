@@ -45,6 +45,7 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"LocalStartFailed":   {"reason"},
 	"NavExternalMessage": {"host"},
+	"RunningSessions":    {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -55,6 +56,7 @@ type Translation struct {
 	Texts              map[string]string
 	LocalStartFailed   func(reason string) string
 	NavExternalMessage func(host string) string
+	RunningSessions    func(count string) string
 }
 
 var supplied = map[string]Translation{}
@@ -153,7 +155,10 @@ const (
 	textSearch
 	textSearchPlaceholder
 	textSessions
+	textAllSessions
+	textNoBackgroundSessions
 	textMainChat
+	textNewIsolatedSession
 	textBotSettings
 	textChannels
 	textAutomations
@@ -297,7 +302,10 @@ var keyOfText = [numTexts]string{
 	"search",
 	"searchPlaceholder",
 	"sessions",
+	"allSessions",
+	"noBackgroundSessions",
 	"mainChat",
+	"newIsolatedSession",
 	"botSettings",
 	"channels",
 	"automations",
@@ -439,7 +447,10 @@ var textsEn = i18n.NewTexts(""+
 	"Search"+
 	"Search Bots, pages, and actions"+
 	"Sessions"+
+	"All sessions"+
+	"No background sessions yet."+
 	"Main Chat"+
+	"New isolated session"+
 	"Bot Settings"+
 	"Channels"+
 	"Automations"+
@@ -578,7 +589,10 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		31,
 		8,
+		12,
+		27,
 		9,
+		20,
 		12,
 		8,
 		11,
@@ -683,6 +697,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NavExternalMessage != nil {
 		s.NavExternalMessage = t.NavExternalMessage
+	}
+	if t.RunningSessions != nil {
+		s.RunningSessions = t.RunningSessions
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -1381,12 +1398,53 @@ func Sessions(cx *core.Scope) string { return For(cx).Sessions() }
 // Sessions is the package's Sessions in the language of msgs.
 func (msgs Messages) Sessions() string { return msgs.text(textSessions) }
 
+// AllSessions says "All sessions"
+// in the language the app shows under cx.
+func AllSessions(cx *core.Scope) string { return For(cx).AllSessions() }
+
+// AllSessions is the package's AllSessions in the language of msgs.
+func (msgs Messages) AllSessions() string { return msgs.text(textAllSessions) }
+
+// NoBackgroundSessions says "No background sessions yet."
+// in the language the app shows under cx.
+func NoBackgroundSessions(cx *core.Scope) string { return For(cx).NoBackgroundSessions() }
+
+// NoBackgroundSessions is the package's NoBackgroundSessions in the language of msgs.
+func (msgs Messages) NoBackgroundSessions() string { return msgs.text(textNoBackgroundSessions) }
+
 // MainChat says "Main Chat"
 // in the language the app shows under cx.
 func MainChat(cx *core.Scope) string { return For(cx).MainChat() }
 
 // MainChat is the package's MainChat in the language of msgs.
 func (msgs Messages) MainChat() string { return msgs.text(textMainChat) }
+
+// NewIsolatedSession says "New isolated session"
+// in the language the app shows under cx.
+func NewIsolatedSession(cx *core.Scope) string { return For(cx).NewIsolatedSession() }
+
+// NewIsolatedSession is the package's NewIsolatedSession in the language of msgs.
+func (msgs Messages) NewIsolatedSession() string { return msgs.text(textNewIsolatedSession) }
+
+// RunningSessions says "{count} running"
+// in the language the app shows under cx.
+func RunningSessions(cx *core.Scope, count string) string { return For(cx).RunningSessions(count) }
+
+// RunningSessions is the package's RunningSessions in the language of msgs.
+func (msgs Messages) RunningSessions(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RunningSessions(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RunningSessions; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " running"
+		}
+	}
+}
 
 // BotSettings says "Bot Settings"
 // in the language the app shows under cx.

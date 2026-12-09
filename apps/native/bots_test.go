@@ -71,6 +71,8 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 		return true
 	})
 	app.Press("id:open-sessions")
+	app.WaitFor("id:sessions-popover >> text:"+extra.Title, 15*time.Second)
+	app.Press("id:all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:Main Chat", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:"+extra.Title, 15*time.Second)
@@ -89,6 +91,8 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(extraPath)) })
 	embeddedRoute(app, extraPath)
 	app.Press("id:open-sessions")
+	app.WaitFor("id:sessions-popover >> text:Main Chat", 10*time.Second)
+	app.Press("id:all-sessions")
 	app.WaitFor(actions, 10*time.Second)
 	app.Press(actions)
 	app.Press("text:Fork session")

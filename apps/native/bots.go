@@ -208,6 +208,11 @@ func sessionName(cx *core.Scope, c api.Session) string {
 	return cmp.Or(c.Title, locales.Sessions(cx))
 }
 
+func sessionStalled(c api.Session) bool {
+	return c.Busy && (c.ToolStartedAt != nil && time.Since(time.UnixMilli(*c.ToolStartedAt)) > 30*time.Minute ||
+		c.ToolStartedAt == nil && c.LastActivityAt != nil && time.Since(time.UnixMilli(*c.LastActivityAt)) > 5*time.Minute)
+}
+
 func sessionActivity(cx *core.Scope, c api.Session) string {
 	if c.ArchivedAt != nil {
 		return locales.Archived(cx)
@@ -215,8 +220,7 @@ func sessionActivity(cx *core.Scope, c api.Session) string {
 	if !c.Busy {
 		return locales.Idle(cx)
 	}
-	if c.ToolStartedAt != nil && time.Since(time.UnixMilli(*c.ToolStartedAt)) > 30*time.Minute ||
-		c.ToolStartedAt == nil && c.LastActivityAt != nil && time.Since(time.UnixMilli(*c.LastActivityAt)) > 5*time.Minute {
+	if sessionStalled(c) {
 		return locales.Stalled(cx)
 	}
 	return locales.QuickAskWorking(cx)

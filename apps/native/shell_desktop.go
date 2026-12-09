@@ -36,15 +36,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 		return r
 	}).Get
 	s.activeRoute, s.syncWebRoute = active, route.Set
-	sessionOpen := core.NewSignal(cx, false)
-	sessionBot := core.NewSignal(cx, "")
 	s.open = func(next nativeRoute) {
-		if next.kind == routeSessions {
-			sessionBot.Set(next.botID)
-			sessionOpen.Set(true)
-			return
-		}
-		sessionOpen.Set(false)
 		if next != active() {
 			s.artifactsBot.Set("")
 			route.Set(next)
@@ -205,12 +197,8 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			if r.kind != routeChat {
 				return nil
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r, false)}
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r)}
 		})},
-		Content: []core.Node{s.routePane(active), s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog(),
-			core.Show{When: sessionOpen.Get, Then: func(cx *core.Scope) core.Node {
-				return viewDialog(cx, locales.Sessions(cx), sessionOpen, nil, []core.Node{core.View{Style: core.Style{Height: core.Pt(370)}, Children: []core.Node{s.sessions(cx, sessionBot.Get())}}}, nil)
-			}},
-		},
+		Content: []core.Node{s.routePane(active), s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog()},
 	}
 }
