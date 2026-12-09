@@ -379,19 +379,18 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");
 
-  const botMenu = screen.getByRole("button", "Bot menu: Dex");
-  const settingsItem = screen.getByRole("menuitem", "Bot settings");
+  const sessionsButton = screen.getByRole("button", "Sessions", { exact: true });
+  const allSessionsLink = screen.getByRole("link", "All sessions", { exact: true });
 
-  await botMenu.click();
-  await expect(settingsItem).toBeVisible();
+  await sessionsButton.click();
+  await expect(allSessionsLink).toBeVisible();
   await back();
-  await expect(settingsItem).toBeHidden();
+  await expect(allSessionsLink).toBeHidden();
   await expect(browser).toHaveURL("/b/default");
-  await screen.getByRole("button", "Sessions", { exact: true }).click();
-  await screen.getByRole("link", "All sessions", { exact: true }).click();
+  await sessionsButton.click();
+  await allSessionsLink.click();
   await expect(browser).toHaveURL("/b/default/sessions");
-  await botMenu.click();
-  await screen.getByRole("menuitem", "New isolated session").click();
+  await screen.getByRole("button", "New isolated session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const project = screen.getByRole("dialog", "Project directory");
   await expect(project).toBeVisible();
@@ -746,7 +745,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
   await expect.poll(operations).toContain('"chrome":true');
-  await expect(screen.getByRole("button", "Bot menu: Dex")).toBeVisible();
+  await expect(screen.getByRole("link", "Bot settings", { exact: true })).toBeVisible();
   expect(await chrome()).toBe(false);
   expect(await press(".dex-pane-titlebar", 1)).toBe(true);
 
@@ -1028,7 +1027,7 @@ for (const [agent, host] of [
       Object.defineProperty(navigator, "userAgent", { value });
     }, agent);
     await app.open("/b/default");
-    await expect(screen.getByRole("button", "Bot menu: Dex")).toBeVisible();
+    await expect(screen.getByRole("link", "Bot settings", { exact: true })).toBeVisible();
 
     const context = () =>
       browser.evaluate(() => {

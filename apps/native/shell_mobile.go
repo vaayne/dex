@@ -160,7 +160,7 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 							actions = append(actions, ui.IconButton{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Size: 32, IconSize: 16, OnPress: func() { s.createBot.Set(true) }})
 						}
 					}
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: actions}
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}, Children: actions}
 				}),
 			}},
 		s.routePane(active),

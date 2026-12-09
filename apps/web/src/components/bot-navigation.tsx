@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CalendarClock, ChevronRight, Ellipsis, FolderOpen, ListTree, Plus, Settings } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronRight,
+  FolderOpen,
+  ListTree,
+  MessageCircleDashed,
+  Settings,
+} from "lucide-react";
 import type { Bot, Session } from "../api/generated/types.gen";
 import { createBotSession, setSessionProject } from "../api/generated/sdk.gen";
 import { listBotsOptions, listSessionsOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -15,14 +22,7 @@ import { isStalled, sessionBotId } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { Artifacts } from "./bot/artifacts";
 import { SessionProject } from "./session-project";
-import { Button } from "./ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
+import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /** Opens a session with the current project. The server reuses the newest empty session. */
@@ -52,10 +52,12 @@ function useNewSession(cwd: string, created: (session: Session) => void) {
 }
 
 /**
- * Unified top-right controls for a Bot chat:
- * 1. Sessions (quiet ListTree icon when idle; morphs into a live running/stalled pill when background sessions run)
- * 2. Artifacts toggle when viewing a session
- * 3. Decluttered Bot overflow menu (Automations, Bot settings, and New isolated session)
+ * Unified top-right controls for a Bot chat (all 5 actions flat, no overflow menu):
+ * 1. New isolated session (MessageCircleDashed temporary chat icon)
+ * 2. Sessions (quiet ListTree icon when idle; morphs into a live running/stalled pill when background sessions run)
+ * 3. Artifacts toggle when viewing a session
+ * 4. Automations
+ * 5. Bot settings
  */
 export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; sessionId?: number }) {
   const botId = bot.id!;
@@ -63,7 +65,6 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   const dirty = instructionsDirty(draft, bot.instructions);
   const [created, setCreated] = useState<Session>();
   const [activityOpen, setActivityOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [artifactsSession, setArtifactsSession] = useState(sessionId);
   const newSession = useNewSession(cwd, setCreated);
@@ -80,7 +81,6 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   }
 
   useNativeBackOverlay(activityOpen, () => setActivityOpen(false));
-  useNativeBackOverlay(menuOpen, () => setMenuOpen(false));
 
   const spawned = (sessions.data?.sessions ?? []).filter((s) => !s.archivedAt && !s.main);
   const stalledSessions = spawned.filter((s) => isStalled(s, now));
@@ -112,20 +112,24 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   const selectTab = () => playHaptic("selection");
   const settingsLabel = dirty ? "Bot settings, unsaved instructions draft" : "Bot settings";
 
-  const menuLabel = [
-    `Bot menu: ${bot.name}`,
-    failed ? "latest automation run failed" : "",
-    dirty ? "unsaved instructions draft" : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-
   const onChildSession = Boolean(
     sessionId && sessions.data?.sessions.some((s) => s.id === sessionId && !s.main),
   );
 
   return (
     <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="New isolated session"
+        title="New isolated session"
+        disabled={newSession.isPending}
+        onClick={() => newSession.mutate()}
+        className="shrink-0 text-muted-foreground"
+      >
+        <MessageCircleDashed size={15} aria-hidden />
+      </Button>
+
       <Popover open={activityOpen} onOpenChange={setActivityOpen}>
         <PopoverTrigger
           render={
@@ -257,64 +261,37 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
         </Button>
       ) : null}
 
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="relative shrink-0 text-muted-foreground"
-              aria-label={menuLabel}
-              title={menuLabel}
-            />
-          }
-        >
-          <Ellipsis aria-hidden="true" />
-          {failed || dirty ? (
-            <span
-              aria-hidden
-              className={cn("absolute top-1 right-1 size-1.5 rounded-full", failed ? "bg-red" : "bg-orange")}
-            />
-          ) : null}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1rem)]">
-          <DropdownMenuItem
-            render={<Link to="/b/$botId/automations" params={{ botId }} />}
-            onClick={selectTab}
-            aria-label={automationLabel}
-          >
-            <CalendarClock size={15} /> Automations
-            {automations ? <span className="text-xs tabular-nums">{automations}</span> : null}
-            {failed ? (
-              <span
-                role="img"
-                aria-label="Latest automation run failed"
-                className="size-1.5 rounded-full bg-red"
-              />
-            ) : null}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={<Link to="/b/$botId/bot" params={{ botId }} />}
-            onClick={selectTab}
-            aria-label={settingsLabel}
-          >
-            <Settings size={15} /> Bot settings
-            {dirty ? (
-              <span aria-label="Unsaved instructions draft" className="text-orange">
-                Draft
-              </span>
-            ) : null}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={newSession.isPending}
-            onClick={() => newSession.mutate()}
-            className="text-muted-foreground"
-          >
-            <Plus size={15} /> New isolated session
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Link
+        to="/b/$botId/automations"
+        params={{ botId }}
+        onClick={selectTab}
+        aria-label={automationLabel}
+        title={automationLabel}
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "icon-sm" }),
+          "relative shrink-0 text-muted-foreground",
+        )}
+      >
+        <CalendarClock size={15} aria-hidden />
+        {failed ? <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-red" /> : null}
+      </Link>
+
+      <Link
+        to="/b/$botId/bot"
+        params={{ botId }}
+        onClick={selectTab}
+        aria-label={settingsLabel}
+        title={settingsLabel}
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "icon-sm" }),
+          "relative shrink-0 text-muted-foreground",
+        )}
+      >
+        <Settings size={15} aria-hidden />
+        {dirty ? (
+          <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />
+        ) : null}
+      </Link>
 
       {artifactsOpen && sessionId ? (
         <Artifacts

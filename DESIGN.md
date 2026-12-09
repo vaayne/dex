@@ -111,12 +111,13 @@ sets the order of the shell and workspace changes.
 - **Desktop sidebar.** Put Search at the top of the sidebar above Board and
   Integrations. Put Create Bot in the Bots section title. Anchor Settings and
   workspace switching in one compact footer row.
-- **Chat.** Use one shell header with the Bot title (or Bot / Session
-  breadcrumb on child sessions) on the left and three uniform controls on the
-  right: Sessions (a ListTree popover listing recent sessions with an All
-  sessions link, morphing into a live running/stalled pill when background
-  sessions run), Artifacts, and a Bot menu (Automations, Bot settings, and New
-  isolated session). Put the model and thinking controls beside attachments in the
+- **Chat.** Use one left-aligned shell header with the Bot title (or clickable
+  `Bot / Session` breadcrumb on child sessions) on the left and five flat
+  controls on the right: New isolated session (`MessageCircleDashed`), Sessions
+  (a `ListTree` popover listing recent sessions with an All sessions link,
+  morphing into a live running/stalled pill when background sessions run),
+  Artifacts (`FolderOpen`), Automations (`CalendarClock`), and Bot settings
+  (`Settings`). Put the model and thinking controls beside attachments in the
   composer. Use the same Web transcript and composer in the browser and the
   canvas.
 - **Settings.** Keep Global Settings focused on five system areas (`General`,

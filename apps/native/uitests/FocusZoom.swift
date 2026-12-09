@@ -41,7 +41,7 @@ extension AppleSmoke {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
             XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
             checkBounds("Keyboard dismissed")
-            XCTAssertTrue(web.otherElements["Bot menu: Dex QA"].firstMatch.isHittable)
+            XCTAssertTrue(web.links["Bot settings"].firstMatch.isHittable)
         }
         send.tap()
         XCTAssertTrue(web.staticTexts["echo: " + message].firstMatch.waitForExistence(timeout: 15))

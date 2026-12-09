@@ -13,26 +13,6 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-func (s *workspaceShell) botMenu(cx *core.Scope, botID string) core.Node {
-	path := "/b/" + botID
-	openPage := func(page string) func() {
-		return func() {
-			if r, ok := parseNativeRoute(path + "/" + page); ok {
-				s.open(r)
-			}
-		}
-	}
-	return ui.Menu{
-		Trigger: ui.Button{Label: locales.BotSettings(cx), Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Side: 32, IconSize: 16, Style: core.Style{CornerRadius: 8}},
-		Children: []core.Node{
-			ui.MenuItem{Text: locales.Automations(cx), Icon: lucide.CalendarClock, OnSelect: openPage("automations")},
-			ui.MenuItem{Text: locales.BotSettings(cx), Icon: lucide.Settings, OnSelect: openPage("bot")},
-			ui.MenuSeparator{},
-			ui.MenuItem{Text: locales.NewIsolatedSession(cx), Icon: lucide.Plus, OnSelect: func() { s.newIsolatedSession(cx, botID) }},
-		},
-	}
-}
-
 func (s *workspaceShell) newIsolatedSession(cx *core.Scope, botID string) {
 	ctx := cx.Context()
 	go func() {

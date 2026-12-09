@@ -229,9 +229,11 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute) []core.Node 
 		return nil
 	}
 	return []core.Node{
+		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: 32, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, botID) }},
 		s.sessionsPopover(cx, r),
 		ui.IconButton{Label: locales.Artifacts(cx), Icon: lucide.FolderOpen, Size: 32, IconSize: 16, OnPress: func() { s.artifactsBot.Set(botID) }},
-		s.botMenu(cx, botID),
+		ui.IconButton{TestID: "open-automations", Label: locales.Automations(cx), Icon: lucide.CalendarClock, Size: 32, IconSize: 16, OnPress: func() { s.open(workspaceWebRoute("/b/" + botID + "/automations")) }},
+		ui.IconButton{TestID: "open-bot-settings", Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: 32, IconSize: 16, OnPress: func() { s.open(workspaceWebRoute("/b/" + botID + "/bot")) }},
 	}
 }
 

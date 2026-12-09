@@ -191,7 +191,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
 
   // A global page has no Bot actions.
-  await expect(screen.getByRole("button", /^Bot menu/)).toHaveCount(0);
+  await expect(screen.getByRole("button", "New isolated session", { exact: true })).toHaveCount(0);
 
   // On a phone the drawer keeps Board separate from the footer too.
   await browser.setViewport({ width: 390, height: 640 });
@@ -253,14 +253,10 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("dialog", "Navigation").getByRole("link", `${name}, instructions draft`).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // Then the Bot menu names the draft, and its Bot settings item keeps the Draft mark.
-    const menu = screen.getByRole("button", `Bot menu: ${name}, unsaved instructions draft`, { exact: true });
-
-    await expect(menu).toBeVisible();
-    await menu.tap();
-    await expect(screen.getByRole("menuitem", "Artifacts", { exact: true })).toBeVisible();
+    // Then the flat header keeps Artifacts visible and marks Bot settings with the draft indicator.
+    await expect(screen.getByRole("button", "Artifacts", { exact: true })).toBeVisible();
     await expect(
-      screen.getByRole("menuitem", "Bot settings, unsaved instructions draft", { exact: true }),
+      screen.getByRole("link", "Bot settings, unsaved instructions draft", { exact: true }),
     ).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });

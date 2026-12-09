@@ -200,8 +200,7 @@ describe("Sessions", () => {
     await expect(browser).toHaveURL("/b/default/sessions");
     await screen.getByRole("heading", "Sessions").waitFor();
 
-    await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "New isolated session", { exact: true }).tap();
+    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await screen.getByRole("dialog", "Project directory").getByRole("button", "Close").tap();
@@ -234,8 +233,8 @@ describe("Sessions", () => {
     await send.tap();
     await screen.getByText(`echo: ${handoff}`, { exact: true }).waitFor();
 
-    await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "Sessions", { exact: true }).tap();
+    await screen.getByRole("button", "Sessions", { exact: true }).tap();
+    await screen.getByRole("link", "All sessions", { exact: true }).tap();
 
     const row = screen
       .getByRole("main")
