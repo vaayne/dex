@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,8 +47,13 @@ func TestUserNotifyFileFallsBackToDexArtifacts(t *testing.T) {
 	d.send(t, d.mainSession(t), `notify_user {"content":"Notes ready","path":"notes.txt","channel":"wechat"}`)
 
 	// Then the destination tells the user where to find the file without assuming a public Dex address.
-	waitSend(t, "WeChat Artifacts instructions", func() []channelSend { return wxSends(t, wx) }, channelSend{Peer: "wechat:owner", Text: "Open Dex and select Artifacts to download the file.\nDex reference: /api/bots/default/artifacts/notes.txt\n\nNotes ready"})
-	if _, body := readArtifact(t, d, "default", "notes.txt"); string(body) != "meeting notes" {
+	eventually(t, "published notes", func() (bool, any) { got := listArtifacts(t, d, "default"); return len(got) == 1, got })
+	published := artifactNamed(t, d, "default", "notes.txt")
+	waitSend(t, "WeChat Artifacts instructions", func() []channelSend { return wxSends(t, wx) }, channelSend{Peer: "wechat:owner", Text: "Open Dex and select Artifacts to download the file.\nDex reference: " + published.URL + "\n\nNotes ready"})
+	if published.Version != 1 {
+		t.Fatalf("notification published %+v", published)
+	}
+	if _, body := readArtifactURL(t, d, published.URL); string(body) != "meeting notes" {
 		t.Fatalf("artifact bytes = %q", body)
 	}
 }
@@ -129,7 +136,7 @@ func TestUserNotifyEmptyFileUsesArtifactInsteadOfNativeAttachment(t *testing.T) 
 	// When the bot sends the empty file, the text points to the published artifact.
 	d.send(t, d.mainSession(t), `notify_user {"content":"Empty report","path":"empty.txt","channel":"telegram"}`)
 	tg.next(t) // A successful send is sufficient; Telegram may escape punctuation.
-	if got := tgSends(tg); len(got) != 1 || !strings.Contains(got[0].Text, "Artifacts") || !strings.Contains(got[0].Text, "empty.txt") {
+	if got := tgSends(tg); len(got) != 1 || !strings.Contains(got[0].Text, "Artifacts") || !strings.Contains(got[0].Text, "/versions/1") {
 		t.Fatalf("empty file notification = %+v", got)
 	}
 	if _, body := readArtifact(t, d, "default", "empty.txt"); len(body) != 0 {
@@ -142,7 +149,7 @@ func TestUserNotifyEmptyFileUsesArtifactInsteadOfNativeAttachment(t *testing.T) 
 
 func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing.T) {
 	t.Parallel()
-	// Given two runs bound to Main, with Automation notifications off.
+	// Given runs bound to Main, with Automation notifications off.
 	data := t.TempDir()
 	tg := newFakeTelegram(t)
 	d := startTelegram(t, tg, data, 42)
@@ -160,12 +167,20 @@ func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing
 		settledRoutine(t, d, routine.ID, result.ID)
 	}
 
-	// The direct send is denied. The same tool can publish and return an artifact URL.
+	// The direct send is denied. The Automation can publish a Version and copy it.
 	run(`notify_user {"content":"Do not send","path":"blocked.txt","channel":"telegram"}`)
-	d.must(t, http.MethodGet, artifactPath("default", "blocked.txt"), nil, nil, http.StatusNotFound)
-	run(`notify_user {"path":"routine.txt","publishOnly":true}`)
-	if _, body := readArtifact(t, d, "default", "routine.txt"); string(body) != "published result" {
-		t.Fatalf("published result = %q", body)
+	if got := listArtifacts(t, d, "default"); len(got) != 0 {
+		t.Fatalf("denied send published %+v", got)
+	}
+	run(`artifact_publish {"path":"routine.txt"}`)
+	published := artifactNamed(t, d, "default", "routine.txt")
+	run(`artifact_get {"id":"` + published.ID + `"}`)
+	paths, err := filepath.Glob(filepath.Join(data, "agents", "default", "workspace", "uploads", "*", "routine.txt"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("Automation copy: %v (%v)", paths, err)
+	}
+	if body, err := os.ReadFile(paths[0]); err != nil || string(body) != "published result" {
+		t.Fatalf("Automation copy: %q (%v)", body, err)
 	}
 	if got := count(t, sessionDB(t, d), `SELECT count(*) FROM outbox_messages WHERE kind IN ('proactive', 'file', 'automation')`); got != 0 {
 		t.Fatalf("Automation created %d outbound messages with notifications off", got)
@@ -183,18 +198,18 @@ func TestUserChildCanPublishFileButCannotNotify(t *testing.T) {
 	parent := newParent(t, d)
 
 	// When a child publishes, its turn continues and the parent receives the URL in its result.
-	spawnChild(t, d, parent, "Publish report", `notify_user {"path":"child.txt","publishOnly":true}`, "tool")
+	spawnChild(t, d, parent, "Publish report", `artifact_publish {"path":"child.txt"}`, "tool")
 	conn := sessionDB(t, d)
 	eventually(t, "parent receives artifact URL in child result", func() (bool, any) {
 		rows := resultRows(t, conn, parent)
-		return len(rows) == 1 && strings.Contains(rows[0].content, `/api/bots/default/artifacts/child.txt`), rows
+		return len(rows) == 1 && strings.Contains(rows[0].content, `/api/artifacts/`) && strings.Contains(rows[0].content, `/versions/1`), rows
 	})
 
 	// Then a send attempt from a child fails without publishing that file or notifying Telegram.
-	spawnChild(t, d, parent, "Denied report", `notify_user {"path":"blocked.txt","publishOnly":false}`, "direct")
+	spawnChild(t, d, parent, "Denied report", `notify_user {"content":"Denied","path":"blocked.txt"}`, "direct")
 	eventually(t, "parent receives child denial", func() (bool, any) {
 		rows := resultRows(t, conn, parent)
-		return len(rows) == 2 && strings.Contains(rows[1].content, "publishOnly"), rows
+		return len(rows) == 2 && strings.Contains(rows[1].content, "not available"), rows
 	})
 	if got := listArtifacts(t, d, "default"); len(got) != 1 || got[0].Name != "child.txt" {
 		t.Fatalf("child artifacts = %+v", got)
@@ -202,5 +217,10 @@ func TestUserChildCanPublishFileButCannotNotify(t *testing.T) {
 	if got := tgSends(tg); len(got) != 0 {
 		t.Fatalf("child sent notifications: %+v", got)
 	}
-	d.must(t, http.MethodGet, artifactPath("default", "blocked.txt"), nil, nil, http.StatusNotFound)
+	published := artifactNamed(t, d, "default", "child.txt")
+	spawnChild(t, d, parent, "Copy report", `artifact_get {"id":"`+published.ID+`"}`, "tool")
+	eventually(t, "parent receives the child's upload path", func() (bool, any) {
+		rows := resultRows(t, conn, parent)
+		return len(rows) == 3 && strings.Contains(rows[2].content, "uploads/"), rows
+	})
 }

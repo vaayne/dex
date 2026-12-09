@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/recally-io/dex/internal/artifact"
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/engine"
 )
 
@@ -34,113 +35,247 @@ func localWorkspaceReader(dataDir string) artifact.WorkspaceReader {
 	}
 }
 
-func TestUserResolvesOnlyRegularLocalArtifacts(t *testing.T) {
+func publish(t *testing.T, s *artifact.Service, session int64, args artifact.PublishArgs) artifact.Published {
+	t.Helper()
+	return publishAs(t, s, "default", session, args)
+}
+
+func publishAs(t *testing.T, s *artifact.Service, bot string, session int64, args artifact.PublishArgs) artifact.Published {
+	t.Helper()
+	got, err := s.Publish(t.Context(), engine.TaskContext{BotID: bot}, session, args)
+	if err != nil {
+		t.Fatalf("publish %+v: %v", args, err)
+	}
+	return got
+}
+
+func newService(t *testing.T) (*artifact.Service, string) {
+	t.Helper()
+	data := t.TempDir()
+	for _, bot := range []string{"default", "other"} {
+		if err := os.MkdirAll(filepath.Join(data, "agents", bot, "workspace", "out"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := artifact.New(data, localWorkspaceReader(data))
+	s.Changes = &change.Broker{}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return s, data
+}
+
+func writeSource(t *testing.T, data, rel, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(data, "agents", "default", "workspace", rel), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readVersion(t *testing.T, s *artifact.Service, id string, n int) string {
+	t.Helper()
+	_, f, err := s.Open(id, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	body, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func TestUserIteratesOneArtifactAndRenamesItWithoutBreakingLinks(t *testing.T) {
+	t.Parallel()
+	// Given one Session that publishes out/report.md, changes it, and publishes it again.
+	s, data := newService(t)
+	writeSource(t, data, "out/report.md", "one")
+	first := publish(t, s, 7, artifact.PublishArgs{Path: "out/report.md"})
+	writeSource(t, data, "out/report.md", "two")
+	second := publish(t, s, 7, artifact.PublishArgs{Path: "out/report.md"})
+	// And another Session that publishes the same path.
+	other := publish(t, s, 8, artifact.PublishArgs{Path: "out/report.md"})
+
+	// Then the Session gets one Artifact with version 2, and the other Session gets its own.
+	if first.ID != second.ID || first.Version != 1 || second.Version != 2 || other.ID == first.ID {
+		t.Fatalf("first=%+v second=%+v other=%+v", first, second, other)
+	}
+	// When the Owner renames it, every earlier Version URL still opens the same bytes.
+	if _, err := s.Rename(first.ID, "Weekly report"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersion(t, s, first.ID, 1); got != "one" {
+		t.Fatalf("version 1=%q", got)
+	}
+	rows, err := s.List(artifact.Filter{SessionID: 7})
+	if err != nil || len(rows) != 1 || rows[0].Name != "Weekly report" || rows[0].Latest().Number != 2 {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "agents", "other", "workspace", "out", "report.md"), []byte("three"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// And another Bot in another Session adds the next Version to the same Artifact.
+	third := publishAs(t, s, "other", 9, artifact.PublishArgs{Path: "out/report.md", ArtifactID: first.ID})
+	if third.Version != 3 || third.Name != "Weekly report" {
+		t.Fatalf("third=%+v", third)
+	}
+	got, err := s.Get(first.ID)
+	if err != nil || len(got.Versions) != 3 || got.Versions[0].BotID != "default" || got.Versions[2].BotID != "other" || got.Versions[2].SessionID != 9 {
+		t.Fatalf("artifact=%+v err=%v", got, err)
+	}
+	if rows, err := s.List(artifact.Filter{BotID: "other"}); err != nil || len(rows) != 1 || rows[0].ID != first.ID {
+		t.Fatalf("rows of other=%+v err=%v", rows, err)
+	}
+	if err := s.Delete(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Open(first.ID, 1); err == nil {
+		t.Fatal("deleted Artifact opens")
+	}
+}
+
+func TestUserKeepsFilesAfterAStopDuringPublishOrUpgrade(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
-	dir := filepath.Join(data, "agents", "default", "artifacts")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	artifacts := filepath.Join(data, "agents", "default", "artifacts")
+	staging := filepath.Join(data, "artifacts", ".staging")
+	// Given two old flat files of one Bot, a second Bot with the same file name, and a half-staged publish.
+	if err := os.MkdirAll(artifacts, 0700); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dir, "report.md")
-	if err := os.WriteFile(want, []byte("report"), 0600); err != nil {
+	if err := os.MkdirAll(filepath.Join(data, "agents", "other", "artifacts"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for link, target := range map[string]string{
-		filepath.Join(dir, "link.md"):          want,
-		filepath.Join(data, "agents", "alias"): filepath.Dir(dir),
-	} {
-		if err := os.Symlink(target, link); err != nil {
+	for name, body := range map[string]string{"old.md": "old", "done.md": "done"} {
+		if err := os.WriteFile(filepath.Join(artifacts, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, err := artifact.ResolveLocalFile(data, "default", "report.md"); err != nil || got != want {
-		t.Fatalf("resolved %q, %v; want %q", got, err, want)
+	if err := os.WriteFile(filepath.Join(data, "agents", "other", "artifacts", "old.md"), []byte("other"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	for _, input := range [][2]string{
-		{"default", "link.md"}, {"default", "../report.md"}, {"default", want},
-		{"alias", "report.md"}, {"../agents/default", "report.md"},
-	} {
-		if got, err := artifact.ResolveLocalFile(data, input[0], input[1]); err == nil {
-			t.Errorf("resolved %v as %q", input, got)
-		}
+	if err := os.MkdirAll(filepath.Join(staging, "half", "1"), 0700); err != nil {
+		t.Fatal(err)
 	}
-}
+	s := artifact.New(data, localWorkspaceReader(data))
+	s.Changes = &change.Broker{}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a stop after the commit and before the removal of done.md.
+	if err := os.WriteFile(filepath.Join(artifacts, "done.md"), []byte("done"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s2 := artifact.New(data, localWorkspaceReader(data))
+	s2.Changes = &change.Broker{}
+	if err := s2.Start(); err != nil {
+		t.Fatal(err)
+	}
 
-func TestUserKeepsEachBotsDirectorySeparate(t *testing.T) {
-	data := t.TempDir()
-	service := artifact.New(data, localWorkspaceReader(data))
-	for _, bot := range []string{"a", "b"} {
-		directory := filepath.Join(data, "agents", bot, "artifacts")
-		if err := os.MkdirAll(directory, 0700); err != nil {
-			t.Fatal(err)
+	// Then each old file is one Artifact with version 1, keyed by its Bot, and the old files are gone.
+	rows, err := s2.List(artifact.Filter{})
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	for _, key := range [][3]string{{"default", "old.md", "old"}, {"default", "done.md", "done"}, {"other", "old.md", "other"}} {
+		v, f, err := s2.OpenLegacy(key[0], key[1])
+		if err != nil {
+			t.Fatalf("%v: %v", key, err)
 		}
-		if err := os.WriteFile(filepath.Join(directory, "report.md"), []byte(bot), 0600); err != nil {
-			t.Fatal(err)
+		body, _ := io.ReadAll(f)
+		_ = f.Close()
+		if string(body) != key[2] || v.BotID != key[0] || v.Number != 1 {
+			t.Fatalf("%v: version=%+v body=%q", key, v, body)
+		}
+		if _, err := os.Stat(filepath.Join(data, "agents", key[0], "artifacts", key[1])); !os.IsNotExist(err) {
+			t.Fatalf("old file %v remains: %v", key, err)
 		}
 	}
-	if _, err := service.Rename("a", "report.md", "renamed.md"); err != nil {
+	if _, err := os.Stat(filepath.Join(staging, "half")); !os.IsNotExist(err) {
+		t.Fatalf("staging remains: %v", err)
+	}
+	// And a later Version never changes what the legacy name returns.
+	if err := os.MkdirAll(filepath.Join(data, "agents", "default", "workspace"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := service.List("b"); err != nil || len(rows) != 1 || rows[0].Name != "report.md" {
-		t.Fatalf("other bot files=%+v err=%v", rows, err)
-	}
-	if err := service.Delete("a", "renamed.md"); err != nil {
-		t.Fatal(err)
-	}
-	if body, err := os.ReadFile(filepath.Join(data, "agents", "b", "artifacts", "report.md")); err != nil || string(body) != "b" {
-		t.Fatalf("other bot file=%q err=%v", body, err)
-	}
-}
-
-func TestUserCannotEscapeTheBotArtifactDirectory(t *testing.T) {
-	data := t.TempDir()
-	directory := filepath.Join(data, "agents", "default", "artifacts")
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	outside := filepath.Join(t.TempDir(), "outside.md")
-	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(directory, "link.md")); err != nil {
-		t.Fatal(err)
-	}
-	service := artifact.New(data, localWorkspaceReader(data))
-	if rows, err := service.List("default"); err != nil || len(rows) != 0 {
-		t.Fatalf("link listed=%+v err=%v", rows, err)
-	}
-	for _, name := range []string{"link.md", "../outside.md", outside} {
-		if _, f, err := service.Open("default", name); err == nil {
+	writeSource(t, data, "old.md", "new")
+	publish(t, s2, 1, artifact.PublishArgs{Path: "old.md", ArtifactID: rows[0].ID})
+	for _, row := range rows {
+		if v, f, err := s2.OpenLegacy(row.Versions[0].BotID, row.Versions[0].FileName); err != nil || v.Number != 1 {
+			t.Fatalf("legacy version=%+v err=%v", v, err)
+		} else {
 			_ = f.Close()
-			t.Fatalf("opened %s", name)
 		}
-		if err := service.Delete("default", name); err == nil {
-			t.Fatalf("deleted %s", name)
-		}
-	}
-	if err := os.Remove(filepath.Join(directory, "link.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(directory); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Dir(outside), directory); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.List("default"); err == nil {
-		t.Fatal("followed artifacts directory link")
-	}
-	if body, err := os.ReadFile(outside); err != nil || string(body) != "outside" {
-		t.Fatalf("source=%q err=%v", body, err)
 	}
 }
 
-func TestUserCannotDeliverOutsideWorkspaceOrOverTheLimit(t *testing.T) {
+func TestUpgradeErrorStopsStartAndKeepsOldFiles(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
 	data := t.TempDir()
-	workspace := filepath.Join(data, "agents", "default", "workspace")
-	if err := os.MkdirAll(workspace, 0700); err != nil {
+	artifacts := filepath.Join(data, "agents", "default", "artifacts")
+	if err := os.MkdirAll(artifacts, 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(artifacts, "keep.md"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A read-only store directory makes the commit fail.
+	if err := os.MkdirAll(filepath.Join(data, "artifacts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := artifact.New(data, localWorkspaceReader(data))
+	if err := os.Chmod(filepath.Join(data, "artifacts"), 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(data, "artifacts"), 0700) })
+	if err := s.Start(); err == nil {
+		t.Fatal("Start succeeded although the upgrade failed")
+	}
+	if body, err := os.ReadFile(filepath.Join(artifacts, "keep.md")); err != nil || string(body) != "keep" {
+		t.Fatalf("old file=%q err=%v", body, err)
+	}
+}
+
+func TestNewStoreListsNothingAndResolvesOnlyRegularLocalVersions(t *testing.T) {
+	t.Parallel()
+	s, data := newService(t)
+	if rows, err := s.List(artifact.Filter{}); err != nil || len(rows) != 0 {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	writeSource(t, data, "out/report.md", "report")
+	got := publish(t, s, 1, artifact.PublishArgs{Path: "out/report.md"})
+	want := filepath.Join(data, "artifacts", got.ID, "1", "file", "report.md")
+	if path, err := artifact.ResolveLocalFile(data, got.ID, 1); err != nil || path != want {
+		t.Fatalf("resolved %q, %v; want %q", path, err, want)
+	}
+	// A symlink out of the store is refused, and so is a host path.
+	if err := os.Remove(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(data, "agents", "default", "workspace", "out", "report.md"), want); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := artifact.ResolveLocalFile(data, got.ID, 1); err == nil {
+		t.Fatalf("resolved a symlink file as %q", path)
+	}
+	for _, input := range []struct {
+		id string
+		n  int
+	}{{got.ID, 2}, {want, 1}, {"../" + got.ID, 1}} {
+		if path, err := artifact.ResolveLocalFile(data, input.id, input.n); err == nil {
+			t.Errorf("resolved %+v as %q", input, path)
+		}
+	}
+}
+
+func TestUserCannotPublishOutsideWorkspaceOrOverTheLimit(t *testing.T) {
+	t.Parallel()
+	s, data := newService(t)
+	workspace := filepath.Join(data, "agents", "default", "workspace")
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
@@ -155,10 +290,12 @@ func TestUserCannotDeliverOutsideWorkspaceOrOverTheLimit(t *testing.T) {
 	if err := os.Truncate(large, artifact.MaxSize+1); err != nil {
 		t.Fatal(err)
 	}
-	service := artifact.New(data, localWorkspaceReader(data))
 	for _, path := range []string{"../outside.md", outside, "link", "large.bin"} {
-		if _, err := service.Deliver(t.Context(), engine.TaskContext{BotID: "default"}, path); err == nil {
-			t.Fatalf("delivered %s", path)
+		if _, err := s.Publish(t.Context(), engine.TaskContext{BotID: "default"}, 1, artifact.PublishArgs{Path: path}); err == nil {
+			t.Fatalf("published %s", path)
 		}
+	}
+	if rows, err := s.List(artifact.Filter{}); err != nil || len(rows) != 0 {
+		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
 }

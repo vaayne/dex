@@ -2445,18 +2445,24 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
+  /api/artifacts:
     get:
       operationId: listArtifacts
-      description: Regular files in this bot’s artifacts directory.
+      description: >
+        Artifacts of all Bots with their latest Version, the most recently published first. The
+        list is empty when nothing is published.
+      parameters:
+        - in: query
+          name: botId
+          description: Only Artifacts that this Bot published a Version of.
+          schema: { type: string }
+        - in: query
+          name: sessionId
+          description: Only Artifacts that this Session published a Version of.
+          schema: { type: integer, format: int64 }
       responses:
         "200":
-          description: Current bot files.
+          description: Artifacts.
           content:
             application/json:
               schema:
@@ -2466,39 +2472,17 @@ paths:
                   artifacts:
                     type: array
                     items: { $ref: "#/components/schemas/Artifact" }
-        "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts/{artifactName}:
+  /api/artifacts/{artifactId}:
     parameters:
       - in: path
-        name: botId
+        name: artifactId
         required: true
         schema: { type: string }
-      - in: path
-        name: artifactName
-        required: true
-        schema: { type: string }
-    get:
-      operationId: getArtifact
-      description: The current bot file bytes. Only safe raster images are inline.
-      responses:
-        "200":
-          description: File bytes.
-          headers:
-            Content-Disposition:
-              schema: { type: string }
-            X-Content-Type-Options:
-              schema: { type: string }
-          content:
-            "*/*":
-              schema: { type: string, format: binary }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
     patch:
       operationId: renameArtifact
-      description: Rename a bot file. Existing names are conflicts.
+      description: Rename an Artifact. The name is a label, so earlier links still open the same bytes.
       requestBody:
         required: true
         content:
@@ -2510,7 +2494,7 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 255 }
       responses:
         "200":
-          description: Renamed file.
+          description: Renamed Artifact.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Artifact" }
@@ -2519,13 +2503,78 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteArtifact
-      description: Delete this bot file. Workspace source files are unchanged.
+      description: Delete an Artifact with all its Versions. Workspace source files are unchanged.
       responses:
         "200":
-          description: File deleted.
+          description: Artifact deleted.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Ok" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/artifacts/{artifactId}/versions:
+    parameters:
+      - in: path
+        name: artifactId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listArtifactVersions
+      description: An Artifact and all its Versions.
+      responses:
+        "200":
+          description: Artifact metadata and Versions in ascending order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [artifact, versions]
+                properties:
+                  artifact: { $ref: "#/components/schemas/Artifact" }
+                  versions:
+                    type: array
+                    items: { $ref: "#/components/schemas/ArtifactVersion" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/artifacts/{artifactId}/versions/{version}:
+    parameters:
+      - in: path
+        name: artifactId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: version
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: getArtifactVersion
+      description: The bytes of one Version. They never change.
+      responses:
+        "200": { $ref: "#/components/responses/ArtifactBytes" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/artifacts/{artifactName}:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        description: Only a lookup key. The link works after this Bot is archived.
+        schema: { type: string }
+      - in: path
+        name: artifactName
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getLegacyArtifact
+      description: >
+        Legacy link. The path segment is the file name of an Artifact that Dex upgraded from the old
+        flat directory of this Bot. It always returns the bytes of version 1, directly, and never
+        follows a later Version. It needs an authenticated Owner like every other route.
+      responses:
+        "200": { $ref: "#/components/responses/ArtifactBytes" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -3055,6 +3104,22 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    ArtifactBytes:
+      description: >
+        The bytes of one Version. Only safe raster images are inline. Every byte response sends a
+        Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'.
+        That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie
+        or token state. It does not block scripts, styles, or images from other origins.
+      headers:
+        Content-Disposition:
+          schema: { type: string }
+        X-Content-Type-Options:
+          schema: { type: string, enum: [nosniff] }
+        Content-Security-Policy:
+          schema: { type: string }
+      content:
+        "*/*":
+          schema: { type: string, format: binary }
 
   schemas:
     TaskLink:
@@ -4046,11 +4111,68 @@ components:
 
     Artifact:
       type: object
-      required: [name, size, modifiedAt]
+      required: [
+        id,
+        name,
+        version,
+        url,
+        size,
+        fileName,
+        mimeType,
+        botId,
+        sessionId,
+        createdAt,
+        modifiedAt,
+      ]
+      description: An Artifact with its latest Version.
       properties:
+        id: { type: string }
         name: { type: string }
+        version: { type: integer, description: The latest Version number. }
+        url: { type: string, description: The path of the latest Version. }
         size: { type: integer, format: int64 }
-        modifiedAt: { type: string }
+        fileName: { type: string }
+        mimeType: { type: string }
+        botId: {
+          type: string,
+          description: The Bot that published the latest Version.,
+        }
+        sessionId: {
+          type: integer,
+          format: int64,
+          description: The Session that published the latest Version.,
+        }
+        createdAt: { type: string, format: date-time }
+        modifiedAt: {
+          type: string,
+          format: date-time,
+          description: When the latest Version was published.,
+        }
+    ArtifactVersion:
+      type: object
+      required: [
+        version,
+        url,
+        size,
+        fileName,
+        mimeType,
+        botId,
+        sessionId,
+        requestId,
+        sourcePath,
+        createdAt,
+      ]
+      properties:
+        version: { type: integer }
+        url: { type: string }
+        size: { type: integer, format: int64 }
+        fileName: { type: string }
+        mimeType: { type: string }
+        botId: { type: string }
+        sessionId: { type: integer, format: int64 }
+        requestId: { type: string }
+        sourcePath: { type: string }
+        createdAt: { type: string, format: date-time }
     Attachment:
       x-go-type: engine.Attachment
       x-go-type-import:

@@ -445,8 +445,9 @@ at commit even when Quiet Hours delay the channel copy.
 Session selects the route, checks access, and decides which messages can wait.
 `notify_user` sends without delay if it sets a required channel reply or has
 `urgent: true`. A file in `path` follows the notice's route and Quiet Hours
-delivery time. For `publishOnly: true`, the tool returns a link and keeps the
-turn running. See [Files](files.md) for artifact access and recovery.
+delivery time. A notice with `path` publishes a new Version, and its result
+names it. `artifact_publish` returns a link and keeps the turn running. See
+[Files](files.md) for Artifact access and recovery.
 `internal/notify.EnqueueInTx` writes channel and Web receipts in the caller's
 transaction. When the channel requests native delivery, the queue stores the
 file row and its snapshot in the same transaction as the text row. It checks
@@ -632,9 +633,11 @@ against them:
   `session_list` always shows the children of the caller and takes `bot` for the
   other sessions. The default bot is the caller's bot. An ambiguous bot name is
   an error that lists the IDs.
-- A child delivers files to its own bot's artifacts directory. Its tool result
-  provides that bot's file URL. A parent can link to the URL, but its bot's
-  directory does not contain or list the child's files.
+- Artifacts are global, like `session_read`. A child publishes files with
+  `artifact_publish`. Its tool result provides the Version URL, and each Version
+  records the Bot and Session that published it. Any Session, in any Bot, can find
+  the Artifact with `artifact_list`, copy it with `artifact_get`, and add a Version.
+  Dream sessions cannot use Artifact tools.
 
 A tool call uses its bot ID and PiG's tool task ID as the turn ID. The turn
 is stored with `submissions.parent_request_id` in the same write transaction as

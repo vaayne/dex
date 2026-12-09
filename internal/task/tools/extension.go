@@ -196,7 +196,7 @@ func taskExtension(botID string, acp engine.AcpTools, handlers TaskTools, child 
 	tags := enum("brief", "decision", "handoff", "update")
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("task_post", "Add a Timeline entry to a Task on a user turn, Task wake, or child Session result. The default kind is note. Use kind artifact for a Task deliverable note or reference. To publish a file for the entry, use notify_user with path and publishOnly=true.",
+		engine.NewContextJSONTool("task_post", "Add a Timeline entry to a Task on a user turn, Task wake, or child Session result. The default kind is note. Use kind artifact for a Task deliverable note or reference. To publish a file for the entry, use artifact_publish and put the returned Version URL in the entry content.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
 	}
 	if child {

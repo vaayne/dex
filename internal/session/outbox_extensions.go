@@ -16,13 +16,12 @@ import (
 
 // NotifyUserArgs is the input of the notify_user tool.
 type NotifyUserArgs struct {
-	Content     string `json:"content,omitempty"`
-	Path        string `json:"path,omitempty"`
-	PublishOnly bool   `json:"publishOnly,omitzero"`
-	Channel     string `json:"channel,omitempty"`
-	TopicKey    string `json:"topicKey,omitempty"`
-	Final       *bool  `json:"final,omitempty"`
-	Urgent      bool   `json:"urgent,omitzero"`
+	Content  string `json:"content,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Channel  string `json:"channel,omitempty"`
+	TopicKey string `json:"topicKey,omitempty"`
+	Final    *bool  `json:"final,omitempty"`
+	Urgent   bool   `json:"urgent,omitzero"`
 }
 
 // ReportParentArgs is the input of session_report, which reports to the direct parent.
@@ -48,10 +47,9 @@ type OutboxSummary struct {
 
 // OutboxTools connects Outbox and System Turn exit-control tools to the session service.
 type OutboxTools struct {
-	NotifyUser      func(context.Context, engine.TaskContext, NotifyUserArgs) (string, error)
-	PublishArtifact func(context.Context, engine.TaskContext, string) (PublishedArtifact, error)
-	ReportParent    func(context.Context, engine.TaskContext, ReportParentArgs) (string, error)
-	RecentOutbox    func(context.Context, engine.Ref) ([]OutboxSummary, error)
+	NotifyUser   func(context.Context, engine.TaskContext, NotifyUserArgs) (NotifyResult, error)
+	ReportParent func(context.Context, engine.TaskContext, ReportParentArgs) (string, error)
+	RecentOutbox func(context.Context, engine.Ref) ([]OutboxSummary, error)
 }
 
 func boolDefaultTrue(v *bool) bool {
@@ -64,7 +62,7 @@ func boolDefaultTrue(v *bool) bool {
 func OutboxExtension(botID string, tools OutboxTools) *engine.Extension {
 	return &engine.Extension{
 		Name:  "outbox",
-		Tools: []*durable.ToolRegistration{notifyUserTool(botID, tools, false)},
+		Tools: []*durable.ToolRegistration{notifyUserTool(botID, tools)},
 		Sections: []*durable.PromptSection{
 			harness.Section("recent-outbox", func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				if tools.RecentOutbox == nil {
@@ -101,59 +99,22 @@ func OutboxExtension(botID string, tools OutboxTools) *engine.Extension {
 	}
 }
 
-// ArtifactPublishingExtension exposes only the publish mode of notify_user.
-func ArtifactPublishingExtension(botID string, tools OutboxTools) *engine.Extension {
-	return &engine.Extension{Name: "artifact-publishing", Tools: []*durable.ToolRegistration{notifyUserTool(botID, tools, true)}}
-}
-
-func notifyUserTool(botID string, tools OutboxTools, publishOnly bool) *durable.ToolRegistration {
-	const publish = "Copy a regular workspace file (up to 20 MiB) into this Bot's Artifacts. Use a workspace-relative path. Choose a new name if it already exists. Never publish secrets. Set publishOnly=true to get the artifact URL without notifying the user or ending the turn."
-	description := publish + " To send a durable notification, provide content and optionally path to attach the file or include its URL. For a final send (the default), call this tool alone in its round."
+func notifyUserTool(botID string, tools OutboxTools) *durable.ToolRegistration {
+	description := "Send a durable notification to the user. Provide content. To attach a file, provide path of your working directory: Dex publishes a new Version of it. For a final send (the default), call this tool alone in its round."
 	fields := map[string]any{
-		"path":        map[string]any{"type": "string", "minLength": 1, "description": "Workspace-relative path to the file. Copy it into the workspace first if it is in another directory."},
-		"publishOnly": map[string]any{"type": "boolean", "description": "Set true to publish the path without a notification or an early end to the turn."},
-	}
-	var required []string
-	if publishOnly {
-		description = publish + " Share the URL in your result. This session cannot notify the user directly."
-		required = []string{"path", "publishOnly"}
-	} else {
-		fields["content"] = map[string]any{"type": "string", "minLength": 1, "description": "Required message text unless publishOnly is true."}
-		fields["channel"] = map[string]any{"type": "string", "description": "Paired channel or channel:target. If omitted, use the latest direct channel input to this Bot, or the primary notification target if there is no such input."}
-		fields["topicKey"] = map[string]any{"type": "string", "description": "Optional stable key to replace an earlier pending update on the same topic."}
-		fields["urgent"] = map[string]any{"type": "boolean", "description": "Set true only if the notice must reach the channel during Quiet Hours."}
-		fields["final"] = map[string]any{"type": "boolean", "description": "For a send, true (default) ends the turn. Set false to send a progress update and continue."}
+		"content":  map[string]any{"type": "string", "minLength": 1, "description": "Message text."},
+		"path":     map[string]any{"type": "string", "minLength": 1, "description": "File of your working directory to publish and attach."},
+		"channel":  map[string]any{"type": "string", "description": "Paired channel or channel:target. If omitted, use the latest direct channel input to this Bot, or the primary notification target if there is no such input."},
+		"topicKey": map[string]any{"type": "string", "description": "Optional stable key to replace an earlier pending update on the same topic."},
+		"urgent":   map[string]any{"type": "boolean", "description": "Set true only if the notice must reach the channel during Quiet Hours."},
+		"final":    map[string]any{"type": "boolean", "description": "For a send, true (default) ends the turn. Set false to send a progress update and continue."},
 	}
 	return &durable.ToolRegistration{
-		Name: "notify_user", Description: description, Parameters: engine.ObjectSchema(required, fields), Replay: durable.ReplaySafe,
+		Name: "notify_user", Description: description, Parameters: engine.ObjectSchema([]string{"content"}, fields), Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			args, err := durable.FromJsonValue[NotifyUserArgs](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
-			}
-			if publishOnly && !args.PublishOnly {
-				return durable.ToolExecutionResult{}, errors.New("this session can only use notify_user with publishOnly: true")
-			}
-			if args.PublishOnly {
-				if args.Path == "" {
-					return durable.ToolExecutionResult{}, errors.New("publishOnly requires a workspace-relative path")
-				}
-				if tools.PublishArtifact == nil {
-					return durable.ToolExecutionResult{}, errors.New("artifact service is unavailable")
-				}
-				call, err := invocation.Context(ctx)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				result, err := tools.PublishArtifact(ctx, call, args.Path)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				data, err := json.Marshal(result)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: string(data)}}}, nil
 			}
 			if tools.NotifyUser == nil {
 				return durable.ToolExecutionResult{}, errors.New("outbox service is unavailable")
@@ -168,22 +129,23 @@ func notifyUserTool(botID string, tools OutboxTools, publishOnly bool) *durable.
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			id, err := tools.NotifyUser(ctx, call, args)
+			res, err := tools.NotifyUser(ctx, call, args)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			data, err := json.Marshal(struct {
-				OutboxID string `json:"outboxId"`
-				Final    bool   `json:"final"`
-			}{OutboxID: id, Final: final})
+				OutboxID string       `json:"outboxId"`
+				Final    bool         `json:"final"`
+				Artifact *ArtifactRef `json:"artifact,omitempty"`
+			}{OutboxID: res.OutboxID, Final: final, Artifact: res.Artifact})
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			res := durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "Queued via Outbox: " + string(data)}}}
+			out := durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "Queued via Outbox: " + string(data)}}}
 			if final {
-				res.Control = &durable.ToolControl{Terminate: true}
+				out.Control = &durable.ToolControl{Terminate: true}
 			}
-			return res, nil
+			return out, nil
 		}),
 	}
 }

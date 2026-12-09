@@ -24,38 +24,6 @@ func boolPtrOrTrue(v *bool) bool {
 	return *v
 }
 
-// PublishedArtifact contains the link and the same bytes that the publisher stored.
-type PublishedArtifact struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	URL  string `json:"url"`
-	Body []byte `json:"-"`
-}
-
-// ConfigureArtifactPublisher binds the workspace publisher before recovery.
-func (s *Service) ConfigureArtifactPublisher(publish func(context.Context, engine.TaskContext, string) (PublishedArtifact, error)) {
-	s.publishArtifact = publish
-}
-
-// ToolPublishArtifact publishes a file without writing an Outbox message.
-func (s *Service) ToolPublishArtifact(ctx context.Context, r engine.TaskContext, path string) (PublishedArtifact, error) {
-	conv, _, err := s.artifactSource(ctx, s.q, r)
-	if err != nil {
-		return PublishedArtifact{}, err
-	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return PublishedArtifact{}, errors.New("dream sessions cannot publish artifacts")
-	}
-	return s.copyArtifact(ctx, r, path)
-}
-
-func (s *Service) copyArtifact(ctx context.Context, r engine.TaskContext, path string) (PublishedArtifact, error) {
-	if s.publishArtifact == nil {
-		return PublishedArtifact{}, errors.New("artifact service is unavailable")
-	}
-	return s.publishArtifact(ctx, r, path)
-}
-
 func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
 	conv, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
@@ -100,7 +68,7 @@ func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (st
 
 func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
 	if conv.ParentID.Valid || source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
-		return "this session can only use notify_user with publishOnly: true"
+		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result."
 	}
 	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
 		return "dream sessions cannot notify the user"
@@ -108,62 +76,63 @@ func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
 	return ""
 }
 
-func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (string, error) {
-	if strings.TrimSpace(a.Content) == "" || a.PublishOnly {
-		return "", errors.New("notify_user requires non-empty content to send")
-	}
-	conv, source, err := toolSource(ctx, s.q, r)
-	if err != nil {
-		return "", err
-	}
-	if reason := notifySendDenial(conv, source); reason != "" {
-		return "", errors.New(reason)
+// NotifyResult is the outcome of a queued notice. Artifact names the exact Version that a call with
+// a file sent. A replay of a committed call has no Artifact.
+type NotifyResult struct {
+	OutboxID string
+	Artifact *ArtifactRef
+}
+
+// ToolNotify queues a notice. A call with path publishes the file first. The order is: return an
+// existing receipt; check the source and route; publish outside the transaction; check again and
+// enqueue inside it.
+func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (NotifyResult, error) {
+	if strings.TrimSpace(a.Content) == "" {
+		return NotifyResult{}, errors.New("notify_user requires non-empty content to send")
 	}
 	eventID := "notify:" + r.Key
 	final := boolPtrOrTrue(a.Final)
 	var attachment *notify.Attachment
-	if a.Path != "" {
+	var ref *ArtifactRef
+	hasFile := a.Path != ""
+	if hasFile {
 		// A committed call does not depend on the workspace or artifact still existing.
 		if existing, err := s.q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
-			return existing, err
+			return NotifyResult{OutboxID: existing}, err
 		}
-		if _, _, err := s.artifactSource(ctx, s.q, r); err != nil {
-			return "", err
+		conv, source, err := s.notifySource(ctx, s.q, r, true)
+		if err != nil {
+			return NotifyResult{}, err
 		}
 		if _, _, _, err := s.notifyDestination(ctx, s.q, conv, source, a.Channel); err != nil {
-			return "", err
+			return NotifyResult{}, err
 		}
 		// Runner reads and filesystem writes must not hold SQLite's writer.
-		artifact, err := s.copyArtifact(ctx, r, a.Path)
+		attachment, ref, err = s.notifyFile(ctx, r, conv.ID, a.Path)
 		if err != nil {
-			return "", err
+			return NotifyResult{}, err
 		}
-		attachment = &notify.Attachment{Name: artifact.Name, URL: artifact.URL, Body: artifact.Body, OperationKey: r.Key}
 	}
 
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
-		return "", err
+		return NotifyResult{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if existing, err := q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
-		return existing, err
+		return NotifyResult{OutboxID: existing}, err
 	}
-	if a.Path != "" {
-		conv, source, err = s.artifactSource(ctx, q, r)
-	} else {
-		conv, source, err = toolSource(ctx, q, r)
-	}
+	conv, source, err := s.notifySource(ctx, q, r, hasFile)
 	if err != nil {
-		return "", err
+		return NotifyResult{}, err
 	}
 	peer, route, writeWeb, err := s.notifyDestination(ctx, q, conv, source, a.Channel)
 	if err != nil {
-		return "", err
+		return NotifyResult{}, err
 	}
 	identity, err := json.Marshal(route)
 	if err != nil {
-		return "", err
+		return NotifyResult{}, err
 	}
 	sourceID := sql.NullString{String: source.ID, Valid: true}
 	bindLegacyFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).LegacyFiles
@@ -174,14 +143,14 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 		for _, id := range r.RunInputIDs {
 			n, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: id, OutboxID: eventID})
 			if err != nil {
-				return "", err
+				return NotifyResult{}, err
 			}
 			deferrable = deferrable && n == 0
 		}
 		if deferrable && bindLegacyFiles {
 			hasFiles, err := q.HasUnboundOutboxFiles(ctx, sourceID)
 			if err != nil {
-				return "", err
+				return NotifyResult{}, err
 			}
 			deferrable = !hasFiles
 		}
@@ -193,30 +162,44 @@ func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a No
 		Now: s.now(), WriteWeb: writeWeb, AllowSupersede: true, Deferrable: deferrable,
 	})
 	if err != nil {
-		return "", err
+		return NotifyResult{}, err
 	}
 	if final {
 		if bindLegacyFiles {
 			if err := bindFileDeliveries(ctx, q, result.ID, source.ID); err != nil {
-				return "", err
+				return NotifyResult{}, err
 			}
 		} else if err := q.DeleteUnboundOutboxFiles(ctx, sourceID); err != nil {
-			return "", err
+			return NotifyResult{}, err
 		}
 		for _, id := range r.RunInputIDs {
 			if err := q.SetSubmissionExitAction(ctx, sqlc.SetSubmissionExitActionParams{ID: id, ExitAction: "notify_user"}); err != nil {
-				return "", err
+				return NotifyResult{}, err
 			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return "", err
+		return NotifyResult{}, err
 	}
 	if peer != "" && s.notify != nil {
 		s.notify(peer)
 	}
 	s.signal(conv.ID)
-	return result.ID, nil
+	return NotifyResult{OutboxID: result.ID, Artifact: ref}, nil
+}
+
+func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, hasFile bool) (sqlc.Session, sqlc.Submission, error) {
+	lookup := toolSource
+	if hasFile {
+		lookup = s.artifactSource
+	}
+	conv, source, err := lookup(ctx, q, r)
+	if err == nil {
+		if reason := notifySendDenial(conv, source); reason != "" {
+			err = errors.New(reason)
+		}
+	}
+	return conv, source, err
 }
 
 // ToolReportParent writes a report wake for the direct parent session.

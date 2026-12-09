@@ -27,7 +27,9 @@ type HostMessage =
       body: string;
     }
   | { op: "haptic"; name: Haptic }
-  | { op: "revealArtifact" | "quickLookArtifact" | "saveArtifact"; botId: string; name: string };
+  | { op: "revealArtifact" | "quickLookArtifact"; artifactId: string; version: number }
+  | { op: "saveArtifact"; artifactId: string; version: number }
+  | { op: "saveArtifact"; botId: string; name: string };
 
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
@@ -149,13 +151,34 @@ export function handoffNativeRoute(pathname: string, href: string): boolean {
   return true;
 }
 
+/**
+ * Hands an Artifact link to native Save. A Version URL names a fixed Version. A legacy URL names
+ * the file that Dex upgraded; native downloads the same version 1 bytes through the legacy route.
+ */
 export function handoffNativeArtifactLink(href: string): boolean {
   if (!isEmbeddedNativeWeb()) return false;
+
+  const version =
+    /^\/api\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/versions\/([1-9]\d*)$/.exec(
+      href,
+    );
+
+  if (version) {
+    postNativeHost({
+      op: "saveArtifact",
+      artifactId: version[1]!,
+      version: Number(version[2]),
+    });
+
+    return true;
+  }
+
   const match = /^\/api\/bots\/([\w-]+)\/artifacts\/([^/?#]+)$/.exec(href);
   const botId = match?.[1];
   const segment = match?.[2];
 
   if (!botId || !segment) return false;
+
   let name: string;
 
   try {

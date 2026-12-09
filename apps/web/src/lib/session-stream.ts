@@ -49,7 +49,7 @@ export function useSessionStream(sessionId: number) {
           if (event.type === "snapshot") snapshotSeen = true;
 
           if (event.type === "snapshot" || (event.type === "run" && !event.running))
-            void queryClient.invalidateQueries({ queryKey: [{ _id: "listArtifacts", path: { botId } }] });
+            void queryClient.invalidateQueries({ queryKey: [{ _id: "listArtifacts", query: { botId } }] });
           setState((previous) => applySessionEvent(previous, event));
 
           if (event.type === "snapshot")

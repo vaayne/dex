@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"uuid"
 
 	"github.com/recally-io/dex/apps/native/internal/bridge"
 	"github.com/recally-io/dex/internal/api"
@@ -181,15 +183,29 @@ func validArtifactName(name string) bool {
 		!strings.ContainsAny(name, "/\\") && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
-func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, name string) ([]byte, string, error) {
-	if !notificationSegment(botID) || !validArtifactName(name) {
-		return nil, "", artifact.ErrInvalidName
+// validArtifactVersion accepts a canonical Artifact ID and a Version number.
+func validArtifactVersion(id string, version int) bool {
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id && version > 0
+}
+
+// DownloadArtifact downloads the bytes of one fixed Version, or, with an empty artifactID, of the
+// old link of an upgraded file name. It returns the bytes, the type, and the file name.
+func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, artifactID string, version int, legacyName string) ([]byte, string, string, error) {
+	var path string
+	switch {
+	case artifactID != "" && validArtifactVersion(artifactID, version):
+		path = artifact.VersionURL(artifactID, version)
+	case artifactID == "" && notificationSegment(botID) && validArtifactName(legacyName):
+		path = botPath(botID) + "/artifacts/" + url.PathEscape(legacyName)
+	default:
+		return nil, "", "", artifact.ErrInvalidName
 	}
 	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
 	defer cancel()
-	req, err := a.request(ctx, http.MethodGet, botPath(botID)+"/artifacts/"+url.PathEscape(name), nil)
+	req, err := a.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	var resp *http.Response
 	if a.local != nil {
@@ -198,21 +214,26 @@ func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, name stri
 		resp, err = a.send(req, false)
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	defer resp.Body.Close()
 	if err := workspaceStatusError(resp); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, artifact.MaxSize+1))
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if len(data) > artifact.MaxSize {
-		return nil, "", errors.New("artifact exceeds the 20 MiB limit")
+		return nil, "", "", errors.New("artifact exceeds the 20 MiB limit")
 	}
 	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	return data, contentType, nil
+	_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
+	name := params["filename"]
+	if !validArtifactName(name) {
+		name = cmp.Or(legacyName, "artifact")
+	}
+	return data, contentType, name, nil
 }
 
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {

@@ -12,7 +12,7 @@ import { listArtifactsOptions } from "../../api/generated/@tanstack/react-query.
 import type { Artifact } from "../../api/generated/types.gen";
 import { useBotId } from "../../lib/bot-scope";
 import { putSessionDraft } from "../../lib/session-draft";
-import { isNativeMac, postNativeHost } from "../../lib/native-host";
+import { handoffNativeArtifactLink, isNativeMac, postNativeHost } from "../../lib/native-host";
 import { getWorkspaceInfo } from "../workspace-settings";
 import { Markdown } from "./transcript";
 import { Button } from "../ui/button";
@@ -22,8 +22,8 @@ import { Modal } from "../dialog";
 import { Confirm } from "../confirm";
 import { Failure } from "../feedback";
 
-function reference(botId: string, item: Artifact) {
-  return `Continue editing the bot artifact ${item.name} at /api/bots/${encodeURIComponent(botId)}/artifacts/${encodeURIComponent(item.name)}. This file is in this bot's artifacts directory, not the workspace source.`;
+function reference(item: Artifact) {
+  return `Continue editing the artifact ${item.name} (ID ${item.id}, version ${item.version}). Copy it into your working directory with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`;
 }
 
 /** The Artifacts dialog. The parent mounts it to open it. */
@@ -31,26 +31,25 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [selectedName, setSelectedName] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string>();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState(false);
 
   const list = useQuery({
-    ...listArtifactsOptions({ path: { botId } }),
+    ...listArtifactsOptions({ query: { botId } }),
     // Files changed outside Dex have no stream hint. Fetch when the panel opens.
     staleTime: 0,
   });
 
-  const selected = list.data?.artifacts.find((item) => item.name === selectedName);
-  const path = (fileName: string) => ({ botId, artifactName: fileName });
+  const selected = list.data?.artifacts.find((item) => item.id === selectedId);
+  const path = (artifactId: string) => ({ artifactId });
   const refresh = () => queryClient.invalidateQueries({ queryKey: [{ _id: "listArtifacts" }] });
 
   const rename = useMutation({
-    mutationFn: ({ from, to }: { from: string; to: string }) =>
-      renameArtifact({ path: path(from), body: { name: to }, throwOnError: true }),
-    onSuccess: async ({ data }) => {
-      setSelectedName(data.name);
+    mutationFn: ({ id, to }: { id: string; to: string }) =>
+      renameArtifact({ path: path(id), body: { name: to }, throwOnError: true }),
+    onSuccess: async () => {
       setEditing(false);
       await refresh();
     },
@@ -58,25 +57,24 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
   });
 
   const remove = useMutation({
-    mutationFn: (fileName: string) => deleteArtifact({ path: path(fileName), throwOnError: true }),
+    mutationFn: (id: string) => deleteArtifact({ path: path(id), throwOnError: true }),
     onSuccess: async () => {
       setConfirm(false);
-      setSelectedName(undefined);
+      setSelectedId(undefined);
       await refresh();
     },
     onError: () => void refresh(),
   });
 
-  const url = selected
-    ? `/api/bots/${encodeURIComponent(botId)}/artifacts/${encodeURIComponent(selected.name)}`
-    : "";
+  // The Version URL always opens the same bytes, also after a rename or a later Version.
+  const url = selected?.url ?? "";
 
   const localMac = isNativeMac() && getWorkspaceInfo()?.isLocal;
-  const markdown = !!selected && /\.(md|mdown|markdown)$/i.test(selected.name);
-  const image = !!selected && /\.(png|jpe?g|gif|webp)$/i.test(selected.name);
+  const markdown = !!selected && /\.(md|mdown|markdown)$/i.test(selected.fileName);
+  const image = !!selected && /\.(png|jpe?g|gif|webp)$/i.test(selected.fileName);
 
   const content = useQuery({
-    queryKey: ["artifact-content", url, selected?.name, selected?.modifiedAt],
+    queryKey: ["artifact-content", url],
     enabled: markdown,
     queryFn: async () => {
       const response = await fetch(url);
@@ -106,7 +104,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
         });
       }
 
-      putSessionDraft(botId, target.id, reference(botId, item));
+      putSessionDraft(botId, target.id, reference(item));
       onClose();
 
       if (target.main) await navigate({ to: "/b/$botId", params: { botId } });
@@ -117,7 +115,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
   return (
     <Modal
       title="Artifacts"
-      description="Files in this bot’s artifacts directory. All sessions in this bot show the same files."
+      description="Files that this bot handed over. All sessions in this bot show the same list. Each publish adds a version."
       onClose={onClose}
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -135,16 +133,16 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
         <div className="flex flex-col gap-2" aria-label="Artifact files">
           {list.data.artifacts.map((item) => (
             <Button
-              key={item.name}
-              variant={selectedName === item.name ? "secondary" : "outline"}
+              key={item.id}
+              variant={selectedId === item.id ? "secondary" : "outline"}
               className="h-auto justify-start whitespace-normal text-left [overflow-wrap:anywhere]"
               onClick={() => {
-                setSelectedName(item.name);
+                setSelectedId(item.id);
                 setEditing(false);
                 continuation.reset();
               }}
             >
-              {item.name}
+              {item.name} <span className="text-muted-foreground">v{item.version}</span>
             </Button>
           ))}
         </div>
@@ -153,7 +151,14 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
         <div className="flex min-w-0 flex-col gap-3">
           <strong className="text-sm [overflow-wrap:anywhere]">{selected.name}</strong>
           <div className="flex flex-wrap items-center gap-2">
-            <a className="text-sm text-primary underline" href={url} download={selected.name}>
+            <a
+              className="text-sm text-primary underline"
+              href={url}
+              download={selected.fileName}
+              onClick={(event) => {
+                if (handoffNativeArtifactLink(url)) event.preventDefault();
+              }}
+            >
               Download
             </a>
             {localMac ? (
@@ -161,14 +166,26 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
                 <Button
                   size="xs"
                   variant="secondary"
-                  onClick={() => postNativeHost({ op: "quickLookArtifact", botId, name: selected.name })}
+                  onClick={() =>
+                    postNativeHost({
+                      op: "quickLookArtifact",
+                      artifactId: selected.id,
+                      version: selected.version,
+                    })
+                  }
                 >
                   Quick Look
                 </Button>
                 <Button
                   size="xs"
                   variant="secondary"
-                  onClick={() => postNativeHost({ op: "revealArtifact", botId, name: selected.name })}
+                  onClick={() =>
+                    postNativeHost({
+                      op: "revealArtifact",
+                      artifactId: selected.id,
+                      version: selected.version,
+                    })
+                  }
                 >
                   Reveal in Finder
                 </Button>
@@ -216,11 +233,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
               </div>
             )
           ) : image ? (
-            <img
-              className="max-h-96 max-w-full object-contain"
-              src={`${url}?v=${encodeURIComponent(selected.modifiedAt)}`}
-              alt={selected.name}
-            />
+            <img className="max-h-96 max-w-full object-contain" src={url} alt={selected.name} />
           ) : (
             <p className="text-sm text-muted-foreground">Download this file to open it.</p>
           )}
@@ -229,7 +242,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
       {selected && editing ? (
         <Modal
           title="Rename artifact"
-          description="Rename this bot file. Existing file names cannot be replaced."
+          description="Change the name of this artifact. Earlier links still open the same file."
           pending={rename.isPending}
           onClose={() => setEditing(false)}
           footer={
@@ -248,10 +261,10 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
             className="flex flex-col gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              rename.mutate({ from: selected.name, to: name });
+              rename.mutate({ id: selected.id, to: name });
             }}
           >
-            <Label htmlFor="artifact-name">File name</Label>
+            <Label htmlFor="artifact-name">Name</Label>
             <Input
               id="artifact-name"
               value={name}
@@ -268,12 +281,12 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
       {selected && confirm ? (
         <Confirm
           title="Delete artifact?"
-          description={`Delete “${selected.name}” from this bot’s artifacts directory? This action cannot be undone.`}
+          description={`Delete “${selected.name}” with all its versions? This action cannot be undone.`}
           confirmLabel="Delete artifact"
           pending={remove.isPending}
           error={remove.error}
           onCancel={() => setConfirm(false)}
-          onConfirm={() => remove.mutate(selected.name)}
+          onConfirm={() => remove.mutate(selected.id)}
         />
       ) : null}
     </Modal>

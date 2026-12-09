@@ -101,7 +101,7 @@ test.each(["/b/default", "/b/default/bot"])(
   },
 );
 
-test("an embedded Markdown artifact link sends the decoded file to native Save", () => {
+test("an embedded Markdown artifact link sends the Version or the decoded legacy file name to native Save", () => {
   vi.stubGlobal("navigator", { userAgent: agent });
   const postMessage = vi.fn();
   vi.stubGlobal("window", { webkit: { messageHandlers: { dexHost: { postMessage } } } });
@@ -109,8 +109,14 @@ test("an embedded Markdown artifact link sends the decoded file to native Save",
   expect(postMessage).toHaveBeenCalledWith(
     JSON.stringify({ op: "saveArtifact", botId: "default", name: "notes #1.txt" }),
   );
+  const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
+  expect(handoffNativeArtifactLink(`/api/artifacts/${id}/versions/2`)).toBe(true);
+  expect(postMessage).toHaveBeenCalledWith(
+    JSON.stringify({ op: "saveArtifact", artifactId: id, version: 2 }),
+  );
+  expect(handoffNativeArtifactLink(`/api/artifacts/${id}/versions/0`)).toBe(false);
   expect(handoffNativeArtifactLink("/api/bots/default/artifacts/%2E%2E")).toBe(false);
   expect(handoffNativeArtifactLink("/api/bots/default/artifacts/other%2Fnotes.txt")).toBe(false);
   expect(handoffNativeArtifactLink("https://outside.test/api/bots/default/artifacts/notes.txt")).toBe(false);
-  expect(postMessage).toHaveBeenCalledTimes(1);
+  expect(postMessage).toHaveBeenCalledTimes(2);
 });

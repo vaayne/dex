@@ -667,26 +667,25 @@ func TestUserSessionListCoversOneBotOrAllBots(t *testing.T) {
 	}
 }
 
-func TestUserChildLinksFilesInItsOwnBot(t *testing.T) {
+func TestUserChildPublishesFilesAndTheListNamesItsBot(t *testing.T) {
 	t.Parallel()
 	s := startBots(t)
 	writeFile(t, filepath.Join(s.dir, "agents", s.b.ID, "workspace", "report.markdown"), "# Report\n")
 	parent := s.session("default")
-	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Files", "message": `notify_user {"path":"report.markdown","publishOnly":true}`, "provider": "faux", "modelId": "tool"})
+	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Files", "message": `artifact_publish {"path":"report.markdown"}`, "provider": "faux", "modelId": "tool"})
 	waitResults(t, s.conn, parent.id, 1)
 	if got := listArtifacts(t, s.d, "default"); len(got) != 0 {
-		t.Fatalf("parent directory received child files: %+v", got)
+		t.Fatalf("the Bot filter shows files of the child Bot: %+v", got)
 	}
 	files := listArtifacts(t, s.d, s.b.ID)
-	if len(files) != 1 || files[0].Name != "report.markdown" {
+	if len(files) != 1 || files[0].Name != "report.markdown" || files[0].BotID != s.b.ID {
 		t.Fatalf("child bot files=%+v", files)
 	}
 	if _, body := readArtifact(t, s.d, s.b.ID, "report.markdown"); string(body) != "# Report\n" {
 		t.Fatalf("child file=%q", body)
 	}
-	url := artifactPath(s.b.ID, "report.markdown")
-	s.d.watchPath(t, fmt.Sprintf("/api/bots/%s/sessions/%s/events", s.b.ID, child.ID)).until(t, "child returns actual bot URL", answeredWith(url))
-	s.d.must(t, http.MethodGet, artifactPath("default", "report.markdown"), nil, nil, http.StatusNotFound)
+	s.d.watchPath(t, fmt.Sprintf("/api/bots/%s/sessions/%s/events", s.b.ID, child.ID)).until(t, "child returns actual bot Version URL", answeredWith(files[0].URL))
+	s.d.must(t, http.MethodGet, files[0].URL, nil, nil, http.StatusOK)
 }
 
 func TestUserChildUsesTargetBotRuntimeContext(t *testing.T) {

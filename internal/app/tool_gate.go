@@ -19,20 +19,17 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 	return func(ctx context.Context, call engine.GateCall) (string, error) {
 		var caller engine.TaskContext
 		if call.Tool == "notify_user" {
-			publishOnly, _ := call.Arguments["publishOnly"].(bool)
-			if !publishOnly {
-				var err error
-				caller, err = call.Context(ctx)
-				if err != nil {
-					return gateFailure(ctx, call, err)
-				}
-				reason, err := sessions().CheckNotifySend(ctx, caller)
-				if err != nil {
-					return gateFailure(ctx, call, err)
-				}
-				if reason != "" {
-					return reason, nil
-				}
+			var err error
+			caller, err = call.Context(ctx)
+			if err != nil {
+				return gateFailure(ctx, call, err)
+			}
+			reason, err := sessions().CheckNotifySend(ctx, caller)
+			if err != nil {
+				return gateFailure(ctx, call, err)
+			}
+			if reason != "" {
+				return reason, nil
 			}
 		}
 		decision, err := plugins().CheckTool(ctx, pluginhost.ToolCheck{BotID: call.BotID(), Tool: call.Tool, Arguments: call.Arguments, Nested: call.Nested})

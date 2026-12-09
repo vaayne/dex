@@ -1260,20 +1260,37 @@ func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
 	return files
 }
 
-// ReadWorkspaceFile reads up to maxBytes of a workspace-relative regular non-symlink file in the
-// environment of the calling session.
-func (a *Bots) ReadWorkspaceFile(ctx context.Context, caller TaskContext, relPath string, maxBytes int64) ([]byte, error) {
+// withToolWorkspace runs with the Runner and working directory of a tool call: the Bot Workspace,
+// or the project directory of the ACP grant, which the CLI selects independently of the Session.
+func (a *Bots) withToolWorkspace(ctx context.Context, caller TaskContext, run func(h runner.Handle, dir string) error) error {
+	if project, ok := AcpProjectForTool(ctx); ok {
+		return a.withRunner(ctx, caller.BotID, project.RunnerID, func(h runner.Handle) error { return run(h, project.Cwd) })
+	}
 	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})
 	if err != nil {
-		return nil, err
+		return err
 	}
+	return a.withRunner(ctx, caller.BotID, runnerID, func(h runner.Handle) error { return run(h, h.Workspace()) })
+}
+
+// ReadWorkspaceFile reads up to maxBytes of a regular non-symlink file of the working directory of
+// the calling session, in its execution environment.
+func (a *Bots) ReadWorkspaceFile(ctx context.Context, caller TaskContext, relPath string, maxBytes int64) ([]byte, error) {
 	var data []byte
-	err = a.withRunner(ctx, caller.BotID, runnerID, func(h runner.Handle) error {
+	err := a.withToolWorkspace(ctx, caller, func(h runner.Handle, dir string) error {
 		var readErr error
-		data, readErr = runner.ReadWorkspaceFile(ctx, h, relPath, maxBytes)
+		data, readErr = runner.ReadFileIn(ctx, h, dir, relPath, maxBytes)
 		return readErr
 	})
 	return data, err
+}
+
+// StageAttachment copies an Upload of the Bot into the working directory of the calling session. It
+// does nothing where that directory is already the Bot Workspace on the control host.
+func (a *Bots) StageAttachment(ctx context.Context, caller TaskContext, attachment Attachment) error {
+	return a.withToolWorkspace(ctx, caller, func(h runner.Handle, dir string) error {
+		return a.stageAttachments(ctx, caller.BotID, h, dir, []Attachment{attachment})
+	})
 }
 
 // ResolveProjectPath validates and normalizes a project path inside an execution environment of

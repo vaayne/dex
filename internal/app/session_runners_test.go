@@ -78,8 +78,17 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	if out := taskTool(t, d, remote, "write", map[string]any{"path": "report.md", "content": "# Remote\n"}); strings.HasPrefix(out, "tool error:") {
 		t.Fatalf("remote write=%q", out)
 	}
-	if delivered := deliverArtifact(t, d, remote, "report.md"); delivered.Name != "report.md" {
+	delivered := deliverArtifact(t, d, remote, "report.md")
+	if delivered.Name != "report.md" {
 		t.Fatalf("delivered=%+v", delivered)
+	}
+	// And artifact_get stages a Version into the workspace of that host.
+	var copied struct {
+		Path string `json:"path"`
+	}
+	decodeTool(t, taskTool(t, d, remote, "artifact_get", map[string]any{"id": delivered.ID}), &copied)
+	if out := taskTool(t, d, remote, "read", map[string]any{"path": copied.Path}); !strings.Contains(out, "# Remote") {
+		t.Fatalf("remote copy %q = %q", copied.Path, out)
 	}
 	if _, body := readArtifact(t, d, "default", "report.md"); string(body) != "# Remote\n" {
 		t.Fatalf("artifact=%q", body)
@@ -102,6 +111,11 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	}
 
 	assertVaultCommand(t, d, fresh)
+	// The same Artifact Version can be copied to a different Runner in a new Session.
+	decodeTool(t, taskTool(t, d, fresh, "artifact_get", map[string]any{"id": delivered.ID}), &copied)
+	if out := taskTool(t, d, fresh, "read", map[string]any{"path": copied.Path}); !strings.Contains(out, "# Remote") {
+		t.Fatalf("sandbox copy %q = %q", copied.Path, out)
+	}
 
 	// Then skill discovery and synchronization use the sandbox, not the bot's local project.
 	d.must(t, http.MethodPut, sessionPath(fresh, "settings"), map[string]string{"provider": "faux", "modelId": "section"}, nil)

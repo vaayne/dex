@@ -6,7 +6,7 @@ func TestUserChannelAttachmentContentWorksWithoutRunningBot(t *testing.T) {
 	t.Parallel()
 	// Given only an authorized peer key and published artifact metadata.
 	const text = "Report ready"
-	const url = "/api/bots/default/artifacts/report.txt"
+	const url = "/api/artifacts/01a25993-39fb-78bc-90e8-d4aa3ab44bdc/versions/1"
 	const reference = "Open Dex and select Artifacts to download the file.\nDex reference: " + url + "\n\n" + text
 
 	// When the app selects the notice content with no channel runtime.

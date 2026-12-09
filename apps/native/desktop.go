@@ -108,7 +108,7 @@ func openDesktopArtifact(cx *core.Scope, target string, local *localWorkspace, m
 	if dir == "" {
 		return
 	}
-	path, err := artifact.ResolveLocalFile(dir, msg.BotID, msg.Name)
+	path, err := artifact.ResolveLocalFile(dir, msg.ArtifactID, msg.Version)
 	if err != nil {
 		return
 	}

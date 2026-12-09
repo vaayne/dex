@@ -79,11 +79,10 @@ func TestUserTelegramMediaRetryUsesQueuedBytesAfterRestart(t *testing.T) {
 	_ = nextTelegramMedia(t, f.mediaAttempts)
 	_ = f.next(t)
 	// When the user renames and deletes the artifact, then puts different bytes at its old name.
-	d.must(t, http.MethodPatch, artifactPath("default", "report.txt"), map[string]string{"name": "moved.txt"}, nil)
-	d.must(t, http.MethodDelete, artifactPath("default", "moved.txt"), nil, nil)
-	if err := os.WriteFile(filepath.Join(data, "agents", "default", "artifacts", "report.txt"), []byte("replacement"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	id := artifactNamed(t, d, "default", "report.txt").ID
+	d.must(t, http.MethodPatch, artifactPath(id), map[string]string{"name": "moved.txt"}, nil)
+	d.must(t, http.MethodDelete, artifactPath(id), nil, nil)
+	telegramSource(t, data, "report.txt", []byte("replacement"))
 	d.stop()
 	f.failMedia.Store(false)
 	startDex(t, data, f.srv.URL)

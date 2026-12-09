@@ -62,11 +62,11 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 		case <-tick:
 		}
 	}
-	if !strings.Contains(body, "[Download artifact](</api/bots/default/artifacts/report.txt>)") || !strings.Contains(body, "Ready") {
+	if !strings.Contains(body, "[Download artifact](</api/artifacts/") || !strings.Contains(body, "/versions/1>)") || !strings.Contains(body, "Ready") {
 		t.Fatalf("Web notice = %q", body)
 	}
-	file := filepath.Join(botDir, "artifacts", "report.txt")
-	if err := os.Remove(file); err != nil {
+	file := filepath.Join(filepath.Dir(filepath.Dir(botDir)), "artifacts")
+	if err := os.RemoveAll(file); err != nil {
 		t.Fatal(err)
 	}
 	conv, err := sqlc.New(a.db).GetSession(ctx, id)
@@ -75,12 +75,12 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 	}
 
 	// When the same durable operation replays after the user deletes its artifact.
-	got, err := sessions.ToolNotifyUser(ctx, engine.TaskContext{
+	got, err := sessions.ToolNotify(ctx, engine.TaskContext{
 		BotID: DefaultBotID, ConversationID: conv.ExecutionID.Int64,
 		SourceRequestID: requestID, Key: strings.TrimPrefix(receipt, "notify:"),
 	}, session.NotifyUserArgs{Content: "Ready", Path: "report.txt"})
-	if err != nil || got != receipt {
-		t.Fatalf("replay = %q, want %q: %v", got, receipt, err)
+	if err != nil || got.OutboxID != receipt || got.Artifact != nil {
+		t.Fatalf("replay = %+v, want %q without an artifact: %v", got, receipt, err)
 	}
 
 	// Then the first receipt stays valid, without a second copy or notice.

@@ -56,9 +56,11 @@ storage, and execution boundaries.
   It can wake its Session on exit or output. Session cancellation stops it.
   Main foreground Stop does not.
 - **Attachment**: A file or image the Owner sends to a Session.
-- **Artifact**: A Bot file published through `notify_user`. The Bot artifact
-  is editable through file operations. A queued channel delivery keeps its
-  own immutable byte snapshot.
+- **Artifact**: A stable, versioned file deliverable that Dex manages in one
+  place for all Bots. It has an ID, a name, and immutable numbered **Versions**.
+  Each Version records the Bot and Session that published it. `artifact_publish`
+  adds a Version, and `notify_user` with a file publishes one. A queued channel
+  delivery keeps its own immutable byte snapshot.
 
 ## Setup and connections
 

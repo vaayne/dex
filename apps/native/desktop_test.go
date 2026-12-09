@@ -3,8 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -298,30 +296,23 @@ func TestUserClosesQuickAskWithCommandWAndReopensIt(t *testing.T) {
 	app.Find("id:desktop-shell")
 }
 
-func desktopArtifactFixture(t *testing.T) (data, path string) {
+func desktopArtifactFixture(t *testing.T) (data, id, path string) {
 	t.Helper()
 	data = t.TempDir()
-	dir := filepath.Join(data, "agents", "default", "artifacts")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	path = filepath.Join(dir, "report.pdf")
-	if err := os.WriteFile(path, []byte("report"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	return data, path
+	id, path = writeVersionNote(t, data, "default", "report.pdf")
+	return data, id, path
 }
 
 func TestUserRevealsOnlyLocalMacArtifacts(t *testing.T) {
 	t.Parallel()
-	data, path := desktopArtifactFixture(t)
+	data, id, path := desktopArtifactFixture(t)
 	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
 		local := &localWorkspace{dataDir: data}
 		return ui.Button{Text: "Reveal", OnPress: func() {
-			msg := hostMessage{Op: "revealArtifact", BotID: "default", Name: "report.pdf"}
+			msg := hostMessage{Op: "revealArtifact", ArtifactID: id, Version: 1}
 			openDesktopArtifact(cx, "https://other.example", local, msg)
 			openDesktopArtifact(cx, localWorkspaceTarget, local, msg)
-			msg.Name = "../report.pdf"
+			msg.ArtifactID = "../" + id
 			openDesktopArtifact(cx, localWorkspaceTarget, local, msg)
 		}}
 	})
@@ -333,7 +324,7 @@ func TestUserRevealsOnlyLocalMacArtifacts(t *testing.T) {
 
 func TestUserPreviewsOnlyLocalMacArtifactsWhenQuickLookIsAvailable(t *testing.T) {
 	t.Parallel()
-	data, path := desktopArtifactFixture(t)
+	data, id, path := desktopArtifactFixture(t)
 	root := core.NewRoot(core.RootOptions{})
 	t.Cleanup(root.Dispose)
 	tree := core.NewTree(root, core.ApproxTextEngine{})
@@ -347,7 +338,7 @@ func TestUserPreviewsOnlyLocalMacArtifactsWhenQuickLookIsAvailable(t *testing.T)
 	})
 	tree.Commit()
 	local := &localWorkspace{dataDir: data}
-	msg := hostMessage{Op: "quickLookArtifact", BotID: "default", Name: "report.pdf"}
+	msg := hostMessage{Op: "quickLookArtifact", ArtifactID: id, Version: 1}
 	openDesktopArtifact(view, localWorkspaceTarget, local, msg)
 	if batch := tree.Commit(); batch != nil {
 		for _, item := range batch.Items {

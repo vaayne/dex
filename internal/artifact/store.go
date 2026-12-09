@@ -1,59 +1,138 @@
-// Package artifact manages regular files in each bot's artifacts directory.
+// Package artifact stores immutable Versions of the files that Bots hand to the Owner.
+//
+// The directory <data dir>/artifacts is the only record, for all Bots. Every access goes through
+// one os.Root, so no path or symlink leaves it. This package owns the layout:
+//
+//	<artifact id>/artifact.json      name, legacyName
+//	<artifact id>/<n>/meta.json      the Version metadata, with the Bot and Session that published it
+//	<artifact id>/<n>/file/<name>    the bytes
+//	.staging/                        every change is built here and committed with one rename
+//
+// List and lookup scan the meta.json files. If the scan is slow at tens of thousands of Versions,
+// add a read-only index. The directory stays the source of truth.
 package artifact
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
+	"mime"
+	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 	"unicode"
+	"uuid"
 
-	"github.com/recally-io/dex/internal/bot"
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/engine"
 )
 
-const MaxSize = 20 << 20
+const (
+	MaxSize     = 20 << 20
+	dirName     = "artifacts"
+	stagingName = ".staging"
+)
 
 var (
 	ErrInvalidName = errors.New("invalid artifact name")
-	ErrConflict    = errors.New("artifact file name already exists")
+	ErrNotFound    = errors.New("artifact not found")
 )
 
-type Delivery struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	URL  string `json:"url"`
+// Version is one immutable publish. Number starts at 1.
+type Version struct {
+	Number    int       `json:"-"`
+	FileName  string    `json:"fileName"`
+	Size      int64     `json:"size"`
+	MimeType  string    `json:"mimeType"`
+	BotID     string    `json:"botId"`
+	SessionID int64     `json:"sessionId"`
+	RequestID string    `json:"requestId"`
+	Source    string    `json:"sourcePath"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
-type Info struct {
+// Artifact is a stable ID and a label for a group of Versions. Versions are in ascending order.
+type Artifact struct {
+	ID         string
 	Name       string
-	Size       int64
-	ModifiedAt string
+	LegacyName string
+	Versions   []Version
 }
 
-// WorkspaceReader reads up to maxBytes of a workspace-relative regular non-symlink file in the
-// execution environment of the calling session.
+// Latest returns the newest Version.
+func (a Artifact) Latest() Version { return a.Versions[len(a.Versions)-1] }
+
+// CreatedAt is the time of the first Version.
+func (a Artifact) CreatedAt() time.Time { return a.Versions[0].CreatedAt }
+
+// Published is the result of a publish. Body is the same bytes that the Version stores.
+type Published struct {
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	URL      string `json:"url"`
+	Body     []byte `json:"-"`
+	FileName string `json:"-"`
+}
+
+// PublishArgs selects the workspace file and, optionally, the Artifact that gets the Version.
+type PublishArgs struct {
+	Path       string
+	ArtifactID string
+}
+
+// Filter narrows List to Artifacts that have a Version from the Bot or Session. A zero field does
+// not filter.
+type Filter struct {
+	BotID     string
+	SessionID int64
+	Limit     int
+}
+
+type record struct {
+	Name       string `json:"name"`
+	LegacyName string `json:"legacyName,omitempty"`
+}
+
+// WorkspaceReader reads up to maxBytes of a regular non-symlink file of the working directory of the
+// calling session, in its execution environment.
 type WorkspaceReader func(ctx context.Context, caller engine.TaskContext, relPath string, maxBytes int64) ([]byte, error)
 
-// Service has no artifact index. The mutex only orders concurrent file mutations.
 type Service struct {
 	Changes *change.Broker // Set before use.
 
 	dataDir       string
 	readWorkspace WorkspaceReader
-	mu            sync.Mutex
+	root          *os.Root   // <data dir>/artifacts. Start opens it.
+	mu            sync.Mutex // Orders Version numbers and every change of the directory.
 }
 
 func New(dataDir string, readWorkspace WorkspaceReader) *Service {
 	return &Service{dataDir: dataDir, readWorkspace: readWorkspace}
+}
+
+// VersionURL is the locator of one Version. It is not a credential.
+func VersionURL(id string, version int) string {
+	return "/api/artifacts/" + id + "/versions/" + strconv.Itoa(version)
+}
+
+// Only a UUID in its normal form names an Artifact.
+func checkID(id string) error {
+	if u, err := uuid.Parse(id); err != nil || u.String() != id {
+		return fmt.Errorf("%w: %q is not an Artifact ID", ErrNotFound, id)
+	}
+	return nil
 }
 
 func checkName(name string) error {
@@ -63,273 +142,181 @@ func checkName(name string) error {
 	return nil
 }
 
-func openDirectory(parent *os.Root, name string) (*os.Root, error) {
-	before, err := parent.Lstat(name)
+func readJSON(root *os.Root, name string, v any) error {
+	data, err := root.ReadFile(name)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !before.IsDir() {
-		return nil, errors.New("artifact directory must not be a symlink or file")
-	}
-	root, err := parent.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	after, err := root.Stat(".")
-	if err != nil || !os.SameFile(before, after) {
-		_ = root.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, errors.New("artifact directory changed while opening")
-	}
-	return root, nil
+	return json.Unmarshal(data, v)
 }
 
-func (s *Service) root(botID string, create bool) (*os.Root, error) {
-	home, err := os.OpenRoot(bot.Home(s.dataDir, botID))
+func (s *Service) writeJSON(name string, v any) error {
+	data, err := json.Marshal(v)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer home.Close()
-	if create {
-		if err := home.Mkdir("artifacts", 0700); err != nil && !os.IsExist(err) {
-			return nil, err
-		}
-	}
-	return openDirectory(home, "artifacts")
+	return s.root.WriteFile(name, data, 0o600)
 }
 
-func openFile(root *os.Root, name string) (*os.File, error) {
-	if err := checkName(name); err != nil {
-		return nil, err
-	}
-	before, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, fs.ErrNotExist
-	}
+// openRegular opens a file for a read that never blocks, and accepts only a regular file.
+func openRegular(root *os.Root, name string) (*os.File, error) {
 	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
-	after, err := f.Stat()
-	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		_ = f.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, fs.ErrNotExist
+		return nil, errors.Join(err, ErrNotFound)
 	}
 	return f, nil
 }
 
-// ResolveLocalFile checks an artifact before passing its path to a desktop service.
-func ResolveLocalFile(dataDir, botID, name string) (string, error) {
-	if err := checkName(botID); err != nil {
-		return "", err
+func mimeOf(name string, data []byte) string {
+	if t := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); t != "" {
+		return t
 	}
-	base, err := os.OpenRoot(dataDir)
-	if err != nil {
-		return "", err
-	}
-	defer base.Close()
-	agents, err := openDirectory(base, "agents")
-	if err != nil {
-		return "", err
-	}
-	defer agents.Close()
-	home, err := openDirectory(agents, botID)
-	if err != nil {
-		return "", err
-	}
-	defer home.Close()
-	root, err := openDirectory(home, "artifacts")
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	file, err := openFile(root, name)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	return filepath.Abs(filepath.Join(root.Name(), name))
+	return http.DetectContentType(data)
 }
 
-func fileInfo(name string, stat os.FileInfo) Info {
-	return Info{Name: name, Size: stat.Size(), ModifiedAt: stat.ModTime().UTC().Format(time.RFC3339Nano)}
+func versionDir(id string, n int) string { return path.Join(id, strconv.Itoa(n)) }
+
+// readVersion reads the metadata of one Version and nothing else of its Artifact.
+func readVersion(root *os.Root, id string, n int) (Version, error) {
+	var v Version
+	if err := checkID(id); err != nil || n < 1 {
+		return v, ErrNotFound
+	}
+	if err := readJSON(root, path.Join(versionDir(id, n), "meta.json"), &v); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = ErrNotFound
+		}
+		return v, err
+	}
+	v.Number = n
+	return v, checkName(v.FileName)
 }
 
-func (s *Service) List(botID string) ([]Info, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	root, err := s.root(botID, false)
-	if os.IsNotExist(err) {
-		return []Info{}, nil
+// openVersion opens the bytes of one Version. The caller closes the file.
+func openVersion(root *os.Root, id string, n int) (Version, *os.File, error) {
+	v, err := readVersion(root, id, n)
+	if err != nil {
+		return v, nil, err
 	}
+	f, err := openRegular(root, path.Join(versionDir(id, n), "file", v.FileName))
+	return v, f, err
+}
+
+// scan reads the Versions that match glob, grouped by Artifact ID, in ascending order. It keeps an
+// Artifact when keep is nil or accepts one of its Versions. A damaged or unknown entry is ignored.
+func (s *Service) scan(glob string, keep func(Version) bool) (map[string][]Version, error) {
+	files, err := fs.Glob(s.root.FS(), glob)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
-	entries, err := fs.ReadDir(root.FS(), ".")
-	if err != nil {
-		return nil, err
+	out, kept := map[string][]Version{}, map[string]bool{}
+	for _, name := range files {
+		id, num, _ := strings.Cut(path.Dir(name), "/")
+		n, err := strconv.Atoi(num)
+		if err != nil || strconv.Itoa(n) != num {
+			continue
+		}
+		v, err := readVersion(s.root, id, n)
+		if err != nil {
+			continue
+		}
+		out[id] = append(out[id], v)
+		kept[id] = kept[id] || keep == nil || keep(v)
 	}
-	out := make([]Info, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
+	for id, versions := range out {
+		if !kept[id] {
+			delete(out, id)
 			continue
 		}
-		f, err := openFile(root, entry.Name())
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		stat, err := f.Stat()
-		_ = f.Close()
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, fileInfo(entry.Name(), stat))
+		slices.SortFunc(versions, func(x, y Version) int { return x.Number - y.Number })
 	}
 	return out, nil
 }
 
-func (s *Service) Open(botID, name string) (Info, *os.File, error) {
-	root, err := s.root(botID, false)
+// List returns the Artifacts that match the filter, the most recently published first.
+func (s *Service) List(f Filter) ([]Artifact, error) {
+	groups, err := s.scan("*/*/meta.json", func(v Version) bool {
+		return (f.BotID == "" || v.BotID == f.BotID) && (f.SessionID == 0 || v.SessionID == f.SessionID)
+	})
 	if err != nil {
-		return Info{}, nil, err
+		return nil, err
 	}
-	defer root.Close()
-	f, err := openFile(root, name)
-	if err != nil {
-		return Info{}, nil, err
+	out := make([]Artifact, 0, len(groups))
+	for id, versions := range groups {
+		out = append(out, Artifact{ID: id, Versions: versions})
 	}
-	stat, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return Info{}, nil, err
+	slices.SortFunc(out, func(x, y Artifact) int {
+		return cmp.Or(y.Latest().CreatedAt.Compare(x.Latest().CreatedAt), cmp.Compare(y.ID, x.ID))
+	})
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
 	}
-	return fileInfo(name, stat), f, nil
+	for i := range out {
+		var rec record
+		// List does not take the mutex, so a Delete can remove an entry after the scan.
+		err := readJSON(s.root, path.Join(out[i].ID, "artifact.json"), &rec)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[i].Name = rec.Name
+	}
+	return slices.DeleteFunc(out, func(a Artifact) bool { return a.Name == "" }), nil
 }
 
-func (s *Service) Rename(botID, old, name string) (Info, error) {
-	if err := checkName(name); err != nil {
-		return Info{}, err
+// Get returns one Artifact with all its Versions.
+func (s *Service) Get(id string) (Artifact, error) {
+	var rec record
+	if err := checkID(id); err != nil {
+		return Artifact{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	root, err := s.root(botID, false)
-	if err != nil {
-		return Info{}, err
+	groups, err := s.scan(id+"/*/meta.json", nil)
+	if err == nil {
+		err = readJSON(s.root, path.Join(id, "artifact.json"), &rec)
 	}
-	defer root.Close()
-	source, err := openFile(root, old)
-	if err != nil {
-		return Info{}, err
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && len(groups[id]) == 0) {
+		return Artifact{}, ErrNotFound
 	}
-	defer source.Close()
-	if old != name {
-		if _, err := root.Lstat(name); err == nil {
-			return Info{}, ErrConflict
-		} else if !os.IsNotExist(err) {
-			return Info{}, err
-		}
-		if err := root.Rename(old, name); err != nil {
-			return Info{}, err
-		}
-		s.Changes.Publish(change.TopicArtifacts)
-	}
-	stat, err := source.Stat()
-	if err != nil {
-		return Info{}, err
-	}
-	return fileInfo(name, stat), nil
+	return Artifact{ID: id, Name: rec.Name, LegacyName: rec.LegacyName, Versions: groups[id]}, err
 }
 
-func (s *Service) Delete(botID, name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	root, err := s.root(botID, false)
+// Open opens the bytes of one Version. The caller closes the file.
+func (s *Service) Open(id string, number int) (Version, *os.File, error) {
+	return openVersion(s.root, id, number)
+}
+
+// OpenLegacy opens version 1 of the Artifact that came from the old flat file of the Bot with this
+// name. It never follows a later Version. The Bot only keys the lookup, so an archived Bot works.
+func (s *Service) OpenLegacy(botID, name string) (Version, *os.File, error) {
+	index, err := s.legacyIndex()
 	if err != nil {
-		return err
+		return Version{}, nil, err
 	}
-	defer root.Close()
-	f, err := openFile(root, name)
+	id, ok := index[legacyKey{botID, name}]
+	if !ok {
+		return Version{}, nil, ErrNotFound
+	}
+	return s.Open(id, 1)
+}
+
+// ResolveLocalFile checks a Version before passing its path to a desktop service. It accepts no
+// host path, and the os.Root refuses a path or symlink that leaves the store.
+func ResolveLocalFile(dataDir, id string, number int) (string, error) {
+	root, err := os.OpenRoot(filepath.Join(dataDir, dirName))
 	if err != nil {
-		return err
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	v, f, err := openVersion(root, id, number)
+	if err != nil {
+		return "", err
 	}
 	_ = f.Close()
-	if err := root.Remove(name); err != nil {
-		return err
-	}
-	s.Changes.Publish(change.TopicArtifacts)
-	return nil
-}
-
-// Deliver copies a workspace file under its actual name. Existing names are conflicts.
-func (s *Service) Deliver(ctx context.Context, caller engine.TaskContext, path string) (Delivery, error) {
-	result, _, err := s.DeliverSnapshot(ctx, caller, path)
-	return result, err
-}
-
-// DeliverSnapshot returns the same bytes that it publishes. A caller can queue those bytes
-// even if the Web API renames or deletes the artifact before the enqueue commits.
-func (s *Service) DeliverSnapshot(ctx context.Context, caller engine.TaskContext, path string) (Delivery, []byte, error) {
-	if !filepath.IsLocal(path) || path == "." {
-		return Delivery{}, nil, ErrInvalidName
-	}
-	name := filepath.Base(path)
-	if err := checkName(name); err != nil {
-		return Delivery{}, nil, err
-	}
-	s.mu.Lock()
-	reader := s.readWorkspace
-	s.mu.Unlock()
-	if reader == nil {
-		return Delivery{}, nil, errors.New("workspace reader is not configured")
-	}
-	data, err := reader(ctx, caller, path, MaxSize)
-	if err != nil {
-		return Delivery{}, nil, err
-	}
-	if len(data) > MaxSize {
-		return Delivery{}, nil, errors.New("deliver a regular file of at most 20 MiB")
-	}
-	result, err := s.storeDeliveredBytes(caller.BotID, name, data)
-	return result, data, err
-}
-
-func (s *Service) storeDeliveredBytes(botID, name string, data []byte) (Delivery, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	root, err := s.root(botID, true)
-	if err != nil {
-		return Delivery{}, err
-	}
-	defer root.Close()
-	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if os.IsExist(err) {
-		return Delivery{}, ErrConflict
-	}
-	if err != nil {
-		return Delivery{}, err
-	}
-	_, writeErr := out.Write(data)
-	closeErr := out.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		_ = root.Remove(name)
-		return Delivery{}, err
-	}
-	s.Changes.Publish(change.TopicArtifacts)
-	return Delivery{
-		Name: name,
-		Size: int64(len(data)),
-		URL:  "/api/bots/" + url.PathEscape(botID) + "/artifacts/" + url.PathEscape(name),
-	}, nil
+	return filepath.Abs(filepath.Join(root.Name(), versionDir(id, number), "file", v.FileName))
 }

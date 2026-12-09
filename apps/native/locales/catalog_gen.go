@@ -208,6 +208,10 @@ const (
 	textRevealFile
 	textSaveArtifact
 	textArtifactSaveFailed
+	textRenameArtifact
+	textArtifactName
+	textDeleteArtifact
+	textDeleteArtifactConfirm
 	numTexts
 )
 
@@ -359,6 +363,10 @@ var keyOfText = [numTexts]string{
 	"revealFile",
 	"saveArtifact",
 	"artifactSaveFailed",
+	"renameArtifact",
+	"artifactName",
+	"deleteArtifact",
+	"deleteArtifactConfirm",
 }
 
 // textsEn are the messages without arguments in en.
@@ -507,7 +515,11 @@ var textsEn = i18n.NewTexts(""+
 	"Quick Look"+
 	"Reveal in Finder"+
 	"Save"+
-	"Could not save artifact",
+	"Could not save artifact"+
+	"Rename artifact"+
+	"Artifact name"+
+	"Delete artifact"+
+	"Delete this artifact and all its versions?",
 	[]uint16{
 		3,
 		4,
@@ -654,6 +666,10 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		4,
 		23,
+		15,
+		13,
+		15,
+		42,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1804,3 +1820,31 @@ func ArtifactSaveFailed(cx *core.Scope) string { return For(cx).ArtifactSaveFail
 
 // ArtifactSaveFailed is the package's ArtifactSaveFailed in the language of msgs.
 func (msgs Messages) ArtifactSaveFailed() string { return msgs.text(textArtifactSaveFailed) }
+
+// RenameArtifact says "Rename artifact"
+// in the language the app shows under cx.
+func RenameArtifact(cx *core.Scope) string { return For(cx).RenameArtifact() }
+
+// RenameArtifact is the package's RenameArtifact in the language of msgs.
+func (msgs Messages) RenameArtifact() string { return msgs.text(textRenameArtifact) }
+
+// ArtifactName says "Artifact name"
+// in the language the app shows under cx.
+func ArtifactName(cx *core.Scope) string { return For(cx).ArtifactName() }
+
+// ArtifactName is the package's ArtifactName in the language of msgs.
+func (msgs Messages) ArtifactName() string { return msgs.text(textArtifactName) }
+
+// DeleteArtifact says "Delete artifact"
+// in the language the app shows under cx.
+func DeleteArtifact(cx *core.Scope) string { return For(cx).DeleteArtifact() }
+
+// DeleteArtifact is the package's DeleteArtifact in the language of msgs.
+func (msgs Messages) DeleteArtifact() string { return msgs.text(textDeleteArtifact) }
+
+// DeleteArtifactConfirm says "Delete this artifact and all its versions?"
+// in the language the app shows under cx.
+func DeleteArtifactConfirm(cx *core.Scope) string { return For(cx).DeleteArtifactConfirm() }
+
+// DeleteArtifactConfirm is the package's DeleteArtifactConfirm in the language of msgs.
+func (msgs Messages) DeleteArtifactConfirm() string { return msgs.text(textDeleteArtifactConfirm) }

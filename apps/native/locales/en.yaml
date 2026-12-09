@@ -146,3 +146,7 @@ quickLook: Quick Look
 revealFile: Reveal in Finder
 saveArtifact: Save
 artifactSaveFailed: Could not save artifact
+renameArtifact: Rename artifact
+artifactName: Artifact name
+deleteArtifact: Delete artifact
+deleteArtifactConfirm: Delete this artifact and all its versions?

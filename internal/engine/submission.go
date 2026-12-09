@@ -266,7 +266,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 				return "", err
 			}
 			inputDirectory = target.Handle.Workspace()
-			if err := a.stageAttachments(ctx, ref.BotID, target.Handle, input.Attachments); err != nil {
+			if err := a.stageAttachments(ctx, ref.BotID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
 				return "", err
 			}
 		}
@@ -310,12 +310,13 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 	if h == nil {
 		return "", nil
 	}
-	return h.Workspace(), a.stageAttachments(ctx, ref.BotID, h, input.Attachments)
+	return h.Workspace(), a.stageAttachments(ctx, ref.BotID, h, h.Workspace(), input.Attachments)
 }
 
-// stageAttachments copies uploads to the workspace of a remote Runner.
-func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Handle, attachments []Attachment) error {
-	if h.Kind() == runner.KindLocal || len(attachments) == 0 {
+// stageAttachments copies uploads into dir, a working directory of the Runner, unless dir is the Bot
+// Workspace on the control host.
+func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Handle, dir string, attachments []Attachment) error {
+	if (h.Kind() == runner.KindLocal && dir == h.Workspace()) || len(attachments) == 0 {
 		return nil
 	}
 	remoteEnv, err := h.Env(ctx, h.Workspace(), nil)
@@ -328,7 +329,7 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 		if h.Kind() == runner.KindRunner && attachment.Size > outbound.MaxFileBytes {
 			return fmt.Errorf("%w: %s is too large for a Machine (limit 16 MiB)", ErrInvalidInput, attachment.Name)
 		}
-		if err := runner.StageUpload(ctx, remoteEnv, localWorkspace, h.Workspace(), attachment.Path); err != nil {
+		if err := runner.StageUpload(ctx, remoteEnv, localWorkspace, dir, attachment.Path); err != nil {
 			return err
 		}
 	}

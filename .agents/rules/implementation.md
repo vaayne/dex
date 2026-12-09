@@ -31,7 +31,7 @@ The server and native app share the root `go.mod`. The root
 | `internal/channel/feishu`    | Feishu/Lark settings, registration, pairing, events, cards, and media adaptation    |
 | `internal/channel/wechat`    | WeChat settings, QR login, polling, protocol, and media adaptation                  |
 | `internal/upload`            | Upload validation, file storage, and bot-scoped paths                               |
-| `internal/artifact`          | Bot artifact store and the `deliver_file` tool                                      |
+| `internal/artifact`          | Global Artifact store: Versions, publish, upgrade                                   |
 | `internal/host/loginenv`     | Login shell environment for host commands                                           |
 | `internal/host/service`      | Per-user launchd/systemd definitions, commands, and readiness checks                |
 | `internal/host/sysops`       | In-process server operations: update coordination, restart, SQLite backups, logs    |

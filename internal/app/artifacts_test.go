@@ -12,15 +12,19 @@ import (
 )
 
 type deliveredArtifact struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	URL  string `json:"url"`
+	ID        string `json:"id"`
+	Version   int    `json:"version"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	URL       string `json:"url"`
+	BotID     string `json:"botId"`
+	SessionID int64  `json:"sessionId"`
 }
 
-func artifactPath(botID, name string) string {
-	if name == "" {
-		return "/api/bots/" + botID + "/artifacts"
-	}
+func artifactPath(id string) string { return "/api/artifacts/" + id }
+
+// legacyArtifactPath is the link that Dex shipped before Versions.
+func legacyArtifactPath(botID, name string) string {
 	return "/api/bots/" + botID + "/artifacts/" + url.PathEscape(name)
 }
 
@@ -29,17 +33,36 @@ func listArtifacts(t *testing.T, d *dex, botID string) []deliveredArtifact {
 	var out struct {
 		Artifacts []deliveredArtifact `json:"artifacts"`
 	}
-	d.must(t, http.MethodGet, artifactPath(botID, ""), nil, &out)
+	d.must(t, http.MethodGet, "/api/artifacts?botId="+url.QueryEscape(botID), nil, &out)
 	return out.Artifacts
+}
+
+// artifactNamed returns the Artifact of a Bot with this label.
+func artifactNamed(t *testing.T, d *dex, botID, name string) deliveredArtifact {
+	t.Helper()
+	for _, item := range listArtifacts(t, d, botID) {
+		if item.Name == name {
+			return item
+		}
+	}
+	t.Fatalf("bot %s has no artifact %q: %+v", botID, name, listArtifacts(t, d, botID))
+	return deliveredArtifact{}
 }
 
 func readArtifact(t *testing.T, d *dex, botID, name string) (http.Header, []byte) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+artifactPath(botID, name), nil)
+	return readArtifactURL(t, d, artifactNamed(t, d, botID, name).URL)
+}
+
+func readArtifactURL(t *testing.T, d *dex, path string) (http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := d.srv.Client().Do(req)
+	client := *d.srv.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +76,7 @@ func readArtifact(t *testing.T, d *dex, botID, name string) (http.Header, []byte
 
 func deliverArtifact(t *testing.T, d *dex, sessionID int64, path string) deliveredArtifact {
 	t.Helper()
-	answer := taskTool(t, d, sessionID, "notify_user", map[string]any{"path": path, "publishOnly": true})
+	answer := taskTool(t, d, sessionID, "artifact_publish", map[string]any{"path": path})
 	var out deliveredArtifact
 	if !strings.HasPrefix(answer, "tool: ") {
 		t.Fatalf("delivery: %s", answer)
@@ -64,9 +87,9 @@ func deliverArtifact(t *testing.T, d *dex, sessionID int64, path string) deliver
 	return out
 }
 
-func TestUserManagesBotArtifactDirectory(t *testing.T) {
+func TestUserManagesArtifactVersions(t *testing.T) {
 	t.Parallel()
-	// Given a bot with a workspace source and its own artifacts directory.
+	// Given a bot with a workspace source.
 	data := t.TempDir()
 	d := startDex(t, data, "")
 	session := d.newSession(t).ID
@@ -80,62 +103,34 @@ func TestUserManagesBotArtifactDirectory(t *testing.T) {
 	if answer := taskTool(t, d, session, "deliver_file", map[string]string{"path": "report.md"}); !strings.Contains(answer, "not available") {
 		t.Fatalf("legacy tool is available on a new turn: %q", answer)
 	}
-	item := deliverArtifact(t, d, session, "report.md")
-	file := filepath.Join(data, "agents", "default", "artifacts", "report.md")
-	if _, err := os.Stat(file); err != nil {
-		t.Fatalf("delivery must create the named bot file: %v", err)
-	}
-	if item.URL != "/api/bots/default/artifacts/report.md" {
-		t.Fatalf("file URL=%q", item.URL)
-	}
+	// When one Session publishes the same workspace path twice and the Owner renames it.
+	first := deliverArtifact(t, d, session, "report.md")
 	if err := os.WriteFile(source, []byte("source changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if headers, body := readArtifact(t, d, "default", "report.md"); string(body) != "# Original\n" || headers.Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(headers.Get("Content-Disposition"), "report.md") {
-		t.Fatalf("copied bytes=%q", body)
+	second := deliverArtifact(t, d, session, "report.md")
+	if first.ID == "" || first.ID != second.ID || first.Version != 1 || second.Version != 2 {
+		t.Fatalf("first=%+v second=%+v", first, second)
 	}
-	// When the bot repeats a delivery, it gets an explicit conflict instead of replacing a file.
-	if answer := taskTool(t, d, session, "notify_user", map[string]any{"path": "report.md", "publishOnly": true}); !strings.Contains(answer, "artifact file name already exists") {
-		t.Fatalf("publish should fail with a name conflict: %q", answer)
-	}
-	if _, body := readArtifact(t, d, "default", "report.md"); string(body) != "# Original\n" {
-		t.Fatalf("replaced bytes=%q", body)
-	}
-	d.must(t, http.MethodPatch, artifactPath("default", "report.md"), map[string]string{"name": "renamed.md"}, nil)
-	renamed := filepath.Join(filepath.Dir(file), "renamed.md")
-	if _, err := os.Stat(renamed); err != nil {
-		t.Fatal(err)
-	}
-	// External directory entries, names, and sizes are the complete list, without registration.
-	external := filepath.Join(filepath.Dir(file), "external.md")
-	if err := os.Rename(renamed, external); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(external, []byte("disk bytes"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	extra := filepath.Join(filepath.Dir(file), "extra.md")
-	if err := os.WriteFile(extra, []byte("extra"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	d.must(t, http.MethodPatch, artifactPath(first.ID), map[string]string{"name": "renamed.md"}, nil)
+
+	// Then the list shows the new label and both links still open their original bytes.
 	rows := listArtifacts(t, d, "default")
-	if len(rows) != 2 || rows[0].Name != "external.md" || rows[0].Size != 10 {
-		t.Fatalf("directory=%+v", rows)
+	if len(rows) != 1 || rows[0].ID != first.ID || rows[0].Name != "renamed.md" || rows[0].Version != 2 {
+		t.Fatalf("list=%+v", rows)
 	}
-	d.must(t, http.MethodPatch, artifactPath("default", "external.md"), map[string]string{"name": "extra.md"}, nil, http.StatusConflict)
-	if body, err := os.ReadFile(extra); err != nil || string(body) != "extra" {
-		t.Fatalf("rename replaced target=%q err=%v", body, err)
+	for path, want := range map[string]string{first.URL: "# Original\n", second.URL: "source changed"} {
+		headers, body := readArtifactURL(t, d, path)
+		if string(body) != want || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" {
+			t.Fatalf("%s: headers=%v body=%q", path, headers, body)
+		}
 	}
-	// Then delete removes just that physical file and keeps the workspace source.
-	d.must(t, http.MethodDelete, artifactPath("default", "external.md"), nil, nil)
-	if _, err := os.Stat(external); !os.IsNotExist(err) {
-		t.Fatalf("file remains: %v", err)
+	for _, name := range []string{"", "..", "../escape", `a\b`, "bad\nname", strings.Repeat("a", 256)} {
+		d.must(t, http.MethodPatch, artifactPath(first.ID), map[string]string{"name": name}, nil, http.StatusBadRequest)
 	}
+	d.must(t, http.MethodDelete, artifactPath(first.ID), nil, nil)
+	d.must(t, http.MethodGet, second.URL, nil, nil, http.StatusNotFound)
 	if body, err := os.ReadFile(source); err != nil || string(body) != "source changed" {
 		t.Fatalf("source=%q err=%v", body, err)
 	}
-	for _, name := range []string{"", "..", "../escape", `a\b`, "bad\nname", strings.Repeat("a", 256)} {
-		d.must(t, http.MethodPatch, artifactPath("default", "extra.md"), map[string]string{"name": name}, nil, http.StatusBadRequest)
-	}
-	d.must(t, http.MethodGet, artifactPath("unknown", "extra.md"), nil, nil, http.StatusNotFound)
 }

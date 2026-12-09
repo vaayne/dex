@@ -714,10 +714,49 @@ export type WithdrawnMessage = {
     attachments: Array<Attachment>;
 };
 
+/**
+ * An Artifact with its latest Version.
+ */
 export type Artifact = {
+    id: string;
     name: string;
+    /**
+     * The latest Version number.
+     */
+    version: number;
+    /**
+     * The path of the latest Version.
+     */
+    url: string;
     size: number;
+    fileName: string;
+    mimeType: string;
+    /**
+     * The Bot that published the latest Version.
+     */
+    botId: string;
+    /**
+     * The Session that published the latest Version.
+     */
+    sessionId: number;
+    createdAt: string;
+    /**
+     * When the latest Version was published.
+     */
     modifiedAt: string;
+};
+
+export type ArtifactVersion = {
+    version: number;
+    url: string;
+    size: number;
+    fileName: string;
+    mimeType: string;
+    botId: string;
+    sessionId: number;
+    requestId: string;
+    sourcePath: string;
+    createdAt: string;
 };
 
 export type Attachment = {
@@ -6159,18 +6198,21 @@ export type GetUploadResponse = GetUploadResponses[keyof GetUploadResponses];
 
 export type ListArtifactsData = {
     body?: never;
-    path: {
-        botId: string;
+    path?: never;
+    query?: {
+        /**
+         * Only Artifacts that this Bot published a Version of.
+         */
+        botId?: string;
+        /**
+         * Only Artifacts that this Session published a Version of.
+         */
+        sessionId?: number;
     };
-    query?: never;
-    url: '/api/bots/{botId}/artifacts';
+    url: '/api/artifacts';
 };
 
 export type ListArtifactsErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
     /**
      * The request failed.
      */
@@ -6181,7 +6223,7 @@ export type ListArtifactsError = ListArtifactsErrors[keyof ListArtifactsErrors];
 
 export type ListArtifactsResponses = {
     /**
-     * Current bot files.
+     * Artifacts.
      */
     200: {
         artifacts: Array<Artifact>;
@@ -6193,11 +6235,10 @@ export type ListArtifactsResponse = ListArtifactsResponses[keyof ListArtifactsRe
 export type DeleteArtifactData = {
     body?: never;
     path: {
-        botId: string;
-        artifactName: string;
+        artifactId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactName}';
+    url: '/api/artifacts/{artifactId}';
 };
 
 export type DeleteArtifactErrors = {
@@ -6215,55 +6256,22 @@ export type DeleteArtifactError = DeleteArtifactErrors[keyof DeleteArtifactError
 
 export type DeleteArtifactResponses = {
     /**
-     * File deleted.
+     * Artifact deleted.
      */
     200: Ok;
 };
 
 export type DeleteArtifactResponse = DeleteArtifactResponses[keyof DeleteArtifactResponses];
 
-export type GetArtifactData = {
-    body?: never;
-    path: {
-        botId: string;
-        artifactName: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactName}';
-};
-
-export type GetArtifactErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type GetArtifactError = GetArtifactErrors[keyof GetArtifactErrors];
-
-export type GetArtifactResponses = {
-    /**
-     * File bytes.
-     */
-    200: Blob | File;
-};
-
-export type GetArtifactResponse = GetArtifactResponses[keyof GetArtifactResponses];
-
 export type RenameArtifactData = {
     body: {
         name: string;
     };
     path: {
-        botId: string;
-        artifactName: string;
+        artifactId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactName}';
+    url: '/api/artifacts/{artifactId}';
 };
 
 export type RenameArtifactErrors = {
@@ -6285,12 +6293,115 @@ export type RenameArtifactError = RenameArtifactErrors[keyof RenameArtifactError
 
 export type RenameArtifactResponses = {
     /**
-     * Renamed file.
+     * Renamed Artifact.
      */
     200: Artifact;
 };
 
 export type RenameArtifactResponse = RenameArtifactResponses[keyof RenameArtifactResponses];
+
+export type ListArtifactVersionsData = {
+    body?: never;
+    path: {
+        artifactId: string;
+    };
+    query?: never;
+    url: '/api/artifacts/{artifactId}/versions';
+};
+
+export type ListArtifactVersionsErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListArtifactVersionsError = ListArtifactVersionsErrors[keyof ListArtifactVersionsErrors];
+
+export type ListArtifactVersionsResponses = {
+    /**
+     * Artifact metadata and Versions in ascending order.
+     */
+    200: {
+        artifact: Artifact;
+        versions: Array<ArtifactVersion>;
+    };
+};
+
+export type ListArtifactVersionsResponse = ListArtifactVersionsResponses[keyof ListArtifactVersionsResponses];
+
+export type GetArtifactVersionData = {
+    body?: never;
+    path: {
+        artifactId: string;
+        version: number;
+    };
+    query?: never;
+    url: '/api/artifacts/{artifactId}/versions/{version}';
+};
+
+export type GetArtifactVersionErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetArtifactVersionError = GetArtifactVersionErrors[keyof GetArtifactVersionErrors];
+
+export type GetArtifactVersionResponses = {
+    /**
+     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
+     *
+     */
+    200: Blob | File;
+};
+
+export type GetArtifactVersionResponse = GetArtifactVersionResponses[keyof GetArtifactVersionResponses];
+
+export type GetLegacyArtifactData = {
+    body?: never;
+    path: {
+        /**
+         * Only a lookup key. The link works after this Bot is archived.
+         */
+        botId: string;
+        artifactName: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/artifacts/{artifactName}';
+};
+
+export type GetLegacyArtifactErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetLegacyArtifactError = GetLegacyArtifactErrors[keyof GetLegacyArtifactErrors];
+
+export type GetLegacyArtifactResponses = {
+    /**
+     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
+     *
+     */
+    200: Blob | File;
+};
+
+export type GetLegacyArtifactResponse = GetLegacyArtifactResponses[keyof GetLegacyArtifactResponses];
 
 export type GetSharedIntegrationsData = {
     body?: never;

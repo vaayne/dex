@@ -58,7 +58,7 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 		handlers := Handlers{Sessions: Tools{
 			New: service.ToolSessionNew, Send: service.ToolSessionSend, Stop: service.ToolSessionStop, List: service.ToolSessionList,
 		}}
-		outbox := OutboxTools{NotifyUser: service.ToolNotifyUser, ReportParent: report}
+		outbox := OutboxTools{NotifyUser: service.ToolNotify, ReportParent: report}
 		return engine.ExtensionSet{
 			Before:   map[string][]*engine.Extension{"vault": {Extension(id, engine.AcpTools{}, handlers), ReadExtension(id, engine.AcpTools{}, handlers)}},
 			Optional: []*engine.Extension{OutboxExtension(id, outbox), ChildOutboxExtension(id, outbox), DreamMessageExtension(id, service.ToolReadDreamMessage)},
