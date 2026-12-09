@@ -62,10 +62,10 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 		case <-tick:
 		}
 	}
-	if !strings.Contains(body, "[Download artifact](</api/bots/default/artifacts/") || !strings.Contains(body, "/versions/1>)") || !strings.Contains(body, "Ready") {
+	if !strings.Contains(body, "[Download artifact](</api/artifacts/") || !strings.Contains(body, "/versions/1>)") || !strings.Contains(body, "Ready") {
 		t.Fatalf("Web notice = %q", body)
 	}
-	file := filepath.Join(botDir, "artifacts")
+	file := filepath.Join(filepath.Dir(filepath.Dir(botDir)), "artifacts")
 	if err := os.RemoveAll(file); err != nil {
 		t.Fatal(err)
 	}

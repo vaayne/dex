@@ -27,8 +27,8 @@ type HostMessage =
       body: string;
     }
   | { op: "haptic"; name: Haptic }
-  | { op: "revealArtifact" | "quickLookArtifact"; botId: string; artifactId: string; version: number }
-  | { op: "saveArtifact"; botId: string; artifactId: string; version: number }
+  | { op: "revealArtifact" | "quickLookArtifact"; artifactId: string; version: number }
+  | { op: "saveArtifact"; artifactId: string; version: number }
   | { op: "saveArtifact"; botId: string; name: string };
 
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
@@ -159,16 +159,15 @@ export function handoffNativeArtifactLink(href: string): boolean {
   if (!isEmbeddedNativeWeb()) return false;
 
   const version =
-    /^\/api\/bots\/([\w-]+)\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/versions\/([1-9]\d*)$/.exec(
+    /^\/api\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/versions\/([1-9]\d*)$/.exec(
       href,
     );
 
   if (version) {
     postNativeHost({
       op: "saveArtifact",
-      botId: version[1]!,
-      artifactId: version[2]!,
-      version: Number(version[3]),
+      artifactId: version[1]!,
+      version: Number(version[2]),
     });
 
     return true;

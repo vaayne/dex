@@ -174,7 +174,7 @@ func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing
 	}
 	run(`artifact_publish {"path":"routine.txt"}`)
 	published := artifactNamed(t, d, "default", "routine.txt")
-	run(`artifact_get {"ref":"` + published.URL + `"}`)
+	run(`artifact_get {"id":"` + published.ID + `"}`)
 	paths, err := filepath.Glob(filepath.Join(data, "agents", "default", "workspace", "uploads", "*", "routine.txt"))
 	if err != nil || len(paths) != 1 {
 		t.Fatalf("Automation copy: %v (%v)", paths, err)
@@ -202,7 +202,7 @@ func TestUserChildCanPublishFileButCannotNotify(t *testing.T) {
 	conn := sessionDB(t, d)
 	eventually(t, "parent receives artifact URL in child result", func() (bool, any) {
 		rows := resultRows(t, conn, parent)
-		return len(rows) == 1 && strings.Contains(rows[0].content, `/api/bots/default/artifacts/`) && strings.Contains(rows[0].content, `/versions/1`), rows
+		return len(rows) == 1 && strings.Contains(rows[0].content, `/api/artifacts/`) && strings.Contains(rows[0].content, `/versions/1`), rows
 	})
 
 	// Then a send attempt from a child fails without publishing that file or notifying Telegram.
@@ -218,7 +218,7 @@ func TestUserChildCanPublishFileButCannotNotify(t *testing.T) {
 		t.Fatalf("child sent notifications: %+v", got)
 	}
 	published := artifactNamed(t, d, "default", "child.txt")
-	spawnChild(t, d, parent, "Copy report", `artifact_get {"ref":"`+published.URL+`"}`, "tool")
+	spawnChild(t, d, parent, "Copy report", `artifact_get {"id":"`+published.ID+`"}`, "tool")
 	eventually(t, "parent receives the child's upload path", func() (bool, any) {
 		rows := resultRows(t, conn, parent)
 		return len(rows) == 3 && strings.Contains(rows[2].content, "uploads/"), rows

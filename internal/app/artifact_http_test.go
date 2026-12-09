@@ -8,45 +8,83 @@ import (
 	"testing"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/app"
 )
 
-func TestUserKeepsAnOldArtifactLinkAndAttachesItsOriginalVersion(t *testing.T) {
+func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
 	t.Parallel()
-	// Given a flat artifact from before the upgrade.
-	data := t.TempDir()
+	// Given a flat artifact of the Coder bot from before the upgrade.
+	s := startBots(t)
 	const name = "report #1.html"
 	const original = "<!doctype html><script>console.log('report')</script>"
-	writeFile(t, filepath.Join(data, "agents", "default", "artifacts", name), original)
-	d := startDex(t, data, "")
-	first := artifactNamed(t, d, "default", name)
-	idPath := artifactPath("default", first.ID)
+	s.d.stop()
+	writeFile(t, filepath.Join(s.dir, "agents", s.b.ID, "artifacts", name), original)
+	d := startDex(t, s.dir, "")
+	s = &bots{t: t, d: d, dir: s.dir, conn: taskResultDB(t, s.dir), b: s.b}
+	first := artifactNamed(t, d, s.b.ID, name)
+	idPath := artifactPath(first.ID)
+	if first.BotID != s.b.ID {
+		t.Fatalf("upgraded Artifact: %+v", first)
+	}
 
-	// When a Session adds a Version and the Owner renames the Artifact.
+	// When another Bot adds a Version in its Session and the Owner renames the Artifact.
 	sessionID := d.newSession(t).ID
-	telegramSource(t, data, "meta.json", []byte("new body"))
+	telegramSource(t, s.dir, "meta.json", []byte("new body"))
 	taskToolJSON(t, d, sessionID, "artifact_publish", map[string]any{"path": "meta.json", "artifactId": first.ID}, new(deliveredArtifact))
 	d.must(t, http.MethodPatch, idPath, map[string]string{"name": "Report"}, nil)
 	var result api.ListArtifactVersions200JSONResponse
 	d.must(t, http.MethodGet, idPath+"/versions", nil, &result)
-	if result.Artifact.Name != "Report" || result.Artifact.Version != 2 || len(result.Versions) != 2 || result.Versions[1].FileName != "meta.json" {
+	if result.Artifact.Name != "Report" || result.Artifact.Version != 2 || len(result.Versions) != 2 || result.Versions[1].FileName != "meta.json" ||
+		result.Versions[0].BotId != s.b.ID || result.Versions[1].BotId != "default" || result.Versions[1].SessionId != sessionID {
 		t.Fatalf("version history: %+v", result)
 	}
 	var filtered api.ListArtifacts200JSONResponse
-	d.must(t, http.MethodGet, fmt.Sprintf("%s?sessionId=%d", artifactPath("default", ""), sessionID), nil, &filtered)
+	d.must(t, http.MethodGet, fmt.Sprintf("/api/artifacts?botId=default&sessionId=%d", sessionID), nil, &filtered)
 	if len(filtered.Artifacts) != 1 || filtered.Artifacts[0].Id != first.ID {
 		t.Fatalf("session list: %+v", filtered)
 	}
+	d.must(t, http.MethodGet, idPath+"/versions/0", nil, nil, http.StatusNotFound)
 
-	// Then the old URL returns the original bytes, without a redirect or an HTML preview.
-	headers, body := readArtifactURL(t, d, artifactPath("default", name))
+	// Then the old URL returns the original bytes, without a redirect or an HTML preview, also after the Bot is archived.
+	legacy := legacyArtifactPath(s.b.ID, name)
+	archiveCoder(t, d)
+	d.must(t, http.MethodGet, "/api/bots/"+s.b.ID+"/sessions", nil, nil, http.StatusNotFound)
+	headers, body := readArtifactURL(t, d, legacy)
 	if string(body) != original || headers.Get("Content-Type") != "application/octet-stream" || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" {
 		t.Fatalf("legacy body: %q; headers: %v", body, headers)
 	}
-	// An attach request uses the same fixed Version and does not overwrite the workspace source.
-	var upload api.Attachment
-	d.must(t, http.MethodPost, first.URL+"/attach", nil, &upload, http.StatusCreated)
-	if body, err := os.ReadFile(filepath.Join(data, "agents", "default", "workspace", upload.Path)); err != nil || string(body) != original || upload.Name != name {
-		t.Fatalf("upload: %+v; body=%q; error=%v", upload, body, err)
+	// And the Artifacts of the archived Bot stay in the list.
+	if rows := listArtifacts(t, d, s.b.ID); len(rows) != 1 {
+		t.Fatalf("archived Bot Artifacts: %+v", rows)
 	}
-	d.must(t, http.MethodGet, idPath+"/versions/0", nil, nil, http.StatusNotFound)
+}
+
+func TestUserSeesNoArtifactsInANewStore(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	var empty api.ListArtifacts200JSONResponse
+	d.must(t, http.MethodGet, "/api/artifacts", nil, &empty)
+	if empty.Artifacts == nil || len(empty.Artifacts) != 0 {
+		t.Fatalf("new store list = %#v", empty)
+	}
+}
+
+func TestUserDoesNotStartWhenTheArtifactUpgradeFailsAndKeepsOldFiles(t *testing.T) {
+	t.Parallel()
+	// Given an old artifacts path that cannot be read as a directory, and an old file of another Bot.
+	data := t.TempDir()
+	writeFile(t, filepath.Join(data, "agents", "a-broken", "artifacts"), "not a directory")
+	writeFile(t, filepath.Join(data, "agents", "b-valid", "artifacts", "keep.md"), "keep")
+
+	// When Dex starts, the upgrade error stops it.
+	a, err := app.Start(t.Context(), app.Config{DataDir: data, Home: t.TempDir(), FakeModel: true})
+	if err == nil {
+		_ = a.Close()
+		t.Fatal("Dex started although the Artifact upgrade failed")
+	}
+
+	// Then the old file stays in place for the next start.
+	if body, err := os.ReadFile(filepath.Join(data, "agents", "b-valid", "artifacts", "keep.md")); err != nil || string(body) != "keep" {
+		t.Fatalf("old file = %q, %v", body, err)
+	}
 }

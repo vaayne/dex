@@ -137,7 +137,9 @@ This contract applies when the host adds `DexEmbedded/1` alongside
   configuration routes in the same canvas. Keep Web route query parameters.
 - Apply `dex-native-share` to the Main draft for its `botId`. Use the route
   Bot or `default` if the message has no Bot ID. Send `saveArtifact` with
-  the Artifact ID and Version for Version links in embedded Markdown. See the
+  the Artifact ID and Version for `/api/artifacts/{id}/versions/{n}` links in
+  embedded Markdown, and the Bot ID and file name for legacy
+  `/api/bots/{botId}/artifacts/{name}` links. See the
   [native route boundaries](../../docs/dev/native-client.md#native-first-boundaries).
 
 ## Components and theme

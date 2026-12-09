@@ -23,7 +23,7 @@ import { Confirm } from "../confirm";
 import { Failure } from "../feedback";
 
 function reference(item: Artifact) {
-  return `Continue editing the artifact ${item.name} (ID ${item.id}, version ${item.version}). Copy it into your workspace with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`;
+  return `Continue editing the artifact ${item.name} (ID ${item.id}, version ${item.version}). Copy it into your working directory with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`;
 }
 
 /** The Artifacts dialog. The parent mounts it to open it. */
@@ -37,13 +37,13 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
   const [confirm, setConfirm] = useState(false);
 
   const list = useQuery({
-    ...listArtifactsOptions({ path: { botId } }),
+    ...listArtifactsOptions({ query: { botId } }),
     // Files changed outside Dex have no stream hint. Fetch when the panel opens.
     staleTime: 0,
   });
 
   const selected = list.data?.artifacts.find((item) => item.id === selectedId);
-  const path = (artifactId: string) => ({ botId, artifactId });
+  const path = (artifactId: string) => ({ artifactId });
   const refresh = () => queryClient.invalidateQueries({ queryKey: [{ _id: "listArtifacts" }] });
 
   const rename = useMutation({
@@ -169,7 +169,6 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
                   onClick={() =>
                     postNativeHost({
                       op: "quickLookArtifact",
-                      botId,
                       artifactId: selected.id,
                       version: selected.version,
                     })
@@ -183,7 +182,6 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
                   onClick={() =>
                     postNativeHost({
                       op: "revealArtifact",
-                      botId,
                       artifactId: selected.id,
                       version: selected.version,
                     })

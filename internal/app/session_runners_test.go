@@ -86,7 +86,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	var copied struct {
 		Path string `json:"path"`
 	}
-	decodeTool(t, taskTool(t, d, remote, "artifact_get", map[string]any{"ref": delivered.ID}), &copied)
+	decodeTool(t, taskTool(t, d, remote, "artifact_get", map[string]any{"id": delivered.ID}), &copied)
 	if out := taskTool(t, d, remote, "read", map[string]any{"path": copied.Path}); !strings.Contains(out, "# Remote") {
 		t.Fatalf("remote copy %q = %q", copied.Path, out)
 	}
@@ -112,7 +112,7 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 
 	assertVaultCommand(t, d, fresh)
 	// The same Artifact Version can be copied to a different Runner in a new Session.
-	decodeTool(t, taskTool(t, d, fresh, "artifact_get", map[string]any{"ref": delivered.URL}), &copied)
+	decodeTool(t, taskTool(t, d, fresh, "artifact_get", map[string]any{"id": delivered.ID}), &copied)
 	if out := taskTool(t, d, fresh, "read", map[string]any{"path": copied.Path}); !strings.Contains(out, "# Remote") {
 		t.Fatalf("sandbox copy %q = %q", copied.Path, out)
 	}

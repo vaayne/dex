@@ -78,7 +78,7 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	}
 	published := deliverArtifact(t, d, session, "report.md")
 	want("artifacts")
-	d.must(t, http.MethodDelete, artifactPath("default", published.ID), nil, nil)
+	d.must(t, http.MethodDelete, artifactPath(published.ID), nil, nil)
 	want("artifacts")
 
 	// Then a reconnect gets a fresh ready frame without a replay cursor.

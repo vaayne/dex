@@ -27,7 +27,7 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	var id string
 	checked := make(chan bool, 1)
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id != "" && r.URL.Path == "/api/bots/default/artifacts/"+id+"/versions/1" {
+		if id != "" && r.URL.Path == "/api/artifacts/"+id+"/versions/1" {
 			checked <- r.Header.Get("Authorization") == "Bearer "+token && r.URL.RawQuery == ""
 		}
 		dex.Handler().ServeHTTP(w, r)
@@ -35,7 +35,7 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
 	client := &workspaceClient{origin: remote.URL, token: token}
 	var list api.ListArtifacts200JSONResponse
-	if err := client.doJSON(t.Context(), http.MethodGet, "/api/bots/default/artifacts", nil, &list); err != nil || len(list.Artifacts) != 1 {
+	if err := client.doJSON(t.Context(), http.MethodGet, "/api/artifacts?botId=default", nil, &list); err != nil || len(list.Artifacts) != 1 {
 		t.Fatalf("artifacts=%+v err=%v", list, err)
 	}
 	id = list.Artifacts[0].Id
@@ -104,14 +104,14 @@ func writeLegacyNote(t *testing.T, dir, bot, name, contents string) {
 func writeVersionNote(t *testing.T, dir, bot, name string) (id, path string) {
 	t.Helper()
 	id = uuid.NewV7().String()
-	root := filepath.Join(dir, "agents", bot, "artifacts", id)
+	root := filepath.Join(dir, "artifacts", id)
 	path = filepath.Join(root, "1", "file", name)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	meta := `{"fileName":` + strconv.Quote(name) + `,"size":1,"createdAt":"2026-01-02T03:04:05Z"}`
+	meta := `{"fileName":` + strconv.Quote(name) + `,"size":1,"botId":` + strconv.Quote(bot) + `,"createdAt":"2026-01-02T03:04:05Z"}`
 	for file, body := range map[string]string{
-		filepath.Join(root, "artifact.json"):  `{"name":` + strconv.Quote(name) + `,"createdAt":"2026-01-02T03:04:05Z"}`,
+		filepath.Join(root, "artifact.json"):  `{"name":` + strconv.Quote(name) + `}`,
 		filepath.Join(root, "1", "meta.json"): meta,
 		path:                                  name,
 	} {

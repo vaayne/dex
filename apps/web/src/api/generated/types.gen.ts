@@ -732,6 +732,10 @@ export type Artifact = {
     fileName: string;
     mimeType: string;
     /**
+     * The Bot that published the latest Version.
+     */
+    botId: string;
+    /**
      * The Session that published the latest Version.
      */
     sessionId: number;
@@ -748,7 +752,7 @@ export type ArtifactVersion = {
     size: number;
     fileName: string;
     mimeType: string;
-    sha256: string;
+    botId: string;
     sessionId: number;
     requestId: string;
     sourcePath: string;
@@ -6194,23 +6198,21 @@ export type GetUploadResponse = GetUploadResponses[keyof GetUploadResponses];
 
 export type ListArtifactsData = {
     body?: never;
-    path: {
-        botId: string;
-    };
+    path?: never;
     query?: {
+        /**
+         * Only Artifacts that this Bot published a Version of.
+         */
+        botId?: string;
         /**
          * Only Artifacts that this Session published a Version of.
          */
         sessionId?: number;
     };
-    url: '/api/bots/{botId}/artifacts';
+    url: '/api/artifacts';
 };
 
 export type ListArtifactsErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
     /**
      * The request failed.
      */
@@ -6233,14 +6235,10 @@ export type ListArtifactsResponse = ListArtifactsResponses[keyof ListArtifactsRe
 export type DeleteArtifactData = {
     body?: never;
     path: {
-        botId: string;
-        /**
-         * An Artifact ID. The legacy GET takes a file name instead.
-         */
         artifactId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}';
+    url: '/api/artifacts/{artifactId}';
 };
 
 export type DeleteArtifactErrors = {
@@ -6265,55 +6263,15 @@ export type DeleteArtifactResponses = {
 
 export type DeleteArtifactResponse = DeleteArtifactResponses[keyof DeleteArtifactResponses];
 
-export type GetLegacyArtifactData = {
-    body?: never;
-    path: {
-        botId: string;
-        /**
-         * An Artifact ID. The legacy GET takes a file name instead.
-         */
-        artifactId: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}';
-};
-
-export type GetLegacyArtifactErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type GetLegacyArtifactError = GetLegacyArtifactErrors[keyof GetLegacyArtifactErrors];
-
-export type GetLegacyArtifactResponses = {
-    /**
-     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that sandboxes the page and blocks network calls from it, whatever the cookie or token state.
-     *
-     */
-    200: Blob | File;
-};
-
-export type GetLegacyArtifactResponse = GetLegacyArtifactResponses[keyof GetLegacyArtifactResponses];
-
 export type RenameArtifactData = {
     body: {
         name: string;
     };
     path: {
-        botId: string;
-        /**
-         * An Artifact ID. The legacy GET takes a file name instead.
-         */
         artifactId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}';
+    url: '/api/artifacts/{artifactId}';
 };
 
 export type RenameArtifactErrors = {
@@ -6345,11 +6303,10 @@ export type RenameArtifactResponse = RenameArtifactResponses[keyof RenameArtifac
 export type ListArtifactVersionsData = {
     body?: never;
     path: {
-        botId: string;
         artifactId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}/versions';
+    url: '/api/artifacts/{artifactId}/versions';
 };
 
 export type ListArtifactVersionsErrors = {
@@ -6380,12 +6337,11 @@ export type ListArtifactVersionsResponse = ListArtifactVersionsResponses[keyof L
 export type GetArtifactVersionData = {
     body?: never;
     path: {
-        botId: string;
         artifactId: string;
         version: number;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}/versions/{version}';
+    url: '/api/artifacts/{artifactId}/versions/{version}';
 };
 
 export type GetArtifactVersionErrors = {
@@ -6403,7 +6359,7 @@ export type GetArtifactVersionError = GetArtifactVersionErrors[keyof GetArtifact
 
 export type GetArtifactVersionResponses = {
     /**
-     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that sandboxes the page and blocks network calls from it, whatever the cookie or token state.
+     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
      *
      */
     200: Blob | File;
@@ -6411,17 +6367,20 @@ export type GetArtifactVersionResponses = {
 
 export type GetArtifactVersionResponse = GetArtifactVersionResponses[keyof GetArtifactVersionResponses];
 
-export type GetLatestArtifactVersionData = {
+export type GetLegacyArtifactData = {
     body?: never;
     path: {
+        /**
+         * Only a lookup key. The link works after this Bot is archived.
+         */
         botId: string;
-        artifactId: string;
+        artifactName: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}/latest';
+    url: '/api/bots/{botId}/artifacts/{artifactName}';
 };
 
-export type GetLatestArtifactVersionErrors = {
+export type GetLegacyArtifactErrors = {
     /**
      * The request failed.
      */
@@ -6432,50 +6391,17 @@ export type GetLatestArtifactVersionErrors = {
     default: Error;
 };
 
-export type GetLatestArtifactVersionError = GetLatestArtifactVersionErrors[keyof GetLatestArtifactVersionErrors];
+export type GetLegacyArtifactError = GetLegacyArtifactErrors[keyof GetLegacyArtifactErrors];
 
-export type GetLatestArtifactVersionResponses = {
+export type GetLegacyArtifactResponses = {
     /**
-     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that sandboxes the page and blocks network calls from it, whatever the cookie or token state.
+     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
      *
      */
     200: Blob | File;
 };
 
-export type GetLatestArtifactVersionResponse = GetLatestArtifactVersionResponses[keyof GetLatestArtifactVersionResponses];
-
-export type AttachArtifactVersionData = {
-    body?: never;
-    path: {
-        botId: string;
-        artifactId: string;
-        version: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/artifacts/{artifactId}/versions/{version}/attach';
-};
-
-export type AttachArtifactVersionErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type AttachArtifactVersionError = AttachArtifactVersionErrors[keyof AttachArtifactVersionErrors];
-
-export type AttachArtifactVersionResponses = {
-    /**
-     * The Upload.
-     */
-    201: Attachment;
-};
-
-export type AttachArtifactVersionResponse = AttachArtifactVersionResponses[keyof AttachArtifactVersionResponses];
+export type GetLegacyArtifactResponse = GetLegacyArtifactResponses[keyof GetLegacyArtifactResponses];
 
 export type GetSharedIntegrationsData = {
     body?: never;

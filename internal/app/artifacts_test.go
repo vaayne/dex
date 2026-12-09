@@ -12,17 +12,19 @@ import (
 )
 
 type deliveredArtifact struct {
-	ID      string `json:"id"`
-	Version int    `json:"version"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	URL     string `json:"url"`
+	ID        string `json:"id"`
+	Version   int    `json:"version"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	URL       string `json:"url"`
+	BotID     string `json:"botId"`
+	SessionID int64  `json:"sessionId"`
 }
 
-func artifactPath(botID, name string) string {
-	if name == "" {
-		return "/api/bots/" + botID + "/artifacts"
-	}
+func artifactPath(id string) string { return "/api/artifacts/" + id }
+
+// legacyArtifactPath is the link that Dex shipped before Versions.
+func legacyArtifactPath(botID, name string) string {
 	return "/api/bots/" + botID + "/artifacts/" + url.PathEscape(name)
 }
 
@@ -31,7 +33,7 @@ func listArtifacts(t *testing.T, d *dex, botID string) []deliveredArtifact {
 	var out struct {
 		Artifacts []deliveredArtifact `json:"artifacts"`
 	}
-	d.must(t, http.MethodGet, artifactPath(botID, ""), nil, &out)
+	d.must(t, http.MethodGet, "/api/artifacts?botId="+url.QueryEscape(botID), nil, &out)
 	return out.Artifacts
 }
 
@@ -85,9 +87,9 @@ func deliverArtifact(t *testing.T, d *dex, sessionID int64, path string) deliver
 	return out
 }
 
-func TestUserManagesBotArtifactDirectory(t *testing.T) {
+func TestUserManagesArtifactVersions(t *testing.T) {
 	t.Parallel()
-	// Given a bot with a workspace source and its own artifacts directory.
+	// Given a bot with a workspace source.
 	data := t.TempDir()
 	d := startDex(t, data, "")
 	session := d.newSession(t).ID
@@ -110,23 +112,23 @@ func TestUserManagesBotArtifactDirectory(t *testing.T) {
 	if first.ID == "" || first.ID != second.ID || first.Version != 1 || second.Version != 2 {
 		t.Fatalf("first=%+v second=%+v", first, second)
 	}
-	d.must(t, http.MethodPatch, artifactPath("default", first.ID), map[string]string{"name": "renamed.md"}, nil)
+	d.must(t, http.MethodPatch, artifactPath(first.ID), map[string]string{"name": "renamed.md"}, nil)
 
 	// Then the list shows the new label and both links still open their original bytes.
 	rows := listArtifacts(t, d, "default")
 	if len(rows) != 1 || rows[0].ID != first.ID || rows[0].Name != "renamed.md" || rows[0].Version != 2 {
 		t.Fatalf("list=%+v", rows)
 	}
-	for path, want := range map[string]string{first.URL: "# Original\n", second.URL: "source changed", artifactPath("default", first.ID) + "/latest": "source changed"} {
+	for path, want := range map[string]string{first.URL: "# Original\n", second.URL: "source changed"} {
 		headers, body := readArtifactURL(t, d, path)
 		if string(body) != want || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" {
 			t.Fatalf("%s: headers=%v body=%q", path, headers, body)
 		}
 	}
 	for _, name := range []string{"", "..", "../escape", `a\b`, "bad\nname", strings.Repeat("a", 256)} {
-		d.must(t, http.MethodPatch, artifactPath("default", first.ID), map[string]string{"name": name}, nil, http.StatusBadRequest)
+		d.must(t, http.MethodPatch, artifactPath(first.ID), map[string]string{"name": name}, nil, http.StatusBadRequest)
 	}
-	d.must(t, http.MethodDelete, artifactPath("default", first.ID), nil, nil)
+	d.must(t, http.MethodDelete, artifactPath(first.ID), nil, nil)
 	d.must(t, http.MethodGet, second.URL, nil, nil, http.StatusNotFound)
 	if body, err := os.ReadFile(source); err != nil || string(body) != "source changed" {
 		t.Fatalf("source=%q err=%v", body, err)

@@ -309,7 +309,7 @@ func TestUserRevealsOnlyLocalMacArtifacts(t *testing.T) {
 	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
 		local := &localWorkspace{dataDir: data}
 		return ui.Button{Text: "Reveal", OnPress: func() {
-			msg := hostMessage{Op: "revealArtifact", BotID: "default", ArtifactID: id, Version: 1}
+			msg := hostMessage{Op: "revealArtifact", ArtifactID: id, Version: 1}
 			openDesktopArtifact(cx, "https://other.example", local, msg)
 			openDesktopArtifact(cx, localWorkspaceTarget, local, msg)
 			msg.ArtifactID = "../" + id
@@ -338,7 +338,7 @@ func TestUserPreviewsOnlyLocalMacArtifactsWhenQuickLookIsAvailable(t *testing.T)
 	})
 	tree.Commit()
 	local := &localWorkspace{dataDir: data}
-	msg := hostMessage{Op: "quickLookArtifact", BotID: "default", ArtifactID: id, Version: 1}
+	msg := hostMessage{Op: "quickLookArtifact", ArtifactID: id, Version: 1}
 	openDesktopArtifact(view, localWorkspaceTarget, local, msg)
 	if batch := tree.Commit(); batch != nil {
 		for _, item := range batch.Items {

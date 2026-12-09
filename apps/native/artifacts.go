@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -48,14 +49,14 @@ func (s *workspaceShell) artifactDialog() core.Node {
 
 func (s *workspaceShell) artifactsForBot(cx *core.Scope, botID string) core.Node {
 	data := watchView(cx, s, "", func(ctx context.Context) (api.ListArtifacts200JSONResponse, error) {
-		return loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, botPath(botID)+"/artifacts")
+		return loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, "/api/artifacts?botId="+url.QueryEscape(botID))
 	})
 	action := newViewAction(cx, s)
 	editing := core.NewSignal(cx, "")
 	name := core.NewSignal(cx, "")
 	mutate := func(method, id string, body any) {
 		action.run(func(ctx context.Context) error {
-			return s.client.doJSON(ctx, method, botPath(botID)+"/artifacts/"+id, body, nil)
+			return s.client.doJSON(ctx, method, "/api/artifacts/"+id, body, nil)
 		}, func(err error) {
 			if err == nil {
 				editing.Set("")
@@ -111,7 +112,7 @@ func (s *workspaceShell) artifactsForBot(cx *core.Scope, botID string) core.Node
 					}
 					if s.client.local != nil && cx.Env().OS() == core.OSMacOS {
 						call := func(op string) {
-							openDesktopArtifact(cx, localWorkspaceTarget, s.local, hostMessage{Op: op, BotID: botID, ArtifactID: file.Id, Version: file.Version})
+							openDesktopArtifact(cx, localWorkspaceTarget, s.local, hostMessage{Op: op, ArtifactID: file.Id, Version: file.Version})
 						}
 						items = append(items, ui.MenuItem{Text: locales.QuickLook(cx), OnSelect: func() { call("quickLookArtifact") }},
 							ui.MenuItem{Text: locales.RevealFile(cx), OnSelect: func() { call("revealArtifact") }})

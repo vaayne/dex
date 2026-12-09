@@ -467,7 +467,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     });
     await expect
       .poll(async () => {
-        const { data } = await listArtifacts({ client, path: { botId: path.botId }, throwOnError: true });
+        const { data } = await listArtifacts({ client, query: { botId: path.botId }, throwOnError: true });
         artifactId = data.artifacts.find((item) => item.name === fileName)?.id ?? "";
 
         return artifactId !== "";
@@ -506,7 +506,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     ).toBe("16px");
     await input.fill(renamedFile);
     const respond = Promise.withResolvers<void>();
-    await browser.route(`**/api/bots/default/artifacts/${artifactId}`, async (route) => {
+    await browser.route(`**/api/artifacts/${artifactId}`, async (route) => {
       await respond.promise;
       await route.continue();
     });
@@ -530,8 +530,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   } finally {
     await rm(join(workspaceDir, fileName), { force: true });
 
-    if (artifactId)
-      await deleteArtifact({ client, path: { botId: path.botId, artifactId }, throwOnError: true });
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
   }
 
   // Given a running session and a draft in the composer.

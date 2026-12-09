@@ -110,11 +110,11 @@ test("an embedded Markdown artifact link sends the Version or the decoded legacy
     JSON.stringify({ op: "saveArtifact", botId: "default", name: "notes #1.txt" }),
   );
   const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
-  expect(handoffNativeArtifactLink(`/api/bots/default/artifacts/${id}/versions/2`)).toBe(true);
+  expect(handoffNativeArtifactLink(`/api/artifacts/${id}/versions/2`)).toBe(true);
   expect(postMessage).toHaveBeenCalledWith(
-    JSON.stringify({ op: "saveArtifact", botId: "default", artifactId: id, version: 2 }),
+    JSON.stringify({ op: "saveArtifact", artifactId: id, version: 2 }),
   );
-  expect(handoffNativeArtifactLink(`/api/bots/default/artifacts/${id}/versions/0`)).toBe(false);
+  expect(handoffNativeArtifactLink(`/api/artifacts/${id}/versions/0`)).toBe(false);
   expect(handoffNativeArtifactLink("/api/bots/default/artifacts/%2E%2E")).toBe(false);
   expect(handoffNativeArtifactLink("/api/bots/default/artifacts/other%2Fnotes.txt")).toBe(false);
   expect(handoffNativeArtifactLink("https://outside.test/api/bots/default/artifacts/notes.txt")).toBe(false);

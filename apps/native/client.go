@@ -194,11 +194,9 @@ func validArtifactVersion(id string, version int) bool {
 func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, artifactID string, version int, legacyName string) ([]byte, string, string, error) {
 	var path string
 	switch {
-	case !notificationSegment(botID):
-		return nil, "", "", artifact.ErrInvalidName
 	case artifactID != "" && validArtifactVersion(artifactID, version):
-		path = artifact.VersionURL(botID, artifactID, version)
-	case artifactID == "" && validArtifactName(legacyName):
+		path = artifact.VersionURL(artifactID, version)
+	case artifactID == "" && notificationSegment(botID) && validArtifactName(legacyName):
 		path = botPath(botID) + "/artifacts/" + url.PathEscape(legacyName)
 	default:
 		return nil, "", "", artifact.ErrInvalidName
