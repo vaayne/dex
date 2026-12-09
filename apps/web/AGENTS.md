@@ -113,15 +113,32 @@ The application menu sends `dex-native-command` for Settings, Board, Search, and
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
-allowlist. Shell uses Board attention for new open questions
-and the badge. After Board attention loads, Shell sends the native `status`
-operation for widgets and Live Activities. It sends a change in working count,
-attention count, title, or route. It sends the current status again on Android
-`dex-host-ready`. Use the first busy Session for the title and route, then the
-first Session with an open question. Use `/board` for other attention.
-`useSessionStream` uses new notices from mounted sessions for `notify_user`.
+allowlist. Current native hosts ignore `badge`, `status`, and `notify` with
+`kind: "ask"`. The full Shell still sends these messages for older hosts.
+`useSessionStream` sends new notices from mounted sessions for `notify_user`.
 Do not notify for initial data. See the
 [Native Client](../../docs/dev/native-client.md) for the full contract.
+
+### Embedded pane contract
+
+This contract applies when the host adds `DexEmbedded/1` alongside
+`DexWorkspace/1` and `DexPlatform/<os>`. Keep the standalone Shell unchanged.
+
+- `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
+  `dexHost` handshake, MCP OAuth, and the file picker. It does not mount the
+  sidebar, drawer, mobile tabs, title bar, or search dialog. The native store
+  drives badge and status updates.
+- `BotLayout` keeps `BotPane` and `MainTimeline`. Hide the Bot title bar in the
+  canvas. Report the current Web route with `embeddedRoute` and the loaded
+  child session title with `embeddedTitle`. Report open dialogs with
+  `embeddedOverlay`. Close the top Web overlay on `dex-native-back`.
+- Hand off only `/bots`, `/settings`, and `/b/$botId/sessions` with
+  `openNativeRoute`. Keep Chat, Board, task details, Integrations, and
+  configuration routes in the same canvas. Keep Web route query parameters.
+- Apply `dex-native-share` to the Main draft for its `botId`. Use the route
+  Bot or `default` if the message has no Bot ID. Send `saveArtifact` for
+  artifact download links in embedded Markdown. See the
+  [native route boundaries](../../docs/dev/native-client.md#native-first-boundaries).
 
 ## Components and theme
 

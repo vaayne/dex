@@ -4,47 +4,44 @@ import { queryClient, refreshSessions } from "../lib/queries";
 import { refreshAutomationResults } from "../lib/automation-results";
 import { useApp } from "../lib/app-state";
 import { Failure, Loading } from "../components/feedback";
-import { Empty, Panel, Section } from "../components/page";
-import { SettingsPage } from "../components/settings-switcher";
+import { Panel, Section } from "../components/page";
 import { Button } from "../components/ui/button";
 
-export function ArchivedPage() {
+export function ArchivedBotsSection() {
   const archived = useQuery(listArchivedBotsOptions());
+  const list = archived.data?.bots ?? [];
 
   return (
-    <SettingsPage
-      page="/settings/archived"
-      title="Archived bots"
-      description="An archived bot is hidden. Its channels are stopped and its automations are paused. Its sessions, memory and settings stay. Restore a bot to use it again."
-    >
-      {archived.data ? (
-        <Section title="Bots" caption={`${archived.data.bots.length} archived`}>
-          {archived.data.bots.length ? (
-            <Panel>
-              <ul className="divide-y divide-border">
-                {archived.data.bots.map((bot) => (
-                  <ArchivedRow key={bot.id} id={bot.id!} name={bot.name} at={bot.archivedAt} />
-                ))}
-              </ul>
-            </Panel>
-          ) : (
-            <Empty title="No archived bots">
-              When the owner approves a bot_delete question, the bot is listed here.
-            </Empty>
-          )}
-        </Section>
-      ) : archived.error ? (
-        <div className="px-5 py-8 sm:px-8">
+    <div id="archived">
+      <Section
+        title="Archived bots"
+        caption="Archived bots are hidden with channels stopped and automations paused. Restore one to use it again."
+      >
+        {archived.isPending ? (
+          <Loading />
+        ) : archived.error ? (
           <Failure
             title="Could not load archived bots"
             error={archived.error}
             retry={() => void archived.refetch()}
           />
-        </div>
-      ) : (
-        <Loading />
-      )}
-    </SettingsPage>
+        ) : list.length ? (
+          <Panel>
+            <ul className="divide-y divide-border">
+              {list.map((bot) => (
+                <ArchivedRow key={bot.id} id={bot.id!} name={bot.name} at={bot.archivedAt} />
+              ))}
+            </ul>
+          </Panel>
+        ) : (
+          <Panel>
+            <p className="px-4 py-3 text-sm text-muted-foreground">
+              No archived bots. When you approve a bot archive question in Main, it appears here.
+            </p>
+          </Panel>
+        )}
+      </Section>
+    </div>
   );
 }
 

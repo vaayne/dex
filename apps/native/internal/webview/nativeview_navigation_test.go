@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -456,6 +457,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	var page *dexAppleWebView
 	var hostErr error
 	loaded := make(chan string, 4)
+	webReady, handoff := make(chan string, 4), make(chan string, 4)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(bridge.AppleOrigin)
 		page, hostErr = newDexAppleWebView(origin, uuid.Nil(), func(event string, data any) {
@@ -472,11 +474,25 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 				})
 			case "finished", "failure", "blocked":
 				loaded <- event
+			case "hostMessage":
+				var msg struct {
+					Op       string `json:"op"`
+					Embedded bool   `json:"embedded"`
+					Route    string `json:"route"`
+				}
+				if raw, ok := data.(string); ok && json.Unmarshal([]byte(raw), &msg) == nil {
+					if msg.Op == "ready" && msg.Embedded {
+						webReady <- "ready"
+					}
+					if msg.Op == "openNativeRoute" {
+						handoff <- msg.Route
+					}
+				}
 			}
-		})
+		}, true)
 		loaded <- "created"
 		if hostErr == nil {
-			page.load(bridge.AppleOrigin, http.MethodGet)
+			page.loadWorkspace(bridge.AppleOrigin, Config{Origin: LocalTarget, InitialPath: "/settings/providers", Embedded: true})
 		}
 	}); err != nil {
 		t.Fatal(err)
@@ -495,6 +511,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	if got := await(loaded); got != "finished" {
 		t.Fatalf("load local WebView: %s", got)
 	}
+	await(webReady)
 
 	// The embedded React module must boot, and the document-start shim must
 	// handle a Request and deliver a named SSE event before the stream ends.
@@ -532,7 +549,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 				result <- dexGoString(value)
 			})
 			defer block.Release()
-			page.view.Send(dexSel("evaluateJavaScript:completionHandler:"), dexNSString(`window.localTestResult + "|" + !!document.querySelector("#root > *")`), block)
+			page.view.Send(dexSel("evaluateJavaScript:completionHandler:"), dexNSString(`window.localTestResult + "|" + location.pathname + location.search + "|" + !!document.querySelector("#main")`), block)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -542,8 +559,8 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	defer tick.Stop()
 	for {
 		got := query()
-		if got == "sse ready|true" {
-			return
+		if got == "sse ready|/settings/providers|true" {
+			break
 		}
 		select {
 		case <-tick.C:
@@ -551,22 +568,64 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 			t.Fatalf("local WebView did not load React, fetch, and stream: %q", got)
 		}
 	}
+	if err := dexOnAppleMain(func() {
+		page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/integrations?section=skills"}`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		got := query()
+		if got == "sse ready|/integrations?section=skills|true" {
+			break
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatalf("the live pane did not receive its new route: %q", got)
+		}
+	}
+	if err := dexOnAppleMain(func() { page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/board?bot=default"}`) }); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if got := query(); got == "sse ready|/board?bot=default|true" {
+			break
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("the canvas did not navigate to Board")
+		}
+	}
+	if err := dexOnAppleMain(func() {
+		page.command("hostEvent", `{"name":"dex-native-navigate","detail":"/b/default/sessions"}`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := await(handoff); got != "/b/default/sessions" {
+		t.Fatalf("native handoff = %q", got)
+	}
+	if got := query(); got != "sse ready|/board?bot=default|true" {
+		t.Fatalf("the pane navigated to a native route: %q", got)
+	}
 }
 
-func TestUserSignInIsIsolatedAndForgotten(t *testing.T) {
+func TestUserBootstrapsIsolatedWebKitSignInAndForgetsIt(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() == "" {
 		t.Skip("A native Apple run is required")
 	}
+	const token = "fixture-auth-token"
 	seen := make(chan bool, 10)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/set":
-			http.SetCookie(w, &http.Cookie{Name: "fixture", Value: "present", Path: "/", MaxAge: 3600, HttpOnly: true})
-		case "/check":
-			cookie, _ := r.Cookie("fixture")
-			seen <- cookie != nil && cookie.Value == "present"
+		if r.URL.Path != "/settings/providers" || r.URL.Query().Get("fixture") != "one" {
+			t.Errorf("loaded path %q", r.URL.RequestURI())
 		}
+		if !strings.Contains(r.UserAgent(), " DexEmbedded/1") {
+			t.Error("the WebView did not announce embedded mode")
+		}
+		cookie, _ := r.Cookie("dex_session")
+		seen <- cookie != nil && cookie.Value == token
 		fmt.Fprint(w, "ready")
 	})
 	first := httptest.NewServer(handler)
@@ -611,8 +670,9 @@ func TestUserSignInIsIsolatedAndForgotten(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	load := func(originURL, path string) {
+	load := func(originURL, token string) {
 		t.Helper()
+		const path = "/settings/providers?fixture=one"
 		events := make(chan string, 2)
 		var err error
 		main(func() {
@@ -624,9 +684,9 @@ func TestUserSignInIsIsolatedAndForgotten(t *testing.T) {
 				if event != "hostReset" {
 					events <- event
 				}
-			})
+			}, true)
 			if err == nil {
-				view.load(originURL+path, http.MethodGet)
+				view.loadWorkspace(originURL, Config{Origin: originURL, InitialPath: path, AuthToken: token, Embedded: true})
 			}
 		})
 		if err != nil {
@@ -641,9 +701,9 @@ func TestUserSignInIsIsolatedAndForgotten(t *testing.T) {
 			t.Fatalf("load %s timed out", path)
 		}
 	}
-	check := func(originURL string, want bool) {
+	check := func(originURL, cookie string, want bool) {
 		t.Helper()
-		load(originURL, "/check")
+		load(originURL, cookie)
 		select {
 		case got := <-seen:
 			if got != want {
@@ -654,11 +714,34 @@ func TestUserSignInIsIsolatedAndForgotten(t *testing.T) {
 		}
 	}
 
-	load(first.URL, "/set")
-	check(first.URL, true)
-	check(second.URL, false)
+	// The first navigation starts only after WebKit accepts the cookie.
+	check(first.URL, token, true)
+	type cookieAttributes struct {
+		domain, sameSite string
+		httpOnly         bool
+	}
+	attributes := make(chan cookieAttributes, 1)
+	main(func() {
+		store := view.view.Send(dexSel("configuration")).Send(dexSel("websiteDataStore")).Send(dexSel("httpCookieStore"))
+		complete := objc.NewBlock(func(_ objc.Block, cookies objc.ID) {
+			c := cookies.Send(dexSel("firstObject"))
+			attributes <- cookieAttributes{domain: dexGoString(c.Send(dexSel("domain"))),
+				sameSite: dexGoString(c.Send(dexSel("sameSitePolicy"))), httpOnly: objc.Send[bool](c, dexSel("isHTTPOnly"))}
+		})
+		defer complete.Release()
+		store.Send(dexSel("getAllCookies:"), complete)
+	})
+	select {
+	case got := <-attributes:
+		if got.domain != "127.0.0.1" || !got.httpOnly || !strings.EqualFold(got.sameSite, "strict") {
+			t.Fatalf("cookie attributes = %+v; want host-only, HttpOnly and SameSite=Strict", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("WebKit did not report cookie attributes")
+	}
+	check(second.URL, "", false)
 	if err := remove(first.URL); err != nil {
 		t.Fatal(err)
 	}
-	check(first.URL, false)
+	check(first.URL, "", false)
 }

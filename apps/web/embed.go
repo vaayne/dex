@@ -2,6 +2,7 @@
 package web
 
 import (
+	"cmp"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -11,6 +12,29 @@ import (
 
 //go:embed dist/index.html dist/assets/*
 var files embed.FS
+
+// BotAvatar returns the image that the web UI uses for this Bot.
+func BotAvatar(id, name string) []byte {
+	path := "dist/assets/dex-avatar.png"
+	if id != "default" {
+		// Keep the order in sync with src/components/bot-avatar.tsx.
+		mascots := [...]string{
+			"cat", "dog", "fox", "bear", "panda", "red-panda", "rabbit", "owl",
+			"penguin", "frog", "koala", "capybara", "axolotl", "raccoon", "hamster", "hedgehog",
+			"octopus", "duck", "robot", "corgi", "polar-bear", "dolphin", "parrot", "cloud",
+		}
+		hash := 0
+		for _, r := range cmp.Or(id, name) {
+			hash = (hash*31 + int(r)) % len(mascots)
+		}
+		path = "dist/assets/bots/" + mascots[hash] + ".webp"
+	}
+	data, err := files.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return data
+}
 
 // Handler serves build assets and the index page for client routes.
 func Handler() http.Handler {

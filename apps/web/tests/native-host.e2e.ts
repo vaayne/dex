@@ -8,6 +8,56 @@ import { createBot, patchSessionSettings } from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
 
+test("embedded Markdown links open Web routes in place and hand native routes to the host", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    });
+    Object.assign(window, {
+      __dexHostToken: "markdown-test",
+      dexHost: {
+        postMessage(_token: string, json: string) {
+          sessionStorage.setItem(`markdown-host-${JSON.parse(json).op}`, json);
+        },
+      },
+    });
+  });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Markdown Bot", provider: "faux", modelId: "echo", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const path = `/b/${bot.id}`;
+  await app.open(path);
+  await screen
+    .getByRole("textbox", "Message Markdown Bot")
+    .fill(`[Open Sessions](${path}/sessions) and [Open Board](/board)`);
+  await screen.getByRole("button", "Send message", { exact: true }).click();
+  await browser.evaluate(() => document.documentElement.setAttribute("data-markdown-test", "loaded"));
+
+  const reply = screen.getByRole("article").filter({ hasText: "echo:" });
+
+  await reply.getByRole("link", "Open Sessions", { exact: true }).click();
+  await expect
+    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
+    .toBe(JSON.stringify({ op: "openNativeRoute", route: `${path}/sessions` }));
+  await expect(browser).toHaveURL(path);
+
+  await reply.getByRole("link", "Open Board", { exact: true }).click();
+  await expect(browser).toHaveURL("/board");
+  expect(await browser.evaluate(() => document.documentElement.getAttribute("data-markdown-test"))).toBe(
+    "loaded",
+  );
+});
+
 test("a four-tab host enters Bots directly and gives a failed Chat page a way back", async ({
   app,
   browser,
@@ -224,11 +274,12 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   const menu = screen.getByRole("button", /^Open navigation/);
   const drawer = screen.getByRole("dialog", "Navigation");
   const workspace = drawer.getByRole("navigation", "Workspace");
+  const settingsNav = drawer.getByRole("navigation", "Settings");
   const search = screen.getByRole("dialog", "Search bots and sessions");
 
   await menu.click();
-  await expect(drawer.getByRole("navigation", "Board").getByRole("link", /^Board/)).toBeVisible();
-  await expect(workspace.getByRole("link", "Settings")).toBeVisible();
+  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(settingsNav.getByRole("link", "Settings")).toBeVisible();
   await drawer.getByRole("button", "Close navigation").click();
   expect(await operations()).toBe("");
   await installToken("mobile-token");
@@ -328,19 +379,18 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");
 
-  const botMenu = screen.getByRole("button", "Bot menu: Dex");
-  const sessionsItem = screen.getByRole("menuitem", "Sessions");
+  const sessionsButton = screen.getByRole("button", "Sessions", { exact: true });
+  const allSessionsLink = screen.getByRole("link", "All sessions", { exact: true });
 
-  await botMenu.click();
-  await expect(sessionsItem).toBeVisible();
+  await sessionsButton.click();
+  await expect(allSessionsLink).toBeVisible();
   await back();
-  await expect(sessionsItem).toBeHidden();
+  await expect(allSessionsLink).toBeHidden();
   await expect(browser).toHaveURL("/b/default");
-  await botMenu.click();
-  await sessionsItem.click();
+  await sessionsButton.click();
+  await allSessionsLink.click();
   await expect(browser).toHaveURL("/b/default/sessions");
-  await botMenu.click();
-  await screen.getByRole("menuitem", "New isolated session").click();
+  await screen.getByRole("button", "New isolated session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   const project = screen.getByRole("dialog", "Project directory");
   await expect(project).toBeVisible();
@@ -386,8 +436,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await writeFile(join(artifactsDir, fileName), "Mobile artifact");
 
   try {
-    await screen.getByRole("button", /^Bot menu/).click();
-    await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+    await screen.getByRole("button", "Artifacts", { exact: true }).click();
     const artifacts = screen.getByRole("dialog", "Artifacts");
     await artifacts.getByRole("button", fileName).click();
     await expectNav("none", true, true);
@@ -696,7 +745,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
   await expect.poll(operations).toContain('"chrome":true');
-  await expect(screen.getByRole("button", "Bot menu: Dex")).toBeVisible();
+  await expect(screen.getByRole("link", "Bot settings", { exact: true })).toBeVisible();
   expect(await chrome()).toBe(false);
   expect(await press(".dex-pane-titlebar", 1)).toBe(true);
 
@@ -752,8 +801,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
-  await screen.getByRole("button", /^Bot menu/).click();
-  await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+  await screen.getByRole("button", "Artifacts", { exact: true }).click();
   const artifacts = screen.getByRole("dialog", "Artifacts");
 
   await expect(artifacts.getByText("No artifacts yet.")).toBeVisible();
@@ -979,7 +1027,7 @@ for (const [agent, host] of [
       Object.defineProperty(navigator, "userAgent", { value });
     }, agent);
     await app.open("/b/default");
-    await expect(screen.getByRole("button", "Bot menu: Dex")).toBeVisible();
+    await expect(screen.getByRole("link", "Bot settings", { exact: true })).toBeVisible();
 
     const context = () =>
       browser.evaluate(() => {

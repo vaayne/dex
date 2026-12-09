@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/url"
-	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -26,10 +25,13 @@ type workspaceHost struct {
 	onTitleBar   func()
 	onContext    func(ready bool)
 	onAppearance func(core.Appearance)
-	mobile       *core.Signal[mobileNavigation]
 	route        string
 	shares       []sharedDraft
+	onShare      func()
 	status       nativeStatus
+	nativeStore  *workspaceStore
+	pane         *webview.HostController
+	navigate     func(string) bool
 	oauthID      uint64
 	oauthCancel  func()
 }
@@ -43,14 +45,13 @@ func (h *workspaceHost) switchTarget(target string) {
 	*h = workspaceHost{
 		target: target, generation: h.generation + 1,
 		onCommands: h.onCommands, onChrome: h.onChrome, onTitleBar: h.onTitleBar, onAppearance: h.onAppearance,
-		mobile: h.mobile,
-	}
-	if h.mobile != nil {
-		h.mobile.Set(mobileNavigation{})
 	}
 }
 
 func (h *workspaceHost) openRoute(route string) {
+	if h.navigate != nil && h.navigate(route) {
+		return
+	}
 	if validStatusRoute(route) {
 		h.route = route
 		h.deliver()
@@ -65,9 +66,6 @@ func (h *workspaceHost) setReady(ready bool) {
 	if !ready {
 		h.setCommands(false)
 		h.setChrome(false)
-		if h.mobile != nil {
-			h.setMobileTabs(false)
-		}
 	}
 	h.deliver()
 }
@@ -109,11 +107,15 @@ func (h *workspaceHost) queueShare(generation uint64, draft sharedDraft) {
 		return
 	}
 	h.shares = append(h.shares, draft)
+	if h.onShare != nil {
+		h.onShare()
+		return
+	}
 	h.deliver()
 }
 
 func (h *workspaceHost) deliver() {
-	if !h.ready || h.send == nil {
+	if h.onShare != nil || h.pane != nil || !h.ready || h.send == nil {
 		return
 	}
 	if h.route != "" {
@@ -127,11 +129,9 @@ func (h *workspaceHost) deliver() {
 }
 
 type hostMessage struct {
-	MobileTabs bool   `json:"mobileTabs"`
-	Tab        string `json:"tab"`
-	CanGoBack  bool   `json:"canGoBack"`
-	HideTabBar bool   `json:"hideTabBar"`
+	Open       bool   `json:"open"`
 	Op         string `json:"op"`
+	Embedded   bool   `json:"embedded"`
 	Commands   bool   `json:"commands"`
 	Chrome     bool   `json:"chrome"`
 	Value      string `json:"value"`
@@ -170,27 +170,10 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 			}
 			h.send("dex-native-oauth", true)
 		}
-		if h.mobile != nil {
-			h.setMobileTabs(msg.MobileTabs)
-		}
 	case "mcpOAuth":
 		h.startOAuth(cx, local, msg)
 	case "unready":
 		h.reset()
-	case "mobileNav":
-		if h.ready && h.mobile != nil && h.mobile.Get().enabled {
-			index := slices.Index(mobileTabNames[:], msg.Tab)
-			if index < 0 {
-				if msg.Tab != "none" {
-					return
-				}
-				index = mobileTabCount
-			}
-			nav := h.mobile.Get()
-			nav.activeTab = index
-			nav.canGoBack, nav.hideTabBar = msg.CanGoBack, msg.HideTabBar
-			h.mobile.Set(nav)
-		}
 	case "appearance":
 		if h.ready && h.onAppearance != nil {
 			switch msg.Value {
@@ -203,17 +186,15 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 			}
 		}
 	case "notify":
-		notices.show(cx, h.target, msg)
+		if h.nativeStore == nil || msg.Kind == "notice" {
+			notices.show(cx, h.target, msg)
+		}
 	case "badge":
-		notices.badge = max(msg.Count, 0)
-		cx.SetBadge(notices.badge)
-		if h.mobile != nil {
-			nav := h.mobile.Get()
-			nav.badgeCount = notices.badge
-			h.mobile.Set(nav)
+		if h.nativeStore == nil {
+			h.setBadge(cx, notices, max(msg.Count, 0))
 		}
 	case "status":
-		if h.target != "" && msg.Working >= 0 && msg.Attention >= 0 && (msg.Route == "" || validStatusRoute(msg.Route)) {
+		if h.nativeStore == nil && h.target != "" && msg.Working >= 0 && msg.Attention >= 0 && (msg.Route == "" || validStatusRoute(msg.Route)) {
 			h.status.update(h.target, workspaceStatus{Working: msg.Working, Attention: msg.Attention, Title: msg.Title, Route: msg.Route})
 		}
 	case "haptic":
@@ -221,6 +202,11 @@ func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *
 	case "revealArtifact", "quickLookArtifact":
 		openDesktopArtifact(cx, h.target, local, msg)
 	}
+}
+
+func (h *workspaceHost) setBadge(cx *core.Scope, notices *nativeNotifications, count int) {
+	notices.badge = count
+	cx.SetBadge(count)
 }
 
 const (

@@ -62,6 +62,8 @@ func root(cx *core.Scope) core.Node {
 	mac := cx.Env().OS() == core.OSMacOS
 	isMobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 	store := cx.Storage()
+	secrets := cx.Secrets()
+	secrets.Accessible = core.SecretWhenUnlockedThisDeviceOnly
 	stored, _ := store.GetItem(savedOriginKey)
 	if origin, ok := webview.CanonicalOrigin(stored, mac); stored != localWorkspaceTarget && (!ok || origin != stored) {
 		stored = ""
@@ -86,6 +88,9 @@ func root(cx *core.Scope) core.Node {
 	canReturn := core.NewSignal(cx, false)
 	recovering := core.NewSignal(cx, stored != "" && stored != localWorkspaceTarget)
 	draft := core.NewSignal(cx, address)
+	needToken := core.NewSignal(cx, "")
+	tokenDraft := core.NewSignal(cx, "")
+	clearTokenInput := func() { needToken.Set(""); tokenDraft.Set("") }
 	message := core.NewSignalFunc(cx, (func(*core.Scope) string)(nil), func(a, b func(*core.Scope) string) bool {
 		return a == nil && b == nil
 	})
@@ -93,15 +98,18 @@ func root(cx *core.Scope) core.Node {
 	var mount uint64
 	var local localWorkspace
 	var localHandler http.Handler
-	host := workspaceHost{target: initial, status: startNativeStatus(), onAppearance: cx.SetAppearance}
-	if isMobile {
-		host.mobile = core.NewSignal(cx, mobileNavigation{})
-	}
+	var activeClient *workspaceClient
+	host := workspaceHost{target: initial, status: startNativeStatus()}
+	appearance, setAppearance := nativeAppearance(cx)
+	var shell *workspaceShell
+	var toggleSidebar, toggleQuickAsk func()
+	var shellBack func() bool
 	var notices nativeNotifications
 	setTarget := func(target string) {
 		if target != host.target {
 			host.switchTarget(target)
 			notices.badge = 0
+			notices.clearPending()
 			cx.SetBadge(0)
 		}
 		storeOwner.Set(target)
@@ -140,44 +148,74 @@ func root(cx *core.Scope) core.Node {
 		canReturn.Set(false)
 		phase.Set(clearingSignIn)
 		message.Set(nil)
-		webview.ClearSiteData(cx, storeOwner.Get(), func(err error) {
+		owner := storeOwner.Get()
+		webview.ClearSiteData(cx, owner, func(err error) {
 			if err != nil {
 				message.Set(locales.ClearFailed)
 				showForm()
 				return
 			}
-			done()
+			go func() {
+				err := secrets.Delete(tokenAccount(owner))
+				cx.Post(func() {
+					if err != nil && !errors.Is(err, core.ErrSecretsUnavailable) {
+						message.Set(locales.ClearTokenFailed)
+						showForm()
+						return
+					}
+					activeClient = nil
+					done()
+				})
+			}()
 		})
 	}
 
-	connect := func(target string, confirm bool) {
+	connect := func(target string, confirm bool, token string) {
 		attempt.Set(target)
 		confirmAttempt = confirm
 		requestedSettings = false
 		phase.Set(checkingServer)
 		message.Set(nil)
 		go func() {
-			var handler http.Handler
-			var err error
+			client := &workspaceClient{origin: target}
+			var probe probeResult
 			if target == localWorkspaceTarget {
-				instance, startErr := local.start(ctx, appDir, version, mac)
-				err = startErr
+				instance, err := local.start(ctx, appDir, version, mac)
+				probe.err = err
 				if err == nil {
-					handler = instance.Handler()
+					client.local = instance.Handler()
 				}
 			} else {
-				err = probeDex(ctx, target, mac, nil)
+				probe = authorizeWorkspace(ctx, client, mac, secrets, token)
 			}
 			cx.Post(func() {
-				if handler != nil {
-					localHandler = handler
+				if client.local != nil {
+					localHandler = client.local
 				}
 				if requestedSettings {
 					requestedSettings = false
 					showForm()
 					return
 				}
-				if err != nil {
+				if probe.authRequired {
+					needToken.Set(target)
+					recovering.Set(false)
+					switch {
+					case errors.Is(probe.err, errTokenRejected):
+						tokenDraft.Set("")
+						message.Set(locales.TokenRejected)
+					case errors.Is(probe.err, core.ErrSecretsUnavailable):
+						message.Set(locales.SecureStoreUnavailable)
+					case errors.Is(probe.err, errTokenRead):
+						message.Set(locales.ReadTokenFailed)
+					case probe.err != nil:
+						detail := probeErrorSummary(probe.err)
+						message.Set(func(cx *core.Scope) string { return offlineStatus(cx, target, detail) })
+					}
+					phase.Set(editAddress)
+					return
+				}
+				if err := probe.err; err != nil {
 					switch {
 					case target == localWorkspaceTarget:
 						message.Set(func(cx *core.Scope) string { return locales.LocalStartFailed(cx, err.Error()) })
@@ -211,6 +249,8 @@ func root(cx *core.Scope) core.Node {
 							phase.Set(editAddress)
 							return
 						}
+						activeClient = client
+						clearTokenInput()
 						mount++
 						phase.Set(online)
 					}
@@ -221,11 +261,32 @@ func root(cx *core.Scope) core.Node {
 						finish()
 					}
 				}
+				persist := func() {
+					if token == "" || client.token == "" {
+						open()
+						return
+					}
+					phase.Set(checkingServer)
+					go func() {
+						err := secrets.Set(tokenAccount(target), client.token)
+						cx.Post(func() {
+							if err != nil {
+								message.Set(locales.SaveTokenFailed)
+								if errors.Is(err, core.ErrSecretsUnavailable) {
+									message.Set(locales.SecureStoreUnavailable)
+								}
+								showForm()
+								return
+							}
+							open()
+						})
+					}()
+				}
 				if owner := storeOwner.Get(); owner != "" && owner != localWorkspaceTarget && owner != target {
-					clearSignIn(open)
+					clearSignIn(persist)
 					return
 				}
-				open()
+				persist()
 			})
 		}()
 	}
@@ -242,7 +303,15 @@ func root(cx *core.Scope) core.Node {
 		}
 		mobile.PlayHaptic(cx, mobile.HapticLight)
 		draft.Set(target)
-		connect(target, true)
+		token := ""
+		if needToken.Get() == target {
+			token = strings.TrimSpace(tokenDraft.Get())
+			if token == "" {
+				message.Set(locales.TokenMissing)
+				return
+			}
+		}
+		connect(target, true, token)
 	}
 	retry := func() {
 		if busy() || attempt.Get() == "" {
@@ -253,12 +322,12 @@ func root(cx *core.Scope) core.Node {
 			return
 		}
 		mobile.PlayHaptic(cx, mobile.HapticLight)
-		connect(attempt.Get(), confirmAttempt)
+		connect(attempt.Get(), confirmAttempt, strings.TrimSpace(tokenDraft.Get()))
 	}
 	retryWorkspace := func() {
 		if !busy() {
 			mobile.PlayHaptic(cx, mobile.HapticLight)
-			connect(stored, false)
+			connect(stored, false, "")
 		}
 	}
 	forget := func() {
@@ -269,6 +338,8 @@ func root(cx *core.Scope) core.Node {
 		reset := func() {
 			store.RemoveItem(savedOriginKey)
 			stored = ""
+			activeClient = nil
+			clearTokenInput()
 			setTarget("")
 			attempt.Set("")
 			draft.Set("")
@@ -299,7 +370,7 @@ func root(cx *core.Scope) core.Node {
 		}()
 	})
 	if initial != "" {
-		connect(initial, false)
+		connect(initial, false, "")
 	}
 
 	openSettings := func() {
@@ -318,8 +389,24 @@ func root(cx *core.Scope) core.Node {
 		case editAddress, switchWorkspace, clearingSignIn:
 		}
 	}
+	requireSignIn := func() {
+		if phase.Get() != online || activeClient == nil || activeClient.local != nil {
+			return
+		}
+		target := activeClient.origin
+		activeClient = nil
+		host.reset()
+		notices.clearPending()
+		recovering.Set(false)
+		canReturn.Set(false)
+		draft.Set(target)
+		tokenDraft.Set("")
+		needToken.Set(target)
+		message.Set(locales.TokenRejected)
+		phase.Set(editAddress)
+	}
 	canReturnNow := func() bool {
-		return canReturn.Get() && (phase.Get() == switchWorkspace || phase.Get() == offline)
+		return canReturn.Get() && !busy()
 	}
 	backToWorkspace := func() {
 		owner := storeOwner.Get()
@@ -333,16 +420,17 @@ func root(cx *core.Scope) core.Node {
 			draft.Set(owner)
 		}
 		message.Set(nil)
+		clearTokenInput()
 		mount++
 		phase.Set(online)
 	}
 	if isMobile {
 		cx.OnBackPress(func() bool {
-			backPhase := phase.Get()
 			if canReturnNow() {
-				backPhase = switchWorkspace
+				backToWorkspace()
+				return true
 			}
-			return host.mobileBack(backPhase, backToWorkspace)
+			return phase.Get() == online && shellBack != nil && shellBack()
 		})
 	}
 	showWindow := func() {
@@ -362,32 +450,36 @@ func root(cx *core.Scope) core.Node {
 		}
 	})
 	if mac {
-		commandsReady := core.NewSignal(cx, false)
-		chromeReady := core.NewSignal(cx, false)
-		mergedChrome := func() bool {
-			return phase.Get() != online || storeOwner.Get() == localWorkspaceTarget || chromeReady.Get()
-		}
-		host.onCommands = commandsReady.Set
-		host.onChrome = chromeReady.Set
+		cx.Effect(func() {
+			if phase.Get() != online {
+				desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
+			}
+		})
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
-				return quickAskWorkspace{}
+				return quickAskWorkspace{needsAuth: needToken.Get() != ""}
 			}
-			return quickAskWorkspace{online: true, target: storeOwner.Get(), localHandler: localHandler}
+			return quickAskWorkspace{client: activeClient, onAuthExpired: requireSignIn}
 		}, nil)
 		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
-		setupMacDesktop(cx, mergedChrome, commandsReady.Get, host.sendCommand, openSettings, panel.Toggle)
-		host.onTitleBar = func() {
-			left, merged := desktop.TitleBar(cx).Left, mergedChrome()
-			if merged && left == 0 && !desktop.FullScreen(cx) {
-				left = 78 // Use the Web first-paint inset until AppKit reports its layout.
+		toggleQuickAsk = panel.Toggle
+		setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
+			if shell == nil {
+				return
 			}
-			state := macTitleBarState{Left: float64(left), Merged: merged, Material: desktop.ShowsMaterial(cx)}
-			if host.ready && host.send != nil {
-				host.send("dex-native-titlebar", state)
+			switch command {
+			case "settings":
+				shell.open(nativeRoute{kind: routeSettingsIndex})
+			case "board":
+				shell.open(nativeRoute{kind: routeBoard})
+			case "search":
+				shell.search.Set(true)
+			case "toggleSidebar":
+				if toggleSidebar != nil {
+					toggleSidebar()
+				}
 			}
-		}
-		cx.Effect(host.onTitleBar)
+		}, openSettings, toggleQuickAsk)
 	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
@@ -461,7 +553,6 @@ func root(cx *core.Scope) core.Node {
 	})
 	showStatus := func() bool { return status.Get() != "" || phase.Get() == offline }
 	showForget := func() bool { return storeOwner.Get() != "" && !busy() }
-	showTabBar := func() bool { return host.showTabBar(phase.Get(), cx.Env().KeyboardHeight()) }
 	return core.View{
 		Style: core.Style{FlexGrow: 1},
 		StyleFunc: func() core.Style {
@@ -470,12 +561,10 @@ func root(cx *core.Scope) core.Node {
 				style.Background = 0
 			}
 			if isMobile {
-				keyboardOpen := cx.Env().KeyboardHeight() > 0
-				switch {
-				case keyboardOpen && phase.Get() == online:
-					style.PaddingEnv.Bottom = core.EnvKeyboard
-				case keyboardOpen || showTabBar():
-					// The connection scroll or tab bar owns the bottom inset.
+				if phase.Get() == online {
+					// The workspace uses its own padding so it can follow the tab bar.
+					style.PaddingEnv = core.EnvEdges{}
+				} else if cx.Env().KeyboardHeight() > 0 {
 					style.PaddingEnv.Bottom = 0
 				}
 			}
@@ -497,41 +586,76 @@ func root(cx *core.Scope) core.Node {
 			Then: func(view *core.Scope) core.Node {
 				target, id := attempt.Get(), mount
 				active := func() bool { return phase.Get() == online && id == mount }
-				leave := func(next connectionPhase) {
-					if !active() {
-						return
+				authExpired := func() {
+					if active() {
+						requireSignIn()
 					}
-					if next == offline && target != localWorkspaceTarget && target == stored {
-						recovering.Set(true)
-						message.Set(locales.RemoteViewFailed)
-					}
-					host.reset()
-					canReturn.Set(next == switchWorkspace)
-					phase.Set(next)
 				}
-				host.reset()
-				view.Cleanup(func() {
-					if id == mount {
-						host.send = nil
-						host.onContext = nil
+				s := &workspaceShell{createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
+					search: core.NewSignal(view, false), switchWorkspace: openSettings, forgetWorkspace: forget,
+					quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
+					paneFailed: func() {
+						if !active() {
+							return
+						}
 						host.reset()
+						if target != localWorkspaceTarget && target == stored {
+							recovering.Set(true)
+							message.Set(locales.RemoteViewFailed)
+						}
+						phase.Set(offline)
+					},
+				}
+				s.webOverlayOpen = core.NewSignal(view, false)
+				s.artifactAction = newViewAction(view, s)
+				s.artifactsBot, s.chatSessionName = core.NewSignal(view, ""), core.NewSignal(view, "")
+				s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
+				host.nativeStore = s.store
+				shell = s
+				host.navigate = func(raw string) bool {
+					r, ok := parseNativeRoute(raw)
+					if !active() || !ok {
+						return false
+					}
+					s.open(r)
+					return true
+				}
+				view.Cleanup(func() {
+					if shell == s {
+						shell = nil
+						host.nativeStore = nil
+						host.navigate = nil
+						host.onShare = nil
+						toggleSidebar = nil
+						shellBack = nil
 					}
 				})
-				controller := &webview.HostController{
-					OnMessage: func(raw string) {
-						if active() {
-							host.receive(cx, &local, &notices, raw)
+				var node core.Node
+				if isMobile {
+					body := s.mobile(view, func(back func() bool) { shellBack = back })
+					node = core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
+						padding := core.EnvAll(core.EnvSafeArea)
+						switch {
+						case view.Env().KeyboardHeight() > 0:
+							padding.Bottom = core.EnvKeyboard
+						case s.showTabBar():
+							padding.Bottom = 0
 						}
-					},
-					OnReset: func() {
-						if active() {
-							host.reset()
-						}
-					},
+						return core.Style{PaddingEnv: padding}
+					}, Children: []core.Node{body}}
+				} else {
+					node = s.desktop(view, func(toggle func()) { toggleSidebar = toggle })
 				}
-				node := webview.View(view, target, localHandler, func() { leave(offline) }, func() { leave(switchWorkspace) }, controller)
-				host.send = controller.Send
-				host.onContext = controller.SetReady
+				host.onShare = s.routeShares
+				view.Effect(func() {
+					// A share can arrive before the first Bot list.
+					_ = s.store.bots.Get()
+					core.Untracked(view, func() bool { s.routeShares(); return true })
+				})
+				if host.route != "" {
+					host.openRoute(host.route)
+					host.route = ""
+				}
 				return node
 			},
 			Else: func(*core.Scope) core.Node {
@@ -577,7 +701,8 @@ func root(cx *core.Scope) core.Node {
 										ui.Button{TextFunc: label(locales.OpenLocal), OnPress: func() {
 											if !busy() {
 												mobile.PlayHaptic(cx, mobile.HapticLight)
-												connect(localWorkspaceTarget, true)
+												clearTokenInput()
+												connect(localWorkspaceTarget, true, "")
 											}
 										}, Disabled: busy, Style: buttonStyle, TextStyle: buttonText}),
 									section(locales.RemoteServer, remoteHelp, func() bool {
@@ -585,6 +710,9 @@ func root(cx *core.Scope) core.Node {
 										return owner != "" && owner != localWorkspaceTarget
 									},
 										ui.Input{Value: draft.Get, Disabled: busy, OnChange: func(value string) {
+											if value != draft.Get() {
+												clearTokenInput()
+											}
 											draft.Set(value)
 											message.Set(nil)
 										}, OnSubmit: func(value string) {
@@ -595,7 +723,19 @@ func root(cx *core.Scope) core.Node {
 										}, PlaceholderFunc: label(locales.AddressPlaceholder), LabelFunc: label(locales.Address),
 											KeyboardType: core.KeyboardURL, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyGo,
 											Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-address"},
-										ui.Button{TextFunc: label(locales.Connect), OnPress: submit, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}),
+										core.Show{When: func() bool { return needToken.Get() != "" }, Then: func(*core.Scope) core.Node {
+											return ui.Input{Value: tokenDraft.Get, OnChange: tokenDraft.Set, Disabled: busy, Masked: true,
+												OnSubmit: func(value string) { tokenDraft.Set(value); submit() }, NoAutoCorrect: true,
+												AutoComplete: core.AutoCompleteOff, AutoCapitalize: core.AutoCapitalizeNone, ReturnKeyType: core.ReturnKeyGo,
+												PlaceholderFunc: label(locales.TokenPlaceholder), LabelFunc: label(locales.TokenLabel),
+												Style: core.Style{Height: core.Pt(controlHeight), FontSize: inputFontSize, CornerRadius: 6}, TestID: "server-token"}
+										}},
+										ui.Button{TextFunc: func() string {
+											if needToken.Get() != "" {
+												return locales.SignIn(cx)
+											}
+											return locales.Connect(cx)
+										}, OnPress: submit, Disabled: busy, Variant: ui.ButtonSecondary, Style: buttonStyle, TextStyle: buttonText}),
 									core.Show{When: func() bool { return showStatus() || showForget() }, Then: func(*core.Scope) core.Node {
 										return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 											core.Show{When: showStatus, Then: func(*core.Scope) core.Node {
@@ -633,9 +773,6 @@ func root(cx *core.Scope) core.Node {
 					}},
 				}
 			},
-		}, core.Show{
-			When: showTabBar,
-			Then: func(view *core.Scope) core.Node { return host.mobileTabBar(view) },
 		}},
 	}
 }

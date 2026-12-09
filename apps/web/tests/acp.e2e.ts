@@ -293,8 +293,7 @@ test("the owner changes CLI models and switches to an API model in one session",
 
   try {
     await app.open(`/b/${bot.id}/sessions`);
-    await screen.getByRole("button", /^Bot menu/).tap();
-    await screen.getByRole("menuitem", "New isolated session", { exact: true }).tap();
+    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const project = screen.getByRole("dialog", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");

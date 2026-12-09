@@ -51,7 +51,7 @@ import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Select } from "../components/form";
 import { MarkdownBody } from "../components/markdown-body";
-import { FramedPage } from "../components/page";
+import { FramedPage, HeaderBreadcrumb } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
@@ -80,16 +80,8 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   if (detail.isPending) {
     return (
       <FramedPage
-        headerTitle="Board"
+        headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
-        eyebrow={
-          <Link
-            className="inline-flex min-h-9 items-center hover:text-foreground max-sm:min-h-11"
-            to="/board"
-          >
-            ← Board
-          </Link>
-        }
       >
         <Loading />
       </FramedPage>
@@ -99,16 +91,8 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   if (detail.isError || !detail.data) {
     return (
       <FramedPage
-        headerTitle="Board"
+        headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
-        eyebrow={
-          <Link
-            className="inline-flex min-h-9 items-center hover:text-foreground max-sm:min-h-11"
-            to="/board"
-          >
-            ← Board
-          </Link>
-        }
       >
         <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
       </FramedPage>
@@ -164,13 +148,8 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
   return (
     <FramedPage
-      headerTitle="Board"
+      headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
-      eyebrow={
-        <Link className="inline-flex min-h-9 items-center hover:text-foreground max-sm:min-h-11" to="/board">
-          ← Board
-        </Link>
-      }
       badge={
         <Badge variant="outline" className="font-mono text-xs font-normal">
           {task.key}

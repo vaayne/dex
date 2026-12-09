@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import { useState, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listBotsOptions,
@@ -32,7 +32,6 @@ import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field, Select } from "../components/form";
 import { Note, Panel, Section } from "../components/page";
-import { SettingsPage } from "../components/settings-switcher";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
@@ -45,7 +44,7 @@ const rightLabels: Record<PluginEventRight, string> = {
   resolveWait: "Resolve waits",
 };
 
-export function PluginsPage() {
+export function PluginsCatalog({ heading }: { heading?: RefObject<HTMLHeadingElement | null> }) {
   const query = useQuery({ ...listPluginsOptions(), refetchInterval: 10000 });
   const client = useQueryClient();
   const [candidate, setCandidate] = useState<Candidate>();
@@ -83,11 +82,10 @@ export function PluginsPage() {
   const update = plugins?.installed.some((item) => item.manifest.name === candidate?.view.manifest.name);
 
   return (
-    <SettingsPage
-      page="/settings/plugins"
-      title="Plugins"
-      description="Install plugins and manage the Sources that send Events to Dex."
-    >
+    <>
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        Plugins
+      </h2>
       {query.isPending ? <Loading /> : null}
       {query.isError ? <Failure title="Could not load plugins" error={query.error} /> : null}
       {plugins && !plugins.available ? (
@@ -168,7 +166,7 @@ export function PluginsPage() {
           <Permissions permissions={candidate.view.permissions} />
         </EditDialog>
       ) : null}
-    </SettingsPage>
+    </>
   );
 }
 

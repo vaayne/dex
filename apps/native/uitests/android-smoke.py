@@ -1,6 +1,7 @@
 """Run against a disposable emulator that already trusts the Dex QA fixture CA."""
 
 import argparse
+import json
 import re
 import subprocess
 import time
@@ -33,7 +34,7 @@ def run():
             raise RuntimeError(f"adb {cmd[0]} failed")  # Input commands can contain the fixture token.
         return proc.stdout
 
-    def get(label=None, kind=None, prefix=False, wait=18):
+    def get(label=None, kind=None, resource=None, wait=18):
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
             adb("shell", "uiautomator", "dump", "/data/local/tmp/dex-ui.xml")
@@ -42,14 +43,16 @@ def run():
                 a = node.attrib
                 if a.get("package") != "io.recally.dex" or (kind and a["class"] != kind):
                     continue
-                if label and not any((v.startswith(label) if prefix else v == label) for v in (a["text"], a["content-desc"])):
+                if resource and a.get("resource-id") != resource:
+                    continue
+                if label and label not in (a["text"], a["content-desc"]):
                     continue
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", a["bounds"]))
                 if x2 > x1 and y2 > y1:
                     return str((x1 + x2) // 2), str((y1 + y2) // 2)
         visible = [n.get("content-desc") or n.get("text") for n in root.iter("node") if n.get("package") == "io.recally.dex" and n.get("password") != "true"]
         print("Visible:", ", ".join(x for x in visible if x).replace(token, "[redacted]")[:1200])
-        raise AssertionError(f"Did not see {label or kind}")
+        raise AssertionError(f"Did not see {label or resource or kind}")
 
     def tap(label=None, **kw):
         adb("shell", "input", "tap", *get(label, **kw))
@@ -61,31 +64,54 @@ def run():
         adb("shell", "input", "text", value)
 
     def connect(origin):
-        tap(kind="android.widget.EditText")
+        tap(resource="server-address")
         adb("shell", "input", "keycombination", "113", "29")  # Ctrl+A
         text(origin)
-        key("KEYCODE_ENTER")
-        get("Sign in to dex")
+        key("KEYCODE_BACK")
+        tap("Connect")
+        get(resource="server-token")
 
     def sign_in():
-        tap(kind="android.widget.EditText")
+        tap(resource="server-token")
         text(token)
         key("KEYCODE_BACK")
         tap("Sign in")
 
     def open_chat():
-        get("Bots", kind="android.widget.LinearLayout")
-        tap("Dex QA", prefix=True)
+        tap("Dex QA")
+        get("Message Dex QA", kind="android.widget.EditText")
+
+    def send(marker):
+        tap("Message Dex QA", kind="android.widget.EditText")
+        text(marker)
+        tap("Send message", kind="android.widget.Button")
+        get("echo: " + marker, wait=30)
+
+    def open_settings():
+        tap("Settings", kind="android.widget.LinearLayout")
+
+    def open_general_settings():
+        tap("General")
+        # A successful authenticated API load renders this Web-only heading.
+        get("Bot defaults")
+        key("KEYCODE_BACK")
 
     def switch_workspace_from_settings():
-        tap("Back to Bots")
-        tap("Settings", kind="android.widget.LinearLayout")
-        tap("Switch workspace", prefix=True)
-        get("Switch Workspace")
+        tap("Switch Workspace")
+        get(resource="server-address")
 
     def start():
         adb("shell", "am", "start", "-n", "io.recally.dex/dev.oneo.nsgo.NsgoActivity")
 
+    def chat_requests(origin):
+        path = args.fixture / f"cookie-{urlsplit(origin).port}.log"
+        if not path.exists():
+            return []
+        # Ignore a line if Caddy is still writing it.
+        return [json.loads(line) for line in path.read_text().rpartition("\n")[0].splitlines()]
+
+    primary_start = len(chat_requests(args.primary))
+    alternate_start = len(chat_requests(args.alternate))
     ports = [f"tcp:{urlsplit(origin).port}" for origin in (args.primary, args.alternate)]
     for port in ports:
         adb("reverse", port, port)
@@ -95,20 +121,29 @@ def run():
         connect(args.primary)
         sign_in()
         open_chat()
-        tap(kind="android.widget.EditText")
         marker = f"AndroidQA{time.time_ns()}"
-        text(marker)
-        tap("Send message")
-        get("echo: " + marker, wait=30)
+        send(marker)
         adb("shell", "am", "force-stop", "io.recally.dex")
         start()
         open_chat()
         get("echo: " + marker)
+        tap("Back")
+        open_settings()
+        open_general_settings()
+        primary_requests = chat_requests(args.primary)[primary_start:]
+        if len(primary_requests) < 2 or primary_requests[-1].get("qa_primary_cookie") != "present":
+            raise AssertionError("Primary WebView did not return the marker cookie after restart")
         switch_workspace_from_settings()
         connect(args.alternate)
         sign_in()
         open_chat()
         get("echo: " + marker)
+        alternate_requests = chat_requests(args.alternate)[alternate_start:]
+        if not alternate_requests or alternate_requests[0].get("qa_primary_cookie") is not None:
+            raise AssertionError("The first alternate WebView request must not carry the primary marker cookie")
+        tap("Back")
+        open_settings()
+        open_general_settings()
         switch_workspace_from_settings()
         tap("Forget server")
         get("Connect to Dex")

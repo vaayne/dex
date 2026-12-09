@@ -53,15 +53,22 @@ func parseNotificationID(id string) (tag, route string, ok bool) {
 
 func (h *workspaceHost) openNotification(id string) {
 	if tag, route, ok := parseNotificationID(id); ok && h.target != "" && tag == workspaceTag(h.target) {
-		h.route = route
-		h.deliver()
+		h.openRoute(route)
 	}
 }
 
 type nativeNotifications struct {
-	requested bool
-	pending   []core.Notification // Non-nil while the first permission request is outstanding.
-	badge     int
+	requested  bool
+	pending    []core.Notification // Non-nil while the first permission request is outstanding.
+	badge      int
+	generation uint64
+}
+
+func (n *nativeNotifications) clearPending() {
+	n.generation++
+	if n.pending != nil {
+		n.pending = n.pending[:0]
+	}
 }
 
 func (n *nativeNotifications) show(cx *core.Scope, target string, msg hostMessage) {
@@ -90,8 +97,9 @@ func (n *nativeNotifications) show(cx *core.Scope, target string, msg hostMessag
 		return
 	}
 	// The user can change permission in the system settings.
+	generation := n.generation
 	cx.NotificationPermission(func(permission core.NotificationPermission) {
-		if permission == core.NotificationsGranted {
+		if permission == core.NotificationsGranted && generation == n.generation {
 			_ = cx.ShowNotification(notice, nil)
 		}
 	})

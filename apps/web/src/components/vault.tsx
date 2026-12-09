@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -131,11 +130,6 @@ export function Vault({ target }: { target: VaultTarget }) {
           <p className="px-4 pb-4 text-sm text-muted-foreground">No secrets at this level.</p>
         )}
       </Panel>
-      {scope === "agent" ? (
-        <Link to="/settings/secrets" className="mt-3 inline-block text-sm text-muted-foreground underline">
-          Manage secrets shared by all bots
-        </Link>
-      ) : null}
     </Section>
   );
 }

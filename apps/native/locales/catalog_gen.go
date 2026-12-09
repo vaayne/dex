@@ -45,6 +45,7 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"LocalStartFailed":   {"reason"},
 	"NavExternalMessage": {"host"},
+	"RunningSessions":    {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -55,6 +56,7 @@ type Translation struct {
 	Texts              map[string]string
 	LocalStartFailed   func(reason string) string
 	NavExternalMessage func(host string) string
+	RunningSessions    func(count string) string
 }
 
 var supplied = map[string]Translation{}
@@ -96,6 +98,16 @@ const (
 	textAddress
 	textAddressPlaceholder
 	textConnect
+	textSignIn
+	textTokenLabel
+	textTokenPlaceholder
+	textTokenMissing
+	textTokenRejected
+	textSecureStoreUnavailable
+	textReadTokenFailed
+	textSaveTokenFailed
+	textClearTokenFailed
+	textQuestionNotification
 	textBackToWorkspace
 	textRetry
 	textForget
@@ -139,6 +151,63 @@ const (
 	textQuickAskSteps
 	textQuickAskTool
 	textQuickAskJump
+	textWorkspace
+	textSearch
+	textSearchPlaceholder
+	textSessions
+	textAllSessions
+	textNoBackgroundSessions
+	textMainChat
+	textNewIsolatedSession
+	textBotSettings
+	textChannels
+	textAutomations
+	textVault
+	textGeneral
+	textGeneralSummary
+	textProviders
+	textProvidersSummary
+	textRunners
+	textRunnersSummary
+	textSecrets
+	textSecretsSummary
+	textPlugins
+	textAbout
+	textAboutSummary
+	textConfiguration
+	textAppearance
+	textAppearanceSystem
+	textAppearanceLight
+	textAppearanceDark
+	textSelected
+	textForgetWorkspace
+	textForgetWorkspaceConfirm
+	textNeedsAttention
+	textNavigation
+	textActions
+	textNoItems
+	textBack
+	textEmbeddedUpgrade
+	textLoading
+	textCreateBot
+	textBotName
+	textInstructions
+	textSessionActions
+	textForkSession
+	textCompactSession
+	textClearMain
+	textClearMainConfirm
+	textArchiveSession
+	textUnarchiveSession
+	textArchived
+	textIdle
+	textStalled
+	textNoForkHistory
+	textArtifacts
+	textQuickLook
+	textRevealFile
+	textSaveArtifact
+	textArtifactSaveFailed
 	numTexts
 )
 
@@ -180,6 +249,16 @@ var keyOfText = [numTexts]string{
 	"address",
 	"addressPlaceholder",
 	"connect",
+	"signIn",
+	"tokenLabel",
+	"tokenPlaceholder",
+	"tokenMissing",
+	"tokenRejected",
+	"secureStoreUnavailable",
+	"readTokenFailed",
+	"saveTokenFailed",
+	"clearTokenFailed",
+	"questionNotification",
 	"backToWorkspace",
 	"retry",
 	"forget",
@@ -223,6 +302,63 @@ var keyOfText = [numTexts]string{
 	"quickAskSteps",
 	"quickAskTool",
 	"quickAskJump",
+	"workspace",
+	"search",
+	"searchPlaceholder",
+	"sessions",
+	"allSessions",
+	"noBackgroundSessions",
+	"mainChat",
+	"newIsolatedSession",
+	"botSettings",
+	"channels",
+	"automations",
+	"vault",
+	"general",
+	"generalSummary",
+	"providers",
+	"providersSummary",
+	"runners",
+	"runnersSummary",
+	"secrets",
+	"secretsSummary",
+	"plugins",
+	"about",
+	"aboutSummary",
+	"configuration",
+	"appearance",
+	"appearanceSystem",
+	"appearanceLight",
+	"appearanceDark",
+	"selected",
+	"forgetWorkspace",
+	"forgetWorkspaceConfirm",
+	"needsAttention",
+	"navigation",
+	"actions",
+	"noItems",
+	"back",
+	"embeddedUpgrade",
+	"loading",
+	"createBot",
+	"botName",
+	"instructions",
+	"sessionActions",
+	"forkSession",
+	"compactSession",
+	"clearMain",
+	"clearMainConfirm",
+	"archiveSession",
+	"unarchiveSession",
+	"archived",
+	"idle",
+	"stalled",
+	"noForkHistory",
+	"artifacts",
+	"quickLook",
+	"revealFile",
+	"saveArtifact",
+	"artifactSaveFailed",
 }
 
 // textsEn are the messages without arguments in en.
@@ -262,6 +398,16 @@ var textsEn = i18n.NewTexts(""+
 	"Server address"+
 	"https://dex.example.com"+
 	"Connect"+
+	"Sign in"+
+	"Access token"+
+	"Enter the Dex access token"+
+	"Enter the access token from `dex token` on the server."+
+	"The access token is not valid or has expired. Try again."+
+	"The secure store is not available. Unlock it before you sign in."+
+	"Could not read the saved access token. Enter it again."+
+	"Could not save the access token in the secure store. Try again."+
+	"Could not delete the saved access token. Try again."+
+	"Dex: Question for you"+
 	"Back to workspace"+
 	"Retry"+
 	"Forget server"+
@@ -288,7 +434,7 @@ var textsEn = i18n.NewTexts(""+
 	"Connect to a workspace"+
 	"Open the main window to connect before you use Quick Ask."+
 	"Sign in with Dex"+
-	"Use the main window to chat in a workspace that requires sign-in."+
+	"Sign in in the main window to use Quick Ask."+
 	"Start with a question"+
 	"Send a message to Main. You can continue the conversation in Dex."+
 	"Message this Bot…"+
@@ -304,7 +450,64 @@ var textsEn = i18n.NewTexts(""+
 	"That run has already changed."+
 	"Show work"+
 	"Tool"+
-	"Jump to latest",
+	"Jump to latest"+
+	"Workspace"+
+	"Search"+
+	"Search Bots, pages, and actions"+
+	"Sessions"+
+	"All sessions"+
+	"No background sessions yet."+
+	"Main Chat"+
+	"New isolated session"+
+	"Bot Settings"+
+	"Channels"+
+	"Automations"+
+	"Vault"+
+	"General"+
+	"Appearance, defaults, and archived Bots"+
+	"Providers"+
+	"Model APIs and local CLIs"+
+	"Runners"+
+	"Local, SSH, and sandbox Runners"+
+	"Secrets"+
+	"Shared vault and 1Password"+
+	"Plugins"+
+	"About"+
+	"Version, updates, and logs"+
+	"Configuration"+
+	"Appearance"+
+	"System"+
+	"Light"+
+	"Dark"+
+	"Selected"+
+	"Forget Workspace"+
+	"This removes the saved selection and sign-in. It keeps local workspace files."+
+	"Needs Attention"+
+	"Navigation"+
+	"Actions"+
+	"No items to show."+
+	"Back"+
+	"Upgrade this Dex server to use the embedded workspace pane."+
+	"Loading…"+
+	"Create Bot"+
+	"Bot name"+
+	"Instructions (optional)"+
+	"Session actions"+
+	"Fork session"+
+	"Compact session"+
+	"Clear Main"+
+	"Start a new context for Main? Old messages stay in the Timeline."+
+	"Archive session"+
+	"Unarchive session"+
+	"Archived"+
+	"Idle"+
+	"Stalled"+
+	"This session has no committed history to fork."+
+	"Artifacts"+
+	"Quick Look"+
+	"Reveal in Finder"+
+	"Save"+
+	"Could not save artifact",
 	[]uint16{
 		3,
 		4,
@@ -341,6 +544,16 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		23,
 		7,
+		7,
+		12,
+		26,
+		54,
+		56,
+		64,
+		54,
+		63,
+		51,
+		21,
 		17,
 		5,
 		13,
@@ -367,7 +580,7 @@ var textsEn = i18n.NewTexts(""+
 		22,
 		57,
 		16,
-		65,
+		44,
 		21,
 		65,
 		19,
@@ -384,6 +597,63 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		4,
 		14,
+		9,
+		6,
+		31,
+		8,
+		12,
+		27,
+		9,
+		20,
+		12,
+		8,
+		11,
+		5,
+		7,
+		39,
+		9,
+		25,
+		7,
+		31,
+		7,
+		26,
+		7,
+		5,
+		26,
+		13,
+		10,
+		6,
+		5,
+		4,
+		8,
+		16,
+		77,
+		15,
+		10,
+		7,
+		17,
+		4,
+		59,
+		10,
+		10,
+		8,
+		23,
+		15,
+		12,
+		15,
+		10,
+		64,
+		15,
+		17,
+		8,
+		4,
+		7,
+		46,
+		9,
+		10,
+		16,
+		4,
+		23,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -443,6 +713,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NavExternalMessage != nil {
 		s.NavExternalMessage = t.NavExternalMessage
+	}
+	if t.RunningSessions != nil {
+		s.RunningSessions = t.RunningSessions
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -722,6 +995,76 @@ func Connect(cx *core.Scope) string { return For(cx).Connect() }
 // Connect is the package's Connect in the language of msgs.
 func (msgs Messages) Connect() string { return msgs.text(textConnect) }
 
+// SignIn says "Sign in"
+// in the language the app shows under cx.
+func SignIn(cx *core.Scope) string { return For(cx).SignIn() }
+
+// SignIn is the package's SignIn in the language of msgs.
+func (msgs Messages) SignIn() string { return msgs.text(textSignIn) }
+
+// TokenLabel says "Access token"
+// in the language the app shows under cx.
+func TokenLabel(cx *core.Scope) string { return For(cx).TokenLabel() }
+
+// TokenLabel is the package's TokenLabel in the language of msgs.
+func (msgs Messages) TokenLabel() string { return msgs.text(textTokenLabel) }
+
+// TokenPlaceholder says "Enter the Dex access token"
+// in the language the app shows under cx.
+func TokenPlaceholder(cx *core.Scope) string { return For(cx).TokenPlaceholder() }
+
+// TokenPlaceholder is the package's TokenPlaceholder in the language of msgs.
+func (msgs Messages) TokenPlaceholder() string { return msgs.text(textTokenPlaceholder) }
+
+// TokenMissing says "Enter the access token from `dex token` on the server."
+// in the language the app shows under cx.
+func TokenMissing(cx *core.Scope) string { return For(cx).TokenMissing() }
+
+// TokenMissing is the package's TokenMissing in the language of msgs.
+func (msgs Messages) TokenMissing() string { return msgs.text(textTokenMissing) }
+
+// TokenRejected says "The access token is not valid or has expired. Try again."
+// in the language the app shows under cx.
+func TokenRejected(cx *core.Scope) string { return For(cx).TokenRejected() }
+
+// TokenRejected is the package's TokenRejected in the language of msgs.
+func (msgs Messages) TokenRejected() string { return msgs.text(textTokenRejected) }
+
+// SecureStoreUnavailable says "The secure store is not available. Unlock it before you sign in."
+// in the language the app shows under cx.
+func SecureStoreUnavailable(cx *core.Scope) string { return For(cx).SecureStoreUnavailable() }
+
+// SecureStoreUnavailable is the package's SecureStoreUnavailable in the language of msgs.
+func (msgs Messages) SecureStoreUnavailable() string { return msgs.text(textSecureStoreUnavailable) }
+
+// ReadTokenFailed says "Could not read the saved access token. Enter it again."
+// in the language the app shows under cx.
+func ReadTokenFailed(cx *core.Scope) string { return For(cx).ReadTokenFailed() }
+
+// ReadTokenFailed is the package's ReadTokenFailed in the language of msgs.
+func (msgs Messages) ReadTokenFailed() string { return msgs.text(textReadTokenFailed) }
+
+// SaveTokenFailed says "Could not save the access token in the secure store. Try again."
+// in the language the app shows under cx.
+func SaveTokenFailed(cx *core.Scope) string { return For(cx).SaveTokenFailed() }
+
+// SaveTokenFailed is the package's SaveTokenFailed in the language of msgs.
+func (msgs Messages) SaveTokenFailed() string { return msgs.text(textSaveTokenFailed) }
+
+// ClearTokenFailed says "Could not delete the saved access token. Try again."
+// in the language the app shows under cx.
+func ClearTokenFailed(cx *core.Scope) string { return For(cx).ClearTokenFailed() }
+
+// ClearTokenFailed is the package's ClearTokenFailed in the language of msgs.
+func (msgs Messages) ClearTokenFailed() string { return msgs.text(textClearTokenFailed) }
+
+// QuestionNotification says "Dex: Question for you"
+// in the language the app shows under cx.
+func QuestionNotification(cx *core.Scope) string { return For(cx).QuestionNotification() }
+
+// QuestionNotification is the package's QuestionNotification in the language of msgs.
+func (msgs Messages) QuestionNotification() string { return msgs.text(textQuestionNotification) }
+
 // BackToWorkspace says "Back to workspace"
 // in the language the app shows under cx.
 func BackToWorkspace(cx *core.Scope) string { return For(cx).BackToWorkspace() }
@@ -924,7 +1267,7 @@ func QuickAskAuthTitle(cx *core.Scope) string { return For(cx).QuickAskAuthTitle
 // QuickAskAuthTitle is the package's QuickAskAuthTitle in the language of msgs.
 func (msgs Messages) QuickAskAuthTitle() string { return msgs.text(textQuickAskAuthTitle) }
 
-// QuickAskAuth says "Use the main window to chat in a workspace that requires sign-in."
+// QuickAskAuth says "Sign in in the main window to use Quick Ask."
 // in the language the app shows under cx.
 func QuickAskAuth(cx *core.Scope) string { return For(cx).QuickAskAuth() }
 
@@ -1042,3 +1385,422 @@ func QuickAskJump(cx *core.Scope) string { return For(cx).QuickAskJump() }
 
 // QuickAskJump is the package's QuickAskJump in the language of msgs.
 func (msgs Messages) QuickAskJump() string { return msgs.text(textQuickAskJump) }
+
+// Workspace says "Workspace"
+// in the language the app shows under cx.
+func Workspace(cx *core.Scope) string { return For(cx).Workspace() }
+
+// Workspace is the package's Workspace in the language of msgs.
+func (msgs Messages) Workspace() string { return msgs.text(textWorkspace) }
+
+// Search says "Search"
+// in the language the app shows under cx.
+func Search(cx *core.Scope) string { return For(cx).Search() }
+
+// Search is the package's Search in the language of msgs.
+func (msgs Messages) Search() string { return msgs.text(textSearch) }
+
+// SearchPlaceholder says "Search Bots, pages, and actions"
+// in the language the app shows under cx.
+func SearchPlaceholder(cx *core.Scope) string { return For(cx).SearchPlaceholder() }
+
+// SearchPlaceholder is the package's SearchPlaceholder in the language of msgs.
+func (msgs Messages) SearchPlaceholder() string { return msgs.text(textSearchPlaceholder) }
+
+// Sessions says "Sessions"
+// in the language the app shows under cx.
+func Sessions(cx *core.Scope) string { return For(cx).Sessions() }
+
+// Sessions is the package's Sessions in the language of msgs.
+func (msgs Messages) Sessions() string { return msgs.text(textSessions) }
+
+// AllSessions says "All sessions"
+// in the language the app shows under cx.
+func AllSessions(cx *core.Scope) string { return For(cx).AllSessions() }
+
+// AllSessions is the package's AllSessions in the language of msgs.
+func (msgs Messages) AllSessions() string { return msgs.text(textAllSessions) }
+
+// NoBackgroundSessions says "No background sessions yet."
+// in the language the app shows under cx.
+func NoBackgroundSessions(cx *core.Scope) string { return For(cx).NoBackgroundSessions() }
+
+// NoBackgroundSessions is the package's NoBackgroundSessions in the language of msgs.
+func (msgs Messages) NoBackgroundSessions() string { return msgs.text(textNoBackgroundSessions) }
+
+// MainChat says "Main Chat"
+// in the language the app shows under cx.
+func MainChat(cx *core.Scope) string { return For(cx).MainChat() }
+
+// MainChat is the package's MainChat in the language of msgs.
+func (msgs Messages) MainChat() string { return msgs.text(textMainChat) }
+
+// NewIsolatedSession says "New isolated session"
+// in the language the app shows under cx.
+func NewIsolatedSession(cx *core.Scope) string { return For(cx).NewIsolatedSession() }
+
+// NewIsolatedSession is the package's NewIsolatedSession in the language of msgs.
+func (msgs Messages) NewIsolatedSession() string { return msgs.text(textNewIsolatedSession) }
+
+// RunningSessions says "{count} running"
+// in the language the app shows under cx.
+func RunningSessions(cx *core.Scope, count string) string { return For(cx).RunningSessions(count) }
+
+// RunningSessions is the package's RunningSessions in the language of msgs.
+func (msgs Messages) RunningSessions(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RunningSessions(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RunningSessions; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " running"
+		}
+	}
+}
+
+// BotSettings says "Bot Settings"
+// in the language the app shows under cx.
+func BotSettings(cx *core.Scope) string { return For(cx).BotSettings() }
+
+// BotSettings is the package's BotSettings in the language of msgs.
+func (msgs Messages) BotSettings() string { return msgs.text(textBotSettings) }
+
+// Channels says "Channels"
+// in the language the app shows under cx.
+func Channels(cx *core.Scope) string { return For(cx).Channels() }
+
+// Channels is the package's Channels in the language of msgs.
+func (msgs Messages) Channels() string { return msgs.text(textChannels) }
+
+// Automations says "Automations"
+// in the language the app shows under cx.
+func Automations(cx *core.Scope) string { return For(cx).Automations() }
+
+// Automations is the package's Automations in the language of msgs.
+func (msgs Messages) Automations() string { return msgs.text(textAutomations) }
+
+// Vault says "Vault"
+// in the language the app shows under cx.
+func Vault(cx *core.Scope) string { return For(cx).Vault() }
+
+// Vault is the package's Vault in the language of msgs.
+func (msgs Messages) Vault() string { return msgs.text(textVault) }
+
+// General says "General"
+// in the language the app shows under cx.
+func General(cx *core.Scope) string { return For(cx).General() }
+
+// General is the package's General in the language of msgs.
+func (msgs Messages) General() string { return msgs.text(textGeneral) }
+
+// GeneralSummary says "Appearance, defaults, and archived Bots"
+// in the language the app shows under cx.
+func GeneralSummary(cx *core.Scope) string { return For(cx).GeneralSummary() }
+
+// GeneralSummary is the package's GeneralSummary in the language of msgs.
+func (msgs Messages) GeneralSummary() string { return msgs.text(textGeneralSummary) }
+
+// Providers says "Providers"
+// in the language the app shows under cx.
+func Providers(cx *core.Scope) string { return For(cx).Providers() }
+
+// Providers is the package's Providers in the language of msgs.
+func (msgs Messages) Providers() string { return msgs.text(textProviders) }
+
+// ProvidersSummary says "Model APIs and local CLIs"
+// in the language the app shows under cx.
+func ProvidersSummary(cx *core.Scope) string { return For(cx).ProvidersSummary() }
+
+// ProvidersSummary is the package's ProvidersSummary in the language of msgs.
+func (msgs Messages) ProvidersSummary() string { return msgs.text(textProvidersSummary) }
+
+// Runners says "Runners"
+// in the language the app shows under cx.
+func Runners(cx *core.Scope) string { return For(cx).Runners() }
+
+// Runners is the package's Runners in the language of msgs.
+func (msgs Messages) Runners() string { return msgs.text(textRunners) }
+
+// RunnersSummary says "Local, SSH, and sandbox Runners"
+// in the language the app shows under cx.
+func RunnersSummary(cx *core.Scope) string { return For(cx).RunnersSummary() }
+
+// RunnersSummary is the package's RunnersSummary in the language of msgs.
+func (msgs Messages) RunnersSummary() string { return msgs.text(textRunnersSummary) }
+
+// Secrets says "Secrets"
+// in the language the app shows under cx.
+func Secrets(cx *core.Scope) string { return For(cx).Secrets() }
+
+// Secrets is the package's Secrets in the language of msgs.
+func (msgs Messages) Secrets() string { return msgs.text(textSecrets) }
+
+// SecretsSummary says "Shared vault and 1Password"
+// in the language the app shows under cx.
+func SecretsSummary(cx *core.Scope) string { return For(cx).SecretsSummary() }
+
+// SecretsSummary is the package's SecretsSummary in the language of msgs.
+func (msgs Messages) SecretsSummary() string { return msgs.text(textSecretsSummary) }
+
+// Plugins says "Plugins"
+// in the language the app shows under cx.
+func Plugins(cx *core.Scope) string { return For(cx).Plugins() }
+
+// Plugins is the package's Plugins in the language of msgs.
+func (msgs Messages) Plugins() string { return msgs.text(textPlugins) }
+
+// About says "About"
+// in the language the app shows under cx.
+func About(cx *core.Scope) string { return For(cx).About() }
+
+// About is the package's About in the language of msgs.
+func (msgs Messages) About() string { return msgs.text(textAbout) }
+
+// AboutSummary says "Version, updates, and logs"
+// in the language the app shows under cx.
+func AboutSummary(cx *core.Scope) string { return For(cx).AboutSummary() }
+
+// AboutSummary is the package's AboutSummary in the language of msgs.
+func (msgs Messages) AboutSummary() string { return msgs.text(textAboutSummary) }
+
+// Configuration says "Configuration"
+// in the language the app shows under cx.
+func Configuration(cx *core.Scope) string { return For(cx).Configuration() }
+
+// Configuration is the package's Configuration in the language of msgs.
+func (msgs Messages) Configuration() string { return msgs.text(textConfiguration) }
+
+// Appearance says "Appearance"
+// in the language the app shows under cx.
+func Appearance(cx *core.Scope) string { return For(cx).Appearance() }
+
+// Appearance is the package's Appearance in the language of msgs.
+func (msgs Messages) Appearance() string { return msgs.text(textAppearance) }
+
+// AppearanceSystem says "System"
+// in the language the app shows under cx.
+func AppearanceSystem(cx *core.Scope) string { return For(cx).AppearanceSystem() }
+
+// AppearanceSystem is the package's AppearanceSystem in the language of msgs.
+func (msgs Messages) AppearanceSystem() string { return msgs.text(textAppearanceSystem) }
+
+// AppearanceLight says "Light"
+// in the language the app shows under cx.
+func AppearanceLight(cx *core.Scope) string { return For(cx).AppearanceLight() }
+
+// AppearanceLight is the package's AppearanceLight in the language of msgs.
+func (msgs Messages) AppearanceLight() string { return msgs.text(textAppearanceLight) }
+
+// AppearanceDark says "Dark"
+// in the language the app shows under cx.
+func AppearanceDark(cx *core.Scope) string { return For(cx).AppearanceDark() }
+
+// AppearanceDark is the package's AppearanceDark in the language of msgs.
+func (msgs Messages) AppearanceDark() string { return msgs.text(textAppearanceDark) }
+
+// Selected says "Selected"
+// in the language the app shows under cx.
+func Selected(cx *core.Scope) string { return For(cx).Selected() }
+
+// Selected is the package's Selected in the language of msgs.
+func (msgs Messages) Selected() string { return msgs.text(textSelected) }
+
+// ForgetWorkspace says "Forget Workspace"
+// in the language the app shows under cx.
+func ForgetWorkspace(cx *core.Scope) string { return For(cx).ForgetWorkspace() }
+
+// ForgetWorkspace is the package's ForgetWorkspace in the language of msgs.
+func (msgs Messages) ForgetWorkspace() string { return msgs.text(textForgetWorkspace) }
+
+// ForgetWorkspaceConfirm says "This removes the saved selection and sign-in. It keeps local workspace files."
+// in the language the app shows under cx.
+func ForgetWorkspaceConfirm(cx *core.Scope) string { return For(cx).ForgetWorkspaceConfirm() }
+
+// ForgetWorkspaceConfirm is the package's ForgetWorkspaceConfirm in the language of msgs.
+func (msgs Messages) ForgetWorkspaceConfirm() string { return msgs.text(textForgetWorkspaceConfirm) }
+
+// NeedsAttention says "Needs Attention"
+// in the language the app shows under cx.
+func NeedsAttention(cx *core.Scope) string { return For(cx).NeedsAttention() }
+
+// NeedsAttention is the package's NeedsAttention in the language of msgs.
+func (msgs Messages) NeedsAttention() string { return msgs.text(textNeedsAttention) }
+
+// Navigation says "Navigation"
+// in the language the app shows under cx.
+func Navigation(cx *core.Scope) string { return For(cx).Navigation() }
+
+// Navigation is the package's Navigation in the language of msgs.
+func (msgs Messages) Navigation() string { return msgs.text(textNavigation) }
+
+// Actions says "Actions"
+// in the language the app shows under cx.
+func Actions(cx *core.Scope) string { return For(cx).Actions() }
+
+// Actions is the package's Actions in the language of msgs.
+func (msgs Messages) Actions() string { return msgs.text(textActions) }
+
+// NoItems says "No items to show."
+// in the language the app shows under cx.
+func NoItems(cx *core.Scope) string { return For(cx).NoItems() }
+
+// NoItems is the package's NoItems in the language of msgs.
+func (msgs Messages) NoItems() string { return msgs.text(textNoItems) }
+
+// Back says "Back"
+// in the language the app shows under cx.
+func Back(cx *core.Scope) string { return For(cx).Back() }
+
+// Back is the package's Back in the language of msgs.
+func (msgs Messages) Back() string { return msgs.text(textBack) }
+
+// EmbeddedUpgrade says "Upgrade this Dex server to use the embedded workspace pane."
+// in the language the app shows under cx.
+func EmbeddedUpgrade(cx *core.Scope) string { return For(cx).EmbeddedUpgrade() }
+
+// EmbeddedUpgrade is the package's EmbeddedUpgrade in the language of msgs.
+func (msgs Messages) EmbeddedUpgrade() string { return msgs.text(textEmbeddedUpgrade) }
+
+// Loading says "Loading…"
+// in the language the app shows under cx.
+func Loading(cx *core.Scope) string { return For(cx).Loading() }
+
+// Loading is the package's Loading in the language of msgs.
+func (msgs Messages) Loading() string { return msgs.text(textLoading) }
+
+// CreateBot says "Create Bot"
+// in the language the app shows under cx.
+func CreateBot(cx *core.Scope) string { return For(cx).CreateBot() }
+
+// CreateBot is the package's CreateBot in the language of msgs.
+func (msgs Messages) CreateBot() string { return msgs.text(textCreateBot) }
+
+// BotName says "Bot name"
+// in the language the app shows under cx.
+func BotName(cx *core.Scope) string { return For(cx).BotName() }
+
+// BotName is the package's BotName in the language of msgs.
+func (msgs Messages) BotName() string { return msgs.text(textBotName) }
+
+// Instructions says "Instructions (optional)"
+// in the language the app shows under cx.
+func Instructions(cx *core.Scope) string { return For(cx).Instructions() }
+
+// Instructions is the package's Instructions in the language of msgs.
+func (msgs Messages) Instructions() string { return msgs.text(textInstructions) }
+
+// SessionActions says "Session actions"
+// in the language the app shows under cx.
+func SessionActions(cx *core.Scope) string { return For(cx).SessionActions() }
+
+// SessionActions is the package's SessionActions in the language of msgs.
+func (msgs Messages) SessionActions() string { return msgs.text(textSessionActions) }
+
+// ForkSession says "Fork session"
+// in the language the app shows under cx.
+func ForkSession(cx *core.Scope) string { return For(cx).ForkSession() }
+
+// ForkSession is the package's ForkSession in the language of msgs.
+func (msgs Messages) ForkSession() string { return msgs.text(textForkSession) }
+
+// CompactSession says "Compact session"
+// in the language the app shows under cx.
+func CompactSession(cx *core.Scope) string { return For(cx).CompactSession() }
+
+// CompactSession is the package's CompactSession in the language of msgs.
+func (msgs Messages) CompactSession() string { return msgs.text(textCompactSession) }
+
+// ClearMain says "Clear Main"
+// in the language the app shows under cx.
+func ClearMain(cx *core.Scope) string { return For(cx).ClearMain() }
+
+// ClearMain is the package's ClearMain in the language of msgs.
+func (msgs Messages) ClearMain() string { return msgs.text(textClearMain) }
+
+// ClearMainConfirm says "Start a new context for Main? Old messages stay in the Timeline."
+// in the language the app shows under cx.
+func ClearMainConfirm(cx *core.Scope) string { return For(cx).ClearMainConfirm() }
+
+// ClearMainConfirm is the package's ClearMainConfirm in the language of msgs.
+func (msgs Messages) ClearMainConfirm() string { return msgs.text(textClearMainConfirm) }
+
+// ArchiveSession says "Archive session"
+// in the language the app shows under cx.
+func ArchiveSession(cx *core.Scope) string { return For(cx).ArchiveSession() }
+
+// ArchiveSession is the package's ArchiveSession in the language of msgs.
+func (msgs Messages) ArchiveSession() string { return msgs.text(textArchiveSession) }
+
+// UnarchiveSession says "Unarchive session"
+// in the language the app shows under cx.
+func UnarchiveSession(cx *core.Scope) string { return For(cx).UnarchiveSession() }
+
+// UnarchiveSession is the package's UnarchiveSession in the language of msgs.
+func (msgs Messages) UnarchiveSession() string { return msgs.text(textUnarchiveSession) }
+
+// Archived says "Archived"
+// in the language the app shows under cx.
+func Archived(cx *core.Scope) string { return For(cx).Archived() }
+
+// Archived is the package's Archived in the language of msgs.
+func (msgs Messages) Archived() string { return msgs.text(textArchived) }
+
+// Idle says "Idle"
+// in the language the app shows under cx.
+func Idle(cx *core.Scope) string { return For(cx).Idle() }
+
+// Idle is the package's Idle in the language of msgs.
+func (msgs Messages) Idle() string { return msgs.text(textIdle) }
+
+// Stalled says "Stalled"
+// in the language the app shows under cx.
+func Stalled(cx *core.Scope) string { return For(cx).Stalled() }
+
+// Stalled is the package's Stalled in the language of msgs.
+func (msgs Messages) Stalled() string { return msgs.text(textStalled) }
+
+// NoForkHistory says "This session has no committed history to fork."
+// in the language the app shows under cx.
+func NoForkHistory(cx *core.Scope) string { return For(cx).NoForkHistory() }
+
+// NoForkHistory is the package's NoForkHistory in the language of msgs.
+func (msgs Messages) NoForkHistory() string { return msgs.text(textNoForkHistory) }
+
+// Artifacts says "Artifacts"
+// in the language the app shows under cx.
+func Artifacts(cx *core.Scope) string { return For(cx).Artifacts() }
+
+// Artifacts is the package's Artifacts in the language of msgs.
+func (msgs Messages) Artifacts() string { return msgs.text(textArtifacts) }
+
+// QuickLook says "Quick Look"
+// in the language the app shows under cx.
+func QuickLook(cx *core.Scope) string { return For(cx).QuickLook() }
+
+// QuickLook is the package's QuickLook in the language of msgs.
+func (msgs Messages) QuickLook() string { return msgs.text(textQuickLook) }
+
+// RevealFile says "Reveal in Finder"
+// in the language the app shows under cx.
+func RevealFile(cx *core.Scope) string { return For(cx).RevealFile() }
+
+// RevealFile is the package's RevealFile in the language of msgs.
+func (msgs Messages) RevealFile() string { return msgs.text(textRevealFile) }
+
+// SaveArtifact says "Save"
+// in the language the app shows under cx.
+func SaveArtifact(cx *core.Scope) string { return For(cx).SaveArtifact() }
+
+// SaveArtifact is the package's SaveArtifact in the language of msgs.
+func (msgs Messages) SaveArtifact() string { return msgs.text(textSaveArtifact) }
+
+// ArtifactSaveFailed says "Could not save artifact"
+// in the language the app shows under cx.
+func ArtifactSaveFailed(cx *core.Scope) string { return For(cx).ArtifactSaveFailed() }
+
+// ArtifactSaveFailed is the package's ArtifactSaveFailed in the language of msgs.
+func (msgs Messages) ArtifactSaveFailed() string { return msgs.text(textArtifactSaveFailed) }

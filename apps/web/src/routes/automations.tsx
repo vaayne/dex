@@ -511,15 +511,9 @@ export function AutomationPage({ automationId }: { automationId: string }) {
         ? "Choose an available bot model first."
         : undefined;
 
-  const crumb = (
-    <Link to="/b/$botId/automations" params={{ botId }} className="hover:underline">
-      Automations
-    </Link>
-  );
-
   if (automation.isPending || automation.isError)
     return (
-      <FramedPage eyebrow={crumb} title={automation.isError ? "Could not load automation" : "Automation"}>
+      <FramedPage title={automation.isError ? "Could not load automation" : "Automation"}>
         <div className="px-5 py-8 sm:px-8">
           {automation.isPending ? (
             <Loading />
@@ -541,7 +535,6 @@ export function AutomationPage({ automationId }: { automationId: string }) {
   return (
     <FramedPage
       wide
-      eyebrow={crumb}
       title={data.name}
       badge={
         <Badge

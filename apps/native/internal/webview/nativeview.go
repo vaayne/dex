@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/recally-io/dex/apps/native/internal/bridge"
@@ -21,10 +22,30 @@ const SettingsURL = "dex-workspace://settings"
 
 // HostController connects the mounted workspace to native OS services.
 type HostController struct {
-	Send      func(name string, detail any)
-	SetReady  func(bool)
-	OnMessage func(string)
-	OnReset   func()
+	Send           func(name string, detail any)
+	SetReady       func(bool)
+	OnMessage      func(string)
+	OnReset        func()
+	OnFinished     func()
+	OnAuthRequired func()
+}
+
+type Config struct {
+	Origin      string `json:"origin"`
+	InitialPath string `json:"path"`
+	AuthToken   string `json:"token"`
+	Embedded    bool   `json:"embedded"`
+}
+
+func validInitialPath(raw string) bool {
+	u, err := url.ParseRequestURI(raw)
+	return err == nil && strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") && !strings.ContainsAny(raw, "\\#") && !u.IsAbs() && u.Host == ""
+}
+
+//nolint:gosec // G124: This checks syntax only. The platform sets Secure when writing the HTTPS cookie.
+func (c Config) valid() bool {
+	return validInitialPath(c.InitialPath) && (c.AuthToken == "" ||
+		(c.Origin != LocalTarget && (&http.Cookie{Name: "dex_session", Value: c.AuthToken}).Valid() == nil))
 }
 
 // mobileGeometry reports native measurements, not space for CSS to reserve.
@@ -37,7 +58,17 @@ type mobileGeometry struct {
 }
 
 // View opens a workspace. Only LocalTarget uses the local handler.
-func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSettings func(), host *HostController) core.Node {
+func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSettings func(), host *HostController) core.Node {
+	origin := config.Origin
+	if !config.valid() {
+		cx.Post(onFailure)
+		return nil
+	}
+	encoded, err := json.Marshal(config)
+	if err != nil {
+		cx.Post(onFailure)
+		return nil
+	}
 	active, alert := true, false
 	cx.Cleanup(func() { active = false })
 	ref := new(core.Ref)
@@ -91,7 +122,7 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 	}
 	return core.Native{
 		Component: dexWebComponent,
-		Props:     map[string]any{"origin": origin},
+		Props:     map[string]any{"config": string(encoded)},
 		Ref:       ref,
 		TestID:    "dex-workspace",
 		Style:     core.Style{FlexGrow: 1},
@@ -139,6 +170,16 @@ func View(cx *core.Scope, origin string, handler http.Handler, onFailure, onSett
 					raw, _ := json.Marshal(paths)
 					send("openPanelResult", string(raw))
 				})
+				return
+			case "finished":
+				if host.OnFinished != nil {
+					host.OnFinished()
+				}
+				return
+			case "authRequired":
+				if host.OnAuthRequired != nil {
+					host.OnAuthRequired()
+				}
 				return
 			case "failure":
 				onFailure()

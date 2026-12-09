@@ -52,39 +52,58 @@ final class AppleSmoke: XCTestCase {
         control("Connect").tap()
     }
 
-    private var signInTitle: XCUIElement {
-        app.webViews.staticTexts["Sign in to dex"].firstMatch
+    private var tokenInput: XCUIElement {
+        app.secureTextFields.matching(NSPredicate(format: "identifier == %@ OR label == %@", "server-token", "Access token")).firstMatch
     }
 
     private func signIn(_ token: String) {
-        wait(signInTitle)
-        replace(app.webViews.secureTextFields.firstMatch, with: token)
-        app.webViews.buttons["Sign in"].tap()
+        replace(tokenInput, with: token)
+        app.buttons["Sign in"].tap()
+        let dismiss = app.sheets["Save Password?"].buttons["Not Now"].firstMatch
+        if dismiss.waitForExistence(timeout: 4) {
+            dismiss.tap()
+            if !dismiss.waitForNonExistence(timeout: 3), dismiss.isHittable {
+                dismiss.tap()
+            }
+        }
     }
 
     private var composer: XCUIElement {
-        app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR placeholderValue == %@ OR identifier == %@", "Message Dex QA", "Message Dex QA", "Message Dex QA")).firstMatch
+        app.webViews.textViews["Message Dex QA"].firstMatch
     }
 
+    private var sendButton: XCUIElement { app.webViews.buttons["Send message"].firstMatch }
+
     private func openChat() {
-        let bot = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Dex QA")).firstMatch
+        let bot = app.buttons["Dex QA"].firstMatch
         wait(bot)
         bot.tap()
         wait(composer)
+        XCTAssertFalse(app.webViews.buttons["Open menu"].exists)
     }
 
     private func send(_ message: String) {
         wait(composer)
         composer.tap()
         composer.typeText(message)
-        let button = app.webViews.buttons["Send message"].firstMatch
-        wait(button)
-        button.tap()
-        wait(reply(to: message))
+        submit(message)
+    }
+
+    private func submit(_ message: String) {
+        XCTAssertTrue(sendButton.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        sendButton.tap()
+        waitForReply(to: message)
     }
 
     private func reply(to message: String) -> XCUIElement {
-        app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "echo: " + message)).firstMatch
+        app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "echo: " + message, "echo: " + message)).firstMatch
+    }
+
+    private func waitForReply(to message: String) {
+        if !reply(to: message).waitForExistence(timeout: 15) {
+            capture("20-missing-reply")
+            XCTFail("Expected an echo reply in the embedded chat. \(app.debugDescription)")
+        }
     }
 
     private struct Session: Decodable {
@@ -143,7 +162,25 @@ final class AppleSmoke: XCTestCase {
         signIn(try XCTUnwrap(fixture["token"]))
         openChat()
         wait(reply(to: marker))
-        checkChatViewport(in: app, dismissBeforeSend: false)
+        wait(sendButton)
+        let baseline = [composer.frame, sendButton.frame]
+        composer.tap()
+        let tutorial = app.buttons["Continue"].firstMatch
+        if tutorial.exists && tutorial.isHittable { tutorial.tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let message = "viewport" + UUID().uuidString.prefix(6).lowercased()
+        composer.typeText(message)
+        assertHorizontalBounds(baseline)
+        submit(message)
+        assertHorizontalBounds(baseline)
+    }
+
+    private func assertHorizontalBounds(_ baseline: [CGRect]) {
+        for (expected, actual) in zip(baseline, [composer.frame, sendButton.frame]) {
+            XCTAssertFalse(actual.isEmpty)
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 2)
+            XCTAssertEqual(actual.maxX, expected.maxX, accuracy: 2)
+        }
     }
 
     @MainActor
@@ -152,13 +189,14 @@ final class AppleSmoke: XCTestCase {
         let origin = try XCTUnwrap(fixture["primary"])
         app = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         app.open(try XCTUnwrap(URL(string: origin + "/b/default")))
-        wait(signInTitle)
+        wait(app.webViews.staticTexts["Sign in to dex"].firstMatch)
         let tip = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "View Bookmarks, Share Menu")).firstMatch
         if tip.exists {
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.907, dy: 0.710)).tap()
         }
-        signIn(try XCTUnwrap(fixture["token"]))
-        wait(reply(to: marker))
+        replace(app.webViews.secureTextFields.firstMatch, with: try XCTUnwrap(fixture["token"]))
+        app.webViews.buttons["Sign in"].tap()
+        wait(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "echo: " + marker)).firstMatch)
         checkChatViewport(in: app, dismissBeforeSend: false)
     }
 
@@ -167,11 +205,11 @@ final class AppleSmoke: XCTestCase {
         capture("01-first-launch")
         connect(try XCTUnwrap(fixture["primary"]))
         wait(control("Retry"))
-        XCTAssertFalse(signInTitle.exists)
+        XCTAssertFalse(tokenInput.exists)
         capture("02-untrusted-tls")
         control("Retry").tap()
         wait(control("Retry"))
-        XCTAssertFalse(signInTitle.exists)
+        XCTAssertFalse(tokenInput.exists)
     }
 
     @MainActor
@@ -181,10 +219,10 @@ final class AppleSmoke: XCTestCase {
         XCTAssertFalse(app.webViews.firstMatch.exists)
         capture("03-no-auth-rejected")
         connect(try XCTUnwrap(fixture["primary"]))
-        wait(signInTitle)
+        wait(tokenInput)
         capture("04-sign-in")
         signIn("qa-invalid-token")
-        wait(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "token is not correct")).firstMatch)
+        wait(control("The access token is not valid or has expired. Try again."))
         signIn(try XCTUnwrap(fixture["token"]))
         openChat()
         let marker = String(UUID().uuidString.prefix(8))
@@ -212,23 +250,26 @@ final class AppleSmoke: XCTestCase {
         XCTAssertTrue(committed, "The background answer must be committed before the app comes to the foreground.")
         XCTAssertTrue(app.state == .runningBackground || app.state == .runningBackgroundSuspended)
         app.activate()
-        wait(reply(to: background))
+        waitForReply(to: background)
         capture("06-background-catch-up")
+    }
+
+    private func openSettings() {
+        let settings = app.tabBars.buttons["Settings"].firstMatch
+        wait(settings)
+        settings.tap()
     }
 
     private func switchWorkspaceFromSettings() {
         XCTAssertFalse(control("Change address").exists, "Chat must not have a connection toolbar.")
-        let back = app.webViews.links["Back to Bots"].firstMatch
+        let back = app.buttons["Back"].firstMatch
         wait(back)
         back.tap()
-        let settings = app.tabBars.buttons["Settings"].firstMatch
-        wait(settings)
-        settings.tap()
-        let switcher = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Switch workspace")).firstMatch
+        openSettings()
+        let switcher = control("Switch Workspace")
         wait(switcher)
         capture("16-workspace-switcher")
         switcher.tap()
-        wait(control("Switch Workspace"))
         wait(address)
     }
 
@@ -237,27 +278,27 @@ final class AppleSmoke: XCTestCase {
         let alternate = try XCTUnwrap(fixture["alternate"])
         let token = try XCTUnwrap(fixture["token"])
         connect(primary)
-        wait(signInTitle)
-        app.webViews.links["Switch workspace"].tap()
-        wait(control("Switch Workspace"))
+        wait(tokenInput)
         wait(address)
-        capture("17-native-workspace-switcher")
-        XCTAssertFalse(control("Retry").exists)
-        control("Back to workspace").tap()
+        XCTAssertFalse(app.webViews.firstMatch.exists)
         signIn(token)
         openChat()
         app.terminate()
         app.launch()
         openChat()
-        XCTAssertFalse(signInTitle.exists)
+        XCTAssertFalse(tokenInput.exists)
 
         switchWorkspaceFromSettings()
         connect(alternate)
-        wait(signInTitle)
+        wait(tokenInput)
         capture("07-switched-sign-in")
         signIn(token)
         openChat()
-        switchWorkspaceFromSettings()
+
+        // A server without a Settings link can still open the native switcher.
+        app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
+        wait(address)
+        XCTAssertEqual(address.value as? String, alternate)
         control("Forget server").tap()
         XCTAssertTrue(control("Forget server").waitForNonExistence(timeout: 15))
         wait(address)
@@ -267,14 +308,8 @@ final class AppleSmoke: XCTestCase {
         wait(control("Connect to Dex"))
         capture("08-forgotten")
         connect(alternate)
-        wait(signInTitle)
+        wait(tokenInput)
         capture("09-forgotten-sign-in")
-
-        // An older server has no settings link. The system link must still work.
-        app.terminate()
-        app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
-        wait(address)
-        XCTAssertEqual(address.value as? String, alternate)
     }
 
     @MainActor
@@ -283,28 +318,17 @@ final class AppleSmoke: XCTestCase {
         signIn(try XCTUnwrap(fixture["token"]))
         openChat()
         app.webViews.buttons["Attach files"].tap()
-        capture("10-attachment-menu")
-        let library = control("Photo Library")
-        wait(library)
-        library.tap()
-        let photos = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Photo,"))
-        let first = photos.matching(NSPredicate(format: "NOT label CONTAINS[c] %@", ", Photo,")).firstMatch
-        if first.waitForExistence(timeout: 4), first.isHittable {
-            first.tap()
-        } else {
-            // Some Photos builds expose the entire three-column grid as one element.
-            let grid = photos.matching(NSPredicate(format: "label CONTAINS[c] %@", ", Photo,")).firstMatch
-            wait(grid)
-            capture("15-attachment-picker")
-            let bounds = grid.frame
-            let appBounds = app.frame
-            let center = CGPoint(x: bounds.minX + bounds.width / 6, y: bounds.minY + bounds.width / 6)
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: center.x - appBounds.minX, dy: center.y - appBounds.minY)).tap()
-        }
-        let add = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Add", "Done")).firstMatch
-        if add.waitForExistence(timeout: 2) { add.tap() }
-        wait(app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove ")).firstMatch)
+        let chooseFiles = app.buttons["Choose Files"].firstMatch
+        if chooseFiles.waitForExistence(timeout: 4) { chooseFiles.tap() }
+        let search = app.searchFields.firstMatch
+        wait(search)
+        search.tap()
+        search.typeText("dex-qa-image")
+        let picked = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "dex-qa-image")).firstMatch
+        wait(picked)
+        capture("15-attachment-picker")
+        picked.tap()
+        wait(app.webViews.buttons["Remove dex-qa-image.png"].firstMatch)
         capture("11-attachment-ready")
 
         let message = "Apple QA image " + String(UUID().uuidString.prefix(8))
@@ -327,8 +351,17 @@ final class AppleSmoke: XCTestCase {
 
     func testUserSeesDifferentPromptsForLinksAndSilentOAuth() throws {
         connect(try XCTUnwrap(fixture["navigation"]))
-        let link = app.webViews.links["Ordinary outside link"]
-        wait(link)
+        signIn(try XCTUnwrap(fixture["token"]))
+        openSettings()
+        let general = control("General")
+        wait(general)
+        general.tap()
+        let link = app.webViews.links["Ordinary outside link"].firstMatch
+        if !link.waitForExistence(timeout: 15) {
+            capture("21-missing-general-link")
+            XCTFail("Expected the link in embedded General settings. \(app.debugDescription)")
+            return
+        }
         link.tap()
         let alert = app.alerts.firstMatch
         wait(alert.staticTexts["Open Link in Browser?"])

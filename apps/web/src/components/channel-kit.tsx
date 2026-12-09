@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Feather, MessageCircle, Send, type LucideIcon } from "lucide-react";
 import {
   getNotificationTargetsOptions,
@@ -9,7 +8,6 @@ import {
 import { useBotId } from "../lib/bot-scope";
 import { Failure } from "./feedback";
 import { FramedPage, Mono, Note, Panel, Section } from "./page";
-import { BotSettingsSwitcher } from "./settings-switcher";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -66,19 +64,11 @@ export function ChannelFrame({
   description: string;
   children: ReactNode;
 }) {
-  const botId = useBotId();
-
   return (
     <FramedPage
-      eyebrow={
-        <Link to="/b/$botId/channels" params={{ botId }} className="hover:text-foreground hover:underline">
-          Channels
-        </Link>
-      }
       title={channelInfo[channel].name}
       badge={state ? <ChannelState channel={channel} state={state} /> : null}
       description={description}
-      toolbar={<BotSettingsSwitcher segment="channels" />}
     >
       {children}
     </FramedPage>

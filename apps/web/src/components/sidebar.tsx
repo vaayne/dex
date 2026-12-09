@@ -222,7 +222,7 @@ export function Sidebar({
           </Button>
         </div>
       </div>
-      <BoardNav area={area} attentionCount={attentionCount} compact={compact} />
+      <WorkspaceNav area={area} attentionCount={attentionCount} compact={compact} />
       <nav
         aria-label="Bots"
         className={cn(
@@ -230,26 +230,40 @@ export function Sidebar({
           compact ? "items-center px-0" : "px-2",
         )}
       >
+        {compact ? null : (
+          <div className="mt-2 flex items-center justify-between px-2 py-1">
+            <span className="text-xs font-semibold text-muted-foreground">Bots</span>
+            <button
+              type="button"
+              aria-label="New bot"
+              title="New bot"
+              onClick={() => setCreating(true)}
+              className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <Plus className="size-3.5" aria-hidden />
+            </button>
+          </div>
+        )}
         {(bots.data?.bots ?? []).map((bot) => (
           <BotContext.Provider key={bot.id} value={bot.id!}>
             <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
           </BotContext.Provider>
         ))}
-        <button
-          type="button"
-          aria-label="New bot"
-          title="New bot"
-          onClick={() => setCreating(true)}
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "sm" }),
-            row,
-            "mt-1",
-            compact && "size-9 justify-center rounded-lg p-0",
-          )}
-        >
-          <Plus className="size-4 shrink-0" />
-          {compact ? null : "New bot"}
-        </button>
+        {compact ? (
+          <button
+            type="button"
+            aria-label="New bot"
+            title="New bot"
+            onClick={() => setCreating(true)}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              row,
+              "mt-1 size-9 justify-center rounded-lg p-0",
+            )}
+          >
+            <Plus className="size-4 shrink-0" aria-hidden />
+          </button>
+        ) : null}
         {bots.isError ? (
           <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
             Could not load the bots.
@@ -293,8 +307,8 @@ export function Sidebar({
   );
 }
 
-/** Board sits at the top of the sidebar as the cross-bot control tower above Bots. */
-function BoardNav({
+/** Board and Integrations sit at the top of the sidebar as workspace-level views above Bots. */
+function WorkspaceNav({
   area,
   attentionCount,
   compact,
@@ -315,7 +329,7 @@ function BoardNav({
 
   return (
     <nav
-      aria-label="Board"
+      aria-label="Workspace"
       className={cn(
         "flex shrink-0 flex-col gap-1",
         compact
@@ -345,11 +359,21 @@ function BoardNav({
           )
         ) : null}
       </Link>
+      <Link
+        to="/integrations"
+        aria-current={area === "integrations" ? "page" : undefined}
+        aria-label="Integrations"
+        title={compact ? "Integrations" : "Shared skills and MCP servers"}
+        className={link}
+      >
+        <Cable size={15} aria-hidden />
+        {compact ? null : "Integrations"}
+      </Link>
     </nav>
   );
 }
 
-/** Low-frequency global workspace pages stay anchored in the footer. */
+/** Settings stays anchored in a single compact row at the bottom of the sidebar. */
 function Footer({ area, compact }: { area: string | undefined; compact: boolean }) {
   const settings = useQuery(getSettingsOptions());
   const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
@@ -366,7 +390,7 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
 
   return (
     <nav
-      aria-label="Workspace"
+      aria-label="Settings"
       className={cn(
         "flex shrink-0 flex-col gap-1",
         compact
@@ -374,16 +398,6 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
           : "border-t border-border p-2",
       )}
     >
-      <Link
-        to="/integrations"
-        aria-current={area === "integrations" ? "page" : undefined}
-        aria-label="Integrations"
-        title={compact ? "Integrations" : "Shared skills and MCP servers"}
-        className={link}
-      >
-        <Cable size={15} aria-hidden />
-        {compact ? null : "Integrations"}
-      </Link>
       <Link
         to="/settings"
         aria-current={area === "settings" ? "page" : undefined}

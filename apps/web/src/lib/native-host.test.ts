@@ -8,7 +8,11 @@ import {
   decodeNativeShare,
   documentInBackground,
   nativeStatus,
+  handoffNativeRoute,
+  isEmbeddedNativeWeb,
   isLocalNativeWorkspace,
+  isNativeOwnedRoute,
+  listenToEmbeddedShell,
   listenToNativeShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
@@ -35,6 +39,66 @@ function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexMobileTa
 
   return { page, messages };
 }
+
+test("the embedded agent requires both capability tokens", () => {
+  expect(isEmbeddedNativeWeb("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1")).toBe(true);
+  expect(isEmbeddedNativeWeb("DexEmbedded/1")).toBe(false);
+  expect(isEmbeddedNativeWeb("DexWorkspace/1 DexEmbedded/10")).toBe(false);
+});
+
+test.each([
+  ["/bots", true],
+  ["/b/default", false],
+  ["/b/default/s/9223372036854775807", false],
+  ["/b/default/s/9223372036854775808", false],
+  ["/b/default/s/0", false],
+  ["/b/default/sessions", true],
+  ["/b/default/channels", false],
+  ["/board", false],
+  ["/board/T-27", false],
+  ["/board/results/27", false],
+  ["/settings", true],
+  ["/settings/providers", false],
+])("matches native ownership for %s", (path, owned) => {
+  expect(isNativeOwnedRoute(path)).toBe(owned);
+});
+
+test("an embedded pane keeps its query and hands native destinations to the host", () => {
+  const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
+  const navigated: string[] = [];
+  const shares: Array<string | undefined> = [];
+  let backs = 0;
+
+  const stop = listenToEmbeddedShell((href) => navigated.push(href), {
+    onShare: (share) => shares.push(share.botId),
+    onBack: () => {
+      backs++;
+    },
+  });
+
+  try {
+    Object.assign(page, { __dexHostToken: "embedded-page" });
+    page.dispatchEvent(new Event("dex-host-ready"));
+    page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/integrations?section=skills" }));
+    page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "//outside.test" }));
+    expect(navigated).toEqual(["/integrations?section=skills"]);
+    expect(handoffNativeRoute("/b/default/sessions", "/b/default/sessions")).toBe(true);
+    expect(handoffNativeRoute("/board", "/board?bot=default")).toBe(false);
+    page.dispatchEvent(
+      new CustomEvent("dex-native-share", { detail: { text: "Notes", botId: "researcher" } }),
+    );
+    page.dispatchEvent(new CustomEvent("dex-native-back"));
+    expect(shares).toEqual(["researcher"]);
+    expect(backs).toBe(1);
+    expect(handoffNativeRoute("/board/results/27", "/board/results/27")).toBe(false);
+    expect(messages).toEqual([
+      ["embedded-page", { op: "ready", embedded: true }],
+      ["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }],
+    ]);
+  } finally {
+    stop();
+  }
+});
 
 const mobileHandlers = {
   mobileTabs: () => {},
@@ -179,6 +243,11 @@ test.each([
   ["/settings/about", { to: "/settings", label: "Settings" }],
   ["/b/default", { to: "/bots", label: "Bots" }],
   ["/b/default/s/17/", { to: "/b/default", label: "Chat" }],
+  ["/b/default/bot", { to: "/b/default", label: "Chat" }],
+  ["/b/default/integrations", { to: "/b/default/bot", label: "Bot settings" }],
+  ["/b/default/secrets", { to: "/b/default/bot", label: "Bot settings" }],
+  ["/b/default/channels/telegram", { to: "/b/default/bot", label: "Bot settings" }],
+  ["/b/default/automations/daily", { to: "/b/default/automations", label: "Automations" }],
   ["/board/DEX-17", { to: "/board", label: "Board" }],
   ["/board/results/17", { to: "/board", label: "Board" }],
   ["/settings/providers", { to: "/settings", label: "Settings" }],
@@ -470,10 +539,13 @@ test("Apple receives host operations and only mobile gets haptics", () => {
 test("a share decodes files as browser attachments", async () => {
   const share = decodeNativeShare({
     text: "Notes",
+    botId: "test-bot_1",
     files: [{ name: "notes.txt", mime: "text/plain", data: "aGk=" }],
   });
 
   expect(share?.text).toBe("Notes");
+  expect(share?.botId).toBe("test-bot_1");
+  expect(decodeNativeShare({ text: "Notes", botId: "../other" })?.botId).toBeUndefined();
   expect(share?.files[0]?.name).toBe("notes.txt");
   expect(share?.files[0]?.type).toBe("text/plain");
   expect(await share?.files[0]?.text()).toBe("hi");

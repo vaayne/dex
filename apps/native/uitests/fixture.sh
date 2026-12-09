@@ -58,7 +58,7 @@ openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
 proxy=$(command -v caddy)
 printf '{\n  admin off\n  auto_https off\n}\n' > "$work/Caddyfile"
 mkdir "$work/nav"
-printf '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">\n<p><a href="https://127.0.0.1:%s/qa-external">Ordinary outside link</a></p>\n<button onclick="location.assign(\x27https://127.0.0.1:%s/qa-oauth?state=qa\x27)">Start scripted OAuth</button>\n' \
+printf '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">\n<script>\nfunction ready() { window.webkit?.messageHandlers?.dexHost?.postMessage(JSON.stringify({op:"ready", embedded:true})); }\nwindow.addEventListener("dex-host-ready", ready);\nready();\n</script>\n<p><a href="https://127.0.0.1:%s/qa-external">Ordinary outside link</a></p>\n<button onclick="location.assign(\x27https://127.0.0.1:%s/qa-oauth?state=qa\x27)">Start scripted OAuth</button>\n' \
   "$alt_port" "$alt_port" > "$work/nav/index.html"
 for port in "$https_port" "$alt_port" "$open_port" "$nav_port"; do
   upstream=$backend_port
@@ -66,7 +66,14 @@ for port in "$https_port" "$alt_port" "$open_port" "$nav_port"; do
   printf '\nhttps://127.0.0.1:%s {\n  bind 127.0.0.1\n  tls "%s/tls.pem" "%s/tls.key"\n' \
     "$port" "$work" "$work" >> "$work/Caddyfile"
   if [[ "$port" == "$nav_port" ]]; then
-    printf '  handle / {\n    root * "%s/nav"\n    file_server\n  }\n' "$work" >> "$work/Caddyfile"
+    printf '  handle /settings/general {\n    root * "%s/nav"\n    rewrite * /index.html\n    file_server\n  }\n' "$work" >> "$work/Caddyfile"
+  elif [[ "$port" == "$https_port" || "$port" == "$alt_port" ]]; then
+    # Log only Main document requests and the marker result, without headers.
+    printf '  log {\n    output file "%s/cookie-%s.log"\n    format filter {\n      wrap json\n      fields {\n        request>headers delete\n        resp_headers delete\n      }\n    }\n  }\n' "$work" "$port" >> "$work/Caddyfile"
+    printf '  @notMain not path /b/default\n  log_skip @notMain\n  @primaryMarker {\n    path /b/default\n    header_regexp Cookie "(^|; *)dex_qa_primary=1(;|$)"\n  }\n  log_append @primaryMarker qa_primary_cookie present\n  header /b/default Cache-Control no-store\n' >> "$work/Caddyfile"
+    if [[ "$port" == "$https_port" ]]; then
+      printf '  header /b/default +Set-Cookie "dex_qa_primary=1; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=None"\n' >> "$work/Caddyfile"
+    fi
   fi
   printf '  handle {\n    reverse_proxy 127.0.0.1:%s {\n      header_down Set-Cookie "^(dex_session=.*)$" "$1; Secure"\n    }\n  }\n}\n' "$upstream" >> "$work/Caddyfile"
 done
@@ -107,7 +114,7 @@ await_status 401 --cacert "$work/ca.pem" "$https_url/api/health"
 await_status 401 --cacert "$work/ca.pem" "$alt_url/api/health"
 await_status 200 --cacert "$work/ca.pem" "$open_url/api/health"
 await_status 401 --cacert "$work/ca.pem" "$nav_url/api/health"
-await_status 200 --cacert "$work/ca.pem" "$nav_url/"
+await_status 200 --cacert "$work/ca.pem" "$nav_url/settings/general"
 printf 'Unauthenticated /api/health: local=200, token upstream=401, token HTTPS=401, no-token HTTPS=200\n'
 env -i HOME="$work/tls-home" PATH=/usr/bin:/bin "$work/dex" token \
   --data-dir "$work/tls-home/data" > "$work/token"

@@ -16,7 +16,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/engine"
 )
 
 func waitQuickAsk[T any](t *testing.T, events <-chan T) T {
@@ -77,7 +76,7 @@ func TestUserSendsRetriesAndStopsFromQuickAsk(t *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	app, panel := startQuickAskTest(t, func() quickAskWorkspace { return quickAskWorkspace{online: true, target: server.URL} })
+	app, panel := startQuickAskTest(t, func() quickAskWorkspace { return quickAskWorkspace{client: &workspaceClient{origin: server.URL}} })
 	app.Post(panel.Toggle)
 	view := app.Surface("index:1")
 	view.WaitFor(`text:"Read notes"`, 10*time.Second)
@@ -133,7 +132,7 @@ func TestUserHidesQuickAskWithoutKeepingLocalRequestsOpen(t *testing.T) {
 		cx.SetTheme(dexTheme())
 		main = cx.CurrentWindow()
 		panel = openQuickAsk(cx, func() quickAskWorkspace {
-			return quickAskWorkspace{online: true, target: localWorkspaceTarget, localHandler: mux}
+			return quickAskWorkspace{client: &workspaceClient{origin: localWorkspaceTarget, local: mux}}
 		}, main.Focus, func(string) {})
 		return core.View{}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
@@ -205,7 +204,7 @@ func TestUserKeepsQuickAskDraftAcrossHideAndClearsOnWorkspaceChange(t *testing.T
 	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
 		target = core.NewSignal(cx, first.URL)
 		panel = openQuickAsk(cx, func() quickAskWorkspace {
-			return quickAskWorkspace{online: true, target: target.Get()}
+			return quickAskWorkspace{client: &workspaceClient{origin: target.Get()}}
 		}, cx.CurrentWindow().Focus, func(string) {})
 		return core.View{}
 	})
@@ -287,7 +286,7 @@ func TestUserDoesNotRecoverAConfirmedQuickAskDraftAfterHide(t *testing.T) {
 		close(accepted)
 	})
 	app, panel := startQuickAskTest(t, func() quickAskWorkspace {
-		return quickAskWorkspace{online: true, target: localWorkspaceTarget, localHandler: mux}
+		return quickAskWorkspace{client: &workspaceClient{origin: localWorkspaceTarget, local: mux}}
 	})
 	app.Post(panel.Toggle)
 	view := app.Surface("index:1")
@@ -333,7 +332,10 @@ func TestUserReconnectsQuickAskAndLeavesWorkspace(t *testing.T) {
 	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
 		online = core.NewSignal(cx, true)
 		panel = openQuickAsk(cx, func() quickAskWorkspace {
-			return quickAskWorkspace{online: online.Get(), target: localWorkspaceTarget, localHandler: mux}
+			if !online.Get() {
+				return quickAskWorkspace{}
+			}
+			return quickAskWorkspace{client: &workspaceClient{origin: localWorkspaceTarget, local: mux}}
 		}, cx.CurrentWindow().Focus, func(string) {})
 		return core.View{}
 	})
@@ -357,12 +359,47 @@ func TestUserGetsSignInNoticeFromQuickAsk(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(server.Close)
-	app, panel := startQuickAskTest(t, func() quickAskWorkspace { return quickAskWorkspace{online: true, target: server.URL} })
+	app, panel := startQuickAskTest(t, func() quickAskWorkspace { return quickAskWorkspace{client: &workspaceClient{origin: server.URL}} })
 	app.Post(panel.Toggle)
 	view := app.Surface("index:1")
 	view.WaitFor(`text:"Sign in with Dex"`, 10*time.Second)
 	view.Press(`role:button Open Main Window`)
 	view.WaitForGone(`text:"Sign in with Dex"`, 10*time.Second)
+}
+
+func TestUserChatsInQuickAskOnASignedInHTTPSServer(t *testing.T) {
+	t.Parallel()
+	const token = "quick-ask-test-token"
+	dex := startNativeDex(t, token)
+	server := httptest.NewTLSServer(dex.Handler())
+	t.Cleanup(server.Close)
+	client := &workspaceClient{origin: server.URL, token: token, transport: server.Client().Transport}
+	setNativeTestModel(t, client, "echo")
+
+	var credential *core.Signal[string]
+	var panel *desktop.Window
+	native := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		credential = core.NewSignal(cx, token)
+		panel = openQuickAsk(cx, func() quickAskWorkspace {
+			return quickAskWorkspace{client: &workspaceClient{origin: client.origin, token: credential.Get(), transport: client.transport}}
+		}, cx.CurrentWindow().Focus, func(string) {})
+		return core.View{}
+	})
+	native.Post(panel.Toggle)
+	view := native.Surface("index:1")
+	view.WaitFor("text:Start with a question", 15*time.Second)
+	view.Type("id:composer", "Hello from HTTPS")
+	view.Key("Return")
+	view.WaitFor("text:echo: Hello from HTTPS", 15*time.Second)
+	for _, rejected := range []string{"", "wrong-token"} {
+		view.Key("Escape")
+		view.WaitForGone("text:Quick Ask", 10*time.Second)
+		native.Post(func() { credential.Set(rejected); panel.Toggle() })
+		view.WaitFor("text:Sign in with Dex", 10*time.Second)
+		if view.Exists("id:composer") {
+			t.Fatal("Quick Ask admitted a chat without a valid credential")
+		}
+	}
 }
 
 func startQuickAskTest(t *testing.T, workspace func() quickAskWorkspace) (*nsgotest.App, *desktop.Window) {
@@ -382,7 +419,7 @@ func TestUserCanCancelLocalQuickAskDuringAFlush(t *testing.T) {
 	defer cancel()
 	ended := make(chan struct{})
 	flushing := make(chan struct{})
-	api := quickAskAPI{local: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	client := workspaceClient{local: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		defer close(ended)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "data: {\"type\":\"snapshot\",\"items\":[]}\n\n")
@@ -391,7 +428,7 @@ func TestUserCanCancelLocalQuickAskDuringAFlush(t *testing.T) {
 		close(flushing)
 		w.(http.Flusher).Flush()
 	})}
-	_ = api.events(ctx, "/api/events", func(_ engine.Event) {
+	_ = client.streamSession(ctx, "/api/events", func(string, []byte) {
 		waitQuickAsk(t, flushing)
 		cancel()
 		// Keep the reader in this callback until the handler exits.

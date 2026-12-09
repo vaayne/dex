@@ -5,6 +5,11 @@ type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error"
 
 type HostMessage =
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
+  | { op: "ready"; embedded: true }
+  | { op: "openNativeRoute" | "embeddedRoute"; route: string }
+  | { op: "embeddedTitle"; route: string; title: string }
+  | { op: "embeddedOverlay"; open: boolean }
+  | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
   | { op: "windowDrag" | "windowTitleBarDoubleClick" }
   | { op: "unready" }
@@ -22,7 +27,7 @@ type HostMessage =
       body: string;
     }
   | { op: "haptic"; name: Haptic }
-  | { op: "revealArtifact" | "quickLookArtifact"; botId: string; name: string };
+  | { op: "revealArtifact" | "quickLookArtifact" | "saveArtifact"; botId: string; name: string };
 
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
@@ -31,7 +36,7 @@ export type NativeMcpOAuthResult = { status: "ok" | "cancelled" } | { status: "e
 let nativeOAuthSupported = false;
 const nativeOAuthWaiters = new Map<string, (result: NativeMcpOAuthResult) => void>();
 
-export type NativeShare = { text: string; files: File[] };
+export type NativeShare = { text: string; files: File[]; botId?: string };
 
 export type NativeCommand = "settings" | "board" | "search" | "toggleSidebar";
 
@@ -47,12 +52,17 @@ export type MobileTab = keyof typeof mobileTabRoutes;
 export type MobileParent = { to: string; label: string | null };
 
 export function mobileParentRoute(path: string, botName?: string): MobileParent | null {
-  const [area, id, subpage] = path.split("/").filter(Boolean);
+  const [area, id, subpage, detail] = path.split("/").filter(Boolean);
 
   if (!id) return null;
 
   switch (area) {
     case "b":
+      if (subpage === "integrations" || subpage === "secrets" || (subpage === "channels" && detail))
+        return { to: `/b/${id}/bot`, label: "Bot settings" };
+
+      if (subpage === "automations" && detail) return { to: `/b/${id}/automations`, label: "Automations" };
+
       return subpage ? { to: `/b/${id}`, label: botName || "Chat" } : { to: "/bots", label: "Bots" };
     case "board":
       return { to: "/board", label: "Board" };
@@ -122,6 +132,49 @@ function agentTokens(userAgent?: string) {
 
 export function isNativeWorkspace(userAgent?: string): boolean {
   return agentTokens(userAgent).includes("DexWorkspace/1");
+}
+
+export function isEmbeddedNativeWeb(userAgent?: string): boolean {
+  return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
+}
+
+export function isNativeOwnedRoute(path: string): boolean {
+  return /^\/(?:bots|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
+}
+
+export function handoffNativeRoute(pathname: string, href: string): boolean {
+  if (!isNativeOwnedRoute(pathname)) return false;
+  postNativeHost({ op: "openNativeRoute", route: href });
+
+  return true;
+}
+
+export function handoffNativeArtifactLink(href: string): boolean {
+  if (!isEmbeddedNativeWeb()) return false;
+  const match = /^\/api\/bots\/([\w-]+)\/artifacts\/([^/?#]+)$/.exec(href);
+  const botId = match?.[1];
+  const segment = match?.[2];
+
+  if (!botId || !segment) return false;
+  let name: string;
+
+  try {
+    name = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+
+  if (
+    !name.trim() ||
+    name === "." ||
+    name === ".." ||
+    /[/\\\p{Cc}]/u.test(name) ||
+    new TextEncoder().encode(name).length > 255
+  )
+    return false;
+  postNativeHost({ op: "saveArtifact", botId, name });
+
+  return true;
 }
 
 export function isLocalNativeWorkspace(origin?: string, userAgent?: string): boolean {
@@ -291,6 +344,87 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
+function nativeOAuthResult(event: Event) {
+  if (!(event instanceof CustomEvent)) return;
+  const detail: unknown = event.detail;
+
+  if (!(detail instanceof Object && "nonce" in detail && isText(detail.nonce) && "status" in detail)) return;
+  const { nonce, status } = detail;
+  const resolve = nativeOAuthWaiters.get(nonce);
+
+  if (!resolve) return;
+
+  nativeOAuthWaiters.delete(nonce);
+
+  if (status === "ok" || status === "cancelled") resolve({ status });
+  else
+    resolve({
+      status: "error",
+      error:
+        "error" in detail && isText(detail.error)
+          ? detail.error
+          : "MCP authorization did not complete; return to Integrations and try again",
+    });
+}
+
+function clearNativeOAuth() {
+  nativeOAuthSupported = false;
+
+  for (const resolve of nativeOAuthWaiters.values()) resolve({ status: "cancelled" });
+  nativeOAuthWaiters.clear();
+}
+
+export function listenToEmbeddedShell(
+  navigate: (href: string) => void,
+  handlers: { onShare?: (share: NativeShare) => void; onBack?: () => void; onReady?: () => void } = {},
+) {
+  function share(event: Event) {
+    if (!(event instanceof CustomEvent)) return;
+    const draft = decodeNativeShare(event.detail);
+
+    if (draft) handlers.onShare?.(draft);
+  }
+
+  function back() {
+    handlers.onBack?.();
+  }
+
+  function route(event: Event) {
+    if (!(event instanceof CustomEvent)) return;
+    const href: unknown = event.detail;
+
+    if (isText(href) && /^\/(?!\/)[^\\#]+$/.test(href)) navigate(href);
+  }
+
+  function ready() {
+    postNativeHost({ op: "ready", embedded: true });
+    handlers.onReady?.();
+  }
+
+  function oauth(event: Event) {
+    if (event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
+  }
+
+  window.addEventListener("dex-native-navigate", route);
+  window.addEventListener("dex-native-share", share);
+  window.addEventListener("dex-native-back", back);
+  window.addEventListener("dex-native-oauth", oauth);
+  window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
+  window.addEventListener("dex-host-ready", ready);
+  ready();
+
+  return () => {
+    window.removeEventListener("dex-native-navigate", route);
+    window.removeEventListener("dex-native-share", share);
+    window.removeEventListener("dex-native-back", back);
+    window.removeEventListener("dex-native-oauth", oauth);
+    window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
+    window.removeEventListener("dex-host-ready", ready);
+    clearNativeOAuth();
+    postNativeHost({ op: "unready" });
+  };
+}
+
 // Set up listeners before announcing readiness. Android may install its token before or after this.
 export function listenToNativeShell(
   ready: boolean,
@@ -423,27 +557,7 @@ export function listenToNativeShell(
   }
 
   function oauthResult(event: Event) {
-    if (!ready || !(event instanceof CustomEvent)) return;
-    const detail: unknown = event.detail;
-
-    if (!(detail instanceof Object && "nonce" in detail && isText(detail.nonce) && "status" in detail))
-      return;
-    const { nonce, status } = detail;
-    const resolve = nativeOAuthWaiters.get(nonce);
-
-    if (!resolve) return;
-
-    nativeOAuthWaiters.delete(nonce);
-
-    if (status === "ok" || status === "cancelled") resolve({ status });
-    else
-      resolve({
-        status: "error",
-        error:
-          "error" in detail && isText(detail.error)
-            ? detail.error
-            : "MCP authorization did not complete; return to Integrations and try again",
-      });
+    if (ready) nativeOAuthResult(event);
   }
 
   function announceReady() {
@@ -488,10 +602,7 @@ export function listenToNativeShell(
     window.removeEventListener("dex-native-oauth-result", oauthResult);
     window.removeEventListener("dex-host-ready", hostReady);
 
-    nativeOAuthSupported = false;
-
-    for (const resolve of nativeOAuthWaiters.values()) resolve({ status: "cancelled" });
-    nativeOAuthWaiters.clear();
+    clearNativeOAuth();
 
     if (ready) {
       handlers.commandHost(false);
@@ -550,5 +661,8 @@ export function decodeNativeShare(value: unknown): NativeShare | null {
     }
   }
 
-  return { text: value.text, files };
+  const botId =
+    "botId" in value && isText(value.botId) && /^[\w-]+$/.test(value.botId) ? value.botId : undefined;
+
+  return botId ? { text: value.text, files, botId } : { text: value.text, files };
 }

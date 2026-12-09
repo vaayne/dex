@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
@@ -15,18 +15,40 @@ import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { cn } from "../lib/utils";
-import { titleBarDragProps } from "../lib/native-host";
+import { isEmbeddedNativeWeb, postNativeHost, titleBarDragProps } from "../lib/native-host";
 
-/** The name of each page under a bot that is not a session. */
-const pageNames = new Map([
-  ["automations", "Automations"],
-  ["bot", "Settings"],
-  ["skills", "Settings"],
-  ["integrations", "Settings"],
-  ["secrets", "Settings"],
-  ["channels", "Settings"],
-  ["sessions", "Sessions"],
+const channelNames = new Map([
+  ["telegram", "Telegram"],
+  ["wechat", "WeChat"],
+  ["feishu", "Feishu / Lark"],
 ]);
+
+type BotCrumb = { label: string; to?: "/b/$botId/bot" | "/b/$botId/automations" };
+
+function botPageCrumbs(segment: string | undefined, detail: string | undefined): BotCrumb[] {
+  switch (segment) {
+    case "bot":
+      return [{ label: "Settings" }];
+    case "integrations":
+    case "skills":
+      return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Integrations" }];
+    case "secrets":
+      return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Secrets" }];
+    case "channels":
+      return [
+        { label: "Settings", to: "/b/$botId/bot" },
+        { label: (detail && channelNames.get(detail)) || "Channels" },
+      ];
+    case "automations":
+      return detail
+        ? [{ label: "Automations", to: "/b/$botId/automations" }, { label: "Automation" }]
+        : [{ label: "Automations" }];
+    case "sessions":
+      return [{ label: "Sessions" }];
+    default:
+      return [];
+  }
+}
 
 /**
  * The bot header holds navigation and task controls. The main timeline stays mounted under the
@@ -97,37 +119,81 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: openSession === 0 });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
+  const embedded = isEmbeddedNativeWeb();
+
+  useEffect(() => {
+    if (!embedded || !openSession || !session.data) return;
+    const title = session.data.title ?? "";
+
+    const report = () =>
+      queueMicrotask(() => {
+        if (location.pathname === path) postNativeHost({ op: "embeddedTitle", route: path, title });
+      });
+
+    // The shell must report the route before the host can apply its title.
+    report();
+    window.addEventListener("dex-host-ready", report);
+
+    return () => window.removeEventListener("dex-host-ready", report);
+  }, [embedded, openSession, path, session.data]);
 
   return (
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <header
-          className="dex-pane-titlebar grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-1 border-b border-border pr-2 pl-3 sm:pl-4"
-          {...titleBarDragProps()}
-        >
-          <div className="flex min-w-0 items-center gap-1">
+        {!embedded ? (
+          <header
+            className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
+            {...titleBarDragProps()}
+          >
             {mobileParent ? <MobileBackLink parent={mobileParent} /> : <MenuButton />}
-          </div>
-          <div data-no-drag className="flex min-w-0 items-center justify-center gap-2">
-            <span title={settings.bot.name} className="shrink-0">
-              <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
-            </span>
-            {shown ? (
-              <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
-            ) : (
-              <span className="min-w-0 truncate text-sm font-medium">
-                {pageNames.get(segment ?? "") ?? ""}
-              </span>
-            )}
-          </div>
-          <div className="flex min-w-0 items-center justify-end gap-1">
-            <BotNavigation
-              bot={settings.bot}
-              cwd={shown?.cwd ?? main.data?.cwd ?? ""}
-              sessionId={shown?.id}
-            />
-          </div>
-        </header>
+            <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
+              {shown ? (
+                <>
+                  <span title={settings.bot.name} className="shrink-0">
+                    <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
+                  </span>
+                  <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+                </>
+              ) : (
+                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
+                  <Link
+                    to="/b/$botId"
+                    params={{ botId }}
+                    className="flex shrink-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
+                    <span className="max-w-28 truncate">{settings.bot.name}</span>
+                  </Link>
+                  {botPageCrumbs(segment, sessionSegment).map((crumb) => (
+                    <span key={crumb.label} className="flex min-w-0 items-center gap-1">
+                      <span aria-hidden className="shrink-0 text-muted-foreground">
+                        /
+                      </span>
+                      {crumb.to ? (
+                        <Link
+                          to={crumb.to}
+                          params={{ botId }}
+                          className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : (
+                        <span className="min-w-0 truncate font-medium text-foreground">{crumb.label}</span>
+                      )}
+                    </span>
+                  ))}
+                </nav>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-1">
+              <BotNavigation
+                bot={settings.bot}
+                cwd={shown?.cwd ?? main.data?.cwd ?? ""}
+                sessionId={shown?.id}
+              />
+            </div>
+          </header>
+        ) : null}
         <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden">
           <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
             <MainTimeline settings={settings} />

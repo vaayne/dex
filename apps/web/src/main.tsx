@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -14,7 +14,7 @@ import { errorText, queryClient } from "./lib/queries";
 import { BoardResultPage } from "./components/board-results";
 import { BoardPage } from "./routes/board";
 import { BotsPage } from "./routes/bots";
-import { IntegrationsPage, type IntegrationsSearch } from "./routes/integrations";
+import { IntegrationsPage, type DirectorySection, type IntegrationsSearch } from "./routes/integrations";
 import { TaskDetailPage } from "./routes/task-detail";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
@@ -25,20 +25,18 @@ import { BotPage } from "./routes/bot";
 import { GeneralSettingsPage } from "./routes/general-settings";
 import { SettingsIndexPage } from "./routes/settings-index";
 import { ProvidersPage } from "./routes/providers";
-import { BotChannelsPage, ChannelPage } from "./routes/channels";
+import { ChannelPage } from "./routes/channels";
 import { BotIntegrationsPage, BotSecretsPage, type IntegrationSection } from "./routes/skills";
-import { ArchivedPage } from "./routes/archived";
 import { RunnersPage, SharedSecretsPage } from "./routes/runners";
 import { AboutPage } from "./routes/about";
-import { PluginsPage } from "./routes/plugins";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
-import { useSignedOut } from "./lib/session";
-import { supportsNativeMobileTabs } from "./lib/native-host";
+import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
+import { isEmbeddedNativeWeb, supportsNativeMobileTabs } from "./lib/native-host";
 import "./styles.css";
 
 function Missing({ title, description }: { title: string; description: string }) {
@@ -101,6 +99,10 @@ function sectionSearch({ section }: { section?: unknown }): { section?: Integrat
   return section === "skills" || section === "mcp" ? { section } : {};
 }
 
+function directorySectionSearch({ section }: { section?: unknown }): { section?: DirectorySection } {
+  return section === "skills" || section === "mcp" || section === "plugins" ? { section } : {};
+}
+
 const botIntegrations = createRoute({
   getParentRoute: () => botPages,
   path: "/integrations",
@@ -108,7 +110,14 @@ const botIntegrations = createRoute({
   component: () => <BotIntegrationsPage section={botIntegrations.useSearch().section} />,
 });
 
-const botChannels = botPage("/channels", BotChannelsPage);
+const botChannels = createRoute({
+  getParentRoute: () => botPages,
+  path: "/channels",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/b/$botId/bot", params, hash: "channels", replace: true });
+  },
+});
+
 const botSecrets = botPage("/secrets", BotSecretsPage);
 
 const automations = botPage("/automations", AutomationsPage);
@@ -135,7 +144,7 @@ const integrations = createRoute({
   getParentRoute: () => root,
   path: "/integrations",
   validateSearch: (search: { section?: unknown; add?: unknown; target?: unknown }): IntegrationsSearch => ({
-    ...sectionSearch(search),
+    ...directorySectionSearch(search),
     add: search.add === "mcp" || search.add === "skill" ? search.add : undefined,
     // The router parses JSON in the URL. Keep an invalid target distinct from an absent target.
     // eslint-disable-next-line anti-slop/no-runtime-typeof
@@ -177,8 +186,23 @@ const providers = page("/settings/providers", ProvidersPage);
 
 const runners = page("/settings/runners", RunnersPage);
 const sharedSecrets = page("/settings/secrets", SharedSecretsPage);
-const plugins = page("/settings/plugins", PluginsPage);
-const archived = page("/settings/archived", ArchivedPage);
+
+const plugins = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/plugins",
+  beforeLoad: () => {
+    throw redirect({ to: "/integrations", search: { section: "plugins" }, replace: true });
+  },
+});
+
+const archived = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/archived",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/general", hash: "archived", replace: true });
+  },
+});
+
 const about = page("/settings/about", AboutPage);
 
 const channel = createRoute({
@@ -202,12 +226,12 @@ function ChannelRoute() {
   );
 }
 
-// The removed Go plugins had their settings here. Old links open the plugin settings.
+// Legacy links open the Plugins section in Integrations.
 const globalIntegrations = createRoute({
   getParentRoute: () => root,
   path: "/settings/integrations",
   beforeLoad: () => {
-    throw redirect({ href: "/settings/plugins", replace: true });
+    throw redirect({ to: "/integrations", search: { section: "plugins" }, replace: true });
   },
 });
 
@@ -297,8 +321,21 @@ applySavedTheme();
 
 applyNativeShellClass();
 
+function EmbeddedSignInHandoff() {
+  useEffect(() => {
+    window.addEventListener("dex-host-ready", reportEmbeddedAuthRequired);
+    reportEmbeddedAuthRequired();
+
+    return () => window.removeEventListener("dex-host-ready", reportEmbeddedAuthRequired);
+  }, []);
+
+  return null;
+}
+
 function App() {
-  return useSignedOut() ? <SignIn /> : <RouterProvider router={router} />;
+  if (!useSignedOut()) return <RouterProvider router={router} />;
+
+  return isEmbeddedNativeWeb() ? <EmbeddedSignInHandoff /> : <SignIn />;
 }
 
 createRoot(document.getElementById("root")!).render(

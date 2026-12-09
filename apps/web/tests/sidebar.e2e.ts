@@ -134,13 +134,14 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.setViewport({ width: 1023, height: 800 });
   await expect(separator).toBeHidden();
   await expect(
-    screen.getByRole("navigation", "Board", { exact: true }).getByRole("link", /^Board/),
+    screen.getByRole("navigation", "Workspace", { exact: true }).getByRole("link", /^Board/),
   ).toBeVisible();
   await browser.setViewport({ width: 390, height: 800 });
   await screen.getByRole("button", /^Open navigation/).click();
   const drawer = screen.getByRole("dialog", "Navigation");
   await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
-  await expect(drawer.getByText("New bot", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", "New bot")).toBeVisible();
   await expect(drawer.getByText("Dex", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Integrations", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("separator", "Resize sidebar")).toHaveCount(0);

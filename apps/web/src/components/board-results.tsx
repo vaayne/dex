@@ -24,7 +24,7 @@ import { invalidateTasks } from "../lib/change-stream";
 import { newId } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
-import { Empty, FramedPage } from "./page";
+import { Empty, FramedPage, HeaderBreadcrumb } from "./page";
 import { Failure, Loading } from "./feedback";
 import { Badge } from "./ui/badge";
 import { Button, buttonVariants } from "./ui/button";
@@ -517,11 +517,11 @@ function BoardResultDetail({
 
   return (
     <FramedPage
-      headerTitle="Board"
-      eyebrow={
-        <Link className="hover:text-foreground" to="/board">
-          ← Board
-        </Link>
+      headerTitle={
+        <HeaderBreadcrumb
+          items={[{ label: "Board", to: "/board" }]}
+          current={item?.automationName ?? "Update"}
+        />
       }
       title={item?.automationName ?? "Update"}
       description={item ? `${item.botName} · ${new Date(item.createdAt).toLocaleString()}` : undefined}

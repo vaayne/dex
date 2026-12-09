@@ -20,8 +20,7 @@ import { Confirm } from "../components/confirm";
 import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Input, SavedSecret, Select, Textarea } from "../components/form";
-import { Facts, FramedPage, Mono, Note, Panel, Section } from "../components/page";
-import { BotSettingsSwitcher } from "../components/settings-switcher";
+import { Facts, Mono, Note, Panel, Section } from "../components/page";
 import { Button } from "../components/ui/button";
 import {
   ChannelFrame,
@@ -76,68 +75,62 @@ function ChannelsSection({ settings }: { settings: Settings }) {
   });
 
   return (
-    <Section title="Channels" caption="Each channel talks to the same bot.">
-      <Panel>
-        <div className="divide-y divide-border">
-          <ChannelRow
-            channel="telegram"
-            text="Private messages from allowed people."
-            state={current.telegram.status.state}
-          />
-          <ChannelRow
-            channel="wechat"
-            text="Private messages from the paired owner."
-            state={current.wechat.status.state}
-          />
-          <ChannelRow
-            channel="feishu"
-            text="Private messages from the paired owner."
-            state={current.feishu.status}
-          />
-        </div>
-        <div className="border-t border-border p-4">
-          <Field
-            label="Primary notification channel"
-            hint="Automations can follow this default or choose another authorized recipient."
-          >
-            {({ id, describedBy }) => (
-              <Select
-                id={id}
-                aria-describedby={describedBy}
-                disabled={!targets.data || primary.isPending}
-                value={targets.data?.primaryId ?? ""}
-                onChange={(event) =>
-                  primary.mutate({ path: { botId }, body: { targetId: event.target.value } })
-                }
-              >
-                <option value="">None</option>
-                {targets.data?.targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.platform}: {target.peer}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          {targets.isError || primary.isError ? (
-            <p className="text-red">Could not update notification targets.</p>
-          ) : null}
-        </div>
-      </Panel>
-    </Section>
+    <div id="channels">
+      <Section title="Channels" caption="Connect this Bot to private channels. Channel chats share Main.">
+        <Panel>
+          <div className="divide-y divide-border">
+            <ChannelRow
+              channel="telegram"
+              text="Private messages from allowed people."
+              state={current.telegram.status.state}
+            />
+            <ChannelRow
+              channel="wechat"
+              text="Private messages from the paired owner."
+              state={current.wechat.status.state}
+            />
+            <ChannelRow
+              channel="feishu"
+              text="Private messages from the paired owner."
+              state={current.feishu.status}
+            />
+          </div>
+          <div className="border-t border-border p-4">
+            <Field
+              label="Primary notification channel"
+              hint="Automations can follow this default or choose another authorized recipient."
+            >
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  disabled={!targets.data || primary.isPending}
+                  value={targets.data?.primaryId ?? ""}
+                  onChange={(event) =>
+                    primary.mutate({ path: { botId }, body: { targetId: event.target.value } })
+                  }
+                >
+                  <option value="">None</option>
+                  {targets.data?.targets.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      {target.platform}: {target.peer}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            {targets.isError || primary.isError ? (
+              <p className="text-red">Could not update notification targets.</p>
+            ) : null}
+          </div>
+        </Panel>
+      </Section>
+    </div>
   );
 }
 
-export function BotChannelsPage() {
-  return (
-    <FramedPage
-      title="Channels"
-      description="Connect this Bot to private channels. Channel chats share Main."
-      toolbar={<BotSettingsSwitcher segment="channels" />}
-    >
-      <WithChannels>{(settings) => <ChannelsSection settings={settings} />}</WithChannels>
-    </FramedPage>
-  );
+export function BotChannelsSection() {
+  return <WithChannels>{(settings) => <ChannelsSection settings={settings} />}</WithChannels>;
 }
 
 const descriptions: Record<ChannelId, string> = {

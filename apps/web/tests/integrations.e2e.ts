@@ -138,7 +138,7 @@ async function createBot(dex: string, name: string, modelId = "echo") {
   return id;
 }
 
-test("keeps Board above Bots and Integrations and Settings in the fixed footer", async ({
+test("keeps Board and Integrations above Bots and Settings in the fixed footer", async ({
   app,
   browser,
   screen,
@@ -147,36 +147,38 @@ test("keeps Board above Bots and Integrations and Settings in the fixed footer",
   await browser.setViewport({ width: 1280, height: 360 });
   await app.open("/b/default");
 
-  // Board is at the top of the shell; Integrations and Settings stay in the footer.
-  const footer = screen.getByRole("navigation", "Workspace", { exact: true });
+  // Board and Integrations sit at the top of the shell; Settings stays in the footer.
+  const workspace = screen.getByRole("navigation", "Workspace", { exact: true });
+  const footer = screen.getByRole("navigation", "Settings", { exact: true });
 
-  await expect(
-    screen.getByRole("navigation", "Board", { exact: true }).getByRole("link", /^Board/),
-  ).toBeVisible();
+  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(footer.getByRole("link", "Settings", { exact: true })).toBeVisible();
 
   const layout = await browser.evaluate(() => {
     const sidebar = document.getElementById("desktop-sidebar");
-    const nav = sidebar?.querySelector('nav[aria-label="Workspace"]');
+    const top = sidebar?.querySelector('nav[aria-label="Workspace"]');
     const bots = sidebar?.querySelector('nav[aria-label="Bots"]');
-    const board = sidebar?.querySelector('nav[aria-label="Board"]');
+    const bottom = sidebar?.querySelector('nav[aria-label="Settings"]');
 
     return {
-      labels: [...(nav?.querySelectorAll("a") ?? [])].map((link) => link.textContent?.trim() ?? ""),
-      bottom: nav?.getBoundingClientRect().bottom ?? Infinity,
+      topLabels: [...(top?.querySelectorAll("a") ?? [])].map((link) => link.textContent?.trim() ?? ""),
+      footerLabels: [...(bottom?.querySelectorAll("a") ?? [])].map((link) => link.textContent?.trim() ?? ""),
+      bottom: bottom?.getBoundingClientRect().bottom ?? Infinity,
       height: window.innerHeight,
       botsScroll: bots ? getComputedStyle(bots).overflowY : "",
-      boardAboveBots:
-        (board?.getBoundingClientRect().bottom ?? Infinity) <= (bots?.getBoundingClientRect().top ?? 0),
+      workspaceAboveBots:
+        (top?.getBoundingClientRect().bottom ?? Infinity) <= (bots?.getBoundingClientRect().top ?? 0),
     };
   });
 
-  expect(layout.labels).toEqual(["Integrations", "Settings"]);
-  expect(layout.boardAboveBots).toBe(true);
+  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Integrations"]);
+  expect(layout.footerLabels).toEqual(["Settings"]);
+  expect(layout.workspaceAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);
   expect(layout.botsScroll).toBe("auto");
 
   // Integrations opens in MCP mode. The Skills control opens the other directory.
-  await footer.getByRole("link", "Integrations", { exact: true }).tap();
+  await workspace.getByRole("link", "Integrations", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations");
   await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
@@ -189,7 +191,7 @@ test("keeps Board above Bots and Integrations and Settings in the fixed footer",
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
 
   // A global page has no Bot actions.
-  await expect(screen.getByRole("button", /^Bot menu/)).toHaveCount(0);
+  await expect(screen.getByRole("button", "New isolated session", { exact: true })).toHaveCount(0);
 
   // On a phone the drawer keeps Board separate from the footer too.
   await browser.setViewport({ width: 390, height: 640 });
@@ -198,9 +200,13 @@ test("keeps Board above Bots and Integrations and Settings in the fixed footer",
 
   const drawer = screen.getByRole("dialog", "Navigation");
 
-  await expect(drawer.getByRole("navigation", "Board").getByRole("link", /^Board/)).toBeVisible();
-  await expect(drawer.getByRole("link", "Integrations", { exact: true })).toBeVisible();
-  await expect(drawer.getByRole("link", "Settings", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("navigation", "Workspace").getByRole("link", /^Board/)).toBeVisible();
+  await expect(
+    drawer.getByRole("navigation", "Workspace").getByRole("link", "Integrations", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByRole("navigation", "Settings").getByRole("link", "Settings", { exact: true }),
+  ).toBeVisible();
 
   // On the narrow window, Add MCP server fits without clipped choices, even with Advanced options open.
   await app.open("/integrations?bot=default");
@@ -247,14 +253,10 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("dialog", "Navigation").getByRole("link", `${name}, instructions draft`).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // Then the Bot menu names the draft, and its Bot settings item keeps the Draft mark.
-    const menu = screen.getByRole("button", `Bot menu: ${name}, unsaved instructions draft`, { exact: true });
-
-    await expect(menu).toBeVisible();
-    await menu.tap();
-    await expect(screen.getByRole("menuitem", "Artifacts", { exact: true })).toBeVisible();
+    // Then the flat header keeps Artifacts visible and marks Bot settings with the draft indicator.
+    await expect(screen.getByRole("button", "Artifacts", { exact: true })).toBeVisible();
     await expect(
-      screen.getByRole("menuitem", "Bot settings, unsaved instructions draft", { exact: true }),
+      screen.getByRole("link", "Bot settings, unsaved instructions draft", { exact: true }),
     ).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
@@ -559,7 +561,8 @@ test("refreshes shared skills when returning to Integrations", async ({ app, bro
 
   // Only write to the data directory configured for this test run.
   expect(info.dataDir).toBe(dataDir);
-  const footer = screen.getByRole("navigation", "Workspace", { exact: true });
+  const workspace = screen.getByRole("navigation", "Workspace", { exact: true });
+  const footer = screen.getByRole("navigation", "Settings", { exact: true });
 
   await footer.getByRole("link", "Settings", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/general");
@@ -571,7 +574,7 @@ test("refreshes shared skills when returning to Integrations", async ({ app, bro
   try {
     // When a skill appears in the shared store, then the sidebar return shows it.
     await writeFile(join(skill, "SKILL.md"), "---\ndescription: Shared skill added during the test\n---\n");
-    await footer.getByRole("link", "Integrations", { exact: true }).tap();
+    await workspace.getByRole("link", "Integrations", { exact: true }).tap();
     await screen.getByRole("button", "Skills", { exact: true }).tap();
     await expect(screen.getByText(basename(skill), { exact: true })).toBeVisible();
   } finally {

@@ -89,15 +89,56 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 
 ## 5. Cross-platform shell parity
 
-- **macOS (`dex-native-titlebar`)**: Clear window traffic lights in the 48px
-  merged header, use `titleBarDragProps()` on non-interactive chrome only, and
-  keep main panes opaque.
-- **iOS / Android (`dex-mobile`, `DexMobileTabs/1`)**: Keep the shipped
-  four-tab native structure (Bots, Board, Integrations, Settings), respect safe
-  areas and `useNativeBackOverlay`, and adapt complex Desktop dialogs to
-  mobile-friendly sheets when updating mobile overlays.
-- **Quick Ask (`nsgo/ui`)**: Keep instant task dispatch visually aligned with
-  `apps/native/theme.go`.
+The [native client contract](docs/dev/native-client.md#native-first-boundaries)
+sets the order of the shell and workspace changes.
+
+- **Desktop:** Use `SidebarShell` for workspace navigation and
+  `CommandDialog` for `Cmd+K`. On macOS, let NSGo own the title bar, menus,
+  and window material. Keep the main pane opaque.
+- **iOS and Android:** Use one native header and tab bar for Bots, Board,
+  Integrations, and Settings. Hide the tab bar on detail pages and when the
+  keyboard or a dialog is open.
+- **Workspace:** Use native Bots, Sessions, and Settings index views. Keep one
+  warm `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
+  Integrations, and configuration. Hide it on native pages. Do not show a
+  second sidebar, tab bar, or title bar. Keep Quick Ask on the native palette.
+
+### Screen layout parity
+
+- **Bot identity.** Web and native use the same mascot for each Bot ID. The
+  default Bot uses the Dex teapot. Show the avatar beside Bot names in the
+  sidebar, Bots list, Chat header, Board rows, and Task Detail.
+- **Desktop sidebar.** Put Search at the top of the sidebar above Board and
+  Integrations. Put Create Bot in the Bots section title. Anchor Settings and
+  workspace switching in one compact footer row.
+- **Chat.** Use one left-aligned shell header with the Bot title (or clickable
+  `Bot / Session` breadcrumb on child sessions) on the left and five flat
+  controls on the right: New isolated session (`MessageCircleDashed`), Sessions
+  (a `ListTree` popover listing recent sessions with an All sessions link,
+  morphing into a live running/stalled pill when background sessions run),
+  Artifacts (`FolderOpen`), Automations (`CalendarClock`), and Bot settings
+  (`Settings`). Put the model and thinking controls beside attachments in the
+  composer. Use the same Web transcript and composer in the browser and the
+  canvas.
+- **Settings.** Keep Global Settings focused on five system areas (`General`,
+  `Providers`, `Runners`, `Secrets`, and `About`). On Desktop (Web and macOS),
+  open the two-column Settings view directly at General with Appearance, a
+  compact native Workspace row when embedded, Bot defaults, and Archived bots.
+  `Secrets` manages the shared Vault and 1Password. On iOS and Android, keep
+  the native Settings index with a compact Workspace card, segmented Appearance
+  control, and one icon-and-summary card matching the same five-item order.
+- **Integrations.** Put `MCP servers`, `Skills`, and `Plugins` in the top-level
+  `Integrations` directory so all capability extensions live in one place.
+- **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column
+  profile page with no top sub-navigation bar: Profile & Model, Instructions,
+  inline Channels (drilling into per-channel setup), Capabilities rows
+  (drilling into Bot Integrations and Bot Secrets, which stay inside the Bot
+  and show inherited shared entries alongside Bot overrides), and Archive.
+  Show clickable `Bot / Settings / Page` breadcrumbs on both Web and native
+  shells.
+- **Board.** Use one quick-add bar. Show Owner reviews only in Needs You.
+  Hide empty lanes and show counts on the remaining lanes. Use compact task
+  rows with a key, status, and assignee. Keep Completed collapsed by default.
 
 ## 6. Motion and verification
 

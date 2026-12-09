@@ -27,8 +27,7 @@ test("creates, renames, archives, and restores a Bot from navigation", async ({ 
   await bots.getByRole("link", /^Dex(?:,|$)/).tap();
   await expect(browser).toHaveURL("/b/default");
   await bots.getByRole("link", "Main path Bot", { exact: true }).tap();
-  await screen.getByRole("button", /^Bot menu/).tap();
-  await screen.getByRole("menuitem", "Bot settings", { exact: true }).tap();
+  await screen.getByRole("link", "Bot settings", { exact: true }).tap();
   await expect(browser).toHaveURL(`${created}/bot`);
   const name = screen.getByRole("textbox", "Name", { exact: true });
   await name.fill("Renamed path Bot");
@@ -48,8 +47,7 @@ test("creates, renames, archives, and restores a Bot from navigation", async ({ 
   await expect(renamed).toHaveCount(0);
 
   await screen.getByRole("complementary", "Sidebar").getByRole("link", "Settings", { exact: true }).tap();
-  await screen.getByRole("link", "Archived", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings/archived");
+  await expect(browser).toHaveURL("/settings/general");
   const archived = screen.getByRole("listitem").filter({ hasText: "Renamed path Bot" });
   await archived.getByRole("button", "Restore", { exact: true }).tap();
   await expect(archived).toHaveCount(0);

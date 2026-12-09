@@ -1,0 +1,73 @@
+package main
+
+import (
+	"net/http/httptest"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/recally-io/dex/apps/native/internal/webview"
+)
+
+func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
+	t.Parallel()
+	const token = "test-access-token"
+	dex := httptest.NewServer(startNativeDex(t, token).Handler())
+	t.Cleanup(dex.Close)
+	var secrets core.Secrets
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		secrets = cx.Secrets()
+		return root(cx)
+	}, nsgotest.Storage(map[string]string{savedOriginKey: dex.URL}))
+	app.WaitFor("id:server-token", 10*time.Second)
+	app.Type("id:server-token", "wrong-token")
+	app.Press("role:button Sign in")
+	app.WaitFor("text:The access token is not valid", 10*time.Second)
+	if got := app.Find("id:server-address").Text; got != dex.URL {
+		t.Fatalf("address after rejected token = %q, want %q", got, dex.URL)
+	}
+	app.Clear("id:server-token")
+	app.Type("id:server-token", token)
+	app.Press("role:button Sign in")
+	app.WaitFor("id:desktop-shell", 10*time.Second)
+	account := "token:" + dex.URL
+	if got, ok, err := secrets.Get(account); err != nil || !ok || got != token {
+		t.Fatalf("the verified token was not saved in Secrets: %v", err)
+	}
+	if _, ok := app.Storage().GetItem(account); ok {
+		t.Fatal("the token was saved in plain storage")
+	}
+	if runtime.GOOS != "darwin" {
+		return // This platform cannot clear the WebView site data.
+	}
+	const secondToken = "another-test-access-token"
+	second := httptest.NewServer(startNativeDex(t, secondToken).Handler())
+	// The test app still owns a stream when t.Cleanup starts.
+	t.Cleanup(func() { second.CloseClientConnections(); second.Close() })
+	app.OpenLinks(webview.SettingsURL)
+	app.Clear("id:server-address")
+	app.Type("id:server-address", second.URL)
+	app.Press("role:button Connect")
+	app.WaitFor("id:server-token", 10*time.Second)
+	app.Type("id:server-token", secondToken)
+	app.Press("role:button Sign in")
+	app.WaitFor("id:desktop-shell", 10*time.Second)
+	if _, ok, err := secrets.Get(account); err != nil || ok {
+		t.Fatalf("switch did not delete the previous origin's token: %v", err)
+	}
+	account = tokenAccount(second.URL)
+	if got, ok, err := secrets.Get(account); err != nil || !ok || got != secondToken {
+		t.Fatalf("switch did not save the second port's token: %v", err)
+	}
+	app.OpenLinks(webview.SettingsURL)
+	app.Press("role:button Forget server")
+	app.WaitUntil(10*time.Second, func() bool {
+		_, saved := app.Storage().GetItem(savedOriginKey)
+		return !saved
+	})
+	if _, ok, err := secrets.Get(account); err != nil || ok {
+		t.Fatalf("forget did not delete the token: %v", err)
+	}
+}

@@ -1,10 +1,11 @@
 import { Check, CodeXml, Copy, ImageIcon } from "lucide-react";
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
 import { highlightCode } from "../../lib/code-highlight";
 import { markdownOptions } from "../../lib/markdown";
-import { useNativeBackOverlay } from "../../lib/native-host";
+import { handoffNativeArtifactLink, useNativeBackOverlay } from "../../lib/native-host";
 import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
@@ -28,9 +29,37 @@ const markdown: Components = {
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   a: function MarkdownLink({ href, children }) {
     const { clipped } = useContext(MarkdownState);
+    const router = useRouter({ warn: false });
 
     return (
-      <a href={href} tabIndex={clipped ? -1 : undefined} className="font-medium text-primary underline">
+      <a
+        href={href}
+        tabIndex={clipped ? -1 : undefined}
+        className="font-medium text-primary underline"
+        onClick={(event) => {
+          if (!href) return;
+
+          if (handoffNativeArtifactLink(href)) {
+            event.preventDefault();
+
+            return;
+          }
+
+          if (
+            !router ||
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey ||
+            !/^\/(?![/\\]|api\/|mcp\/)/.test(href)
+          )
+            return;
+          event.preventDefault();
+          void router.navigate({ href });
+        }}
+      >
         <LinkedImage.Provider value>{children}</LinkedImage.Provider>
       </a>
     );
