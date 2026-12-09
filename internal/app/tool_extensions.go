@@ -40,7 +40,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	if interactive {
 		// A bound Automation shares this selection with active user turns.
 		// The notify_user handler checks the source of each send.
-		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "tasks")
+		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "tasks", "gen-ui")
 		// Plugin tools write their receipts like Task tools, so they need the same writable inputs.
 		edit.Plugins = true
 	}

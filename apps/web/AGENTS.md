@@ -198,4 +198,7 @@ Keep the stock radius in `src/styles.css`. Do not copy preset colors into it.
 Edit `theme/dex-teapot.json` to change shared colors. Run `mise run generate:theme`
 from the repository root and review the generated Web CSS and native sRGB tokens.
 Run `mise run check:theme-drift` to check both outputs without rewriting them.
+Edit `src/lib/genui/catalog.ts` to change the Generative UI component catalog,
+then run `mise run generate:genui` to update `internal/session/genui_prompt_gen.txt`
+and `mise run check:genui-drift` to check for drift.
 Run `mise run check:web` for the import, token, color, and font size and radius guards.

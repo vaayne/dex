@@ -31,6 +31,7 @@ run = [
   "mise run check:api-drift",
   "mise run check:plugin-drift",
   "mise run check:theme-drift",
+  "mise run check:genui-drift",
   "mise run check:web",
   "mise run check:go",
   "mise run check:native",
@@ -43,6 +44,14 @@ run = "bun apps/web/theme/generate.mjs"
 [tasks."check:theme-drift"]
 description = "Check Teapot theme artifacts without rewriting them"
 run = "bun apps/web/theme/generate.mjs --check"
+
+[tasks."generate:genui"]
+description = "Generate the embedded Generative UI prompt catalog from the Web schema"
+run = "bun apps/web/scripts/genui-prompt.mjs"
+
+[tasks."check:genui-drift"]
+description = "Check the embedded Generative UI prompt catalog without rewriting it"
+run = "bun apps/web/scripts/genui-prompt.mjs --check"
 
 [tasks.build]
 description = "Build bin/dex with the native bot runtime and web UI"

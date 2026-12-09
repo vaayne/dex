@@ -298,7 +298,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(rt.AcpTools),
 				tasktools.ChildTaskExtension(id, rt.AcpTools, taskTools),
 				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
-				session.ArtifactExtension(id, rt.AcpTools, artifactTools))
+				session.ArtifactExtension(id, rt.AcpTools, artifactTools), session.GenUIExtension())
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, sessions.ToolReportCheck)},

@@ -13,6 +13,7 @@ import {
   FileText,
   FolderSearch,
   Image as ImageIcon,
+  LayoutGrid,
   MessageSquarePlus,
   Pencil,
   Trash2,
@@ -47,6 +48,7 @@ import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Select } from "../components/form";
 import { Empty, MainPane } from "../components/page";
+import { GenUIView } from "../components/bot/genui-view";
 import { Markdown } from "../components/bot/transcript";
 import { getWorkspaceInfo } from "../components/workspace-settings";
 import { Button, buttonVariants } from "../components/ui/button";
@@ -66,6 +68,7 @@ const textLimit = 256 * 1024;
 
 const markdownPattern = /\.(md|mdown|markdown)$/i;
 const imagePattern = /\.(png|jpe?g|gif|webp|svg)$/i;
+const uiSpecPattern = /\.ui\.json$/i;
 const textPattern = /\.(txt|json|csv|log|ya?ml|toml|xml|css|js|ts|tsx|jsx|go|py|sh|sql|rs)$/i;
 const htmlPattern = /\.html?$/i;
 
@@ -74,6 +77,8 @@ function reference(item: Artifact, version: number) {
 }
 
 export function ArtifactIcon({ name, className }: { name: string; className?: string }) {
+  if (uiSpecPattern.test(name)) return <LayoutGrid aria-hidden className={className} />;
+
   if (imagePattern.test(name)) return <ImageIcon aria-hidden className={className} />;
 
   if (markdownPattern.test(name)) return <FileText aria-hidden className={className} />;
@@ -147,14 +152,15 @@ export function ArtifactsPage({
   const fileName = current?.fileName ?? active?.fileName ?? "";
 
   const localMac = isNativeMac() && getWorkspaceInfo()?.isLocal;
+  const uiSpec = Boolean(active) && uiSpecPattern.test(fileName);
   const markdown = Boolean(active) && markdownPattern.test(fileName);
   const image = Boolean(active) && imagePattern.test(fileName);
-  const text = Boolean(active) && textPattern.test(fileName);
+  const text = Boolean(active) && !uiSpec && textPattern.test(fileName);
   const html = Boolean(active) && htmlPattern.test(fileName);
 
   const content = useQuery({
     queryKey: ["artifact-content", url],
-    enabled: Boolean(url) && (markdown || text),
+    enabled: Boolean(url) && (uiSpec || markdown || text),
     queryFn: async () => {
       const response = await fetch(url);
 
@@ -564,7 +570,7 @@ export function ArtifactsPage({
                 </p>
               ) : null}
 
-              {markdown || text ? (
+              {uiSpec || markdown || text ? (
                 content.isPending ? (
                   <Loading />
                 ) : content.isError ? (
@@ -573,6 +579,10 @@ export function ArtifactsPage({
                     error={content.error}
                     retry={() => void content.refetch()}
                   />
+                ) : uiSpec ? (
+                  <div className="mx-auto max-w-3xl">
+                    <GenUIView text={content.data} interactive={false} className="my-0" />
+                  </div>
                 ) : markdown ? (
                   <article className="mx-auto max-w-3xl text-sm">
                     <Markdown text={content.data} />
