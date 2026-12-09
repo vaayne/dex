@@ -213,7 +213,7 @@ func (s *Service) notifyFile(ctx context.Context, r engine.TaskContext, sessionI
 		&ArtifactRef{ID: a.ArtifactID, Version: v.Number, URL: url}, nil
 }
 
-const artifactPublishDescription = "Copy a workspace file (max 20 MiB) into this Bot's Artifacts as a new Version. artifactId adds it to an existing Artifact. Share the returned url."
+const artifactPublishDescription = "Copy a workspace file into this Bot's Artifacts as a new Version. artifactId adds it to an Artifact. Share the url."
 
 // ArtifactExtension exposes the Artifact tools to a Session that can hand over files.
 func ArtifactExtension(botID string, acp engine.AcpTools, tools ArtifactTools) *engine.Extension {
@@ -221,17 +221,17 @@ func ArtifactExtension(botID string, acp engine.AcpTools, tools ArtifactTools) *
 	return &engine.Extension{Name: "artifact-tools", Tools: []*durable.ToolRegistration{
 		engine.NewContextJSONTool("artifact_publish", artifactPublishDescription,
 			engine.ObjectSchema([]string{"path"}, map[string]any{
-				"path":       map[string]any{"type": "string", "minLength": 1, "description": "Workspace-relative path."},
-				"artifactId": map[string]any{"type": "string", "description": "Artifact of this Bot to add a Version to."},
-				"name":       map[string]any{"type": "string", "description": "Name of a new Artifact."},
+				"path":       map[string]any{"type": "string", "minLength": 1},
+				"artifactId": map[string]any{"type": "string"},
+				"name":       map[string]any{"type": "string"},
 			}), tools.Publish != nil, tools.Publish).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("artifact_list", "List this Bot's Artifacts, newest first, with the latest Version.",
+		engine.NewContextJSONTool("artifact_list", "List this Bot's Artifacts.",
 			engine.ObjectSchema(nil, map[string]any{
-				"sessionId": map[string]any{"type": "integer", "minimum": 1, "description": "Only Artifacts this Session published."},
-				"query":     map[string]any{"type": "string", "description": "Text in the name."},
+				"sessionId": map[string]any{"type": "integer", "minimum": 1},
+				"query":     map[string]any{"type": "string"},
 				"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
 			}), tools.List != nil, tools.List).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("artifact_get", "Copy a Version into your Workspace and return its path. ref is an Artifact ID of this Bot, or a Version URL (another Bot: only a Version of your direct child). Default: the latest Version.",
+		engine.NewContextJSONTool("artifact_get", "Copy an Artifact Version into your Workspace. ref is an Artifact ID or Version URL.",
 			engine.ObjectSchema([]string{"ref"}, map[string]any{
 				"ref":     ref,
 				"version": map[string]any{"type": "integer", "minimum": 1},
