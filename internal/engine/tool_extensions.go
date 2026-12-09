@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
@@ -98,12 +99,35 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 	}
 	for _, group := range [][]*Extension{defaults, set.Optional} {
 		for _, extension := range group {
+			for _, tool := range extension.Tools {
+				if deferBuiltinTool(tool.Name) {
+					tool.Deferred = true
+				}
+			}
 			if err := registry.Install(extension); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return defaults, nil
+}
+
+// deferBuiltinTool keeps specialized Dex management and secondary tools deferred so API sessions
+// only send core tools up front. Deferred tools stay callable via tool_search and codemode.
+func deferBuiltinTool(name string) bool {
+	switch name {
+	case "secret_list", "artifact_list", "artifact_get", "runner_list",
+		"session_read", "session_search", "session_fork", "session_stop":
+		return true
+	case "automation_report":
+		return false
+	}
+	for _, prefix := range []string{"bot_", "channel_", "mcp_server_", "automation_", "process_", "monitor_", "skill_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // ExtensionEdit selects installed extensions by their persisted names. Plugins adds the

@@ -408,7 +408,7 @@ func TestUserCanRequestChannelChangesFromPrivateSessionButNotFromAChild(t *testi
 	f := newFakeTelegram(t)
 	dir := t.TempDir()
 	d := startTelegram(t, f, dir, 42)
-	d.setModel(t, "direct")
+	d.setModel(t, "tool")
 	change := `channel_request_change {"operation":"disconnect","target":"telegram"}`
 	// A private Telegram input can request the same review as a Web input.
 	f.message(1, 42, 42, change)

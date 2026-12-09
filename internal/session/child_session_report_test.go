@@ -38,6 +38,9 @@ func schemaProperties(tool ai.ToolSchema) []string {
 func toolResults(req ai.TranscriptContext) map[string]ai.ToolResultMessage {
 	results := map[string]ai.ToolResultMessage{}
 	for i := req.Len() - 1; i >= 0; i-- {
+		if _, ok := req.At(i).(ai.SystemMessage); ok {
+			continue
+		}
 		result, ok := req.At(i).(ai.ToolResultMessage)
 		if !ok {
 			break

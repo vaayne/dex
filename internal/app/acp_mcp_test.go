@@ -305,8 +305,8 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			release := holdAcpMCP(t, project)
 			start := acpToolListTurn(t, d, kind)
 
-			// Given the tools a native model actually receives for this Session kind.
-			native := start("faux", "tool-names", t.TempDir())()
+			// Given all tools callable by a native model for this Session kind (eager + deferred).
+			native := start("faux", "all-tools", t.TempDir())()
 			want := slices.DeleteFunc(strings.Split(native, ","), deferredAcpTool)
 			slices.Sort(want)
 			taskRead := kind == "Main" || kind == "Web" || kind == "Child with Task"
@@ -396,7 +396,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 
 func deferredAcpTool(name string) bool {
 	switch name {
-	case "ask_user", "bot_delete", "notify_user", "session_report",
+	case "ask_user", "bot_delete", "genui_catalog", "notify_user", "session_report",
 		"skill_import", "memory_source_read", "task_dispatch_external", "automation_report",
 		"bash", "read", "write", "edit", "codemode", "tool_search":
 		return true
