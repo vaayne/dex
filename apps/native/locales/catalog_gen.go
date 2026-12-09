@@ -204,16 +204,10 @@ const (
 	textStalled
 	textNoForkHistory
 	textArtifacts
-	textQuickLook
-	textRevealFile
-	textSaveArtifact
+	textSessionArtifacts
+	textAllArtifacts
+	textNoSessionArtifacts
 	textArtifactSaveFailed
-	textRenameArtifact
-	textArtifactName
-	textDeleteArtifact
-	textDeleteArtifactConfirm
-	textAllBots
-	textArtifactVersions
 	numTexts
 )
 
@@ -361,16 +355,10 @@ var keyOfText = [numTexts]string{
 	"stalled",
 	"noForkHistory",
 	"artifacts",
-	"quickLook",
-	"revealFile",
-	"saveArtifact",
+	"sessionArtifacts",
+	"allArtifacts",
+	"noSessionArtifacts",
 	"artifactSaveFailed",
-	"renameArtifact",
-	"artifactName",
-	"deleteArtifact",
-	"deleteArtifactConfirm",
-	"allBots",
-	"artifactVersions",
 }
 
 // textsEn are the messages without arguments in en.
@@ -516,16 +504,10 @@ var textsEn = i18n.NewTexts(""+
 	"Stalled"+
 	"This session has no committed history to fork."+
 	"Artifacts"+
-	"Quick Look"+
-	"Reveal in Finder"+
-	"Save"+
-	"Could not save artifact"+
-	"Rename artifact"+
-	"Artifact name"+
-	"Delete artifact"+
-	"Delete this artifact and all its versions?"+
-	"All bots"+
-	"Versions",
+	"Session artifacts"+
+	"All artifacts"+
+	"No artifacts in this session yet."+
+	"Could not save artifact",
 	[]uint16{
 		3,
 		4,
@@ -668,16 +650,10 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		46,
 		9,
-		10,
-		16,
-		4,
-		23,
-		15,
+		17,
 		13,
-		15,
-		42,
-		8,
-		8,
+		33,
+		23,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1801,26 +1777,26 @@ func Artifacts(cx *core.Scope) string { return For(cx).Artifacts() }
 // Artifacts is the package's Artifacts in the language of msgs.
 func (msgs Messages) Artifacts() string { return msgs.text(textArtifacts) }
 
-// QuickLook says "Quick Look"
+// SessionArtifacts says "Session artifacts"
 // in the language the app shows under cx.
-func QuickLook(cx *core.Scope) string { return For(cx).QuickLook() }
+func SessionArtifacts(cx *core.Scope) string { return For(cx).SessionArtifacts() }
 
-// QuickLook is the package's QuickLook in the language of msgs.
-func (msgs Messages) QuickLook() string { return msgs.text(textQuickLook) }
+// SessionArtifacts is the package's SessionArtifacts in the language of msgs.
+func (msgs Messages) SessionArtifacts() string { return msgs.text(textSessionArtifacts) }
 
-// RevealFile says "Reveal in Finder"
+// AllArtifacts says "All artifacts"
 // in the language the app shows under cx.
-func RevealFile(cx *core.Scope) string { return For(cx).RevealFile() }
+func AllArtifacts(cx *core.Scope) string { return For(cx).AllArtifacts() }
 
-// RevealFile is the package's RevealFile in the language of msgs.
-func (msgs Messages) RevealFile() string { return msgs.text(textRevealFile) }
+// AllArtifacts is the package's AllArtifacts in the language of msgs.
+func (msgs Messages) AllArtifacts() string { return msgs.text(textAllArtifacts) }
 
-// SaveArtifact says "Save"
+// NoSessionArtifacts says "No artifacts in this session yet."
 // in the language the app shows under cx.
-func SaveArtifact(cx *core.Scope) string { return For(cx).SaveArtifact() }
+func NoSessionArtifacts(cx *core.Scope) string { return For(cx).NoSessionArtifacts() }
 
-// SaveArtifact is the package's SaveArtifact in the language of msgs.
-func (msgs Messages) SaveArtifact() string { return msgs.text(textSaveArtifact) }
+// NoSessionArtifacts is the package's NoSessionArtifacts in the language of msgs.
+func (msgs Messages) NoSessionArtifacts() string { return msgs.text(textNoSessionArtifacts) }
 
 // ArtifactSaveFailed says "Could not save artifact"
 // in the language the app shows under cx.
@@ -1828,45 +1804,3 @@ func ArtifactSaveFailed(cx *core.Scope) string { return For(cx).ArtifactSaveFail
 
 // ArtifactSaveFailed is the package's ArtifactSaveFailed in the language of msgs.
 func (msgs Messages) ArtifactSaveFailed() string { return msgs.text(textArtifactSaveFailed) }
-
-// RenameArtifact says "Rename artifact"
-// in the language the app shows under cx.
-func RenameArtifact(cx *core.Scope) string { return For(cx).RenameArtifact() }
-
-// RenameArtifact is the package's RenameArtifact in the language of msgs.
-func (msgs Messages) RenameArtifact() string { return msgs.text(textRenameArtifact) }
-
-// ArtifactName says "Artifact name"
-// in the language the app shows under cx.
-func ArtifactName(cx *core.Scope) string { return For(cx).ArtifactName() }
-
-// ArtifactName is the package's ArtifactName in the language of msgs.
-func (msgs Messages) ArtifactName() string { return msgs.text(textArtifactName) }
-
-// DeleteArtifact says "Delete artifact"
-// in the language the app shows under cx.
-func DeleteArtifact(cx *core.Scope) string { return For(cx).DeleteArtifact() }
-
-// DeleteArtifact is the package's DeleteArtifact in the language of msgs.
-func (msgs Messages) DeleteArtifact() string { return msgs.text(textDeleteArtifact) }
-
-// DeleteArtifactConfirm says "Delete this artifact and all its versions?"
-// in the language the app shows under cx.
-func DeleteArtifactConfirm(cx *core.Scope) string { return For(cx).DeleteArtifactConfirm() }
-
-// DeleteArtifactConfirm is the package's DeleteArtifactConfirm in the language of msgs.
-func (msgs Messages) DeleteArtifactConfirm() string { return msgs.text(textDeleteArtifactConfirm) }
-
-// AllBots says "All bots"
-// in the language the app shows under cx.
-func AllBots(cx *core.Scope) string { return For(cx).AllBots() }
-
-// AllBots is the package's AllBots in the language of msgs.
-func (msgs Messages) AllBots() string { return msgs.text(textAllBots) }
-
-// ArtifactVersions says "Versions"
-// in the language the app shows under cx.
-func ArtifactVersions(cx *core.Scope) string { return For(cx).ArtifactVersions() }
-
-// ArtifactVersions is the package's ArtifactVersions in the language of msgs.
-func (msgs Messages) ArtifactVersions() string { return msgs.text(textArtifactVersions) }

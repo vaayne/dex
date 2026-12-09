@@ -28,7 +28,7 @@ type nativeRoute struct {
 }
 
 var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "archived", "about"}
-var botWebPages = []string{"bot", "integrations", "channels", "automations", "secrets"}
+var botWebPages = []string{"bot", "integrations", "channels", "automations", "artifacts", "secrets"}
 
 func parseNativeRoute(raw string) (nativeRoute, bool) {
 	u, err := url.ParseRequestURI(raw)

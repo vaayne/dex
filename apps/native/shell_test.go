@@ -72,14 +72,20 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("returning to the child session replaced the canvas")
 	}
 
-	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
-	app.AccessibilityAction("role:button Artifacts", core.ActionActivate)
-	app.WaitFor("role:dialog Artifacts", 10*time.Second)
-	app.Back()
-	app.WaitForGone("role:dialog Artifacts", 10*time.Second)
-	if webCommand(app, "dex-native-back", "true") {
-		t.Fatal("Back reached Web before closing the native dialog")
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.WaitFor("id:all-artifacts", 10*time.Second)
+	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	if app.Find(workspaceView).ID != id {
+		t.Fatal("opening Artifacts replaced the canvas")
 	}
+	app.Back()
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/s/42"`) })
+	embeddedRoute(app, "/b/default/s/42")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes"}`)
+	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
+
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
 	app.AccessibilityAction("role:button Back", core.ActionActivate)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-back", "true") })
 	app.Find("id:route-header >> text:Workshop notes")
@@ -234,6 +240,7 @@ func TestMobileParentFollowsBotProfileDrilldown(t *testing.T) {
 		{"/b/default/channels/telegram", "/b/default/bot"},
 		{"/b/default/automations", "/b/default"},
 		{"/b/default/automations/daily", "/b/default/automations"},
+		{"/b/default/artifacts", "/b/default"},
 		{"/settings/secrets", "/settings"},
 	}
 	for _, tc := range cases {
@@ -241,7 +248,7 @@ func TestMobileParentFollowsBotProfileDrilldown(t *testing.T) {
 		if !ok {
 			t.Fatalf("parse %q failed", tc.route)
 		}
-		got := mobileParent(r, nativeRoute{})
+		got := mobileParent(r, nativeRoute{}, nativeRoute{})
 		if got == nil || got.path() != tc.want {
 			t.Errorf("mobileParent(%q) = %v, want %q", tc.route, got, tc.want)
 		}

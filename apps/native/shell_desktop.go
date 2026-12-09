@@ -41,7 +41,6 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			next = workspaceWebRoute("/settings/general")
 		}
 		if next != active() {
-			s.artifactsBot.Set("")
 			route.Set(next)
 		}
 	}
@@ -74,6 +73,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			destinations := []routeLabel{
 				{locales.MainChat, nativeRoute{kind: routeChat, botID: bot.ID}},
 				{locales.Sessions, nativeRoute{kind: routeSessions, botID: bot.ID}},
+				{locales.Artifacts, workspaceWebRoute(path + "/artifacts")},
 				{locales.Automations, workspaceWebRoute(path + "/automations")},
 				{locales.BotSettings, workspaceWebRoute(path + "/bot")},
 			}
@@ -208,6 +208,6 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			}
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r)}
 		})},
-		Content: []core.Node{s.routePane(active), s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog()},
+		Content: []core.Node{s.routePane(active), s.commandDialog(cx), s.createBotDialog(cx)},
 	}
 }

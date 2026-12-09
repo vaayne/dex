@@ -19,6 +19,7 @@ import { TaskDetailPage } from "./routes/task-detail";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
 import { SessionPage } from "./routes/session";
+import { ArtifactsPage } from "./routes/artifacts";
 import { AutomationPage, AutomationsPage } from "./routes/automations";
 import { SessionsPage } from "./routes/sessions";
 import { BotPage } from "./routes/bot";
@@ -258,6 +259,54 @@ function AutomationRoute() {
 
 const sessions = botPage("/sessions", SessionsPage);
 
+type ArtifactsSearch = { artifact?: string; session?: number; bot?: string };
+
+const botArtifacts = createRoute({
+  getParentRoute: () => botPages,
+  path: "/artifacts",
+  validateSearch: (search: { artifact?: unknown; session?: unknown; bot?: unknown }): ArtifactsSearch => {
+    const out: ArtifactsSearch = {};
+
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    if (typeof search.artifact === "string" && search.artifact) out.artifact = search.artifact;
+
+    const sessionNumber = Number(search.session);
+
+    if (Number.isSafeInteger(sessionNumber) && sessionNumber > 0) out.session = sessionNumber;
+
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    if (typeof search.bot === "string" && search.bot) out.bot = search.bot;
+
+    return out;
+  },
+  component: BotArtifactsRoute,
+});
+
+function BotArtifactsRoute() {
+  const { artifact, session: sessionId, bot } = botArtifacts.useSearch();
+  const navigate = botArtifacts.useNavigate();
+
+  return (
+    <ArtifactsPage
+      artifactId={artifact}
+      sessionId={sessionId}
+      botFilter={bot}
+      onSelectArtifact={(id) =>
+        void navigate({
+          search: (prev) => ({ ...prev, artifact: id }),
+          replace: true,
+        })
+      }
+      onBotFilterChange={(nextBot) =>
+        void navigate({
+          search: (prev) => ({ ...prev, bot: nextBot }),
+          replace: true,
+        })
+      }
+    />
+  );
+}
+
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
@@ -274,6 +323,7 @@ const router = createRouter({
       home,
       session,
       sessions,
+      botArtifacts,
       channel,
       automations,
       automation,

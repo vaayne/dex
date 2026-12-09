@@ -113,11 +113,15 @@ sets the order of the shell and workspace changes.
   workspace switching in one compact footer row.
 - **Chat.** Use one left-aligned shell header with the Bot title (or clickable
   `Bot / Session` breadcrumb on child sessions) on the left and five flat
-  controls on the right: New isolated session (`MessageCircleDashed`), Sessions
+  controls on the right: New isolated session (`MessageCircleDashed`, inheriting
+  the active session's project directory and opening the new session directly),
+  Sessions
   (a `ListTree` popover listing recent sessions with an All sessions link,
   morphing into a live running/stalled pill when background sessions run),
-  Artifacts (`FolderOpen`), Automations (`CalendarClock`), and Bot settings
-  (`Settings`). Put the model and thinking controls beside attachments in the
+  Artifacts (`FolderOpen`, a popover listing the current session's artifacts
+  with an All artifacts link opening `/b/$botId/artifacts` in a master-detail
+  preview layout on desktop and drill-down list on mobile), Automations
+  (`CalendarClock`), and Bot settings (`Settings`). Put the model and thinking controls beside attachments in the
   composer. Use the same Web transcript and composer in the browser and the
   canvas.
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
