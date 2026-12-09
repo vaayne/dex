@@ -263,6 +263,11 @@ func botID(ctx context.Context) string {
 func (h *handler) withBot(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("botId")
+		if r.Pattern == legacyArtifactRoute {
+			// The Bot ID only keys the lookup, so the link works after the Bot is archived.
+			next.ServeHTTP(w, r)
+			return
+		}
 		if id != "" {
 			archived, err := h.Bots.Bot(r.Context(), id)
 			// An archived bot is hidden: only its restore route answers.
@@ -291,6 +296,8 @@ func (h *handler) withBot(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+const legacyArtifactRoute = "GET /api/bots/{botId}/artifacts/{artifactName}"
 
 // isRestore matches DELETE /api/bots/{botId}/archive.
 func isRestore(r *http.Request) bool {

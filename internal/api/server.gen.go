@@ -1372,6 +1372,8 @@ type AppendEventType string
 
 // Artifact An Artifact with its latest Version.
 type Artifact struct {
+	// BotId The Bot that published the latest Version.
+	BotId     string    `json:"botId"`
 	CreatedAt time.Time `json:"createdAt"`
 	FileName  string    `json:"fileName"`
 	Id        string    `json:"id"`
@@ -1394,12 +1396,12 @@ type Artifact struct {
 
 // ArtifactVersion defines model for ArtifactVersion.
 type ArtifactVersion struct {
+	BotId      string    `json:"botId"`
 	CreatedAt  time.Time `json:"createdAt"`
 	FileName   string    `json:"fileName"`
 	MimeType   string    `json:"mimeType"`
 	RequestId  string    `json:"requestId"`
 	SessionId  int64     `json:"sessionId"`
-	Sha256     string    `json:"sha256"`
 	Size       int64     `json:"size"`
 	SourcePath string    `json:"sourcePath"`
 	Url        string    `json:"url"`
@@ -3247,13 +3249,11 @@ type TaskKey = string
 // TaskRevision defines model for TaskRevision.
 type TaskRevision = int64
 
-// ListAutomationResultsParams defines parameters for ListAutomationResults.
-type ListAutomationResultsParams struct {
-	IncludeDismissed *bool `form:"includeDismissed,omitempty" json:"includeDismissed,omitempty"`
-}
-
 // ListArtifactsParams defines parameters for ListArtifacts.
 type ListArtifactsParams struct {
+	// BotId Only Artifacts that this Bot published a Version of.
+	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
+
 	// SessionId Only Artifacts that this Session published a Version of.
 	SessionId *int64 `form:"sessionId,omitempty" json:"sessionId,omitempty"`
 }
@@ -3261,6 +3261,11 @@ type ListArtifactsParams struct {
 // RenameArtifactJSONBody defines parameters for RenameArtifact.
 type RenameArtifactJSONBody struct {
 	Name string `json:"name"`
+}
+
+// ListAutomationResultsParams defines parameters for ListAutomationResults.
+type ListAutomationResultsParams struct {
+	IncludeDismissed *bool `form:"includeDismissed,omitempty" json:"includeDismissed,omitempty"`
 }
 
 // PollWechatLoginJSONBody defines parameters for PollWechatLogin.
@@ -3508,6 +3513,9 @@ type SetTelegramManagerJSONBody struct {
 	Token *string `json:"token,omitempty"`
 }
 
+// RenameArtifactJSONRequestBody defines body for RenameArtifact for application/json ContentType.
+type RenameArtifactJSONRequestBody RenameArtifactJSONBody
+
 // PreviewScheduleJSONRequestBody defines body for PreviewSchedule for application/json ContentType.
 type PreviewScheduleJSONRequestBody = ScheduleInput
 
@@ -3516,9 +3524,6 @@ type CreateBotJSONRequestBody = CreateBotInput
 
 // UpdateBotJSONRequestBody defines body for UpdateBot for application/json ContentType.
 type UpdateBotJSONRequestBody = BotInput
-
-// RenameArtifactJSONRequestBody defines body for RenameArtifact for application/json ContentType.
-type RenameArtifactJSONRequestBody RenameArtifactJSONBody
 
 // CreateAutomationJSONRequestBody defines body for CreateAutomation for application/json ContentType.
 type CreateAutomationJSONRequestBody = AutomationInput
@@ -4292,6 +4297,21 @@ type ServerInterface interface {
 	// (GET /api/archived-bots)
 	ListArchivedBots(w http.ResponseWriter, r *http.Request)
 
+	// (GET /api/artifacts)
+	ListArtifacts(w http.ResponseWriter, r *http.Request, params ListArtifactsParams)
+
+	// (DELETE /api/artifacts/{artifactId})
+	DeleteArtifact(w http.ResponseWriter, r *http.Request, artifactId string)
+
+	// (PATCH /api/artifacts/{artifactId})
+	RenameArtifact(w http.ResponseWriter, r *http.Request, artifactId string)
+
+	// (GET /api/artifacts/{artifactId}/versions)
+	ListArtifactVersions(w http.ResponseWriter, r *http.Request, artifactId string)
+
+	// (GET /api/artifacts/{artifactId}/versions/{version})
+	GetArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId string, version int)
+
 	// (POST /api/automations/preview)
 	PreviewSchedule(w http.ResponseWriter, r *http.Request)
 
@@ -4322,29 +4342,8 @@ type ServerInterface interface {
 	// (DELETE /api/bots/{botId}/archive)
 	RestoreBot(w http.ResponseWriter, r *http.Request, botId string)
 
-	// (GET /api/bots/{botId}/artifacts)
-	ListArtifacts(w http.ResponseWriter, r *http.Request, botId string, params ListArtifactsParams)
-
-	// (DELETE /api/bots/{botId}/artifacts/{artifactId})
-	DeleteArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactId string)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId})
-	GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactId string)
-
-	// (PATCH /api/bots/{botId}/artifacts/{artifactId})
-	RenameArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactId string)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId}/latest)
-	GetLatestArtifactVersion(w http.ResponseWriter, r *http.Request, botId string, artifactId string)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId}/versions)
-	ListArtifactVersions(w http.ResponseWriter, r *http.Request, botId string, artifactId string)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId}/versions/{version})
-	GetArtifactVersion(w http.ResponseWriter, r *http.Request, botId string, artifactId string, version int)
-
-	// (POST /api/bots/{botId}/artifacts/{artifactId}/versions/{version}/attach)
-	AttachArtifactVersion(w http.ResponseWriter, r *http.Request, botId string, artifactId string, version int)
+	// (GET /api/bots/{botId}/artifacts/{artifactName})
+	GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactName string)
 
 	// (GET /api/bots/{botId}/automations)
 	ListAutomations(w http.ResponseWriter, r *http.Request, botId string)
@@ -4766,6 +4765,165 @@ func (siw *ServerInterfaceWrapper) ListArchivedBots(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListArtifacts operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListArtifactsParams
+
+	// ------------- Optional query parameter "botId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "botId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sessionId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sessionId", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sessionId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifacts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteArtifact operation middleware
+func (siw *ServerInterfaceWrapper) DeleteArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteArtifact(w, r, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameArtifact operation middleware
+func (siw *ServerInterfaceWrapper) RenameArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameArtifact(w, r, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtifactVersions operation middleware
+func (siw *ServerInterfaceWrapper) ListArtifactVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtifactVersions(w, r, artifactId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtifactVersion operation middleware
+func (siw *ServerInterfaceWrapper) GetArtifactVersion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "artifactId" -------------
+	var artifactId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "version" -------------
+	var version int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtifactVersion(w, r, artifactId, version)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PreviewSchedule operation middleware
 func (siw *ServerInterfaceWrapper) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
 
@@ -4985,83 +5143,6 @@ func (siw *ServerInterfaceWrapper) RestoreBot(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// ListArtifacts operation middleware
-func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListArtifactsParams
-
-	// ------------- Optional query parameter "sessionId" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "sessionId", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sessionId"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListArtifacts(w, r, botId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteArtifact operation middleware
-func (siw *ServerInterfaceWrapper) DeleteArtifact(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteArtifact(w, r, botId, artifactId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetLegacyArtifact operation middleware
 func (siw *ServerInterfaceWrapper) GetLegacyArtifact(w http.ResponseWriter, r *http.Request) {
 
@@ -5077,210 +5158,17 @@ func (siw *ServerInterfaceWrapper) GetLegacyArtifact(w http.ResponseWriter, r *h
 		return
 	}
 
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
+	// ------------- Path parameter "artifactName" -------------
+	var artifactName string
 
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "artifactName", r.PathValue("artifactName"), &artifactName, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactName", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetLegacyArtifact(w, r, botId, artifactId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RenameArtifact operation middleware
-func (siw *ServerInterfaceWrapper) RenameArtifact(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RenameArtifact(w, r, botId, artifactId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetLatestArtifactVersion operation middleware
-func (siw *ServerInterfaceWrapper) GetLatestArtifactVersion(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetLatestArtifactVersion(w, r, botId, artifactId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListArtifactVersions operation middleware
-func (siw *ServerInterfaceWrapper) ListArtifactVersions(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListArtifactVersions(w, r, botId, artifactId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetArtifactVersion operation middleware
-func (siw *ServerInterfaceWrapper) GetArtifactVersion(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version int
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetArtifactVersion(w, r, botId, artifactId, version)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AttachArtifactVersion operation middleware
-func (siw *ServerInterfaceWrapper) AttachArtifactVersion(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "artifactId" -------------
-	var artifactId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artifactId", r.PathValue("artifactId"), &artifactId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artifactId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "version" -------------
-	var version int
-
-	err = runtime.BindStyledParameterWithOptions("simple", "version", r.PathValue("version"), &version, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AttachArtifactVersion(w, r, botId, artifactId, version)
+		siw.Handler.GetLegacyArtifact(w, r, botId, artifactName)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9384,14 +9272,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/events", wrapper.WatchSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/uploads", wrapper.CreateUpload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/uploads/{uploadId}", wrapper.GetUpload)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/artifacts", wrapper.ListArtifacts)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}", wrapper.DeleteArtifact)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}", wrapper.GetLegacyArtifact)
-	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}", wrapper.RenameArtifact)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}/versions", wrapper.ListArtifactVersions)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}/versions/{version}", wrapper.GetArtifactVersion)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}/latest", wrapper.GetLatestArtifactVersion)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactId}/versions/{version}/attach", wrapper.AttachArtifactVersion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/artifacts", wrapper.ListArtifacts)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/artifacts/{artifactId}", wrapper.DeleteArtifact)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/artifacts/{artifactId}", wrapper.RenameArtifact)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/artifacts/{artifactId}/versions", wrapper.ListArtifactVersions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/artifacts/{artifactId}/versions/{version}", wrapper.GetArtifactVersion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/artifacts/{artifactName}", wrapper.GetLegacyArtifact)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations", wrapper.GetSharedIntegrations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations/catalog/skills", wrapper.SearchSkillCatalog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/integrations/catalog/mcp", wrapper.SearchMcpCatalog)
@@ -9462,6 +9348,291 @@ type ListArchivedBotsdefaultJSONResponse struct {
 }
 
 func (response ListArchivedBotsdefaultJSONResponse) VisitListArchivedBotsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtifactsRequestObject struct {
+	Params ListArtifactsParams
+}
+
+type ListArtifactsResponseObject interface {
+	VisitListArtifactsResponse(w http.ResponseWriter) error
+}
+
+type ListArtifacts200JSONResponse struct {
+	Artifacts []Artifact `json:"artifacts"`
+}
+
+func (response ListArtifacts200JSONResponse) VisitListArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtifactsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListArtifactsdefaultJSONResponse) VisitListArtifactsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteArtifactRequestObject struct {
+	ArtifactId string `json:"artifactId"`
+}
+
+type DeleteArtifactResponseObject interface {
+	VisitDeleteArtifactResponse(w http.ResponseWriter) error
+}
+
+type DeleteArtifact200JSONResponse Ok
+
+func (response DeleteArtifact200JSONResponse) VisitDeleteArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteArtifact404JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteArtifact404JSONResponse) VisitDeleteArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteArtifactdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteArtifactdefaultJSONResponse) VisitDeleteArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameArtifactRequestObject struct {
+	ArtifactId string `json:"artifactId"`
+	Body       *RenameArtifactJSONRequestBody
+}
+
+type RenameArtifactResponseObject interface {
+	VisitRenameArtifactResponse(w http.ResponseWriter) error
+}
+
+type RenameArtifact200JSONResponse Artifact
+
+func (response RenameArtifact200JSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameArtifact400JSONResponse struct{ ErrorJSONResponse }
+
+func (response RenameArtifact400JSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameArtifact404JSONResponse Error
+
+func (response RenameArtifact404JSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameArtifactdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RenameArtifactdefaultJSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtifactVersionsRequestObject struct {
+	ArtifactId string `json:"artifactId"`
+}
+
+type ListArtifactVersionsResponseObject interface {
+	VisitListArtifactVersionsResponse(w http.ResponseWriter) error
+}
+
+type ListArtifactVersions200JSONResponse struct {
+	// Artifact An Artifact with its latest Version.
+	Artifact Artifact          `json:"artifact"`
+	Versions []ArtifactVersion `json:"versions"`
+}
+
+func (response ListArtifactVersions200JSONResponse) VisitListArtifactVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtifactVersions404JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListArtifactVersions404JSONResponse) VisitListArtifactVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtifactVersionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListArtifactVersionsdefaultJSONResponse) VisitListArtifactVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtifactVersionRequestObject struct {
+	ArtifactId string `json:"artifactId"`
+	Version    int    `json:"version"`
+}
+
+type GetArtifactVersionResponseObject interface {
+	VisitGetArtifactVersionResponse(w http.ResponseWriter) error
+}
+
+type GetArtifactVersion200AsteriskResponse struct{ ArtifactBytesAsteriskResponse }
+
+func (response GetArtifactVersion200AsteriskResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentDisposition != nil {
+		w.Header().Set("Content-Disposition", fmt.Sprint(*response.Headers.ContentDisposition))
+	}
+	if response.Headers.ContentSecurityPolicy != nil {
+		w.Header().Set("Content-Security-Policy", fmt.Sprint(*response.Headers.ContentSecurityPolicy))
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		w.Header().Set("X-Content-Type-Options", fmt.Sprint(*response.Headers.XContentTypeOptions))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetArtifactVersion404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetArtifactVersion404JSONResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtifactVersiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetArtifactVersiondefaultJSONResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -9976,119 +10147,9 @@ func (response RestoreBotdefaultJSONResponse) VisitRestoreBotResponse(w http.Res
 	return err
 }
 
-type ListArtifactsRequestObject struct {
-	BotId  string `json:"botId"`
-	Params ListArtifactsParams
-}
-
-type ListArtifactsResponseObject interface {
-	VisitListArtifactsResponse(w http.ResponseWriter) error
-}
-
-type ListArtifacts200JSONResponse struct {
-	Artifacts []Artifact `json:"artifacts"`
-}
-
-func (response ListArtifacts200JSONResponse) VisitListArtifactsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListArtifacts404JSONResponse struct{ ErrorJSONResponse }
-
-func (response ListArtifacts404JSONResponse) VisitListArtifactsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListArtifactsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListArtifactsdefaultJSONResponse) VisitListArtifactsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteArtifactRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
-}
-
-type DeleteArtifactResponseObject interface {
-	VisitDeleteArtifactResponse(w http.ResponseWriter) error
-}
-
-type DeleteArtifact200JSONResponse Ok
-
-func (response DeleteArtifact200JSONResponse) VisitDeleteArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteArtifact404JSONResponse struct{ ErrorJSONResponse }
-
-func (response DeleteArtifact404JSONResponse) VisitDeleteArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteArtifactdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response DeleteArtifactdefaultJSONResponse) VisitDeleteArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetLegacyArtifactRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
+	BotId        string `json:"botId"`
+	ArtifactName string `json:"artifactName"`
 }
 
 type GetLegacyArtifactResponseObject interface {
@@ -10141,321 +10202,6 @@ type GetLegacyArtifactdefaultJSONResponse struct {
 }
 
 func (response GetLegacyArtifactdefaultJSONResponse) VisitGetLegacyArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RenameArtifactRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
-	Body       *RenameArtifactJSONRequestBody
-}
-
-type RenameArtifactResponseObject interface {
-	VisitRenameArtifactResponse(w http.ResponseWriter) error
-}
-
-type RenameArtifact200JSONResponse Artifact
-
-func (response RenameArtifact200JSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RenameArtifact400JSONResponse struct{ ErrorJSONResponse }
-
-func (response RenameArtifact400JSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RenameArtifact404JSONResponse Error
-
-func (response RenameArtifact404JSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RenameArtifactdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response RenameArtifactdefaultJSONResponse) VisitRenameArtifactResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetLatestArtifactVersionRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
-}
-
-type GetLatestArtifactVersionResponseObject interface {
-	VisitGetLatestArtifactVersionResponse(w http.ResponseWriter) error
-}
-
-type GetLatestArtifactVersion200AsteriskResponse struct{ ArtifactBytesAsteriskResponse }
-
-func (response GetLatestArtifactVersion200AsteriskResponse) VisitGetLatestArtifactVersionResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", response.ContentType)
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	if response.Headers.ContentDisposition != nil {
-		w.Header().Set("Content-Disposition", fmt.Sprint(*response.Headers.ContentDisposition))
-	}
-	if response.Headers.ContentSecurityPolicy != nil {
-		w.Header().Set("Content-Security-Policy", fmt.Sprint(*response.Headers.ContentSecurityPolicy))
-	}
-	if response.Headers.XContentTypeOptions != nil {
-		w.Header().Set("X-Content-Type-Options", fmt.Sprint(*response.Headers.XContentTypeOptions))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	_, err := io.Copy(w, response.Body)
-	return err
-}
-
-type GetLatestArtifactVersion404JSONResponse struct{ ErrorJSONResponse }
-
-func (response GetLatestArtifactVersion404JSONResponse) VisitGetLatestArtifactVersionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetLatestArtifactVersiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetLatestArtifactVersiondefaultJSONResponse) VisitGetLatestArtifactVersionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListArtifactVersionsRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
-}
-
-type ListArtifactVersionsResponseObject interface {
-	VisitListArtifactVersionsResponse(w http.ResponseWriter) error
-}
-
-type ListArtifactVersions200JSONResponse struct {
-	// Artifact An Artifact with its latest Version.
-	Artifact Artifact          `json:"artifact"`
-	Versions []ArtifactVersion `json:"versions"`
-}
-
-func (response ListArtifactVersions200JSONResponse) VisitListArtifactVersionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListArtifactVersions404JSONResponse struct{ ErrorJSONResponse }
-
-func (response ListArtifactVersions404JSONResponse) VisitListArtifactVersionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListArtifactVersionsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListArtifactVersionsdefaultJSONResponse) VisitListArtifactVersionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetArtifactVersionRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
-	Version    int    `json:"version"`
-}
-
-type GetArtifactVersionResponseObject interface {
-	VisitGetArtifactVersionResponse(w http.ResponseWriter) error
-}
-
-type GetArtifactVersion200AsteriskResponse struct{ ArtifactBytesAsteriskResponse }
-
-func (response GetArtifactVersion200AsteriskResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", response.ContentType)
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	if response.Headers.ContentDisposition != nil {
-		w.Header().Set("Content-Disposition", fmt.Sprint(*response.Headers.ContentDisposition))
-	}
-	if response.Headers.ContentSecurityPolicy != nil {
-		w.Header().Set("Content-Security-Policy", fmt.Sprint(*response.Headers.ContentSecurityPolicy))
-	}
-	if response.Headers.XContentTypeOptions != nil {
-		w.Header().Set("X-Content-Type-Options", fmt.Sprint(*response.Headers.XContentTypeOptions))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	_, err := io.Copy(w, response.Body)
-	return err
-}
-
-type GetArtifactVersion404JSONResponse struct{ ErrorJSONResponse }
-
-func (response GetArtifactVersion404JSONResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetArtifactVersiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetArtifactVersiondefaultJSONResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AttachArtifactVersionRequestObject struct {
-	BotId      string `json:"botId"`
-	ArtifactId string `json:"artifactId"`
-	Version    int    `json:"version"`
-}
-
-type AttachArtifactVersionResponseObject interface {
-	VisitAttachArtifactVersionResponse(w http.ResponseWriter) error
-}
-
-type AttachArtifactVersion201JSONResponse Attachment
-
-func (response AttachArtifactVersion201JSONResponse) VisitAttachArtifactVersionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AttachArtifactVersion404JSONResponse struct{ ErrorJSONResponse }
-
-func (response AttachArtifactVersion404JSONResponse) VisitAttachArtifactVersionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AttachArtifactVersiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response AttachArtifactVersiondefaultJSONResponse) VisitAttachArtifactVersionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -17813,6 +17559,21 @@ type StrictServerInterface interface {
 	// (GET /api/archived-bots)
 	ListArchivedBots(ctx context.Context, request ListArchivedBotsRequestObject) (ListArchivedBotsResponseObject, error)
 
+	// (GET /api/artifacts)
+	ListArtifacts(ctx context.Context, request ListArtifactsRequestObject) (ListArtifactsResponseObject, error)
+
+	// (DELETE /api/artifacts/{artifactId})
+	DeleteArtifact(ctx context.Context, request DeleteArtifactRequestObject) (DeleteArtifactResponseObject, error)
+
+	// (PATCH /api/artifacts/{artifactId})
+	RenameArtifact(ctx context.Context, request RenameArtifactRequestObject) (RenameArtifactResponseObject, error)
+
+	// (GET /api/artifacts/{artifactId}/versions)
+	ListArtifactVersions(ctx context.Context, request ListArtifactVersionsRequestObject) (ListArtifactVersionsResponseObject, error)
+
+	// (GET /api/artifacts/{artifactId}/versions/{version})
+	GetArtifactVersion(ctx context.Context, request GetArtifactVersionRequestObject) (GetArtifactVersionResponseObject, error)
+
 	// (POST /api/automations/preview)
 	PreviewSchedule(ctx context.Context, request PreviewScheduleRequestObject) (PreviewScheduleResponseObject, error)
 
@@ -17843,29 +17604,8 @@ type StrictServerInterface interface {
 	// (DELETE /api/bots/{botId}/archive)
 	RestoreBot(ctx context.Context, request RestoreBotRequestObject) (RestoreBotResponseObject, error)
 
-	// (GET /api/bots/{botId}/artifacts)
-	ListArtifacts(ctx context.Context, request ListArtifactsRequestObject) (ListArtifactsResponseObject, error)
-
-	// (DELETE /api/bots/{botId}/artifacts/{artifactId})
-	DeleteArtifact(ctx context.Context, request DeleteArtifactRequestObject) (DeleteArtifactResponseObject, error)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId})
+	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(ctx context.Context, request GetLegacyArtifactRequestObject) (GetLegacyArtifactResponseObject, error)
-
-	// (PATCH /api/bots/{botId}/artifacts/{artifactId})
-	RenameArtifact(ctx context.Context, request RenameArtifactRequestObject) (RenameArtifactResponseObject, error)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId}/latest)
-	GetLatestArtifactVersion(ctx context.Context, request GetLatestArtifactVersionRequestObject) (GetLatestArtifactVersionResponseObject, error)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId}/versions)
-	ListArtifactVersions(ctx context.Context, request ListArtifactVersionsRequestObject) (ListArtifactVersionsResponseObject, error)
-
-	// (GET /api/bots/{botId}/artifacts/{artifactId}/versions/{version})
-	GetArtifactVersion(ctx context.Context, request GetArtifactVersionRequestObject) (GetArtifactVersionResponseObject, error)
-
-	// (POST /api/bots/{botId}/artifacts/{artifactId}/versions/{version}/attach)
-	AttachArtifactVersion(ctx context.Context, request AttachArtifactVersionRequestObject) (AttachArtifactVersionResponseObject, error)
 
 	// (GET /api/bots/{botId}/automations)
 	ListAutomations(ctx context.Context, request ListAutomationsRequestObject) (ListAutomationsResponseObject, error)
@@ -18327,6 +18067,144 @@ func (sh *strictHandler) ListArchivedBots(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListArtifacts operation middleware
+func (sh *strictHandler) ListArtifacts(w http.ResponseWriter, r *http.Request, params ListArtifactsParams) {
+	var request ListArtifactsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListArtifacts(ctx, request.(ListArtifactsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArtifacts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArtifactsResponseObject); ok {
+		if err := validResponse.VisitListArtifactsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteArtifact operation middleware
+func (sh *strictHandler) DeleteArtifact(w http.ResponseWriter, r *http.Request, artifactId string) {
+	var request DeleteArtifactRequestObject
+
+	request.ArtifactId = artifactId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteArtifact(ctx, request.(DeleteArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteArtifactResponseObject); ok {
+		if err := validResponse.VisitDeleteArtifactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameArtifact operation middleware
+func (sh *strictHandler) RenameArtifact(w http.ResponseWriter, r *http.Request, artifactId string) {
+	var request RenameArtifactRequestObject
+
+	request.ArtifactId = artifactId
+
+	var body RenameArtifactJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenameArtifact(ctx, request.(RenameArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameArtifactResponseObject); ok {
+		if err := validResponse.VisitRenameArtifactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListArtifactVersions operation middleware
+func (sh *strictHandler) ListArtifactVersions(w http.ResponseWriter, r *http.Request, artifactId string) {
+	var request ListArtifactVersionsRequestObject
+
+	request.ArtifactId = artifactId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListArtifactVersions(ctx, request.(ListArtifactVersionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArtifactVersions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArtifactVersionsResponseObject); ok {
+		if err := validResponse.VisitListArtifactVersionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetArtifactVersion operation middleware
+func (sh *strictHandler) GetArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId string, version int) {
+	var request GetArtifactVersionRequestObject
+
+	request.ArtifactId = artifactId
+	request.Version = version
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetArtifactVersion(ctx, request.(GetArtifactVersionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetArtifactVersion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetArtifactVersionResponseObject); ok {
+		if err := validResponse.VisitGetArtifactVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PreviewSchedule operation middleware
 func (sh *strictHandler) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
 	var request PreviewScheduleRequestObject
@@ -18600,66 +18478,12 @@ func (sh *strictHandler) RestoreBot(w http.ResponseWriter, r *http.Request, botI
 	}
 }
 
-// ListArtifacts operation middleware
-func (sh *strictHandler) ListArtifacts(w http.ResponseWriter, r *http.Request, botId string, params ListArtifactsParams) {
-	var request ListArtifactsRequestObject
-
-	request.BotId = botId
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListArtifacts(ctx, request.(ListArtifactsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListArtifacts")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListArtifactsResponseObject); ok {
-		if err := validResponse.VisitListArtifactsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteArtifact operation middleware
-func (sh *strictHandler) DeleteArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactId string) {
-	var request DeleteArtifactRequestObject
-
-	request.BotId = botId
-	request.ArtifactId = artifactId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DeleteArtifact(ctx, request.(DeleteArtifactRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteArtifact")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteArtifactResponseObject); ok {
-		if err := validResponse.VisitDeleteArtifactResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetLegacyArtifact operation middleware
-func (sh *strictHandler) GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactId string) {
+func (sh *strictHandler) GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactName string) {
 	var request GetLegacyArtifactRequestObject
 
 	request.BotId = botId
-	request.ArtifactId = artifactId
+	request.ArtifactName = artifactName
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.GetLegacyArtifact(ctx, request.(GetLegacyArtifactRequestObject))
@@ -18674,150 +18498,6 @@ func (sh *strictHandler) GetLegacyArtifact(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLegacyArtifactResponseObject); ok {
 		if err := validResponse.VisitGetLegacyArtifactResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RenameArtifact operation middleware
-func (sh *strictHandler) RenameArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactId string) {
-	var request RenameArtifactRequestObject
-
-	request.BotId = botId
-	request.ArtifactId = artifactId
-
-	var body RenameArtifactJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RenameArtifact(ctx, request.(RenameArtifactRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RenameArtifact")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RenameArtifactResponseObject); ok {
-		if err := validResponse.VisitRenameArtifactResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetLatestArtifactVersion operation middleware
-func (sh *strictHandler) GetLatestArtifactVersion(w http.ResponseWriter, r *http.Request, botId string, artifactId string) {
-	var request GetLatestArtifactVersionRequestObject
-
-	request.BotId = botId
-	request.ArtifactId = artifactId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetLatestArtifactVersion(ctx, request.(GetLatestArtifactVersionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetLatestArtifactVersion")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetLatestArtifactVersionResponseObject); ok {
-		if err := validResponse.VisitGetLatestArtifactVersionResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListArtifactVersions operation middleware
-func (sh *strictHandler) ListArtifactVersions(w http.ResponseWriter, r *http.Request, botId string, artifactId string) {
-	var request ListArtifactVersionsRequestObject
-
-	request.BotId = botId
-	request.ArtifactId = artifactId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListArtifactVersions(ctx, request.(ListArtifactVersionsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListArtifactVersions")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListArtifactVersionsResponseObject); ok {
-		if err := validResponse.VisitListArtifactVersionsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetArtifactVersion operation middleware
-func (sh *strictHandler) GetArtifactVersion(w http.ResponseWriter, r *http.Request, botId string, artifactId string, version int) {
-	var request GetArtifactVersionRequestObject
-
-	request.BotId = botId
-	request.ArtifactId = artifactId
-	request.Version = version
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetArtifactVersion(ctx, request.(GetArtifactVersionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetArtifactVersion")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetArtifactVersionResponseObject); ok {
-		if err := validResponse.VisitGetArtifactVersionResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AttachArtifactVersion operation middleware
-func (sh *strictHandler) AttachArtifactVersion(w http.ResponseWriter, r *http.Request, botId string, artifactId string, version int) {
-	var request AttachArtifactVersionRequestObject
-
-	request.BotId = botId
-	request.ArtifactId = artifactId
-	request.Version = version
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AttachArtifactVersion(ctx, request.(AttachArtifactVersionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AttachArtifactVersion")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AttachArtifactVersionResponseObject); ok {
-		if err := validResponse.VisitAttachArtifactVersionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

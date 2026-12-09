@@ -2445,16 +2445,17 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
+  /api/artifacts:
     get:
       operationId: listArtifacts
-      description: This bot's Artifacts with their latest Version, the most recently published first.
+      description: >
+        Artifacts of all Bots with their latest Version, the most recently published first. The
+        list is empty when nothing is published.
       parameters:
+        - in: query
+          name: botId
+          description: Only Artifacts that this Bot published a Version of.
+          schema: { type: string }
         - in: query
           name: sessionId
           description: Only Artifacts that this Session published a Version of.
@@ -2471,30 +2472,14 @@ paths:
                   artifacts:
                     type: array
                     items: { $ref: "#/components/schemas/Artifact" }
-        "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts/{artifactId}:
+  /api/artifacts/{artifactId}:
     parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
       - in: path
         name: artifactId
         required: true
-        description: An Artifact ID. The legacy GET takes a file name instead.
         schema: { type: string }
-    get:
-      operationId: getLegacyArtifact
-      description: >
-        Legacy link. The path segment is the file name of an Artifact that Dex upgraded from the
-        old flat directory. It always returns the bytes of version 1, directly, and never follows a
-        later Version.
-      responses:
-        "200": { $ref: "#/components/responses/ArtifactBytes" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
     patch:
       operationId: renameArtifact
       description: Rename an Artifact. The name is a label, so earlier links still open the same bytes.
@@ -2528,12 +2513,8 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts/{artifactId}/versions:
+  /api/artifacts/{artifactId}/versions:
     parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
       - in: path
         name: artifactId
         required: true
@@ -2557,12 +2538,8 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts/{artifactId}/versions/{version}:
+  /api/artifacts/{artifactId}/versions/{version}:
     parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
       - in: path
         name: artifactId
         required: true
@@ -2579,47 +2556,25 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/artifacts/{artifactId}/latest:
+  /api/bots/{botId}/artifacts/{artifactName}:
     parameters:
       - in: path
         name: botId
         required: true
+        description: Only a lookup key. The link works after this Bot is archived.
         schema: { type: string }
       - in: path
-        name: artifactId
+        name: artifactName
         required: true
         schema: { type: string }
     get:
-      operationId: getLatestArtifactVersion
-      description: The bytes of the latest Version. A reference that must stay fixed uses the Version URL instead.
+      operationId: getLegacyArtifact
+      description: >
+        Legacy link. The path segment is the file name of an Artifact that Dex upgraded from the old
+        flat directory of this Bot. It always returns the bytes of version 1, directly, and never
+        follows a later Version. It needs an authenticated Owner like every other route.
       responses:
         "200": { $ref: "#/components/responses/ArtifactBytes" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/artifacts/{artifactId}/versions/{version}/attach:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - in: path
-        name: artifactId
-        required: true
-        schema: { type: string }
-      - in: path
-        name: version
-        required: true
-        schema: { type: integer, minimum: 1 }
-    post:
-      operationId: attachArtifactVersion
-      description: Copy a Version into a new Upload of this bot, to attach it to a message.
-      responses:
-        "201":
-          description: The Upload.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Attachment" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -3152,8 +3107,9 @@ components:
     ArtifactBytes:
       description: >
         The bytes of one Version. Only safe raster images are inline. Every byte response sends a
-        Content-Security-Policy that sandboxes the page and blocks network calls from it, whatever
-        the cookie or token state.
+        Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'.
+        That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie
+        or token state. It does not block scripts, styles, or images from other origins.
       headers:
         Content-Disposition:
           schema: { type: string }
@@ -4163,6 +4119,7 @@ components:
         size,
         fileName,
         mimeType,
+        botId,
         sessionId,
         createdAt,
         modifiedAt,
@@ -4176,6 +4133,10 @@ components:
         size: { type: integer, format: int64 }
         fileName: { type: string }
         mimeType: { type: string }
+        botId: {
+          type: string,
+          description: The Bot that published the latest Version.,
+        }
         sessionId: {
           type: integer,
           format: int64,
@@ -4195,10 +4156,10 @@ components:
         size,
         fileName,
         mimeType,
+        botId,
         sessionId,
         requestId,
         sourcePath,
-        sha256,
         createdAt,
       ]
       properties:
@@ -4207,7 +4168,7 @@ components:
         size: { type: integer, format: int64 }
         fileName: { type: string }
         mimeType: { type: string }
-        sha256: { type: string }
+        botId: { type: string }
         sessionId: { type: integer, format: int64 }
         requestId: { type: string }
         sourcePath: { type: string }
