@@ -1,91 +1,104 @@
 # Files and attachments
 
-This document describes the bot artifacts directory, file results, channel
+This document describes the Artifact store, file results, channel
 file delivery, and attachments.
 
 ## Artifacts and file delivery
 
-An Artifact is a stable file deliverable of one Bot. It has an ID, a name, and
-numbered Versions. [`internal/artifact`](../../internal/artifact/store.go)
-owns the layout under `<data dir>/agents/<bot ID>/artifacts/`:
+An Artifact is a stable file deliverable that Dex manages in one place for all
+Bots. It has an ID, a name, and numbered Versions. It belongs to the Owner, not
+to a Bot. [`internal/artifact`](../../internal/artifact/store.go) owns the layout
+under `<data dir>/artifacts/`:
 
 ```text
-<artifact UUIDv7>/artifact.json        name, creation time, legacy name
-<artifact UUIDv7>/<n>/meta.json        file name, size, SHA-256, type, source
+<artifact UUIDv7>/artifact.json        name, legacy name
+<artifact UUIDv7>/<n>/meta.json        file name, size, type, Bot, Session, request, source path, time
 <artifact UUIDv7>/<n>/file/<name>      the bytes
+.staging/                              unfinished changes
 ```
 
-There is no database table. A Version never changes after Dex commits it.
-Dex writes a Version in `<bot>/.artifacts-staging/` on the same file system and
-commits it with one rename, so a stop leaves no partial Version. Startup removes
-abandoned staging entries. Unknown entries in `artifacts/` stay in place and do
-not appear in the list. List and lookup scan Version metadata. If a Bot has tens
-of thousands of Versions and the scan is slow, add a read-only index. The
-directory stays the source of truth.
+There is no database table. All access goes through one `os.Root` for that
+directory, so no path or symlink leaves it. A Version never changes after Dex
+commits it. Dex builds a new Artifact or Version in `.staging/` in the same
+root and commits it with one rename, so a stop leaves no partial Version.
+Startup removes only `.staging/`. Unknown entries in `artifacts/` stay in place
+and do not appear in the list. A missing directory is an empty store. Opening one
+Version reads only that Version. List and lookup scan `*/*/meta.json`. If the scan
+is slow at tens of thousands of Versions, add a read-only index. The directory
+stays the source of truth. Deleting or archiving a Bot keeps its Artifacts.
 
 Three tools use Artifacts. They are available to Main, Web, Child, and
-Automation sessions, and not to Dream sessions.
+Automation sessions, and not to Dream sessions. Any Artifact is in reach of a
+caller that passes the active input source and channel revocation checks. Bots
+cannot rename or delete Artifacts.
 
-- `artifact_publish {path, artifactId?, name?}` copies a regular file of at most
-  20 MiB from the Session workspace and returns `{id, version, name, size, url}`.
-  With `artifactId`, the file becomes the next Version of that Artifact of this
-  Bot. Without it, Dex uses the Artifact that the same Session published from the
-  same path before. Otherwise Dex creates a new Artifact. Dex does not compare
-  bytes, so a second publish always adds a Version.
-- `artifact_list {sessionId?, query?, limit?}` lists the Artifacts of this Bot
-  with the latest Version. It is read-only.
-- `artifact_get {ref, version?}` copies a Version into the Session workspace
-  under `uploads/` and returns the path. Dex stages the Upload to the Session's
-  Runner. Outbound Machines have a 16 MiB staging limit. `ref` is an Artifact ID
-  of this Bot or a fixed Version URL. A URL of another Bot works only for a
-  Version that a direct child Session published, while that Bot is active. The
-  URL is a locator, not a credential. ACP can use all three tools in eligible
-  Sessions.
+- `artifact_publish {path, artifactId?}` copies a regular file of at most
+  20 MiB from the working directory of the Session and returns
+  `{id, version, name, size, url}`. The working directory is the Bot Workspace,
+  or the project directory of the ACP grant. With `artifactId`, the file becomes
+  the next Version of that Artifact. Without it, Dex uses the Artifact that the
+  same Session published from the same path before. Otherwise Dex creates a new
+  Artifact named like the file. Dex does not compare bytes, so a second publish
+  always adds a Version.
+- `artifact_list {botId?, sessionId?, limit?}` lists the latest Artifacts of all
+  Bots. Each row names the Bot and Session of its latest Version. It is read-only.
+- `artifact_get {id, version?}` copies a Version into the working directory of
+  the Session under `uploads/` and returns the path relative to it. Dex stages the
+  Upload to the Runner of the Session with the existing Runner file staging, and
+  to the ACP project directory when that is the working directory. Outbound
+  Machines have a 16 MiB staging limit. The Bot can open the path and pass it
+  unchanged to `artifact_publish`.
 
 Edit the copy and publish it with `artifactId` to add the next Version.
 
-Artifact routes keep the normal active-bot authorization:
+Artifact routes need the authenticated Owner:
 
-- `GET /api/bots/{botId}/artifacts` lists Artifacts. `sessionId` filters the list
-  to Artifacts with a Version published by that Session.
-- `GET /api/bots/{botId}/artifacts/{id}/versions/{n}` and `.../latest` return bytes.
-- `GET .../versions` lists Versions. `PATCH` on `.../artifacts/{id}` renames the
-  Artifact and `DELETE` removes it with all Versions. Links by ID keep working
-  after a rename.
-- `POST .../versions/{n}/attach` copies a Version to an upload for a message.
-- `GET .../artifacts/{name}` is the legacy single-segment URL. It returns Version 1
-  of the Artifact that upgrade created from that file name, without a redirect.
+- `GET /api/artifacts?botId=&sessionId=` lists Artifacts that have a Version from
+  that Bot or Session. The list is empty when nothing is published.
+- `GET /api/artifacts/{id}/versions/{n}` returns bytes. `GET .../versions` lists
+  Versions with the Bot and Session of each.
+- `PATCH` on `/api/artifacts/{id}` renames the Artifact and `DELETE` removes it
+  with all Versions. Links by ID keep working after a rename.
+- `GET /api/bots/{botId}/artifacts/{name}` is the legacy URL. It returns Version 1
+  of the Artifact that upgrade created from that Bot and file name, with status
+  200 and no redirect. The Bot ID is only a lookup key, so the link works after
+  that Bot is archived.
 
 Every byte response sets `X-Content-Type-Options: nosniff` and
 `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'`.
+The sandbox gives the page an opaque origin, and `connect-src 'none'` blocks
+fetch, XHR, and WebSocket calls from the page to the Dex API. It does not block
+scripts, styles, or images from other origins.
 Only detected PNG, JPEG, GIF, and WebP bytes are inline; other files download.
 Markdown is rendered as text by the client. HTML and SVG never run inline.
 The Web dialog uses the Artifact ID for selection. The control stream
 invalidates the list after changes.
 
-Upgrade: at start, Dex moves each old flat file `artifacts/<name>` to an Artifact
-with `legacyName` and Version 1. It stages the full Artifact, renames it into
-place, and then removes the old file. A crash between the steps repeats safely.
+Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
+For each flat file it stages a full Artifact with the file as Version 1, the Bot
+ID, and `legacyName`, renames it into place, and then removes the old file. If
+Dex stops after the rename, the next start finds the committed Version 1 with that
+Bot and `legacyName` and only removes the old file. No old directory means
+nothing to do. Any other upgrade error stops startup and keeps the old files.
+An installed native app from before this change cannot use the new routes.
+Upgrade it together with the server.
 
-Call `notify_user` with `content` and `path` to publish and send in one step.
-Call it with `content`, `artifactId`, and `version` to send a Version that is
-already published. Dex then reads the stored Version, so a later change of the
-workspace file does not change what the user gets. A notice result has
-`artifact: {id, version, url}`. A replay has no `artifact`. `notify_user` does
-not take `publishOnly` any more. Use `artifact_publish`. Dex still runs a saved
-call with `publishOnly` as a publish.
+Call `notify_user` with `content` and optionally `path` to send a notice and
+publish its file in one step. A notice result has `artifact: {id, version, url}`.
+A replay has no `artifact`. `notify_user` does not take `publishOnly`. A saved
+call with `publishOnly` gets a tool error, and the model uses `artifact_publish`.
+Dex cannot send an earlier Version with `notify_user`.
 
 Child sessions and Automation runs publish and read Artifacts, but they cannot
 send. A run bound to Main or a Web Session sees the full `notify_user` schema,
 but Dex denies sends based on the stored input source. A child can report the
-URL to its parent, even across Bots. The file stays in the child Bot's
-Artifacts. Continue editing uses the current writable conversation, or creates a
-Session for a read-only conversation.
+URL to its parent. Continue editing uses the current writable conversation, or
+creates a Session for a read-only conversation.
 
 ### Delivery and recovery
 
 Session returns an existing receipt first. Otherwise it checks the stored
-source and the route before it publishes or reads the Version. It does that
+source and the route before it publishes the file. It does that
 file work outside the transaction, then checks the source and route again when
 it enqueues the notice. It passes the text and exact bytes to `internal/notify`.
 The app

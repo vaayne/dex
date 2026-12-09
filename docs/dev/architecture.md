@@ -61,7 +61,8 @@ the Task Ledger in the intake transaction. `internal/task` owns Task state,
 including links, waits, and the append-only `task_entries` Timeline. The
 Channel Webhook Queue is an internal intake buffer.
 
-Each `<data dir>/agents/<id>/` holds a workspace, artifacts, `.agents/`, and
+`<data dir>/artifacts/` holds the Artifacts of all Bots. Each
+`<data dir>/agents/<id>/` holds a workspace, `.agents/`, and
 `state.sqlite`. Only the engine opens the execution store. It owns native
 admission, queued inputs, runs, transcripts, and tool calls. The Session
 Inbox spans both databases: `submissions` tracks business intent and

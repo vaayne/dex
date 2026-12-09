@@ -72,7 +72,7 @@ has no channel delivery.
 
 An Automation run can call `artifact_publish`, `artifact_list`, and `artifact_get`,
 but it cannot send with `notify_user`. This also applies when it runs in Main or a
-Web Session. Use the Artifact link in the run result. Use the Automation notification setting to send the result.
+Web Session. Use the Artifact Version link in the run result. Use the Automation notification setting to send the result.
 A bound run sees the target Session's tool schema. Main and Web sessions keep
 the full `notify_user` schema so queued runs do not change active user turns.
 Dex uses the stored input source to deny sends from the Automation.
