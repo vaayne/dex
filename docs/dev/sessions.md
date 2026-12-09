@@ -416,15 +416,13 @@ card also shows the target tool. The CLI can persist its decision for the
 or persists. Dex sends the selected
 option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
 Dex selects the first `allow_once` option. If none is available, Dex cancels
-the request. A child whose tree root is Main or a Web Session always uses
-auto-approval: it cannot ask the Owner, and only the Owner writes to that root. Auto-approval can
-let the CLI run commands and edit files without asking. It does not change Dex Owner
-approvals for MCP tool calls.
+the request. Auto-approval can let the CLI run commands and edit files without
+asking. It does not change Dex Owner approvals for MCP tool calls.
 
 The pending request is held in memory. Stop, request cancellation, disconnect,
 turn completion, or the bounded wait clear it. A second concurrent request
 cannot replace the first. Model discovery denies permissions and stops.
-Automations and channel turns use the configured permission policy without
+Automations, child sessions, and channel turns use the configured permission policy without
 waiting for the Owner. When Dex cannot ask, it selects a `reject_once` option or
 cancels the request. The CLI reports that tool call as failed and continues the
 turn.
@@ -590,13 +588,9 @@ writing child separate files or directories. The tools are:
 
 Each session, list row and match names its bot (`bot` and `botId`).
 
-Only a parent can send to, stop or fork a child. A child can create its own
-children, so a tree of Sessions can form. Main and top-level Sessions are level 0;
-a child at level 3 (`maxSessionDepth`) cannot create or manage children, which
-stops runaway delegation. A child has no automation tools or `ask_user`. The app
-selects the child extensions for each input, and the handlers also check the
-caller. A child that waits for its own children reports the combined result to
-its parent with `session_report` when their results arrive.
+Only a parent can send to, stop or fork a child. A child has no parent session
+tools, automation tools, or `ask_user`. The app selects the child extensions for
+each input, and the handlers also check the caller.
 
 ### Child reports
 
@@ -632,8 +626,7 @@ against them:
   child takes the model, thinking level and workspace defaults of that bot, not
   the settings of the parent. Admission reads the bot of the child, so the
   child runs with the instructions, memory section, skills, MCP servers, and
-  vault of that bot. Such a child can create its own children, within the same
-  depth limit as other children.
+  vault of that bot. A child still cannot create children.
 - A result goes to `sessions.parent_id` in the settlement transaction, in the
   bot of the parent. The parent Session takes it from the same receipt queue as its other inputs.
 - No call path holds two Session delivery gates. A session tool runs in its own
@@ -736,9 +729,8 @@ An invalid task target cannot select Session cancellation. The separate
 `session_stop` tool cancels a child Session. Channel `/stop` and a Web Stop
 without a target on a writable session other than Main also request Session
 cancellation. This action withdraws pending inputs and stops eligible work. This includes background commands,
-Monitors and work that the parent started in its descendants at any level. The
-walk passes through an idle child, so Stop also reaches the grandchildren that
-it waits for. A descendant with only pending user input keeps its run. Its parent inputs can be withdrawn only if they are still queued
+Monitors and child work the parent started. A child with pending user input
+keeps its run. Its parent inputs can be withdrawn only if they are still queued
 or not yet admitted when the target processes the request. For a child in another
 Bot or with a busy delivery gate, Stop can return before the target checks the
 queue. A queued parent input can enter execution in this interval. If it does,

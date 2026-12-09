@@ -1,7 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { Session } from "../api/generated/types.gen";
 import {
-  hasStoppableDescendant,
   activeSessionCount,
   formatDuration,
   isStalled,
@@ -63,17 +62,4 @@ test("a child row names its parent by ID: Main only for the ID of Main, and an a
 test("a child session in another bot opens in that bot and names it", () => {
   expect(sessionBotId({}, "default")).toBe("default");
   expect(sessionBotId({ botId: "coder" }, "default")).toBe("coder");
-});
-
-test("Stop reaches a busy grandchild through an idle child", () => {
-  const sessions = [
-    { id: 1, busy: false },
-    { id: 2, parentId: 1, stoppedWithParent: false, busy: false },
-    { id: 3, parentId: 2, stoppedWithParent: true, busy: true },
-    { id: 4, stoppedWithParent: true, busy: true },
-  ];
-
-  expect(hasStoppableDescendant(sessions, 1)).toBe(true);
-  expect(hasStoppableDescendant(sessions, 3)).toBe(false);
-  expect(hasStoppableDescendant(sessions.slice(0, 2), 1)).toBe(false);
 });

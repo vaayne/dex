@@ -34,7 +34,7 @@ import { errorText, refreshSessions, refreshBoardAttention } from "../lib/querie
 import { botModel, findModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
-import { hasStoppableDescendant, sessionKind, sessionTime } from "../lib/sessions";
+import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionActivity } from "../components/session-activity";
 import { SessionSettings, sessionSettingsSaveKey } from "../components/session-settings";
 import { useRunnerSendBlock } from "../components/session-runner";
@@ -313,7 +313,12 @@ function Session({
   // Main can stop only its own run. Other parents can also stop eligible children.
   const isMain = main || session.data?.main === true;
 
-  const activeChildren = !isMain && hasStoppableDescendant(sessions.data?.sessions ?? [], sessionId);
+  const activeChildren =
+    !isMain &&
+    (sessions.data?.sessions.some(
+      (child) => child.parentId === sessionId && child.stoppedWithParent && child.busy,
+    ) ??
+      false);
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;

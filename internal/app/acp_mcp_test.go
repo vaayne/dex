@@ -376,7 +376,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				"Use Dex automation tools for schedules.":                     slices.Contains(want, "automation_create") || slices.Contains(want, "automation_list"),
 				"Use memory_* for Bot memory.":                                slices.Contains(want, "memory_read"), "Use skill_* for Bot skills.": slices.Contains(want, "skill_list"),
 				"MEMORY.md is its entry point.": true, "shared-memory-fixture-marker": false,
-				"A session result is the saved answer":                   true,
+				"A session result is the saved answer":                   kind == "Main" || kind == "Web" || kind == "Automation",
 				"Tasks track work on the owner's Board.":                 kind == "Main" || kind == "Web",
 				"Manage automations only with user intent":               slices.Contains(want, "automation_list"),
 				"Available Dex tools: " + strings.Join(want, ", ") + ".": true,

@@ -376,15 +376,6 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 		}
 	}
 	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
-	if conv.ParentID.Valid && !pin.AutoApprove {
-		// A child cannot ask the Owner. When only the Owner writes to the root of its tree (Main or
-		// a Web Session), the Owner delegated the work, so the CLI may act without asking.
-		root, _, err := sessionRoot(ctx, s.q, conv)
-		if err != nil {
-			return turn, err
-		}
-		pin.AutoApprove = Writable(root.ChannelKey)
-	}
 	pin.RunnerID = target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions

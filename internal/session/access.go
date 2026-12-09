@@ -76,37 +76,15 @@ func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) 
 	return conv, source, err
 }
 
-// maxSessionDepth is the deepest child level. A child at this level cannot create children, which
-// stops runaway delegation. Main and top-level Sessions are level 0.
-const maxSessionDepth = 3
-
-// sessionParent returns the conversation of a caller that may manage child sessions. A dream
-// cannot, whatever tools it has. A child can, unless it is at maxSessionDepth.
+// sessionParent returns the conversation of a caller that may manage child sessions. A child and
+// a dream cannot, whatever tools they have.
 func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
 		return conv, err
 	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return conv, fmt.Errorf("%w: a dream does not manage child sessions", errSessionInvalid)
-	}
-	if _, depth, err := sessionRoot(ctx, s.q, conv); err != nil {
-		return conv, err
-	} else if depth >= maxSessionDepth {
-		return conv, fmt.Errorf("%w: a child session at level %d cannot create or manage child sessions", errSessionInvalid, maxSessionDepth)
+	if conv.ParentID.Valid || strings.HasPrefix(conv.ChannelKey, dream.Channel) {
+		return conv, fmt.Errorf("%w: only a conversation without a parent manages child sessions", errSessionInvalid)
 	}
 	return conv, nil
-}
-
-// sessionRoot returns the conversation without a parent above conv, and the level of conv.
-func sessionRoot(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (sqlc.Session, int, error) {
-	depth := 0
-	for conv.ParentID.Valid {
-		var err error
-		if conv, err = q.GetSession(ctx, conv.ParentID.Int64); err != nil {
-			return conv, depth, err
-		}
-		depth++
-	}
-	return conv, depth, nil
 }

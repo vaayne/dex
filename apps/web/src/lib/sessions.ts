@@ -14,27 +14,6 @@ export function sessionKind(session: Pick<Session, "channel" | "main">) {
   return "Channel";
 }
 
-/**
- * Whether Stop on a session reaches a busy descendant. Like the server, the walk passes through an
- * idle child that waits for its own children.
- */
-export function hasStoppableDescendant(
-  sessions: readonly Pick<Session, "id" | "parentId" | "stoppedWithParent" | "busy">[],
-  sessionId: number,
-) {
-  const tree = new Set([sessionId]);
-
-  for (let size = 0; size !== tree.size;) {
-    size = tree.size;
-
-    for (const s of sessions) {
-      if (s.parentId !== undefined && tree.has(s.parentId)) tree.add(s.id);
-    }
-  }
-
-  return sessions.some((s) => s.id !== sessionId && tree.has(s.id) && s.stoppedWithParent && s.busy);
-}
-
 /** The bot in the route of a session. A child in another bot names it, so its list row opens there. */
 export function sessionBotId(session: Pick<Session, "botId">, botId: string) {
   return session.botId ?? botId;

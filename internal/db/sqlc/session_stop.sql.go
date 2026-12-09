@@ -53,8 +53,8 @@ AND sessions.channel_key NOT LIKE 'retired-telegram:%' AND parent.channel_key NO
 )
 `
 
-// The children that Stop on their parent reaches. Keep the per-child rule equal to
-// ListSessionsForStop: the web UI shows Stop on a parent page only for these.
+// The children that Stop on their parent reaches. Keep the rule equal to ListSessionsForStop: the
+// web UI shows Stop on a parent page only for these.
 func (q *Queries) ListChildrenStoppedByParent(ctx context.Context, botID string) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listChildrenStoppedByParent, botID)
 	if err != nil {
@@ -79,19 +79,13 @@ func (q *Queries) ListChildrenStoppedByParent(ctx context.Context, botID string)
 }
 
 const listSessionsForStop = `-- name: ListSessionsForStop :many
-WITH RECURSIVE tree(id) AS (
-    SELECT root.id FROM sessions root WHERE root.id = ?1 AND root.bot_id = ?2
-    UNION
-    SELECT child.id FROM sessions child JOIN tree ON child.parent_id = tree.id
-)
-SELECT sessions.id, sessions.bot_id, sessions.channel_key, sessions.execution_id, sessions.created_at, sessions.title, sessions.model_provider, sessions.model_id, sessions.thinking_level, sessions.abort_pending, sessions.archived_at, sessions.cwd, sessions.forked_from, sessions.parent_id, sessions.runner_id, sessions.acp_mode FROM sessions
-JOIN tree ON tree.id = sessions.id
-WHERE sessions.channel_key NOT LIKE 'retired-telegram:%' AND (
-    sessions.id = ?1
-    OR EXISTS (
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode FROM sessions
+WHERE channel_key NOT LIKE 'retired-telegram:%' AND (
+    (sessions.id = ?1 AND sessions.bot_id = ?2)
+    OR (sessions.parent_id = ?1 AND EXISTS (
     SELECT 1 FROM submissions s WHERE s.session_id = sessions.id AND s.status = 'pending'
         AND s.parent_request_id IS NOT NULL
-))
+)))
 ORDER BY sessions.id
 `
 
@@ -100,10 +94,9 @@ type ListSessionsForStopParams struct {
 	BotID     string `json:"bot_id"`
 }
 
-// Stop reaches the session and its descendants at any level that have pending input that their
-// parent started. The walk passes through an idle child, so Stop also reaches the children that it
-// waits for. The descendants can belong to different bots.
-// A descendant with only user input is not reached.
+// Stop reaches the session and the children of it that have pending input that the parent
+// started. The children can belong to different bots.
+// A child with only user input is not reached.
 func (q *Queries) ListSessionsForStop(ctx context.Context, arg ListSessionsForStopParams) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionsForStop, arg.SessionID, arg.BotID)
 	if err != nil {
