@@ -43,98 +43,39 @@ func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExe
 	return i, err
 }
 
-const listChildrenStoppedByParent = `-- name: ListChildrenStoppedByParent :many
-SELECT sessions.id FROM sessions
-JOIN sessions parent ON parent.id = sessions.parent_id
-WHERE (sessions.bot_id = ?1 OR parent.bot_id = ?1)
-AND sessions.channel_key NOT LIKE 'retired-telegram:%' AND parent.channel_key NOT LIKE 'retired-telegram:%' AND EXISTS (
-    SELECT 1 FROM submissions s WHERE s.session_id = sessions.id AND s.status = 'pending'
-        AND s.parent_request_id IS NOT NULL
-)
-`
-
-// The children that Stop on their parent reaches. Keep the rule equal to ListSessionsForStop: the
-// web UI shows Stop on a parent page only for these.
-func (q *Queries) ListChildrenStoppedByParent(ctx context.Context, botID string) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listChildrenStoppedByParent, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSessionsForStop = `-- name: ListSessionsForStop :many
+const getSessionToStop = `-- name: GetSessionToStop :one
 SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode FROM sessions
-WHERE channel_key NOT LIKE 'retired-telegram:%' AND (
-    (sessions.id = ?1 AND sessions.bot_id = ?2)
-    OR (sessions.parent_id = ?1 AND EXISTS (
-    SELECT 1 FROM submissions s WHERE s.session_id = sessions.id AND s.status = 'pending'
-        AND s.parent_request_id IS NOT NULL
-)))
-ORDER BY sessions.id
+WHERE id = ?1 AND bot_id = ?2 AND channel_key NOT LIKE 'retired-telegram:%'
 `
 
-type ListSessionsForStopParams struct {
+type GetSessionToStopParams struct {
 	SessionID int64  `json:"session_id"`
 	BotID     string `json:"bot_id"`
 }
 
-// Stop reaches the session and the children of it that have pending input that the parent
-// started. The children can belong to different bots.
-// A child with only user input is not reached.
-func (q *Queries) ListSessionsForStop(ctx context.Context, arg ListSessionsForStopParams) ([]Session, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionsForStop, arg.SessionID, arg.BotID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Session{}
-	for rows.Next() {
-		var i Session
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.ChannelKey,
-			&i.ExecutionID,
-			&i.CreatedAt,
-			&i.Title,
-			&i.ModelProvider,
-			&i.ModelID,
-			&i.ThinkingLevel,
-			&i.AbortPending,
-			&i.ArchivedAt,
-			&i.Cwd,
-			&i.ForkedFrom,
-			&i.ParentID,
-			&i.RunnerID,
-			&i.AcpMode,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// Stop acts on one session only. Its child sessions keep running.
+func (q *Queries) GetSessionToStop(ctx context.Context, arg GetSessionToStopParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, getSessionToStop, arg.SessionID, arg.BotID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.ArchivedAt,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.AcpMode,
+	)
+	return i, err
 }
 
 const stopSessionSubmissions = `-- name: StopSessionSubmissions :execrows

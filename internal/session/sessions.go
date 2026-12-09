@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -330,26 +329,6 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	s.signal(parent.ID)
 	s.Wake()
 	return sessionRef(child, bot.Name, 1), nil
-}
-
-func (s *Service) ToolSessionStop(ctx context.Context, r engine.TaskContext, id string) (Ref, error) {
-	parent, err := s.sessionParent(ctx, r)
-	if err != nil {
-		return Ref{}, err
-	}
-	child, err := s.childOf(ctx, s.q, parent, id)
-	if err != nil {
-		return Ref{}, err
-	}
-	stored, err := s.cancelSession(ctx, child.BotID, child.ID, nil, &stopCall{task: r, parent: parent.ID, child: child})
-	if err != nil {
-		return Ref{}, err
-	}
-	var ref Ref
-	if stored != "" {
-		return ref, json.Unmarshal([]byte(stored), &ref)
-	}
-	return s.ref(ctx, s.q, child)
 }
 
 func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a ForkArgs) (Ref, error) {

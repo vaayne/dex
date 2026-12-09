@@ -63,7 +63,7 @@ func (p *Policy) RunCommand(ctx context.Context, c sqlc.ChannelCommand, runShare
 func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, target session.Session, identity session.ChannelContext) (string, bool, error) {
 	switch c.Command {
 	case "/menu", "/help":
-		return "Current conversation\n\n/help and /menu open these controls. /status shows this conversation. /settings shows Telegram preferences. /sessions lists its direct children. /workflows lists saved child workflows. /run <child ID> [message] resumes a saved child as its initiating sender. /question shows its open question. /stop stops only this conversation and its permitted child work. /clear and /new clear only this conversation. Use /feedback in private for a public GitHub issue draft.", true, nil
+		return "Current conversation\n\n/help and /menu open these controls. /status shows this conversation. /settings shows Telegram preferences. /sessions lists its direct children. /workflows lists saved child workflows. /run <child ID> [message] resumes a saved child as its initiating sender. /question shows its open question. /stop stops only this conversation. /clear and /new clear only this conversation. Use /feedback in private for a public GitHub issue draft.", true, nil
 	case "/status":
 		count, err := p.q.PendingCount(ctx, target.ID)
 		pending := count > 0

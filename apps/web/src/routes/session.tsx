@@ -310,15 +310,8 @@ function Session({
     enabled: !readOnly,
   });
 
-  // Main can stop only its own run. Other parents can also stop eligible children.
+  // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || session.data?.main === true;
-
-  const activeChildren =
-    !isMain &&
-    (sessions.data?.sessions.some(
-      (child) => child.parentId === sessionId && child.stoppedWithParent && child.busy,
-    ) ??
-      false);
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
@@ -804,7 +797,6 @@ function Session({
           isMain
             ? connection === "ready" && running && Boolean(state.runTarget)
             : running ||
-              activeChildren ||
               items.some((item) => item.kind === "user" && item.queued) ||
               (connection !== "ready" && session.data?.busy === true)
         }

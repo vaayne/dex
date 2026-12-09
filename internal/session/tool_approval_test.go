@@ -216,14 +216,10 @@ func TestToolApprovalNeedsTheOwnersApproveAnswer(t *testing.T) {
 
 func TestToolApprovalDeniesWhereTheSessionCannotAsk(t *testing.T) {
 	t.Parallel()
-	// Given a Session with an open ask_user Question, a child Session, and an Automation Session.
+	// Given a Session with an open ask_user Question and an Automation Session.
 	r := startNative(t, "echo")
-	open, inOpen := webSession(t, r, "source-open")
+	_, inOpen := webSession(t, r, "source-open")
 	if _, err := r.service.ToolAskUser(t.Context(), inOpen, AskUserArgs{Question: "Which one?", Options: []string{"a", "b"}}); err != nil {
-		t.Fatal(err)
-	}
-	child, inChild := webSession(t, r, "source-child")
-	if _, err := r.conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ? WHERE id = ?", open, child); err != nil {
 		t.Fatal(err)
 	}
 	routine, inRoutine := webSession(t, r, "source-routine")
@@ -232,7 +228,7 @@ func TestToolApprovalDeniesWhereTheSessionCannotAsk(t *testing.T) {
 	}
 
 	// When a policy asks about a call there, the call does not run and no new Question opens.
-	for name, c := range map[string]engine.TaskContext{"open question": withKey(inOpen, "bot/ask-2"), "child": inChild, "automation": inRoutine} {
+	for name, c := range map[string]engine.TaskContext{"open question": withKey(inOpen, "bot/ask-2"), "automation": inRoutine} {
 		ok, reason := askTool(t, r, c, notesCall("args-1", 1))
 		if ok || !strings.Contains(reason, "Nothing ran") {
 			t.Fatalf("%s: %v %q", name, ok, reason)

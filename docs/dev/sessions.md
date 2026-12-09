@@ -237,7 +237,7 @@ gives the CLI up to 3 seconds to finish before it kills the process group.
 Dex denies permission requests during this time. If Dex did not send a prompt,
 it kills the group at once. Model discovery still has a 10-second limit.
 
-When an ACP v2 turn in a writable top-level Web Session is active, **Steer**
+When an ACP v2 turn in a writable Web Session is active, **Steer**
 can send a plain-text message to that CLI. The Runner, project, model, and
 settings must match. A configuration update from the CLI disables Steer for
 that turn. ACP v1, slash commands, attachments, and other ineligible messages
@@ -375,7 +375,7 @@ The catalog includes these platform tools when the native selection permits them
   `task_list`, `task_new`, `task_update`, `task_review`. A child with a Task has
   only `task_read` and `task_post`. A child without a Task has no Task tools.
 - Sessions and projects: `session_new`, `session_send`, `session_fork`,
-  `session_list`, `session_read`, `session_search`, `session_stop`, `runner_list`,
+  `session_list`, `session_read`, `session_search`, `runner_list`,
   `set_project`. An ACP child queues a message sent with `mode: steer`. A project
   change applies to inputs admitted after the change. The active CLI keeps its
   current directory.
@@ -408,7 +408,7 @@ response is lost. MCP writes do not have exactly-once delivery. Do not retry a
 write automatically. If the outcome is unknown, check the stored object or
 receipt before you call the tool again.
 
-During a Web user turn in Main or a top-level Web Session, Dex shows one ACP
+During a Web user turn or a delegated turn in a writable Session, Dex shows one ACP
 permission request above the composer. The turn stays active while the Owner answers.
 The permission card shows the available command and paths. For `call_tool`, the
 card also shows the target tool. The CLI can persist its decision for the
@@ -422,7 +422,7 @@ asking. It does not change Dex Owner approvals for MCP tool calls.
 The pending request is held in memory. Stop, request cancellation, disconnect,
 turn completion, or the bounded wait clear it. A second concurrent request
 cannot replace the first. Model discovery denies permissions and stops.
-Automations, child sessions, and channel turns use the configured permission policy without
+Automation inputs and channel turns use the configured permission policy without
 waiting for the Owner. When Dex cannot ask, it selects a `reject_once` option or
 cancels the request. The CLI reports that tool call as failed and continues the
 turn.
@@ -476,7 +476,7 @@ reads an entry.
 
 ## Questions
 
-`ask_user` requires an active source input in Main or a top-level Web Session.
+`ask_user` requires an active source input in a writable Web Session.
 It asks one question of at most 1000 characters with 2 to 4 options of at most
 200 characters each. A `questions` row stores the text, options, and state:
 `open`, `answered`, `consumed`, or `dismissed`. A partial unique index allows
@@ -510,10 +510,10 @@ a "no answer" reply.
 A [tool policy](plugins.md#tool-policies) that returns `ask` denies the call.
 In the same writer transaction, `ToolApprove` saves a Question with the
 action `tool` in the Session of the call, under the rules of `ask_user`: an
-active source input in Main or a top-level Web Session, and no other active
+active source input in a writable Web Session, and no other active
 Question. The tool key of the call is the Question key, so a rerun of the call
-after a restart gets the same Question. A child, Automation, or archived
-Session, or a Session with another Question, gets a tool error and no
+after a restart gets the same Question. An archived Session or a Session
+with another Question gets a tool error and no
 Question. **Nothing runs until the Owner approves.**
 
 `questions.approval` stores the tool name, the SHA-256 of the deterministic
@@ -547,7 +547,7 @@ the reply only when the turn ends, and later input waits for that turn. So main
 answers short requests directly. It sends work that needs many tool calls, long
 commands, code changes or research to a child session with `session_new`. It
 then ends the turn with a short reply. When the user writes while a child runs,
-main answers first and stops or steers a child whose goal changed.
+Main answers first and steers a child whose goal changed.
 
 Each Session and automation session runs one main bot loop. The loop does
 ordinary work itself. It uses child sessions only for independent parallel work,
@@ -563,8 +563,6 @@ writing child separate files or directories. The tools are:
 - `session_send` sends a message. An idle child starts a run. For a busy child,
   mode `steer` joins the current run after its current tool step, and mode
   `queue` (the default) runs after it.
-- `session_stop` withdraws queued input and stops the run. It is the same as
-  user Stop and has no result.
 - `session_fork` branches a child up to a finished answer, with the same parent.
 - `session_list` returns up to 20 Sessions. It lists the caller's children
   across Bots. Scope `all` also lists other Sessions, except Dreams. `bot` selects those
@@ -588,9 +586,11 @@ writing child separate files or directories. The tools are:
 
 Each session, list row and match names its bot (`bot` and `botId`).
 
-Only a parent can send to, stop or fork a child. A child has no parent session
-tools, automation tools, or `ask_user`. The app selects the child extensions for
-each input, and the handlers also check the caller.
+Only its parent can use `session_send` or `session_fork` on a child. The user
+stops a child in its own Session. A child uses the ordinary Session tools, can
+delegate to its own children, and can add a notice with `notify_user`. A delegated
+input is not an Owner input: privileged handlers check the source on every call.
+Task tools in a child are scoped to its linked Task.
 
 ### Child reports
 
@@ -607,8 +607,6 @@ records whether it is progress or final. This does not
 notify the user or grant channel authority. A final report (the default) must
 be the sole tool call of its round and ends the child turn.
 
-The child edit of each input removes the `sessions` extension when it adds
-`child-outbox`, so the child can report but cannot dispatch to other sessions.
 A committed report stays in the parent's input queue after restart. Replay
 of the report does not queue a second input.
 
@@ -619,24 +617,19 @@ bot. Control keeps these rules, and a reviewer must check each new cross-bot pat
 against them:
 
 - Ownership is `child.parent_id = caller conversation`. It does not depend on the
-  bot of the child. `childOf` checks ownership for `session_send`,
-  `session_stop` and `session_fork`. A conversation that is not the parent, in
-  any bot, gets "not found".
+  bot of the child. `childOf` checks ownership for `session_send`
+  and `session_fork`. A conversation that is not the parent, in any bot, gets
+  "not found".
 - `session_new` with `bot` creates the conversation under the target bot. The
   child takes the model, thinking level and workspace defaults of that bot, not
   the settings of the parent. Admission reads the bot of the child, so the
   child runs with the instructions, memory section, skills, MCP servers, and
-  vault of that bot. A child still cannot create children.
+  vault of that bot.
 - A result goes to `sessions.parent_id` in the settlement transaction, in the
   bot of the parent. The parent Session takes it from the same receipt queue as its other inputs.
 - No call path holds two Session delivery gates. A session tool runs in its own
-  conversation without the delivery gate. `session_stop` takes only the target
-  child's gate. A cascading Stop records the targets in a short control
-  transaction. It does not call native execution under the writer. Each target
-  processes its cancellation under its own gate, across bots as necessary.
-  For a native abort, settlement waits for the target's gate so Withdraw can
-  finish its receipt first. The transaction that stores a result does not take
-  the parent's gate.
+  conversation without the delivery gate. Stop takes only the target Session's
+  gate. The transaction that stores a result does not take the parent's gate.
 - Restart recovery settles the admitted inputs of each child under the bot of
   the child, and sends the one `interrupted` result to the parent in its bot.
 - `session_read` reads any session except dreams. With `session: "all"`,
@@ -701,7 +694,8 @@ parent" tool step and keeps its System Turn trace unfolded. Channels have no
 thread. Child sessions stay absent from dream inputs, and dream input selects
 only ordinary messages.
 
-The card shows current state: waiting, running, idle, or unavailable. Idle
+The card shows current state: waiting, running, needs attention, idle, or unavailable. A card needs attention
+while a question or CLI approval is open in that Session. Idle
 does not mean success. The shared child activity watch wakes subscribers when
 native running changes. It stays open for queued inputs after the first input
 settles. Parent SSE subscribes to child IDs in its current native window and
@@ -725,16 +719,12 @@ belongs to the aborted task, and input is queued, Dex submits a native Continue
 with a stable ID. Recovery can finish this step after a restart.
 
 The engine has one Stop entry point with two explicit scopes: task and Session.
-An invalid task target cannot select Session cancellation. The separate
-`session_stop` tool cancels a child Session. Channel `/stop` and a Web Stop
-without a target on a writable session other than Main also request Session
-cancellation. This action withdraws pending inputs and stops eligible work. This includes background commands,
-Monitors and child work the parent started. A child with pending user input
-keeps its run. Its parent inputs can be withdrawn only if they are still queued
-or not yet admitted when the target processes the request. For a child in another
-Bot or with a busy delivery gate, Stop can return before the target checks the
-queue. A queued parent input can enter execution in this interval. If it does,
-Stop leaves it running. `/clear` does not cancel children.
+An invalid task target cannot select Session cancellation. Channel `/stop` and
+Web Stop on a writable Session other than Main cancel only that Session. They
+withdraw its pending inputs and stop its run, background commands and
+Monitors. They do not stop children or withdraw inputs queued in them. A child
+can still send its result to a parent that stopped. To stop a child, open its
+Session and select Stop. `/clear` does not cancel children.
 
 Admission, Clear, Withdraw and reconciliation use a delivery gate for each
 Session. Stop intents stay in business storage until the target processes them.

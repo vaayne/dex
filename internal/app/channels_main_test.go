@@ -431,12 +431,11 @@ func TestUserChannelMainStopKeepsSessionAndAutomationWork(t *testing.T) {
 	web := d.send(t, main, taskGate(t, dir, "main-turn"))
 	waitTaskFile(t, filepath.Join(dir, "main-turn.pid"))
 	f.message(2, 42, 8, "printf queued-peer")
-	// When another channel entry stops main, main input and tasks are cancelled together.
+	// When another channel entry stops Main, only Main input is withdrawn.
 	f.message(3, 42, 8, "/stop")
 	waitTaskChannelText(t, f, "Stop requested.")
 	waitResultSubmission(t, conn, web, "unanswered")
-	waitExecution(t, conn, main, "main task", "cancelled")
-	waitTaskPIDGone(t, filepath.Join(dir, "main-task.pid"))
+	waitExecution(t, conn, main, "main task", "running")
 	waitTaskPIDGone(t, filepath.Join(dir, "main-turn.pid"))
 	for _, name := range []string{"separate-session", "separate-auto"} {
 		if taskPIDGone(t, filepath.Join(dir, name+".pid")) {
@@ -449,7 +448,9 @@ func TestUserChannelMainStopKeepsSessionAndAutomationWork(t *testing.T) {
 	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE session_id=? AND status='pending'", main).Scan(&pending); err != nil || pending != 0 {
 		t.Fatalf("main has pending input: %d %v", pending, err)
 	}
-	t.Logf("artifact: stopped main=%d; preserved Session=%d and automation=%s", main, session, auto.ID)
+	releaseResultGate(t, dir, "main-task")
+	waitExecution(t, conn, main, "main task", "done")
+	t.Logf("artifact: stopped main=%d; preserved child, Session=%d and automation=%s", main, session, auto.ID)
 }
 
 func assertSubmissionOrigin(t *testing.T, conn *sql.DB, id, want string) {

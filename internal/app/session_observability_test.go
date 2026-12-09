@@ -3,6 +3,7 @@ package app_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func TestUserReadsSafeLiveToolsOfChildInAnotherBot(t *testing.T) {
 		"message": fmt.Sprintf("printf '%%s' \"$CROSS_MARKER\"; echo started > %q; while :; do sleep 1; done", started),
 	})
 	waitTaskFile(t, started)
-	defer parent.operate("session_stop", map[string]any{"id": child.ID})
+	defer bots.d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/abort", bots.b.ID, child.conversation(t)), nil, nil)
 
 	// When the parent reads the child while its tool is running.
 	deadline := time.Now().Add(10 * time.Second)

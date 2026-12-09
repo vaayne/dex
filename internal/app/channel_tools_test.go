@@ -402,7 +402,7 @@ func TestUserCannotApproveWechatDisconnectAfterReplacement(t *testing.T) {
 	assertReplacement()
 }
 
-func TestUserCanRequestChannelChangesFromPrivateSessionButNotFromAChild(t *testing.T) {
+func TestUserChannelToolsRequireOwnerInputInTheCallingSession(t *testing.T) {
 	t.Parallel()
 	// Given a paired Telegram sender and an owner who can delegate work.
 	f := newFakeTelegram(t)
@@ -418,14 +418,17 @@ func TestUserCanRequestChannelChangesFromPrivateSessionButNotFromAChild(t *testi
 	// A child of a web owner cannot borrow the parent's authority.
 	parent := newParent(t, d)
 	spawnChild(t, d, parent, "Delegated request", change, "direct")
-	spawnChild(t, d, parent, "Delegated read", "channel_notification_targets {}", "direct")
+	child := spawnChild(t, d, parent, "Delegated read", "channel_notification_targets {}", "direct")
 	for _, row := range waitResults(t, taskResultDB(t, dir), parent, 2) {
 		got, _ := resultBody(t, row.content)["answer"].(string)
 		if !strings.Contains(got, "tool error:") || strings.Contains(got, "approvalPath") || strings.Contains(got, "primaryId") {
 			t.Fatalf("child management result: %q", got)
 		}
 	}
-	if got := taskTool(t, d, parent, "channel_status", map[string]string{}); !strings.Contains(got, `"telegram":"running"`) {
-		t.Fatalf("Telegram was changed: %q", got)
+	// A direct Web message in that same child does have Owner access.
+	id := child.conversation(t)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "tool"}, nil)
+	if got := taskTool(t, d, id, "channel_status", map[string]string{}); !strings.Contains(got, `"telegram":"running"`) {
+		t.Fatalf("direct Owner turn in child: %q", got)
 	}
 }

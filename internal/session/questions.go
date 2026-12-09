@@ -151,8 +151,8 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}
-	if !Writable(conv.ChannelKey) || conv.ParentID.Valid {
-		return QuestionInfo{}, 0, fmt.Errorf("%w: only Main and top-level Web sessions ask the user", ErrQuestionInvalid)
+	if !Writable(conv.ChannelKey) {
+		return QuestionInfo{}, 0, fmt.Errorf("%w: only writable Web sessions ask the user", ErrQuestionInvalid)
 	}
 	if conv.ArchivedAt.Valid {
 		return QuestionInfo{}, 0, fmt.Errorf("%w: the session is archived", ErrQuestionClosed)
