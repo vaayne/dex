@@ -92,17 +92,19 @@ preview shows Markdown, `*.ui.json` Generative UI specs (rendered safely in-app
 across Web and native clients with the Teapot Precision catalog), images
 (including SVG, in `<img>`), and the first 256 KiB of plain-text and source
 files. Web shows HTML in
-`<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">`. Native hosts
-never frame Artifact HTML and prompt to use Quick Look or save the file. The
+`<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` with a `Source`
+toggle and an `Open in new tab` link. Native hosts never frame Artifact HTML;
+they offer `Source` inspection alongside Quick Look or Save. The
 reason: a native host injects its bridge into frames (Android `dexLocal` needs
 no token), and the CSP sandbox does not remove an injected object. The page uses
-the Artifact ID for selection. The control stream invalidates the list after
-changes.
+the Artifact ID (and optional `version` search param) for selection. The control
+stream invalidates the list after changes.
 
 The transcript shows one compact card for each Version that an
-`artifact_publish` or native `notify_user` call returned. The card has the file
-name, `v{n}`, and an Open link. It stays visible when the step run is folded and
-in a silent System Turn.
+`artifact_publish` or native `notify_user` call returned. The card has the
+file-type icon, file name, `v{n}`, an in-app `Open` link to
+`/b/$botId/artifacts?artifact={id}&version={n}`, and a direct Download action.
+It stays visible when the step run is folded and in a silent System Turn.
 
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
 For each flat file it stages a full Artifact with the file as Version 1, the Bot

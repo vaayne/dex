@@ -259,16 +259,25 @@ function AutomationRoute() {
 
 const sessions = botPage("/sessions", SessionsPage);
 
-type ArtifactsSearch = { artifact?: string; session?: number; bot?: string };
+type ArtifactsSearch = { artifact?: string; version?: number; session?: number; bot?: string };
 
 const botArtifacts = createRoute({
   getParentRoute: () => botPages,
   path: "/artifacts",
-  validateSearch: (search: { artifact?: unknown; session?: unknown; bot?: unknown }): ArtifactsSearch => {
+  validateSearch: (search: {
+    artifact?: unknown;
+    version?: unknown;
+    session?: unknown;
+    bot?: unknown;
+  }): ArtifactsSearch => {
     const out: ArtifactsSearch = {};
 
     // eslint-disable-next-line anti-slop/no-runtime-typeof
     if (typeof search.artifact === "string" && search.artifact) out.artifact = search.artifact;
+
+    const versionNumber = Number(search.version);
+
+    if (Number.isSafeInteger(versionNumber) && versionNumber > 0) out.version = versionNumber;
 
     const sessionNumber = Number(search.session);
 
@@ -283,23 +292,30 @@ const botArtifacts = createRoute({
 });
 
 function BotArtifactsRoute() {
-  const { artifact, session: sessionId, bot } = botArtifacts.useSearch();
+  const { artifact, version, session: sessionId, bot } = botArtifacts.useSearch();
   const navigate = botArtifacts.useNavigate();
 
   return (
     <ArtifactsPage
       artifactId={artifact}
+      versionNumber={version}
       sessionId={sessionId}
       botFilter={bot}
       onSelectArtifact={(id) =>
         void navigate({
-          search: (prev) => ({ ...prev, artifact: id }),
+          search: (prev) => ({ ...prev, artifact: id, version: undefined }),
+          replace: true,
+        })
+      }
+      onSelectVersion={(nextVersion) =>
+        void navigate({
+          search: (prev) => ({ ...prev, version: nextVersion }),
           replace: true,
         })
       }
       onBotFilterChange={(nextBot) =>
         void navigate({
-          search: (prev) => ({ ...prev, bot: nextBot }),
+          search: (prev) => ({ ...prev, bot: nextBot, version: undefined }),
           replace: true,
         })
       }

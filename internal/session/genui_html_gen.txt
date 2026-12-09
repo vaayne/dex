@@ -1,0 +1,65 @@
+# Dex HTML Artifacts Guide (Track 2: Standalone Pages and Custom Visualizations)
+
+Use an *.html Artifact (published with artifact_publish) when a page needs custom Canvas/SVG charts, free-form layout, bespoke animations, or standalone client-side tooling outside the json-render catalog. Prefer ```spec or *.ui.json (call genui_catalog with track "spec") when the view fits the catalog, needs reply actions back to the conversation, or needs inline preview on native macOS and iOS.
+
+## Hard Sandbox Rules (artifactCSP)
+- Dex serves HTML Artifacts with `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'` and `X-Content-Type-Options: nosniff`.
+- Write one self-contained HTML file with inline `<style>` and `<script>` and `<meta name="viewport" content="width=device-width, initial-scale=1">`.
+- Do not call `fetch()`, `XMLHttpRequest`, `WebSocket`, or submit `<form>` (all blocked by `connect-src 'none'` and `form-action 'none'`). Embed all data directly in `<script>`.
+- Do not depend on external CDN scripts, stylesheets, or web fonts for core layout or functionality.
+- On Dex Web, HTML Artifacts render live inside a sandboxed iframe with Source toggle and Open in new tab. On native macOS and iOS, HTML Artifacts never run inside the host WebView; users open them via Quick Look, Save, or Source view.
+
+## Dex Teapot Precision Starter Tokens
+Reuse these Dex theme tokens (warm paper surface, hairline borders, terracotta accent, tabular numerals, system typography) so HTML Artifacts feel native to Dex in light and dark mode:
+
+```css
+:root {
+  --background: oklch(0.985 0.006 85);
+  --foreground: oklch(0.28 0.012 70);
+  --card: oklch(1 0 0);
+  --primary: oklch(0.515 0.145 36);
+  --primary-foreground: oklch(0.99 0.01 85);
+  --secondary: oklch(0.955 0.012 80);
+  --muted: oklch(0.955 0.01 80);
+  --muted-foreground: oklch(0.52 0.015 75);
+  --border: oklch(0.91 0.012 80);
+  --green: #2e7d32;
+  --orange: #b45309;
+  --red: #c4242a;
+  --chart-1: oklch(0.7357 0.1641 34.7091);
+  --chart-2: oklch(0.8278 0.1131 57.9984);
+  --chart-3: oklch(0.8773 0.0763 54.9314);
+  --chart-4: oklch(0.82 0.1054 40.8859);
+  --radius: 10px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.21 0.008 75);
+    --foreground: oklch(0.93 0.01 85);
+    --card: oklch(0.25 0.009 75);
+    --primary: oklch(0.72 0.138 36);
+    --primary-foreground: oklch(0.16 0.02 36);
+    --secondary: oklch(0.29 0.01 75);
+    --muted: oklch(0.27 0.008 75);
+    --muted-foreground: oklch(0.72 0.015 80);
+    --border: oklch(0.33 0.01 75);
+    --green: #3fc07a;
+    --orange: #e0a25a;
+    --red: #e5566f;
+    --chart-1: oklch(0.7357 0.1641 34.7091);
+    --chart-2: oklch(0.8278 0.1131 57.9984);
+    --chart-3: oklch(0.8773 0.0763 54.9314);
+    --chart-4: oklch(0.82 0.1054 40.8859);
+    color-scheme: dark;
+  }
+}
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 14px/1.5 var(--font-sans);
+}
+```

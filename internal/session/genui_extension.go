@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -14,19 +15,55 @@ import (
 //go:embed genui_prompt_gen.txt
 var genUICatalogPrompt string
 
-const genUIRules = "For ordinary answers, use plain Markdown. When structured interactive UI helps (forms, decision cards, metric dashboards, tabbed summaries, or comparison tables), call genui_catalog first to read the exact component catalog and ```spec JSONL format, or publish a *.ui.json file with artifact_publish for a persistent view. For free-form custom pages or bespoke visualizations outside the catalog, publish an *.html Artifact instead."
+//go:embed genui_html_gen.txt
+var genUIHtmlGuidePrompt string
+
+const genUIRules = `For ordinary answers, use plain Markdown. Before creating structured interactive UI (` + "```spec" + ` blocks or *.ui.json Artifacts), call genui_catalog (track "spec"). Before publishing a standalone *.html Artifact for custom pages or visualizations, call genui_catalog (track "html") for sandbox rules and Dex Teapot tokens.`
+
+type genUICatalogArgs struct {
+	Track string `json:"track,omitempty"`
+}
+
+func parseGenUICatalogTrack(raw any) string {
+	if raw == nil {
+		return "spec"
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return "spec"
+	}
+	var args genUICatalogArgs
+	if err := json.Unmarshal(b, &args); err != nil {
+		return "spec"
+	}
+	if strings.EqualFold(strings.TrimSpace(args.Track), "html") {
+		return "html"
+	}
+	return "spec"
+}
 
 // GenUIExtension exposes the interactive UI catalog tool and brief routing guidance to interactive sessions.
 func GenUIExtension() *engine.Extension {
-	prompt := strings.TrimSpace(genUICatalogPrompt)
+	specPrompt := strings.TrimSpace(genUICatalogPrompt)
+	htmlPrompt := strings.TrimSpace(genUIHtmlGuidePrompt)
 	tool := &durable.ToolRegistration{
 		Name:        "genui_catalog",
-		Description: "Return the Dex Generative UI component catalog, actions, and ```spec JSONL syntax before emitting an interactive UI block or *.ui.json Artifact.",
-		Parameters:  engine.ObjectSchema(nil, map[string]any{}),
-		Replay:      durable.ReplaySafe,
-		Execute: func(context.Context, any, durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+		Description: "Return the Dex Generative UI guide: pass track 'spec' (default) for the ```spec / *.ui.json component catalog, or track 'html' for *.html Artifact sandbox constraints and Teapot Precision tokens.",
+		Parameters: engine.ObjectSchema(nil, map[string]any{
+			"track": map[string]any{
+				"type":        "string",
+				"enum":        []string{"spec", "html"},
+				"description": "Guide to read: 'spec' (default) for json-render ```spec / *.ui.json UI, or 'html' for standalone *.html Artifacts.",
+			},
+		}),
+		Replay: durable.ReplaySafe,
+		Execute: func(_ context.Context, raw any, _ durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
+			text := specPrompt
+			if parseGenUICatalogTrack(raw) == "html" {
+				text = htmlPrompt
+			}
 			return durable.ToolExecutionResult{
-				Output: []ai.ToolResultMessageContent{ai.TextContent{Text: prompt}},
+				Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}},
 			}, nil
 		},
 	}
