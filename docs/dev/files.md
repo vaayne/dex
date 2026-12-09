@@ -81,18 +81,21 @@ separate origin.
 Task Detail lists the Version URLs of `artifact` entries as Deliverables. See
 [Tasks](tasks.md).
 
-The Web Artifacts panel lists one scope at a time: This session, This bot
-(default), or All bots. The All bots rows show the Bot name. A selected Artifact
-shows its Versions, newest first, with time, Bot, and a link to the Session. The
-selected Version drives the preview, Download, Quick Look, Reveal in Finder, and
-Continue editing. The preview shows Markdown, images (including SVG, in `<img>`),
-and the first 256 KiB of `.txt`, `.json`, `.csv`, `.log`, `.yaml`, and `.yml`
-files. Web shows HTML in `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">`.
-Native hosts never frame Artifact HTML and show "Save this file to open it".
-The reason: a native host injects its bridge into frames (Android `dexLocal`
-needs no token), and the CSP sandbox does not remove an injected object. The
-panel uses the Artifact ID for selection. The control stream invalidates the
-list after changes.
+The Chat header includes an Artifacts popover that lists Artifacts published in
+the active Session, with an **All artifacts** link that opens `/b/$botId/artifacts`.
+The Artifacts page lists all workspace Artifacts (with an optional Bot filter
+when multiple Bots exist) in a master-detail layout on desktop and a drill-down
+list on mobile. A selected Artifact shows its Version selector, newest first,
+with time, Bot, and a link to the Session. The selected Version drives the
+preview, Download, Quick Look, Reveal in Finder, and Continue editing. The
+preview shows Markdown, images (including SVG, in `<img>`), and the first 256 KiB
+of plain-text and source files. Web shows HTML in
+`<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">`. Native hosts
+never frame Artifact HTML and prompt to use Quick Look or save the file. The
+reason: a native host injects its bridge into frames (Android `dexLocal` needs
+no token), and the CSP sandbox does not remove an injected object. The page uses
+the Artifact ID for selection. The control stream invalidates the list after
+changes.
 
 The transcript shows one compact card for each Version that an
 `artifact_publish` or native `notify_user` call returned. The card has the file

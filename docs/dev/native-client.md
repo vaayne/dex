@@ -17,9 +17,11 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 
 - **Native shell:** Desktop uses `SidebarShell`. NSGo owns the macOS title bar,
   material, and menus. Mobile uses one native header and `mobile.TabBar`.
-  Native owns Bots, Sessions, the Settings index, Search, and Artifacts.
+  Native owns Bots, Sessions, the Settings index, Search, and the Chat header
+  popovers (Sessions and Session artifacts).
 - **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route.
-  It shows Chat, Board, Task Detail, Integrations, and configuration pages.
+  It shows Chat, Board, Task Detail, Artifacts, Integrations, and configuration
+  pages.
   Hiding it on native pages preserves the loaded document, stream, and current
   Web drafts until the workspace closes. Drafts follow standalone Web rules.
   Switching workspaces, forgetting a workspace, or returning
@@ -121,20 +123,18 @@ not UI state. Quick Ask and the native store use the same workspace client.
   workspaces drops pending shares. Dex opens Main for the active Bot or the
   default Bot. The host sends `dex-native-share` with that Bot ID after Web
   reports readiness. Web adds the text and files to the matching Main draft.
-- **Artifacts:** The native list shows the latest Version of each Artifact
-  that the selected Bot published. The **All bots** switch lists every Artifact
-  and adds the Bot name to each row. The **Versions** row item shows the
-  Versions of one Artifact, newest first, with **Save** for each. **Cancel**
-  returns to the list. On mobile, hardware Back closes the whole dialog from
-  the Versions view. Rename and delete use the Artifact ID. **Save** and Web `saveArtifact`
-  requests download a fixed Version through the authenticated workspace API
-  and open the system save dialog. Legacy links download Version 1 by its old
-  name. Only a local macOS workspace can use **Quick Look** or **Reveal in
-  Finder**, for the latest Version or for a listed Version. The shared resolver opens `<data dir>/artifacts` as one `os.Root`
-  and accepts only a regular file. The bridge accepts the Artifact ID and Version.
-  It does not accept a host path. The native canvas does not preview Artifact HTML. Upgrade old
-  native clients with the server because they use the former list and Save
-  contract.
+- **Artifacts:** The Chat header **Artifacts** popover lists Artifacts published
+  in the active Session and includes an **All artifacts** action that opens
+  `/b/<botId>/artifacts` in the warm canvas. Clicking an item opens that Artifact
+  directly in the full preview page. Web `saveArtifact` requests download a fixed
+  Version through the authenticated workspace API and open the system save dialog.
+  Legacy links download Version 1 by its old name. Only a local macOS workspace
+  can use **Quick Look** or **Reveal in Finder**, for the latest Version or for a
+  listed Version. The shared resolver opens `<data dir>/artifacts` as one
+  `os.Root` and accepts only a regular file. The bridge accepts the Artifact ID
+  and Version. It does not accept a host path. The native canvas does not preview
+  Artifact HTML. Upgrade old native clients with the server because they use the
+  former list and Save contract.
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Development builds use `-channel none` and do not check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).

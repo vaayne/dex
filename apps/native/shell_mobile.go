@@ -43,7 +43,7 @@ func routeTab(r nativeRoute) int {
 	return 0
 }
 
-func mobileParent(r, sessionParent nativeRoute) *nativeRoute {
+func mobileParent(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 	switch r.kind {
 	case routeChat:
 		if r.sessionID > 0 {
@@ -66,6 +66,9 @@ func mobileParent(r, sessionParent nativeRoute) *nativeRoute {
 			return new(nativeRoute{kind: routeBoard})
 		case strings.HasPrefix(path, "/b/"):
 			if bot, section, detail, ok := botSubpage(path); ok {
+				if section == "artifacts" && artifactsParent.kind == routeChat && artifactsParent.botID == bot {
+					return &artifactsParent
+				}
 				if section == "integrations" || section == "secrets" || (section == "channels" && detail != "") {
 					return new(workspaceWebRoute("/b/" + bot + "/bot"))
 				}
@@ -85,7 +88,7 @@ func mobileParent(r, sessionParent nativeRoute) *nativeRoute {
 func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core.Node {
 	current := core.NewSignal(cx, nativeRoute{kind: routeBots})
 	active := current.Get
-	var sessionParent nativeRoute
+	var sessionParent, artifactsParent nativeRoute
 	s.activeRoute, s.syncWebRoute = active, current.Set
 	s.open = func(next nativeRoute) {
 		previous := current.GetUntracked()
@@ -95,18 +98,20 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 		if next.kind == routeSessions {
 			sessionParent = previous
 		}
-		s.artifactsBot.Set("")
+		if next.kind == routeWeb {
+			if _, section, _, ok := botSubpage(next.path()); ok && section == "artifacts" && previous.kind == routeChat {
+				artifactsParent = previous
+			}
+		}
 		current.Set(next)
 	}
-	parent := func() *nativeRoute { return mobileParent(active(), sessionParent) }
+	parent := func() *nativeRoute { return mobileParent(active(), sessionParent, artifactsParent) }
 	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
 	s.showTabBar = func() bool {
-		return parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && s.artifactsBot.Get() == "" && cx.Env().KeyboardHeight() == 0
+		return parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && cx.Env().KeyboardHeight() == 0
 	}
 	back := func() bool {
 		switch {
-		case s.artifactsBot.Get() != "":
-			s.artifactsBot.Set("")
 		case s.createBot.Get():
 			s.createBot.Set(false)
 		case s.search.Get():
@@ -165,6 +170,6 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 			}},
 		s.routePane(active),
 		core.Show{When: s.showTabBar, Then: func(*core.Scope) core.Node { return bar }},
-		s.commandDialog(cx), s.createBotDialog(cx), s.artifactDialog(),
+		s.commandDialog(cx), s.createBotDialog(cx),
 	}}
 }

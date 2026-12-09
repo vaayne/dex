@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -44,9 +43,7 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	app := desktopTestWorkspace(t, client)
 	dest := filepath.Join(t.TempDir(), name)
 	app.SaveFile = func(nsgotest.FileSave) string { return dest }
-	app.WaitFor("role:button Artifacts", 10*time.Second)
-	app.Press("role:button Artifacts")
-	app.WaitFor("text:"+name, 15*time.Second)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
 	embeddedReady(app)
 	app.Emit(workspaceView, "hostMessage", `{"op":"saveArtifact","botId":"default","artifactId":"`+id+`","version":1}`)
 	if !waitQuickAsk(t, checked) {
@@ -58,95 +55,100 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	}
 }
 
-func TestUserOpensArtifactsForTheActiveBotAfterSwitching(t *testing.T) {
+func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	dex := startNativeDexInDir(t, "", dir)
 	remote := httptest.NewServer(dex.Handler())
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
 	client := &workspaceClient{origin: remote.URL}
-	var other api.Bot
-	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots", api.CreateBotInput{Name: "Workshop"}, &other); err != nil {
+	mainSess, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
 		t.Fatal(err)
 	}
-	const first, second = "dex-notes.txt", "workshop-notes.txt"
-	writeVersionNote(t, dir, "default", first)
-	writeVersionNote(t, dir, other.ID, second)
+	var child api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &child); err != nil {
+		t.Fatal(err)
+	}
+	mainID, _ := writeSessionVersionNote(t, dir, "default", mainSess.Id, "main-report.md")
+	writeSessionVersionNote(t, dir, "default", child.Id, "child-notes.txt")
+
 	app := desktopTestWorkspace(t, client)
-	for _, step := range []struct{ bot, want, other string }{
-		{"Dex", first, second}, {"Workshop", second, first}, {"Dex", first, second},
-	} {
-		row := "id:desktop-sidebar >> role:button " + step.bot
-		app.WaitFor(row, 10*time.Second)
-		app.AccessibilityAction(row, core.ActionActivate)
-		app.WaitFor("id:route-header >> text:"+step.bot, 10*time.Second)
-		app.Press("role:button Artifacts")
-		app.WaitFor("text:"+step.want, 10*time.Second)
-		if app.Exists("text:" + step.other) {
-			t.Fatalf("%s artifacts still show %s", step.bot, step.other)
-		}
-		app.Press("role:button Cancel")
-		app.WaitForGone("text:"+step.want, 10*time.Second)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.WaitFor("id:artifacts-popover >> text:main-report.md", 10*time.Second)
+	if app.Exists("id:artifacts-popover >> text:child-notes.txt") {
+		t.Fatal("session artifacts popover showed an artifact from another session")
 	}
+
+	// Clicking an artifact row navigates the warm canvas directly to that artifact.
+	app.AccessibilityAction("id:artifacts-popover >> role:button main-report.md", core.ActionActivate)
+	wantItemRoute := `"/b/default/artifacts?artifact=` + mainID + `&session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantItemRoute) })
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+
+	// Returning to Main Chat and clicking All artifacts opens the full list without a pre-selected item.
+	app.AccessibilityAction("id:route-header >> role:button Dex", core.ActionActivate)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.WaitFor("id:artifacts-popover >> text:main-report.md", 10*time.Second)
+	app.WaitFor("id:all-artifacts", 10*time.Second)
+	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
+	wantAllRoute := `"/b/default/artifacts?session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantAllRoute) })
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 }
 
-func TestUserSavesAnEarlierArtifactVersionFromTheVersionList(t *testing.T) {
+func TestUserInheritsProjectDirectoryWhenCreatingANewIsolatedSession(t *testing.T) {
 	t.Parallel()
-	const name = "plan.txt"
 	dir := t.TempDir()
-	// Given an Artifact with two Versions.
-	id, _ := writeVersionNote(t, dir, "default", name)
-	writeNoteVersion(t, dir, id, 2, "default", name, "second")
-	dex := startNativeDexInDir(t, "", dir)
-	var savedV1 atomic.Bool
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/versions/1") {
-			savedV1.Store(true)
-		}
-		dex.Handler().ServeHTTP(w, r)
-	}))
-	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	app := desktopTestWorkspace(t, &workspaceClient{origin: remote.URL})
-	dest := filepath.Join(t.TempDir(), name)
-	app.SaveFile = func(nsgotest.FileSave) string { return dest }
-	app.WaitFor("role:button Artifacts", 10*time.Second)
-	app.Press("role:button Artifacts")
-	app.WaitFor("text:"+name, 15*time.Second)
-	// When the user opens the Versions of the Artifact.
-	app.Press("role:button " + name)
-	app.Press("role:menuitem Versions")
-	app.WaitFor("text:v2 ·", 10*time.Second)
-	// Then the newest Version is first, and Save downloads the older one.
-	app.Press("role:button Save >> nth=1")
-	app.WaitUntil(10*time.Second, func() bool { data, err := os.ReadFile(dest); return err == nil && string(data) == name })
-	if !savedV1.Load() {
-		t.Fatal("Save did not request /versions/1")
+	projectDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestUserSeesArtifactsOfAnotherBotWithAllBots(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
 	dex := startNativeDexInDir(t, "", dir)
 	remote := httptest.NewServer(dex.Handler())
 	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
 	client := &workspaceClient{origin: remote.URL}
-	var other api.Bot
-	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots", api.CreateBotInput{Name: "Workshop"}, &other); err != nil {
+	mainSess, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
 		t.Fatal(err)
 	}
-	writeVersionNote(t, dir, "default", "mine.txt")
-	writeVersionNote(t, dir, other.ID, "theirs.txt")
-	app := desktopTestWorkspace(t, client)
-	app.WaitFor("role:button Artifacts", 10*time.Second)
-	app.Press("role:button Artifacts")
-	app.WaitFor("text:mine.txt", 10*time.Second)
-	if app.Exists("text:theirs.txt") {
-		t.Fatal("the default scope shows another Bot's Artifact")
+	if err := client.doJSON(t.Context(), http.MethodPut, sessionPath("default", mainSess.Id)+"/project", api.SetSessionProjectJSONRequestBody{Cwd: projectDir}, nil); err != nil {
+		t.Fatal(err)
 	}
-	app.Press("role:switch All bots")
-	app.WaitFor("text:theirs.txt", 10*time.Second)
-	app.WaitFor("text:· Workshop", 10*time.Second)
+
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.AccessibilityAction("id:new-isolated-session", core.ActionActivate)
+
+	var createdID int64
+	app.WaitUntil(10*time.Second, func() bool {
+		for _, command := range app.FindMounted(workspaceView).NativeCommands {
+			const prefix = `{"name":"dex-native-navigate","detail":"/b/default/s/`
+			args, ok := command.Args.(string)
+			if !ok || !strings.HasPrefix(args, prefix) {
+				continue
+			}
+			raw := strings.TrimSuffix(strings.TrimPrefix(args, prefix), `"}`)
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				createdID = id
+				return true
+			}
+		}
+		return false
+	})
+	got, err := client.GetSession(t.Context(), "default", createdID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Cwd != projectDir {
+		t.Fatalf("new isolated session cwd = %q, want %q", got.Cwd, projectDir)
+	}
 }
 
 // writeLegacyNote writes a file in the flat artifacts directory of a Bot before Dex starts.
@@ -164,6 +166,11 @@ func writeLegacyNote(t *testing.T, dir, bot, name, contents string) {
 // writeVersionNote writes version 1 of an Artifact in the directory layout and returns the path of its file.
 func writeVersionNote(t *testing.T, dir, bot, name string) (id, path string) {
 	t.Helper()
+	return writeSessionVersionNote(t, dir, bot, 0, name)
+}
+
+func writeSessionVersionNote(t *testing.T, dir, bot string, sessionID int64, name string) (id, path string) {
+	t.Helper()
 	id = uuid.NewV7().String()
 	if err := os.MkdirAll(filepath.Join(dir, "artifacts", id), 0700); err != nil {
 		t.Fatal(err)
@@ -171,18 +178,21 @@ func writeVersionNote(t *testing.T, dir, bot, name string) (id, path string) {
 	if err := os.WriteFile(filepath.Join(dir, "artifacts", id, "artifact.json"), []byte(`{"name":`+strconv.Quote(name)+`}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return id, writeNoteVersion(t, dir, id, 1, bot, name, name)
+	return id, writeNoteVersionWithSession(t, dir, id, 1, bot, sessionID, name, name)
 }
 
-// writeNoteVersion writes one Version of an Artifact and returns the path of its file.
-func writeNoteVersion(t *testing.T, dir, id string, version int, bot, name, body string) string {
+func writeNoteVersionWithSession(t *testing.T, dir, id string, version int, bot string, sessionID int64, name, body string) string {
 	t.Helper()
 	root := filepath.Join(dir, "artifacts", id, strconv.Itoa(version))
 	path := filepath.Join(root, "file", name)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	meta := `{"fileName":` + strconv.Quote(name) + `,"size":` + strconv.Itoa(len(body)) + `,"botId":` + strconv.Quote(bot) + `,"createdAt":"2026-01-0` + strconv.Itoa(version) + `T03:04:05Z"}`
+	sessionField := ""
+	if sessionID > 0 {
+		sessionField = `,"sessionId":` + strconv.FormatInt(sessionID, 10)
+	}
+	meta := `{"fileName":` + strconv.Quote(name) + `,"size":` + strconv.Itoa(len(body)) + `,"botId":` + strconv.Quote(bot) + sessionField + `,"createdAt":"2026-01-0` + strconv.Itoa(version) + `T03:04:05Z"}`
 	for file, content := range map[string]string{filepath.Join(root, "meta.json"): meta, path: body} {
 		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
 			t.Fatal(err)

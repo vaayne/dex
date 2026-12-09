@@ -400,13 +400,15 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expect(browser).toHaveURL("/b/default/sessions");
   await screen.getByRole("button", "New isolated session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  await expectNav("none", true, true);
+  const openProject = screen.getByRole("button", "Set project directory");
   const project = screen.getByRole("dialog", "Project directory");
+  await openProject.click();
   await expect(project).toBeVisible();
   await expectNav("none", true, true);
   await back();
   await expect(project).toBeHidden();
   await expectNav("none", true, true);
-  const openProject = screen.getByRole("button", "Set project directory");
 
   await openProject.click();
   const sessionPath = new URL(await browser.url()).pathname;
@@ -477,28 +479,12 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       })
       .toBe(true);
     await screen.getByRole("button", "Artifacts", { exact: true }).click();
-    const artifacts = screen.getByRole("dialog", "Artifacts");
-    await artifacts.getByRole("button", `${fileName} v1`).click();
+    await expect(screen.getByText("Session artifacts")).toBeVisible();
+    await screen.getByRole("link", new RegExp(`^${fileName}`)).click();
+    await expect(browser).toHaveURL(new RegExp(`/b/default/artifacts\\?.*artifact=${artifactId}`));
     await expectNav("none", true, true);
-    await expect
-      .poll(() =>
-        browser.evaluate(() => {
-          const sheet = document.querySelector('[role="dialog"]')!;
-          const bounds = sheet.getBoundingClientRect();
 
-          return {
-            left: Math.round(bounds.left),
-            bottom: Math.round(bounds.bottom),
-            width: Math.round(bounds.width),
-          };
-        }),
-      )
-      .toEqual({ left: 0, bottom: 844, width: 390 });
-
-    // The scope toggle keeps the file in "All bots", and a later Version adds a history row.
-    await artifacts.getByRole("button", "All bots", { exact: true }).click();
-    // All bots rows also name the Bot.
-    await expect(artifacts.getByRole("button", `${fileName} v1 Dex`)).toBeVisible();
+    // Publishing a second Version adds a history selector, and selecting Version 1 updates Download.
     await sendMessage({
       client,
       path,
@@ -515,26 +501,42 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
         return data.artifacts.find((item) => item.id === artifactId)?.version;
       })
       .toBe(2);
-    await artifacts.getByRole("button", "This bot", { exact: true }).click();
-    await artifacts.getByRole("button", `${fileName} v2`).click();
 
     const downloadHref = () =>
       browser.evaluate(() =>
-        [...document.querySelectorAll("a")].find((a) => a.textContent === "Download")?.getAttribute("href"),
+        [...document.querySelectorAll("a")]
+          .find((a) => a.textContent?.trim() === "Download")
+          ?.getAttribute("href"),
       );
 
     await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/2`);
-    await artifacts.getByRole("button", "Version 1", { exact: true }).click();
+    await screen.getByRole("button", "Version 2 of 2", { exact: true }).click();
+    await screen.getByRole("button", "Version 1", { exact: true }).click();
     await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/1`);
 
-    await artifacts.getByRole("button", "Rename").click();
+    await screen.getByRole("button", "More actions", { exact: true }).click();
+    await screen.getByRole("menuitem", "Rename").click();
     const rename = screen.getByRole("dialog", "Rename artifact");
     await expect(rename).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate(() => {
+          const sheet = document.querySelector('[role="dialog"]')!;
+          const bounds = sheet.getBoundingClientRect();
+
+          return {
+            left: Math.round(bounds.left),
+            bottom: Math.round(bounds.bottom),
+            width: Math.round(bounds.width),
+          };
+        }),
+      )
+      .toEqual({ left: 0, bottom: 844, width: 390 });
     await back();
     await expect(rename).toBeHidden();
-    await expect(artifacts).toBeVisible();
     await expectNav("none", true, true);
-    await artifacts.getByRole("button", "Rename").click();
+    await screen.getByRole("button", "More actions", { exact: true }).click();
+    await screen.getByRole("menuitem", "Rename").click();
     const input = rename.getByRole("textbox", "Name");
     expect(
       await browser.evaluate(() => getComputedStyle(document.getElementById("artifact-name")!).fontSize),
@@ -558,9 +560,9 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     }
 
     await expect(rename).toBeHidden();
-    await expect(artifacts).toBeVisible();
+    // Back returns from the mobile artifact detail view to the artifact list.
     await back();
-    await expect(artifacts).toBeHidden();
+    await expect(screen.getByText(renamedFile)).toBeVisible();
     await expectNav("none", true, true);
   } finally {
     await rm(join(workspaceDir, fileName), { force: true });
@@ -876,13 +878,11 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
   await screen.getByRole("button", "Artifacts", { exact: true }).click();
-  const artifacts = screen.getByRole("dialog", "Artifacts");
-
-  await expect(artifacts.getByText("No artifacts yet.")).toBeVisible();
-  expect(await press('[role="dialog"] p', 1)).toBe(true);
-  expect(await press('[role="dialog"] p', 2)).toBe(true);
+  await expect(screen.getByText("No artifacts in this session yet.")).toBeVisible();
+  expect(await press('[data-slot="popover-content"] p', 1)).toBe(true);
+  expect(await press('[data-slot="popover-content"] p', 2)).toBe(true);
   expect(await dragOps()).toHaveLength(2);
-  await artifacts.getByRole("button", "Close", { exact: true }).first().click();
+  await screen.getByRole("button", "Artifacts", { exact: true }).click();
 
   const separator = screen.getByRole("separator", "Resize sidebar");
 

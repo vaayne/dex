@@ -9,9 +9,13 @@ import {
   MessageCircleDashed,
   Settings,
 } from "lucide-react";
-import type { Bot, Session } from "../api/generated/types.gen";
+import type { Bot } from "../api/generated/types.gen";
 import { createBotSession, setSessionProject } from "../api/generated/sdk.gen";
-import { listBotsOptions, listSessionsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  listArtifactsOptions,
+  listBotsOptions,
+  listSessionsOptions,
+} from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { useNow } from "../lib/clock";
@@ -20,13 +24,12 @@ import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { isStalled, sessionBotId } from "../lib/sessions";
 import { cn } from "../lib/utils";
-import { Artifacts } from "./bot/artifacts";
-import { SessionProject } from "./session-project";
+import { ArtifactIcon } from "../routes/artifacts";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /** Opens a session with the current project. The server reuses the newest empty session. */
-function useNewSession(cwd: string, created: (session: Session) => void) {
+function useNewSession(cwd: string) {
   const botId = useBotId();
   const navigate = useNavigate();
   const { notify } = useApp();
@@ -45,7 +48,6 @@ function useNewSession(cwd: string, created: (session: Session) => void) {
     onSuccess: async (session) => {
       await refreshSessions(botId);
       await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session.id) } });
-      created(session);
     },
     onError: (cause) => notify(`Could not open a new session. ${errorText(cause)}`),
   });
@@ -63,13 +65,19 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   const botId = bot.id!;
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
-  const [created, setCreated] = useState<Session>();
   const [activityOpen, setActivityOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [artifactsSession, setArtifactsSession] = useState(sessionId);
-  const newSession = useNewSession(cwd, setCreated);
+  const newSession = useNewSession(cwd);
   const bots = useQuery(listBotsOptions());
   const sessions = useQuery(listSessionsOptions({ path: { botId } }));
+
+  const sessionArtifacts = useQuery({
+    ...listArtifactsOptions({ query: { botId, sessionId: sessionId! } }),
+    enabled: artifactsOpen && Boolean(sessionId),
+    staleTime: 0,
+  });
+
   const now = useNow();
   const activity = bots.data?.bots.find((item) => item.id === botId)?.activity;
   const automations = activity?.enabledAutomations ?? 0;
@@ -81,6 +89,7 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
   }
 
   useNativeBackOverlay(activityOpen, () => setActivityOpen(false));
+  useNativeBackOverlay(artifactsOpen, () => setArtifactsOpen(false));
 
   const spawned = (sessions.data?.sessions ?? []).filter((s) => !s.archivedAt && !s.main);
   const stalledSessions = spawned.filter((s) => isStalled(s, now));
@@ -249,17 +258,98 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
       </Popover>
 
       {sessionId ? (
-        <Button
-          variant="ghost"
-          size="icon-sm"
+        <Popover open={artifactsOpen} onOpenChange={setArtifactsOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Artifacts"
+                title="Artifacts"
+                className={cn("shrink-0 text-muted-foreground", artifactsOpen && "bg-accent text-foreground")}
+              />
+            }
+          >
+            <FolderOpen size={15} aria-hidden />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] p-0">
+            <div className="flex items-center justify-between border-b border-border px-3 py-2">
+              <span className="text-xs font-semibold text-foreground">Session artifacts</span>
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                {sessionArtifacts.data
+                  ? `${sessionArtifacts.data.artifacts.length} ${sessionArtifacts.data.artifacts.length === 1 ? "file" : "files"}`
+                  : "…"}
+              </span>
+            </div>
+            {sessionArtifacts.isPending ? (
+              <p className="px-3 py-5 text-center text-xs text-muted-foreground">Loading artifacts…</p>
+            ) : sessionArtifacts.isError ? (
+              <div className="flex flex-col items-center gap-2 px-3 py-5 text-center">
+                <p className="text-xs text-destructive">Could not load artifacts.</p>
+                <Button size="xs" variant="secondary" onClick={() => void sessionArtifacts.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            ) : !sessionArtifacts.data.artifacts.length ? (
+              <p className="px-3 py-5 text-center text-xs text-muted-foreground">
+                No artifacts in this session yet.
+              </p>
+            ) : (
+              <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto p-1.5">
+                {sessionArtifacts.data.artifacts.map((item) => (
+                  <Link
+                    key={item.id}
+                    to="/b/$botId/artifacts"
+                    params={{ botId }}
+                    search={{ artifact: item.id, session: sessionId }}
+                    onClick={() => {
+                      selectTab();
+                      setArtifactsOpen(false);
+                    }}
+                    className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
+                  >
+                    <ArtifactIcon name={item.name} className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">{item.name}</span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                      v{item.version}
+                    </span>
+                    <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                ))}
+              </div>
+            )}
+            <div className="border-t border-border bg-sidebar px-3 py-2">
+              <Link
+                to="/b/$botId/artifacts"
+                params={{ botId }}
+                search={{ session: sessionId }}
+                onClick={() => {
+                  selectTab();
+                  setArtifactsOpen(false);
+                }}
+                className="flex items-center justify-between text-xs font-medium text-primary hover:underline"
+              >
+                <span>All artifacts</span>
+                <ChevronRight size={13} aria-hidden />
+              </Link>
+            </div>
+          </PopoverContent>
+        </Popover>
+      ) : (
+        <Link
+          to="/b/$botId/artifacts"
+          params={{ botId }}
+          onClick={selectTab}
           aria-label="Artifacts"
           title="Artifacts"
-          onClick={() => setArtifactsOpen((open) => !open)}
-          className={cn("shrink-0 text-muted-foreground", artifactsOpen && "bg-accent text-foreground")}
+          className={cn(
+            buttonVariants({ variant: "ghost", size: "icon-sm" }),
+            "shrink-0 text-muted-foreground",
+          )}
         >
           <FolderOpen size={15} aria-hidden />
-        </Button>
-      ) : null}
+        </Link>
+      )}
 
       <Link
         to="/b/$botId/automations"
@@ -292,24 +382,6 @@ export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; 
           <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />
         ) : null}
       </Link>
-
-      {artifactsOpen && sessionId ? (
-        <Artifacts
-          key={`${botId}:${sessionId}`}
-          sessionId={sessionId}
-          onClose={() => setArtifactsOpen(false)}
-        />
-      ) : null}
-      {created ? (
-        <SessionProject
-          key={created.id}
-          sessionId={created.id}
-          cwd={created.cwd}
-          runnerId={created.runnerId}
-          initialOpen
-          onClose={() => setCreated(undefined)}
-        />
-      ) : null}
     </>
   );
 }

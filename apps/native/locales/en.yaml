@@ -142,13 +142,7 @@ idle: Idle
 stalled: Stalled
 noForkHistory: This session has no committed history to fork.
 artifacts: Artifacts
-quickLook: Quick Look
-revealFile: Reveal in Finder
-saveArtifact: Save
+sessionArtifacts: Session artifacts
+allArtifacts: All artifacts
+noSessionArtifacts: No artifacts in this session yet.
 artifactSaveFailed: Could not save artifact
-renameArtifact: Rename artifact
-artifactName: Artifact name
-deleteArtifact: Delete artifact
-deleteArtifactConfirm: Delete this artifact and all its versions?
-allBots: All bots
-artifactVersions: Versions

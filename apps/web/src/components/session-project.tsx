@@ -25,22 +25,17 @@ export function SessionProject({
   sessionId,
   cwd,
   runnerId,
-  initialOpen = false,
-  onClose,
 }: {
   sessionId: number;
   cwd: string;
   runnerId?: string;
-  initialOpen?: boolean;
-  onClose?: () => void;
 }) {
   const botId = useBotId();
   const pathInput = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(initialOpen);
+  const [open, setOpen] = useState(false);
 
   function close() {
     setOpen(false);
-    onClose?.();
   }
 
   const [path, setPath] = useState(cwd || "~");
@@ -92,22 +87,20 @@ export function SessionProject({
         }
       }}
     >
-      {initialOpen ? null : (
-        <DialogTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-w-0 max-w-32 flex-initial gap-1 px-1.5 sm:max-w-40"
-              title={cwd || "Bot working directory"}
-              aria-label="Set project directory"
-            />
-          }
-        >
-          <Folder aria-hidden="true" />
-          <span className="truncate">{cwd ? folderName(cwd) : "Bot working directory"}</span>
-        </DialogTrigger>
-      )}
+      <DialogTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-w-0 max-w-32 flex-initial gap-1 px-1.5 sm:max-w-40"
+            title={cwd || "Bot working directory"}
+            aria-label="Set project directory"
+          />
+        }
+      >
+        <Folder aria-hidden="true" />
+        <span className="truncate">{cwd ? folderName(cwd) : "Bot working directory"}</span>
+      </DialogTrigger>
       <DialogContent className="flex h-[min(40rem,calc(100dvh-2rem))] flex-col">
         <DialogHeader>
           <DialogTitle>Project directory</DialogTitle>

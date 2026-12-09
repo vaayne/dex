@@ -203,7 +203,6 @@ describe("Sessions", () => {
     await screen.getByRole("button", "New isolated session", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
-    await screen.getByRole("dialog", "Project directory").getByRole("button", "Close").tap();
     await expect(screen.getByRole("heading", "New session", { exact: true })).toBeVisible();
     const source = new URL(await browser.url()).pathname;
 

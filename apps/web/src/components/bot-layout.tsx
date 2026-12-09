@@ -43,6 +43,8 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
       return detail
         ? [{ label: "Automations", to: "/b/$botId/automations" }, { label: "Automation" }]
         : [{ label: "Automations" }];
+    case "artifacts":
+      return [{ label: "Artifacts" }];
     case "sessions":
       return [{ label: "Sessions" }];
     default:
