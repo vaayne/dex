@@ -55,11 +55,11 @@ type Catalog struct {
 	mu              sync.Mutex
 }
 
-func newCatalog(fake bool, fakeInputSuffix string) *Catalog {
+func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 	credentials := ai.NewInMemoryCredentialStore()
 	c := &Catalog{credentials: credentials, custom: map[string]*providerRegistration{}, Models: ai.BuiltinModels(ai.CreateModelsOptions{Credentials: credentials, AuthContext: &ai.AuthContext{Env: func(string) (string, bool) { return "", false }, FileExists: func(string) bool { return false }}})}
 	if fake {
-		c.Models.SetProvider(fakeProvider(fakeInputSuffix))
+		c.Models.SetProvider(fakeProvider(fakeInputSuffixes...))
 	}
 	return c
 }

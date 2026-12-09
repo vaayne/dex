@@ -13,7 +13,7 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 )
 
-func fakeProvider(inputSuffix string) *ai.ModelsProvider {
+func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
 	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
@@ -21,7 +21,7 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000})
 	faux := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "faux", Models: defs, TokensPerSecond: 200})
 	reply := ai.FauxResponseFactory(func(t ai.TranscriptContext, o ai.StreamOptions, _ *ai.FauxProviderState, m *ai.Model) (ai.AssistantMessage, error) {
-		text := lastUserText(t)
+		text := trimInputSuffixes(lastUserText(t), inputSuffixes)
 		var last ai.Message
 		for _, message := range t.Messages() {
 			if message.MessageRole() != "system" {
@@ -81,10 +81,9 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 			if result, ok := last.(ai.ToolResultMessage); ok {
 				return fakeText("bash: " + strings.TrimSpace(ai.ContentText(result.Content, ""))), nil
 			}
-			return fakeCall("bash", map[string]any{"command": fakeBashCommand(strings.TrimSuffix(text, inputSuffix))}), nil
+			return fakeCall("bash", map[string]any{"command": fakeBashCommand(text)}), nil
 		case "tool", "tool-report-fail", "direct", "direct-content":
 			// The fixture parses the user prompt as literal arguments, not natural language.
-			text = strings.TrimSuffix(text, inputSuffix)
 			if strings.HasPrefix(text, "Dex Task: ") {
 				if _, body, ok := strings.Cut(text, "\n\n"); ok {
 					text = body
@@ -120,7 +119,7 @@ func fakeProvider(inputSuffix string) *ai.ModelsProvider {
 			}
 			return fakeCall(name, args), nil
 		case "tool-retry":
-			return fakeRetry(t, strings.TrimSuffix(text, inputSuffix), inputSuffix)
+			return fakeRetry(t, text, inputSuffixes)
 		case "files":
 			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName == "artifact_publish" {
 				return fakeText("files: done"), nil
@@ -272,10 +271,19 @@ func fakeReportSeries(t ai.TranscriptContext, text string) (ai.AssistantMessage,
 	return fakeText("Child run complete."), nil
 }
 
+func trimInputSuffixes(text string, suffixes []string) string {
+	for _, suffix := range suffixes {
+		if suffix != "" {
+			text = strings.TrimSuffix(text, suffix)
+		}
+	}
+	return text
+}
+
 // fakeRetry is faux/tool for approvals. An answer to a Question repeats the call of the last
 // message that was not an answer. "twice <name> <JSON>" makes the same call twice in one message.
 // The reply joins the results of the turn in call order.
-func fakeRetry(t ai.TranscriptContext, text, inputSuffix string) (ai.AssistantMessage, error) {
+func fakeRetry(t ai.TranscriptContext, text string, inputSuffixes []string) (ai.AssistantMessage, error) {
 	messages := t.Messages()
 	start := len(messages)
 	for i, message := range slices.Backward(messages) {
@@ -286,7 +294,7 @@ func fakeRetry(t ai.TranscriptContext, text, inputSuffix string) (ai.AssistantMe
 	}
 	for i := start - 1; strings.HasPrefix(text, answerTextPrefix) && i >= 0; i-- {
 		if user, ok := messages[i].(ai.UserMessage); ok {
-			if prior := strings.TrimSuffix(fakeUserText(user), inputSuffix); !strings.HasPrefix(prior, answerTextPrefix) {
+			if prior := trimInputSuffixes(fakeUserText(user), inputSuffixes); !strings.HasPrefix(prior, answerTextPrefix) {
 				text = prior
 			}
 		}
