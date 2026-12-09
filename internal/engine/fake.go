@@ -15,7 +15,7 @@ import (
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names"} {
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
 	}
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000})
@@ -58,6 +58,15 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 				}
 			}
 			return fakeText(strings.Join(slices.Sorted(maps.Keys(names)), ",")), nil
+		case "all-tools":
+			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName == "codemode" {
+				out := strings.TrimSpace(ai.ContentText(result.Content, ""))
+				if _, body, ok := strings.Cut(out, "\nOutput:\n"); ok {
+					out = strings.TrimSpace(body)
+				}
+				return fakeText(out), nil
+			}
+			return fakeCall("codemode", map[string]any{"code": `return Object.keys(tools).sort().join(",")`}), nil
 		case "context":
 			users := []ai.UserContent{}
 			for _, message := range t.Messages() {
@@ -152,7 +161,8 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 		case "report-series":
 			return fakeReportSeries(t, text)
 		case "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet":
-			if result, ok := last.(ai.ToolResultMessage); ok && (m.ID != "spawn-notify" || result.ToolName != "tool_search") {
+			_, afterSearch := last.(ai.ToolResultMessage)
+			if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName != "tool_search" {
 				if m.ID == "spawn-quiet" && !result.IsError {
 					return fakeText(""), nil
 				}
@@ -180,7 +190,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 					title, _ := result["title"].(string)
 					content, custom := strings.CutPrefix(title, "Notify: ")
 					if custom || title == "Web notification fixture" {
-						if !fakeExposed(t, "notify_user") {
+						if !afterSearch && !fakeExposed(t, "notify_user") {
 							return fakeCall("tool_search", map[string]any{"query": "notify_user"}), nil
 						}
 						if !custom {
@@ -197,10 +207,16 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 					label, _ := wake["label"].(string)
 					if step, ok := strings.CutPrefix(label, "chain fixture "); ok {
 						if remaining, err := strconv.Atoi(step); err == nil && remaining > 1 {
+							if !afterSearch && !fakeExposed(t, "process_start") {
+								return fakeCall("tool_search", map[string]any{"query": "process_start"}), nil
+							}
 							return fakeCall("process_start", map[string]any{"command": "printf ready", "wake": "exit", "label": fmt.Sprintf("chain fixture %d", remaining-1)}), nil
 						}
 					}
 					if label == "check fixture" || label == "chain fixture 1" {
+						if !afterSearch && !fakeExposed(t, "monitor_set") {
+							return fakeCall("tool_search", map[string]any{"query": "monitor_set"}), nil
+						}
 						return fakeCall("monitor_set", map[string]any{"delaySeconds": 60, "maxRuns": 2, "intervalSeconds": 60, "prompt": "fixture ready", "checkCommand": "exit 10"}), nil
 					}
 				}
@@ -212,6 +228,9 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			if tool, ok := args["tool"].(string); ok {
 				name = tool
 				delete(args, "tool")
+			}
+			if !afterSearch && !fakeExposed(t, name) {
+				return fakeCall("tool_search", map[string]any{"query": name}), nil
 			}
 			return fakeCall(name, args), nil
 		default:

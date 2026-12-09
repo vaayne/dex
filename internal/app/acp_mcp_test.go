@@ -305,8 +305,8 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			release := holdAcpMCP(t, project)
 			start := acpToolListTurn(t, d, kind)
 
-			// Given the tools a native model actually receives for this Session kind.
-			native := start("faux", "tool-names", t.TempDir())()
+			// Given all tools callable by a native model for this Session kind (eager + deferred).
+			native := start("faux", "all-tools", t.TempDir())()
 			want := slices.DeleteFunc(strings.Split(native, ","), deferredAcpTool)
 			slices.Sort(want)
 			taskRead := kind == "Main" || kind == "Web" || kind == "Child with Task"

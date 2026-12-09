@@ -574,10 +574,7 @@ func botChange(options Options) harness.AgentChange {
 	if options.ACP {
 		return acpChange(options.Model)
 	}
-	// Dex's built-in tool schemas and system prompt consume ~20k estimated tokens,
-	// so keep 24k tokens recent to avoid compacting short conversations immediately.
-	compaction := durable.CompactionSettings{KeepRecentTokens: new(24000)}
-	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.SetTo(compaction)}
+	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.Cleared[durable.CompactionSettings]()}
 	if options.Cwd != "" {
 		change.Cwd = harness.SetTo(options.Cwd)
 	}

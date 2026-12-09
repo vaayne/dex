@@ -754,6 +754,7 @@ func extensionGuide(levels []ExtensionLevel, secrets string) string {
 		`For browser OAuth, set type to http and add oauth: {}. If the provider requires a registered client, set oauth.clientId and use vault:NAME in oauth.clientSecret. Ask the owner to authorize the connection in Integrations. Never ask for OAuth tokens or codes.`,
 		"",
 		"The tool environment starts from the user's login shell environment.",
+		"Specialized Dex tools (skill_*, session_read/search/fork/stop, runner_list, bot_*, automation_*, channel_*, process_*, monitor_*, mcp_server_*, secret_list, artifact_list/get) are deferred to keep context compact: load them with tool_search or call them in codemode.",
 		secrets,
 		"Skill and MCP tool writes and vault, 1Password, and execution environment settings changes request a reload. Each affected bot reloads when it is idle.",
 		"Manual skill file and shell rc edits do not request a reload. They apply when dex restarts or another change triggers a reload. A user can also request a reload from the bot's Tools page.")
