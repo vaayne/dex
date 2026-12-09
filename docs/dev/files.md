@@ -73,6 +73,10 @@ Detected PNG, JPEG, GIF, and WebP bytes are inline. Files with the stored
 extension `.html`, `.htm`, or `.svg` are also inline, as `text/html` and
 `image/svg+xml`. Other files download. The sandbox header above is the
 protection for HTML and SVG. Markdown is rendered as text by the client.
+Limit: an HTML Artifact in a new tab shows under the Dex URL. Its script
+cannot read Dex data, but it can draw a fake form and send typed text out
+through an image request. To remove this risk, serve Artifact bytes from a
+separate origin.
 
 The Web Artifacts panel lists one scope at a time: This session, This bot
 (default), or All bots. The All bots rows show the Bot name. A selected Artifact
