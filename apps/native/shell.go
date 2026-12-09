@@ -35,6 +35,22 @@ type workspaceShell struct {
 	setAppearance                                                       func(core.Appearance)
 }
 
+func botSubpage(raw string) (botID, section, detail string, ok bool) {
+	path, _, _ := strings.Cut(raw, "?")
+	rest, found := strings.CutPrefix(path, "/b/")
+	if !found {
+		return "", "", "", false
+	}
+	parts := strings.Split(strings.TrimSuffix(rest, "/"), "/")
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", "", false
+	}
+	if len(parts) >= 3 {
+		detail = parts[2]
+	}
+	return parts[0], parts[1], detail, true
+}
+
 func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 	switch r.kind {
 	case routeBots:
@@ -59,12 +75,38 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
 		}
+		if strings.HasPrefix(path, "/board/results/") {
+			return "Update"
+		}
 		if strings.HasPrefix(path, "/settings/") && !ui.Touch(cx) {
 			return locales.TabSettings(cx)
 		}
 		for _, page := range configurationPages {
 			if page.route.path() == path {
 				return page.label(cx)
+			}
+		}
+		if _, section, detail, ok := botSubpage(path); ok {
+			switch section {
+			case "bot":
+				return locales.TabSettings(cx)
+			case "integrations":
+				return locales.TabIntegrations(cx)
+			case "channels":
+				switch detail {
+				case "telegram":
+					return "Telegram"
+				case "wechat":
+					return "WeChat"
+				case "feishu":
+					return "Feishu / Lark"
+				default:
+					return locales.Channels(cx)
+				}
+			case "automations":
+				return locales.Automations(cx)
+			case "secrets":
+				return locales.Secrets(cx)
 			}
 		}
 		return locales.Configuration(cx)
@@ -81,42 +123,99 @@ func (s *workspaceShell) botName(cx *core.Scope, botID string) string {
 	return cmp.Or(botID, locales.MainChat(cx))
 }
 
+type breadcrumbCrumb struct {
+	label string
+	route nativeRoute
+	icon  core.Node
+}
+
+func (s *workspaceShell) breadcrumbHeader(cx *core.Scope, crumbs []breadcrumbCrumb, leafTitle func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	crumbButton := func(c breadcrumbCrumb) core.Node {
+		var children []core.Node
+		if c.icon != nil {
+			children = append(children, c.icon)
+		}
+		children = append(children, core.Text{Content: c.label, MaxLines: 1, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Muted)})
+		return base.Button{
+			Label:   c.label,
+			OnPress: func(core.PressEvent) { s.open(c.route) },
+			Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink, Padding: core.Symmetric(2, 4), CornerRadius: 6, Cursor: core.CursorDefault},
+			StyleFunc: func() core.Style {
+				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(cx, -2)}
+			},
+			Children: children,
+		}
+	}
+	slash := func() core.Node {
+		return core.Text{Content: "/", Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)}
+	}
+	var nodes []core.Node
+	for i, c := range crumbs {
+		if i > 0 {
+			nodes = append(nodes, slash())
+		}
+		nodes = append(nodes, crumbButton(c))
+	}
+	nodes = append(nodes,
+		slash(),
+		core.Text{ContentFunc: leafTitle, Role: core.RoleHeader, MaxLines: 1,
+			Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
+	)
+	return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: nodes}
+}
+
+func (s *workspaceShell) botBreadcrumb(cx *core.Scope, botID string, parents []breadcrumbCrumb, leafTitle func() string) core.Node {
+	botName := s.botName(cx, botID)
+	crumbs := make([]breadcrumbCrumb, 0, 1+len(parents))
+	crumbs = append(crumbs, breadcrumbCrumb{
+		label: botName,
+		route: nativeRoute{kind: routeChat, botID: botID},
+		icon:  botAvatar(botID, botName, 22),
+	})
+	crumbs = append(crumbs, parents...)
+	return s.breadcrumbHeader(cx, crumbs, leafTitle)
+}
+
 func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	if (r.kind == routeChat || r.kind == routeSessions) && r.botID != "" {
-		botName := s.botName(cx, r.botID)
-		avatar := botAvatar(r.botID, botName, 22)
 		if r.kind == routeSessions || r.sessionID > 0 {
-			parent := base.Button{
-				Label:   botName,
-				OnPress: func(core.PressEvent) { s.open(nativeRoute{kind: routeChat, botID: r.botID}) },
-				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink, Padding: core.Symmetric(2, 4), CornerRadius: 6, Cursor: core.CursorDefault},
-				StyleFunc: func() core.Style {
-					return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(cx, -2)}
-				},
-				Children: []core.Node{
-					avatar,
-					core.Text{Content: botName, MaxLines: 1, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Muted)},
-				},
-			}
 			leafTitle := func() string {
 				if r.kind == routeSessions {
 					return locales.Sessions(cx)
 				}
 				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
 			}
-			return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
-				parent,
-				core.Text{Content: "/", Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)},
-				core.Text{ContentFunc: leafTitle, Role: core.RoleHeader, MaxLines: 1,
-					Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
-			}}
+			return s.botBreadcrumb(cx, r.botID, nil, leafTitle)
 		}
+		botName := s.botName(cx, r.botID)
 		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
-			avatar,
+			botAvatar(r.botID, botName, 22),
 			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
 				Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 		}}
+	}
+	if r.kind == routeTask {
+		return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
+	}
+	if r.kind == routeWeb {
+		path, _, _ := strings.Cut(r.path(), "?")
+		if strings.HasPrefix(path, "/board/results/") {
+			return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
+		}
+		if botID, section, detail, ok := botSubpage(path); ok {
+			var parents []breadcrumbCrumb
+			switch section {
+			case "integrations", "secrets", "channels":
+				parents = []breadcrumbCrumb{{label: locales.TabSettings(cx), route: workspaceWebRoute("/b/" + botID + "/bot")}}
+			case "automations":
+				if detail != "" {
+					parents = []breadcrumbCrumb{{label: locales.Automations(cx), route: workspaceWebRoute("/b/" + botID + "/automations")}}
+				}
+			}
+			return s.botBreadcrumb(cx, botID, parents, title)
+		}
 	}
 	return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,

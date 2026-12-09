@@ -52,12 +52,17 @@ export type MobileTab = keyof typeof mobileTabRoutes;
 export type MobileParent = { to: string; label: string | null };
 
 export function mobileParentRoute(path: string, botName?: string): MobileParent | null {
-  const [area, id, subpage] = path.split("/").filter(Boolean);
+  const [area, id, subpage, detail] = path.split("/").filter(Boolean);
 
   if (!id) return null;
 
   switch (area) {
     case "b":
+      if (subpage === "integrations" || subpage === "secrets" || (subpage === "channels" && detail))
+        return { to: `/b/${id}/bot`, label: "Bot settings" };
+
+      if (subpage === "automations" && detail) return { to: `/b/${id}/automations`, label: "Automations" };
+
       return subpage ? { to: `/b/${id}`, label: botName || "Chat" } : { to: "/bots", label: "Bots" };
     case "board":
       return { to: "/board", label: "Board" };

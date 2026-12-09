@@ -26,8 +26,6 @@ var settingsPageSpecs = []settingsPageSpec{
 	{locales.Providers, locales.ProvidersSummary, lucide.Plug, workspaceWebRoute("/settings/providers")},
 	{locales.Runners, locales.RunnersSummary, lucide.Server, workspaceWebRoute("/settings/runners")},
 	{locales.Secrets, locales.SecretsSummary, lucide.KeyRound, workspaceWebRoute("/settings/secrets")},
-	{locales.Plugins, locales.PluginsSummary, lucide.Blocks, workspaceWebRoute("/settings/plugins")},
-	{locales.Archived, locales.ArchivedSummary, lucide.Archive, workspaceWebRoute("/settings/archived")},
 	{locales.About, locales.AboutSummary, lucide.Info, workspaceWebRoute("/settings/about")},
 }
 
@@ -36,8 +34,6 @@ var configurationPages = []routeLabel{
 	{locales.Providers, workspaceWebRoute("/settings/providers")},
 	{locales.Runners, workspaceWebRoute("/settings/runners")},
 	{locales.Secrets, workspaceWebRoute("/settings/secrets")},
-	{locales.Plugins, workspaceWebRoute("/settings/plugins")},
-	{locales.Archived, workspaceWebRoute("/settings/archived")},
 	{locales.About, workspaceWebRoute("/settings/about")},
 }
 

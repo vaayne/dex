@@ -1,10 +1,10 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-test("installs the signed Webhook and creates a Source in Settings", async ({ app, browser, screen }) => {
-  await app.open("/settings");
-  await screen.getByRole("link", "Plugins", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings/plugins");
+test("installs the signed Webhook and creates a Source in Integrations", async ({ app, browser, screen }) => {
+  await app.open("/integrations");
+  await screen.getByRole("button", "Plugins", { exact: true }).tap();
+  await expect(browser).toHaveURL("/integrations?section=plugins");
   await screen.getByRole("button", "Install webhook", { exact: true }).tap();
   await expect(screen.getByText("Any event type: Create Task, Resolve waits")).toBeVisible();
   await expect(screen.getByText("Objects: Any object type")).toBeVisible();
@@ -30,8 +30,8 @@ test("shows the GitHub rights before the install and lets a Bot select its tools
   browser,
   screen,
 }) => {
-  await app.open("/settings/plugins");
-  await expect(browser).toHaveURL("/settings/plugins");
+  await app.open("/integrations?section=plugins");
+  await expect(browser).toHaveURL("/integrations?section=plugins");
   await screen.getByRole("button", "Install github", { exact: true }).tap();
   await expect(screen.getByText("Network: https://api.github.com")).toBeVisible();
   await expect(screen.getByText("review.submitted: Resolve waits")).toBeVisible();
@@ -49,7 +49,7 @@ test("shows the GitHub rights before the install and lets a Bot select its tools
   await expect(use).toBeDisabled();
 
   // When the Owner enables the plugin, the Bot can select its tools.
-  await app.open("/settings/plugins");
+  await app.open("/integrations?section=plugins");
   await screen.getByRole("switch", "Enable github", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
   await app.open("/b/default/integrations");

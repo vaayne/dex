@@ -65,6 +65,15 @@ func mobileParent(r, sessionParent nativeRoute) *nativeRoute {
 		case strings.HasPrefix(path, "/board/"):
 			return new(nativeRoute{kind: routeBoard})
 		case strings.HasPrefix(path, "/b/"):
+			if bot, section, detail, ok := botSubpage(path); ok {
+				if section == "integrations" || section == "secrets" || (section == "channels" && detail != "") {
+					return new(workspaceWebRoute("/b/" + bot + "/bot"))
+				}
+				if section == "automations" && detail != "" {
+					return new(workspaceWebRoute("/b/" + bot + "/automations"))
+				}
+				return new(nativeRoute{kind: routeChat, botID: bot})
+			}
 			bot, _, _ := strings.Cut(strings.TrimPrefix(path, "/b/"), "/")
 			return new(nativeRoute{kind: routeChat, botID: bot})
 		}

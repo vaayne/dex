@@ -209,7 +209,7 @@ func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
 
 func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 	t.Parallel()
-	for _, raw := range []string{"/bots", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/integrations?section=mcp&target=default", "/board/results/run-123"} {
+	for _, raw := range []string{"/bots", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/board/results/run-123"} {
 		r, ok := parseNativeRoute(raw)
 		if !ok || r.path() != raw {
 			t.Errorf("parse %q = %q, %t", raw, r.path(), ok)
@@ -218,6 +218,32 @@ func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 	for _, raw := range []string{"//outside.test/settings", "https://outside.test/bots", "/b/default/s/-1", "/b/default/s/9223372036854775808", "/settings/%67eneral", "/board/results", "/b/../bot", "/settings/unknown"} {
 		if _, ok := parseNativeRoute(raw); ok {
 			t.Errorf("accepted %q", raw)
+		}
+	}
+}
+
+func TestMobileParentFollowsBotProfileDrilldown(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		route string
+		want  string
+	}{
+		{"/b/default/bot", "/b/default"},
+		{"/b/default/integrations", "/b/default/bot"},
+		{"/b/default/secrets", "/b/default/bot"},
+		{"/b/default/channels/telegram", "/b/default/bot"},
+		{"/b/default/automations", "/b/default"},
+		{"/b/default/automations/daily", "/b/default/automations"},
+		{"/settings/secrets", "/settings"},
+	}
+	for _, tc := range cases {
+		r, ok := parseNativeRoute(tc.route)
+		if !ok {
+			t.Fatalf("parse %q failed", tc.route)
+		}
+		got := mobileParent(r, nativeRoute{})
+		if got == nil || got.path() != tc.want {
+			t.Errorf("mobileParent(%q) = %v, want %q", tc.route, got, tc.want)
 		}
 	}
 }

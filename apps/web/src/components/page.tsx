@@ -36,6 +36,33 @@ export function MobileBackLink({ parent }: { parent: MobileParent }) {
   );
 }
 
+export function HeaderBreadcrumb({
+  items,
+  current,
+}: {
+  items: readonly { label: string; to: string }[];
+  current: string;
+}) {
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm font-normal">
+      {items.map((item) => (
+        <span key={item.to} className="flex shrink-0 items-center gap-1">
+          <Link
+            to={item.to}
+            className="rounded-md px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            {item.label}
+          </Link>
+          <span aria-hidden className="text-muted-foreground">
+            /
+          </span>
+        </span>
+      ))}
+      <span className="min-w-0 truncate font-medium text-foreground">{current}</span>
+    </nav>
+  );
+}
+
 function PageHeader({ title }: { title: ReactNode }) {
   const { nativeMobileTabs, mobileParent } = useContext(ShellContext);
 
@@ -51,12 +78,12 @@ function PageHeader({ title }: { title: ReactNode }) {
       ) : (
         <>
           <MenuButton />
-          <span
+          <div
             data-no-drag
-            className="max-w-[60%] min-w-0 shrink-0 truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none"
+            className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none"
           >
             {title}
-          </span>
+          </div>
         </>
       )}
     </header>
@@ -157,8 +184,7 @@ export function MainPane({
 }
 
 type PageProps = {
-  headerTitle?: string;
-  eyebrow?: ReactNode;
+  headerTitle?: ReactNode;
   title: string;
   description?: ReactNode;
   badge?: ReactNode;
@@ -181,7 +207,6 @@ export function FramedPage(props: PageProps) {
   if (useContext(InPaneContext)) return <PanePage {...props} />;
 
   const {
-    eyebrow,
     title,
     description,
     badge,
@@ -205,7 +230,6 @@ export function FramedPage(props: PageProps) {
       >
         <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
-            {eyebrow ? <div className="mb-2 text-xs text-muted-foreground">{eyebrow}</div> : null}
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
@@ -236,7 +260,6 @@ export function FramedPage(props: PageProps) {
  * page still opens with its own heading and one line of description.
  */
 function PanePage({
-  eyebrow,
   title,
   description,
   badge,
@@ -258,7 +281,6 @@ function PanePage({
       >
         <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
-            {eyebrow ? <div className="mb-2 text-xs text-muted-foreground">{eyebrow}</div> : null}
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"

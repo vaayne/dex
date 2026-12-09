@@ -48,8 +48,7 @@ test("creates, renames, archives, and restores a Bot from navigation", async ({ 
   await expect(renamed).toHaveCount(0);
 
   await screen.getByRole("complementary", "Sidebar").getByRole("link", "Settings", { exact: true }).tap();
-  await screen.getByRole("link", "Archived", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings/archived");
+  await expect(browser).toHaveURL("/settings/general");
   const archived = screen.getByRole("listitem").filter({ hasText: "Renamed path Bot" });
   await archived.getByRole("button", "Restore", { exact: true }).tap();
   await expect(archived).toHaveCount(0);

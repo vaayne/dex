@@ -33,6 +33,7 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 		navigation := locales.Navigation(cx)
 		add(navigation, locales.TabBoard(cx), "/board")
 		add(navigation, locales.TabIntegrations(cx), "/integrations")
+		add(navigation, locales.Plugins(cx), "/integrations?section=plugins")
 		add(navigation, locales.TabSettings(cx), "/settings")
 		for _, item := range configurationPages {
 			add(navigation, item.label(cx), item.route.path())

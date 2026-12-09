@@ -160,7 +160,7 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
-  await screen.getByRole("link", "← Board", { exact: true }).tap();
+  await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
   await expect(screen.getByRole("link", /Fix the sign-in flow/)).toBeVisible();
 });
 

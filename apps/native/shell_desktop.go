@@ -51,6 +51,11 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 		if r.kind == routeChat || r.kind == routeSessions {
 			return "/b/" + r.botID
 		}
+		if r.kind == routeWeb {
+			if botID, _, _, ok := botSubpage(r.path()); ok {
+				return "/b/" + botID
+			}
+		}
 		if r.isWeb() && routeTab(r) == 2 {
 			return "/integrations"
 		}
@@ -66,10 +71,11 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 				continue
 			}
 			path := "/b/" + bot.ID
-			destinations := []routeLabel{{locales.MainChat, nativeRoute{kind: routeChat, botID: bot.ID}}, {locales.Sessions, nativeRoute{kind: routeSessions, botID: bot.ID}}}
-			for i, page := range botWebPages {
-				title := []func(*core.Scope) string{locales.BotSettings, locales.TabIntegrations, locales.Channels, locales.Automations, locales.Vault}[i]
-				destinations = append(destinations, routeLabel{title, workspaceWebRoute(path + "/" + page)})
+			destinations := []routeLabel{
+				{locales.MainChat, nativeRoute{kind: routeChat, botID: bot.ID}},
+				{locales.Sessions, nativeRoute{kind: routeSessions, botID: bot.ID}},
+				{locales.Automations, workspaceWebRoute(path + "/automations")},
+				{locales.BotSettings, workspaceWebRoute(path + "/bot")},
 			}
 			var menu []core.Node
 			for _, item := range destinations {

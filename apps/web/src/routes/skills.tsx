@@ -15,6 +15,7 @@ import {
   getBotIntegrationsQueryKey,
   getSharedIntegrationsQueryKey,
   listBotPluginsOptions,
+  listVaultOptions,
   reloadBotIntegrationsMutation,
   setBotPluginsMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -24,7 +25,6 @@ import { FramedPage, Mono, Note, Panel, Section } from "../components/page";
 import { Badge } from "../components/ui/badge";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
-import { BotSettingsSwitcher } from "../components/settings-switcher";
 import { Vault } from "../components/vault";
 import {
   isLocalNativeWorkspace,
@@ -40,7 +40,6 @@ export function BotIntegrationsPage({ section }: { section?: IntegrationSection 
   return (
     <FramedPage
       title="Integrations"
-      toolbar={<BotSettingsSwitcher segment="integrations" />}
       description="Browse this Bot's effective skills, MCP servers, and plugin tools. Bot entries can override shared entries."
     >
       <BotCatalog section={section} />
@@ -50,9 +49,19 @@ export function BotIntegrationsPage({ section }: { section?: IntegrationSection 
 
 export function BotSecretsPage() {
   const botId = useBotId();
+  const vault = useQuery(listVaultOptions({ path: { botId } }));
+
+  const botNames = new Set(
+    (vault.data ?? []).filter((entry) => entry.scope === "agent").map((entry) => entry.name),
+  );
+
+  const shared = (vault.data ?? []).filter((entry) => entry.scope === "dex");
 
   return (
-    <FramedPage title="Secrets" toolbar={<BotSettingsSwitcher segment="secrets" />}>
+    <FramedPage
+      title="Secrets"
+      description="This Bot receives shared secrets and its own overrides. Editing here changes only this Bot."
+    >
       <div className="mb-6">
         <Note tone="warn">
           Put secrets in the vault. Do not paste secret values in sessions, instructions, or skill files. Use
@@ -60,6 +69,48 @@ export function BotSecretsPage() {
         </Note>
       </div>
       <Vault key={botId} target={{ scope: "agent", botId }} />
+      <Section
+        title="Shared secrets"
+        caption="Inherited by this Bot from the shared vault. Add a Bot secret with the same name above to override it."
+      >
+        <Panel>
+          {vault.isError ? (
+            <div className="p-4">
+              <Failure error={vault.error} retry={() => void vault.refetch()} />
+            </div>
+          ) : vault.isPending ? (
+            <div className="p-4">
+              <Loading />
+            </div>
+          ) : shared.length ? (
+            <ul className="divide-y divide-border">
+              {shared.map((entry) => {
+                const overridden = botNames.has(entry.name);
+
+                return (
+                  <li key={entry.name} className="flex flex-wrap items-center gap-2 px-4 py-3">
+                    <Mono className="min-w-0 flex-1 break-all">vault:{entry.name}</Mono>
+                    {overridden ? (
+                      <Badge variant="outline" className="h-5 px-2 text-xs">
+                        Overridden by bot
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="h-5 px-2 text-xs">
+                        Shared
+                      </Badge>
+                    )}
+                    <time dateTime={entry.updatedAt} className="text-xs text-muted-foreground">
+                      {new Date(entry.updatedAt).toLocaleString()}
+                    </time>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="px-4 py-3 text-sm text-muted-foreground">No shared secrets configured.</p>
+          )}
+        </Panel>
+      </Section>
     </FramedPage>
   );
 }
@@ -166,8 +217,8 @@ function PluginTools({ botId, onChange }: { botId: string; onChange: () => void 
         empty={
           <>
             No installed plugin has tools. Install one in{" "}
-            <Link to="/settings/plugins" className="underline">
-              Settings → Plugins
+            <Link to="/integrations" search={{ section: "plugins" }} className="underline">
+              Integrations → Plugins
             </Link>
             .
           </>

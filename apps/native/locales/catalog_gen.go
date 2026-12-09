@@ -172,9 +172,6 @@ const (
 	textSecrets
 	textSecretsSummary
 	textPlugins
-	textPluginsSummary
-	textArchivedBots
-	textArchivedSummary
 	textAbout
 	textAboutSummary
 	textConfiguration
@@ -326,9 +323,6 @@ var keyOfText = [numTexts]string{
 	"secrets",
 	"secretsSummary",
 	"plugins",
-	"pluginsSummary",
-	"archivedBots",
-	"archivedSummary",
 	"about",
 	"aboutSummary",
 	"configuration",
@@ -470,7 +464,7 @@ var textsEn = i18n.NewTexts(""+
 	"Automations"+
 	"Vault"+
 	"General"+
-	"Models, thinking, and default Runner"+
+	"Appearance, defaults, and archived Bots"+
 	"Providers"+
 	"Model APIs and local CLIs"+
 	"Runners"+
@@ -478,9 +472,6 @@ var textsEn = i18n.NewTexts(""+
 	"Secrets"+
 	"Shared vault and 1Password"+
 	"Plugins"+
-	"Packages and event sources"+
-	"Archived Bots"+
-	"Find and restore archived Bots"+
 	"About"+
 	"Version, updates, and logs"+
 	"Configuration"+
@@ -619,7 +610,7 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		5,
 		7,
-		36,
+		39,
 		9,
 		25,
 		7,
@@ -627,9 +618,6 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		26,
 		7,
-		26,
-		13,
-		30,
 		5,
 		26,
 		13,
@@ -1509,7 +1497,7 @@ func General(cx *core.Scope) string { return For(cx).General() }
 // General is the package's General in the language of msgs.
 func (msgs Messages) General() string { return msgs.text(textGeneral) }
 
-// GeneralSummary says "Models, thinking, and default Runner"
+// GeneralSummary says "Appearance, defaults, and archived Bots"
 // in the language the app shows under cx.
 func GeneralSummary(cx *core.Scope) string { return For(cx).GeneralSummary() }
 
@@ -1564,27 +1552,6 @@ func Plugins(cx *core.Scope) string { return For(cx).Plugins() }
 
 // Plugins is the package's Plugins in the language of msgs.
 func (msgs Messages) Plugins() string { return msgs.text(textPlugins) }
-
-// PluginsSummary says "Packages and event sources"
-// in the language the app shows under cx.
-func PluginsSummary(cx *core.Scope) string { return For(cx).PluginsSummary() }
-
-// PluginsSummary is the package's PluginsSummary in the language of msgs.
-func (msgs Messages) PluginsSummary() string { return msgs.text(textPluginsSummary) }
-
-// ArchivedBots says "Archived Bots"
-// in the language the app shows under cx.
-func ArchivedBots(cx *core.Scope) string { return For(cx).ArchivedBots() }
-
-// ArchivedBots is the package's ArchivedBots in the language of msgs.
-func (msgs Messages) ArchivedBots() string { return msgs.text(textArchivedBots) }
-
-// ArchivedSummary says "Find and restore archived Bots"
-// in the language the app shows under cx.
-func ArchivedSummary(cx *core.Scope) string { return For(cx).ArchivedSummary() }
-
-// ArchivedSummary is the package's ArchivedSummary in the language of msgs.
-func (msgs Messages) ArchivedSummary() string { return msgs.text(textArchivedSummary) }
 
 // About says "About"
 // in the language the app shows under cx.

@@ -40,17 +40,21 @@ import {
 import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpCatalog, SkillCatalog } from "./integration-catalogs";
+import { PluginsCatalog } from "./plugins";
 import { Configuration, McpServerStatus, useAuthorizeMcp, type IntegrationSection } from "./skills";
 
 const vaultName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 type AddIntegration = "mcp" | "skill";
 
-export type IntegrationsSearch = { section?: IntegrationSection; add?: AddIntegration; target?: string };
+export type DirectorySection = IntegrationSection | "plugins";
+
+export type IntegrationsSearch = { section?: DirectorySection; add?: AddIntegration; target?: string };
 
 const directoryModes = [
   { section: "mcp", label: "MCP servers" },
   { section: "skills", label: "Skills" },
+  { section: "plugins", label: "Plugins" },
 ] as const;
 
 export function IntegrationsPage({
@@ -61,17 +65,24 @@ export function IntegrationsPage({
   onAdd,
   onClose,
 }: IntegrationsSearch & {
-  onSectionChange: (section: IntegrationSection) => void;
+  onSectionChange: (section: DirectorySection) => void;
   onAdd: () => void;
   onClose: () => void;
 }) {
-  const mode = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
-  const query = useQuery({ ...getSharedIntegrationsOptions(), refetchOnMount: "always" });
+  const mode: DirectorySection = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
+
+  const query = useQuery({
+    ...getSharedIntegrationsOptions(),
+    enabled: mode !== "plugins",
+    refetchOnMount: "always",
+  });
+
   const [install, setInstall] = useState<SkillCatalogEntry>();
   const [draft, setDraft] = useState<McpDraft>();
 
   const mcpHeading = useRef<HTMLHeadingElement>(null);
   const skillsHeading = useRef<HTMLHeadingElement>(null);
+  const pluginsHeading = useRef<HTMLHeadingElement>(null);
   const previousAdd = useRef(add);
   const mcpTrigger = useRef<HTMLButtonElement>(null);
 
@@ -87,7 +98,9 @@ export function IntegrationsPage({
 
     if (add) return;
 
-    const targetHeading = mode === "skills" ? skillsHeading : mcpHeading;
+    const targetHeading =
+      mode === "skills" ? skillsHeading : mode === "plugins" ? pluginsHeading : mcpHeading;
+
     const frame = requestAnimationFrame(() => targetHeading.current?.focus());
 
     return () => cancelAnimationFrame(frame);
@@ -103,13 +116,13 @@ export function IntegrationsPage({
     <FramedPage
       headerTitle="Integrations"
       title="Integrations"
-      description="Find skills and MCP servers for all Bots or for one Bot."
+      description="Manage MCP servers, skills, and plugins for all Bots or for one Bot."
       wide
       toolbar={
         <div
           role="group"
           aria-label="Integration type"
-          className="grid w-full grid-cols-2 gap-0.5 rounded-lg bg-accent p-0.5 sm:inline-flex sm:w-auto"
+          className="grid w-full grid-cols-3 gap-0.5 rounded-lg bg-accent p-0.5 sm:inline-flex sm:w-auto"
         >
           {directoryModes.map(({ section: next, label }) => (
             <button
@@ -132,24 +145,30 @@ export function IntegrationsPage({
         ) : undefined
       }
     >
-      {query.isError ? (
-        <Failure
-          title="Could not load shared integrations"
-          error={query.error}
-          retry={() => void query.refetch()}
-        />
-      ) : null}
-      {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
-      {query.isPending ? <Loading /> : null}
-      {mode === "mcp" ? (
-        <McpCatalog heading={mcpHeading} servers={query.data?.servers} onAdd={openMcp} />
+      {mode === "plugins" ? (
+        <PluginsCatalog heading={pluginsHeading} />
       ) : (
-        <SkillCatalog
-          heading={skillsHeading}
-          shared={query.data?.skills}
-          focus={add === "skill"}
-          onInstall={setInstall}
-        />
+        <>
+          {query.isError ? (
+            <Failure
+              title="Could not load shared integrations"
+              error={query.error}
+              retry={() => void query.refetch()}
+            />
+          ) : null}
+          {query.data ? <Configuration extensions={{ warnings: query.data.errors, errors: [] }} /> : null}
+          {query.isPending ? <Loading /> : null}
+          {mode === "mcp" ? (
+            <McpCatalog heading={mcpHeading} servers={query.data?.servers} onAdd={openMcp} />
+          ) : (
+            <SkillCatalog
+              heading={skillsHeading}
+              shared={query.data?.skills}
+              focus={add === "skill"}
+              onInstall={setInstall}
+            />
+          )}
+        </>
       )}
       {add === "mcp" ? (
         <AddMcpServerDialog

@@ -11,7 +11,7 @@ import {
   getNotificationTargetsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { AppProvider } from "../lib/app-state";
-import { ChannelPage, BotChannelsPage } from "./channels";
+import { ChannelPage, BotChannelsSection } from "./channels";
 import { FeishuChannel } from "./feishu";
 import type { ChannelId } from "../components/channel-kit";
 
@@ -66,12 +66,11 @@ test.each(["telegram", "wechat", "feishu"] as const)(
     // Given a connected channel with an owner, when its page renders.
     const html = await render(channel);
 
-    // Then the sections come in one order, and the settings switcher stays.
+    // Then the sections come in one order with the connected status and commands.
     const at = sections.map((title) => html.indexOf(`>${title}<`));
 
     expect(at.every((index) => index > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(html).toContain('aria-label="Settings pages"');
     expect(html).toContain("/clear");
     expect(html).toContain("Connected");
   },
@@ -144,7 +143,7 @@ test("user sees Needs owner for unpaired Feishu on the Bot Channels page", async
   client.setQueryData(getNotificationTargetsOptions(path).queryKey, { primaryId: "", targets: [] });
 
   const router = createRouter({
-    routeTree: createRootRoute({ component: BotChannelsPage }),
+    routeTree: createRootRoute({ component: BotChannelsSection }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
 
