@@ -47,7 +47,7 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 		}
 		return out
 	}
-	return ui.CommandDialog{Open: s.search.Get, OnOpenChange: func(v bool, _ base.Reason) { s.search.Set(v) }, Command: ui.Command{
+	cmd := ui.Command{
 		TestID: "command-search", Items: items, AutoFocus: true, Placeholder: locales.SearchPlaceholder(cx),
 		OnSelect: func(id string) {
 			_, id, _ = strings.Cut(id, ":")
@@ -65,5 +65,36 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 				}
 			}
 		},
-	}}
+	}
+	onOpenChange := func(v bool, _ base.Reason) { s.search.Set(v) }
+	if !ui.Touch(cx) {
+		return ui.CommandDialog{Open: s.search.Get, OnOpenChange: onOpenChange, Command: cmd}
+	}
+	// On touch screens, ui.Dialog mounts a bottom sheet inside core.Overlay above the keyboard-padded root view;
+	// reserve KeyboardHeight inside the sheet so the search results stay visible above the software keyboard.
+	cmd.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}
+	cmd.OnCancel = func() { s.search.Set(false) }
+	return ui.Dialog{
+		Open:         s.search.Get,
+		OnOpenChange: onOpenChange,
+		Bare:         true,
+		Label:        locales.Search(cx),
+		TestID:       "command-search-dialog",
+		StyleFunc: func() core.Style {
+			env := cx.Env()
+			kb := env.KeyboardHeight()
+			safe := env.SafeArea()
+			avail := max(core.Points(220), env.Window().Height-safe.Top-12)
+			bottom := kb
+			if bottom == 0 {
+				bottom = safe.Bottom
+			}
+			return core.Style{
+				Height:    core.Pt(min(avail, bottom+440)),
+				MaxHeight: core.Pt(avail),
+				Padding:   core.Edges{Bottom: bottom},
+			}
+		},
+		Children: []core.Node{cmd},
+	}
 }

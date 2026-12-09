@@ -142,10 +142,45 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	if app.Appearance != core.AppearanceLight {
 		t.Fatal("Dex did not restore the saved appearance")
 	}
-	app.ChooseMenu("Dex", "Settings…")
+	app.Press("id:sidebar-settings")
+	app.WaitFor("id:settings-index", 10*time.Second)
 	app.Press("role:button Dark")
 	if saved, _ := app.Storage().GetItem(appearanceKey); saved != "dark" || app.Appearance != core.AppearanceDark {
 		t.Fatalf("appearance = %v; saved = %q", app.Appearance, saved)
+	}
+	app.Press("id:sidebar-search")
+	app.WaitFor("id:command-search", 10*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:command-search", 10*time.Second)
+	app.Press("id:sidebar-workspace")
+	app.WaitFor("text:Switch Workspace", 10*time.Second)
+}
+
+func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless mobile shell")
+	}
+	env := core.Environment{
+		OS:             core.OSIOS,
+		Idiom:          core.IdiomPhone,
+		SafeArea:       core.Edges{Top: 59, Bottom: 34},
+		KeyboardHeight: 336,
+		ReduceMotion:   true,
+	}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bots-view", 15*time.Second)
+	app.AccessibilityAction("role:button Search", core.ActionActivate)
+	cmd := app.WaitFor("id:command-search", 10*time.Second)
+	frame := cmd.WindowFrame()
+	if frame.Origin.Y < 59 {
+		t.Fatalf("search top = %v, overlaps top safe area 59", frame.Origin.Y)
+	}
+	if bottom := frame.Origin.Y + frame.Size.Height; bottom > 852-336 {
+		t.Fatalf("search bottom = %v, overlaps keyboard top %v", bottom, 852-336)
+	}
+	if frame.Size.Height < 300 {
+		t.Fatalf("search height = %v, want at least 300pt above keyboard", frame.Size.Height)
 	}
 }
 

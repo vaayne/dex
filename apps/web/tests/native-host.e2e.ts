@@ -274,11 +274,12 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   const menu = screen.getByRole("button", /^Open navigation/);
   const drawer = screen.getByRole("dialog", "Navigation");
   const workspace = drawer.getByRole("navigation", "Workspace");
+  const settingsNav = drawer.getByRole("navigation", "Settings");
   const search = screen.getByRole("dialog", "Search bots and sessions");
 
   await menu.click();
-  await expect(drawer.getByRole("navigation", "Board").getByRole("link", /^Board/)).toBeVisible();
-  await expect(workspace.getByRole("link", "Settings")).toBeVisible();
+  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
+  await expect(settingsNav.getByRole("link", "Settings")).toBeVisible();
   await drawer.getByRole("button", "Close navigation").click();
   expect(await operations()).toBe("");
   await installToken("mobile-token");

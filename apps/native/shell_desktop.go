@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -55,6 +56,9 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 		if r.kind == routeChat || r.kind == routeSessions {
 			return "/b/" + r.botID
 		}
+		if r.isWeb() && routeTab(r) == 2 {
+			return "/integrations"
+		}
 		return r.path()
 	}, OnSelect: func(path string) {
 		if next, ok := parseNativeRoute(path); ok {
@@ -104,25 +108,94 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 				ui.Icon(lucide.ListTodo, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabBoard(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, badgeNode,
 			},
 		}}
-		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem}}, bots}
-	}}
-	pinned := func(title string, icon func() *core.SVG, destination nativeRoute, selected func(nativeRoute) bool) core.Node {
-		return ui.SidebarButton{Text: title, Icon: icon, Selected: func() bool { return selected(active()) }, OnPress: func() { s.open(destination) }}
-	}
-	footerNav := core.View{Style: core.Style{Borders: core.Edges{Top: 1}, Padding: core.Symmetric(6, 8), FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style { return core.Style{BorderColor: cx.Palette().Border} }, Children: []core.Node{
-			pinned(locales.TabIntegrations(cx), lucide.Cable, workspaceWebRoute("/integrations"), func(r nativeRoute) bool { return r.isWeb() && routeTab(r) == 2 }),
-			pinned(locales.TabSettings(cx), lucide.Settings, nativeRoute{kind: routeSettingsIndex}, func(r nativeRoute) bool { return routeTab(r) == 3 }),
+		integrationsItem := ui.SidebarItem{ID: "/integrations", Text: locales.TabIntegrations(cx), Content: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+				ui.Icon(lucide.Cable, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabIntegrations(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
+			},
 		}}
+		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, integrationsItem}}, bots}
+	}}
+	searchRow := core.View{
+		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 8}, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			ui.SidebarButton{
+				TestID:   "sidebar-search",
+				Text:     locales.Search(cx),
+				Icon:     lucide.Search,
+				Shortcut: "mod+k",
+				Variant:  ui.SidebarButtonField,
+				OnPress:  func() { s.search.Set(true) },
+			},
+		},
+	}
+	colors := ui.ColorsOf(cx)
+	wsIcon := lucide.Globe
+	if s.client.local != nil {
+		wsIcon = lucide.Laptop
+	}
+	footerButtonStyle := func(selected bool) func() core.Style {
+		return func() core.Style {
+			st := core.Style{
+				Hover:        &core.Style{Background: ui.Alpha(colors.Text(), 0.06)},
+				FocusVisible: ui.FocusRing(cx, -2),
+			}
+			if selected {
+				st.Selected = &core.Style{Background: ui.Alpha(colors.Text(), 0.1)}
+			}
+			return st
+		}
+	}
+	workspaceButton := base.Button{
+		TestID:  "sidebar-workspace",
+		Label:   locales.SwitchWorkspace(cx),
+		OnPress: func(core.PressEvent) { s.switchWorkspace() },
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          8,
+			FlexGrow:     1,
+			FlexShrink:   core.Shrink(1),
+			MinWidth:     core.Pt(0),
+			MinHeight:    core.Pt(32),
+			Padding:      core.Symmetric(0, 8),
+			CornerRadius: 8,
+			Cursor:       core.CursorDefault,
+		},
+		StyleFunc: footerButtonStyle(false),
+		Children: []core.Node{
+			ui.Icon(wsIcon, 15, colors.Muted),
+			core.Text{
+				Content:   s.workspaceLabel(cx, false),
+				MaxLines:  1,
+				Style:     ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
+				StyleFunc: ui.Colored(colors.Text),
+			},
+			ui.Icon(lucide.ChevronsUpDown, 14, colors.Muted),
+		},
+	}
+	settingsButton := base.Button{
+		TestID:   "sidebar-settings",
+		Label:    locales.TabSettings(cx),
+		Selected: func() bool { return routeTab(active()) == 3 },
+		OnPress:  func(core.PressEvent) { s.open(nativeRoute{kind: routeSettingsIndex}) },
+		Style: core.Style{
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Width:          core.Pt(32),
+			Height:         core.Pt(32),
+			FlexShrink:     core.NoShrink,
+			CornerRadius:   8,
+			Cursor:         core.CursorDefault,
+		},
+		StyleFunc: footerButtonStyle(true),
+		Children:  []core.Node{ui.Icon(lucide.Settings, 16, colors.Muted)},
+	}
 	return ui.SidebarShell{Variant: ui.SidebarShellPlain, TestID: "desktop-shell", Open: open.Get, OnOpenChange: setOpen,
 		Width: width.Get, OnWidthChange: func(next core.Points) {
 			width.Set(next)
 			_ = storage.SetItem(sidebarWidthKey, strconv.FormatFloat(float64(next), 'f', -1, 64))
 		}, DefaultWidth: 240, MinWidth: 180, MaxWidth: 360,
-		Sidebar: []core.Node{side, footerNav}, SidebarActions: []core.Node{
-			ui.SidebarButton{Text: locales.Search(cx), Icon: lucide.Search, Shortcut: "mod+k", OnPress: func() { s.search.Set(true) }},
-		}, SidebarFooter: []core.Node{core.Text{Content: s.workspaceLabel(cx, false), Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}),
-			MaxLines: 1, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, ui.SidebarButton{Text: locales.SwitchWorkspace(cx), OnPress: s.switchWorkspace}},
+		Sidebar: []core.Node{searchRow, side}, SidebarFooter: []core.Node{workspaceButton, settingsButton},
 		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
 			return s.chatHeading(cx, r, func() string { return s.title(cx, r) })

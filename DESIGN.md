@@ -108,9 +108,9 @@ sets the order of the shell and workspace changes.
 - **Bot identity.** Web and native use the same mascot for each Bot ID. The
   default Bot uses the Dex teapot. Show the avatar beside Bot names in the
   sidebar, Bots list, Chat header, Board rows, and Task Detail.
-- **Desktop sidebar.** Put Board and its attention count first. Put Create Bot
-  in the Bots section title. Pin Integrations and Settings above the muted
-  workspace footer.
+- **Desktop sidebar.** Put Search at the top of the sidebar above Board and
+  Integrations. Put Create Bot in the Bots section title. Anchor Settings and
+  workspace switching in one compact footer row.
 - **Chat.** Use one shell header with Sessions, Artifacts, and Bot settings.
   Put the model and thinking controls beside attachments in the composer.
   Use the same Web transcript and composer in the browser and the canvas.

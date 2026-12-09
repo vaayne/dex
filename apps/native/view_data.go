@@ -151,6 +151,20 @@ func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled 
 		if disabled == nil || !disabled() {
 			open.Set(next)
 		}
+	}, StyleFunc: func() core.Style {
+		if !ui.Touch(cx) {
+			return core.Style{}
+		}
+		env := cx.Env()
+		kb := env.KeyboardHeight()
+		if kb <= 0 {
+			return core.Style{}
+		}
+		safe := env.SafeArea()
+		return core.Style{
+			MaxHeight: core.Pt(max(core.Points(200), env.Window().Height-safe.Top-12)),
+			Padding:   core.Edges{Bottom: max(core.Points(0), kb-safe.Bottom)},
+		}
 	}, Children: children,
 		Footer: append([]core.Node{ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, Disabled: disabled, OnPress: func() { open.Set(false) }}}, actions...),
 	}
