@@ -1,7 +1,7 @@
 // Tool arguments arrive as JSON values of any type.
 /* eslint-disable anti-slop/no-runtime-typeof */
-import type { Item, ToolItem } from "../api/generated/types.gen";
-import { artifactVersionUrl } from "./native-host";
+import type { Item, TaskEntry, ToolItem } from "../api/generated/types.gen";
+import { artifactVersionUrl, artifactVersionUrlsIn } from "./native-host";
 import { isSystemInput, isTurnStart, type SystemInput } from "./session-state";
 import { shellExplorationIntent } from "./shell-command";
 
@@ -224,6 +224,26 @@ export function versionRef(tool: ToolItem): VersionRef | undefined {
     url: match[0],
     name: typeof name === "string" && name ? name : "Artifact",
   };
+}
+
+/**
+ * The deliverables of a Task: the highest Version of each Artifact that an artifact entry names by
+ * its Version URL. The newest entry comes first. The name is a placeholder for the caller to fill.
+ */
+export function taskDeliverables(entries: TaskEntry[]): VersionRef[] {
+  const found = new Map<string, VersionRef>();
+
+  for (const entry of [...entries].filter((e) => e.kind === "artifact").sort((a, b) => b.seq - a.seq)) {
+    for (const match of entry.content.matchAll(artifactVersionUrlsIn())) {
+      const id = match[1]!;
+      const version = Number(match[2]);
+
+      if (version > (found.get(id)?.version ?? 0))
+        found.set(id, { id, version, url: match[0], name: "Artifact" });
+    }
+  }
+
+  return [...found.values()];
 }
 
 function nativeAction(tool: ToolItem) {

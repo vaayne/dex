@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ExternalLink,
+  FileText,
   GitBranch,
   Link2,
   ListTree,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   getTaskOptions,
+  listArtifactVersionsOptions,
   listBotsOptions,
   listTaskExecutionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -52,6 +54,8 @@ import { Failure, Loading } from "../components/feedback";
 import { Field, Select } from "../components/form";
 import { MarkdownBody } from "../components/markdown-body";
 import { FramedPage, HeaderBreadcrumb } from "../components/page";
+import { VersionCard } from "../components/bot/version-card";
+import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
@@ -624,8 +628,9 @@ function TaskContextCards({
 
   const hasRuns = detail.sessions.length > 0 || externalRuns.length > 0;
   const hasLinks = detail.links.length > 0;
+  const deliverables = taskDeliverables(detail.entries);
 
-  if (!hasHierarchy && !hasRuns && !hasLinks) return null;
+  if (!hasHierarchy && !hasRuns && !hasLinks && deliverables.length === 0) return null;
 
   const doneSubtasks = detail.subtasks.filter((subtask) => subtask.status === "done").length;
 
@@ -815,6 +820,19 @@ function TaskContextCards({
         </div>
       ) : null}
 
+      {deliverables.length > 0 ? (
+        <section aria-label="Deliverables" className="rounded-lg border border-border bg-card p-3.5 text-sm">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <FileText className="size-3.5" aria-hidden />
+            <span>Deliverables</span>
+            <span className="font-mono">{deliverables.length}</span>
+          </div>
+          {deliverables.map((deliverable) => (
+            <DeliverableCard key={deliverable.id} deliverable={deliverable} />
+          ))}
+        </section>
+      ) : null}
+
       {hasLinks ? (
         <section aria-label="Links" className="rounded-lg border border-border bg-card p-3.5 text-sm">
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -833,6 +851,14 @@ function TaskContextCards({
       ) : null}
     </div>
   );
+}
+
+/** The card shows the current name of the Artifact once its Versions load. */
+function DeliverableCard({ deliverable }: { deliverable: VersionRef }) {
+  const history = useQuery(listArtifactVersionsOptions({ path: { artifactId: deliverable.id } }));
+  const name = history.data?.artifact.name ?? deliverable.name;
+
+  return <VersionCard version={{ ...deliverable, name }} />;
 }
 
 function TaskInlineLink({ task }: { task: TaskRef }) {

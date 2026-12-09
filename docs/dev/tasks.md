@@ -56,6 +56,13 @@ omit tombstones and the entries they retract. The server has no tombstone
 write API. Generic posts accept only `note` and `artifact`. Dedicated
 mutations write lifecycle, execution, and Source entries.
 
+Task Detail shows **Deliverables**. Web derives them from the entries. It finds
+each Artifact Version URL (`/api/artifacts/{id}/versions/{n}`) in the content of
+`artifact` entries and keeps the highest Version of each Artifact. The newest
+entry comes first. Web stores no extra data and the API has no Deliverables
+field. A `task_post` call with kind `artifact` and the Version URL of
+`artifact_publish` adds one.
+
 The Owner lists and creates Tasks at `/api/tasks`. Detail and write paths
 accept a key or UUID. Archiving a Bot hides its assigned Tasks from Board
 without deleting them. The Owner list and detail return all matching Tasks and

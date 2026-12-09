@@ -212,6 +212,8 @@ const (
 	textArtifactName
 	textDeleteArtifact
 	textDeleteArtifactConfirm
+	textAllBots
+	textArtifactVersions
 	numTexts
 )
 
@@ -367,6 +369,8 @@ var keyOfText = [numTexts]string{
 	"artifactName",
 	"deleteArtifact",
 	"deleteArtifactConfirm",
+	"allBots",
+	"artifactVersions",
 }
 
 // textsEn are the messages without arguments in en.
@@ -519,7 +523,9 @@ var textsEn = i18n.NewTexts(""+
 	"Rename artifact"+
 	"Artifact name"+
 	"Delete artifact"+
-	"Delete this artifact and all its versions?",
+	"Delete this artifact and all its versions?"+
+	"All bots"+
+	"Versions",
 	[]uint16{
 		3,
 		4,
@@ -670,6 +676,8 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		15,
 		42,
+		8,
+		8,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1848,3 +1856,17 @@ func DeleteArtifactConfirm(cx *core.Scope) string { return For(cx).DeleteArtifac
 
 // DeleteArtifactConfirm is the package's DeleteArtifactConfirm in the language of msgs.
 func (msgs Messages) DeleteArtifactConfirm() string { return msgs.text(textDeleteArtifactConfirm) }
+
+// AllBots says "All bots"
+// in the language the app shows under cx.
+func AllBots(cx *core.Scope) string { return For(cx).AllBots() }
+
+// AllBots is the package's AllBots in the language of msgs.
+func (msgs Messages) AllBots() string { return msgs.text(textAllBots) }
+
+// ArtifactVersions says "Versions"
+// in the language the app shows under cx.
+func ArtifactVersions(cx *core.Scope) string { return For(cx).ArtifactVersions() }
+
+// ArtifactVersions is the package's ArtifactVersions in the language of msgs.
+func (msgs Messages) ArtifactVersions() string { return msgs.text(textArtifactVersions) }

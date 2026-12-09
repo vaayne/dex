@@ -150,3 +150,5 @@ renameArtifact: Rename artifact
 artifactName: Artifact name
 deleteArtifact: Delete artifact
 deleteArtifactConfirm: Delete this artifact and all its versions?
+allBots: All bots
+artifactVersions: Versions
