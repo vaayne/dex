@@ -1,6 +1,7 @@
 // Tool arguments arrive as JSON values of any type.
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { Item, ToolItem } from "../api/generated/types.gen";
+import { artifactVersionUrl } from "./native-host";
 import { isSystemInput, isTurnStart, type SystemInput } from "./session-state";
 import { shellExplorationIntent } from "./shell-command";
 
@@ -170,6 +171,9 @@ const nativeActions = new Map<string, Action>([
     "channel_request_change",
     ["Requesting channel change", "Requested channel change", "request channel change", "operation", "bot"],
   ],
+  ["artifact_publish", ["Publishing artifact", "Published artifact", "publish artifact", "path"]],
+  ["artifact_list", ["Listing artifacts", "Listed artifacts", "list artifacts"]],
+  ["artifact_get", ["Reading artifact", "Read artifact", "read artifact", "id"]],
   ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
 ]);
 
@@ -183,6 +187,44 @@ const nativeOnlyActions = new Set([
   "automation_report",
   "memory_source_read",
 ]);
+
+/** A published Artifact Version that a tool call returned. */
+export type VersionRef = { id: string; version: number; url: string; name: string };
+
+/**
+ * The Version that a finished artifact_publish or notify_user call published, or undefined. The
+ * output is JSON, maybe after a prefix or inside a fence, so parse from the first "{" to the last "}".
+ */
+export function versionRef(tool: ToolItem): VersionRef | undefined {
+  if (tool.status !== "done") return undefined;
+
+  const publish = tool.name === "artifact_publish";
+
+  if (!publish && !(tool.name === "notify_user" && !isAcpTool(tool))) return undefined;
+
+  // The JSON is untrusted, so every use checks the type at run time.
+  let data: { url?: unknown; name?: unknown; artifact?: { url?: unknown } | null } | null;
+
+  try {
+    data = JSON.parse(tool.output.slice(tool.output.indexOf("{"), tool.output.lastIndexOf("}") + 1));
+  } catch {
+    return undefined;
+  }
+
+  const url = publish ? data?.url : data?.artifact?.url;
+  const match = typeof url === "string" ? artifactVersionUrl.exec(url) : null;
+
+  if (!match) return undefined;
+
+  const name = publish ? data?.name : compactPath(arg(tool, "path"));
+
+  return {
+    id: match[1]!,
+    version: Number(match[2]),
+    url: match[0],
+    name: typeof name === "string" && name ? name : "Artifact",
+  };
+}
 
 function nativeAction(tool: ToolItem) {
   return isAcpTool(tool) && nativeOnlyActions.has(tool.name) ? undefined : nativeActions.get(tool.name);

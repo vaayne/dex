@@ -69,10 +69,32 @@ Every byte response sets `X-Content-Type-Options: nosniff` and
 The sandbox gives the page an opaque origin, and `connect-src 'none'` blocks
 fetch, XHR, and WebSocket calls from the page to the Dex API. It does not block
 scripts, styles, or images from other origins.
-Only detected PNG, JPEG, GIF, and WebP bytes are inline; other files download.
-Markdown is rendered as text by the client. HTML and SVG never run inline.
-The Web dialog uses the Artifact ID for selection. The control stream
-invalidates the list after changes.
+Detected PNG, JPEG, GIF, and WebP bytes are inline. Files with the stored
+extension `.html`, `.htm`, or `.svg` are also inline, as `text/html` and
+`image/svg+xml`. Other files download. The sandbox header above is the
+protection for HTML and SVG. Markdown is rendered as text by the client.
+Limit: an HTML Artifact in a new tab shows under the Dex URL. Its script
+cannot read Dex data, but it can draw a fake form and send typed text out
+through an image request. To remove this risk, serve Artifact bytes from a
+separate origin.
+
+The Web Artifacts panel lists one scope at a time: This session, This bot
+(default), or All bots. The All bots rows show the Bot name. A selected Artifact
+shows its Versions, newest first, with time, Bot, and a link to the Session. The
+selected Version drives the preview, Download, Quick Look, Reveal in Finder, and
+Continue editing. The preview shows Markdown, images (including SVG, in `<img>`),
+and the first 256 KiB of `.txt`, `.json`, `.csv`, `.log`, `.yaml`, and `.yml`
+files. Web shows HTML in `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">`.
+Native hosts never frame Artifact HTML and show "Save this file to open it".
+The reason: a native host injects its bridge into frames (Android `dexLocal`
+needs no token), and the CSP sandbox does not remove an injected object. The
+panel uses the Artifact ID for selection. The control stream invalidates the
+list after changes.
+
+The transcript shows one compact card for each Version that an
+`artifact_publish` or native `notify_user` call returned. The card has the file
+name, `v{n}`, and an Open link. It stays visible when the step run is folded and
+in a silent System Turn.
 
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
 For each flat file it stages a full Artifact with the file as Version 1, the Bot

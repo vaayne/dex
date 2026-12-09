@@ -9,7 +9,7 @@ const queries = new Map([
   ["sessions", ["listSessions", "getSession"]],
   ["board", ["getBoardAttention", "listHeldEvents", "listTasks", "getTask", "listTaskExecutions"]],
   ["automations", ["listAutomationResults", "listAutomations", "listAutomationRuns"]],
-  ["artifacts", ["listArtifacts"]],
+  ["artifacts", ["listArtifacts", "listArtifactVersions"]],
 ]);
 
 async function invalidateTopics(client: QueryClient, dirty: Iterable<string>) {

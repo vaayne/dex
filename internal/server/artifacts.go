@@ -7,7 +7,9 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/artifact"
@@ -17,6 +19,12 @@ import (
 // cannot call this API with fetch, XHR, or WebSocket. It does not depend on the session cookie.
 // It does not block scripts, styles, or images from other origins.
 const artifactCSP = "sandbox allow-scripts; connect-src 'none'; form-action 'none'"
+
+var inlineByExtension = map[string]string{
+	".html": "text/html; charset=utf-8",
+	".htm":  "text/html; charset=utf-8",
+	".svg":  "image/svg+xml",
+}
 
 func artifactModel(a artifact.Artifact) api.Artifact {
 	v := a.Latest()
@@ -93,8 +101,9 @@ func (h *handler) GetArtifactVersion(_ context.Context, req api.GetArtifactVersi
 	return api.GetArtifactVersion200AsteriskResponse{ArtifactBytesAsteriskResponse: body}, err
 }
 
-// artifactBytes describes one Version for a response. Only safe raster images are inline. The
-// content type comes from the bytes, as a browser detects it.
+// artifactBytes describes one Version for a response. Safe raster images are inline, with the type
+// that a browser detects from the bytes. HTML and SVG are inline by the stored file extension. The
+// CSP sandbox and nosniff headers on every response keep their scripts from the Dex API.
 func artifactBytes(v artifact.Version, f *os.File) (api.ArtifactBytesAsteriskResponse, error) {
 	head := make([]byte, 512)
 	n, err := f.ReadAt(head, 0)
@@ -105,6 +114,8 @@ func artifactBytes(v artifact.Version, f *os.File) (api.ArtifactBytesAsteriskRes
 	contentType, disposition := "application/octet-stream", "attachment"
 	if detected := http.DetectContentType(head[:n]); slices.Contains(inlineTypes, detected) {
 		contentType, disposition = detected, "inline"
+	} else if t, ok := inlineByExtension[strings.ToLower(filepath.Ext(v.FileName))]; ok {
+		contentType, disposition = t, "inline"
 	}
 	disposition = mime.FormatMediaType(disposition, map[string]string{"filename": v.FileName})
 	nosniff, csp := "nosniff", artifactCSP
