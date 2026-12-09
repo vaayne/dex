@@ -23,8 +23,8 @@ commits it. Dex builds a new Artifact or Version in `.staging/` in the same
 root and commits it with one rename, so a stop leaves no partial Version.
 Startup removes only `.staging/`. Unknown entries in `artifacts/` stay in place
 and do not appear in the list. A missing directory is an empty store. Opening one
-Version reads only that Version. List and lookup scan `*/*/meta.json`. If the scan
-is slow at tens of thousands of Versions, add a read-only index. The directory
+Version reads only that Version. List, lookup, and old links scan `*/*/meta.json`.
+If the scan is slow at tens of thousands of Versions, add a read-only index. The directory
 stays the source of truth. Deleting or archiving a Bot keeps its Artifacts.
 
 Three tools use Artifacts. They are available to Main, Web, Child, and

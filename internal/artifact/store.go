@@ -257,12 +257,17 @@ func (s *Service) List(f Filter) ([]Artifact, error) {
 	}
 	for i := range out {
 		var rec record
-		if err := readJSON(s.root, path.Join(out[i].ID, "artifact.json"), &rec); err != nil {
+		// List does not take the mutex, so a Delete can remove an entry after the scan.
+		err := readJSON(s.root, path.Join(out[i].ID, "artifact.json"), &rec)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
 		out[i].Name = rec.Name
 	}
-	return out, nil
+	return slices.DeleteFunc(out, func(a Artifact) bool { return a.Name == "" }), nil
 }
 
 // Get returns one Artifact with all its Versions.

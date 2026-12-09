@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"time"
@@ -75,7 +76,13 @@ func (s *Service) commit(id string, rec record, v Version, data []byte) error {
 			return err
 		}
 	}
-	if err := s.root.WriteFile(path.Join(dir, "file", v.FileName), data, 0o600); err != nil {
+	// Sync the bytes before the rename. The upgrade removes the only other copy after the commit.
+	f, err := s.root.OpenFile(path.Join(dir, "file", v.FileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	if err := s.writeJSON(path.Join(dir, "meta.json"), v); err != nil {
