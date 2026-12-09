@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -88,6 +90,65 @@ func TestUserOpensArtifactsForTheActiveBotAfterSwitching(t *testing.T) {
 	}
 }
 
+func TestUserSavesAnEarlierArtifactVersionFromTheVersionList(t *testing.T) {
+	t.Parallel()
+	const name = "plan.txt"
+	dir := t.TempDir()
+	// Given an Artifact with two Versions.
+	id, _ := writeVersionNote(t, dir, "default", name)
+	writeNoteVersion(t, dir, id, 2, "default", name, "second")
+	dex := startNativeDexInDir(t, "", dir)
+	var savedV1 atomic.Bool
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/versions/1") {
+			savedV1.Store(true)
+		}
+		dex.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	app := desktopTestWorkspace(t, &workspaceClient{origin: remote.URL})
+	dest := filepath.Join(t.TempDir(), name)
+	app.SaveFile = func(nsgotest.FileSave) string { return dest }
+	app.WaitFor("role:button Artifacts", 10*time.Second)
+	app.Press("role:button Artifacts")
+	app.WaitFor("text:"+name, 15*time.Second)
+	// When the user opens the Versions of the Artifact.
+	app.Press("role:button " + name)
+	app.Press("role:menuitem Versions")
+	app.WaitFor("text:v2 ·", 10*time.Second)
+	// Then the newest Version is first, and Save downloads the older one.
+	app.Press("role:button Save >> nth=1")
+	app.WaitUntil(10*time.Second, func() bool { data, err := os.ReadFile(dest); return err == nil && string(data) == name })
+	if !savedV1.Load() {
+		t.Fatal("Save did not request /versions/1")
+	}
+}
+
+func TestUserSeesArtifactsOfAnotherBotWithAllBots(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	dex := startNativeDexInDir(t, "", dir)
+	remote := httptest.NewServer(dex.Handler())
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	client := &workspaceClient{origin: remote.URL}
+	var other api.Bot
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots", api.CreateBotInput{Name: "Workshop"}, &other); err != nil {
+		t.Fatal(err)
+	}
+	writeVersionNote(t, dir, "default", "mine.txt")
+	writeVersionNote(t, dir, other.ID, "theirs.txt")
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor("role:button Artifacts", 10*time.Second)
+	app.Press("role:button Artifacts")
+	app.WaitFor("text:mine.txt", 10*time.Second)
+	if app.Exists("text:theirs.txt") {
+		t.Fatal("the default scope shows another Bot's Artifact")
+	}
+	app.Press("role:switch All bots")
+	app.WaitFor("text:theirs.txt", 10*time.Second)
+	app.WaitFor("text:· Workshop", 10*time.Second)
+}
+
 // writeLegacyNote writes a file in the flat artifacts directory of a Bot before Dex starts.
 func writeLegacyNote(t *testing.T, dir, bot, name, contents string) {
 	t.Helper()
@@ -104,20 +165,28 @@ func writeLegacyNote(t *testing.T, dir, bot, name, contents string) {
 func writeVersionNote(t *testing.T, dir, bot, name string) (id, path string) {
 	t.Helper()
 	id = uuid.NewV7().String()
-	root := filepath.Join(dir, "artifacts", id)
-	path = filepath.Join(root, "1", "file", name)
+	if err := os.MkdirAll(filepath.Join(dir, "artifacts", id), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "artifacts", id, "artifact.json"), []byte(`{"name":`+strconv.Quote(name)+`}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return id, writeNoteVersion(t, dir, id, 1, bot, name, name)
+}
+
+// writeNoteVersion writes one Version of an Artifact and returns the path of its file.
+func writeNoteVersion(t *testing.T, dir, id string, version int, bot, name, body string) string {
+	t.Helper()
+	root := filepath.Join(dir, "artifacts", id, strconv.Itoa(version))
+	path := filepath.Join(root, "file", name)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	meta := `{"fileName":` + strconv.Quote(name) + `,"size":1,"botId":` + strconv.Quote(bot) + `,"createdAt":"2026-01-02T03:04:05Z"}`
-	for file, body := range map[string]string{
-		filepath.Join(root, "artifact.json"):  `{"name":` + strconv.Quote(name) + `}`,
-		filepath.Join(root, "1", "meta.json"): meta,
-		path:                                  name,
-	} {
-		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+	meta := `{"fileName":` + strconv.Quote(name) + `,"size":` + strconv.Itoa(len(body)) + `,"botId":` + strconv.Quote(bot) + `,"createdAt":"2026-01-0` + strconv.Itoa(version) + `T03:04:05Z"}`
+	for file, content := range map[string]string{filepath.Join(root, "meta.json"): meta, path: body} {
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return id, path
+	return path
 }
