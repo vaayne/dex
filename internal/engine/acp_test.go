@@ -249,6 +249,7 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 		{ID: "agy", Title: "MCP Tool call_tool", Kind: "execute", Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
 			"Arguments": map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Agy work"}}}},
 		{ID: "agy-other", Title: "MCP Tool session_new", Input: map[string]any{"ServerName": "notes", "ToolName": "session_new"}},
+		{ID: "bash-input", Name: "Bash", Title: "Run", Input: map[string]any{"ServerName": "dex", "ToolName": "session_new"}},
 		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
 		{ID: "bash", Name: "Bash", Title: "mcp__dex__session_new"},
 	} {
@@ -263,7 +264,7 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	for _, item := range items {
 		names = append(names, item.Name)
 	}
-	if want := []string{"session_new", "session_new", "session_new", "ACP: MCP Tool session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
+	if want := []string{"session_new", "session_new", "session_new", "ACP: MCP Tool session_new", "ACP: Run", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
 	}
 	if args := items[0].Args; len(args) != 4 || args["message"] != "Child work" || args["kind"] != "execute" || args["path"] != "note.txt" || args["line"] != int64(2) {
@@ -586,7 +587,7 @@ func TestUserControlsAcpOneTimePermissions(t *testing.T) {
 	}{
 		{name: "off", prompt: "allow-once", option: "decline"},
 		{name: "on", prompt: "allow-once", enabled: true, option: "first-grant"},
-		{name: "only an always option", prompt: "no-allow-once", enabled: true, option: "permanent"},
+		{name: "no one-time option", prompt: "no-allow-once", enabled: true, option: "decline"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

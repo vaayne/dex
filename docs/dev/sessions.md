@@ -406,10 +406,10 @@ card also shows the target tool. The CLI can persist its decision for the
 `call_tool` wrapper. Its option labels show whether the decision applies once
 or persists. Dex sends the selected
 option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
-Dex selects the first `allow_once` option, else the first `allow_always`
-option. If neither is available, Dex cancels the request. Child sessions always
-use auto-approval because they cannot ask the Owner. Auto-approval can let the
-CLI run commands and edit files without asking. It does not change Dex Owner
+Dex selects the first `allow_once` option. If none is available, Dex cancels
+the request. A child of Main or of a Web Session always uses auto-approval: it
+cannot ask the Owner, and only the Owner writes to its parent. Auto-approval can
+let the CLI run commands and edit files without asking. It does not change Dex Owner
 approvals for MCP tool calls.
 
 The pending request is held in memory. Stop, request cancellation, disconnect,

@@ -375,8 +375,16 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			turn.report = acpBindingReport(binding)
 		}
 	}
-	// A child Session cannot ask the Owner. Its parent delegated the work, so the CLI may act without asking.
-	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0 || conv.ParentID.Valid
+	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
+	if conv.ParentID.Valid && !pin.AutoApprove {
+		// A child cannot ask the Owner. When only the Owner writes to its parent (Main or a Web
+		// Session), the Owner delegated the work, so the CLI may act without asking.
+		parent, err := s.q.GetSession(ctx, conv.ParentID.Int64)
+		if err != nil {
+			return turn, err
+		}
+		pin.AutoApprove = Writable(parent.ChannelKey)
+	}
 	pin.RunnerID = target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions

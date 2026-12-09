@@ -251,12 +251,10 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 	}, true
 }
 
-// pick selects the first option of the first kind present, or cancels.
-func (r acpInteractionRequest) pick(kinds ...string) AcpInteractionAnswer {
-	for _, kind := range kinds {
-		if i := slices.IndexFunc(r.Options, func(opt AcpPermission) bool { return opt.Kind == kind && opt.ID != "" }); i >= 0 {
-			return AcpInteractionAnswer{Action: "select", OptionID: r.Options[i].ID}
-		}
+// pick selects the first option of this kind, or cancels.
+func (r acpInteractionRequest) pick(kind string) AcpInteractionAnswer {
+	if i := slices.IndexFunc(r.Options, func(opt AcpPermission) bool { return opt.Kind == kind && opt.ID != "" }); i >= 0 {
+		return AcpInteractionAnswer{Action: "select", OptionID: r.Options[i].ID}
 	}
 	return AcpInteractionAnswer{Action: "cancel"}
 }
@@ -309,7 +307,7 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alrea
 	answer := AcpInteractionAnswer{Action: "cancel"}
 	if valid && available {
 		if p.autoApprove {
-			answer = req.pick("allow_once", "allow_always")
+			answer = req.pick("allow_once")
 		} else if live && len(id) <= 4096 {
 			if interaction, ok := req.permission(p.interactions.cli, p.tools); ok {
 				p.startInteraction(p.interactions.promptCtx, id, interaction)
