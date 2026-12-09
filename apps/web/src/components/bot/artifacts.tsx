@@ -120,7 +120,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
     queryKey: ["artifact-content", url],
     enabled: markdown || text,
     queryFn: async () => {
-      const response = await fetch(url, { headers: { Range: `bytes=0-${textLimit - 1}` } });
+      const response = await fetch(url);
 
       if (!response.ok) throw new Error("Could not load file");
 
