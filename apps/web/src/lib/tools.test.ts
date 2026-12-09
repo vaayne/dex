@@ -8,6 +8,7 @@ import {
   toolCategory,
   toolDisplayName,
   toolKind,
+  versionRef,
 } from "./tools";
 
 const base: ToolItem = { kind: "tool", id: "t", name: "read", args: {}, output: "Output", status: "done" };
@@ -235,4 +236,49 @@ test("a closed summary counts fixed categories in first-use order and counts fai
     text: "Explored 1 file, 1 search, edited 2 files, ran 2 commands, started 2 processes, ran 4 tools · 4 failed",
     failedId: "failed-0",
   });
+});
+
+const artifactId = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+const versionUrl = `/api/artifacts/${artifactId}/versions/3`;
+
+test("versionRef reads a published Version from artifact_publish", () => {
+  const output = JSON.stringify({ id: artifactId, version: 3, name: "Report", size: 9, url: versionUrl });
+
+  expect(versionRef({ ...base, name: "artifact_publish", output })).toEqual({
+    id: artifactId,
+    version: 3,
+    url: versionUrl,
+    name: "Report",
+  });
+  // ACP may wrap the JSON in a fence.
+  expect(
+    versionRef({ ...base, name: "artifact_publish", id: "acp:1", output: "```json\n" + output + "\n```" })
+      ?.url,
+  ).toBe(versionUrl);
+});
+
+test("versionRef reads the artifact of a native notify_user call", () => {
+  const output = `Queued via Outbox: ${JSON.stringify({ id: 1, artifact: { id: artifactId, version: 3, url: versionUrl } })}`;
+  const tool = { ...base, name: "notify_user", args: { path: "out/report.pdf" }, output };
+
+  expect(versionRef(tool)).toEqual({ id: artifactId, version: 3, url: versionUrl, name: "report.pdf" });
+  expect(versionRef({ ...tool, id: "acp:1" })).toBeUndefined();
+  expect(versionRef({ ...tool, output: 'Queued via Outbox: {"id":1}' })).toBeUndefined();
+});
+
+test.each([
+  ["malformed output", "not json {"],
+  [
+    "a foreign URL",
+    JSON.stringify({ name: "x", url: "https://example.com/api/artifacts/" + artifactId + "/versions/1" }),
+  ],
+  ["a legacy URL", JSON.stringify({ name: "x", url: "/api/bots/default/artifacts/x.txt" })],
+])("versionRef ignores %s", (_, output) => {
+  expect(versionRef({ ...base, name: "artifact_publish", output })).toBeUndefined();
+});
+
+test("versionRef ignores a call that is not done", () => {
+  const output = JSON.stringify({ name: "x", url: versionUrl });
+
+  expect(versionRef({ ...base, name: "artifact_publish", output, status: "error" })).toBeUndefined();
 });

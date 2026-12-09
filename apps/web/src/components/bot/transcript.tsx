@@ -49,6 +49,7 @@ import {
   seconds,
   stepSummary,
   toolBundleCategory,
+  versionRef,
   type ContentBlock,
   type Step,
   type SystemBlock,
@@ -65,6 +66,7 @@ import {
 } from "../ui/dropdown-menu";
 import { Spinner } from "../feedback";
 import { ChildCard, DispatchLine, ResultLine } from "./thread";
+import { VersionCard } from "./version-card";
 import {
   childThreads,
   isCompletedResult,
@@ -495,6 +497,13 @@ export function Steps({
   }
 
   flushRun(active);
+
+  // The cards are outside SilentTrace and the folded summaries, so a deliverable always shows.
+  for (const step of steps) {
+    const ref = step.kind === "tool" ? versionRef(step) : undefined;
+
+    if (ref) rows.push(<VersionCard key={`artifact-${step.id}`} version={ref} />);
+  }
 
   return rows.length ? <div className={cn("flex w-full flex-col", silent && "gap-3")}>{rows}</div> : null;
 }

@@ -492,6 +492,35 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       )
       .toEqual({ left: 0, bottom: 844, width: 390 });
 
+    // The scope toggle keeps the file in "All bots", and a later Version adds a history row.
+    await artifacts.getByRole("button", "All bots", { exact: true }).click();
+    await expect(artifacts.getByRole("button", `${fileName} v1`)).toBeVisible();
+    await sendMessage({
+      client,
+      path,
+      body: {
+        id: crypto.randomUUID(),
+        text: `artifact_publish ${JSON.stringify({ path: fileName, artifactId })}`,
+      },
+      throwOnError: true,
+    });
+    await expect
+      .poll(async () => {
+        const { data } = await listArtifacts({ client, query: { botId: path.botId }, throwOnError: true });
+
+        return data.artifacts.find((item) => item.id === artifactId)?.version;
+      })
+      .toBe(2);
+    await artifacts.getByRole("button", "This bot", { exact: true }).click();
+    await artifacts.getByRole("button", `${fileName} v2`).click();
+    const downloadHref = () =>
+      browser.evaluate(() =>
+        [...document.querySelectorAll("a")].find((a) => a.textContent === "Download")?.getAttribute("href"),
+      );
+    await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/2`);
+    await artifacts.getByRole("button", "Version 1", { exact: true }).click();
+    await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/1`);
+
     await artifacts.getByRole("button", "Rename").click();
     const rename = screen.getByRole("dialog", "Rename artifact");
     await expect(rename).toBeVisible();

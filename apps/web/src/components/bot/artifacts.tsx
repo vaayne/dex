@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   createBotSession,
   deleteArtifact,
@@ -8,11 +8,21 @@ import {
   renameArtifact,
   setSessionProject,
 } from "../../api/generated/sdk.gen";
-import { listArtifactsOptions } from "../../api/generated/@tanstack/react-query.gen";
+import {
+  listArtifactsOptions,
+  listArtifactVersionsOptions,
+  listBotsOptions,
+} from "../../api/generated/@tanstack/react-query.gen";
 import type { Artifact } from "../../api/generated/types.gen";
 import { useBotId } from "../../lib/bot-scope";
 import { putSessionDraft } from "../../lib/session-draft";
-import { handoffNativeArtifactLink, isNativeMac, postNativeHost } from "../../lib/native-host";
+import {
+  handoffNativeArtifactLink,
+  isNativeMac,
+  isNativeWorkspace,
+  postNativeHost,
+} from "../../lib/native-host";
+import { sessionTime } from "../../lib/sessions";
 import { getWorkspaceInfo } from "../workspace-settings";
 import { Markdown } from "./transcript";
 import { Button } from "../ui/button";
@@ -21,9 +31,21 @@ import { Label } from "../ui/label";
 import { Modal } from "../dialog";
 import { Confirm } from "../confirm";
 import { Failure } from "../feedback";
+import { RadioSegments } from "../form";
 
-function reference(item: Artifact) {
-  return `Continue editing the artifact ${item.name} (ID ${item.id}, version ${item.version}). Copy it into your working directory with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`;
+type Scope = "session" | "bot" | "all";
+
+const scopes = [
+  { value: "session", label: "This session" },
+  { value: "bot", label: "This bot" },
+  { value: "all", label: "All bots" },
+] as const;
+
+// Only the first 256 KiB of a text file shows in the preview.
+const textLimit = 256 * 1024;
+
+function reference(item: Artifact, version: number) {
+  return `Continue editing the artifact ${item.name} (ID ${item.id}, version ${version}). Copy it into your working directory with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`;
 }
 
 /** The Artifacts dialog. The parent mounts it to open it. */
@@ -31,18 +53,33 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
   const botId = useBotId();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [scope, setScope] = useState<Scope>("bot");
   const [selectedId, setSelectedId] = useState<string>();
+  const [versionNumber, setVersionNumber] = useState<number>();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState(false);
 
   const list = useQuery({
-    ...listArtifactsOptions({ query: { botId } }),
+    ...listArtifactsOptions({
+      query: scope === "session" ? { botId, sessionId } : scope === "bot" ? { botId } : {},
+    }),
     // Files changed outside Dex have no stream hint. Fetch when the panel opens.
     staleTime: 0,
   });
 
   const selected = list.data?.artifacts.find((item) => item.id === selectedId);
+  const bots = useQuery(listBotsOptions());
+  const botName = (id: string) => bots.data?.bots.find((bot) => bot.id === id)?.name ?? id;
+
+  const history = useQuery({
+    ...listArtifactVersionsOptions({ path: { artifactId: selectedId ?? "" } }),
+    enabled: !!selectedId,
+    staleTime: 0,
+  });
+
+  // The API lists Versions oldest first. The panel shows the newest first.
+  const versions = history.data ? [...history.data.versions].reverse() : [];
   const path = (artifactId: string) => ({ artifactId });
   const refresh = () => queryClient.invalidateQueries({ queryKey: [{ _id: "listArtifacts" }] });
 
@@ -66,27 +103,33 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
     onError: () => void refresh(),
   });
 
+  // The selected Version drives every action. Until the history loads, the latest Version stands in.
+  const current = versions.find((v) => v.version === versionNumber) ?? versions[0];
+  const version = current?.version ?? selected?.version ?? 0;
   // The Version URL always opens the same bytes, also after a rename or a later Version.
-  const url = selected?.url ?? "";
+  const url = current?.url ?? selected?.url ?? "";
+  const fileName = current?.fileName ?? selected?.fileName ?? "";
 
   const localMac = isNativeMac() && getWorkspaceInfo()?.isLocal;
-  const markdown = !!selected && /\.(md|mdown|markdown)$/i.test(selected.fileName);
-  const image = !!selected && /\.(png|jpe?g|gif|webp)$/i.test(selected.fileName);
+  const markdown = !!selected && /\.(md|mdown|markdown)$/i.test(fileName);
+  const image = !!selected && /\.(png|jpe?g|gif|webp|svg)$/i.test(fileName);
+  const text = !!selected && /\.(txt|json|csv|log|ya?ml)$/i.test(fileName);
+  const html = !!selected && /\.html?$/i.test(fileName);
 
   const content = useQuery({
     queryKey: ["artifact-content", url],
-    enabled: markdown,
+    enabled: markdown || text,
     queryFn: async () => {
-      const response = await fetch(url);
+      const response = await fetch(url, { headers: { Range: `bytes=0-${textLimit - 1}` } });
 
       if (!response.ok) throw new Error("Could not load file");
 
-      return response.text();
+      return (await response.text()).slice(0, textLimit);
     },
   });
 
   const continuation = useMutation({
-    mutationFn: async (item: Artifact) => {
+    mutationFn: async ({ item, number }: { item: Artifact; number: number }) => {
       const source = await getSession({
         path: { botId, sessionId },
         throwOnError: true,
@@ -104,7 +147,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
         });
       }
 
-      putSessionDraft(botId, target.id, reference(item));
+      putSessionDraft(botId, target.id, reference(item, number));
       onClose();
 
       if (target.main) await navigate({ to: "/b/$botId", params: { botId } });
@@ -115,7 +158,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
   return (
     <Modal
       title="Artifacts"
-      description="Files that this bot handed over. All sessions in this bot show the same list. Each publish adds a version."
+      description="Files that bots handed over. Choose a scope to list them. Each publish adds a version."
       onClose={onClose}
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -123,6 +166,17 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
         </Button>
       }
     >
+      <RadioSegments
+        label="Artifact scope"
+        options={scopes}
+        value={scope}
+        onChange={(next) => {
+          setScope(next);
+          setSelectedId(undefined);
+          setVersionNumber(undefined);
+          setEditing(false);
+        }}
+      />
       {list.isPending ? (
         <p>Loading artifacts…</p>
       ) : list.isError ? (
@@ -138,11 +192,13 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
               className="h-auto justify-start whitespace-normal text-left [overflow-wrap:anywhere]"
               onClick={() => {
                 setSelectedId(item.id);
+                setVersionNumber(undefined);
                 setEditing(false);
                 continuation.reset();
               }}
             >
               {item.name} <span className="text-muted-foreground">v{item.version}</span>
+              {scope === "all" ? <span className="text-muted-foreground"> {botName(item.botId)}</span> : null}
             </Button>
           ))}
         </div>
@@ -154,7 +210,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
             <a
               className="text-sm text-primary underline"
               href={url}
-              download={selected.fileName}
+              download={fileName}
               onClick={(event) => {
                 if (handoffNativeArtifactLink(url)) event.preventDefault();
               }}
@@ -170,7 +226,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
                     postNativeHost({
                       op: "quickLookArtifact",
                       artifactId: selected.id,
-                      version: selected.version,
+                      version,
                     })
                   }
                 >
@@ -183,7 +239,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
                     postNativeHost({
                       op: "revealArtifact",
                       artifactId: selected.id,
-                      version: selected.version,
+                      version,
                     })
                   }
                 >
@@ -195,7 +251,7 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
               size="xs"
               variant="secondary"
               disabled={continuation.isPending}
-              onClick={() => continuation.mutate(selected)}
+              onClick={() => continuation.mutate({ item: selected, number: version })}
             >
               Continue editing
             </Button>
@@ -221,19 +277,67 @@ export function Artifacts({ sessionId, onClose }: { sessionId: number; onClose: 
               Delete
             </Button>
           </div>
+          {versions.length > 1 ? (
+            <ul className="flex flex-col gap-1" aria-label="Version history">
+              {versions.map((entry) => (
+                <li key={entry.version} className="flex min-w-0 flex-wrap items-center gap-x-2">
+                  <Button
+                    size="xs"
+                    variant={entry.version === version ? "secondary" : "ghost"}
+                    aria-pressed={entry.version === version}
+                    aria-label={`Version ${entry.version}`}
+                    onClick={() => setVersionNumber(entry.version)}
+                  >
+                    v{entry.version}
+                  </Button>
+                  <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {sessionTime(Date.parse(entry.createdAt))} · {botName(entry.botId)}
+                  </span>
+                  {entry.sessionId ? (
+                    <Link
+                      className="text-xs text-primary underline"
+                      to="/b/$botId/s/$sessionId"
+                      params={{ botId: entry.botId, sessionId: String(entry.sessionId) }}
+                      onClick={onClose}
+                    >
+                      Session {entry.sessionId}
+                    </Link>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {continuation.isError ? <p role="alert">Could not open a writable session. Try again.</p> : null}
-          {markdown ? (
+          {markdown || text ? (
             content.isPending ? (
               <p>Loading file…</p>
             ) : content.isError ? (
               <p role="alert">Could not load file.</p>
-            ) : (
+            ) : markdown ? (
               <div className="max-h-96 overflow-auto text-sm">
                 <Markdown text={content.data} />
               </div>
+            ) : (
+              <pre className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {content.data}
+              </pre>
             )
           ) : image ? (
             <img className="max-h-96 max-w-full object-contain" src={url} alt={selected.name} />
+          ) : html ? (
+            // Native hosts inject the host bridge into every frame (Android dexLocal needs no token),
+            // so native never frames Artifact HTML. The server CSP sandbox is a second layer on Web.
+            isNativeWorkspace() ? (
+              <p className="text-sm text-muted-foreground">Save this file to open it.</p>
+            ) : (
+              <iframe
+                className="h-96 w-full rounded-md border bg-background"
+                title={selected.name}
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                src={url}
+              />
+            )
           ) : (
             <p className="text-sm text-muted-foreground">Download this file to open it.</p>
           )}

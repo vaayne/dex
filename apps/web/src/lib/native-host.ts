@@ -151,6 +151,10 @@ export function handoffNativeRoute(pathname: string, href: string): boolean {
   return true;
 }
 
+/** A Version URL: capture 1 is the Artifact ID and capture 2 is the Version number. */
+export const artifactVersionUrl =
+  /^\/api\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/versions\/([1-9]\d*)$/;
+
 /**
  * Hands an Artifact link to native Save. A Version URL names a fixed Version. A legacy URL names
  * the file that Dex upgraded; native downloads the same version 1 bytes through the legacy route.
@@ -158,10 +162,7 @@ export function handoffNativeRoute(pathname: string, href: string): boolean {
 export function handoffNativeArtifactLink(href: string): boolean {
   if (!isEmbeddedNativeWeb()) return false;
 
-  const version =
-    /^\/api\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/versions\/([1-9]\d*)$/.exec(
-      href,
-    );
+  const version = artifactVersionUrl.exec(href);
 
   if (version) {
     postNativeHost({
