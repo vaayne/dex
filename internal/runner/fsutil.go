@@ -97,11 +97,17 @@ func StageUpload(ctx context.Context, env durableenv.ExecutionEnv, localWorkspac
 
 // ReadWorkspaceFile reads up to maxBytes of a regular, non-symlink file confined inside the workspace of h.
 func ReadWorkspaceFile(ctx context.Context, h Handle, relPath string, maxBytes int64) ([]byte, error) {
+	return ReadFileIn(ctx, h, h.Workspace(), relPath, maxBytes)
+}
+
+// ReadFileIn is ReadWorkspaceFile for another working directory in the environment of h, such as
+// the project directory of an ACP Session.
+func ReadFileIn(ctx context.Context, h Handle, dir, relPath string, maxBytes int64) ([]byte, error) {
 	env, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {
 		return nil, err
 	}
-	return readWorkspaceFile(ctx, env, h.Workspace(), relPath, maxBytes)
+	return readWorkspaceFile(ctx, env, dir, relPath, maxBytes)
 }
 
 func readWorkspaceFile(ctx context.Context, env durableenv.ExecutionEnv, workspace, relPath string, maxBytes int64) ([]byte, error) {
