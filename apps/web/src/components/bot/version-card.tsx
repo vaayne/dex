@@ -2,7 +2,7 @@ import { FileText } from "lucide-react";
 import { handoffNativeArtifactLink } from "../../lib/native-host";
 import type { VersionRef } from "../../lib/tools";
 
-/** The deliverable that a tool call published. It stays visible when the step run is folded. */
+/** A published Artifact Version. It stays visible when the step run is folded. */
 export function VersionCard({ version }: { version: VersionRef }) {
   return (
     <section
