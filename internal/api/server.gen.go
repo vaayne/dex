@@ -3131,9 +3131,12 @@ type TimelineNotification struct {
 
 // ToolItem defines model for ToolItem.
 type ToolItem struct {
-	Args       map[string]interface{} `json:"args"`
-	DurationMs *int64                 `json:"durationMs,omitempty"`
-	EntryId    *int64                 `json:"entryId,omitempty"`
+	Args map[string]interface{} `json:"args"`
+
+	// CliKind The ACP kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
+	CliKind    *string `json:"cliKind,omitempty"`
+	DurationMs *int64  `json:"durationMs,omitempty"`
+	EntryId    *int64  `json:"entryId,omitempty"`
 
 	// Id The tool call ID.
 	Id     string       `json:"id"`

@@ -4684,6 +4684,12 @@ components:
         id: { type: string, description: The tool call ID. }
         entryId: { type: integer, format: int64 }
         name: { type: string }
+        cliKind:
+          type: string
+          description: >
+            The ACP kind, such as read or execute, of a tool that a CLI runs
+            itself. Then name is the CLI title. A Dex tool has no cliKind, also
+            when a CLI calls it.
         args:
           type: object
           additionalProperties: true

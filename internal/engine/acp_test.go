@@ -231,7 +231,7 @@ func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 		// The tool card keeps the initial title and input when the CLI updates its status.
 		response.finish(failure)
 		items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
-		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "ACP: Inspect project" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
+		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "Inspect project" || items[0].CLIKind != "read" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
 			t.Fatalf("turn %d: tool cards=%+v", i+1, items)
 		}
 	}
@@ -258,19 +258,19 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 		response.tool(1, AcpToolUpdate{ID: update.ID, Status: "completed", Output: new(`{"id":"7"}`)})
 	}
 	response.finish("")
-	// Then only the Dex call gets the name that the Web shows as a child card.
+	// Then each Dex call looks like a native call. Other calls keep the CLI title and get a CLI kind.
 	items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
 	var names []string
 	for _, item := range items {
-		names = append(names, item.Name)
+		names = append(names, item.Name+"|"+item.CLIKind)
 	}
-	if want := []string{"session_new", "session_new", "session_new", "ACP: MCP Tool session_new", "ACP: Run", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
+	if want := []string{"session_new|", "session_new|", "session_new|", "MCP Tool session_new|other", "Run|other", "notes: session_new|other", "mcp__dex__session_new|other"}; !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
 	}
-	if args := items[0].Args; len(args) != 4 || args["message"] != "Child work" || args["kind"] != "execute" || args["path"] != "note.txt" || args["line"] != int64(2) {
+	if args := items[0].Args; len(args) != 1 || args["message"] != "Child work" {
 		t.Fatalf("unexpected tool card arguments: %+v", args)
 	}
-	if args := items[2].Args; len(args) != 2 || args["message"] != "Agy work" {
+	if args := items[2].Args; len(args) != 1 || args["message"] != "Agy work" {
 		t.Fatalf("unexpected Antigravity tool card arguments: %+v", args)
 	}
 }

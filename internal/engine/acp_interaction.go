@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
@@ -71,7 +72,7 @@ type acpPermissionToolCall struct {
 
 type acpPermissionToolState struct {
 	Title, Name, Kind string
-	innerTool         string
+	dexTool           string
 	inputDetail       string
 	locations         jsontext.Value
 	needsTarget       bool
@@ -84,17 +85,15 @@ func (t *acpPermissionToolState) merge(update acpPermissionToolCall) {
 	// An explicit null or empty value clears the old field. An omitted field keeps it.
 	if len(update.RawInput) != 0 {
 		raw := update.RawInput
-		t.innerTool = ""
-		if t.Name == acpDexToolPrefix+"call_tool" {
-			var input struct {
-				Name      string         `json:"name"`
-				Arguments jsontext.Value `json:"arguments"`
-			}
-			err := json.Unmarshal(raw, &input)
-			raw = nil
-			if err == nil {
-				t.innerTool = acpPrefix(input.Name, 1024)
-				raw = input.Arguments
+		t.dexTool = ""
+		// Only a dex MCP call needs a full decode. Other inputs can be large write bodies.
+		if strings.HasPrefix(t.Name, acpDexToolPrefix) || t.Name == "" && bytes.Contains(raw, []byte(`"ServerName"`)) {
+			var input any
+			if json.Unmarshal(raw, &input) == nil {
+				if tool, args, ok := acpDexTool(t.Name, input); ok {
+					t.dexTool = acpPrefix(tool, 1024)
+					raw, _ = json.Marshal(args)
+				}
 			}
 		}
 		t.inputDetail = acpPermissionInputDetail(raw)
@@ -225,13 +224,11 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 	if tool.needsTarget && len(details) == 0 {
 		return AcpInteraction{}, false
 	}
-	if tool.innerTool != "" {
-		details = append([]string{"tool: " + tool.innerTool}, details...)
-	}
 	toolLabel := cmp.Or(tool.Title, tool.Name, tool.Kind)
 	title := cmp.Or(r.Title, toolLabel)
-	if tool.Name == acpDexToolPrefix+"call_tool" {
-		title = "call_tool"
+	if tool.dexTool != "" {
+		// The card names a Dex tool as the transcript does. The CLI label adds nothing.
+		title, toolLabel = tool.dexTool, ""
 	}
 	if toolLabel != "" && toolLabel != title {
 		details = append(details, acpPrefix(toolLabel, 512))

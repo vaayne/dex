@@ -125,7 +125,7 @@ func TestUserSeesAcpToolLocationsClearOnNullOrEmpty(t *testing.T) {
 	w := d.watch(t, id)
 	w.until(t, "location changes applied", answered("new: clear-location"))
 	for _, name := range []string{"null", "empty", "omitted"} {
-		i := slices.IndexFunc(w.tr.items, func(it item) bool { return it.Kind == "tool" && it.Name == "ACP: "+name })
+		i := slices.IndexFunc(w.tr.items, func(it item) bool { return it.Kind == "tool" && it.Name == name })
 		if i < 0 {
 			t.Fatalf("tool %s missing", name)
 		}
@@ -141,7 +141,7 @@ func TestUserSeesAcpToolLocationsClearOnNullOrEmpty(t *testing.T) {
 }
 
 func acpToolOfKind(items []item, kind string) item {
-	if i := slices.IndexFunc(items, func(it item) bool { return it.Kind == "tool" && it.Args["kind"] == kind }); i >= 0 {
+	if i := slices.IndexFunc(items, func(it item) bool { return it.Kind == "tool" && it.CLIKind == kind }); i >= 0 {
 		return items[i]
 	}
 	return item{}

@@ -1182,6 +1182,11 @@ export type ToolItem = {
     id: string;
     entryId?: number;
     name: string;
+    /**
+     * The ACP kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
+     *
+     */
+    cliKind?: string;
     args: {
         [key: string]: unknown;
     };
