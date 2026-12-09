@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"io"
 	"strings"
 	"time"
 
@@ -28,23 +27,22 @@ type ArtifactRef struct {
 type ArtifactPublishArgs struct {
 	Path       string `json:"path"`
 	ArtifactID string `json:"artifactId,omitempty"`
-	Name       string `json:"name,omitempty"`
 }
 
 // ArtifactListArgs is the input of artifact_list.
 type ArtifactListArgs struct {
+	BotID     string `json:"botId,omitempty"`
 	SessionID int64  `json:"sessionId,omitzero"`
-	Query     string `json:"query,omitempty"`
 	Limit     int    `json:"limit,omitzero"`
 }
 
 // ArtifactGetArgs is the input of artifact_get.
 type ArtifactGetArgs struct {
-	Ref     string `json:"ref"`
+	ID      string `json:"id"`
 	Version int    `json:"version,omitzero"`
 }
 
-// ArtifactSummary is one Artifact with its latest Version.
+// ArtifactSummary is one Artifact with its latest Version and the Bot and Session that published it.
 type ArtifactSummary struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -52,12 +50,13 @@ type ArtifactSummary struct {
 	FileName  string    `json:"fileName"`
 	MimeType  string    `json:"mimeType"`
 	Size      int64     `json:"size"`
+	BotID     string    `json:"botId"`
 	SessionID int64     `json:"sessionId"`
 	URL       string    `json:"url"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// ArtifactGetResult tells the Bot where the copy is in its Workspace.
+// ArtifactGetResult tells the Bot where the copy is. Path is relative to the working directory.
 type ArtifactGetResult struct {
 	Path    string `json:"path"`
 	ID      string `json:"id"`
@@ -74,7 +73,7 @@ type ArtifactTools struct {
 	Get     func(context.Context, engine.TaskContext, ArtifactGetArgs) (ArtifactGetResult, error)
 }
 
-// Tools returns the Artifact tool handlers of this service.
+// ArtifactTools returns the Artifact tool handlers of this service.
 func (s *Service) ArtifactTools() ArtifactTools {
 	return ArtifactTools{Publish: s.ToolArtifactPublish, List: s.ToolArtifactList, Get: s.ToolArtifactGet}
 }
@@ -84,7 +83,8 @@ func (s *Service) ConfigureArtifacts(store *artifact.Service) {
 	s.artifacts = store
 }
 
-// artifactCaller applies the source rules of a file hand-off. A Dream has no Artifact tools.
+// artifactCaller applies the source rules of a file hand-off. A Dream has no Artifact tools. Any
+// Artifact is in reach of a caller that passes these checks.
 func (s *Service) artifactCaller(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
 	conv, _, err := s.artifactSource(ctx, s.q, r)
 	if err != nil {
@@ -108,7 +108,7 @@ func (s *Service) ToolArtifactPublish(ctx context.Context, r engine.TaskContext,
 	return s.artifacts.Publish(ctx, r, conv.ID, artifact.PublishArgs(a))
 }
 
-// ToolArtifactList finds the Artifacts of the calling Bot.
+// ToolArtifactList finds Artifacts of all Bots, the most recent first.
 func (s *Service) ToolArtifactList(ctx context.Context, r engine.TaskContext, a ArtifactListArgs) ([]ArtifactSummary, error) {
 	if _, err := s.artifactCaller(ctx, r); err != nil {
 		return nil, err
@@ -117,7 +117,7 @@ func (s *Service) ToolArtifactList(ctx context.Context, r engine.TaskContext, a 
 	if limit < 1 || limit > 50 {
 		limit = 20
 	}
-	rows, err := s.artifacts.List(r.BotID, artifact.Filter{SessionID: a.SessionID, Query: a.Query, Limit: limit})
+	rows, err := s.artifacts.List(artifact.Filter{BotID: a.BotID, SessionID: a.SessionID, Limit: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -126,114 +126,57 @@ func (s *Service) ToolArtifactList(ctx context.Context, r engine.TaskContext, a 
 		v := row.Latest()
 		out = append(out, ArtifactSummary{
 			ID: row.ID, Name: row.Name, Version: v.Number, FileName: v.FileName, MimeType: v.MimeType, Size: v.Size,
-			SessionID: v.SessionID, URL: artifact.VersionURL(r.BotID, row.ID, v.Number), UpdatedAt: v.CreatedAt,
+			BotID: v.BotID, SessionID: v.SessionID, URL: artifact.VersionURL(row.ID, v.Number), UpdatedAt: v.CreatedAt,
 		})
 	}
 	return out, nil
 }
 
-// ToolArtifactGet copies a Version into the Workspace of the calling Session. The ref is an ID of the
-// calling Bot, or a Version URL. A URL of another Bot works only for a Version that a direct child
-// Session published, and only while that Bot is active. The URL is a locator, not a credential.
+// ToolArtifactGet copies a Version into the working directory of the calling Session on its Runner.
 func (s *Service) ToolArtifactGet(ctx context.Context, r engine.TaskContext, a ArtifactGetArgs) (ArtifactGetResult, error) {
-	conv, err := s.artifactCaller(ctx, r)
-	if err != nil {
+	if _, err := s.artifactCaller(ctx, r); err != nil {
 		return ArtifactGetResult{}, err
 	}
-	botID, id, number, err := artifact.ParseRef(a.Ref)
-	if err != nil {
-		return ArtifactGetResult{}, err
-	}
-	if botID == "" {
-		botID, number = r.BotID, a.Version
-	} else if a.Version != 0 && a.Version != number {
-		return ArtifactGetResult{}, errors.New("use an Artifact ID or an exact Version URL")
-	}
-	if botID != r.BotID {
-		if err := s.checkChildVersion(ctx, conv, botID, id, number); err != nil {
-			return ArtifactGetResult{}, err
-		}
-	}
-	attached, err := s.artifacts.Attach(botID, id, number, r.BotID, func(att engine.Attachment) error {
+	attached, err := s.artifacts.CopyToUploads(a.ID, a.Version, r.BotID, func(att engine.Attachment) error {
 		return s.engine.StageAttachment(ctx, r, att)
 	})
 	if err != nil {
 		return ArtifactGetResult{}, err
 	}
-	note := "Edit this copy, then publish it with artifactId set to " + id + " to add the next Version."
-	if botID != r.BotID {
-		note = "This Artifact belongs to another Bot. Publishing this copy makes a new Artifact in your Bot."
-	}
-	return ArtifactGetResult{Path: attached.Upload.Path, ID: id, Version: attached.Version, Name: attached.Name, URL: artifact.VersionURL(botID, id, attached.Version), Note: note}, nil
+	note := "Edit this copy, then publish it with artifactId set to " + a.ID + " to add the next Version."
+	return ArtifactGetResult{Path: attached.Upload.Path, ID: a.ID, Version: attached.Version, Name: attached.Name, URL: artifact.VersionURL(a.ID, attached.Version), Note: note}, nil
 }
 
-// checkChildVersion lets a parent read a Version that its direct child published in another Bot.
-func (s *Service) checkChildVersion(ctx context.Context, parent sqlc.Session, botID, id string, number int) error {
-	if archived, err := s.q.BotArchived(ctx, botID); err != nil || archived != 0 {
-		return artifact.ErrNotFound
-	}
-	_, v, err := s.artifacts.Version(botID, id, number)
-	if err != nil {
-		return err
-	}
-	child, err := childByID(ctx, s.q, parent.ID, v.SessionID)
-	if err != nil || child.BotID != botID {
-		return artifact.ErrNotFound
-	}
-	return nil
-}
-
-// notifyFile prepares the file of a notice: it publishes a path, or reads the Version that the call names.
-func (s *Service) notifyFile(ctx context.Context, r engine.TaskContext, sessionID int64, a NotifyUserArgs) (*notify.Attachment, *ArtifactRef, error) {
+// notifyFile publishes the file of a notice as a new Version.
+func (s *Service) notifyFile(ctx context.Context, r engine.TaskContext, sessionID int64, path string) (*notify.Attachment, *ArtifactRef, error) {
 	if s.artifacts == nil {
 		return nil, nil, errors.New("artifact service is unavailable")
 	}
-	if a.Path != "" {
-		published, err := s.artifacts.Publish(ctx, r, sessionID, artifact.PublishArgs{Path: a.Path})
-		if err != nil {
-			return nil, nil, err
-		}
-		return &notify.Attachment{Name: published.FileName, URL: published.URL, Body: published.Body, OperationKey: r.Key},
-			&ArtifactRef{ID: published.ID, Version: published.Version, URL: published.URL}, nil
-	}
-	_, v, f, err := s.artifacts.Open(r.BotID, a.ArtifactID, a.Version)
+	published, err := s.artifacts.Publish(ctx, r, sessionID, artifact.PublishArgs{Path: path})
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = f.Close() }()
-	if v.Size > artifact.MaxSize {
-		return nil, nil, errors.New("send a Version of at most 20 MiB")
-	}
-	body, err := io.ReadAll(f)
-	if err != nil {
-		return nil, nil, err
-	}
-	url := artifact.VersionURL(r.BotID, a.ArtifactID, v.Number)
-	return &notify.Attachment{Name: v.FileName, URL: url, Body: body, OperationKey: r.Key},
-		&ArtifactRef{ID: a.ArtifactID, Version: v.Number, URL: url}, nil
+	return &notify.Attachment{Name: published.FileName, URL: published.URL, Body: published.Body, OperationKey: r.Key},
+		&ArtifactRef{ID: published.ID, Version: published.Version, URL: published.URL}, nil
 }
-
-const artifactPublishDescription = "Copy a workspace file into this Bot's Artifacts as a new Version. artifactId adds it to an Artifact. Share the url."
 
 // ArtifactExtension exposes the Artifact tools to a Session that can hand over files.
 func ArtifactExtension(botID string, acp engine.AcpTools, tools ArtifactTools) *engine.Extension {
-	ref := map[string]any{"type": "string", "minLength": 1}
 	return &engine.Extension{Name: "artifact-tools", Tools: []*durable.ToolRegistration{
-		engine.NewContextJSONTool("artifact_publish", artifactPublishDescription,
+		engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Share the url.",
 			engine.ObjectSchema([]string{"path"}, map[string]any{
 				"path":       map[string]any{"type": "string", "minLength": 1},
 				"artifactId": map[string]any{"type": "string"},
-				"name":       map[string]any{"type": "string"},
 			}), tools.Publish != nil, tools.Publish).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("artifact_list", "List this Bot's Artifacts.",
+		engine.NewContextJSONTool("artifact_list", "List the latest Artifacts of all Bots. Each row names its Bot and Session.",
 			engine.ObjectSchema(nil, map[string]any{
+				"botId":     map[string]any{"type": "string"},
 				"sessionId": map[string]any{"type": "integer", "minimum": 1},
-				"query":     map[string]any{"type": "string"},
 				"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
 			}), tools.List != nil, tools.List).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("artifact_get", "Copy an Artifact Version into your Workspace. ref is an Artifact ID or Version URL.",
-			engine.ObjectSchema([]string{"ref"}, map[string]any{
-				"ref":     ref,
+		engine.NewContextJSONTool("artifact_get", "Copy an Artifact Version into your working directory. Returns a path to edit and publish again.",
+			engine.ObjectSchema([]string{"id"}, map[string]any{
+				"id":      map[string]any{"type": "string", "minLength": 1},
 				"version": map[string]any{"type": "integer", "minimum": 1},
 			}), tools.Get != nil, tools.Get).AcpNative(botID, acp, false),
 	}}

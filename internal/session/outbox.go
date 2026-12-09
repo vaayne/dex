@@ -83,30 +83,18 @@ type NotifyResult struct {
 	Artifact *ArtifactRef
 }
 
-// ToolNotifyUser queues a notice and returns the Outbox ID.
-func (s *Service) ToolNotifyUser(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (string, error) {
-	res, err := s.ToolNotify(ctx, r, a)
-	return res.OutboxID, err
-}
-
-// ToolNotify queues a notice. A call with path publishes the file first. A call with artifactId and
-// version sends that Version. The order is: return an existing receipt; check the source and route;
-// publish or read the file outside the transaction; check again and enqueue inside it.
+// ToolNotify queues a notice. A call with path publishes the file first. The order is: return an
+// existing receipt; check the source and route; publish outside the transaction; check again and
+// enqueue inside it.
 func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (NotifyResult, error) {
-	if strings.TrimSpace(a.Content) == "" || a.PublishOnly {
+	if strings.TrimSpace(a.Content) == "" {
 		return NotifyResult{}, errors.New("notify_user requires non-empty content to send")
-	}
-	if a.Path != "" && a.ArtifactID != "" {
-		return NotifyResult{}, errors.New("notify_user takes path or artifactId with version, not both")
-	}
-	if (a.ArtifactID != "" && a.Version < 1) || (a.ArtifactID == "" && a.Version != 0) {
-		return NotifyResult{}, errors.New("notify_user requires artifactId and version together")
 	}
 	eventID := "notify:" + r.Key
 	final := boolPtrOrTrue(a.Final)
 	var attachment *notify.Attachment
 	var ref *ArtifactRef
-	hasFile := a.Path != "" || a.ArtifactID != ""
+	hasFile := a.Path != ""
 	if hasFile {
 		// A committed call does not depend on the workspace or artifact still existing.
 		if existing, err := s.q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
@@ -120,7 +108,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 			return NotifyResult{}, err
 		}
 		// Runner reads and filesystem writes must not hold SQLite's writer.
-		attachment, ref, err = s.notifyFile(ctx, r, conv.ID, a)
+		attachment, ref, err = s.notifyFile(ctx, r, conv.ID, a.Path)
 		if err != nil {
 			return NotifyResult{}, err
 		}

@@ -146,12 +146,22 @@ func TestUserSyncsSkillsAndArtifactsToThePinnedAcpMachine(t *testing.T) {
 	var attached struct {
 		Path string `json:"path"`
 	}
-	text = requireAcpToolText(t, client, "artifact_get", map[string]any{"ref": published.URL})
+	text = requireAcpToolText(t, client, "artifact_get", map[string]any{"id": published.ID})
 	if err := json.Unmarshal([]byte(text), &attached); err != nil || attached.Path == "" {
 		t.Fatalf("artifact_get: %s (%v)", text, err)
 	}
 	if body, err := os.ReadFile(filepath.Join(workspace, attached.Path)); err != nil || string(body) != "machine report" {
 		t.Fatalf("Machine copy: %q (%v)", body, err)
+	}
+	// The returned path opens from the CLI directory, and publishing it adds the next Version.
+	writeFile(t, filepath.Join(workspace, attached.Path), "machine edit")
+	text = requireAcpToolText(t, client, "artifact_publish", map[string]any{"path": attached.Path, "artifactId": published.ID})
+	var next deliveredArtifact
+	if err := json.Unmarshal([]byte(text), &next); err != nil || next.ID != published.ID || next.Version != 2 {
+		t.Fatalf("artifact_publish of the copy: %s (%v)", text, err)
+	}
+	if _, body := readArtifactURL(t, d, next.URL); string(body) != "machine edit" {
+		t.Fatalf("Version 2 = %q", body)
 	}
 
 	const rel = "acp-skill/SKILL.md"

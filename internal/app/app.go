@@ -274,9 +274,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				},
 			}
 			outbox := session.OutboxTools{
-				NotifyUser:      sessions.ToolNotify,
-				PublishArtifact: sessions.ToolArtifactPublish,
-				ReportParent:    sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox,
+				NotifyUser:   sessions.ToolNotify,
+				ReportParent: sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox,
 			}
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
@@ -299,7 +298,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(rt.AcpTools),
 				tasktools.ChildTaskExtension(id, rt.AcpTools, taskTools),
 				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
-				session.LegacyArtifactPublishingExtension(id, outbox), session.ArtifactExtension(id, rt.AcpTools, artifactTools))
+				session.ArtifactExtension(id, rt.AcpTools, artifactTools))
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, sessions.ToolReportCheck)},
@@ -337,10 +336,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	artifacts = artifact.New(cfg.DataDir, native.ReadWorkspaceFile)
 	artifacts.Changes = changes
-	if err := artifacts.Start(); err != nil {
-		// Old files stay in place and the next start retries.
-		slog.Error("upgrade artifacts", "err", err)
-	}
 	bg.ConfigureEnvOpener(native.ExecEnv)
 	sessions = session.New(conn, native, time.Now, func(key string) { bots.Notify(key) }, func(id int64) {
 		hub.Changed(id)
@@ -385,6 +380,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			err = errors.Join(err, a.Close())
 		}
 	}()
+	// An upgrade error keeps the old files and stops the start, so the next start retries.
+	if err := artifacts.Start(); err != nil {
+		return nil, err
+	}
 	a.pluginHost, err = pluginhost.New(conn, events, secrets, cfg.DataDir, cfg.BuiltinPlugins, cfg.PluginHTTPClient)
 	if err != nil {
 		return nil, err
