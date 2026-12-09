@@ -542,7 +542,7 @@ export function ProviderDialog({
                 </Field>
                 <Field
                   label="Auto-approve CLI permissions"
-                  hint="When on, the CLI can run commands and edit files on the Runner without asking. This is outside Dex approvals."
+                  hint="When on, the CLI can run commands and edit files on the Runner without asking. Child sessions always auto-approve. This is outside Dex approvals."
                 >
                   {({ id: field, describedBy }) => (
                     <Switch

@@ -124,7 +124,7 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
             title="Scheduled Monitors and Outbox delivery"
           >
             <Clock className="size-3.5 shrink-0" />
-            <span>Activity</span>
+            <span className="hidden sm:inline">Activity</span>
             {scheduledCount > 0 ? (
               <span className="text-xs font-medium text-foreground tabular-nums">{scheduledCount}</span>
             ) : null}
