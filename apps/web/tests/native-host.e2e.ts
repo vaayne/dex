@@ -513,10 +513,12 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       .toBe(2);
     await artifacts.getByRole("button", "This bot", { exact: true }).click();
     await artifacts.getByRole("button", `${fileName} v2`).click();
+
     const downloadHref = () =>
       browser.evaluate(() =>
         [...document.querySelectorAll("a")].find((a) => a.textContent === "Download")?.getAttribute("href"),
       );
+
     await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/2`);
     await artifacts.getByRole("button", "Version 1", { exact: true }).click();
     await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/1`);
