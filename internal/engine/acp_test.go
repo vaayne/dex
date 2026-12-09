@@ -275,6 +275,21 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	}
 }
 
+func TestUserDoesNotSeeHiddenArgumentsOfADexToolThatACLICalls(t *testing.T) {
+	t.Parallel()
+	// Given a CLI call to a Dex tool whose arguments are hidden in native calls.
+	response := newAcpResponse(nil)
+	response.tool(1, AcpToolUpdate{ID: "channel", Name: "mcp__dex__call_tool", Status: "completed",
+		Input: map[string]any{"name": "channel_update", "arguments": map[string]any{"token": "secret"}}})
+	response.finish("")
+	hide := func(name string) bool { return name == "channel_update" }
+	// Then the card names the tool and shows no arguments.
+	items := (projection{hideToolArguments: hide}).assistantItems(response.msg, "answer", nil, nil, false, true)
+	if len(items) != 1 || items[0].Name != "channel_update" || items[0].Args != nil {
+		t.Fatalf("hidden arguments shown: %+v", items)
+	}
+}
+
 func TestUserLoadsAcpV1OptionsWithoutSeeingReplayedText(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that reports options in notifications during load.

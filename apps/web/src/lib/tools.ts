@@ -316,7 +316,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
   }
 
   const verb = actionVerb(tool, action);
-  const memoryTool = /^memory_(?:read|edit|write|search)$/.test(tool.name);
+  const memoryTool = /^memory_(?:read|edit|write|search)$/.test(dexTool(tool) ?? "");
   const inMemory = memory && !!path && (path === memory || path.startsWith(`${memory}/`));
   const actionName = action[2];
   const lower = name.toLowerCase();
@@ -329,7 +329,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
       : "";
 
   const icon =
-    kind === "read" && (tool.name === "skill_read" || /(?:^|[/\\])SKILL\.md(?::\d+)?$/.test(path))
+    kind === "read" && (dexTool(tool) === "skill_read" || /(?:^|[/\\])SKILL\.md(?::\d+)?$/.test(path))
       ? "skill"
       : kind;
 

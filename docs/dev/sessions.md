@@ -434,7 +434,7 @@ The following tools are outside the ACP MCP catalog:
 - `ask_user` and `bot_delete`: they must end the turn after they record an approval or question.
 - `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
 - `session_report`: final reports require turn control.
-- `channel_*`: they were left out when ACP tool cards showed their sensitive arguments. The cards now hide them as native cards do, so a later change can add these tools.
+- `channel_*`: their arguments can be sensitive. ACP transcript cards now hide them as native cards do. Check the permission card before adding these tools.
 - `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
 - `task_dispatch_external`: it requires an Outbound Runner.
