@@ -69,8 +69,10 @@ Every byte response sets `X-Content-Type-Options: nosniff` and
 The sandbox gives the page an opaque origin, and `connect-src 'none'` blocks
 fetch, XHR, and WebSocket calls from the page to the Dex API. It does not block
 scripts, styles, or images from other origins.
-Only detected PNG, JPEG, GIF, and WebP bytes are inline; other files download.
-Markdown is rendered as text by the client. HTML and SVG never run inline.
+Detected PNG, JPEG, GIF, and WebP bytes are inline. Files with the stored
+extension `.html`, `.htm`, or `.svg` are also inline, as `text/html` and
+`image/svg+xml`. Other files download. The sandbox header above is the
+protection for HTML and SVG. Markdown is rendered as text by the client.
 The Web dialog uses the Artifact ID for selection. The control stream
 invalidates the list after changes.
 

@@ -6359,7 +6359,7 @@ export type GetArtifactVersionError = GetArtifactVersionErrors[keyof GetArtifact
 
 export type GetArtifactVersionResponses = {
     /**
-     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
+     * The bytes of one Version. Safe raster images, HTML, and SVG are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
      *
      */
     200: Blob | File;
@@ -6395,7 +6395,7 @@ export type GetLegacyArtifactError = GetLegacyArtifactErrors[keyof GetLegacyArti
 
 export type GetLegacyArtifactResponses = {
     /**
-     * The bytes of one Version. Only safe raster images are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
+     * The bytes of one Version. Safe raster images, HTML, and SVG are inline. Every byte response sends a Content-Security-Policy that gives the page an opaque origin and sets connect-src 'none'. That blocks fetch, XHR, and WebSocket calls from the page to this API, whatever the cookie or token state. It does not block scripts, styles, or images from other origins.
      *
      */
     200: Blob | File;
