@@ -406,15 +406,19 @@ card also shows the target tool. The CLI can persist its decision for the
 `call_tool` wrapper. Its option labels show whether the decision applies once
 or persists. Dex sends the selected
 option back to the CLI, which applies its own policy. If the Owner enables **Auto-approve CLI permissions** (`autoApprove`),
-Dex selects the first `allow_once` option. If none is available, Dex cancels
-the request. Auto-approval can let the CLI run commands and edit files without
-asking. It does not change Dex Owner approvals for MCP tool calls.
+Dex selects the first `allow_once` option, else the first `allow_always`
+option. If neither is available, Dex cancels the request. Child sessions always
+use auto-approval because they cannot ask the Owner. Auto-approval can let the
+CLI run commands and edit files without asking. It does not change Dex Owner
+approvals for MCP tool calls.
 
 The pending request is held in memory. Stop, request cancellation, disconnect,
 turn completion, or the bounded wait clear it. A second concurrent request
-cannot replace the first. Model discovery denies permissions. Automations,
-child sessions, and channel turns use the configured permission policy without
-waiting for the Owner.
+cannot replace the first. Model discovery denies permissions and stops.
+Automations and channel turns use the configured permission policy without
+waiting for the Owner. When Dex cannot ask, it selects a `reject_once` option or
+cancels the request. The CLI reports that tool call as failed and continues the
+turn.
 
 The following tools are outside the ACP MCP catalog:
 

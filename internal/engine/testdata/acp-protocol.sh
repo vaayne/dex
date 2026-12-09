@@ -171,25 +171,18 @@ while IFS= read -r request; do
           update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"patch","content":{"type":"content","content":{"type":"text","text":"ject"}}}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}},{"type":"content","content":{"type":"text","text":"ject"}},{"type":"terminal","terminalId":"build"},{"type":"content","content":{"type":"text","text":"done"}}]}' ;;
         *'"text":"permission"'*)
-          permission
-          continue ;;
+          permission ;;
         *'"text":"allow-once"'*|*'"text":"no-allow-once"'*)
-          options='{"kind":"allow_always","optionId":"permanent"}'
+          options='{"kind":"allow_always","optionId":"permanent"},{"kind":"reject_once","optionId":"decline"}'
           case "$request" in
             *'"text":"allow-once"'*) options="$options"',{"kind":"allow_once","optionId":"first-grant"},{"kind":"allow_once","optionId":"second-grant"}' ;;
           esac
           reply '{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"sessionId":"fixture-session","options":['"$options"']}}'
           IFS= read -r decision
           case "$decision" in
-            *'"id":"permission"'*'"outcome":{"optionId":"first-grant","outcome":"selected"}'*) : > approved ;;
-            *'"id":"permission"'*'"outcome":{"outcome":"cancelled"}'*)
-              : > cancelled
-              reply '{"jsonrpc":"2.0","id":"next-permission","method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"new-grant"}]}}'
-              IFS= read -r decision
-              case "$decision" in
-                *'"id":"next-permission"'*'"outcome":{"outcome":"cancelled"}'*) : > cancelled-next ;;
-                *) exit 1 ;;
-              esac ;;
+            *'"id":"permission"'*'"outcome":{"optionId":"'*'","outcome":"selected"}'*)
+              decision=${decision#*'"optionId":"'}
+              : > "${decision%%'"'*}" ;;
             *) exit 1 ;;
           esac ;;
         *'"text":"blocked-stdin"'*)

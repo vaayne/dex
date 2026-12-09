@@ -50,6 +50,7 @@ type acpInteractions struct {
 	onRequest acpInteractionHook
 	cli       string
 	promptCtx context.Context
+	prompting bool                   // read loop only
 	pending   *acpPendingInteraction // guarded by writeMu
 	work      sync.WaitGroup
 }
@@ -250,6 +251,16 @@ func (r acpInteractionRequest) permission(cli string, tools map[string]*acpToolO
 	}, true
 }
 
+// pick selects the first option of the first kind present, or cancels.
+func (r acpInteractionRequest) pick(kinds ...string) AcpInteractionAnswer {
+	for _, kind := range kinds {
+		if i := slices.IndexFunc(r.Options, func(opt AcpPermission) bool { return opt.Kind == kind && opt.ID != "" }); i >= 0 {
+			return AcpInteractionAnswer{Action: "select", OptionID: r.Options[i].ID}
+		}
+	}
+	return AcpInteractionAnswer{Action: "cancel"}
+}
+
 func acpInteractionResult(answer AcpInteractionAnswer) map[string]any {
 	outcome := map[string]string{"outcome": "cancelled"}
 	if answer.Action == "select" {
@@ -287,7 +298,7 @@ func (p *acpRPC) cancelInteraction(raw jsontext.Value) {
 }
 
 // interactionRequest handles the write or starts a worker without waiting for the Owner.
-// deny preserves the immediate permission-denial path for noninteractive turns.
+// deny keeps the fast permission-denial path outside a prompt turn, such as model discovery.
 func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alreadyDenied bool, deny func()) error {
 	var req acpInteractionRequest
 	valid := json.Unmarshal(raw, &req) == nil && req.SessionID != "" && req.SessionID == p.sessionID && len(req.RequestID) == 0
@@ -298,9 +309,7 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alrea
 	answer := AcpInteractionAnswer{Action: "cancel"}
 	if valid && available {
 		if p.autoApprove {
-			if i := slices.IndexFunc(req.Options, func(opt AcpPermission) bool { return opt.Kind == "allow_once" && opt.ID != "" }); i >= 0 {
-				answer = AcpInteractionAnswer{Action: "select", OptionID: req.Options[i].ID}
-			}
+			answer = req.pick("allow_once", "allow_always")
 		} else if live && len(id) <= 4096 {
 			if interaction, ok := req.permission(p.interactions.cli, p.tools); ok {
 				p.startInteraction(p.interactions.promptCtx, id, interaction)
@@ -309,7 +318,12 @@ func (p *acpRPC) interactionRequest(id jsontext.Value, raw jsontext.Value, alrea
 		}
 	}
 	if answer.Action == "cancel" && !live && p.ctx.Err() == nil {
-		deny()
+		if p.interactions.prompting {
+			// Decline only this tool call. The CLI reports the failure and continues the turn.
+			answer = req.pick("reject_once")
+		} else {
+			deny()
+		}
 	}
 	return p.writeFrame(map[string]any{"id": id, "result": acpInteractionResult(answer)})
 }

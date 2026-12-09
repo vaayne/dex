@@ -38,8 +38,8 @@ func acpInteractionFixture(version int) string {
         child-approval)
           reply '{"jsonrpc":"2.0","id":"child-permission","method":"session/request_permission","params":{"sessionId":"'"$session"'",`+permission+`,"options":[{"optionId":"grant","name":"Allow read","kind":"allow_once"}]}}'
           IFS= read -r result
-          case "$result" in *'"id":"child-permission"'*'"outcome":"cancelled"'*) ;; *) exit 1 ;; esac
-          printf '%s\n' cancelled > child-refused ;;
+          case "$result" in *'"id":"child-permission"'*'"optionId":"grant"'*'"outcome":"selected"'*) ;; *) exit 1 ;; esac
+          printf '%s\n' granted > child-approved ;;
         interaction-*)
           case "$text" in
             interaction-large-write)
@@ -204,6 +204,7 @@ func TestUserSeesAcpWriteTargetWithoutLargeFileContent(t *testing.T) {
 	d.watch(t, id).until(t, "the CLI received both approvals and the targetless request was cancelled", answered("new: interaction-large-write"))
 }
 
+// A child Session cannot ask the Owner, so Dex approves its CLI permission requests.
 func TestUserDoesNotGetAcpInteractionFromAChild(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
@@ -215,7 +216,7 @@ func TestUserDoesNotGetAcpInteractionFromAChild(t *testing.T) {
 	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
 		"title": "ACP child", "message": "child-approval", "provider": acpProviderID, "modelId": "default", "cwd": project,
 	}), &child)
-	waitTaskFile(t, filepath.Join(project, "child-refused"))
+	waitTaskFile(t, filepath.Join(project, "child-approved"))
 	id, err := strconv.ParseInt(child.ID, 10, 64)
 	if err != nil {
 		t.Fatal(err)

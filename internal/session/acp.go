@@ -375,7 +375,8 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			turn.report = acpBindingReport(binding)
 		}
 	}
-	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
+	// A child Session cannot ask the Owner. Its parent delegated the work, so the CLI may act without asking.
+	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0 || conv.ParentID.Valid
 	pin.RunnerID = target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions

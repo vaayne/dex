@@ -528,6 +528,11 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 				item.Output, _ = b.Arguments["output"].(string)
 				switch input := b.Arguments["input"].(type) {
 				case map[string]any:
+					// Antigravity reports a dex MCP call by server and tool name in its input.
+					if tool, _ := input["ToolName"].(string); input["ServerName"] == "dex" && tool != "" {
+						item.Name = tool
+						input, _ = input["Arguments"].(map[string]any)
+					}
 					if inner, _ := input["name"].(string); item.Name == "call_tool" && inner != "" {
 						item.Name = inner
 						input, _ = input["arguments"].(map[string]any)

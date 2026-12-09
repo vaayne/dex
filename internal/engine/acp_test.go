@@ -246,6 +246,9 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 			Input:    map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Child work"}},
 			location: &acpToolLocation{Path: "note.txt", Line: 2}},
 		{ID: "legacy", Name: "mcp__dex__session_new", Title: "dex: session_new"},
+		{ID: "agy", Title: "MCP Tool call_tool", Kind: "execute", Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
+			"Arguments": map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Agy work"}}}},
+		{ID: "agy-other", Title: "MCP Tool session_new", Input: map[string]any{"ServerName": "notes", "ToolName": "session_new"}},
 		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
 		{ID: "bash", Name: "Bash", Title: "mcp__dex__session_new"},
 	} {
@@ -260,11 +263,14 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	for _, item := range items {
 		names = append(names, item.Name)
 	}
-	if want := []string{"session_new", "session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
+	if want := []string{"session_new", "session_new", "session_new", "ACP: MCP Tool session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
 	}
 	if args := items[0].Args; len(args) != 4 || args["message"] != "Child work" || args["kind"] != "execute" || args["path"] != "note.txt" || args["line"] != int64(2) {
 		t.Fatalf("unexpected tool card arguments: %+v", args)
+	}
+	if args := items[2].Args; len(args) != 2 || args["message"] != "Agy work" {
+		t.Fatalf("unexpected Antigravity tool card arguments: %+v", args)
 	}
 }
 
@@ -555,14 +561,14 @@ func TestUserGetsAnAcpIdleFailureWhenCliStdinIsBlocked(t *testing.T) {
 	}
 }
 
-func TestAcpPromptDeniesPermission(t *testing.T) {
+func TestAcpPromptDeclinesPermissionAndContinues(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that checks Dex's permission response.
 	a, binding := newACPFixture(t)
-	// When the CLI requests approval mid-turn.
+	// When the CLI requests approval mid-turn and no Owner can answer.
 	answer, failure := runACPFixture(t, a, &binding, "permission")
-	// Then Dex sends cancelled and does not return a partial answer as success.
-	if answer != "" || !strings.Contains(failure, "Dex denied") {
+	// Then Dex declines this tool call, and the CLI finishes the turn.
+	if answer != "fixture answer" || failure != "" {
 		t.Fatalf("answer=%q, failure=%q", answer, failure)
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
@@ -573,34 +579,25 @@ func TestAcpPromptDeniesPermission(t *testing.T) {
 func TestUserControlsAcpOneTimePermissions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		prompt   string
-		enabled  bool
-		approved bool
+		name    string
+		prompt  string
+		enabled bool
+		option  string
 	}{
-		{name: "off", prompt: "allow-once"},
-		{name: "on", prompt: "allow-once", enabled: true, approved: true},
-		{name: "no one-time option", prompt: "no-allow-once", enabled: true},
+		{name: "off", prompt: "allow-once", option: "decline"},
+		{name: "on", prompt: "allow-once", enabled: true, option: "first-grant"},
+		{name: "only an always option", prompt: "no-allow-once", enabled: true, option: "permanent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			a, binding := newACPFixture(t)
 			binding.AutoApprove = tc.enabled
 			answer, failure := runACPFixture(t, a, &binding, tc.prompt)
-			if tc.approved {
-				if answer != "fixture answer" || failure != "" {
-					t.Fatalf("answer=%q, failure=%q", answer, failure)
-				}
-				if _, err := os.Stat(filepath.Join(binding.Cwd, "approved")); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				if answer != "" || !strings.Contains(failure, "Dex denied") {
-					t.Fatalf("answer=%q, failure=%q", answer, failure)
-				}
-				if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled-next")); err != nil {
-					t.Fatal(err)
-				}
+			if answer != "fixture answer" || failure != "" {
+				t.Fatalf("answer=%q, failure=%q", answer, failure)
+			}
+			if _, err := os.Stat(filepath.Join(binding.Cwd, tc.option)); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
