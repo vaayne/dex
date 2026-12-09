@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import type { ToolItem } from "../api/generated/types.gen";
+import type { TaskEntry, ToolItem } from "../api/generated/types.gen";
 import {
   bundleTitle,
   describeTool,
@@ -8,6 +8,7 @@ import {
   toolCategory,
   toolDisplayName,
   toolKind,
+  taskDeliverables,
   versionRef,
 } from "./tools";
 
@@ -281,4 +282,56 @@ test("versionRef ignores a call that is not done", () => {
   const output = JSON.stringify({ name: "x", url: versionUrl });
 
   expect(versionRef({ ...base, name: "artifact_publish", output, status: "error" })).toBeUndefined();
+});
+
+const otherId = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c";
+
+const entry = (seq: number, kind: TaskEntry["kind"], content: string): TaskEntry => ({
+  id: seq,
+  seq,
+  kind,
+  tag: "",
+  actorKind: "bot",
+  actorBotId: "default",
+  trust: "agent",
+  content,
+  createdAt: seq,
+});
+
+test("taskDeliverables is empty without artifact entries", () => {
+  expect(taskDeliverables([])).toEqual([]);
+  expect(taskDeliverables([entry(1, "note", versionUrl)])).toEqual([]);
+});
+
+test("taskDeliverables keeps the highest Version of one Artifact", () => {
+  const entries = [
+    entry(1, "artifact", `/api/artifacts/${artifactId}/versions/2`),
+    entry(2, "artifact", `/api/artifacts/${artifactId}/versions/10`),
+    entry(3, "artifact", `/api/artifacts/${artifactId}/versions/3`),
+  ];
+
+  expect(taskDeliverables(entries)).toEqual([
+    { id: artifactId, version: 10, url: `/api/artifacts/${artifactId}/versions/10`, name: "Artifact" },
+  ]);
+});
+
+test("taskDeliverables lists the Artifact of the newest entry first", () => {
+  const entries = [
+    entry(1, "artifact", versionUrl),
+    entry(2, "artifact", `Done: /api/artifacts/${otherId}/versions/1`),
+  ];
+
+  expect(taskDeliverables(entries).map((item) => item.id)).toEqual([otherId, artifactId]);
+});
+
+test("taskDeliverables reads the Markdown link form", () => {
+  const found = taskDeliverables([entry(1, "artifact", `[report](/api/artifacts/${artifactId}/versions/2)`)]);
+
+  expect(found.map((item) => [item.id, item.version])).toEqual([[artifactId, 2]]);
+});
+
+test("taskDeliverables ignores foreign and legacy URLs", () => {
+  const content = `https://example.com${versionUrl} /api/bots/default/artifacts/x.txt`;
+
+  expect(taskDeliverables([entry(1, "artifact", content)])).toEqual([]);
 });

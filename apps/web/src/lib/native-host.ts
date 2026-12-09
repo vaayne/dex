@@ -151,9 +151,14 @@ export function handoffNativeRoute(pathname: string, href: string): boolean {
   return true;
 }
 
+const artifactVersionPath =
+  "/api/artifacts/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/versions/([1-9]\\d*)";
+
 /** A Version URL: capture 1 is the Artifact ID and capture 2 is the Version number. */
-export const artifactVersionUrl =
-  /^\/api\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/versions\/([1-9]\d*)$/;
+export const artifactVersionUrl = new RegExp(`^${artifactVersionPath}$`);
+
+/** Finds a Dex-relative Version URL inside text, such as a Markdown link. A host before the path does not match. The captures match artifactVersionUrl. */
+export const artifactVersionUrlsIn = () => new RegExp(`(?<![\\w.])${artifactVersionPath}(?![\\w/])`, "g");
 
 /**
  * Hands an Artifact link to native Save. A Version URL names a fixed Version. A legacy URL names
