@@ -14,7 +14,7 @@ import (
 //go:embed genui_prompt_gen.txt
 var genUICatalogPrompt string
 
-const genUIRules = "For ordinary answers, use plain Markdown. When structured interactive UI helps (forms, decision cards, metric dashboards, tabbed summaries, or comparison tables), call genui_catalog first to read the exact component catalog and ```spec JSONL format, or publish a *.ui.json file with artifact_publish for a persistent view. For free-form custom pages or bespoke visualizations outside the catalog, publish an *.html Artifact instead. Interactive ```spec blocks render only in the Dex app; when replying to an external IM channel (Telegram, Feishu, WeChat) or sending a channel message with notify_user, use plain Markdown or ask_user instead."
+const genUIRules = "Use Markdown by default. For structured UI (forms, decision cards, KPIs, tables), call genui_catalog first to emit ```spec JSONL or publish *.ui.json; use *.html Artifacts for custom pages. Specs render only in Dex, not external IM channels (use Markdown or ask_user there)."
 
 // ChannelReplySuffix tells the model that a user message arrived from an external IM channel.
 // It is appended per turn via ModelSuffix so tool definitions and the system prompt stay invariant for LLM caching.
@@ -25,7 +25,7 @@ func GenUIExtension() *engine.Extension {
 	prompt := strings.TrimSpace(genUICatalogPrompt)
 	tool := &durable.ToolRegistration{
 		Name:        "genui_catalog",
-		Description: "Return the Dex Generative UI component catalog, actions, and ```spec JSONL syntax before emitting an interactive UI block or *.ui.json Artifact.",
+		Description: "Return the Dex GenUI component catalog, actions, and ```spec JSONL syntax.",
 		Parameters:  engine.ObjectSchema(nil, map[string]any{}),
 		Replay:      durable.ReplaySafe,
 		Execute: func(context.Context, any, durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {

@@ -396,7 +396,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 
 func deferredAcpTool(name string) bool {
 	switch name {
-	case "ask_user", "bot_delete", "notify_user", "session_report",
+	case "ask_user", "bot_delete", "genui_catalog", "notify_user", "session_report",
 		"skill_import", "memory_source_read", "task_dispatch_external", "automation_report",
 		"bash", "read", "write", "edit", "codemode", "tool_search":
 		return true
