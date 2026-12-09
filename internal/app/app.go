@@ -274,9 +274,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				},
 			}
 			outbox := session.OutboxTools{
-				NotifyUser: sessions.ToolNotifyUser, PublishArtifact: sessions.ToolPublishArtifact,
-				ReportParent: sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox,
+				NotifyUser:      sessions.ToolNotify,
+				PublishArtifact: sessions.ToolArtifactPublish,
+				ReportParent:    sessions.ToolReportParent, RecentOutbox: sessions.ToolRecentOutbox,
 			}
+			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
 				session.FrontDeskExtension(rt.AcpTools), session.OutboxExtension(id, outbox), session.ChildOutboxExtension(id, outbox),
@@ -297,7 +299,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(rt.AcpTools),
 				tasktools.ChildTaskExtension(id, rt.AcpTools, taskTools),
 				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
-				session.ArtifactPublishingExtension(id, outbox))
+				session.LegacyArtifactPublishingExtension(id, outbox), session.ArtifactExtension(id, rt.AcpTools, artifactTools))
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
 					"tool-search": {session.CheckExtension(id, sessions.ToolReportCheck)},
@@ -335,6 +337,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	artifacts = artifact.New(cfg.DataDir, native.ReadWorkspaceFile)
 	artifacts.Changes = changes
+	if err := artifacts.Start(); err != nil {
+		// Old files stay in place and the next start retries.
+		slog.Error("upgrade artifacts", "err", err)
+	}
 	bg.ConfigureEnvOpener(native.ExecEnv)
 	sessions = session.New(conn, native, time.Now, func(key string) { bots.Notify(key) }, func(id int64) {
 		hub.Changed(id)
@@ -349,10 +355,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	})
 	sessions.Changes = changes
-	sessions.ConfigureArtifactPublisher(func(ctx context.Context, caller engine.TaskContext, path string) (session.PublishedArtifact, error) {
-		file, body, err := artifacts.DeliverSnapshot(ctx, caller, path)
-		return session.PublishedArtifact{Name: file.Name, Size: file.Size, URL: file.URL, Body: body}, err
-	})
+	sessions.ConfigureArtifacts(artifacts)
 	sessions.ConfigureTasks(tasks)
 	sessions.ConfigureBackground(bg)
 	automations := automation.New(q, sessions, time.Now)

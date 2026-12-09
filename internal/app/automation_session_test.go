@@ -222,7 +222,7 @@ func TestUserCanNotifyWithFileWhileBoundAutomationQueues(t *testing.T) {
 	conn := sessionDB(t, d)
 	waitResultSubmission(t, conn, userInput, "done")
 	var notice string
-	if err := conn.QueryRowContext(t.Context(), `SELECT body FROM web_notifications WHERE source_submission_id = ?`, userInput).Scan(&notice); err != nil || !strings.Contains(notice, "/api/bots/default/artifacts/report.txt") {
+	if err := conn.QueryRowContext(t.Context(), `SELECT body FROM web_notifications WHERE source_submission_id = ?`, userInput).Scan(&notice); err != nil || !strings.Contains(notice, "/api/bots/default/artifacts/") {
 		t.Fatalf("user's file notice = %q, %v", notice, err)
 	}
 	if _, body := readArtifact(t, d, "default", "report.txt"); string(body) != "user report" {

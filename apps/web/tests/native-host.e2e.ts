@@ -4,7 +4,14 @@ import { join, resolve } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
-import { createBot, patchSessionSettings } from "../src/api/generated/sdk.gen";
+import {
+  createBot,
+  createBotSession,
+  deleteArtifact,
+  listArtifacts,
+  patchSessionSettings,
+  sendMessage,
+} from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
 
@@ -428,17 +435,47 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
 
   expect(info.dataDir).toBe(dataDir);
 
-  const artifactsDir = join(dataDir, "agents", "default", "artifacts");
+  const workspaceDir = join(dataDir, "agents", "default", "workspace");
   const fileName = `mobile-${crypto.randomUUID()}.txt`;
   const renamedFile = `renamed-${fileName}`;
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
-  await mkdir(artifactsDir, { recursive: true });
-  await writeFile(join(artifactsDir, fileName), "Mobile artifact");
+  const { data: publisher } = await createBotSession({
+    client,
+    path: { botId: "default" },
+    throwOnError: true,
+  });
+
+  const path = { botId: "default", sessionId: publisher.id };
+  let artifactId = "";
+
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, fileName), "Mobile artifact");
 
   try {
+    await patchSessionSettings({
+      client,
+      path,
+      body: { provider: "faux", modelId: "tool" },
+      throwOnError: true,
+    });
+    await sendMessage({
+      client,
+      path,
+      body: { id: crypto.randomUUID(), text: `artifact_publish ${JSON.stringify({ path: fileName })}` },
+      throwOnError: true,
+    });
+    await expect
+      .poll(async () => {
+        const { data } = await listArtifacts({ client, path: { botId: path.botId }, throwOnError: true });
+        artifactId = data.artifacts.find((item) => item.name === fileName)?.id ?? "";
+
+        return artifactId !== "";
+      })
+      .toBe(true);
     await screen.getByRole("button", "Artifacts", { exact: true }).click();
     const artifacts = screen.getByRole("dialog", "Artifacts");
-    await artifacts.getByRole("button", fileName).click();
+    await artifacts.getByRole("button", `${fileName} v1`).click();
     await expectNav("none", true, true);
     await expect
       .poll(() =>
@@ -463,13 +500,13 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     await expect(artifacts).toBeVisible();
     await expectNav("none", true, true);
     await artifacts.getByRole("button", "Rename").click();
-    const input = rename.getByRole("textbox", "File name");
+    const input = rename.getByRole("textbox", "Name");
     expect(
       await browser.evaluate(() => getComputedStyle(document.getElementById("artifact-name")!).fontSize),
     ).toBe("16px");
     await input.fill(renamedFile);
     const respond = Promise.withResolvers<void>();
-    await browser.route(`**/api/bots/default/artifacts/${fileName}`, async (route) => {
+    await browser.route(`**/api/bots/default/artifacts/${artifactId}`, async (route) => {
       await respond.promise;
       await route.continue();
     });
@@ -491,7 +528,10 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     await expect(artifacts).toBeHidden();
     await expectNav("none", true, true);
   } finally {
-    await Promise.all([fileName, renamedFile].map((name) => rm(join(artifactsDir, name), { force: true })));
+    await rm(join(workspaceDir, fileName), { force: true });
+
+    if (artifactId)
+      await deleteArtifact({ client, path: { botId: path.botId, artifactId }, throwOnError: true });
   }
 
   // Given a running session and a draft in the composer.

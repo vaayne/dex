@@ -183,9 +183,9 @@ func TestUserDoesNotGetApprovalForForbiddenBoundRoutineNotification(t *testing.T
 	d := startDex(t, data, "")
 	const manifest = `{"apiVersion":1,"name":"notify-guard","version":"1",
 "config":{"schema":{"type":"object"},"secrets":[]},"trigger":{"webhook":{"maxBody":1024},"objects":["item"],"events":{}},
-"hooks":["toolBefore"],"toolBefore":{"tools":["notify_user"]}}`
+"hooks":["toolBefore"],"toolBefore":{"tools":["notify_user","artifact_publish"]}}`
 	const script = `globalThis.dexPlugin = { webhook() { return { response: { status: 204 }, events: [] }; }, hooks: { toolBefore(r) {
-	  if (r.arguments.publishOnly === true) return { decision: "deny", reason: "Publishing is blocked by policy." };
+	  if (r.tool === "artifact_publish") return { decision: "deny", reason: "Publishing is blocked by policy." };
 	  return { decision: "ask", reason: "Check this notification first." };
 	} } };`
 	pkg := new(zipForPluginTest(t, manifest, script, false))
@@ -216,13 +216,13 @@ func TestUserDoesNotGetApprovalForForbiddenBoundRoutineNotification(t *testing.T
 	if q := d.question(t, main); q != nil {
 		t.Fatalf("forbidden send created an approval: %+v", q)
 	}
-	if !strings.Contains(answer, "publishOnly: true") {
+	if !strings.Contains(answer, "artifact_publish") {
 		t.Fatalf("expected the send permission denial, got %q", answer)
 	}
 
 	// Publishing is a separate action and still goes through the plugin policy.
-	if answer := run(`notify_user {"path":"report.txt","publishOnly":true}`); !strings.Contains(answer, "Publishing is blocked by policy.") {
-		t.Fatalf("publish-only did not receive the policy denial: %q", answer)
+	if answer := run(`artifact_publish {"path":"report.txt"}`); !strings.Contains(answer, "Publishing is blocked by policy.") {
+		t.Fatalf("publish did not receive the policy denial: %q", answer)
 	}
 	if got := listArtifacts(t, d, "default"); len(got) != 0 {
 		t.Fatalf("a forbidden call published artifacts: %+v", got)

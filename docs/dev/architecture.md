@@ -226,7 +226,7 @@ When they change, Dex publishes a Settings topic without a database write.
 The stream has no event IDs or replay. On each `ready` event, Web refreshes all
 covered queries to recover changes made while disconnected. Native transcript
 streams and the legacy cursor-based `GET /api/tasks/events` stay separate.
-Changes made directly to artifact files appear on the next query fetch.
+Artifact changes appear on the next query fetch.
 
 ## Security
 
@@ -269,7 +269,7 @@ later Sessions; Git history records the edits.
 - [Tasks](tasks.md): Board, Task access, and external runs.
 - [Plugins](plugins.md): optional Event sources and plugin Tools.
 - [Execution](execution.md): engine, transcript, Monitors, and Processes.
-- [Files](files.md): artifacts, uploads, and channel file delivery.
+- [Files](files.md): Artifacts, uploads, and channel file delivery.
 - [Channels](channels.md): pairing, intake, and Outbox.
 - [Skills and Integrations](skills-and-integrations.md): skills, MCP, vault, and reload.
 - [Automations](automations.md): schedules, runs, and results.

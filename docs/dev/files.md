@@ -5,38 +5,90 @@ file delivery, and attachments.
 
 ## Artifacts and file delivery
 
-Each Bot lists the regular files directly under `<data dir>/agents/<bot ID>/artifacts/`.
-The list uses file names, sizes, and modification times. It excludes links
-and subdirectories.
+An Artifact is a stable file deliverable of one Bot. It has an ID, a name, and
+numbered Versions. [`internal/artifact`](../../internal/artifact/store.go)
+owns the layout under `<data dir>/agents/<bot ID>/artifacts/`:
 
-The Bot menu item Artifacts opens the dialog. Rename and delete use filesystem operations in
-that bot directory. Existing target names are conflicts, not silent replacements.
-Bot API routes keep the normal active-bot authorization and rooted path checks.
+```text
+<artifact UUIDv7>/artifact.json        name, creation time, legacy name
+<artifact UUIDv7>/<n>/meta.json        file name, size, SHA-256, type, source
+<artifact UUIDv7>/<n>/file/<name>      the bytes
+```
+
+There is no database table. A Version never changes after Dex commits it.
+Dex writes a Version in `<bot>/.artifacts-staging/` on the same file system and
+commits it with one rename, so a stop leaves no partial Version. Startup removes
+abandoned staging entries. Unknown entries in `artifacts/` stay in place and do
+not appear in the list. List and lookup scan Version metadata. If a Bot has tens
+of thousands of Versions and the scan is slow, add a read-only index. The
+directory stays the source of truth.
+
+Three tools use Artifacts. They are available to Main, Web, Child, and
+Automation sessions, and not to Dream sessions.
+
+- `artifact_publish {path, artifactId?, name?}` copies a regular file of at most
+  20 MiB from the Session workspace and returns `{id, version, name, size, url}`.
+  With `artifactId`, the file becomes the next Version of that Artifact of this
+  Bot. Without it, Dex uses the Artifact that the same Session published from the
+  same path before. Otherwise Dex creates a new Artifact. Dex does not compare
+  bytes, so a second publish always adds a Version.
+- `artifact_list {sessionId?, query?, limit?}` lists the Artifacts of this Bot
+  with the latest Version. It is read-only.
+- `artifact_get {ref, version?}` copies a Version into the Session workspace
+  under `uploads/` and returns the path. Dex stages the Upload to the Session's
+  Runner. Outbound Machines have a 16 MiB staging limit. `ref` is an Artifact ID
+  of this Bot or a fixed Version URL. A URL of another Bot works only for a
+  Version that a direct child Session published, while that Bot is active. The
+  URL is a locator, not a credential. ACP can use all three tools in eligible
+  Sessions.
+
+Edit the copy and publish it with `artifactId` to add the next Version.
+
+Artifact routes keep the normal active-bot authorization:
+
+- `GET /api/bots/{botId}/artifacts` lists Artifacts. `sessionId` filters the list
+  to Artifacts with a Version published by that Session.
+- `GET /api/bots/{botId}/artifacts/{id}/versions/{n}` and `.../latest` return bytes.
+- `GET .../versions` lists Versions. `PATCH` on `.../artifacts/{id}` renames the
+  Artifact and `DELETE` removes it with all Versions. Links by ID keep working
+  after a rename.
+- `POST .../versions/{n}/attach` copies a Version to an upload for a message.
+- `GET .../artifacts/{name}` is the legacy single-segment URL. It returns Version 1
+  of the Artifact that upgrade created from that file name, without a redirect.
+
+Every byte response sets `X-Content-Type-Options: nosniff` and
+`Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'`.
 Only detected PNG, JPEG, GIF, and WebP bytes are inline; other files download.
 Markdown is rendered as text by the client. HTML and SVG never run inline.
-The open panel polls every three seconds, including in background tabs, and
-updates after mutations and session reconnect/completion. Selection uses the current
-file name. Modification time refreshes previews when bytes change.
+The Web dialog uses the Artifact ID for selection. The control stream
+invalidates the list after changes.
 
-Call `notify_user` with `content` and `path` to send a message with a file.
-`path` names a regular file of at most 20 MiB relative to the Session workspace.
-Dex copies it to the Bot's artifact directory under its original name. An
-existing name is a conflict. Artifact rename and delete do not change the
-workspace source.
+Upgrade: at start, Dex moves each old flat file `artifacts/<name>` to an Artifact
+with `legacyName` and Version 1. It stages the full Artifact, renames it into
+place, and then removes the old file. A crash between the steps repeats safely.
 
-Call `notify_user` with `path` and `publishOnly: true` to get the artifact URL
-without notifying the user or ending the turn. Child sessions and Automation
-runs can only use this mode. A run bound to Main or a Web Session sees the full
-schema, but Dex denies sends based on the stored input source.
-A child can report the URL to its parent, even across Bots. The file stays in
-the child Bot's Artifacts. Dream sessions have neither mode. Continue editing
-uses the current writable conversation, or creates a Session for a read-only
-conversation.
+Call `notify_user` with `content` and `path` to publish and send in one step.
+Call it with `content`, `artifactId`, and `version` to send a Version that is
+already published. Dex then reads the stored Version, so a later change of the
+workspace file does not change what the user gets. A notice result has
+`artifact: {id, version, url}`. A replay has no `artifact`. `notify_user` does
+not take `publishOnly` any more. Use `artifact_publish`. Dex still runs a saved
+call with `publishOnly` as a publish.
+
+Child sessions and Automation runs publish and read Artifacts, but they cannot
+send. A run bound to Main or a Web Session sees the full `notify_user` schema,
+but Dex denies sends based on the stored input source. A child can report the
+URL to its parent, even across Bots. The file stays in the child Bot's
+Artifacts. Continue editing uses the current writable conversation, or creates a
+Session for a read-only conversation.
 
 ### Delivery and recovery
 
-Session selects one authorized channel route for both the text and the file.
-It passes the text and the published artifact to `internal/notify`. The app
+Session returns an existing receipt first. Otherwise it checks the stored
+source and the route before it publishes or reads the Version. It does that
+file work outside the transaction, then checks the source and route again when
+it enqueues the notice. It passes the text and exact bytes to `internal/notify`.
+The app
 selects the channel's notice format from the peer. This step uses artifact
 metadata only and does not need a running channel bot. Telegram requests a
 native attachment for a nonempty file. For an empty Telegram file, Feishu, and
@@ -49,24 +101,23 @@ A native attachment and its message have separate Outbox rows and platform
 receipts. Dex queues both in one transaction, with the same route and delivery
 time. `outbox_files` holds the bytes, with at most ten pending snapshots per
 input and 20 MiB per file. A snapshot does not change when a user renames,
-deletes, or replaces the artifact. SQLite removes the snapshot when delivery
+deletes the Artifact, or adds a Version. SQLite removes the snapshot when delivery
 completes, fails, or is canceled. If a topic update replaces text that has not
 been frozen for sending, it also cancels the pending attachment. If a snapshot
-is missing, delivery fails. The sender never reopens an artifact by name.
+is missing, delivery fails. The sender never reopens an Artifact.
 
-A committed notification replay uses its original receipt. It does not copy
-the file again or enqueue another notice. The artifact copy is separate from
-the Outbox transaction. If enqueue fails or Dex stops before commit, the
-artifact can remain in Artifacts. A retry can then fail with a name conflict.
-The same conflict can occur if Dex stops after a publish-only copy and before
-the tool result is saved. Remove the unused artifact or choose a new name.
+A committed notification replay uses its original receipt. It does not publish
+the file again or enqueue another notice. Publishing is separate from the Outbox
+transaction. If enqueue fails or Dex stops after publication and before the
+transaction commits, the Version can stay in Artifacts. A retry with `path`
+can add another Version.
 A restart does not send a confirmed file again. A crash after Telegram accepts
 the file but before its receipt commits can repeat the file.
 
-Dex no longer registers `deliver_file`. Use `notify_user` to publish or send
-new files. Before upgrading, wait for any turn that uses the old tool to end.
-Saved Sessions can continue after the upgrade. Dex still settles and cleans up
-file snapshots that were already staged.
+Dex no longer registers `deliver_file`. Use `artifact_publish` to publish files
+and `notify_user` to send them. Before upgrading, wait for any turn that uses the
+old tool to end. Saved Sessions can continue after the upgrade. Dex still settles
+and cleans up file snapshots that were already staged.
 
 ### Telegram
 

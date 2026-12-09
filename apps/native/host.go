@@ -143,6 +143,8 @@ type hostMessage struct {
 	Body       string `json:"body"`
 	Count      int    `json:"count"`
 	Name       string `json:"name"`
+	ArtifactID string `json:"artifactId"`
+	Version    int    `json:"version"`
 	Working    int    `json:"working"`
 	Attention  int    `json:"attention"`
 	Route      string `json:"route"`

@@ -70,9 +70,9 @@ recipient of that bot. If an update omits the notification field, Dex keeps the 
 Web dialog and creation tool default to the primary target. With no primary target, the run
 has no channel delivery.
 
-An Automation run can call `notify_user` only with `path` and `publishOnly: true`.
-This also applies when it runs in Main or a Web Session. Use the artifact link in
-the run result. Use the Automation notification setting to send the result.
+An Automation run can call `artifact_publish`, `artifact_list`, and `artifact_get`,
+but it cannot send with `notify_user`. This also applies when it runs in Main or a
+Web Session. Use the Artifact link in the run result. Use the Automation notification setting to send the result.
 A bound run sees the target Session's tool schema. Main and Web sessions keep
 the full `notify_user` schema so queued runs do not change active user turns.
 Dex uses the stored input source to deny sends from the Automation.

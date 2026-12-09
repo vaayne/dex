@@ -76,9 +76,9 @@ func TestUserReceivesCacheInvalidations(t *testing.T) {
 	if err := os.WriteFile(source, []byte("report"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	deliverArtifact(t, d, session, "report.md")
+	published := deliverArtifact(t, d, session, "report.md")
 	want("artifacts")
-	d.must(t, http.MethodDelete, artifactPath("default", "report.md"), nil, nil)
+	d.must(t, http.MethodDelete, artifactPath("default", published.ID), nil, nil)
 	want("artifacts")
 
 	// Then a reconnect gets a fresh ready frame without a replay cursor.

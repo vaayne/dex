@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/artifact"
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
@@ -130,7 +131,7 @@ type Service struct {
 	acpMCP               *engine.AcpMCP
 	now                  func() time.Time
 	notify               func(origin string)
-	publishArtifact      func(context.Context, engine.TaskContext, string) (PublishedArtifact, error)
+	artifacts            *artifact.Service
 	channelIntake        func(bot, origin, id string, source ChannelContext)
 	channelAdmission     func(bot, origin, id string, sub *engine.Submission)
 	channelPolicy        ChannelPolicy

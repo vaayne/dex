@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -48,15 +50,43 @@ func (s *workspaceShell) artifactsForBot(cx *core.Scope, botID string) core.Node
 	data := watchView(cx, s, "", func(ctx context.Context) (api.ListArtifacts200JSONResponse, error) {
 		return loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, botPath(botID)+"/artifacts")
 	})
-	dismiss := func() { s.artifactsBot.Set("") }
+	action := newViewAction(cx, s)
+	editing := core.NewSignal(cx, "")
+	name := core.NewSignal(cx, "")
+	mutate := func(method, id string, body any) {
+		action.run(func(ctx context.Context) error {
+			return s.client.doJSON(ctx, method, botPath(botID)+"/artifacts/"+id, body, nil)
+		}, func(err error) {
+			if err == nil {
+				editing.Set("")
+				data.refresh()
+			}
+		})
+	}
+	dismiss := func() {
+		if editing.GetUntracked() != "" {
+			editing.Set("")
+			action.problem.Set("")
+			return
+		}
+		s.artifactsBot.Set("")
+	}
 	return ui.Dialog{Title: locales.Artifacts(cx), Open: func() bool { return s.artifactsBot.Get() == botID },
 		OnOpenChange: func(next bool, _ base.Reason) {
-			if !next && s.artifactsBot.GetUntracked() == botID {
+			if !next && s.artifactsBot.GetUntracked() == botID && !action.busy.GetUntracked() {
 				dismiss()
 			}
-		}, Footer: []core.Node{ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, OnPress: dismiss}},
-		Children: []core.Node{data.feedback(cx), core.Scroll{Style: core.Style{MaxHeight: core.Pt(340)}, Children: []core.Node{
+		}, Footer: []core.Node{ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: dismiss}},
+		Children: []core.Node{data.feedback(cx), action.feedback(), core.Scroll{Style: core.Style{MaxHeight: core.Pt(340)}, Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
+				if id := editing.Get(); id != "" {
+					return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+						ui.Input{Label: locales.ArtifactName(cx), Value: name.Get, OnChange: name.Set, AutoFocus: true, Disabled: action.busy.Get},
+						ui.Button{Text: locales.SaveArtifact(cx), Disabled: func() bool { return action.busy.Get() || strings.TrimSpace(name.Get()) == "" }, OnPress: func() {
+							mutate(http.MethodPatch, id, api.RenameArtifactJSONRequestBody{Name: name.GetUntracked()})
+						}},
+					}}
+				}
 				list := data.value.Get()
 				if list == nil {
 					return nil
@@ -64,16 +94,30 @@ func (s *workspaceShell) artifactsForBot(cx *core.Scope, botID string) core.Node
 				var rows []core.Node
 				for _, file := range list.Artifacts {
 					tools := []core.Node{ui.Button{Text: locales.SaveArtifact(cx), Variant: ui.ButtonSecondary,
-						OnPress: func() { s.saveArtifact(botID, file.Name) }, Disabled: s.artifactAction.busy.Get}}
+						OnPress: func() { s.saveArtifact(botID, file.Id, file.Version, "") }, Disabled: s.artifactAction.busy.Get}}
+					items := []core.Node{
+						ui.MenuItem{Text: locales.RenameArtifact(cx), OnSelect: func() {
+							name.Set(file.Name)
+							editing.Set(file.Id)
+						}},
+						ui.MenuItem{Text: locales.DeleteArtifact(cx), OnSelect: func() {
+							cx.ShowAlert(core.AlertConfig{Title: locales.DeleteArtifact(cx), Message: locales.DeleteArtifactConfirm(cx), Cancelable: true,
+								Actions: []core.AlertAction{{Label: locales.NavCancel(cx)}, {Label: locales.DeleteArtifact(cx)}}}, func(i int) {
+								if i == 1 {
+									mutate(http.MethodDelete, file.Id, nil)
+								}
+							})
+						}},
+					}
 					if s.client.local != nil && cx.Env().OS() == core.OSMacOS {
 						call := func(op string) {
-							openDesktopArtifact(cx, localWorkspaceTarget, s.local, hostMessage{Op: op, BotID: botID, Name: file.Name})
+							openDesktopArtifact(cx, localWorkspaceTarget, s.local, hostMessage{Op: op, BotID: botID, ArtifactID: file.Id, Version: file.Version})
 						}
-						tools = append(tools, ui.Menu{Trigger: ui.Button{Icon: lucide.Ellipsis, Label: file.Name, Variant: ui.ButtonGhost}, Children: []core.Node{
-							ui.MenuItem{Text: locales.QuickLook(cx), OnSelect: func() { call("quickLookArtifact") }}, ui.MenuItem{Text: locales.RevealFile(cx), OnSelect: func() { call("revealArtifact") }},
-						}})
+						items = append(items, ui.MenuItem{Text: locales.QuickLook(cx), OnSelect: func() { call("quickLookArtifact") }},
+							ui.MenuItem{Text: locales.RevealFile(cx), OnSelect: func() { call("revealArtifact") }})
 					}
-					rows = append(rows, ui.FormRow{Title: file.Name, Detail: file.ModifiedAt, Control: core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: tools}})
+					tools = append(tools, ui.Menu{Trigger: ui.Button{Icon: lucide.Ellipsis, Label: file.Name, Variant: ui.ButtonGhost, Disabled: action.busy.Get}, Children: items})
+					rows = append(rows, ui.FormRow{Title: file.Name, Detail: fmt.Sprintf("v%d · %s", file.Version, file.ModifiedAt.Local().Format("2006-01-02 15:04")), Control: core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: tools}})
 				}
 				if len(rows) == 0 {
 					return core.Text{Content: locales.NoItems(cx), Style: ui.TypeBody}
@@ -83,7 +127,8 @@ func (s *workspaceShell) artifactsForBot(cx *core.Scope, botID string) core.Node
 		}}}}
 }
 
-func (s *workspaceShell) saveArtifact(botID, name string) {
+// saveArtifact saves a fixed Version. A legacy link names an upgraded file and has no ID.
+func (s *workspaceShell) saveArtifact(botID, artifactID string, version int, legacyName string) {
 	action := s.artifactAction
 	report := func(err error) {
 		if err != nil {
@@ -92,10 +137,10 @@ func (s *workspaceShell) saveArtifact(botID, name string) {
 		}
 	}
 	var data []byte
-	var mimeType string
+	var mimeType, name string
 	action.run(func(ctx context.Context) error {
 		var err error
-		data, mimeType, err = s.client.DownloadArtifact(ctx, botID, name)
+		data, mimeType, name, err = s.client.DownloadArtifact(ctx, botID, artifactID, version, legacyName)
 		return err
 	}, func(err error) {
 		if err != nil {

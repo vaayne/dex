@@ -31,7 +31,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	var edit engine.ExtensionEdit
 	if input.Automation {
 		edit.Remove = append(edit.Remove, "automations", "outbox")
-		edit.Add = append(edit.Add, "automation-check", "bots", "artifact-publishing")
+		edit.Add = append(edit.Add, "automation-check", "bots", "artifact-tools")
 	}
 	if input.Main {
 		edit.Remove = append(edit.Remove, "work-loop")
@@ -40,8 +40,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	if interactive {
 		// A bound Automation shares this selection with active user turns.
 		// The notify_user handler checks the source of each send.
-		edit.Remove = append(edit.Remove, "artifact-publishing")
-		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "bots", "bot-manage", "tasks")
+		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "tasks")
 		// Plugin tools write their receipts like Task tools, so they need the same writable inputs.
 		edit.Plugins = true
 	}
@@ -49,7 +48,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	case input.Child:
 		edit = engine.ExtensionEdit{
 			Remove: []string{"sessions", "work-loop", "front-desk", "automations", "outbox", "tasks"},
-			Add:    []string{"child-rules", "child-outbox", "artifact-publishing"},
+			Add:    []string{"child-rules", "child-outbox", "artifact-tools"},
 		}
 		if input.ChildHasTask {
 			edit.Add = append(edit.Add, "child-tasks")
@@ -58,10 +57,10 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		}
 	case dream:
 		edit = engine.ExtensionEdit{
-			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "outbox"},
+			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "artifact-tools", "outbox"},
 			Add:    []string{"dream-message"},
 		}
 	}
-	edit.RemoveWhenIdle = []string{"artifact-delivery"}
+	edit.RemoveWhenIdle = []string{"artifact-delivery", "artifact-publishing"}
 	return edit
 }

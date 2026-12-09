@@ -121,12 +121,16 @@ not UI state. Quick Ask and the native store use the same workspace client.
   workspaces drops pending shares. Dex opens Main for the active Bot or the
   default Bot. The host sends `dex-native-share` with that Bot ID after Web
   reports readiness. Web adds the text and files to the matching Main draft.
-- **Artifacts:** The native **Save** action and Web `saveArtifact` requests
-  download the file through the
-  workspace API and opens the system save dialog. It does not send credentials
-  to the browser. Only a local macOS workspace can open **Quick Look** or
-  **Reveal in Finder**. The host checks that the file is a regular file in the
-  Bot artifact directory.
+- **Artifacts:** The native list shows the latest Version of each Artifact.
+  Rename and delete use the Artifact ID. **Save** and Web `saveArtifact`
+  requests download a fixed Version through the authenticated workspace API
+  and open the system save dialog. Legacy links download Version 1 by its old
+  name. Only a local macOS workspace can use **Quick Look** or **Reveal in
+  Finder**. The shared resolver checks each directory and the file for symlinks.
+  The bridge accepts the Bot ID, Artifact ID, and Version. It does not accept a
+  host path. The native canvas does not preview Artifact HTML. Upgrade old
+  native clients with the server because they use the former list and Save
+  contract.
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Development builds use `-channel none` and do not check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).

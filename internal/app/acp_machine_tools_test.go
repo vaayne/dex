@@ -97,7 +97,7 @@ func TestUserCallsDexToolsFromAcpOnAMachine(t *testing.T) {
 	finishAcpMCP(t, release, d, "monitor:"+monitorID+":1")
 }
 
-func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
+func TestUserSyncsSkillsAndArtifactsToThePinnedAcpMachine(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("dex-agent cannot run as root")
@@ -135,6 +135,25 @@ func TestUserSyncsSkillsToThePinnedAcpMachine(t *testing.T) {
 	id := newMachineACPSession(t, d, "local", t.TempDir())
 	turn := d.send(t, id, "Create a skill")
 	client := connectAcpMCP(t, awaitAcpMCPFor(t, workspace, "resume", exe))
+
+	// The provider pins this turn to the Machine even though the Session selected Local.
+	writeFile(t, filepath.Join(workspace, "report.txt"), "machine report")
+	var published deliveredArtifact
+	text := requireAcpToolText(t, client, "artifact_publish", map[string]any{"path": "report.txt"})
+	if err := json.Unmarshal([]byte(text), &published); err != nil || published.ID == "" {
+		t.Fatalf("artifact_publish: %s (%v)", text, err)
+	}
+	var attached struct {
+		Path string `json:"path"`
+	}
+	text = requireAcpToolText(t, client, "artifact_get", map[string]any{"ref": published.URL})
+	if err := json.Unmarshal([]byte(text), &attached); err != nil || attached.Path == "" {
+		t.Fatalf("artifact_get: %s (%v)", text, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(workspace, attached.Path)); err != nil || string(body) != "machine report" {
+		t.Fatalf("Machine copy: %q (%v)", body, err)
+	}
+
 	const rel = "acp-skill/SKILL.md"
 	const key = "agent/" + rel
 	const before = "---\nname: acp-skill\ndescription: A skill from ACP\n---\nVersion one.\n"

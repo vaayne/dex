@@ -131,8 +131,8 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.webOverlayOpen.Set(msg.Open)
 			}
 		case "saveArtifact":
-			if ready.GetUntracked() && active().isWeb() && notificationSegment(msg.BotID) && validArtifactName(msg.Name) {
-				s.saveArtifact(msg.BotID, msg.Name)
+			if ready.GetUntracked() && active().isWeb() && notificationSegment(msg.BotID) && (validArtifactVersion(msg.ArtifactID, msg.Version) || validArtifactName(msg.Name)) {
+				s.saveArtifact(msg.BotID, msg.ArtifactID, msg.Version, msg.Name)
 			}
 		case "openNativeRoute":
 			if r, ok := parseNativeRoute(msg.Route); ok && !r.isWeb() {

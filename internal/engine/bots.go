@@ -1260,20 +1260,36 @@ func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
 	return files
 }
 
+// withToolWorkspace uses the ACP grant's Runner when the CLI selected it independently of the Session.
+func (a *Bots) withToolWorkspace(ctx context.Context, caller TaskContext, run func(runner.Handle) error) error {
+	if project, ok := AcpProjectForTool(ctx); ok {
+		return a.withRunner(ctx, caller.BotID, project.RunnerID, run)
+	}
+	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})
+	if err != nil {
+		return err
+	}
+	return a.withRunner(ctx, caller.BotID, runnerID, run)
+}
+
 // ReadWorkspaceFile reads up to maxBytes of a workspace-relative regular non-symlink file in the
 // environment of the calling session.
 func (a *Bots) ReadWorkspaceFile(ctx context.Context, caller TaskContext, relPath string, maxBytes int64) ([]byte, error) {
-	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})
-	if err != nil {
-		return nil, err
-	}
 	var data []byte
-	err = a.withRunner(ctx, caller.BotID, runnerID, func(h runner.Handle) error {
+	err := a.withToolWorkspace(ctx, caller, func(h runner.Handle) error {
 		var readErr error
 		data, readErr = runner.ReadWorkspaceFile(ctx, h, relPath, maxBytes)
 		return readErr
 	})
 	return data, err
+}
+
+// StageAttachment copies an Upload of the Bot to the workspace of the Runner of the calling
+// session. It does nothing on a Local Runner, where the Upload is already in the workspace.
+func (a *Bots) StageAttachment(ctx context.Context, caller TaskContext, attachment Attachment) error {
+	return a.withToolWorkspace(ctx, caller, func(h runner.Handle) error {
+		return a.stageAttachments(ctx, caller.BotID, h, []Attachment{attachment})
+	})
 }
 
 // ResolveProjectPath validates and normalizes a project path inside an execution environment of
