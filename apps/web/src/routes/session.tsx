@@ -767,11 +767,10 @@ function Session({
                 title={acpUsageLabel(usage)}
               >
                 {/* A narrow screen keeps the toolbar on one row with the percentage only. */}
-                <span className="hidden sm:inline">{acpUsageLabel(usage)}</span>
+                <span className="sr-only sm:not-sr-only">{acpUsageLabel(usage)}</span>
                 <span className="sm:hidden" aria-hidden="true">
                   {acpUsagePercent(usage)}
                 </span>
-                <span className="sr-only sm:hidden">{acpUsageLabel(usage)}</span>
               </span>
             ) : null}
           </div>
