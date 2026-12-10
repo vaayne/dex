@@ -10,7 +10,7 @@ import {
   Settings,
 } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
-import { createBotSession, setSessionProject } from "../api/generated/sdk.gen";
+import { createBotSession } from "../api/generated/sdk.gen";
 import {
   listArtifactsOptions,
   listBotsOptions,
@@ -28,23 +28,17 @@ import { ArtifactIcon } from "../routes/artifacts";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
-/** Opens a session with the current project. The server reuses the newest empty session. */
-function useNewSession(cwd: string) {
+/**
+ * Opens a session without a project. The server reuses the newest empty session, which keeps its
+ * own settings. The current project is not copied: its path can be invalid on another Runner.
+ */
+function useNewSession() {
   const botId = useBotId();
   const navigate = useNavigate();
   const { notify } = useApp();
 
   return useMutation({
-    mutationFn: async () => {
-      const { data: session } = await createBotSession({ path: { botId }, throwOnError: true });
-      await setSessionProject({
-        path: { botId, sessionId: session.id },
-        body: { cwd },
-        throwOnError: true,
-      });
-
-      return { ...session, cwd };
-    },
+    mutationFn: async () => (await createBotSession({ path: { botId }, throwOnError: true })).data,
     onSuccess: async (session) => {
       await refreshSessions(botId);
       await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session.id) } });
@@ -61,14 +55,14 @@ function useNewSession(cwd: string) {
  * 4. Automations
  * 5. Bot settings
  */
-export function BotNavigation({ bot, cwd, sessionId }: { bot: Bot; cwd: string; sessionId?: number }) {
+export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number }) {
   const botId = bot.id!;
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
   const [activityOpen, setActivityOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [artifactsSession, setArtifactsSession] = useState(sessionId);
-  const newSession = useNewSession(cwd);
+  const newSession = useNewSession();
   const bots = useQuery(listBotsOptions());
   const sessions = useQuery(listSessionsOptions({ path: { botId } }));
 
