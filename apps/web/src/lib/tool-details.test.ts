@@ -146,3 +146,9 @@ test("reads Antigravity edits as a diff", () => {
 
   expect(changes({ ...edit, name: "Edit file", cliKind: "edit", args })).toEqual(["-old", "+new"]);
 });
+
+test("reads the older Antigravity edit chunks as a diff", () => {
+  const args = { ReplacementChunks: [{ TargetContent: "old", ReplacementContent: "new" }] };
+
+  expect(changes({ ...edit, name: "Edit file", cliKind: "edit", args })).toEqual(["-old", "+new"]);
+});
