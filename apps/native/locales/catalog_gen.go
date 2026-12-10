@@ -208,6 +208,8 @@ const (
 	textAllArtifacts
 	textNoSessionArtifacts
 	textArtifactSaveFailed
+	textChatWidthWide
+	textChatWidthCentered
 	numTexts
 )
 
@@ -359,6 +361,8 @@ var keyOfText = [numTexts]string{
 	"allArtifacts",
 	"noSessionArtifacts",
 	"artifactSaveFailed",
+	"chatWidthWide",
+	"chatWidthCentered",
 }
 
 // textsEn are the messages without arguments in en.
@@ -507,7 +511,9 @@ var textsEn = i18n.NewTexts(""+
 	"Session artifacts"+
 	"All artifacts"+
 	"No artifacts in this session yet."+
-	"Could not save artifact",
+	"Could not save artifact"+
+	"Use wide reading width"+
+	"Use centered reading width",
 	[]uint16{
 		3,
 		4,
@@ -654,6 +660,8 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		33,
 		23,
+		22,
+		26,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1804,3 +1812,17 @@ func ArtifactSaveFailed(cx *core.Scope) string { return For(cx).ArtifactSaveFail
 
 // ArtifactSaveFailed is the package's ArtifactSaveFailed in the language of msgs.
 func (msgs Messages) ArtifactSaveFailed() string { return msgs.text(textArtifactSaveFailed) }
+
+// ChatWidthWide says "Use wide reading width"
+// in the language the app shows under cx.
+func ChatWidthWide(cx *core.Scope) string { return For(cx).ChatWidthWide() }
+
+// ChatWidthWide is the package's ChatWidthWide in the language of msgs.
+func (msgs Messages) ChatWidthWide() string { return msgs.text(textChatWidthWide) }
+
+// ChatWidthCentered says "Use centered reading width"
+// in the language the app shows under cx.
+func ChatWidthCentered(cx *core.Scope) string { return For(cx).ChatWidthCentered() }
+
+// ChatWidthCentered is the package's ChatWidthCentered in the language of msgs.
+func (msgs Messages) ChatWidthCentered() string { return msgs.text(textChatWidthCentered) }

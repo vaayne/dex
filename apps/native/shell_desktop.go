@@ -240,7 +240,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 			if r.kind != routeChat {
 				return nil
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r)}
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r, true)}
 		})},
 		Content: []core.Node{s.routePane(active), s.commandDialog(cx), s.createBotDialog(cx)},
 	}

@@ -160,7 +160,7 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 					r := active()
 					var actions []core.Node
 					if r.kind == routeChat {
-						actions = s.chatActions(cx, r)
+						actions = s.chatActions(cx, r, false)
 					} else if parent() == nil {
 						wsIcon := lucide.Globe
 						if s.client.local != nil {

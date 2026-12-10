@@ -147,6 +147,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 					}
 				}
 			}
+		case "chatWidth":
+			if ready.GetUntracked() && s.setChatWidth != nil && (msg.Value == chatWidthCentered || msg.Value == chatWidthWide) {
+				s.setChatWidth(msg.Value)
+			}
 		case "authRequired":
 			s.authExpired()
 		case "unready":
@@ -174,6 +178,15 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 					break
 				}
 			}
+		}
+	})
+	cx.Effect(func() {
+		if s.chatWidth == nil {
+			return
+		}
+		width := s.chatWidth.Get()
+		if ready.Get() {
+			controller.Send("dex-native-chat-width", width)
 		}
 	})
 	return core.View{Style: ui.FillRest, Children: []core.Node{

@@ -146,3 +146,5 @@ sessionArtifacts: Session artifacts
 allArtifacts: All artifacts
 noSessionArtifacts: No artifacts in this session yet.
 artifactSaveFailed: Could not save artifact
+chatWidthWide: Use wide reading width
+chatWidthCentered: Use centered reading width
