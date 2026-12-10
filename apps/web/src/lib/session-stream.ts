@@ -6,6 +6,7 @@ import type { SessionEvent, UserItem } from "../api/generated/types.gen";
 import { applySessionEvent, emptySessionState } from "./session-state";
 import { refreshSessions } from "./queries";
 import { checkSession } from "./session";
+import { dexTool } from "./tools";
 import { documentInBackground, isNativeWorkspace, postNativeHost } from "./native-host";
 
 // A reconnect replaces live items with a snapshot and keeps the loaded history prefix.
@@ -88,7 +89,7 @@ export function useSessionStream(sessionId: number) {
             (event.type === "run" && !event.running) ||
             (event.type === "item" &&
               event.item.kind === "tool" &&
-              event.item.name === "set_project" &&
+              dexTool(event.item) === "set_project" &&
               event.item.status !== "running")
           )
             void refreshSessions(botId);

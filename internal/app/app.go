@@ -266,7 +266,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			sessionHandlers := session.Handlers{
 				SetProject: sessions.ToolSetProject,
 				Sessions: session.Tools{
-					New: sessions.ToolSessionNew, Send: sessions.ToolSessionSend, Stop: sessions.ToolSessionStop,
+					New: sessions.ToolSessionNew, Send: sessions.ToolSessionSend,
 					Fork: sessions.ToolSessionFork, List: sessions.ToolSessionList, Read: sessions.ToolSessionRead, Search: sessions.ToolSessionSearch,
 				},
 				Runners: func(ctx context.Context, c engine.TaskContext) ([]engine.RunnerInfo, error) {

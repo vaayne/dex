@@ -14,9 +14,9 @@ func TestUserSeesTheTargetOfALargeAcpCallToolWrite(t *testing.T) {
 		RawInput: []byte(`{"name":"memory_write","arguments":{"path":"note.md","content":"` + body + `"}}`),
 	}, Options: []AcpPermission{{ID: "always", Kind: "allow_always"}}}
 
-	// The card identifies the wrapper, tool, and path without the write body.
+	// The card names the Dex tool as the transcript does and shows its path without the write body.
 	card, ok := request.permission("CLI", nil)
-	if !ok || card.Title != "call_tool" || !strings.Contains(card.Detail, "tool: memory_write\npath: note.md") || strings.Contains(card.Detail, "private content") {
+	if !ok || card.Title != "memory_write" || !strings.Contains(card.Detail, "path: note.md") || strings.Contains(card.Detail, "private content") {
 		t.Fatalf("wrong permission card: %+v", card)
 	}
 
@@ -29,5 +29,15 @@ func TestUserSeesTheTargetOfALargeAcpCallToolWrite(t *testing.T) {
 	card, ok = request.permission("CLI", nil)
 	if !ok || !strings.Contains(card.Detail, "location: note.md:2") {
 		t.Fatalf("a location must identify the write target: %+v", card)
+	}
+
+	// Antigravity names the Dex tool in its input. Its card looks the same.
+	agy := acpInteractionRequest{ToolCall: acpPermissionToolCall{
+		ID: "agy", Title: "MCP Tool call_tool",
+		RawInput: []byte(`{"ServerName":"dex","ToolName":"call_tool","Arguments":{"name":"memory_write","arguments":{"path":"note.md"}}}`),
+	}, Options: []AcpPermission{{ID: "once", Kind: "allow_once"}}}
+	card, ok = agy.permission("CLI", nil)
+	if !ok || card.Title != "memory_write" || card.Detail != "path: note.md" {
+		t.Fatalf("wrong Antigravity permission card: %+v", card)
 	}
 }

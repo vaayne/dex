@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"uuid"
 )
@@ -139,15 +138,6 @@ func (s *bots) conversation(id int64) sessionRow {
 	return r
 }
 
-func (s *bots) pending() int {
-	s.t.Helper()
-	var n int
-	if err := s.conn.QueryRowContext(s.t.Context(), `SELECT count(*) FROM submissions WHERE status = 'pending'`).Scan(&n); err != nil {
-		s.t.Fatal(err)
-	}
-	return n
-}
-
 func TestUserBotCreatesChildSessionInAnotherBot(t *testing.T) {
 	t.Parallel()
 	// Given bot A and bot B, with different vault values and B with its own instructions and model.
@@ -222,7 +212,7 @@ func TestUserParentOperatesItsChildInAnotherBot(t *testing.T) {
 	parent.operate("session_send", map[string]any{"id": child.ID, "message": taskGate(t, s.dir, "second")})
 	waitTaskFile(t, filepath.Join(s.dir, "second.pid"))
 	parent.operate("session_send", map[string]any{"id": child.ID, "message": "echo never"})
-	parent.operate("session_stop", map[string]any{"id": child.ID})
+	s.d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/abort", s.b.ID, id), nil, nil)
 	waitTaskPIDGone(t, filepath.Join(s.dir, "second.pid"))
 	eventually(t, "stopped turns", func() (bool, any) {
 		turns := childTurns(t, s.conn, id)
@@ -253,14 +243,13 @@ func TestUserOnlyTheParentOperatesAChildInAnotherBot(t *testing.T) {
 	child := parent.newChild(map[string]any{"bot": "Coder", "title": "Owned", "message": "hello", "provider": "faux", "modelId": "echo"})
 	waitResults(t, s.conn, parent.id, 1)
 	before := len(childTurns(t, s.conn, child.conversation(t)))
-	// When they try to send to, stop, or fork the child, the child is not found.
+	// When they try to send to or fork the child, the child is not found.
 	for _, caller := range []botSession{s.session("default"), s.session(s.b.ID)} {
 		for _, call := range []struct {
 			tool string
 			args map[string]any
 		}{
 			{"session_send", map[string]any{"id": child.ID, "message": "intrude"}},
-			{"session_stop", map[string]any{"id": child.ID}},
 			{"session_fork", map[string]any{"id": child.ID, "message": "intrude"}},
 		} {
 			if got := caller.call(call.tool, call.args); !strings.HasPrefix(got, "spawn error") || !strings.Contains(got, "not found") {
@@ -271,70 +260,15 @@ func TestUserOnlyTheParentOperatesAChildInAnotherBot(t *testing.T) {
 	if turns := childTurns(t, s.conn, child.conversation(t)); len(turns) != before {
 		t.Fatalf("an outsider added a turn: %+v", turns)
 	}
-	// And a child cannot give work to a bot: it has no session tools.
-	nested := parent.newChild(map[string]any{"title": "Nested", "message": childJSON(t, map[string]any{"bot": "Coder", "title": "grandchild", "message": "hi"}), "provider": "faux", "modelId": "spawn"})
+	// And a child can delegate to its own child, whose result goes only to that child.
+	dispatch := parent.newChild(map[string]any{"title": "Nested", "message": childJSON(t, map[string]any{"bot": "Coder", "title": "grandchild", "message": "hi", "provider": "faux", "modelId": "echo"}), "provider": "faux", "modelId": "spawn"})
+	nested := waitResults(t, s.conn, dispatch.conversation(t), 1)
+	if got := resultBody(t, nested[0].content)["answer"]; got != "echo: hi" {
+		t.Fatalf("grandchild answer: %v", got)
+	}
 	rows := waitResults(t, s.conn, parent.id, 2)
-	if got, _ := resultBody(t, rows[1].content)["answer"].(string); !strings.HasPrefix(got, "spawn error") {
-		t.Fatalf("a child called a session tool: %s", got)
-	}
-	var grandchildren int
-	if err := s.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ?`, nested.conversation(t)).Scan(&grandchildren); err != nil || grandchildren != 0 {
-		t.Fatalf("grandchildren: %d %v", grandchildren, err)
-	}
-}
-
-// TestUserParentsStopChildrenInEachOthersBotsWithoutDeadlock covers the cross-bot lock rule:
-// a settlement in B and a delivery in A, and a Stop in A and a Stop in B, run at the same time and
-// finish. Run it with -race -count=50.
-func TestUserParentsStopChildrenInEachOthersBotsWithoutDeadlock(t *testing.T) {
-	t.Parallel()
-	// Given a parent session in each bot.
-	s := startBots(t)
-	parents := []botSession{s.session("default"), s.session(s.b.ID)}
-	targets := []string{s.b.ID, "default"}
-	// When each parent creates two short children in the other bot. They run while the next
-	// child is created, so settlements in one bot overlap deliveries in the other.
-	for n := range 2 {
-		for i, parent := range parents {
-			parent.newChild(map[string]any{"bot": targets[i], "title": fmt.Sprintf("Short %d", n), "message": "sleep 0.2; echo short", "provider": "faux", "modelId": "bash"})
-		}
-	}
-	// Then every result is delivered to the conversation of its parent, and the parents process it.
-	for _, parent := range parents {
-		rows := waitResults(t, s.conn, parent.id, 2)
-		for _, row := range rows {
-			if got := resultBody(t, row.content)["answer"]; got != "bash: short" {
-				t.Fatalf("answer: %v", got)
-			}
-		}
-	}
-	// And when each parent has a gated child in the other bot and both parents are stopped at once,
-	for i, parent := range parents {
-		name := fmt.Sprintf("gate-%d", i)
-		parent.newChild(map[string]any{"bot": targets[i], "title": name, "message": taskGate(t, s.dir, name), "provider": "faux", "modelId": "bash"})
-		waitTaskFile(t, filepath.Join(s.dir, name+".pid"))
-	}
-	var wg sync.WaitGroup
-	statuses := make([]int, len(parents))
-	for i, parent := range parents {
-		wg.Go(func() {
-			// Goroutines must not call t.Fatal: the status is checked after Wait.
-			statuses[i], _ = s.d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/abort", parent.bot, parent.id), nil)
-		})
-	}
-	wg.Wait()
-	if statuses[0] != http.StatusOK || statuses[1] != http.StatusOK {
-		t.Fatalf("abort statuses: %v", statuses)
-	}
-	// Then every shell exits, every input ends, and no result follows a stop.
-	for i := range parents {
-		waitTaskPIDGone(t, filepath.Join(s.dir, fmt.Sprintf("gate-%d.pid", i)))
-	}
-	eventually(t, "no pending input", func() (bool, any) { return s.pending() == 0, s.pending() })
-	for _, parent := range parents {
-		if rows := resultRows(t, s.conn, parent.id); len(rows) != 2 {
-			t.Fatalf("results of session %d after Stop: %d", parent.id, len(rows))
-		}
+	if len(rows) != 2 || resultBody(t, rows[1].content)["session"] != dispatch.ID {
+		t.Fatalf("parent results: %+v", rows)
 	}
 }
 
@@ -422,13 +356,12 @@ func TestUserMainStopPreservesNextTurnAndChildren(t *testing.T) {
 // crossBotSession is a session in the list of the web API. The bot fields are set only when the session
 // or its parent belongs to another bot than the one in the path.
 type crossBotSession struct {
-	ID                int64  `json:"id"`
-	ParentID          *int64 `json:"parentId"`
-	BotID             string `json:"botId"`
-	BotName           string `json:"botName"`
-	ParentBotID       string `json:"parentBotId"`
-	ParentBotName     string `json:"parentBotName"`
-	StoppedWithParent *bool  `json:"stoppedWithParent"`
+	ID            int64  `json:"id"`
+	ParentID      *int64 `json:"parentId"`
+	BotID         string `json:"botId"`
+	BotName       string `json:"botName"`
+	ParentBotID   string `json:"parentBotId"`
+	ParentBotName string `json:"parentBotName"`
 }
 
 func (s *bots) webList(bot string) map[int64]crossBotSession {
@@ -442,52 +375,6 @@ func (s *bots) webList(bot string) map[int64]crossBotSession {
 		out[c.ID] = c
 	}
 	return out
-}
-
-func TestUserParentsWithdrawMixedInputInEachOthersBotsWithoutDeadlock(t *testing.T) {
-	t.Parallel()
-	// Given a parent session in each bot with a gated child in the other bot.
-	// Each child has a queued user input and a queued parent input.
-	s := startBots(t)
-	parents := []botSession{s.session("default"), s.session(s.b.ID)}
-	targets := []string{s.b.ID, "default"}
-	children := make([]int64, len(parents))
-	for i, parent := range parents {
-		name := fmt.Sprintf("mixed-%d", i)
-		child := parent.newChild(map[string]any{"bot": targets[i], "title": name, "message": taskGate(t, s.dir, name), "provider": "faux", "modelId": "bash"})
-		children[i] = child.conversation(t)
-		waitTaskFile(t, filepath.Join(s.dir, name+".pid"))
-		botSession{bots: s, bot: targets[i], id: children[i]}.send("echo user queued")
-		parent.operate("session_send", map[string]any{"id": child.ID, "message": "echo parent queued"})
-	}
-	// When both parents are stopped at once, while the user writes to both children,
-	var wg sync.WaitGroup
-	statuses := make([]int, len(parents))
-	for i, parent := range parents {
-		wg.Go(func() {
-			// Goroutines must not call t.Fatal: the status is checked after Wait.
-			statuses[i], _ = s.d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/abort", parent.bot, parent.id), nil)
-		})
-		wg.Go(func() {
-			_, _ = s.d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/messages", targets[i], children[i]), map[string]string{"id": uuid.NewV7().String(), "text": "echo user later"})
-		})
-	}
-	wg.Wait()
-	if statuses[0] != http.StatusOK || statuses[1] != http.StatusOK {
-		t.Fatalf("abort statuses: %v", statuses)
-	}
-	// Then each target withdraws only the queued parent input while the child run stays active.
-	for i, child := range children {
-		eventually(t, fmt.Sprintf("child %d withdraws queued parent input", i), func() (bool, any) {
-			turns := childTurns(t, s.conn, child)
-			return len(turns) >= 3 && turns[0].status == "pending" && turns[1].status == "pending" && turns[2].status == "unanswered" && turns[2].reason == "stopped", turns
-		})
-	}
-	// And every run ends after its gate opens.
-	for i, child := range children {
-		releaseResultGate(t, s.dir, fmt.Sprintf("mixed-%d", i))
-		waitChildTurnsEnded(t, s.conn, child, len(childTurns(t, s.conn, child)))
-	}
 }
 
 func TestUserWebSeesAChildInAnotherBotWithItsBots(t *testing.T) {

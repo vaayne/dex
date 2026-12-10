@@ -57,8 +57,9 @@ with `--body-file`. Use the templates in `.github/`.
   under `apps/web/src/components/` or `apps/web/src/routes/`, attach GitHub
   screenshots or state in `## Test` why you skipped `dev:screenshots`.
 - [PR policy](../../.github/workflows/pr-policy.yml) checks these rules on
-  drafts too. A PR that is ready for review must also have at least one
-  checklist item, with all items checked. Run `mise run check:pr <number>`
+  drafts too. It skips PRs that a bot opens, such as Dependabot updates. A
+  PR that is ready for review must also have at least one checklist item,
+  with all items checked. Run `mise run check:pr <number>`
   to check an open PR locally.
 - Merge only when the user authorizes it, with
   `gh pr merge --match-head-commit <reviewed sha>`.

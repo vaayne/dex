@@ -3,11 +3,8 @@ package session
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -15,95 +12,63 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-// CancelSession withdraws this conversation's input and requests cancellation of its runs. Each child session
-// that holds input that the parent started is stopped as a whole, or not at all:
-//
-//   - A child without pending user input is stopped like the conversation: its input is withdrawn
-//     and its run is aborted.
-//   - A child with pending user input, running or queued, keeps its run, because native abort cannot
-//     spare queued input. Stop withdraws only the parent input that is still queued. A run that the
-//     parent started continues, and its result can start a new parent turn after Stop.
+// CancelSession withdraws the input of this session and requests cancellation of its run. It does
+// not reach child sessions: each one has its own Stop.
 func (s *Service) CancelSession(ctx context.Context, botID string, id int64) error {
-	_, err := s.cancelSession(ctx, botID, id, nil, nil)
-	return err
+	return s.cancelSession(ctx, botID, id, nil)
 }
 
 // StopChannelCommand saves the answer in the withdrawal transaction.
 // A repeated channel command can finish its receipt without stopping later work.
 func (s *Service) StopChannelCommand(ctx context.Context, botID string, id int64, sourceKey, answer string) error {
-	_, err := s.cancelSession(ctx, botID, id, &sqlc.SaveChannelCommandAnswerParams{SourceKey: sourceKey, Answer: answer}, nil)
-	return err
+	return s.cancelSession(ctx, botID, id, &sqlc.SaveChannelCommandAnswerParams{SourceKey: sourceKey, Answer: answer})
 }
 
-// stopCall is a session_stop tool call. Its receipt commits with the withdrawals, so a replay
-// returns the stored result and cannot stop work that began after the first call.
-type stopCall struct {
-	task   engine.TaskContext
-	parent int64
-	child  sqlc.Session
-}
-
-// toolStopAction names the receipt of a session_stop call in automation_tool_operations, the table of
-// replay-safe tool receipts. The table has no routine-only column.
-const toolStopAction = "session_stop"
-
-// cancelSession returns the stored result of a replayed tool call, and an empty string otherwise.
-func (s *Service) cancelSession(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams, call *stopCall) (string, error) {
+func (s *Service) cancelSession(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams) error {
 	if _, err := s.Get(ctx, botID, id); err != nil {
-		return "", err
+		return err
 	}
 	unlock, err := s.lockSession(ctx, id)
 	if err != nil {
-		return "", err
+		return err
 	}
-	w, err := s.withdraw(ctx, botID, id, command, call)
-	// Do not take a child's gate until the parent gate is released.
+	w, err := s.withdraw(ctx, botID, id, command)
 	unlock()
-	if err != nil || w.stored != "" {
-		return w.stored, err
+	if err != nil {
+		return err
 	}
-	for _, c := range w.sessions {
-		s.signal(c.ID)
-		if s.notify != nil {
-			s.notify(c.ChannelKey)
-		}
+	s.signal(id)
+	if s.notify != nil {
+		s.notify(w.channelKey)
 	}
-	var errs []error
-	for _, c := range w.sessions {
-		if c.BotID != botID {
-			continue // the target's dispatcher owns cross-bot cancellations
-		}
-		gate := s.sessionGate(c.ID)
-		select {
-		case gate.token <- struct{}{}:
-			callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
-			err := s.reconcileStop(callCtx, c.ID)
-			cancel()
-			if err != nil {
-				s.retrySession(ctx, c.ID)
-				if !errors.Is(err, errStopPending) {
-					errs = append(errs, err)
-				}
+	var stopErr error
+	gate := s.sessionGate(id)
+	select {
+	case gate.token <- struct{}{}:
+		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		err := s.reconcileStop(callCtx, id)
+		cancel()
+		if err != nil {
+			s.retrySession(ctx, id)
+			if !errors.Is(err, errStopPending) {
+				stopErr = err
 			}
-			<-gate.token
-		default:
-			// An active target owner will release the gate and wake dispatch.
 		}
+		<-gate.token
+	default:
+		// An active target owner will release the gate and wake dispatch.
 	}
 	s.Wake()
-	return "", errors.Join(errs...)
+	return stopErr
 }
 
 type withdrawal struct {
-	sessions []sqlc.Session
-	// stored is the result of the first run of a replayed tool call.
-	stored string
+	channelKey string
 }
 
-// Withdraw takes the writer before reading. The first commit defines Stop's scope: the conversation
-// and, when included, its child sessions with pending input of the parent. The writer also admits
-// user input, so a child is either stopped as a whole or has the user input that this read saw.
-func (s *Service) withdraw(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams, call *stopCall) (withdrawal, error) {
+// Withdraw takes the writer before reading. Stop acts on this session only: its child sessions keep
+// running, and their results reach it as new input.
+func (s *Service) withdraw(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams) (withdrawal, error) {
 	s.admissionMu.RLock()
 	defer s.admissionMu.RUnlock()
 	s.writeMu.Lock()
@@ -118,89 +83,45 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 			return withdrawal{}, err
 		}
 	}
-	if call != nil {
-		prior, err := q.GetAutomationToolOperation(ctx, call.task.Key)
-		if err == nil {
-			if prior.BotID != call.task.BotID || prior.SessionID != call.parent || prior.SourceRequestID != call.task.SourceRequestID || prior.Action != toolStopAction {
-				return withdrawal{}, fmt.Errorf("%w: tool key belongs to another operation", errSessionInvalid)
-			}
-			return withdrawal{stored: prior.Result}, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return withdrawal{}, err
-		}
-	}
-	sessions, err := q.ListSessionsForStop(ctx, sqlc.ListSessionsForStopParams{BotID: botID, SessionID: id})
+	c, err := q.GetSessionToStop(ctx, sqlc.GetSessionToStopParams{BotID: botID, SessionID: id})
 	if err != nil {
 		return withdrawal{}, err
 	}
 	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
-	for _, c := range sessions {
-		if c.ID != id {
-			pending, err := q.ListChildPending(ctx, c.ID)
-			if err != nil {
-				return withdrawal{}, err
-			}
-			if slices.ContainsFunc(pending, func(p sqlc.ListChildPendingRow) bool { return !p.FromParent }) {
-				if c.ExecutionID.Valid && s.leaseUntil.Load() != 0 {
-					return withdrawal{}, engine.ErrMaintenance
-				}
-				if err := q.RequestParentInputStop(ctx, c.ID); err != nil {
-					return withdrawal{}, err
-				}
-				continue
-			}
+	if c.ChannelKey == MainKey {
+		// Session cancellation withdraws the Inbox, so no task Stop needs to resume it.
+		if err := q.SupersedeMainTurnStops(ctx, c.ID); err != nil {
+			return withdrawal{}, err
 		}
-		if c.BotID == botID && c.ChannelKey == MainKey {
-			// Session cancellation withdraws the Inbox, so no task Stop needs to resume it.
-			if err := q.SupersedeMainTurnStops(ctx, c.ID); err != nil {
-				return withdrawal{}, err
-			}
-			if s.discardStagedIn != nil {
-				if err := s.discardStagedIn(ctx, q, botID); err != nil {
-					return withdrawal{}, err
-				}
-			}
-		}
-		if !c.ParentID.Valid {
-			if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
+		if s.discardStagedIn != nil {
+			if err := s.discardStagedIn(ctx, q, botID); err != nil {
 				return withdrawal{}, err
 			}
 		}
-		stopped, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now})
-		if err != nil {
+	}
+	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
+		return withdrawal{}, err
+	}
+	stopped, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now})
+	if err != nil {
+		return withdrawal{}, err
+	}
+	if stopped > 0 && c.ParentID.Valid {
+		if err := q.ProjectTaskChildSession(ctx, c.ID); err != nil {
 			return withdrawal{}, err
 		}
-		if stopped > 0 && c.ParentID.Valid {
-			if err := q.ProjectTaskChildSession(ctx, c.ID); err != nil {
-				return withdrawal{}, err
-			}
-		}
-		if err := q.RequestExecutionAbort(ctx, c.ID); err != nil {
-			return withdrawal{}, err
-		}
-		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: c.ID, Now: now}); err != nil {
-			return withdrawal{}, err
-		}
-		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: c.ID, UpdatedAt: now.Int64}); err != nil {
-			return withdrawal{}, err
-		}
+	}
+	if err := q.RequestExecutionAbort(ctx, c.ID); err != nil {
+		return withdrawal{}, err
+	}
+	if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: c.ID, Now: now}); err != nil {
+		return withdrawal{}, err
+	}
+	if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: c.ID, UpdatedAt: now.Int64}); err != nil {
+		return withdrawal{}, err
 	}
 	if command != nil {
 		if err := q.SaveChannelCommandAnswer(ctx, *command); err != nil {
-			return withdrawal{}, err
-		}
-	}
-	if call != nil {
-		ref, err := s.ref(ctx, q, call.child)
-		if err != nil {
-			return withdrawal{}, err
-		}
-		data, err := json.Marshal(ref)
-		if err != nil {
-			return withdrawal{}, err
-		}
-		if err := q.CreateAutomationToolOperation(ctx, sqlc.CreateAutomationToolOperationParams{Key: call.task.Key, BotID: call.task.BotID, SessionID: call.parent, SourceRequestID: call.task.SourceRequestID, Action: toolStopAction, Result: string(data)}); err != nil {
 			return withdrawal{}, err
 		}
 	}
@@ -209,7 +130,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	}
 	s.activityChanged()
 	s.Changes.Publish(change.TopicAutomations)
-	return withdrawal{sessions: sessions}, nil
+	return withdrawal{channelKey: c.ChannelKey}, nil
 }
 
 var errStopPending = errors.New("session cancellation is pending")

@@ -205,7 +205,7 @@ func TestUserAppliesChangedAcpInstructionsAfterInsertion(t *testing.T) {
 	preReject := readAcpBinding(t, d, id)
 	marker := filepath.Join(project, "acp-reject-prompt")
 	writeFile(t, marker, "")
-	waitACPFailure(t, d, d.send(t, id, "rejected update"), acpRejected)
+	waitACPFailure(t, d, d.send(t, id, "rejected update"), acpRejected+" (Not inserted)")
 	if b := readAcpBinding(t, d, id); b.InstructionsHash != prior.InstructionsHash || b.SeenInput != preReject.SeenInput {
 		t.Fatalf("a rejected prompt changed the delivery record: %+v", b)
 	}
@@ -407,8 +407,8 @@ func TestUserKeepsThePreviousAcpInputOnlyAfterAnUninsertedRejection(t *testing.T
       if [ -f acp-reject-prompt ]; then`, 1)
 	registerAcpFixtureCLI(t, d, "foreground-rejection", fixture)
 	for _, tc := range []struct{ text, failure string }{
-		{"foreground-state", acpRejected},
-		{"foreground-tool", acpRejected},
+		{"foreground-state", acpRejected + " (Foreground hook failed)"},
+		{"foreground-tool", acpRejected + " (Foreground hook failed)"},
 		{"foreground-inserted", engine.AcpUnknownOutcome},
 	} {
 		project := t.TempDir()
@@ -426,7 +426,7 @@ func TestUserKeepsThePreviousAcpInputOnlyAfterAnUninsertedRejection(t *testing.T
 			t.Fatalf("expected the foreground hook to change the project, got %q", effect)
 		}
 		current := readAcpBinding(t, d, id).SeenInput
-		if prior.SeenInput == 0 || (tc.failure == acpRejected && current != prior.SeenInput) ||
+		if prior.SeenInput == 0 || (strings.HasPrefix(tc.failure, acpRejected) && current != prior.SeenInput) ||
 			(tc.failure == engine.AcpUnknownOutcome && current <= prior.SeenInput) {
 			t.Fatalf("%s: input anchor changed from %d to %d", tc.text, prior.SeenInput, current)
 		}

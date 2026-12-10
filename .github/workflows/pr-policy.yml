@@ -11,6 +11,8 @@ permissions:
 jobs:
   pr-policy:
     name: PR policy
+    # Bots such as Dependabot write their own titles and bodies. A skipped job satisfies a required check.
+    if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

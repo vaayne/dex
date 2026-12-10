@@ -12,7 +12,7 @@ import {
   toolDiff,
   type DiffLine,
 } from "../../lib/tool-details";
-import { arg, isEditTool, toolDisplayName, toolKind } from "../../lib/tools";
+import { arg, isEditTool, toolKind } from "../../lib/tools";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { HighlightedLines, Markdown } from "./markdown-view";
@@ -280,9 +280,7 @@ export function ToolDetails({
 
     details = (
       <div className={codeBox}>
-        <p className="px-3 pt-2 text-xs font-medium text-foreground [overflow-wrap:anywhere]">
-          {toolDisplayName(tool)}
-        </p>
+        <p className="px-3 pt-2 text-xs font-medium text-foreground [overflow-wrap:anywhere]">{tool.name}</p>
         {extra ? <ExtraArgs text={extra} /> : null}
         <div className="mt-2 border-t border-border">
           <CodeOutput text={json ?? output} language={json === null ? undefined : "json"} />

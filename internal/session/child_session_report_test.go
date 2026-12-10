@@ -179,7 +179,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 				if got := schemaProperties(tools["session_report"]); !slices.Equal(got, []string{"content", "final"}) {
 					t.Errorf("child session_report schema = %v", got)
 				}
-				for _, name := range []string{"report_parent", "session_send", "session_new", "session_stop", "session_fork", "notify_user"} {
+				for _, name := range []string{"report_parent", "session_stop"} {
 					if _, ok := tools[name]; ok {
 						t.Errorf("child was offered %s", name)
 					}

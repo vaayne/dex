@@ -182,7 +182,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
-	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) {
+	if (turn.origin == "web" || turn.origin == "task") && request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey) {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
 			return s.waitAcpInteraction(ctx, request.Ref.BotID, sessionID, ask)
 		}
@@ -250,7 +250,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
-	if turn.origin == "web" && request.EntryKind == "dex.user" && !turn.session.ParentID.Valid && Writable(turn.session.ChannelKey) && stream.Next != nil {
+	if turn.origin == "web" && request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey) && stream.Next != nil {
 		target := *request.Target
 		hooks.OnSteerable = func(send engine.AcpSteer) {
 			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})

@@ -461,7 +461,7 @@ function BotGroup({
           className={cn(
             "size-2 shrink-0 rounded-full",
             compact && "absolute top-1 right-1",
-            status === "needs" ? "bg-orange" : "bg-primary",
+            status === "needs" ? "bg-orange" : "animate-pulse bg-primary",
           )}
         />
       ) : null}

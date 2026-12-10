@@ -150,9 +150,9 @@ func TestUserStreamsAcpTranscriptBeforeTurnEnds(t *testing.T) {
 	if !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
 		return it.Kind == "thinking" && it.Text == "Inspecting the project"
 	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
-		return it.Kind == "tool" && it.Status == "done" && it.Output == "Project inspected" && it.Args["path"] == "note.txt" && it.Name == "ACP: Inspect project"
+		return it.Kind == "tool" && it.Status == "done" && it.Output == "Project inspected" && it.Args["path"] == "note.txt" && it.Name == "Inspect project"
 	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
-		return it.Kind == "tool" && it.Status == "done" && it.Output == "" && it.Name == "ACP: Temporary output"
+		return it.Kind == "tool" && it.Status == "done" && it.Output == "" && it.Name == "Temporary output"
 	}) || !slices.ContainsFunc(page.Items, func(it engine.Item) bool {
 		return it.Kind == "assistant" && it.Text == "Found a note."
 	}) {

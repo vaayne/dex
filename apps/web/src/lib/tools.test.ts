@@ -6,7 +6,6 @@ import {
   isParentReport,
   stepSummary,
   toolCategory,
-  toolDisplayName,
   toolKind,
   taskDeliverables,
   versionRef,
@@ -39,28 +38,28 @@ test.each([
   ["custom_tool", "custom_tool"],
 ])("gives %s the same kind (%s) for native and CLI calls", (name, kind) => {
   expect(toolKind({ ...base, name })).toBe(kind);
-  expect(toolKind({ ...base, name: `ACP: ${name}`, args: { kind: "other" } })).toBe(kind);
+  expect(toolKind({ ...base, name, cliKind: "other" })).toBe(kind);
 });
 
-test("only ACP records honor known explicit display kinds; real native actions take precedence", () => {
+test("only CLI tools use a known CLI kind; Dex tools use their name", () => {
   expect(toolKind({ ...base, name: "read", args: { kind: "edit" } })).toBe("read");
-  expect(toolKind({ ...base, id: "acp:42", name: "Apply patch", args: { kind: "edit" } })).toBe("edit");
-  expect(toolKind({ ...base, name: "ACP: bash", args: { kind: " " } })).toBe("execute");
-  expect(toolKind({ ...base, name: "ACP: bash", args: { kind: "plugin" } })).toBe("execute");
-  const post = { ...base, id: "acp:native", name: "task_post", args: { kind: "artifact", id: "T-12" } };
+  expect(toolKind({ ...base, name: "Apply patch", cliKind: "edit" })).toBe("edit");
+  expect(toolKind({ ...base, name: "bash", cliKind: "other" })).toBe("execute");
+  // A CLI that calls a Dex tool sends the same item as a native call.
+  const post = { ...base, id: "acp:1:post", name: "task_post", args: { kind: "artifact", id: "T-12" } };
   expect(toolKind(post)).toBe("task_post");
   expect(describeTool(post)).toMatchObject({ verb: "Posted to Task", target: "T-12" });
-  expect(describeTool({ ...post, name: "ACP: task_post" })).toMatchObject({ verb: "Task post" });
+  expect(describeTool({ ...post, cliKind: "other" })).toMatchObject({ verb: "Task post" });
 });
 
-test("an ACP name cannot impersonate a native-only action", () => {
-  const tool: ToolItem = { ...base, id: "acp:1:fake", name: "ask_user", status: "done" };
+test("a CLI title cannot impersonate a Dex tool", () => {
+  const tool: ToolItem = { ...base, name: "ask_user", cliKind: "other", status: "done" };
 
   expect(describeTool(tool)).toMatchObject({ verb: "Ask user", statusInVerb: false });
   expect(toolCategory(tool)).toBe("tool");
   expect(isParentReport({ ...tool, name: "session_report" })).toBe(false);
-  expect(describeTool({ ...tool, id: "t1" }).verb).toBe("Asked user");
-  expect(describeTool({ ...tool, name: "task_read" }).verb).toBe("Read Task");
+  expect(describeTool({ ...tool, cliKind: undefined }).verb).toBe("Asked user");
+  expect(describeTool({ ...tool, name: "task_read", cliKind: undefined }).verb).toBe("Read Task");
 });
 
 test("native and CLI actions display the same location or query", () => {
@@ -71,39 +70,42 @@ test("native and CLI actions display the same location or query", () => {
     target: "notes.txt:17",
     title: "/project/notes.txt:17",
   });
-  expect(describeTool({ ...base, name: "ACP: Inspect notes", args: { ...args, kind: "read" } })).toEqual(
+  expect(describeTool({ ...base, name: "Inspect notes", cliKind: "read", args })).toEqual(
     describeTool({ ...base, args }),
   );
   expect(describeTool({ ...base, name: "grep", args: { pattern: "notes" } })).toMatchObject({
     verb: "Searched",
     target: "for notes",
   });
-  expect(describeTool({ ...base, name: "ACP: Fetch release notes", args: { kind: "fetch" } })).toMatchObject({
+  expect(describeTool({ ...base, name: "Fetch release notes", cliKind: "fetch" })).toMatchObject({
     verb: "Fetched",
     target: "release notes",
   });
 });
 
-test("clean names are for display only and unknown actions never expose raw arguments", () => {
-  const tool = { ...base, name: "ACP: session_report", args: { internal: "private", id: "target" } };
+test("CLI titles are for display only and unknown actions never expose raw arguments", () => {
+  const tool = {
+    ...base,
+    name: "session_report",
+    cliKind: "other",
+    args: { internal: "private", id: "target" },
+  };
 
-  expect(toolDisplayName(tool)).toBe("session_report");
-  expect(tool.name).toBe("ACP: session_report");
   expect(isParentReport(tool)).toBe(false);
-  expect(isParentReport({ ...tool, name: "session_report" })).toBe(true);
+  expect(isParentReport({ ...tool, cliKind: undefined })).toBe(true);
   expect(describeTool(tool)).toMatchObject({ verb: "Session report", target: "target" });
   expect(describeTool({ ...tool, args: { internal: "private" } })).toMatchObject({
     verb: "Session report",
     target: "",
   });
   expect(
-    describeTool({ ...tool, name: "ACP: notify_user", args: { content: "Not a Dex notification" } }),
+    describeTool({ ...tool, name: "notify_user", args: { content: "Not a Dex notification" } }),
   ).toMatchObject({ verb: "Notify user", target: "" });
 });
 
 test("reads and searches share a category, but shell commands and file mutations do not", () => {
   expect(toolCategory({ ...base, name: "skill_read" })).toBe("exploration");
-  expect(toolCategory({ ...base, name: "ACP: Find notes", args: { kind: "search" } })).toBe("exploration");
+  expect(toolCategory({ ...base, name: "Find notes", cliKind: "search" })).toBe("exploration");
   expect(toolCategory({ ...base, name: "memory_write" })).toBe("write");
   const shell = { ...base, name: "bash", args: { command: "grep 'ACP: ' /data/memory | head" } };
 
@@ -126,9 +128,7 @@ test("shell exploration changes the presentation, not the true kind or the failu
   const web = { ...base, name: "web_search", args: { query: "private query" } };
 
   expect(toolKind(read)).toBe("execute");
-  expect(toolCategory({ ...web, name: "ACP: web_search", args: { ...web.args, kind: "search" } })).toBe(
-    "web_search",
-  );
+  expect(toolCategory({ ...web, cliKind: "search" })).toBe("web_search");
   expect(describeTool(read)).toMatchObject({ verb: "Read", target: "demo/SKILL.md", icon: "skill" });
   expect(describeTool(search)).toMatchObject({
     verb: "Searching",
@@ -162,7 +162,7 @@ test.each([
 });
 
 test("MCP actions have a prominent name and secondary server without guessed tense", () => {
-  const mcp = { ...base, name: "ACP: mcp__team_docs__search_pages", args: { kind: "read", query: "notes" } };
+  const mcp = { ...base, name: "mcp__team_docs__search_pages", cliKind: "read", args: { query: "notes" } };
 
   expect(describeTool(mcp)).toMatchObject({
     verb: "Search pages",
@@ -208,7 +208,7 @@ test("a homogeneous command bundle shows progress while one of its tools runs", 
 
 test("a closed summary counts fixed categories in first-use order and counts failed changes neutrally", () => {
   const read = { ...base, args: { path: "/private/file" } };
-  const edit = { ...base, name: "ACP: Private edit", args: { kind: "edit", path: "/private/file" } };
+  const edit = { ...base, name: "Private edit", cliKind: "edit", args: { path: "/private/file" } };
   const bash = { ...base, name: "bash", args: { command: "private command" } };
   const process = { ...base, name: "process_start", args: { label: "private label" } };
 
@@ -263,7 +263,9 @@ test("versionRef reads the artifact of a native notify_user call", () => {
   const tool = { ...base, name: "notify_user", args: { path: "out/report.pdf" }, output };
 
   expect(versionRef(tool)).toEqual({ id: artifactId, version: 3, url: versionUrl, name: "report.pdf" });
-  expect(versionRef({ ...tool, id: "acp:1" })).toBeUndefined();
+  // A CLI calls notify_user through Dex. Only a CLI tool with that title has no Version.
+  expect(versionRef({ ...tool, id: "acp:1" })?.url).toBe(versionUrl);
+  expect(versionRef({ ...tool, cliKind: "other" })).toBeUndefined();
   expect(versionRef({ ...tool, output: 'Queued via Outbox: {"id":1}' })).toBeUndefined();
 });
 

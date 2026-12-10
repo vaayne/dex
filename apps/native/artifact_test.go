@@ -101,7 +101,8 @@ func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 }
 
-func TestUserInheritsProjectDirectoryWhenCreatingANewIsolatedSession(t *testing.T) {
+// The project of the current session is not copied: its path can be invalid on the Runner of the new session.
+func TestUserOpensANewIsolatedSessionWithoutTheCurrentProjectDirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	projectDir, err := filepath.EvalSymlinks(t.TempDir())
@@ -146,8 +147,8 @@ func TestUserInheritsProjectDirectoryWhenCreatingANewIsolatedSession(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Cwd != projectDir {
-		t.Fatalf("new isolated session cwd = %q, want %q", got.Cwd, projectDir)
+	if got.Cwd != "" {
+		t.Fatalf("new isolated session cwd = %q, want the default workspace", got.Cwd)
 	}
 }
 

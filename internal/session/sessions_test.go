@@ -143,7 +143,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 	if page, err := r.service.ToolSessionRead(t.Context(), foreign, ReadArgs{ID: child.ID}); err != nil || page.BotID != "bot" {
 		t.Fatalf("foreign read: %+v, %v", page, err)
 	}
-	// When the child calls a management tool, the handler rejects it, whatever tools the child has.
+	// A child can start and send to its own child but cannot send to itself.
 	childID, err := strconv.ParseInt(child.ID, 10, 64)
 	if err != nil {
 		t.Fatal(err)
@@ -157,49 +157,21 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	asChild := engine.TaskContext{BotID: "bot", ConversationID: childRef.ID, SourceRequestID: turnID(source.Key), Key: "bot/child-new"}
-	if _, err := r.service.ToolSessionNew(t.Context(), asChild, NewArgs{Title: "Grandchild", Message: "no"}); !errors.Is(err, errSessionInvalid) {
+	grandchild, err := r.service.ToolSessionNew(t.Context(), asChild, NewArgs{Title: "Grandchild", Message: "go"})
+	if err != nil {
 		t.Fatalf("child new: %v", err)
 	}
-	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, errSessionInvalid) {
-		t.Fatalf("child send: %v", err)
+	asChild.Key = "bot/child-send"
+	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: grandchild.ID, Message: "follow up"}); err != nil {
+		t.Fatalf("send to grandchild: %v", err)
+	}
+	asChild.Key = "bot/child-send-self"
+	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("send to self: %v", err)
 	}
 	// A child may read.
 	if _, err := r.service.ToolSessionList(t.Context(), asChild, ListArgs{Scope: "all"}); err != nil {
 		t.Fatalf("child list: %v", err)
-	}
-}
-
-func TestUserSessionStopReplayKeepsLaterWork(t *testing.T) {
-	t.Parallel()
-	// Given a child that the parent stopped, and work that the parent sent to it afterwards.
-	r := startNative(t, "echo")
-	_, source := taskParent(t, r)
-	child, err := r.service.ToolSessionNew(t.Context(), source, NewArgs{Title: "Child", Message: "first"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := source
-	stop.Key = "bot/stop-one"
-	first, err := r.service.ToolSessionStop(t.Context(), stop, child.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	send := source
-	send.Key = "bot/send-after-stop"
-	if _, err = r.service.ToolSessionSend(t.Context(), send, SendArgs{ID: child.ID, Message: "later work"}); err != nil {
-		t.Fatal(err)
-	}
-	// When the same session_stop call runs again.
-	replay, err := r.service.ToolSessionStop(t.Context(), stop, child.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Then it returns the stored result and the later work stays pending.
-	if replay != first {
-		t.Fatalf("replay returned %+v, the first call returned %+v", replay, first)
-	}
-	if turn := receipt(t, r, turnID(send.Key)); turn.Status != "pending" {
-		t.Fatalf("a replayed stop withdrew later input: status %s, reason %s", turn.Status, turn.Reason.String)
 	}
 }
 

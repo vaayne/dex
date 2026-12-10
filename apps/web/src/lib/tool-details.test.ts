@@ -13,9 +13,13 @@ test("only edit-capable tools can interpret text as a patch", () => {
     expect(toolDiff({ ...edit, name, output, args })).toBeNull();
   }
 
-  for (const name of ["edit", "memory_edit", "skill_edit", "ACP: delete", "ACP: move"]) {
+  for (const name of ["edit", "memory_edit", "skill_edit"]) {
     expect(toolDiff({ ...edit, name, output, args })).not.toBeNull();
     expect(toolDiff({ ...edit, name, output, args, status: "error" })).toBeNull();
+  }
+
+  for (const cliKind of ["delete", "move"]) {
+    expect(toolDiff({ ...edit, name: "Change file", cliKind, output, args })).not.toBeNull();
   }
 });
 
@@ -72,7 +76,7 @@ test("ACP before/after snapshots identify changes around retained lines", () => 
   const output =
     "--- /root/config (before)\nfirst\nold\n\nmaintained\ngone\nend\n\n+++ /root/config (after)\nfirst\nnew\n\nmaintained\nend\nadded\n";
 
-  expect(toolDiff({ ...edit, name: "ACP: Edit config", args: { kind: "edit" }, output })).toEqual([
+  expect(toolDiff({ ...edit, name: "Edit config", cliKind: "edit", args: {}, output })).toEqual([
     { kind: "meta", text: "/root/config" },
     { kind: "context", text: " first" },
     { kind: "remove", text: "-old" },

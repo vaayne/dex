@@ -85,8 +85,10 @@ func TestUserSwitchesMacWorkspaceFromTray(t *testing.T) {
 	}) {
 		t.Fatal("Switch Workspace did not restore the main window")
 	}
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
 	app.Find("text:Switch Workspace")
-	app.Press("role:button Back to workspace")
+	app.Key("escape")
+	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
 	app.Find("id:desktop-shell")
 }
 
@@ -160,12 +162,9 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	app.ChooseMenu("Dex", "Settings…")
 	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	app.ChooseMenu("Dex", "Switch Workspace…")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
 	assertMacTitleBar(t, app)
-	mac := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 48, Left: 78}}
-	app.SetEnvironment(mac)
-	if view := app.Find("id:connection-title-bar"); view.Bounds().Size.Height != 48 || view.Props.WindowDrag != core.WindowDragOn {
-		t.Fatalf("connection drag area: bounds %+v, drag %v", view.Bounds(), view.Props.WindowDrag)
-	}
+	app.Find("id:desktop-shell")
 }
 
 func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {

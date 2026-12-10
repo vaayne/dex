@@ -70,6 +70,7 @@ function useThreadState(id: number) {
 
 const stateStyle: Record<ThreadState, "secondary" | "outline" | "destructive"> = {
   running: "secondary",
+  attention: "secondary",
   waiting: "outline",
   unavailable: "outline",
   idle: "outline",
@@ -77,15 +78,29 @@ const stateStyle: Record<ThreadState, "secondary" | "outline" | "destructive"> =
 
 const stateLabels: Record<ThreadState, string> = {
   idle: "Idle",
+  attention: "Needs attention",
   waiting: "Waiting to run",
   unavailable: "Status unavailable",
   running: "Running",
 };
 
 export function StateBadge({ state }: { state: ThreadState }) {
+  if (state === "running") {
+    return (
+      <span
+        role="img"
+        aria-label={stateLabels.running}
+        title={stateLabels.running}
+        data-state={state}
+        className="flex shrink-0 items-center"
+      >
+        <Spinner />
+      </span>
+    );
+  }
+
   return (
     <Badge variant={stateStyle[state]} data-state={state}>
-      {state === "running" ? <Spinner /> : null}
       {stateLabels[state]}
     </Badge>
   );

@@ -52,12 +52,17 @@ export const arg = (tool: ToolItem, key: string) => {
   return typeof value === "string" ? value : "";
 };
 
-export function isParentReport(tool: ToolItem) {
-  return !isAcpTool(tool) && tool.name === "session_report";
+/**
+ * The Dex tool name of a call, or undefined for a tool that a CLI runs itself. A Dex tool that a
+ * CLI calls has the same name and arguments as a native call. A CLI title can imitate a Dex tool
+ * name, so every check for a Dex tool uses this.
+ */
+export function dexTool(tool: ToolItem) {
+  return tool.cliKind ? undefined : tool.name;
 }
 
-export function toolDisplayName(tool: ToolItem) {
-  return tool.name.replace(/^(?:ACP: )+/, "");
+export function isParentReport(tool: ToolItem) {
+  return dexTool(tool) === "session_report";
 }
 
 const kindAliases = new Map([
@@ -104,26 +109,20 @@ const acpKinds = new Set([
   "plan",
 ]);
 
-function isAcpTool(tool: ToolItem) {
-  return tool.id.startsWith("acp:") || tool.name.startsWith("ACP: ");
-}
-
 /** The actual tool kind. Shell exploration only changes its presentation. */
 const mcpName = /^mcp__(.+?)__(.+)$/;
 
 export function toolKind(tool: ToolItem) {
   if (nativeAction(tool)) return tool.name;
 
-  const name = toolDisplayName(tool);
+  const name = tool.name;
   const lower = name.toLowerCase();
 
   if (mcpName.test(name)) return name;
 
   if (lower === "web_search" || lower === "search_web") return "web_search";
 
-  const explicit = arg(tool, "kind").trim();
-
-  if (isAcpTool(tool) && acpKinds.has(explicit)) return explicit;
+  if (tool.cliKind && acpKinds.has(tool.cliKind)) return tool.cliKind;
 
   return kindAliases.get(lower) ?? (toolVerbs.has(lower) ? lower : name);
 }
@@ -131,12 +130,9 @@ export function toolKind(tool: ToolItem) {
 export function isEditTool(tool: ToolItem) {
   const kind = toolKind(tool);
 
-  return (
-    tool.name === "edit" ||
-    tool.name === "memory_edit" ||
-    tool.name === "skill_edit" ||
-    (isAcpTool(tool) && (kind === "edit" || kind === "delete" || kind === "move"))
-  );
+  return tool.cliKind
+    ? kind === "edit" || kind === "delete" || kind === "move"
+    : tool.name === "edit" || tool.name === "memory_edit" || tool.name === "skill_edit";
 }
 
 export function toolLocation(tool: ToolItem) {
@@ -178,18 +174,6 @@ const nativeActions = new Map<string, Action>([
   ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
 ]);
 
-// These actions are not exposed through the ACP MCP catalog.
-const nativeOnlyActions = new Set([
-  "ask_user",
-  "genui_catalog",
-  "notify_user",
-  "session_report",
-  "channel_request_change",
-  "skill_import",
-  "automation_report",
-  "memory_source_read",
-]);
-
 /** A published Artifact Version that a tool call returned. */
 export type VersionRef = { id: string; version: number; url: string; name: string };
 
@@ -200,9 +184,10 @@ export type VersionRef = { id: string; version: number; url: string; name: strin
 export function versionRef(tool: ToolItem): VersionRef | undefined {
   if (tool.status !== "done") return undefined;
 
-  const publish = tool.name === "artifact_publish";
+  const dex = dexTool(tool);
+  const publish = dex === "artifact_publish";
 
-  if (!publish && !(tool.name === "notify_user" && !isAcpTool(tool))) return undefined;
+  if (!publish && dex !== "notify_user") return undefined;
 
   // The JSON is untrusted, so every use checks the type at run time.
   let data: { url?: unknown; name?: unknown; artifact?: { url?: unknown } | null } | null;
@@ -249,7 +234,7 @@ export function taskDeliverables(entries: TaskEntry[]): VersionRef[] {
 }
 
 function nativeAction(tool: ToolItem) {
-  return isAcpTool(tool) && nativeOnlyActions.has(tool.name) ? undefined : nativeActions.get(tool.name);
+  return nativeActions.get(dexTool(tool) ?? "");
 }
 
 export function compactPath(path: string) {
@@ -307,7 +292,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
   const realKind = toolKind(tool);
   const shell = explorationIntent(tool, realKind);
   const kind = shell?.kind ?? realKind;
-  const name = toolDisplayName(tool);
+  const name = tool.name;
   const path = shell?.path ?? toolLocation(tool);
   const query = shell?.kind === "search" ? shell.query : arg(tool, "query") || arg(tool, "pattern");
   const mcp = mcpName.exec(name);
@@ -331,7 +316,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
   }
 
   const verb = actionVerb(tool, action);
-  const memoryTool = /^memory_(?:read|edit|write|search)$/.test(tool.name);
+  const memoryTool = /^memory_(?:read|edit|write|search)$/.test(dexTool(tool) ?? "");
   const inMemory = memory && !!path && (path === memory || path.startsWith(`${memory}/`));
   const actionName = action[2];
   const lower = name.toLowerCase();
@@ -344,7 +329,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
       : "";
 
   const icon =
-    kind === "read" && (tool.name === "skill_read" || /(?:^|[/\\])SKILL\.md(?::\d+)?$/.test(path))
+    kind === "read" && (dexTool(tool) === "skill_read" || /(?:^|[/\\])SKILL\.md(?::\d+)?$/.test(path))
       ? "skill"
       : kind;
 

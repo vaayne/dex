@@ -67,7 +67,7 @@ func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (st
 }
 
 func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
-	if conv.ParentID.Valid || source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
+	if source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
 		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result."
 	}
 	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
@@ -348,9 +348,6 @@ func (s *Service) ListOutbox(ctx context.Context, botID string, sessionID int64)
 }
 
 func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
-	if conv.ParentID.Valid {
-		return "", nil
-	}
 	if sub.ExitAction == "ask_user" {
 		question, err := q.GetQuestionBySource(ctx, sub.ID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

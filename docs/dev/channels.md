@@ -482,9 +482,10 @@ flags, and authorized notification destinations. They omit runtime error text,
 credentials, pairing codes, and login details. The transcript omits raw tool
 arguments. Argument errors do not echo rejected values.
 
-A live owner turn in a top-level Main or session can use these tools.
-Web and paired private input have the same owner access. A steer does not
-change that access. A child session or background turn cannot use these tools.
+A live Owner turn in a writable Session can use these tools, including in a
+child Session. Web and paired private input have the same Owner access. A
+steer does not change that access. A delegated or background turn cannot use
+these tools.
 
 `channel_request_change` can request a Telegram or Feishu pairing revocation,
 a disconnect, or a change to the primary notification destination. WeChat

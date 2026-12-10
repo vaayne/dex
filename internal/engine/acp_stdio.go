@@ -888,7 +888,7 @@ func acpOutcome(ctx context.Context, failure string) string {
 		return "idle_limit"
 	case ctx.Err() != nil:
 		return "stopped"
-	case failure == acpPromptError:
+	case strings.HasPrefix(failure, acpPromptError):
 		return "cli_error"
 	case failure == AcpUnknownOutcome:
 		return "unknown"
@@ -1000,6 +1000,8 @@ const acpTextLimit = 256 << 10
 const acpToolFieldLimit = 32 << 10
 
 func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, delivered func()) (answer, failure string, rejected bool) {
+	p.interactions.prompting = true
+	defer func() { p.interactions.prompting = false }()
 	if p.interactions.onRequest != nil {
 		promptCtx, cancel := context.WithCancel(p.ctx)
 		p.interactions.promptCtx = promptCtx
@@ -1007,7 +1009,8 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 	}
 	var accepted, inserted, active, ended, steerable bool
 	userIDs := make(map[string]struct{})
-	var reason string
+	var reason, lastNotice string
+	var stopErr jsontext.Value
 	var visible strings.Builder
 	done := func() bool {
 		if !p.v1 && accepted && active && !steerable && hooks.OnSteerable != nil {
@@ -1021,6 +1024,8 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 			userIDs[messageID] = struct{}{}
 			if p.ctx.Err() == nil {
 				ended = false // An earlier idle state ended the preceding response.
+				stopErr = nil
+				lastNotice = ""
 				hooks.OnInserted(next, visible.String())
 				visible.Reset()
 			}
@@ -1092,7 +1097,7 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 				active = true
 			case "idle":
 				if active || (p.ctx.Err() != nil && u.StopReason == "cancelled") {
-					ended, reason = true, u.StopReason
+					ended, reason, stopErr = true, u.StopReason, u.Error
 				}
 			}
 			return done()
@@ -1129,7 +1134,11 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 				}
 			}
 		case "notice":
-			// Notices are transient. Do not put CLI text in logs or the transcript.
+			// Notices are transient. Do not put CLI text in logs or normal transcript entries,
+			// but retain the latest sanitized text as fallback if the turn ends with stopReason "error".
+			if text := acpNoticeText(u); text != "" {
+				lastNotice = text
+			}
 			hooks.Log.DebugContext(p.ctx, "ACP notice")
 		case "tool_call", "tool_call_update", "tool_call_content_chunk":
 			if u.ID != "" && len(u.ID) <= 4096 && (stream.OnTool != nil || p.interactions.promptCtx != nil) {
@@ -1150,12 +1159,18 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 		}
 		return false
 	})
-	if _, ok := errors.AsType[acpRPCError](err); ok {
+	if rpc, ok := errors.AsType[acpRPCError](err); ok {
 		if p.v1 {
+			if rpc.message != "" {
+				return "", fmt.Sprintf("%s (%s)", acpPromptError, rpc.message), false
+			}
 			return "", acpPromptError, false
 		}
 		if accepted || inserted {
 			return "", AcpUnknownOutcome, false
+		}
+		if rpc.message != "" {
+			return "", fmt.Sprintf("The CLI rejected the ACP prompt. The prompt was not inserted. (%s)", rpc.message), true
 		}
 		return "", "The CLI rejected the ACP prompt. The prompt was not inserted.", true
 	}
@@ -1166,6 +1181,16 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 		return "", "The ACP turn ended with no stop reason.", false
 	}
 	if reason != "end_turn" {
+		code, detail := acpExtractErrorDetail(stopErr)
+		if detail == "" && reason == "error" {
+			detail = lastNotice
+		}
+		if detail != "" {
+			if code != 0 {
+				return "", fmt.Sprintf("The ACP turn ended with error (code %d): %s", code, detail), false
+			}
+			return "", fmt.Sprintf("The ACP turn ended with error: %s", detail), false
+		}
 		return "", fmt.Sprintf("The ACP turn ended with stop reason %q.", acpPrefix(reason, 64)), false
 	}
 	return visible.String(), "", false
@@ -1256,6 +1281,9 @@ type acpNotification struct {
 	MessageID     string            `json:"messageId"`
 	State         string            `json:"state"`
 	StopReason    string            `json:"stopReason"`
+	Error         jsontext.Value    `json:"error"`
+	Message       string            `json:"message"`
+	Text          string            `json:"text"`
 	ID            string            `json:"toolCallId"`
 	Title         string            `json:"title"`
 	Name          string            `json:"name"`
@@ -1471,9 +1499,119 @@ func (p *acpRPC) writeFrame(packet map[string]any) error {
 	return err
 }
 
-type acpRPCError struct{ code int }
+type acpRPCError struct {
+	code    int
+	message string
+}
 
 func (e acpRPCError) Error() string { return fmt.Sprintf("ACP RPC error %d", e.code) }
+
+const acpErrorDetailLimit = 320
+
+func acpSanitizeError(text string) string {
+	var b strings.Builder
+	b.Grow(min(len(text), acpErrorDetailLimit))
+	space := false
+	for _, r := range text {
+		if r < 0x20 || r == 0x7f || r == '\u00a0' || r == ' ' {
+			if b.Len() > 0 {
+				space = true
+			}
+			continue
+		}
+		if space {
+			b.WriteByte(' ')
+			space = false
+		}
+		b.WriteRune(r)
+		if b.Len() > acpErrorDetailLimit+4 {
+			break
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if len(out) > acpErrorDetailLimit {
+		return acpPrefix(out, acpErrorDetailLimit) + "…"
+	}
+	return out
+}
+
+func acpRPCErrorMessage(message string, data jsontext.Value) string {
+	msg := acpSanitizeError(message)
+	var detail string
+	if kind := data.Kind(); kind == '"' {
+		var s string
+		if json.Unmarshal(data, &s) == nil {
+			detail = acpSanitizeError(s)
+		}
+	} else if kind == '{' {
+		var obj struct {
+			Details string `json:"details"`
+			Message string `json:"message"`
+			Error   string `json:"error"`
+		}
+		if json.Unmarshal(data, &obj) == nil {
+			detail = acpSanitizeError(cmp.Or(obj.Details, obj.Message, obj.Error))
+		}
+	}
+	switch {
+	case msg == "":
+		return detail
+	case detail == "" || detail == msg || strings.Contains(msg, detail):
+		return msg
+	default:
+		return acpSanitizeError(msg + ": " + detail)
+	}
+}
+
+func acpExtractErrorDetail(raw jsontext.Value) (int, string) {
+	if kind := raw.Kind(); kind == '"' {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			return 0, acpSanitizeError(s)
+		}
+	} else if kind == '{' {
+		var obj struct {
+			Code    int            `json:"code"`
+			Message string         `json:"message"`
+			Error   string         `json:"error"`
+			Details string         `json:"details"`
+			Data    jsontext.Value `json:"data"`
+		}
+		if json.Unmarshal(raw, &obj) == nil {
+			return obj.Code, acpRPCErrorMessage(cmp.Or(obj.Message, obj.Error, obj.Details), obj.Data)
+		}
+	}
+	return 0, ""
+}
+
+func acpNoticeText(u acpNotification) string {
+	if s := acpSanitizeError(cmp.Or(u.Message, u.Text)); s != "" {
+		return s
+	}
+	if kind := u.Content.Kind(); kind == '"' {
+		var s string
+		if json.Unmarshal(u.Content, &s) == nil {
+			return acpSanitizeError(s)
+		}
+	} else if kind == '{' {
+		var block acpTextContent
+		if json.Unmarshal(u.Content, &block) == nil && block.Text != "" {
+			return acpSanitizeError(block.Text)
+		}
+	} else if kind == '[' {
+		var blocks []acpTextContent
+		if json.Unmarshal(u.Content, &blocks) == nil {
+			var parts []string
+			for _, block := range blocks {
+				if block.Text != "" {
+					parts = append(parts, block.Text)
+				}
+			}
+			return acpSanitizeError(strings.Join(parts, " "))
+		}
+	}
+	return ""
+}
 
 func acpErrorCode(err error) int {
 	rpc, _ := errors.AsType[acpRPCError](err)
@@ -1536,7 +1674,9 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 			}
 			if len(packet.Error) != 0 {
 				var rpc struct {
-					Code int `json:"code"`
+					Code    int            `json:"code"`
+					Message string         `json:"message"`
+					Data    jsontext.Value `json:"data"`
 				}
 				if json.Unmarshal(packet.Error, &rpc) != nil {
 					return errAcpTransport
@@ -1544,7 +1684,7 @@ func (p *acpRPC) receive(id int, result func(jsontext.Value) (bool, error), upda
 				if denied != nil {
 					return errAcpPermission
 				}
-				return acpRPCError{code: rpc.Code}
+				return acpRPCError{code: rpc.Code, message: acpRPCErrorMessage(rpc.Message, rpc.Data)}
 			}
 			if done, err := result(packet.Result); done || err != nil {
 				if denied != nil {
