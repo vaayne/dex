@@ -10,24 +10,14 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
+// newIsolatedSession opens a session without a project. The current project is not copied: its path
+// can be invalid on the Runner of the reused empty session.
 func (s *workspaceShell) newIsolatedSession(cx *core.Scope, r nativeRoute) {
 	botID := r.botID
 	ctx := cx.Context()
 	go func() {
-		var source api.Session
-		var err error
-		if r.sessionID > 0 {
-			source, err = s.client.GetSession(ctx, botID, r.sessionID)
-		} else {
-			source, err = s.client.GetMainSession(ctx, botID)
-		}
 		var created api.Session
-		if err == nil {
-			err = s.client.doJSON(ctx, http.MethodPost, botPath(botID)+"/sessions", nil, &created)
-		}
-		if err == nil && created.Id > 0 {
-			err = s.client.doJSON(ctx, http.MethodPut, sessionPath(botID, created.Id)+"/project", api.SetSessionProjectJSONRequestBody{Cwd: source.Cwd}, nil)
-		}
+		err := s.client.doJSON(ctx, http.MethodPost, botPath(botID)+"/sessions", nil, &created)
 		cx.Post(func() {
 			if ctx.Err() != nil {
 				return
