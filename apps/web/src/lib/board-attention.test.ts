@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { BoardAttention, HeldEvent } from "../api/generated/types.gen";
-import { attentionItems, botStatus } from "./board-attention";
+import { attentionItems, botStatus, sidebarSessions } from "./board-attention";
 
 const empty: BoardAttention = { sessions: [], automations: [], results: [], taskReviews: [] };
 const main = { botId: "a", id: 1, title: "Main", main: true, busy: true };
@@ -54,6 +54,29 @@ test("Board and the sidebar count each Owner action, with held events only acros
   expect(attentionItems(board, heldPage, "a").count).toBe(3);
   expect(attentionItems(board, heldPage, "b").count).toBe(2);
   expect(attentionItems(board, heldPage, "c").count).toBe(0);
+});
+
+test("The sidebar lists a Bot's open questions before its running Sessions and skips Main", () => {
+  const board: BoardAttention = {
+    ...empty,
+    sessions: [
+      main,
+      { botId: "a", id: 2, title: "Build", main: false, busy: true },
+      { botId: "b", id: 3, title: "Other", main: false, busy: true },
+      {
+        botId: "a",
+        id: 4,
+        title: "",
+        main: false,
+        busy: false,
+        question: { id: "q", text: "?", options: [] },
+      },
+    ],
+  };
+
+  expect(sidebarSessions(board, "a").map(({ id }) => id)).toEqual([4, 2]);
+  expect(sidebarSessions(board, "c")).toEqual([]);
+  expect(sidebarSessions(undefined, "a")).toEqual([]);
 });
 
 test("Owner actions take priority over work on the Bot that owns them", () => {

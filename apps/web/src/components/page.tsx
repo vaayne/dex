@@ -11,7 +11,14 @@ export const ShellContext = createContext<{
   mobileParent: MobileParent | null;
   attention: boolean;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
-  sidebar?: { open: boolean; rail?: boolean; toggle: () => void; attention: boolean };
+  sidebar?: {
+    open: boolean;
+    rail?: boolean;
+    toggle: () => void;
+    attention: boolean;
+    /** True while the open wide sidebar lists running Sessions under each Bot. */
+    listsSessions?: boolean;
+  };
 }>({
   openDrawer: () => {},
   openSearch: () => {},

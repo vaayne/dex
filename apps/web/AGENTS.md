@@ -111,6 +111,8 @@ behavior and fallback.
 
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
+Only the desktop sidebar (not the rail or the drawer) lists running and
+question Sessions from board attention under each Bot.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
 allowlist. Current native hosts ignore `badge`, `status`, and `notify` with

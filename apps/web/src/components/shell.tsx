@@ -143,6 +143,7 @@ function FullShell() {
   );
 
   const [menu, setMenu] = useState(false);
+  const [desktop, setDesktop] = useState(() => matchMedia(desktopSidebarQuery).matches);
   const [searchOpen, setSearchOpen] = useState(false);
   const [nativeMenuSearch, setNativeMenuSearch] = useState(false);
   const [nativeMobileTabs, setNativeMobileTabs] = useState(false);
@@ -270,15 +271,17 @@ function FullShell() {
   }, [bots.isSuccess, mobileNav]);
 
   useEffect(() => {
-    const desktop = matchMedia(desktopSidebarQuery);
+    const query = matchMedia(desktopSidebarQuery);
 
-    const closeDrawer = (event: MediaQueryListEvent) => {
+    const onChange = (event: MediaQueryListEvent) => {
+      setDesktop(event.matches);
+
       if (event.matches) setMenu(false);
     };
 
-    desktop.addEventListener("change", closeDrawer);
+    query.addEventListener("change", onChange);
 
-    return () => desktop.removeEventListener("change", closeDrawer);
+    return () => query.removeEventListener("change", onChange);
   }, []);
 
   useEffect(() => {
@@ -335,9 +338,15 @@ function FullShell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      sidebar: { open: sidebarOpen, rail: sidebarMode === "rail", toggle: toggleSidebar, attention },
+      sidebar: {
+        open: sidebarOpen,
+        rail: sidebarMode === "rail",
+        toggle: toggleSidebar,
+        attention,
+        listsSessions: desktop && sidebarMode === "open" && !nativeMobileTabs,
+      },
     }),
-    [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
+    [attention, changeSearch, desktop, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
   );
 
   useSystemTheme(bots.isSuccess);
@@ -435,6 +444,7 @@ function FullShell() {
             path={path}
             openBot={routeBot}
             statuses={statuses}
+            attention={summary.data}
             attentionCount={attentionCount}
             className="hidden lg:flex"
             compact={sidebarMode === "rail"}

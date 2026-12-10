@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { createClient } from "../src/api/generated/client";
+import { createBot, createBotSession, getBoardAttention, sendMessage } from "../src/api/generated/sdk.gen";
 
 const separatorSelector = '[aria-label="Resize sidebar"]';
 
@@ -148,4 +151,63 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.setViewport({ width: 1024, height: 800 });
   await expect(drawer).toBeHidden();
   await expectWidth(52);
+});
+
+test("lists a Session that waits for the Owner under its Bot in the wide sidebar only", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Sidebar sessions fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+
+  await sendMessage({
+    client,
+    path: { botId: bot.id, sessionId: session.id },
+    // The e2e server keeps data between runs. A unique question keeps the row label unique.
+    body: {
+      id: randomUUID(),
+      text: `ask_user ${JSON.stringify({ question: `Which one ${randomUUID()}?`, options: ["Yes", "No"] })}`,
+    },
+    throwOnError: true,
+  });
+
+  // The title can be blank, so read the label from the same data the sidebar uses.
+  let label = "";
+
+  await expect
+    .poll(
+      async () => {
+        const { data: board } = await getBoardAttention({ client, throwOnError: true });
+        const waiting = board.sessions.find((item) => item.id === session.id && item.question);
+
+        label = waiting ? `${waiting.title.trim() || `Session #${waiting.id}`}, Needs you` : "";
+
+        return label;
+      },
+      { timeout: 15_000 },
+    )
+    .not.toBe("");
+
+  await app.open(`/b/${bot.id}`);
+  const row = screen.getByRole("complementary", "Sidebar").getByRole("link", label, { exact: true });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/s/${session.id}`);
+  await expect(row).toHaveAttribute("aria-current", "page");
+
+  await browser.setViewport({ width: 390, height: 844 });
+  await screen.getByRole("button", /^Open navigation/).click();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("link", label, { exact: true })).toHaveCount(0);
 });
