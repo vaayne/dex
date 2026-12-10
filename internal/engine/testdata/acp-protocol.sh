@@ -170,6 +170,11 @@ while IFS= read -r request; do
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}}]}'
           update '{"sessionUpdate":"tool_call_content_chunk","toolCallId":"patch","content":{"type":"content","content":{"type":"text","text":"ject"}}}'
           update '{"sessionUpdate":"tool_call_update","toolCallId":"patch","content":[{"type":"content","content":{"type":"text","text":"/tmp/pro"}},{"type":"content","content":{"type":"text","text":"ject"}},{"type":"terminal","terminalId":"build"},{"type":"content","content":{"type":"text","text":"done"}}]}' ;;
+        *'"text":"tool-terminal"'*)
+          update '{"sessionUpdate":"tool_call","toolCallId":"cmd","title":"Run","kind":"execute","content":[{"type":"terminal","terminalId":"cmd"}]}'
+          update '{"sessionUpdate":"terminal_update","terminalId":"cmd","output":{"data":"bGluZTENCg=="}}'
+          update '{"sessionUpdate":"terminal_output_chunk","terminalId":"cmd","data":"bGluZTINCg=="}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"cmd","status":"completed"}' ;;
         *'"text":"permission"'*)
           permission ;;
         *'"text":"allow-once"'*|*'"text":"no-allow-once"'*)

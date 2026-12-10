@@ -505,7 +505,9 @@ func TestUserSeesAcpToolDiffPathsAndJoinedText(t *testing.T) {
 		output []string
 	}{
 		{"tool-diff", []string{"Diff: old.txt -> new.txt\nDiff: other.txt"}},
-		{"tool-join", []string{"/tmp/pro", "/tmp/project", "/tmp/project\nTerminal: build\ndone"}},
+		{"tool-join", []string{"/tmp/pro", "/tmp/project", "/tmp/project\ndone"}},
+		// The output of a terminal arrives in separate updates and replaces the terminal ID.
+		{"tool-terminal", []string{"", "line1\n", "line1\nline2\n"}},
 	} {
 		t.Run(tc.prompt, func(t *testing.T) {
 			t.Parallel()

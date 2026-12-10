@@ -1156,6 +1156,16 @@ func (p *acpRPC) prompt(requestID int, stream AcpStream, hooks AcpTurnHooks, del
 					stream.OnTool(u.toolUpdate(out))
 				}
 			}
+		case "terminal_update", "terminal_output_chunk":
+			if stream.OnTool == nil || u.TerminalID == "" {
+				break
+			}
+			for id, out := range p.tools {
+				if out.terminalID == u.TerminalID && out.terminalOutput(u) {
+					stream.OnTool(AcpToolUpdate{ID: id, Output: new(out.display())})
+					break
+				}
+			}
 		}
 		return false
 	})
@@ -1298,6 +1308,13 @@ type acpNotification struct {
 	PlanEntries   []acpPlanEntry    `json:"entries"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
 	Commands      []ACPCommand      `json:"availableCommands"`
+	// A terminal_update carries a full output snapshot. A terminal_output_chunk carries new output.
+	// The CLI sends the bytes as base64, which json/v2 decodes into a byte slice.
+	TerminalID     string `json:"terminalId"`
+	TerminalOutput *struct {
+		Data []byte `json:"data"`
+	} `json:"output"`
+	TerminalChunk []byte `json:"data"`
 	ACPUsage
 	Cost jsontext.Value `json:"cost"`
 }
@@ -1417,9 +1434,10 @@ func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 	case "diff":
 		return block.appendDiff(out)
 	case "terminal":
-		if block.TerminalID != "" {
-			return out.append("Terminal: "+acpPrefix(block.TerminalID, acpToolFieldLimit), false)
-		}
+		// The output arrives in terminal_update and terminal_output_chunk updates. Text after
+		// the terminal starts a new line.
+		out.terminalID = block.TerminalID
+		out.lastText = false
 	}
 	return true
 }
@@ -1427,6 +1445,8 @@ func (block acpToolContent) appendTo(out *acpToolOutput) bool {
 type acpToolOutput struct {
 	content    strings.Builder
 	raw        string
+	terminalID string
+	terminal   string // output of terminalID, with CRLF line ends made LF
 	lastText   bool
 	location   acpToolLocation
 	diffPath   string
@@ -1460,7 +1480,34 @@ func (out *acpToolOutput) recordDiffPath(block acpToolContent) {
 }
 
 func (out *acpToolOutput) display() string {
-	return cmp.Or(out.content.String(), out.raw)
+	text := out.content.String()
+	if out.terminal != "" {
+		if text != "" {
+			text += "\n"
+		}
+		text += out.terminal
+	}
+	return cmp.Or(text, out.raw)
+}
+
+// terminalOutput applies a terminal_update snapshot or a terminal_output_chunk. It returns false
+// when the update changes nothing.
+func (out *acpToolOutput) terminalOutput(u acpNotification) bool {
+	var text string
+	switch {
+	case u.Type == "terminal_update" && u.TerminalOutput != nil:
+		text = string(u.TerminalOutput.Data)
+	case u.Type == "terminal_output_chunk" && len(u.TerminalChunk) > 0:
+		text = out.terminal + string(u.TerminalChunk)
+	default:
+		return false
+	}
+	text = acpPrefix(strings.ReplaceAll(text, "\r\n", "\n"), acpToolFieldLimit)
+	if text == out.terminal {
+		return false
+	}
+	out.terminal = text
+	return true
 }
 
 func (out *acpToolOutput) append(text string, isText bool) bool {
