@@ -3,6 +3,7 @@ package outbound
 
 import (
 	"context"
+	jsonv1 "encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -166,9 +167,20 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 	if err == nil {
 		sent, sentAfter = true, time.Since(call.since)
 		trace.log(ctx, slog.LevelDebug, "sent", "tag", tag, "elapsed", sentAfter)
-		err = waiter.Wait(callCtx, result)
-		if callCtx.Err() != nil && errors.Is(err, callCtx.Err()) {
-			cancelSettlement = c.settleCancel(callCtx, waiter, tag)
+		// Since jsonrpc2 v0.2.5, Wait abandons the call when its context ends, and the
+		// final reply is then lost. Wait with a context that is never canceled, so
+		// settleCancel can still receive that reply. The wait ends with the reply or
+		// when the connection closes.
+		reply := make(chan error, 1)
+		var raw jsonv1.RawMessage
+		go func() { reply <- waiter.Wait(context.WithoutCancel(callCtx), &raw) }()
+		select {
+		case err = <-reply:
+			if err == nil && result != nil {
+				err = jsonv1.Unmarshal(raw, result)
+			}
+		case <-callCtx.Done():
+			cancelSettlement = c.settleCancel(callCtx, reply, tag)
 			return context.Cause(callCtx)
 		}
 	}
@@ -187,7 +199,7 @@ func (c *Client) run(ctx context.Context, method string, params Tagger, result a
 	return machineFailure(err)
 }
 
-func (c *Client) settleCancel(ctx context.Context, waiter jsonrpc2.Waiter, tag uint64) string {
+func (c *Client) settleCancel(ctx context.Context, reply <-chan error, tag uint64) string {
 	// Keep the slot until the peer confirms the call ended. Notify can wait for
 	// the JSON-RPC send lock, so the deadline must close the socket independently.
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
@@ -196,7 +208,10 @@ func (c *Client) settleCancel(ctx context.Context, waiter jsonrpc2.Waiter, tag u
 	defer stopClosing()
 	err := c.conn.Notify(settle, MethodCancel, CancelParams{Tag: tag})
 	if err == nil {
-		err = waiter.Wait(settle, nil)
+		select {
+		case err = <-reply:
+		case <-settle.Done():
+		}
 	}
 	switch {
 	case settle.Err() != nil:
