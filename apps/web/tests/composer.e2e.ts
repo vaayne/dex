@@ -94,7 +94,12 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         await remove.waitFor();
         // Measure after the chip's pop-in scale animation ends.
         await remove.evaluate((el) =>
-          Promise.all(el.closest("li")!.getAnimations().map((animation) => animation.finished)),
+          Promise.all(
+            el
+              .closest("li")!
+              .getAnimations()
+              .map((animation) => animation.finished),
+          ),
         );
 
         const targets = await Promise.all(
