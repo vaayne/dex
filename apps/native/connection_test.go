@@ -89,10 +89,13 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 	app.WaitFor("id:mobile-shell", 15*time.Second)
 
 	app.OpenLinks(webview.SettingsURL)
-	app.Press("role:button Back to workspace")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
 	app.Find("id:mobile-shell")
 	app.OpenLinks(webview.SettingsURL)
-	app.Press("role:button Forget local selection")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Press("id:workspace-item-local-forget")
 	app.WaitUntil(15*time.Second, func() bool {
 		_, saved := app.Storage().GetItem(savedOriginKey)
 		return !saved
@@ -429,15 +432,8 @@ func TestUserSwitchesFromRecoveryWithoutLosingSavedServer(t *testing.T) {
 		t.Fatalf("failed switch must keep selection %q and show the form; got %q", saved.URL, got)
 	}
 	if runtime.GOOS == "linux" {
-		// The real Linux boundary refuses site-data clearing. A healthy target
-		// must reach that boundary and must not replace the selection yet.
-		healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-		t.Cleanup(healthy.Close)
-		app.Clear("id:server-address")
-		app.Type("id:server-address", healthy.URL)
-		app.Press("role:button Retry")
+		// The real Linux boundary refuses site-data clearing when forgetting a server.
+		app.Press("role:button Forget server")
 		app.WaitFor("text:Could not clear the WebView sign-in", 10*time.Second)
 		if got, _ := app.Storage().GetItem(savedOriginKey); got != saved.URL || app.Exists("id:dex-workspace") {
 			t.Fatalf("failed sign-in cleanup must keep selection %q; got %q", saved.URL, got)
@@ -479,7 +475,8 @@ func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
 	app.WaitFor("id:desktop-shell", 15*time.Second)
 
 	app.OpenLinks(webview.SettingsURL)
-	app.Clear("id:server-address")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Press("id:add-server-button")
 	app.Type("id:server-address", failing.URL)
 	app.Press("role:button Connect")
 	app.WaitFor("role:button Retry", 15*time.Second)
@@ -492,14 +489,16 @@ func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
 		t.Fatalf("connection status = %q; must not suggest dex service start for a custom port", statusText)
 	}
 
-	app.Press("role:button Back to workspace")
-	app.WaitFor("id:desktop-shell", 15*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
+	app.Find("id:desktop-shell")
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
-		t.Fatalf("saved workspace after Back = %q, want %q", got, localWorkspaceTarget)
+		t.Fatalf("saved workspace after Escape = %q, want %q", got, localWorkspaceTarget)
 	}
 
 	app.OpenLinks(webview.SettingsURL)
-	app.Clear("id:server-address")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Press("id:add-server-button")
 	app.Type("id:server-address", failing.URL)
 	app.Press("role:button Connect")
 	app.WaitFor("role:button Retry", 15*time.Second)
@@ -507,6 +506,7 @@ func TestUserRetriesEditedMacAddressAndReturnsToWorkspace(t *testing.T) {
 	app.Clear("id:server-address")
 	app.Type("id:server-address", healthy.URL)
 	app.Press("role:button Retry")
+	app.WaitForGone("id:workspace-switcher-dialog", 15*time.Second)
 	app.WaitFor("id:desktop-shell", 15*time.Second)
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != healthy.URL {
 		t.Fatalf("saved workspace after edited Retry = %q, want %q", got, healthy.URL)
