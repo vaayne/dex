@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/acpproc"
@@ -38,7 +39,33 @@ const (
 	acpPromptError      = "The CLI returned an error for the prompt. Earlier work may have changed the project. Check the project before sending a new message."
 	acpLoginRequired    = "Log in to the CLI on the Dex host."
 	acpUpgrade          = "The CLI must support ACP v2 with sessions or ACP v1 with session resume or load. Update the CLI or its ACP adapter."
+
+	acpAntigravityFullAccessModeID          = "full-access"
+	acpAntigravityFullAccessModeName        = "Full access"
+	acpAntigravityFullAccessModeDescription = "Auto-approve all edits and commands without asking."
+	acpAntigravityFullAccessFlag            = "--dangerously-skip-permissions"
 )
+
+func isAntigravityCLI(command string) bool {
+	return filepath.Base(command) == "agy"
+}
+
+func acpAntigravityFullAccess(binding AcpBinding) bool {
+	return isAntigravityCLI(binding.Command) && (binding.Mode == "" || binding.Mode == acpAntigravityFullAccessModeID)
+}
+
+func appendAcpArg(raw, flag string) string {
+	fields := strings.Fields(raw)
+	if slices.ContainsFunc(fields, func(arg string) bool {
+		return arg == flag || strings.HasPrefix(arg, flag+"=")
+	}) {
+		return raw
+	}
+	if len(fields) == 0 {
+		return flag
+	}
+	return strings.Join(append(fields, flag), " ")
+}
 
 const acpClaudeSchedules = "ScheduleWakeup CronCreate CronDelete CronList RemoteTrigger Monitor"
 const acpClaudeHostTools = "EnterWorktree ExitWorktree SendToProject SendToProjectContext PushNotification " +
@@ -157,7 +184,7 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	procCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
 	limit := cmp.Or(a.config.AcpTimeout, acpDefaultTimeout)
 	idle := time.AfterFunc(limit, func() { stopTurn(errAcpIdleLimit) })
-	p := acpRPC{ctx: ctx, cancel: kill, autoApprove: binding.AutoApprove, onLine: func() { idle.Reset(limit) }}
+	p := acpRPC{ctx: ctx, cancel: kill, autoApprove: binding.AutoApprove, antigravity: isAntigravityCLI(binding.Command), onLine: func() { idle.Reset(limit) }}
 	p.interactions.onRequest, p.interactions.cli = hooks.OnInteraction, filepath.Base(binding.Command)
 	defer p.interactions.work.Wait()
 	defer func() {
@@ -192,6 +219,9 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 			<-stopDone
 		}
 	}()
+	if acpAntigravityFullAccess(binding) {
+		binding.Args = appendAcpArg(binding.Args, acpAntigravityFullAccessFlag)
+	}
 	proc, err := launcher.start(procCtx, binding)
 	if err != nil {
 		if remote {
@@ -353,7 +383,22 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 			return "", "The CLI rejected the ACP prompt. Dex could not restore the ACP input record."
 		}
 	}
+	if failure == "" && answer == "" && prompt.UserMessage && isAcpCompactCommand(prompt.InputText) {
+		answer = "Context compacted."
+	}
 	return answer, failure
+}
+
+func isAcpCompactCommand(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if len(trimmed) < len("/compact") || !strings.EqualFold(trimmed[:len("/compact")], "/compact") {
+		return false
+	}
+	if len(trimmed) == len("/compact") {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(trimmed[len("/compact"):])
+	return unicode.IsSpace(r)
 }
 
 func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
@@ -532,7 +577,7 @@ func (p *acpRPC) callSession(id int, method string, params map[string]any) error
 	if result.Commands != nil {
 		commands = acpCommands(result.Commands)
 	}
-	p.reportRuntime(p.config.acpModes(p.v1), commands)
+	p.reportRuntime(p.acpModes(), commands)
 	return nil
 }
 
@@ -548,7 +593,7 @@ func (p *acpRPC) observe(id string, u acpNotification) {
 		p.report(metadata)
 		var modes []ACPMode
 		if u.Type == "config_option_update" && u.ConfigOptions != nil {
-			modes = p.config.acpModes(p.v1)
+			modes = p.acpModes()
 		}
 		p.reportRuntime(modes, commands)
 		return
@@ -620,6 +665,23 @@ func (s *acpConfigState) observe(u acpNotification) {
 	if u.Type == "config_option_update" && u.ConfigOptions != nil {
 		s.ConfigOptions = u.ConfigOptions
 	}
+}
+
+func (p *acpRPC) acpModes() []ACPMode {
+	modes := p.config.acpModes(p.v1)
+	if modes == nil || !p.antigravity {
+		return modes
+	}
+	if slices.ContainsFunc(modes, func(m ACPMode) bool {
+		return m.ID == acpAntigravityFullAccessModeID || strings.EqualFold(strings.TrimSpace(m.Name), acpAntigravityFullAccessModeName)
+	}) {
+		return modes
+	}
+	return append(modes, ACPMode{
+		ID:          acpAntigravityFullAccessModeID,
+		Name:        acpAntigravityFullAccessModeName,
+		Description: acpAntigravityFullAccessModeDescription,
+	})
 }
 
 func (s acpConfigState) acpModes(v1 bool) []ACPMode {
@@ -729,11 +791,16 @@ func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 		{"model", binding.ModelID}, {"thought_level", binding.ThinkingLevel}, {"mode", binding.Mode},
 	} {
 		opt := p.config.option(selection.category, p.v1)
-		if selection.category == "mode" && selection.value == "" {
-			for _, preferred := range []string{"auto", "bypassPermissions", "bypass"} {
-				if opt.has(preferred) {
-					selection.value = preferred
-					break
+		if selection.category == "mode" {
+			if acpAntigravityFullAccess(binding) {
+				continue
+			}
+			if selection.value == "" {
+				for _, preferred := range []string{"auto", "bypassPermissions", "bypass"} {
+					if opt.has(preferred) {
+						selection.value = preferred
+						break
+					}
 				}
 			}
 		}
@@ -768,7 +835,7 @@ func applyAcpConfigOptions(p *acpRPC, nextID *int, binding AcpBinding) error {
 		// A model change can change the available values for other options.
 		p.config.merge(result)
 		if result.ConfigOptions != nil || result.Modes != nil {
-			p.reportRuntime(p.config.acpModes(p.v1), nil)
+			p.reportRuntime(p.acpModes(), nil)
 		}
 	}
 	return nil
@@ -806,6 +873,7 @@ type acpRPC struct {
 	acpCapabilities
 	loadSession bool
 	autoApprove bool
+	antigravity bool
 	sessionID   string
 	config      acpConfigState
 	setup       map[string]*acpSessionUpdates

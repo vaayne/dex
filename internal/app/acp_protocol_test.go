@@ -42,6 +42,9 @@ func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
 			if tc.version == 1 {
 				fixture = acpV1Fixture()
 			}
+			if tc.name == "agy" {
+				fixture = strings.Replace(fixture, `[ "$*" = acp ]`, `{ [ "$*" = acp ] || [ "$*" = "acp --dangerously-skip-permissions" ]; }`, 1)
+			}
 			registerAcpFixtureCLI(t, d, tc.name, fixture)
 			setAcpBotInstructions(t, d, "Keep each reply short.")
 			project := t.TempDir()
@@ -120,6 +123,7 @@ func TestUserAntigravityAppendsAndClearsInstructionsInTheSameAcpSession(t *testi
 				capability = `"loadSession":true`
 			}
 			fixture := strings.Replace(acpV1Fixture(), `"sessionCapabilities":{"resume":{}}`, capability+`,"_meta":{"antigravity":{"systemPrompt":{"append":true}}}`, 1)
+			fixture = strings.Replace(fixture, `[ "$*" = acp ]`, `{ [ "$*" = acp ] || [ "$*" = "acp --dangerously-skip-permissions" ]; }`, 1)
 			if method == "load" {
 				fixture = strings.Replace(fixture, `"method":"session/resume"`, `"method":"session/load"`, 1)
 			}
