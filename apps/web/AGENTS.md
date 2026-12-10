@@ -112,8 +112,9 @@ behavior and fallback.
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
 Both the desktop sidebar and the narrow drawer (not the compact icon rail) list
-running and question Sessions from board attention under each Bot, and the Chat
-header running pill stays visible whenever background sessions run.
+board attention Sessions under each Bot with their [sidebar state](../../docs/dev/sessions.md#sidebar-state),
+and the Chat header running pill stays visible whenever background sessions run.
+`src/lib/session-seen.ts` marks an open Session seen.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
 allowlist. Current native hosts ignore `badge`, `status`, and `notify` with

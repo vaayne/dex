@@ -1,0 +1,34 @@
+import { useEffect } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { markSessionSeenMutation } from "../api/generated/@tanstack/react-query.gen";
+import { boardAttentionOptions } from "./board-attention";
+
+/**
+ * Marks an open Session seen when the Board reports an unread result for it and the page is
+ * visible. This follows the Board, not the end of the stream, so a result that settles after the
+ * stream reports the end does not stay unread while the Owner watches.
+ */
+export function useMarkSeen(botId: string, sessionId: number) {
+  const attention = useQuery(boardAttentionOptions());
+  const { mutate } = useMutation(markSessionSeenMutation());
+
+  const unread = (attention.data?.sessions ?? []).some(
+    (session) =>
+      session.botId === botId &&
+      session.id === sessionId &&
+      (session.state === "done" || session.state === "failed"),
+  );
+
+  useEffect(() => {
+    if (!unread) return;
+
+    const mark = () => {
+      if (document.visibilityState === "visible") mutate({ path: { botId, sessionId } });
+    };
+
+    mark();
+    document.addEventListener("visibilitychange", mark);
+
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [unread, botId, sessionId, mutate]);
+}

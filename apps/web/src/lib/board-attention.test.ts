@@ -1,9 +1,9 @@
 import { expect, test } from "vite-plus/test";
 import type { BoardAttention, HeldEvent } from "../api/generated/types.gen";
-import { attentionItems, botStatus, sidebarSessions } from "./board-attention";
+import { attentionItems, botStatus, sidebarSessions, sidebarStatus } from "./board-attention";
 
 const empty: BoardAttention = { sessions: [], automations: [], results: [], taskReviews: [] };
-const main = { botId: "a", id: 1, title: "Main", main: true, busy: true };
+const main = { botId: "a", id: 1, title: "Main", main: true, busy: true, state: "running" } as const;
 
 const result = {
   runId: "run",
@@ -56,27 +56,56 @@ test("Board and the sidebar count each Owner action, with held events only acros
   expect(attentionItems(board, heldPage, "c").count).toBe(0);
 });
 
-test("The sidebar lists a Bot's open questions before its running Sessions and skips Main", () => {
+test("The sidebar lists a Bot's questions first, then its other Sessions newest first, and skips Main", () => {
+  const session = { botId: "a", main: false, busy: true, state: "running" } as const;
+
   const board: BoardAttention = {
     ...empty,
     sessions: [
       main,
-      { botId: "a", id: 2, title: "Build", main: false, busy: true },
-      { botId: "b", id: 3, title: "Other", main: false, busy: true },
+      { ...session, id: 2, title: "Build" },
+      { ...session, id: 5, title: "Report", busy: false, state: "done", since: 1 },
+      { ...session, id: 3, title: "Other", botId: "b" },
       {
-        botId: "a",
+        ...session,
         id: 4,
         title: "",
-        main: false,
         busy: false,
+        state: "attention",
         question: { id: "q", text: "?", options: [] },
       },
     ],
   };
 
-  expect(sidebarSessions(board, "a").map(({ id }) => id)).toEqual([4, 2]);
+  expect(sidebarSessions(board, "a").map(({ id }) => id)).toEqual([4, 5, 2]);
   expect(sidebarSessions(board, "c")).toEqual([]);
   expect(sidebarSessions(undefined, "a")).toEqual([]);
+});
+
+test("A sidebar row names its state with text, and a silent running Session is stalled", () => {
+  const minute = 60_000;
+  const now = 60 * minute;
+  const row = { botId: "a", id: 2, title: "Build", main: false, busy: true } as const;
+
+  const status = (session: Partial<BoardAttention["sessions"][number]>) =>
+    sidebarStatus({ ...row, state: "running", ...session }, now);
+
+  expect(status({ since: now - 3 * minute, lastActivityAt: now - minute })).toEqual({
+    state: "running",
+    text: "3 min",
+    unread: false,
+  });
+  expect(status({ since: now - 9 * minute, lastActivityAt: now - 8 * minute }).text).toBe("Stalled 8 min");
+  expect(status({ state: "offline" }).text).toBe("Offline");
+  expect(status({ state: "done", busy: false, since: now - 2 * minute })).toEqual({
+    state: "done",
+    text: "2 min ago",
+    unread: true,
+  });
+  expect(status({ state: "failed", busy: false, since: now })).toMatchObject({
+    text: "Failed",
+    unread: true,
+  });
 });
 
 test("Owner actions take priority over work on the Bot that owns them", () => {

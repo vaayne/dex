@@ -228,3 +228,76 @@ test("lists a running Session under its Bot in the sidebar and drawer while keep
     await rm(gate, { recursive: true, force: true });
   }
 });
+
+test("keeps a finished Session in the sidebar until the Owner opens or dismisses it", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: {
+      name: `Results ${randomUUID().slice(0, 8)}`,
+      provider: "faux",
+      modelId: "echo",
+      runnerId: "local",
+    },
+    throwOnError: true,
+  });
+
+  // Given two Sessions whose turns ended while the Owner was on another page.
+  const finished = async (text: string) => {
+    const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+
+    await sendMessage({
+      client,
+      path: { botId: bot.id, sessionId: session.id },
+      body: { id: randomUUID(), text },
+      throwOnError: true,
+    });
+
+    let title = "";
+
+    await expect
+      .poll(
+        async () => {
+          const { data: board } = await getBoardAttention({ client, throwOnError: true });
+          const done = board.sessions.find((item) => item.id === session.id && item.state === "done");
+
+          title = done ? done.title.trim() || `Session #${done.id}` : "";
+
+          return title;
+        },
+        { timeout: 15_000 },
+      )
+      .not.toBe("");
+
+    return { id: session.id, title };
+  };
+
+  const opened = await finished("first result");
+  const dismissed = await finished("second result");
+
+  // Then both stay under the Bot as unread results.
+  await app.open(`/b/${bot.id}`);
+  const sidebar = screen.getByRole("complementary", "Sidebar");
+  const openedRow = sidebar.getByRole("link", `${opened.title}, Done`, { exact: true });
+  const dismissedRow = sidebar.getByRole("link", `${dismissed.title}, Done`, { exact: true });
+  await expect(openedRow).toBeVisible({ timeout: 15_000 });
+  await expect(dismissedRow).toBeVisible();
+
+  // When the Owner opens one, then it leaves the sidebar.
+  await openedRow.click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/s/${opened.id}`);
+  await expect(openedRow).toHaveCount(0, { timeout: 15_000 });
+
+  // When the Owner dismisses the other, then it leaves the sidebar without opening it.
+  await dismissedRow.hover();
+  await sidebar.getByRole("button", `Dismiss ${dismissed.title}`, { exact: true }).click();
+  await expect(dismissedRow).toHaveCount(0, { timeout: 15_000 });
+  await expect(browser).toHaveURL(`/b/${bot.id}/s/${opened.id}`);
+});

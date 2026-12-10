@@ -29,6 +29,7 @@ import {
   listBotRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { mergeHistory, retryMessage, retryRequest } from "../lib/session-state";
+import { useMarkSeen } from "../lib/session-seen";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
 import { botModel, findModel } from "../lib/bot";
@@ -290,6 +291,8 @@ function Session({
 
   const { session, state, setState, queued, setQueued, connection, streamError, reconnect } =
     useSessionStream(sessionId);
+
+  useMarkSeen(botId, sessionId);
 
   const readOnly = session.data?.readOnly ?? true;
 
