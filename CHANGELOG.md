@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.21.1] - 2026-12-10
+
+### Changed
+
+- The wide Web and macOS sidebars list running Sessions and Sessions waiting for an answer under each Bot (#578).
+- The chat transcript folds completed work, renders child progress and final reports as Markdown, and shows ACP terminal output and Antigravity edits in tool cards (#562, #576).
+- Child Sessions use ordinary session controls and approvals. Stopping a parent no longer stops its children (#567).
+- The native workspace switcher preserves sign-in state for each server. The Web and native new-session actions no longer copy the current project to a Session that might run on a different Machine (#569, #572).
+- Update Go, Web, and GitHub Actions dependencies (#563, #564, #565). Skip the pull request policy check for bot-authored pull requests (#573).
+
+### Fixed
+
+- Keep ACP turns running after a permission denial, show CLI errors on failed turns, and make approval options easier to read. Keep the ACP composer toolbar on one row on phones (#562, #569, #576).
+- Keep Outbound Machines connected when a call is cancelled with jsonrpc2 v0.2.5 (#574).
+
 ## [v0.21.0] - 2026-12-09
 
 This release covers all changes since `v0.20.0`, including `v0.21.0-rc.1` through `v0.21.0-rc.9`.
@@ -172,7 +187,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.1...HEAD
+[v0.21.1]: https://github.com/vaayne/dex/compare/v0.21.0...v0.21.1
 [v0.21.0]: https://github.com/vaayne/dex/compare/v0.20.0...v0.21.0
 [v0.20.0]: https://github.com/vaayne/dex/compare/v0.19.1...v0.20.0
 [v0.19.1]: https://github.com/vaayne/dex/compare/v0.19.0...v0.19.1
