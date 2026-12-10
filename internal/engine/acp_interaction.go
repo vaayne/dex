@@ -98,6 +98,16 @@ func (t *acpPermissionToolState) merge(update acpPermissionToolCall) {
 		}
 		t.inputDetail = acpPermissionInputDetail(raw)
 		t.needsTarget = len(update.RawInput) > acpToolFieldLimit && t.inputDetail == ""
+		if t.inputDetail == "" && !t.needsTarget && t.dexTool != "" {
+			// A Dex tool such as session_new has no command or path. Show its arguments so the
+			// owner sees what the call does.
+			var args any
+			if json.Unmarshal(raw, &args) == nil {
+				if text, err := json.Marshal(args, json.Deterministic(true)); err == nil && string(text) != "{}" {
+					t.inputDetail = acpPrefix(string(text), 1024)
+				}
+			}
+		}
 	}
 	if len(update.Locations) != 0 {
 		t.locations = nil

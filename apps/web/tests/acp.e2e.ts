@@ -463,8 +463,8 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(interaction.getByText(/command: head notes\.txt/)).toBeVisible();
     await expect(interaction.getByText(/location: \/project\/notes\.txt:12/)).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toBeVisible();
-    await expect(interaction.getByRole("button", "Always allow Allow read", { exact: true })).toBeVisible();
-    await interaction.getByRole("button", "Allow once Allow read", { exact: true }).tap();
+    await expect(interaction.getByRole("button", "Always allow", { exact: true })).toBeVisible();
+    await interaction.getByRole("button", "Allow once", { exact: true }).tap();
     await expect(screen.getByText("Owner approved the read", { exact: true })).toBeVisible();
     await expect(interaction).toHaveCount(0);
 
