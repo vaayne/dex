@@ -16,25 +16,23 @@ import (
 )
 
 type workspaceShell struct {
-	syncWebRoute                                                        func(nativeRoute)
-	showTabBar                                                          func() bool
-	webOverlayOpen                                                      *core.Signal[bool]
-	activeRoute                                                         func() nativeRoute
-	createBot                                                           *core.Signal[bool]
-	artifactAction                                                      viewAction
-	chatSessionName                                                     *core.Signal[string]
-	store                                                               *workspaceStore
-	client                                                              *workspaceClient
-	host                                                                *workspaceHost
-	local                                                               *localWorkspace
-	notices                                                             *nativeNotifications
-	open                                                                func(nativeRoute)
-	sidebarOpen                                                         func() bool // desktop only: the open sidebar lists running Sessions
-	search                                                              *core.Signal[bool]
-	switcherOpen                                                        *core.Signal[bool]
-	switchWorkspace, forgetWorkspace, authExpired, paneFailed, quickAsk func()
-	appearance                                                          *core.Signal[core.Appearance]
-	setAppearance                                                       func(core.Appearance)
+	syncWebRoute                                       func(nativeRoute)
+	webOverlayOpen                                     *core.Signal[bool]
+	activeRoute                                        func() nativeRoute
+	createBot                                          *core.Signal[bool]
+	artifactAction                                     viewAction
+	chatSessionName                                    *core.Signal[string]
+	store                                              *workspaceStore
+	client                                             *workspaceClient
+	host                                               *workspaceHost
+	local                                              *localWorkspace
+	notices                                            *nativeNotifications
+	open                                               func(nativeRoute)
+	search                                             *core.Signal[bool]
+	switcherOpen                                       *core.Signal[bool]
+	switchWorkspace, authExpired, paneFailed, quickAsk func()
+	appearance                                         *core.Signal[core.Appearance]
+	setAppearance                                      func(core.Appearance)
 }
 
 func botSubpage(raw string) (botID, section, detail string, ok bool) {
@@ -80,7 +78,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if strings.HasPrefix(path, "/board/results/") {
 			return "Update"
 		}
-		if strings.HasPrefix(path, "/settings/") && !ui.Touch(cx) {
+		if strings.HasPrefix(path, "/settings/") {
 			return locales.TabSettings(cx)
 		}
 		for _, page := range configurationPages {
@@ -245,10 +243,6 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 	botID := r.botID
 	open := core.NewSignal(cx, false)
 	runningCount := core.NewMemo(cx, func() int {
-		// The open sidebar already lists every counted Session, so the trigger stays the quiet icon.
-		if s.sidebarOpen != nil && s.sidebarOpen() {
-			return 0
-		}
 		return s.store.runningSpawnedCount(botID)
 	}).Get
 	colors := ui.ColorsOf(cx)
@@ -626,15 +620,8 @@ func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {
 }
 
 func (s *workspaceShell) page(cx *core.Scope, route nativeRoute) core.Node {
-	switch route.kind {
-	case routeBots:
-		return s.bots()
-	case routeSessions:
+	if route.kind == routeSessions {
 		return s.sessions(cx, route.botID)
-	case routeSettingsIndex:
-		return s.settings(cx)
-	case routeChat, routeBoard, routeTask, routeWeb:
-		return nil
 	}
 	return nil
 }

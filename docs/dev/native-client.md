@@ -15,17 +15,22 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 
 ## Native-first boundaries
 
-- **Native shell:** Desktop uses `SidebarShell`. NSGo owns the macOS title bar,
-  material, and menus. Mobile uses one native header and `mobile.TabBar`.
-  Native owns Bots, Sessions, the Settings index, Search, and the Chat header
-  popovers (Sessions and Session artifacts).
-- **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route.
-  It shows Chat, Board, Task Detail, Artifacts, Integrations, and configuration
-  pages.
-  Hiding it on native pages preserves the loaded document, stream, and current
-  Web drafts until the workspace closes. Drafts follow standalone Web rules.
-  Switching workspaces, forgetting a workspace, or returning
-  to sign-in removes the canvas. See the
+- **Native shell:** All platforms share one responsive `SidebarShell` driven by
+  window size: Mobile (`width < 640` or `height < 500`) uses a left overlay
+  drawer, Pad (`640 <= width < 1024` and `height >= 500`) adds a docked 56pt
+  icon rail beside the drawer, and Desktop (`width >= 1024` and
+  `height >= 500`) docks the collapsible wide sidebar. NSGo owns the macOS
+  title bar, material, and menus. Native owns the sidebar/rail/drawer,
+  Sessions, Search, and the Chat header popovers (Sessions and Session
+  artifacts).
+- **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route
+  (starting at the default Bot Main Chat). It stays mounted across layout tier
+  changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
+  configuration pages.
+  Hiding it on the native Sessions page preserves the loaded document, stream,
+  and current Web drafts until the workspace closes. Drafts follow standalone
+  Web rules. Switching workspaces, forgetting a workspace, or returning to
+  sign-in removes the canvas. See the
   [embedded pane contract](../../apps/web/AGENTS.md#embedded-pane-contract).
 
 ## Connection and sign-in
@@ -87,18 +92,21 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Board, and Search, or toggle the sidebar. The close button hides the main
   window. Use the Dock icon, tray **Show Dex**, or `Control+Option+Cmd+D`
   to restore it. `Cmd+Q` stops the local runtime and exits.
-- **iOS and Android:** Show the tab bar on root routes when the keyboard and
-  dialogs are closed. Back closes a native dialog first, then sends
-  `dex-native-back` for a Web overlay, then opens the parent route. Back from
-  Sessions returns to the Chat that opened it. Board shows up to `99+`
-  attention items.
+- **iOS and Android:** Use the same responsive sidebar shell (drawer on Mobile,
+  56pt icon rail plus drawer on Pad, docked wide sidebar on Desktop). Opening
+  the drawer dismisses the software keyboard. Back closes a native dialog or
+  drawer first, then sends `dex-native-back` for a Web overlay, then opens the
+  parent route for child pages. Main Chat, Board, Integrations, and Global
+  Settings are top-level routes. Back from Sessions returns to the Chat that
+  opened it. Board shows up to `99+` attention items.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
   includes Bots, open questions, owner reviews, workspace pages, and macOS
   Quick Ask. It routes directly inside the native window.
-- **Appearance:** The native Settings index stores the choice of System, Light,
-  or Dark. Dex restores it at launch and sends `dex-native-appearance` to the
-  ready pane. The widget follows the OS surface appearance. The native surfaces
-  use the [Teapot theme](../../apps/web/theme/dex-teapot.json).
+- **Appearance:** Settings → General stores and updates the choice of System,
+  Light, or Dark through the `appearance` host message. Dex restores it at
+  launch and sends `dex-native-appearance` to the ready pane. The widget
+  follows the OS surface appearance. The native surfaces use the
+  [Teapot theme](../../apps/web/theme/dex-teapot.json).
 - **Pane readiness:** Web sends `{op: "ready", embedded: true}` after it attaches
   its listeners. Android sends a readiness event after it adds the page token.
   The host sends `dex-native-navigate` when it selects a different Web route.
@@ -161,11 +169,13 @@ for the server contract.
 
 ## Native workspace views
 
-- **Bots and Sessions:** Create a Bot from the Bots list. Open its Session list
-  from the Chat header or desktop sidebar. The list loads on demand and refreshes
-  when the session topic changes. Archive and restore a Session from its actions.
-  The desktop sidebar lists running and question Sessions from board attention
-  under each Bot. The running count in the Chat header hides while it is open.
+- **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. Open
+  its Session list from the Chat header or sidebar context menu. The list loads
+  on demand and refreshes when the session topic changes. Archive and restore a
+  Session from its actions. Both the docked Desktop sidebar and the Mobile/Pad
+  left drawer list running and question Sessions from board attention under
+  each Bot. The Chat header running count pill stays visible across all layout
+  tiers.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the

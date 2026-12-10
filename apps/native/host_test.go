@@ -29,13 +29,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				return root(cx)
 			}, nsgotest.Environment(env))
 			const web = "id:dex-workspace"
-			if platform == core.OSMacOS {
-				app.WaitFor("id:desktop-shell", 15*time.Second)
-				app.Press("text:Integrations")
-			} else {
-				app.WaitFor("id:mobile-shell", 15*time.Second)
-				app.SelectTab("id:tab-bar", 2)
-			}
+			app.WaitFor("id:workspace-shell", 15*time.Second)
 			app.WaitFor(web, 15*time.Second)
 			contextEvents := func() []string {
 				var events []string

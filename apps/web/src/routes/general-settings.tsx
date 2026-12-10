@@ -11,7 +11,7 @@ import {
 import type { Bot } from "../api/generated/types.gen";
 import { findModel, saveBot, thinkingNames } from "../lib/bot";
 import { useApp } from "../lib/app-state";
-import { isEmbeddedNativeWeb, isNativeMobile } from "../lib/native-host";
+import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { runnerOptionLabel } from "../lib/runners";
 import { queryClient } from "../lib/queries";
 import { Failure, Loading } from "../components/feedback";
@@ -82,12 +82,12 @@ export function GeneralSettingsPage() {
       title="General"
       description="New bots copy these settings from the default bot. Existing bots keep their own settings."
     >
-      {!nativeMobileTabs && !isNativeMobile() ? (
+      {!nativeMobileTabs ? (
         <Section title="Appearance">
           <AppearanceSegments />
         </Section>
       ) : null}
-      {isEmbeddedNativeWeb() && !isNativeMobile() ? <WorkspaceSettings /> : null}
+      {isEmbeddedNativeWeb() ? <WorkspaceSettings /> : null}
       {settings.isPending || template.isPending ? (
         <Loading />
       ) : settings.isError || template.isError ? (

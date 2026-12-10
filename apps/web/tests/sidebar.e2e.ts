@@ -156,7 +156,11 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expectWidth(52);
 });
 
-test("lists a running Session under its Bot in the wide sidebar only", async ({ app, browser, screen }) => {
+test("lists a running Session under its Bot in the sidebar and drawer while keeping the header pill", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
@@ -204,22 +208,22 @@ test("lists a running Session under its Bot in the wide sidebar only", async ({ 
       )
       .not.toBe("");
 
-    // Given the open wide sidebar, the row is under the Bot and the header keeps the quiet Sessions icon.
+    // Given the open wide sidebar, both the row under the Bot and the header running pill show.
     await app.open(`/b/${bot.id}`);
     const row = screen.getByRole("complementary", "Sidebar").getByRole("link", label, { exact: true });
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(screen.getByRole("button", "Sessions", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Sessions: 1 running", { exact: true })).toBeVisible();
     await row.click();
     await expect(browser).toHaveURL(`/b/${bot.id}/s/${session.id}`);
     await expect(row).toHaveAttribute("aria-current", "page");
 
-    // A narrow window keeps the running pill and has no row in the drawer.
+    // A narrow window keeps the running pill and also lists the active Session in the drawer.
     await browser.setViewport({ width: 390, height: 844 });
     await expect(screen.getByRole("button", "Sessions: 1 running", { exact: true })).toBeVisible();
     await screen.getByRole("button", /^Open navigation/).click();
     const drawer = screen.getByRole("dialog", "Navigation");
     await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
-    await expect(drawer.getByRole("link", label, { exact: true })).toHaveCount(0);
+    await expect(drawer.getByRole("link", label, { exact: true })).toBeVisible();
   } finally {
     await rm(gate, { recursive: true, force: true });
   }

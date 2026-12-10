@@ -18,28 +18,6 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-func (s *workspaceShell) createBotButton(cx *core.Scope) ui.Button {
-	return ui.Button{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Variant: ui.ButtonGhost, OnPress: func() { s.createBot.Set(true) }}
-}
-
-func (s *workspaceShell) bots() core.Node {
-	return viewScroll("bots-view", ui.FormSection{Children: []core.Node{core.Each(s.store.bots.Get, func(b api.Bot) string { return b.ID }, func(row *core.Scope, bot func() api.Bot, _ func() int) core.Node {
-		name := func() string { b := bot(); return cmp.Or(b.Name, b.ID) }
-		return ui.FormRow{TitleFunc: name, Leading: botAvatar(bot().ID, name(), 32), OnPress: func() { s.open(nativeRoute{kind: routeChat, botID: bot().ID}) },
-			Control: core.Dynamic(func(*core.Scope) core.Node {
-				switch s.store.botStatus(bot()) {
-				case "needs":
-					return ui.Badge{Text: locales.NeedsAttention(row), Variant: ui.BadgeAccent}
-				case "working":
-					return ui.Badge{Text: locales.QuickAskWorking(row), Variant: ui.BadgeWarn}
-				default:
-					return nil
-				}
-			}),
-		}
-	})}})
-}
-
 func (s *workspaceShell) createBotDialog(cx *core.Scope) core.Node {
 	name, instructions := core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	action := newViewAction(cx, s)
