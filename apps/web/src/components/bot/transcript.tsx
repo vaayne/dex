@@ -44,6 +44,7 @@ import {
   blocks,
   bundleTitle,
   describeTool,
+  dexTool,
   isParentReport,
   isRedactedThought,
   seconds,
@@ -1231,7 +1232,9 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
       for (const s of b.steps) {
         if (s.kind !== "tool") continue;
 
-        if (s.name === "notify_user" || s.name === "ask_user" || isParentReport(s)) {
+        const name = dexTool(s);
+
+        if (name === "notify_user" || name === "ask_user" || isParentReport(s)) {
           return false;
         }
       }

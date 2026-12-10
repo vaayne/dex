@@ -117,7 +117,7 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 func deferBuiltinTool(name string) bool {
 	switch name {
 	case "secret_list", "artifact_list", "artifact_get", "runner_list",
-		"session_read", "session_search", "session_fork", "session_stop":
+		"session_read", "session_search", "session_fork":
 		return true
 	case "automation_report":
 		return false

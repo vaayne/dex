@@ -309,7 +309,7 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 }
 
 // A child session has a Session key, so only its stored parent tells it from a Session.
-func TestBotToolCallerRefusesAChildSessionWithASessionKey(t *testing.T) {
+func TestUserCanManageBotsFromAChildButDelegatedInputCannot(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	_, source := taskParent(t, r)
@@ -334,11 +334,16 @@ func TestBotToolCallerRefusesAChildSessionWithASessionKey(t *testing.T) {
 	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "child-followup", SessionID: row.ID, Content: "change a bot", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []bool{false, true} {
-		err := r.service.ToolBotCaller(t.Context(), engine.TaskContext{BotID: "bot", ConversationID: 7000, SourceRequestID: "child-followup"}, change)
-		if !errors.Is(err, errBotCaller) {
-			t.Errorf("change=%v: err=%v, want errBotCaller", change, err)
-		}
+	caller := engine.TaskContext{BotID: "bot", ConversationID: 7000, SourceRequestID: turnID(source.Key)}
+	if err := r.service.ToolBotCaller(t.Context(), caller, false); err != nil {
+		t.Fatalf("read from delegated input: %v", err)
+	}
+	if err := r.service.ToolBotCaller(t.Context(), caller, true); !errors.Is(err, errBotCaller) {
+		t.Fatalf("change from delegated input: %v, want errBotCaller", err)
+	}
+	caller.SourceRequestID = "child-followup"
+	if err := r.service.ToolBotCaller(t.Context(), caller, true); err != nil {
+		t.Fatalf("change from direct Owner input: %v", err)
 	}
 }
 

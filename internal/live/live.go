@@ -207,7 +207,7 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 	}
 	var noticePosition int64
 	notifications := func(initial bool) error {
-		if !web || !session.Writable(c.ChannelKey) || c.ParentID != 0 {
+		if !web || !session.Writable(c.ChannelKey) {
 			return nil
 		}
 		limit := -1

@@ -131,10 +131,6 @@ FROM submissions
 WHERE session_id = ? AND status = 'pending'
 ORDER BY rowid;
 
--- name: RequestParentInputStop :exec
-UPDATE submissions SET stop_requested = 1
-WHERE session_id = ? AND status = 'pending' AND parent_request_id IS NOT NULL;
-
 -- name: ListStopPendingSessions :many
 SELECT DISTINCT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
 UNION SELECT session_id FROM main_turn_stops;

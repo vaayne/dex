@@ -121,7 +121,7 @@ test("user sees one card with native execution status and no copied child text",
 
 test("a CLI title cannot turn a tool action into a child session card", async () => {
   const native = created("native", 7, "Real child");
-  const cli = { ...created("cli", 9, "Not a child"), name: "ACP: session_new" };
+  const cli = { ...created("cli", 9, "Not a child"), name: "session_new", cliKind: "other" };
   const html = await render(createElement(Steps, { steps: [native, cli] }));
 
   expect(threadCall(native)?.kind).toBe("card");
@@ -130,7 +130,6 @@ test("a CLI title cannot turn a tool action into a child session card", async ()
   expect(html).toContain("Child session: Real child");
   expect(html).toContain('data-tool="cli"');
   expect(html).toContain(">Session new</span>");
-  expect(html).not.toContain("ACP: ");
   expect(html).not.toContain("Not a child");
 });
 

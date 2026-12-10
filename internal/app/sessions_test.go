@@ -226,8 +226,7 @@ func TestUserStopAndClearRespectSessionSessionScope(t *testing.T) {
 	queued := d.send(t, side, "echo must-not-run")
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/clear", side), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusConflict)
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/abort", side), nil, nil)
-	waitExecution(t, conn, side, "scope-session-task", "cancelled")
-	waitTaskPIDGone(t, filepath.Join(dir, "scope-session-task.pid"))
+	firstChild := waitExecution(t, conn, side, "scope-session-task", "running")
 	waitTaskPIDGone(t, filepath.Join(dir, "scope-session-turn.pid"))
 	waitResultSubmission(t, conn, queued, "unanswered")
 	// Then main keeps running, and an idle Session can clear while main is busy.
@@ -257,15 +256,18 @@ func TestUserStopAndClearRespectSessionSessionScope(t *testing.T) {
 	waitExecution(t, conn, main, "scope-main-task", "running")
 	releaseResultGate(t, dir, "scope-main-task")
 	waitExecution(t, conn, main, "scope-main-task", "done")
-	waitExecution(t, conn, side, "scope-session-next", "running")
+	nextChild := waitExecution(t, conn, side, "scope-session-next", "running")
 	for _, gate := range []string{"scope-session-next", "scope-session-next-turn"} {
 		if taskPIDGone(t, filepath.Join(dir, gate+".pid")) {
 			t.Fatalf("main Stop crossed into %s", gate)
 		}
 	}
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/abort", side), nil, nil)
-	waitTaskPIDGone(t, filepath.Join(dir, "scope-session-next.pid"))
 	waitTaskPIDGone(t, filepath.Join(dir, "scope-session-next-turn.pid"))
+	for _, child := range []execution{firstChild, nextChild} {
+		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%s/abort", child.ID), nil, nil)
+		waitTaskPIDGone(t, filepath.Join(dir, child.Title+".pid"))
+	}
 	t.Logf("artifact: stopped_chat=%d preserved_main=%d withdrawn=%s", side, main, queued)
 }
 

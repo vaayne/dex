@@ -130,7 +130,7 @@ export function SessionSettings({
           >
             <span className="truncate">
               {effective.label}
-              {effective.model?.reasoning ? ` · ${thinking}` : ""}
+              {effective.model?.reasoning ? <span className="hidden sm:inline"> · {thinking}</span> : null}
             </span>
             <ChevronDown aria-hidden="true" />
           </Button>
@@ -143,7 +143,7 @@ export function SessionSettings({
             aria-label="Set ACP mode"
             title={modeName}
             disabled={disabled}
-            className="min-w-0 max-w-40 flex-initial gap-1 px-1.5"
+            className="max-w-40 shrink-0 gap-1 px-1.5"
           >
             <Shield className="size-3 shrink-0 text-muted-foreground" aria-hidden />
             <span className="truncate">{modeName}</span>

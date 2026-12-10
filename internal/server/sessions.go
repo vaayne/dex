@@ -49,9 +49,6 @@ func sessionView(c session.Session) api.Session {
 	if c.ParentID != 0 {
 		out.ParentId = &c.ParentID
 	}
-	if c.StoppedByParent {
-		out.StoppedWithParent = &c.StoppedByParent
-	}
 	if c.BotID != "" {
 		out.BotId, out.BotName = &c.BotID, &c.BotName
 	}
@@ -315,7 +312,7 @@ func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpI
 	if err != nil {
 		return nil, err
 	}
-	if c.ParentID != 0 || !session.Writable(c.ChannelKey) {
+	if !session.Writable(c.ChannelKey) {
 		return nil, errReadOnly
 	}
 	if err := h.Sessions.ResolveAcpInteraction(botID(ctx), c, *req.Body); err != nil {

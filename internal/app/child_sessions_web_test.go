@@ -19,8 +19,6 @@ type webSession struct {
 	// The list sets the activity fields while a session is busy.
 	LastActivityAt *int64 `json:"lastActivityAt"`
 	ToolStartedAt  *int64 `json:"toolStartedAt"`
-	// The list sets it when Stop on the parent would act on the child.
-	StoppedWithParent *bool `json:"stoppedWithParent"`
 }
 
 func (d *dex) listWebSessions(t *testing.T) map[int64]webSession {
@@ -74,7 +72,7 @@ func TestUserOpensTheChildSessionOfAResultLink(t *testing.T) {
 	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/%s/sessions/%d", other.ID, opened.ID), nil, nil, http.StatusNotFound)
 }
 
-func TestUserParentStopWithdrawsParentInputQueuedBehindAUserRun(t *testing.T) {
+func TestUserParentStopKeepsChildInputQueuedBehindAUserRun(t *testing.T) {
 	t.Parallel()
 	// Given a child that runs a turn of the user, with a parent input queued behind it.
 	dir := t.TempDir()
@@ -90,16 +88,17 @@ func TestUserParentStopWithdrawsParentInputQueuedBehindAUserRun(t *testing.T) {
 	// When the user stops the parent session.
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/abort", parent), nil, nil)
 	releaseResultGate(t, dir, "user-active")
-	// Then the run of the user finishes, and the parent input never runs.
+	// Then both child inputs finish, and the delegated answer still reaches the parent.
 	turns := waitChildTurnsEnded(t, conn, child.conversation(t), 3)
 	if turns[1].status != "done" {
 		t.Fatalf("parent Stop aborted the run of the user because a parent input was queued: %+v", turns)
 	}
-	if turns[2].status != "unanswered" || turns[2].reason != "stopped" {
-		t.Fatalf("the queued parent input was not stopped: %+v", turns[2])
+	if turns[2].status != "done" {
+		t.Fatalf("parent Stop withdrew the queued child input: %+v", turns[2])
 	}
-	if rows := resultRows(t, conn, parent); len(rows) != 1 {
-		t.Fatalf("results: %+v", rows)
+	rows := waitResults(t, conn, parent, 2)
+	if got := resultBody(t, rows[1].content)["answer"]; got != "bash: parent queued" {
+		t.Fatalf("child answer after parent Stop: %v", got)
 	}
 }
 
@@ -137,72 +136,16 @@ func TestUserSeesBusyChildActivityInTheSessionList(t *testing.T) {
 	})
 }
 
-func TestUserSeesStopOnlyForWithdrawableMixedChildInput(t *testing.T) {
+func TestUserAnswersQuestionInDelegatedSession(t *testing.T) {
 	t.Parallel()
-	// Given a parent-started run and a queued user input in the child.
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	conn := taskResultDB(t, dir)
+	d := startDex(t, t.TempDir(), "")
 	parent := newParent(t, d)
-	child := spawnChild(t, d, parent, "Mixed", taskGate(t, dir, "mixed-web"), "bash")
-	waitTaskFile(t, filepath.Join(dir, "mixed-web.pid"))
-	d.send(t, child.conversation(t), "echo user queued")
-
-	// When no parent input is queued, Stop cannot act on the child.
-	if got := d.listWebSessions(t)[child.conversation(t)]; got.StoppedWithParent != nil {
-		t.Fatalf("placed parent input must not enable Stop: %+v", got)
-	}
-	var ref childRef
-	toolJSON(t, callSessionTool(t, d, parent, "session_send", map[string]any{"id": child.ID, "message": "echo parent queued"}), &ref)
-	if got := d.listWebSessions(t)[child.conversation(t)]; got.StoppedWithParent == nil || !*got.StoppedWithParent {
-		t.Fatalf("queued parent input must enable Stop: %+v", got)
-	}
-
-	// When the parent stops, only the queued parent input ends.
-	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/abort", parent), nil, nil)
-	turns := childTurns(t, conn, child.conversation(t))
-	if len(turns) != 3 || turns[0].status != "pending" || turns[1].status != "pending" || turns[2].status != "unanswered" || turns[2].reason != "stopped" {
-		t.Fatalf("mixed child after Stop: %+v", turns)
-	}
-	if got := d.listWebSessions(t)[child.conversation(t)]; got.StoppedWithParent != nil {
-		t.Fatalf("withdrawn parent input must not enable Stop: %+v", got)
-	}
-	releaseResultGate(t, dir, "mixed-web")
-	waitChildTurnsEnded(t, conn, child.conversation(t), 3)
-}
-
-func TestUserSeesWhichChildrenStopOnTheParentReaches(t *testing.T) {
-	t.Parallel()
-	// Given a child that runs a parent turn, and a child that runs only a turn that the user started.
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	conn := taskResultDB(t, dir)
-	parent := newParent(t, d)
-	reached := spawnChild(t, d, parent, "Parent turn", taskGate(t, dir, "reached"), "bash")
-	waitTaskFile(t, filepath.Join(dir, "reached.pid"))
-	alone := spawnChild(t, d, parent, "User turn", "echo first", "bash")
-	waitDoneChildTurns(t, conn, alone.conversation(t), 1)
-	d.send(t, alone.conversation(t), taskGate(t, dir, "alone"))
-	waitTaskFile(t, filepath.Join(dir, "alone.pid"))
-
-	// When the web reads the session list, then only the first child is marked.
-	listed := d.listWebSessions(t)
-	if got := listed[reached.conversation(t)]; !got.Busy || got.StoppedWithParent == nil || !*got.StoppedWithParent {
-		t.Fatalf("child of a parent turn: %+v", got)
-	}
-	if got := listed[alone.conversation(t)]; !got.Busy || got.StoppedWithParent != nil {
-		t.Fatalf("child of a user turn: %+v", got)
-	}
-
-	// And the mark is the effect of Stop: it ends the first child and leaves the second.
-	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/abort", parent), nil, nil)
-	waitChildTurnsEnded(t, conn, reached.conversation(t), 1)
-	if turns := childTurns(t, conn, alone.conversation(t)); turns[1].status != "pending" {
-		t.Fatalf("the stop of the parent ended the turn of the user: %+v", turns[1])
-	}
-	if got := d.listWebSessions(t)[reached.conversation(t)]; got.Busy || got.StoppedWithParent != nil {
-		t.Fatalf("stopped child: %+v", got)
-	}
-	releaseResultGate(t, dir, "alone")
-	waitDoneChildTurns(t, conn, alone.conversation(t), 2)
+	child := spawnChild(t, d, parent, "Question", askJSON, "tool")
+	id := child.conversation(t)
+	q := d.awaitQuestion(t, id, "open")
+	d.answer(t, parent, q.ID, q.Options[0], http.StatusConflict)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "echo"}, nil)
+	d.answer(t, id, q.ID, q.Options[0], http.StatusAccepted)
+	d.watch(t, id).until(t, "answer processed", answeredWith("echo: Answer to: "+q.Text+"\n"+q.Options[0]))
+	d.awaitNoQuestion(t, id)
 }

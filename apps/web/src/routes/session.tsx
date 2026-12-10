@@ -69,9 +69,13 @@ import { cn, newId } from "../lib/utils";
 
 const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
+function acpUsagePercent({ used, size }: AcpUsage) {
+  return `${Math.round((100 * used) / size)}%`;
+}
+
 function acpUsageLabel({ used, size, cost }: AcpUsage) {
   const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
-  const context = `Context ${count(used)} / ${count(size)} (${Math.round((100 * used) / size)}%)`;
+  const context = `Context ${count(used)} / ${count(size)} (${acpUsagePercent({ used, size })})`;
 
   if (!cost || !/^[A-Z]{3}$/i.test(cost.currency)) return context;
 
@@ -306,15 +310,8 @@ function Session({
     enabled: !readOnly,
   });
 
-  // Main can stop only its own run. Other parents can also stop eligible children.
+  // Main stops only the run that it shows. Stop never reaches child sessions.
   const isMain = main || session.data?.main === true;
-
-  const activeChildren =
-    !isMain &&
-    (sessions.data?.sessions.some(
-      (child) => child.parentId === sessionId && child.stoppedWithParent && child.busy,
-    ) ??
-      false);
 
   const health = useQuery(getHealthOptions());
   const memory = health.data ? `${health.data.dataDir}/memory` : undefined;
@@ -744,7 +741,8 @@ function Session({
           <Failure title="Could not clear context" error={clear.error} />
         </div>
       ) : null}
-      {isAcp && cliRunner !== effectiveRunner ? (
+      {/* Only a Session project can live on another Runner. Main and Sessions without a project have none. */}
+      {isAcp && !session.data?.main && session.data?.cwd && cliRunner !== effectiveRunner ? (
         <p className="mb-2 px-2 text-xs text-muted-foreground">
           The CLI uses the Bot workspace on {runnerName(cliRunner)}. The Session project stays on{" "}
           {runnerName(effectiveRunner)}.
@@ -757,12 +755,21 @@ function Session({
       ) : null}
       <Composer
         controls={
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <div className="flex min-w-0 items-center gap-x-2">
             {session.data ? (
               <SessionSettings session={session.data} settings={settings} started={!blank} />
             ) : null}
             {usage ? (
-              <span className="px-1 text-xs text-muted-foreground tabular-nums">{acpUsageLabel(usage)}</span>
+              <span
+                className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
+                title={acpUsageLabel(usage)}
+              >
+                {/* A narrow screen keeps the toolbar on one row with the percentage only. */}
+                <span className="sr-only sm:not-sr-only">{acpUsageLabel(usage)}</span>
+                <span className="sm:hidden" aria-hidden="true">
+                  {acpUsagePercent(usage)}
+                </span>
+              </span>
             ) : null}
           </div>
         }
@@ -790,7 +797,6 @@ function Session({
           isMain
             ? connection === "ready" && running && Boolean(state.runTarget)
             : running ||
-              activeChildren ||
               items.some((item) => item.kind === "user" && item.queued) ||
               (connection !== "ready" && session.data?.busy === true)
         }

@@ -367,16 +367,14 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			text := acpNativePromptText(t, wire.Params.SystemPrompt)
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
-				"Stop unmanaged shell or CLI processes before the turn ends.":                                           child,
-				"Dex-managed Processes started with process_start can continue across turns under their own lifecycle.": child,
-				"You are the front desk": kind == "Main", "You are the main bot loop": kind == "Web" || kind == "Automation",
+				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
 				"This is a child session":                                     child,
 				"Use session_new, session_send, session_fork for delegation.": slices.Contains(want, "session_new"),
 				"Use process_start for background commands.":                  slices.Contains(want, "process_start"),
 				"Use Dex automation tools for schedules.":                     slices.Contains(want, "automation_create") || slices.Contains(want, "automation_list"),
 				"Use memory_* for Bot memory.":                                slices.Contains(want, "memory_read"), "Use skill_* for Bot skills.": slices.Contains(want, "skill_list"),
 				"MEMORY.md is its entry point.": true, "shared-memory-fixture-marker": false,
-				"A session result is the saved answer":                   kind == "Main" || kind == "Web" || kind == "Automation",
+				"A session result is the saved answer":                   true,
 				"Tasks track work on the owner's Board.":                 kind == "Main" || kind == "Web",
 				"Manage automations only with user intent":               slices.Contains(want, "automation_list"),
 				"Available Dex tools: " + strings.Join(want, ", ") + ".": true,

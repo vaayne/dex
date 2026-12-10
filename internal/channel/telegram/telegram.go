@@ -130,7 +130,7 @@ func (b *Bot) installCommands(ctx context.Context) {
 		{"command": "workflows", "description": "Resume saved child workflows"},
 		{"command": "question", "description": "Show this conversation's open question"},
 		{"command": "clear", "description": "Clear the current conversation context"},
-		{"command": "stop", "description": "Stop the current conversation and its child work"},
+		{"command": "stop", "description": "Stop only the current conversation"},
 		{"command": "feedback", "description": "Prepare a public GitHub issue draft in private"},
 		{"command": "help", "description": "List commands"},
 	}}, nil); err != nil && ctx.Err() == nil {

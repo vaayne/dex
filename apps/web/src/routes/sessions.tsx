@@ -158,13 +158,17 @@ function SessionRow({ session, parent }: { session: Session; parent?: string }) 
           {parent === undefined ? kind : `Started by ${parent}`} · {sessionTime(session.updatedAt)}
         </span>
       </Link>
-      {session.busy ? (
-        <Badge
-          variant="secondary"
-          className={`h-5 shrink-0 px-2 text-xs ${stalled ? "bg-orange-tint text-orange" : "bg-primary/10 text-primary"}`}
-        >
-          {stalled ? "Stalled" : "Running"}
+      {session.busy && stalled ? (
+        <Badge variant="secondary" className="h-5 shrink-0 bg-orange-tint px-2 text-xs text-orange">
+          Stalled
         </Badge>
+      ) : session.busy ? (
+        <span
+          role="img"
+          aria-label="Running"
+          title="Running"
+          className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
+        />
       ) : null}
       {kind === "Session" ? (
         <Button

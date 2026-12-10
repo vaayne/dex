@@ -56,7 +56,7 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 	bots, err := engine.New(engine.Config{DataDir: dir, MCPServers: engine.NewMCPStore(conn), Vault: vaulttest.Open(t, conn, dir), Home: t.TempDir(), BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}, FakeModel: true, FakeInputSuffixes: []string{BoundRoutineCheckSuffix, ChannelReplySuffix}, ExecEnv: provider, SessionRunner: func(ctx context.Context, ref engine.Ref) (string, error) { return service.SessionRunner(ctx, ref) }, Extensions: func(_ context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
 		id := rt.BotID
 		handlers := Handlers{Sessions: Tools{
-			New: service.ToolSessionNew, Send: service.ToolSessionSend, Stop: service.ToolSessionStop, List: service.ToolSessionList,
+			New: service.ToolSessionNew, Send: service.ToolSessionSend, List: service.ToolSessionList,
 		}}
 		outbox := OutboxTools{NotifyUser: service.ToolNotify, ReportParent: report}
 		return engine.ExtensionSet{

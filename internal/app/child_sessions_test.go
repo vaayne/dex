@@ -316,8 +316,8 @@ func TestUserStoppedChildSessionSendsNoResultAndStaysUsable(t *testing.T) {
 	waitTaskFile(t, filepath.Join(dir, "stop.pid"))
 	var ref childRef
 	toolJSON(t, callSessionTool(t, d, parent, "session_send", map[string]any{"id": child.ID, "message": "echo never"}), &ref)
-	// When the parent stops the child.
-	toolJSON(t, callSessionTool(t, d, parent, "session_stop", map[string]any{"id": child.ID}), &ref)
+	// When the user stops the child from its own session.
+	d.must(t, http.MethodPost, sessionPath(child.conversation(t), "abort"), nil, nil)
 	// Then both inputs end, the shell exits, and no result arrives.
 	eventually(t, "child stopped", func() (bool, any) {
 		turns := childTurns(t, conn, child.conversation(t))
@@ -409,7 +409,7 @@ func TestUserRestartWithdrawsQueuedChildInputsAndNamesThem(t *testing.T) {
 	}
 }
 
-func TestUserOtherSessionsCannotSendToOrStopAChild(t *testing.T) {
+func TestUserOtherSessionsCannotSendToAChild(t *testing.T) {
 	t.Parallel()
 	// Given a child of one session and another session of the same bot.
 	dir := t.TempDir()
@@ -421,13 +421,12 @@ func TestUserOtherSessionsCannotSendToOrStopAChild(t *testing.T) {
 	d.setModel(t, "echo")
 	other := d.newSessionWithMessage(t, "other")
 	d.watch(t, other).until(t, "other answer", answeredWith("echo: other"))
-	// When the other session tries to send to or stop the child, the child is not found.
+	// When the other session tries to send to the child, the child is not found.
 	for _, call := range []struct {
 		tool string
 		args map[string]any
 	}{
 		{"session_send", map[string]any{"id": child.ID, "message": "intrude"}},
-		{"session_stop", map[string]any{"id": child.ID}},
 	} {
 		if got := callSessionTool(t, d, other, call.tool, call.args); !strings.HasPrefix(got, "spawn error") || !strings.Contains(got, "not found") {
 			t.Fatalf("%s from another session: %s", call.tool, got)
@@ -436,16 +435,7 @@ func TestUserOtherSessionsCannotSendToOrStopAChild(t *testing.T) {
 	if turns := childTurns(t, conn, child.conversation(t)); len(turns) != 1 {
 		t.Fatalf("an outsider added a turn: %+v", turns)
 	}
-	// And a child has no session tools: its own call of session_new fails and creates nothing.
-	nested := spawnChild(t, d, parent, "Nested", childJSON(t, map[string]any{"title": "grandchild", "message": "hi"}), "spawn")
-	rows := waitResults(t, conn, parent, 2)
-	if got := resultBody(t, rows[1].content)["answer"].(string); !strings.HasPrefix(got, "spawn error") {
-		t.Fatalf("child called a session tool: %s", got)
-	}
-	var grandchildren int
-	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ?`, nested.conversation(t)).Scan(&grandchildren); err != nil || grandchildren != 0 {
-		t.Fatalf("grandchildren: %d %v", grandchildren, err)
-	}
+
 }
 
 type readTurn struct {

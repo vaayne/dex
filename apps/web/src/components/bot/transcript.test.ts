@@ -101,7 +101,7 @@ test("the active tail bundles same-category actions but shows failed and single 
     tool("failed", "error", "diagnostic"),
     tool("single", "done", "single command"),
     { ...tool("edit-1", "done", ""), name: "edit" },
-    { ...tool("edit-2", "done", ""), name: "ACP: Apply edit", args: { kind: "edit" } },
+    { ...tool("edit-2", "done", ""), name: "Apply edit", cliKind: "edit", args: {} },
     { ...tool("write-1", "done", ""), name: "write" },
   ];
 
@@ -170,8 +170,9 @@ test("only consecutive non-failed exploration steps bundle and closed bundles do
 
   const search = {
     ...tool("search-1", "running", "private-output"),
-    name: "ACP: Search project",
-    args: { kind: "search", query: "private-query" },
+    name: "Search project",
+    cliKind: "search",
+    args: { query: "private-query" },
   };
 
   const fail = { ...read, id: "failed", status: "error" as const, output: "Read failed" };
@@ -207,7 +208,8 @@ test("only consecutive non-failed exploration steps bundle and closed bundles do
 test("generic CLI actions use a clean name and keep raw arguments and output closed", async () => {
   const step = {
     ...tool("cli", "done", "private-output"),
-    name: "ACP: Custom Action",
+    name: "Custom Action",
+    cliKind: "other",
     args: { id: "target", private: { note: "private-arg" } },
   };
 
@@ -215,7 +217,6 @@ test("generic CLI actions use a clean name and keep raw arguments and output clo
 
   expect(html).toContain(">Custom Action</span>");
   expect(html).toContain(">target</span>");
-  expect(html).not.toContain("ACP: ");
   expect(html).not.toContain("private-arg");
   expect(html).not.toContain("private-output");
 });
@@ -513,8 +514,9 @@ test("trace rows show a compact location and the failed output shows the full pa
 
   const failed: ToolItem = {
     ...tool("fail", "error", "No matching text"),
-    name: "ACP: Edit private file",
-    args: { kind: "edit", path, line: 17, oldText: "before", newText: "unapplied" },
+    name: "Edit private file",
+    cliKind: "edit",
+    args: { path, line: 17, oldText: "before", newText: "unapplied" },
     durationMs: 995,
   };
 
@@ -522,7 +524,7 @@ test("trace rows show a compact location and the failed output shows the full pa
     ...failed,
     id: "success",
     status: "done",
-    args: { kind: "edit", path: "/private/notes.ts", line: 2, oldText: "before", newText: "applied" },
+    args: { path: "/private/notes.ts", line: 2, oldText: "before", newText: "applied" },
   };
 
   const html = await render(createElement(Steps, { steps: [success, failed] }));
@@ -595,8 +597,8 @@ test("expanded edit arguments omit the path and values already shown as a diff",
     },
   };
 
-  for (const name of [native.name, "ACP: Edit a file"]) {
-    const html = renderToStaticMarkup(createElement(ToolDetails, { tool: { ...native, name } }));
+  for (const step of [native, { ...native, name: "Edit a file", cliKind: "edit" }]) {
+    const html = renderToStaticMarkup(createElement(ToolDetails, { tool: step }));
 
     expect(html).toContain("note: &quot;reason&quot;");
     expect(html).toContain("/project/file</p>");
@@ -651,7 +653,8 @@ test("reads and completed writes highlight file content without rendering it twi
 test("generic details keep all arguments not shown in full and format JSON as text", () => {
   const step = {
     ...tool("custom", "done", '{"file":"<script>"}'),
-    name: "ACP: plugin_sync_data",
+    name: "plugin_sync_data",
+    cliKind: "other",
     args: { kind: "artifact", command: "a literal command", path: "/repo/file", line: 42 },
   };
 
@@ -662,7 +665,6 @@ test("generic details keep all arguments not shown in full and format JSON as te
   expect(html).toContain("command: &quot;a literal command&quot;");
   expect(html).toContain("line: 42");
   expect(html).not.toContain("path:");
-  expect(html).not.toContain("ACP: ");
   expect(html).toContain("dex-code-highlight");
   expect(html).toContain("&lt;script&gt;");
   expect(html).not.toContain("<script>");
