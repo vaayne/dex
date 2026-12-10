@@ -338,7 +338,14 @@ test("only the ready native Shell accepts menu commands and releases shortcut ow
 });
 
 test("status waits for Board attention and picks a safe Session or Board route", () => {
-  const busy = { id: 23, botId: "side-bot", busy: true, main: false, title: "Check build" };
+  const busy = {
+    id: 23,
+    botId: "side-bot",
+    busy: true,
+    main: false,
+    title: "Check build",
+    state: "running",
+  } as const;
 
   const question = {
     id: 1,
@@ -346,6 +353,7 @@ test("status waits for Board attention and picks a safe Session or Board route",
     busy: false,
     main: true,
     title: "Review",
+    state: "attention" as const,
     question: { id: "ask:1", text: "Review now?", options: [] },
   };
 

@@ -24,7 +24,8 @@ to limit the view to one Bot. Quick add creates a Task without starting a Sessio
 - **Updates** groups unhandled [Automation results](automations.md) by
   Automation. Open a result at `/board/results/$runId`.
 
-`GET /api/board/attention` supplies active Sessions, questions, Automation
+`GET /api/board/attention` supplies active Sessions with their
+[sidebar state](sessions.md#sidebar-state), unread Session results, questions, Automation
 setup flags, unhandled results, and Owner reviews. Held events come from
 `GET /api/events/held`. The Web UI uses both responses for the Board
 badge. It uses the same attention data for Bot status. See [Web UI](../../apps/web/AGENTS.md).

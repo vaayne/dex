@@ -33,7 +33,7 @@ func (h *Hub) childState(ctx context.Context, parentID, sessionID int64, botID s
 	}
 	state := "idle"
 	switch {
-	case c.Question != nil && c.Question.Status == "open" || h.sessions.AcpInteraction(botID, c) != nil:
+	case h.sessions.WaitsForOwner(botID, c):
 		state = "attention"
 	case running != nil && *running:
 		state = "running"

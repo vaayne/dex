@@ -43,13 +43,25 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		})
 	}
 	modelChecks := make(map[engine.ModelRef]bool)
+	// running maps an index of out.Sessions to its execution, for the engine activity below.
+	running := map[int]engine.Ref{}
+	add := func(botID string, c session.Session) {
+		item, ok := h.boardSession(ctx, botID, c)
+		if !ok {
+			return
+		}
+		if item.State == api.BoardAttentionSessionStateRunning && c.ExecutionID != 0 {
+			running[len(out.Sessions)] = engine.Ref{BotID: botID, ID: c.ExecutionID}
+		}
+		out.Sessions = append(out.Sessions, item)
+	}
 	for _, bot := range bots {
 		main, err := h.Sessions.ExistingMain(ctx, bot.ID)
 		if err != nil {
 			return nil, err
 		}
 		if main != nil {
-			out.Sessions = appendBoardSession(out.Sessions, bot.ID, *main)
+			add(bot.ID, *main)
 		}
 		sessions, err := h.Sessions.List(ctx, bot.ID)
 		if err != nil {
@@ -59,7 +71,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			_, automationRun := automation.SessionAutomation(session.ChannelKey)
 			// Cross-Bot child sessions appear in both lists. Count them for their own Bot.
 			if session.BotID == "" && !automationRun {
-				out.Sessions = appendBoardSession(out.Sessions, bot.ID, session)
+				add(bot.ID, session)
 			}
 		}
 		list, err := h.Automations.List(ctx, bot.ID)
@@ -80,21 +92,37 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			out.Automations = append(out.Automations, item)
 		}
 	}
+	refs := make([]engine.Ref, 0, len(running))
+	for _, ref := range running {
+		refs = append(refs, ref)
+	}
+	activity := h.Engine.Activity(refs)
+	for i, ref := range running {
+		out.Sessions[i].LastActivityAt, out.Sessions[i].ToolStartedAt = activity[ref].LastActivityAt, activity[ref].ToolStartedAt
+	}
 	return api.GetBoardAttention200JSONResponse(out), nil
 }
 
-func appendBoardSession(sessions []api.BoardAttentionSession, botID string, c session.Session) []api.BoardAttentionSession {
-	if c.ArchivedAt != 0 {
-		return sessions
+// boardSession is the Board view of c. It reports false for an idle or archived session.
+func (h *handler) boardSession(ctx context.Context, botID string, c session.Session) (api.BoardAttentionSession, bool) {
+	status := h.Sessions.Status(botID, c)
+	if c.ArchivedAt != 0 || status.State == "" {
+		return api.BoardAttentionSession{}, false
 	}
-	item := api.BoardAttentionSession{Id: c.ID, BotId: botID, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy}
+	state := api.BoardAttentionSessionState(status.State)
+	if state == api.BoardAttentionSessionStateQueued && h.Envs.Status(ctx, botID, c.EffectiveRunnerID()) == "offline" {
+		state = api.BoardAttentionSessionStateOffline
+	}
+	item := api.BoardAttentionSession{
+		Id: c.ID, BotId: botID, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy, State: state,
+	}
+	if status.Since != 0 {
+		item.Since = new(status.Since)
+	}
 	if q := c.Question; q != nil && q.Status == "open" {
 		item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
 	}
-	if item.Busy || item.Question != nil {
-		sessions = append(sessions, item)
-	}
-	return sessions
+	return item, true
 }
 
 func (h *handler) automationNeedsModel(ctx context.Context, bot bot.Bot, a automation.Automation, checked map[engine.ModelRef]bool) (bool, error) {

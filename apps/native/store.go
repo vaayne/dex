@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -219,24 +221,30 @@ func (s *workspaceStore) runningSpawnedCount(botID string) int {
 	return running
 }
 
-// sidebarSessions matches Web's sidebarSessions: questions first, then running work. Main is excluded.
+// sidebarSessions matches Web's sidebarSessions: questions first, then the others, newest first.
+// Main is excluded.
 func (s *workspaceStore) sidebarSessions(botID string) []api.BoardAttentionSession {
 	attention := s.attention.Get()
 	if attention == nil {
 		return nil
 	}
-	var asking, running []api.BoardAttentionSession
+	var sessions []api.BoardAttentionSession
 	for _, session := range attention.Sessions {
-		if session.BotId != botID || session.Main {
-			continue
-		}
-		if session.Question != nil {
-			asking = append(asking, session)
-		} else {
-			running = append(running, session)
+		if session.BotId == botID && !session.Main {
+			sessions = append(sessions, session)
 		}
 	}
-	return append(asking, running...)
+	slices.SortStableFunc(sessions, func(a, b api.BoardAttentionSession) int {
+		asking := func(c api.BoardAttentionSession) bool { return c.State == api.BoardAttentionSessionStateAttention }
+		if asking(a) != asking(b) {
+			if asking(a) {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(b.Id, a.Id)
+	})
+	return sessions
 }
 
 func (s *workspaceStore) botStatus(bot api.Bot) string {

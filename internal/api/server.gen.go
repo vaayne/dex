@@ -79,6 +79,36 @@ func (e AutomationResultSummaryOutcome) Valid() bool {
 	}
 }
 
+// Defines values for BoardAttentionSessionState.
+const (
+	BoardAttentionSessionStateAttention BoardAttentionSessionState = "attention"
+	BoardAttentionSessionStateDone      BoardAttentionSessionState = "done"
+	BoardAttentionSessionStateFailed    BoardAttentionSessionState = "failed"
+	BoardAttentionSessionStateOffline   BoardAttentionSessionState = "offline"
+	BoardAttentionSessionStateQueued    BoardAttentionSessionState = "queued"
+	BoardAttentionSessionStateRunning   BoardAttentionSessionState = "running"
+)
+
+// Valid indicates whether the value is a known member of the BoardAttentionSessionState enum.
+func (e BoardAttentionSessionState) Valid() bool {
+	switch e {
+	case BoardAttentionSessionStateAttention:
+		return true
+	case BoardAttentionSessionStateDone:
+		return true
+	case BoardAttentionSessionStateFailed:
+		return true
+	case BoardAttentionSessionStateOffline:
+		return true
+	case BoardAttentionSessionStateQueued:
+		return true
+	case BoardAttentionSessionStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoundaryItemBoundary.
 const (
 	BoundaryItemBoundaryCompaction BoundaryItemBoundary = "compaction"
@@ -1518,12 +1548,27 @@ type BoardAttentionSession struct {
 	BotId string `json:"botId"`
 	Busy  bool   `json:"busy"`
 	Id    int64  `json:"id"`
-	Main  bool   `json:"main"`
+
+	// LastActivityAt The latest engine observation of activity of a running session.
+	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
+	Main           bool   `json:"main"`
 
 	// Question An open question that waits for the Owner.
 	Question *BoardAttentionQuestion `json:"question,omitempty"`
-	Title    string                  `json:"title"`
+
+	// Since When the running input started, or when the unread result ended.
+	Since *int64 `json:"since,omitempty"`
+
+	// State What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+	State BoardAttentionSessionState `json:"state"`
+	Title string                     `json:"title"`
+
+	// ToolStartedAt When the oldest running tool of a running session started.
+	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
 }
+
+// BoardAttentionSessionState What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+type BoardAttentionSessionState string
 
 // BoardAttentionTaskReview defines model for BoardAttentionTaskReview.
 type BoardAttentionTaskReview struct {
@@ -4516,6 +4561,9 @@ type ServerInterface interface {
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/runner)
 	SetSessionRunner(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/seen)
+	MarkSessionSeen(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
 	// (PATCH /api/bots/{botId}/sessions/{sessionId}/settings)
 	PatchSessionSettings(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
@@ -7006,6 +7054,41 @@ func (siw *ServerInterfaceWrapper) SetSessionRunner(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// MarkSessionSeen operation middleware
+func (siw *ServerInterfaceWrapper) MarkSessionSeen(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkSessionSeen(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PatchSessionSettings operation middleware
 func (siw *ServerInterfaceWrapper) PatchSessionSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -9268,6 +9351,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/history", wrapper.GetSessionHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/seen", wrapper.MarkSessionSeen)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/acp-interaction", wrapper.ResolveAcpInteraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.CancelSessionMonitor)
@@ -13588,6 +13672,40 @@ func (response SetSessionRunnerdefaultJSONResponse) VisitSetSessionRunnerRespons
 	return err
 }
 
+type MarkSessionSeenRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type MarkSessionSeenResponseObject interface {
+	VisitMarkSessionSeenResponse(w http.ResponseWriter) error
+}
+
+type MarkSessionSeen204Response struct {
+}
+
+func (response MarkSessionSeen204Response) VisitMarkSessionSeenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkSessionSeendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response MarkSessionSeendefaultJSONResponse) VisitMarkSessionSeenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PatchSessionSettingsRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
@@ -17778,6 +17896,9 @@ type StrictServerInterface interface {
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/runner)
 	SetSessionRunner(ctx context.Context, request SetSessionRunnerRequestObject) (SetSessionRunnerResponseObject, error)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/seen)
+	MarkSessionSeen(ctx context.Context, request MarkSessionSeenRequestObject) (MarkSessionSeenResponseObject, error)
+
 	// (PATCH /api/bots/{botId}/sessions/{sessionId}/settings)
 	PatchSessionSettings(ctx context.Context, request PatchSessionSettingsRequestObject) (PatchSessionSettingsResponseObject, error)
 
@@ -20131,6 +20252,33 @@ func (sh *strictHandler) SetSessionRunner(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetSessionRunnerResponseObject); ok {
 		if err := validResponse.VisitSetSessionRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkSessionSeen operation middleware
+func (sh *strictHandler) MarkSessionSeen(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request MarkSessionSeenRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkSessionSeen(ctx, request.(MarkSessionSeenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkSessionSeen")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkSessionSeenResponseObject); ok {
+		if err := validResponse.VisitMarkSessionSeenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

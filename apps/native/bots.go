@@ -187,8 +187,18 @@ func sessionName(cx *core.Scope, c api.Session) string {
 }
 
 func sessionStalled(c api.Session) bool {
-	return c.Busy && (c.ToolStartedAt != nil && time.Since(time.UnixMilli(*c.ToolStartedAt)) > 30*time.Minute ||
-		c.ToolStartedAt == nil && c.LastActivityAt != nil && time.Since(time.UnixMilli(*c.LastActivityAt)) > 5*time.Minute)
+	return stalled(c.Busy, c.ToolStartedAt, c.LastActivityAt)
+}
+
+func boardSessionStalled(c api.BoardAttentionSession) bool {
+	return stalled(c.Busy, c.ToolStartedAt, c.LastActivityAt)
+}
+
+// stalled matches Web's isStalled: a tool runs for more than 30 minutes, or no tool runs and
+// nothing happened for more than 5 minutes.
+func stalled(busy bool, toolStartedAt, lastActivityAt *int64) bool {
+	return busy && (toolStartedAt != nil && time.Since(time.UnixMilli(*toolStartedAt)) > 30*time.Minute ||
+		toolStartedAt == nil && lastActivityAt != nil && time.Since(time.UnixMilli(*lastActivityAt)) > 5*time.Minute)
 }
 
 func sessionActivity(cx *core.Scope, c api.Session) string {

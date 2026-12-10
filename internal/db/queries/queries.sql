@@ -216,6 +216,7 @@ SELECT
     c.id,
     c.bot_id,
     a.name AS bot_name,
+    a.runner_id AS bot_runner_id,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,
@@ -229,17 +230,29 @@ SELECT
     c.created_at,
     c.archived_at,
     c.parent_id,
+    c.execution_id,
     CAST(max(
         c.created_at,
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
     ) AS INTEGER) AS updated_at,
-    CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending
+    CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
+    -- Admitted pending input is running. Other pending input waits in the queue.
+    CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
+    c.seen_at,
+    e.status AS last_status,
+    e.reason AS last_reason,
+    e.settled_at AS last_settled_at
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
 LEFT JOIN submissions s ON s.session_id = c.id
+-- The input that ended last decides the unread result.
+LEFT JOIN submissions e ON e.id = (
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL OR c.channel_key LIKE 'automation:%')
     AND (c.channel_key NOT LIKE 'chat:%' OR c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
@@ -275,10 +288,21 @@ SELECT
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
     ) AS INTEGER) AS updated_at,
-    CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending
+    CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
+    -- Admitted pending input is running. Other pending input waits in the queue.
+    CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
+    c.seen_at,
+    e.status AS last_status,
+    e.reason AS last_reason,
+    e.settled_at AS last_settled_at
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN submissions s ON s.session_id = c.id
+-- The input that ended last decides the unread result.
+LEFT JOIN submissions e ON e.id = (
+    SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
+    ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id

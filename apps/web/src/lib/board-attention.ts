@@ -1,4 +1,6 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { ago } from "./automations";
+import { isStalled } from "./sessions";
 import type {
   BotActivity,
   BoardAttention,
@@ -40,17 +42,58 @@ export function attentionItems(
   };
 }
 
-/** Sessions under a Bot in the wide sidebar: questions first, then running work. Main has its own row. */
+/**
+ * Sessions under a Bot in the wide sidebar: questions first, then the others, newest first. A Session
+ * keeps its place when its state changes. Main has its own row.
+ */
 export function sidebarSessions(
   attention: BoardAttention | undefined,
   botId: string,
 ): BoardAttentionSession[] {
-  const sessions = (attention?.sessions ?? []).filter((session) => session.botId === botId && !session.main);
+  const sessions = (attention?.sessions ?? [])
+    .filter((session) => session.botId === botId && !session.main)
+    .sort((a, b) => b.id - a.id);
 
   return [
-    ...sessions.filter((session) => session.question),
-    ...sessions.filter((session) => !session.question),
+    ...sessions.filter((session) => session.state === "attention"),
+    ...sessions.filter((session) => session.state !== "attention"),
   ];
+}
+
+/** A sidebar state. Stalled is a running Session without recent activity. */
+export type SidebarState = BoardAttentionSession["state"] | "stalled";
+
+export const sidebarStateName: Record<SidebarState, string> = {
+  attention: "Needs you",
+  running: "Running",
+  stalled: "Stalled",
+  queued: "Queued",
+  offline: "Runner offline",
+  done: "Done",
+  failed: "Failed",
+};
+
+/** The state and the short text of a sidebar Session row at time now. */
+export function sidebarStatus(session: BoardAttentionSession, now: number) {
+  const state: SidebarState =
+    session.state === "running" && isStalled(session, now) ? "stalled" : session.state;
+
+  const unread = state === "done" || state === "failed";
+  const since = session.since === undefined ? "now" : ago(session.since, now);
+  // A stalled Session is silent since its oldest tool started, or since its last activity.
+  const silent = session.toolStartedAt ?? session.lastActivityAt;
+
+  const text = {
+    attention: "Needs you",
+    running: since === "now" ? "Running" : since,
+    stalled: silent === undefined ? "Stalled" : `Stalled ${ago(silent, now)}`,
+    queued: "Queued",
+    offline: "Offline",
+    done: since === "now" ? "Just now" : `${since} ago`,
+    failed: "Failed",
+  }[state];
+
+  return { state, text, unread };
 }
 
 export type BotStatus = "needs" | "working" | undefined;

@@ -145,3 +145,10 @@ SELECT id FROM submissions WHERE session_id = ? AND stop_requested = 1 AND statu
 
 -- name: FinishParentInputStop :exec
 UPDATE submissions SET stop_requested = 0 WHERE id = ?;
+
+-- name: MarkSessionSeen :execrows
+-- The Owner saw the Session. Only a turn that ended after the last visit changes the row.
+UPDATE sessions SET seen_at = @seen_at
+WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.seen_at < coalesce(
+    (SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0
+);

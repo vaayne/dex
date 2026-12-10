@@ -119,25 +119,50 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 	return nil
 }
 
-// sidebarSessionItem is one running or waiting Session under its Bot. The dot follows the Bot dot colors,
-// and the 28pt inset (20pt avatar and 8pt gap) aligns the row with the Bot name.
+// sidebarSessionItem is one Session under its Bot. Each state has its own icon and text, as on Web,
+// so the row reads without color. An unread result has a bold title. The 28pt inset (20pt avatar
+// and 8pt gap) aligns the row with the Bot name.
 func sidebarSessionItem(cx *core.Scope, botID string, session api.BoardAttentionSession) ui.SidebarItem {
 	id := strconv.FormatInt(session.Id, 10)
 	title := cmp.Or(strings.TrimSpace(session.Title), "Session #"+id)
-	waiting := session.Question != nil
-	dot := core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-		p := cx.Palette()
-		if waiting {
-			return core.Style{Background: p.Accent}
+	colors := ui.ColorsOf(cx)
+	icon, tint, label := sessionStatus(cx, session)
+	unread := session.State == api.BoardAttentionSessionStateDone || session.State == api.BoardAttentionSessionStateFailed
+	titleStyle := ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})
+	titleColor := colors.Muted
+	if unread {
+		titleStyle, titleColor = titleStyle.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text
+	}
+	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: title + ", " + label, TestID: "sidebar-session-" + id, Content: core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
+		Children: []core.Node{
+			ui.Icon(icon, 14, tint),
+			core.Text{Content: title, MaxLines: 1, Style: titleStyle, StyleFunc: ui.Colored(titleColor)},
+			core.Text{Content: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)},
+		},
+	}}
+}
+
+// sessionStatus is the icon, tint, and text of a sidebar Session state.
+func sessionStatus(cx *core.Scope, session api.BoardAttentionSession) (func() *core.SVG, func() core.Color, string) {
+	colors := ui.ColorsOf(cx)
+	switch session.State {
+	case api.BoardAttentionSessionStateAttention:
+		return lucide.MessageCircleQuestionMark, colors.Warn, locales.SessionNeedsYou(cx)
+	case api.BoardAttentionSessionStateRunning:
+		if boardSessionStalled(session) {
+			return lucide.TriangleAlert, colors.Warn, locales.Stalled(cx)
 		}
-		return core.Style{Background: p.Warning}
-	}}
-	text := core.Text{Content: title, MaxLines: 1, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted),
-		Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})}
-	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: title, TestID: "sidebar-session-" + id, Content: core.View{
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
-		Children: []core.Node{dot, text},
-	}}
+		return lucide.LoaderCircle, colors.Accent, locales.SessionRunning(cx)
+	case api.BoardAttentionSessionStateOffline:
+		return lucide.Unplug, colors.Muted, locales.SessionOffline(cx)
+	case api.BoardAttentionSessionStateDone:
+		return lucide.CircleCheck, colors.Up, locales.SessionDone(cx)
+	case api.BoardAttentionSessionStateFailed:
+		return lucide.CircleX, colors.Danger, locales.SessionFailed(cx)
+	case api.BoardAttentionSessionStateQueued:
+	}
+	return lucide.CircleDashed, colors.Muted, locales.SessionQueued(cx)
 }
 
 func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bindBack func(func() bool)) core.Node {

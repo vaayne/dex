@@ -202,6 +202,12 @@ const (
 	textArchived
 	textIdle
 	textStalled
+	textSessionNeedsYou
+	textSessionRunning
+	textSessionQueued
+	textSessionOffline
+	textSessionDone
+	textSessionFailed
 	textNoForkHistory
 	textArtifacts
 	textSessionArtifacts
@@ -355,6 +361,12 @@ var keyOfText = [numTexts]string{
 	"archived",
 	"idle",
 	"stalled",
+	"sessionNeedsYou",
+	"sessionRunning",
+	"sessionQueued",
+	"sessionOffline",
+	"sessionDone",
+	"sessionFailed",
 	"noForkHistory",
 	"artifacts",
 	"sessionArtifacts",
@@ -506,6 +518,12 @@ var textsEn = i18n.NewTexts(""+
 	"Archived"+
 	"Idle"+
 	"Stalled"+
+	"Needs you"+
+	"Running"+
+	"Queued"+
+	"Offline"+
+	"Done"+
+	"Failed"+
 	"This session has no committed history to fork."+
 	"Artifacts"+
 	"Session artifacts"+
@@ -654,6 +672,12 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		4,
 		7,
+		9,
+		7,
+		6,
+		7,
+		4,
+		6,
 		46,
 		9,
 		17,
@@ -1770,6 +1794,48 @@ func Stalled(cx *core.Scope) string { return For(cx).Stalled() }
 
 // Stalled is the package's Stalled in the language of msgs.
 func (msgs Messages) Stalled() string { return msgs.text(textStalled) }
+
+// SessionNeedsYou says "Needs you"
+// in the language the app shows under cx.
+func SessionNeedsYou(cx *core.Scope) string { return For(cx).SessionNeedsYou() }
+
+// SessionNeedsYou is the package's SessionNeedsYou in the language of msgs.
+func (msgs Messages) SessionNeedsYou() string { return msgs.text(textSessionNeedsYou) }
+
+// SessionRunning says "Running"
+// in the language the app shows under cx.
+func SessionRunning(cx *core.Scope) string { return For(cx).SessionRunning() }
+
+// SessionRunning is the package's SessionRunning in the language of msgs.
+func (msgs Messages) SessionRunning() string { return msgs.text(textSessionRunning) }
+
+// SessionQueued says "Queued"
+// in the language the app shows under cx.
+func SessionQueued(cx *core.Scope) string { return For(cx).SessionQueued() }
+
+// SessionQueued is the package's SessionQueued in the language of msgs.
+func (msgs Messages) SessionQueued() string { return msgs.text(textSessionQueued) }
+
+// SessionOffline says "Offline"
+// in the language the app shows under cx.
+func SessionOffline(cx *core.Scope) string { return For(cx).SessionOffline() }
+
+// SessionOffline is the package's SessionOffline in the language of msgs.
+func (msgs Messages) SessionOffline() string { return msgs.text(textSessionOffline) }
+
+// SessionDone says "Done"
+// in the language the app shows under cx.
+func SessionDone(cx *core.Scope) string { return For(cx).SessionDone() }
+
+// SessionDone is the package's SessionDone in the language of msgs.
+func (msgs Messages) SessionDone() string { return msgs.text(textSessionDone) }
+
+// SessionFailed says "Failed"
+// in the language the app shows under cx.
+func SessionFailed(cx *core.Scope) string { return For(cx).SessionFailed() }
+
+// SessionFailed is the package's SessionFailed in the language of msgs.
+func (msgs Messages) SessionFailed() string { return msgs.text(textSessionFailed) }
 
 // NoForkHistory says "This session has no committed history to fork."
 // in the language the app shows under cx.

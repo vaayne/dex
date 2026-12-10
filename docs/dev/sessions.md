@@ -36,6 +36,30 @@ session is a row with `parentId`. While a session is busy, the list
 adds `lastActivityAt` and `toolStartedAt` from the engine. The web uses them to
 show a stalled hint. Detail does not carry them.
 
+### Sidebar state
+
+`GET /api/board/attention` gives each listed session one `state`. The
+session service computes it in `Service.Status`, in this order:
+
+| State            | Rule                                                                       |
+| ---------------- | -------------------------------------------------------------------------- |
+| `attention`      | An open Question or an ACP interaction waits for the Owner.                |
+| `running`        | Pending input was admitted. `since` is the oldest admission.               |
+| `queued`         | Pending input waits. The Board shows `offline` when its Runner is offline. |
+| `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`.   |
+
+Other sessions are idle and the Board leaves them out. `done` is a `done`
+receipt. `failed` is a failed or interrupted receipt. A stop, a withdrawal, or
+a rejection while busy does not make an unread result. Child sessions report
+to their parent, so they have no unread result. Main has its own row.
+
+`POST /api/bots/{botId}/sessions/{sessionId}/seen` sets `sessions.seen_at`.
+It changes the row only when a result is unread, and only then publishes the
+`board` topic. The Web session page calls it while the page is visible and the
+Board reports an unread result for that session. Admission, ACP interactions,
+seen changes, and Runner connections publish the `board` topic, so the sidebar
+changes without a reload.
+
 The list of a bot also holds the children of its sessions that belong to another
 bot. Such a child has `botId` and `botName`, and its row opens under that bot.
 A child row names the bot of its parent in `parentBotId` and `parentBotName`

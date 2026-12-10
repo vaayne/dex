@@ -25,11 +25,11 @@ func (s *Service) waitAcpInteraction(ctx context.Context, botID string, sessionI
 	if ctx.Err() != nil || !active.CompareAndSwap(nil, pending) {
 		return engine.AcpInteractionAnswer{Action: "cancel"}
 	}
-	s.Changes.Publish(change.TopicSessions)
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	s.signal(sessionID)
 	defer func() {
 		if active.CompareAndSwap(pending, nil) {
-			s.Changes.Publish(change.TopicSessions)
+			s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 			s.signal(sessionID)
 		}
 	}()
@@ -69,7 +69,7 @@ func (s *Service) ResolveAcpInteraction(botID string, c Session, answer engine.A
 	if !active.CompareAndSwap(pending, nil) {
 		return ErrAcpInteractionClosed
 	}
-	s.Changes.Publish(change.TopicSessions)
+	s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	s.signal(c.ID)
 	pending.done <- answer
 	return nil
