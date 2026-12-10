@@ -40,4 +40,11 @@ func TestUserSeesTheTargetOfALargeAcpCallToolWrite(t *testing.T) {
 	if !ok || card.Title != "memory_write" || card.Detail != "path: note.md" {
 		t.Fatalf("wrong Antigravity permission card: %+v", card)
 	}
+
+	// A Dex tool without a command or a path shows its arguments.
+	agy.ToolCall.RawInput = []byte(`{"ServerName":"dex","ToolName":"call_tool","Arguments":{"name":"session_new","arguments":{"title":"Fix","message":"Run the tests"}}}`)
+	card, ok = agy.permission("CLI", nil)
+	if !ok || card.Title != "session_new" || card.Detail != `{"message":"Run the tests","title":"Fix"}` {
+		t.Fatalf("a Dex tool card must show its arguments: %+v", card)
+	}
 }

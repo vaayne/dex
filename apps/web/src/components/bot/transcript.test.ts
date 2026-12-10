@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRootRoute, createRouter, createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import type { Item, ToolItem } from "../../api/generated/types.gen";
-import { blocks } from "../../lib/tools";
+import { blocks, foldTurns } from "../../lib/tools";
 import { ThoughtDetails, ToolDetails } from "./tool-views";
 import { Markdown, Steps, Transcript } from "./transcript";
 
@@ -752,4 +752,65 @@ test("user sees where and when a message came in below it", async () => {
 
   expect(html).toContain('data-origin="telegram:7">Telegram</span>');
   expect(html).toContain(">08:30</time>");
+});
+
+const turn = (n: string, middle: Item[]): Item[] => [
+  { kind: "user", id: `u${n}`, text: "go" },
+  ...middle,
+  { kind: "assistant", id: `a${n}`, text: `Answer ${n}` },
+];
+
+const narration: Item = { kind: "assistant", id: "n1", text: "Narration" };
+const queued: Item = { kind: "user", id: "q", text: "later", queued: true };
+
+const folds = (items: Item[], open?: string[]) =>
+  foldTurns(blocks(items), new Set(open)).flatMap((b) => (b.kind === "fold" ? [b.key] : []));
+
+test("a finished turn folds the work before its answer", () => {
+  const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
+
+  expect(folds(turn("1", work))).toEqual(["fold-u1"]);
+  // One tool group needs no extra layer.
+  expect(folds(turn("1", [tool("c1", "done", "x")]))).toEqual([]);
+  // An error stays visible.
+  expect(folds(turn("1", [...work, { kind: "error", id: "e", reason: "boom" }]))).toEqual([]);
+  // A turn in open stays as is, also with a queued message after it.
+  const items = [...turn("1", work), queued];
+  expect(folds(items, ["u1"])).toEqual([]);
+  expect(folds([...turn("1", work), ...turn("2", work)], ["u2"])).toEqual(["fold-u1"]);
+});
+
+test("a folded turn shows the summary and the answer and hides the narration", async () => {
+  const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: turn("1", work),
+      running: false,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("Ran 2 commands");
+  expect(html).toContain("Answer 1");
+  expect(html).not.toContain("Narration");
+  expect(html).not.toContain("data-tool");
+});
+
+test("a turn that runs in this view does not fold", async () => {
+  const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: turn("1", work),
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("Narration");
 });

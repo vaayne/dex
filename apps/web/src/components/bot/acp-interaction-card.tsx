@@ -6,9 +6,21 @@ type Answer = Omit<AcpInteractionAnswer, "interactionId">;
 const permissionLabels = {
   allow_once: "Allow once",
   allow_always: "Always allow",
-  reject_once: "Reject once",
-  reject_always: "Always reject",
+  reject_once: "Deny",
+  reject_always: "Always deny",
 } satisfies Record<AcpInteraction["options"][number]["kind"], string>;
+
+type Option = AcpInteraction["options"][number];
+
+/**
+ * CLI option names usually repeat the kind ("Allow", "Deny"), so a button shows the kind label.
+ * Only options that share a kind need their names to tell them apart.
+ */
+export function optionLabel(option: Option, options: Option[]) {
+  const shared = options.filter((other) => other.kind === option.kind).length > 1;
+
+  return shared ? option.name : permissionLabels[option.kind];
+}
 
 export function AcpInteractionCard({
   interaction,
@@ -24,7 +36,7 @@ export function AcpInteractionCard({
   return (
     <section aria-label="CLI permission" className="mb-3 space-y-3 rounded-lg border bg-card p-3">
       <div>
-        <p className="text-xs text-muted-foreground">{interaction.cli}</p>
+        <p className="text-xs text-muted-foreground">{interaction.cli} asks for permission</p>
         <p className="text-sm font-medium [overflow-wrap:anywhere]">{interaction.title}</p>
         {interaction.detail ? (
           <p className="mt-1 max-h-24 overflow-y-auto text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
@@ -39,10 +51,10 @@ export function AcpInteractionCard({
             size="sm"
             variant={option.kind.startsWith("reject_") ? "outline" : "default"}
             disabled={pending}
+            title={option.name}
             onClick={() => respond({ action: "select", optionId: option.optionId })}
           >
-            <span>{permissionLabels[option.kind]}</span>
-            <bdi className="max-w-40 truncate">{option.name}</bdi>
+            <bdi className="max-w-48 truncate">{optionLabel(option, interaction.options)}</bdi>
           </Button>
         ))}
         <Button size="sm" variant="ghost" disabled={pending} onClick={() => respond({ action: "cancel" })}>

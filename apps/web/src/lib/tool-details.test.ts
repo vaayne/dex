@@ -140,3 +140,15 @@ test.each(["", "# Plan\n\n- [ ] First", "- [ ] First\nThen discuss", "- [~] Firs
     expect(planChecklist(output)).toBeNull();
   },
 );
+
+test("reads Antigravity edits as a diff", () => {
+  const args = { Edits: [{ Target: "a\nold", Replacement: "a\nnew" }] };
+
+  expect(changes({ ...edit, name: "Edit file", cliKind: "edit", args })).toEqual(["-old", "+new"]);
+});
+
+test("reads the older Antigravity edit chunks as a diff", () => {
+  const args = { ReplacementChunks: [{ TargetContent: "old", ReplacementContent: "new" }] };
+
+  expect(changes({ ...edit, name: "Edit file", cliKind: "edit", args })).toEqual(["-old", "+new"]);
+});

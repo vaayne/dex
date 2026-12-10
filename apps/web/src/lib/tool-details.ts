@@ -204,9 +204,15 @@ function acpDiff(input: string[]): DiffLine[] | null {
 function nativeDiff(args: ToolItem["args"]): DiffLine[] | null {
   const rows: DiffLine[] = [];
 
-  if (Array.isArray(args.edits) && args.edits.length) {
-    for (const edit of args.edits) {
-      const { oldText, newText } = edit ?? {};
+  // Antigravity sends {Edits: [{Target, Replacement}]}, or {ReplacementChunks: [{TargetContent, ReplacementContent}]}.
+  const edits = [args.edits, args.Edits, args.ReplacementChunks].find(Array.isArray);
+
+  if (edits?.length) {
+    for (const edit of edits) {
+      const {
+        oldText = edit?.Target ?? edit?.TargetContent,
+        newText = edit?.Replacement ?? edit?.ReplacementContent,
+      } = edit ?? {};
 
       if (typeof oldText !== "string" || typeof newText !== "string") return null;
 

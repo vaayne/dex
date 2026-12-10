@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, CornerDownRight, MessagesSquare } from "lucide-react";
@@ -13,9 +13,12 @@ import {
   type ThreadRef,
   type ThreadState,
 } from "../../lib/threads";
+import { useLineOverflow } from "../../lib/line-overflow";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../feedback";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Markdown } from "./markdown-view";
 
 /** The page that shows the thread panel provides this. Without it, a thread opens as a session page. */
 export const ThreadContext = createContext<{
@@ -179,7 +182,7 @@ export function ChildCard({ child }: { child: ChildThread }) {
                           {new Date(report.at).toLocaleString()}
                         </time>
                       ) : null}
-                      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{report.text}</p>
+                      {report.text ? <ReportText text={report.text} /> : null}
                     </li>
                   ))}
                 </ol>
@@ -237,8 +240,39 @@ export function ResultLine({ item }: { item: SessionResultItem }) {
           <span className="font-semibold text-foreground">{item.title}</span> {label}
           {item.reason ? `: ${item.reason}` : null}
         </h3>
-        {item.text ? <p className="whitespace-pre-wrap text-foreground">{item.text}</p> : null}
+        {item.text ? <ReportText text={item.text} /> : null}
       </div>
     </header>
+  );
+}
+
+/** A child writes reports in Markdown. A long report opens on request, so it does not bury the parent's turn. */
+function ReportText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const { ref, overflow } = useLineOverflow(12);
+  const id = useId();
+  const clipped = overflow && !expanded;
+
+  return (
+    <div className="min-w-0 text-foreground [overflow-wrap:anywhere]">
+      <div id={id} className={cn(!expanded && "max-h-[12lh] overflow-hidden", clipped && "dex-message-fade")}>
+        <div ref={ref} className="flow-root">
+          <Markdown text={text} compact clipped={clipped} />
+        </div>
+      </div>
+      {overflow ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="mt-1 -ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+          aria-controls={id}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show less" : "Show more"}
+        </Button>
+      ) : null}
+    </div>
   );
 }
