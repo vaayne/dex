@@ -245,7 +245,7 @@ func legacySetup(t *testing.T, data string, files map[string]string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: The test writes the X25519 format that the vault uses.
 	if err != nil {
 		t.Fatal(err)
 	}
