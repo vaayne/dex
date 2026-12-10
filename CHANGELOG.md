@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.21.2] - 2026-12-10
+
+### Changed
+
+- The Web, macOS, iOS, and Android shells share three size-based layouts: a phone drawer, a tablet icon rail with a drawer, and a resizable desktop sidebar. Phones and tablets open on the default Bot's Main chat, and every layout lists active Sessions and keeps the running pill in the chat header (#582).
+- Each Session in the sidebar shows its state with its own icon and short text: Needs you, Running, Stalled, Queued, Offline, Done, or Failed. A finished or failed Session stays in the sidebar as unread until the Owner opens or dismisses it, and ACP permission requests count as Needs you (#588).
+- Render Mermaid diagrams in chat with Diagram and Code views, and add a wide (1280px) chat reading width toggle on Web and native desktop (#583).
+- The composer keeps attachments, model, Activity, and Send in the card, and moves Runner, Project, ACP Mode, and usage to a row below it. On phones, every control is visible and at least 44px tall (#586).
+- Antigravity (`agy`) sessions default to a new Full access mode that approves edits and commands without asking. ACP `/compact` without a reply now shows `Context compacted.` (#584).
+
+### Fixed
+
+- Stop short Markdown table cells from wrapping one character per line (#583).
+
 ## [v0.21.1] - 2026-12-10
 
 ### Changed
@@ -187,7 +201,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.1...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.2...HEAD
+[v0.21.2]: https://github.com/vaayne/dex/compare/v0.21.1...v0.21.2
 [v0.21.1]: https://github.com/vaayne/dex/compare/v0.21.0...v0.21.1
 [v0.21.0]: https://github.com/vaayne/dex/compare/v0.20.0...v0.21.0
 [v0.20.0]: https://github.com/vaayne/dex/compare/v0.19.1...v0.20.0
