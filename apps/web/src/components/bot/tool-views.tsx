@@ -221,7 +221,9 @@ export function ToolDetails({
   const written = !notice && kind === "write" && tool.status === "done" ? text : undefined;
 
   // Antigravity can save a large result on its own machine and return only the file URI.
-  const savedFile = !notice && !terminal && /^file:\/\/\S+$/.test(tool.output.trim()) ? tool.output.trim() : "";
+  const savedFile =
+    !notice && !terminal && /^file:\/\/\S+$/.test(tool.output.trim()) ? tool.output.trim() : "";
+
   const generic = !terminal && !edit && kind !== "read" && kind !== "write" && kind !== "plan";
   const headerAction = terminal && command ? undefined : commandAction;
 
