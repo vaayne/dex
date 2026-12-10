@@ -92,6 +92,7 @@ function MenuText({ title, help }: { title: string; help: string }) {
 // Look from upstream IceCreamHarness.tsx: a floating card with a model button and round actions.
 export function Composer({
   controls,
+  footer,
   fix,
   files,
   running,
@@ -108,8 +109,10 @@ export function Composer({
   cliCommands,
   autoFocus = false,
 }: {
-  /** Actions for the current context. */
+  /** Actions inside the composer card. */
   controls?: ReactNode;
+  /** Session context below the composer card. */
+  footer?: ReactNode;
   /** The action after the disabled reason, for example a model picker. */
   fix?: ReactNode;
   /** The attachments for this input. */
@@ -268,7 +271,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring",
+          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 shadow-card transition-[border-color] duration-150 focus-within:border-ring",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -304,7 +307,7 @@ export function Composer({
             }
           }}
           rows={1}
-          className="min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
+          className="max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
           maxLength={32000}
           placeholder={inputLabel}
           aria-label={inputLabel}
@@ -486,6 +489,7 @@ export function Composer({
           )}
         </div>
       </form>
+      {footer}
       {/* The sandbox warning is on the blank page. Screen readers hear it with every message. */}
       <p
         id={descriptionId}

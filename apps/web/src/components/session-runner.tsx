@@ -49,7 +49,7 @@ export function SessionRunner({ session, started }: { session: Session; started:
 
     return selected ? (
       <span
-        className="min-w-0 max-w-32 shrink truncate px-1.5 text-xs text-muted-foreground sm:max-w-40"
+        className="min-w-0 max-w-32 shrink truncate px-1.5 text-xs text-muted-foreground sm:max-w-48"
         title={`Runner: ${name ?? selected}`}
       >
         {name ?? selected}
@@ -63,7 +63,7 @@ export function SessionRunner({ session, started }: { session: Session; started:
     <>
       <Select
         aria-label="Runner"
-        className="h-8 w-auto max-w-40 min-w-0 shrink bg-transparent px-1.5 text-xs shadow-none"
+        className="h-7 w-auto max-w-28 min-w-0 truncate rounded-4xl bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:max-w-48 pointer-coarse:h-11 pointer-coarse:min-w-11"
         value={selected}
         disabled={save.isPending}
         onChange={(event) =>

@@ -1,0 +1,164 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+import { chromium, type Page } from "playwright-core";
+import { createClient } from "../src/api/generated/client";
+import {
+  createBot,
+  createBotSession,
+  createRunner,
+  deleteProvider,
+  deleteRunner,
+  patchSessionSettings,
+  setProvider,
+  setSessionProject,
+} from "../src/api/generated/sdk.gen";
+
+const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
+
+test("the composer keeps every control reachable on a phone and on desktop", async ({ app, browser }) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+  const providerId = `composer-acp-${Date.now()}`;
+  const botName = "Composer fixture";
+  const cwd = await mkdtemp(join(tmpdir(), "dex-composer-project-"));
+  let runnerId: string | undefined;
+  let providerSaved = false;
+
+  try {
+    // Given a new Session with a project, an ACP model, and a choice of Runners.
+    const { data: offlineRunner } = await createRunner({
+      client,
+      body: { name: "Offline test Runner", kind: "runner" },
+      throwOnError: true,
+    });
+
+    runnerId = offlineRunner.id;
+    await setProvider({
+      client,
+      path: { providerId },
+      body: { name: "Composer ACP", api: "acp", command },
+      throwOnError: true,
+    });
+
+    providerSaved = true;
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+      throwOnError: true,
+    });
+
+    const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+    const path = { botId: bot.id, sessionId: session.id };
+    await setSessionProject({ client, path, body: { cwd }, throwOnError: true });
+    await patchSessionSettings({
+      client,
+      path,
+      body: { provider: providerId, modelId: "model-a" },
+      throwOnError: true,
+    });
+    const url = `${origin}/b/${bot.id}/s/${session.id}`;
+
+    async function checkComposer(page: Page, width: number, height: number, touch: boolean) {
+      // When the owner opens the Session and writes a draft.
+      await page.goto(url);
+      const textbox = page.getByRole("textbox", { name: `Message ${botName}`, exact: true });
+      await textbox.fill("A draft");
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      const model = button("Set model");
+      const runner = page.getByRole("combobox", { name: "Runner", exact: true });
+      const project = button("Set project directory");
+      const mode = button("Set ACP mode");
+      const activity = button("Session activity");
+      const attach = button("Attach files");
+      const send = button("Send message");
+      const card = page.locator("form").filter({ has: textbox });
+      const region = page.getByRole("region", { name: "Task settings", exact: true });
+      await runner.waitFor();
+      await model.waitFor();
+
+      // Then the touch targets and the model label fit without clipping.
+      if (touch) {
+        const targets = await Promise.all(
+          [model, attach, activity, send, runner, project, mode].map(async (control) => ({
+            box: (await control.boundingBox())!,
+            name: await control.getAttribute("aria-label"),
+          })),
+        );
+
+        for (const { box, name } of targets) {
+          expect(box.width, `${name} touch width`).toBeGreaterThanOrEqual(44);
+          expect(box.height, `${name} touch height`).toBeGreaterThanOrEqual(44);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+          expect(box.y + box.height).toBeLessThanOrEqual(height);
+        }
+
+        const label = await model.locator(".truncate").evaluate((el) => ({
+          text: el.textContent,
+          scroll: el.scrollWidth,
+          visible: el.clientWidth,
+        }));
+
+        expect(label.text).toMatch(/^Model A\b/);
+        expect(label.scroll).toBeLessThanOrEqual(label.visible);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+
+      // Then the primary controls share a row in the card. The settings are below it.
+      const primary = [attach, model, activity, send];
+
+      const centers = await Promise.all(
+        primary.map(async (control) => {
+          expect(await card.locator(control).count()).toBe(1);
+          const box = (await control.boundingBox())!;
+
+          return box.y + box.height / 2;
+        }),
+      );
+
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(8);
+      expect(await card.locator(region).count()).toBe(0);
+      await Promise.all(
+        [runner, project, mode].map(async (control) => {
+          expect(await region.locator(control).count()).toBe(1);
+        }),
+      );
+
+      const cardBox = (await card.boundingBox())!;
+      const regionBox = (await region.boundingBox())!;
+      expect(regionBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height);
+
+      if (!touch) expect(regionBox.height).toBeLessThanOrEqual(36);
+    }
+
+    const chromiumBrowser = await chromium.launch();
+
+    try {
+      const phone = await chromiumBrowser.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      });
+
+      await checkComposer(phone, 390, 844, true);
+
+      const desktop = await chromiumBrowser.newPage({ viewport: { width: 1280, height: 800 } });
+      await checkComposer(desktop, 1280, 800, false);
+    } finally {
+      await chromiumBrowser.close();
+    }
+  } finally {
+    await Promise.all([
+      runnerId && deleteRunner({ client, path: { runnerId }, throwOnError: true }),
+      providerSaved && deleteProvider({ client, path: { providerId }, throwOnError: true }),
+      rm(cwd, { recursive: true, force: true }),
+    ]);
+  }
+});

@@ -36,7 +36,7 @@ import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionActivity } from "../components/session-activity";
-import { SessionSettings, sessionSettingsSaveKey } from "../components/session-settings";
+import { SessionContext, SessionModel, sessionSettingsSaveKey } from "../components/session-settings";
 import { useRunnerSendBlock } from "../components/session-runner";
 import {
   sessionDraftEvent,
@@ -757,23 +757,30 @@ function Session({
       ) : null}
       <Composer
         controls={
-          <div className="flex min-w-0 items-center gap-x-2">
-            {session.data ? (
-              <SessionSettings session={session.data} settings={settings} started={!blank} />
-            ) : null}
-            {usage ? (
-              <span
-                className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
-                title={acpUsageLabel(usage)}
-              >
-                {/* A narrow screen keeps the toolbar on one row with the percentage only. */}
-                <span className="sr-only sm:not-sr-only">{acpUsageLabel(usage)}</span>
-                <span className="sm:hidden" aria-hidden="true">
-                  {acpUsagePercent(usage)}
+          session.data ? (
+            <div className="flex min-w-0 items-center gap-1">
+              <SessionModel session={session.data} settings={settings} />
+              <SessionActivity sessionId={session.data.id} writable={!session.data.readOnly} />
+            </div>
+          ) : null
+        }
+        footer={
+          session.data ? (
+            <SessionContext session={session.data} settings={settings} started={!blank}>
+              {usage ? (
+                <span
+                  className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
+                  title={acpUsageLabel(usage)}
+                >
+                  {/* Show only the percentage on narrow screens. */}
+                  <span className="sr-only sm:not-sr-only">{acpUsageLabel(usage)}</span>
+                  <span className="sm:hidden" aria-hidden="true">
+                    {acpUsagePercent(usage)}
+                  </span>
                 </span>
-              </span>
-            ) : null}
-          </div>
+              ) : null}
+            </SessionContext>
+          ) : null
         }
         commands={commands}
         cliCommands={cliCommands}

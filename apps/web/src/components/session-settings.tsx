@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
+import { useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
@@ -10,7 +10,6 @@ import { findModel, thinkingNames } from "../lib/bot";
 import { errorText, refreshSessions } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { useNativeBackOverlay } from "../lib/native-host";
-import { SessionActivity } from "./session-activity";
 import { SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
 import { ModelPicker } from "./model-picker";
@@ -43,50 +42,18 @@ export function defaultAcpMode(modes: AcpMode[], command?: string): AcpMode | un
 }
 
 // Task overrides apply from the next message. An unset field follows the bot.
-export function SessionSettings({
-  session,
-  settings,
-  started,
-}: {
-  session: Session;
-  settings: Settings;
-  started: boolean;
-}) {
+function useSettingsSave(session: Session) {
   const botId = useBotId();
-  const { notify } = useApp();
-  const [modeOpen, setModeOpen] = useState(false);
-  const models = useQuery(listModelsOptions());
   const saving = useRef(false);
-  const own = session.settings;
-  const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
-  const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
-  const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
-  const acpProvider = settings.providers.find((p) => p.id === provider && p.api === "acp");
-  const modes = acpProvider?.acpModes ?? [];
-  const modeId = own.acpMode ?? "";
-
-  const defaultMode = defaultAcpMode(modes, acpProvider?.command);
-
-  const selectedMode = modeId || (defaultMode?.id ?? "");
-  const showMode = modes.length > 0;
-  const modeName = modes.find(({ id }) => id === selectedMode)?.name ?? selectedMode;
-  useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
-  const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
+  const mutationKey = sessionSettingsSaveKey(session.id);
+  const pending = useIsMutating({ mutationKey }) > 0;
 
   const save = useMutation({
-    mutationKey: sessionSettingsSaveKey(session.id),
+    mutationKey,
     mutationFn: async (body: SessionSettingsInput) => {
       await patchSessionSettings({ path: { botId, sessionId: session.id }, body, throwOnError: true });
       await refreshSessions(botId);
     },
-  });
-
-  const pending = save.isPending;
-  const disabled = pending || session.readOnly;
-
-  const saveMode = useMutation({
-    mutationFn: (acpMode: string) => change({ acpMode }),
-    onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
   });
 
   async function change(next: SessionSettingsInput) {
@@ -100,11 +67,93 @@ export function SessionSettings({
     }
   }
 
+  return { change, pending };
+}
+
+export function SessionModel({ session, settings }: { session: Session; settings: Settings }) {
+  const { change, pending } = useSettingsSave(session);
+  const models = useQuery(listModelsOptions());
+  const own = session.settings;
+  const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
+  const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
+  const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
+  const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
+
+  return (
+    <ModelPicker
+      side="top"
+      thinking={{
+        value: own.thinkingLevel ?? null,
+        defaultValue: settings.bot.thinkingLevel,
+        levels: effective.model?.reasoning ? effective.model.thinkingLevels : [],
+        pending,
+        save: (level) => change({ thinkingLevel: level ?? "" }),
+      }}
+      override={{
+        value: own.modelId ? { provider, modelId: own.modelId } : null,
+        defaultName: bot.label,
+        save: (model) =>
+          change({
+            provider: model?.provider ?? "",
+            modelId: model?.id ?? "",
+            acpMode: (model?.provider ?? settings.bot.provider) === provider ? undefined : "",
+          }),
+      }}
+      trigger={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 max-w-56 shrink gap-1 px-1.5 sm:max-w-80 pointer-coarse:h-11 pointer-coarse:min-w-11"
+          aria-label="Set model"
+          disabled={pending || session.readOnly}
+          title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
+        >
+          <span className="truncate">
+            {effective.label}
+            {effective.model?.reasoning ? <span className="hidden sm:inline"> · {thinking}</span> : null}
+          </span>
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      }
+    />
+  );
+}
+
+export function SessionContext({
+  session,
+  settings,
+  started,
+  children,
+}: {
+  session: Session;
+  settings: Settings;
+  started: boolean;
+  children?: ReactNode;
+}) {
+  const { change, pending } = useSettingsSave(session);
+  const { notify } = useApp();
+  const [modeOpen, setModeOpen] = useState(false);
+  const own = session.settings;
+  const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
+  const acpProvider = settings.providers.find((p) => p.id === provider && p.api === "acp");
+  const modes = acpProvider?.acpModes ?? [];
+  const selectedMode = own.acpMode || (defaultAcpMode(modes, acpProvider?.command)?.id ?? "");
+  const showMode = modes.length > 0;
+  const modeName = modes.find(({ id }) => id === selectedMode)?.name ?? selectedMode;
+  useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
+
+  const saveMode = useMutation({
+    mutationFn: (acpMode: string) => change({ acpMode }),
+    onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
+  });
+
+  if (session.main && !showMode && !children) return null;
+
   return (
     <div
       role="region"
       aria-label="Task settings"
-      className="flex min-w-0 items-center gap-0.5 overflow-hidden"
+      className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-1"
     >
       {!session.main ? (
         <>
@@ -112,71 +161,47 @@ export function SessionSettings({
           <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
         </>
       ) : null}
-      <SessionActivity sessionId={session.id} writable={!session.readOnly} />
-      <ModelPicker
-        side="top"
-        thinking={{
-          value: own.thinkingLevel ?? null,
-          defaultValue: settings.bot.thinkingLevel,
-          levels: effective.model?.reasoning ? effective.model.thinkingLevels : [],
-          pending,
-          save: (level) => change({ thinkingLevel: level ?? "" }),
-        }}
-        override={{
-          value: own.modelId ? { provider, modelId: own.modelId } : null,
-          defaultName: bot.label,
-          save: (model) =>
-            change({
-              provider: model?.provider ?? "",
-              modelId: model?.id ?? "",
-              acpMode: (model?.provider ?? settings.bot.provider) === provider ? undefined : "",
-            }),
-        }}
-        trigger={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-w-0 max-w-56 flex-initial gap-1 px-1.5 sm:max-w-80"
-            aria-label="Set model"
-            disabled={disabled}
-            title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
-          >
-            <span className="truncate">
-              {effective.label}
-              {effective.model?.reasoning ? <span className="hidden sm:inline"> · {thinking}</span> : null}
-            </span>
-            <ChevronDown aria-hidden="true" />
-          </Button>
-        }
-      />
-      {showMode ? (
-        <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="sm" />}
-            aria-label="Set ACP mode"
-            title={modeName}
-            disabled={disabled}
-            className="max-w-40 shrink-0 gap-1 px-1.5"
-          >
-            <Shield className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="truncate">{modeName}</span>
-            <ChevronDown aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
-            <DropdownMenuRadioGroup value={selectedMode} onValueChange={(value) => saveMode.mutate(value)}>
-              {modes.map(({ id, name, description }) => (
-                <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span>{name}</span>
-                    {description ? (
-                      <span className="text-xs text-muted-foreground">{description}</span>
-                    ) : null}
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {showMode || children ? (
+        <div className="ml-auto flex items-center gap-1">
+          {showMode ? (
+            <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 max-w-28 gap-1 px-1.5 text-xs text-muted-foreground sm:max-w-40 pointer-coarse:h-11 pointer-coarse:min-w-11"
+                  />
+                }
+                aria-label="Set ACP mode"
+                title={modeName}
+                disabled={pending || session.readOnly}
+              >
+                <Shield className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{modeName}</span>
+                <ChevronDown aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
+                <DropdownMenuRadioGroup
+                  value={selectedMode}
+                  onValueChange={(value) => saveMode.mutate(value)}
+                >
+                  {modes.map(({ id, name, description }) => (
+                    <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span>{name}</span>
+                        {description ? (
+                          <span className="text-xs text-muted-foreground">{description}</span>
+                        ) : null}
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {children}
+        </div>
       ) : null}
     </div>
   );

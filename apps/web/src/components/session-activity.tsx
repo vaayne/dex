@@ -119,7 +119,7 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
           <Button
             variant="ghost"
             size="sm"
-            className="gap-1.5 px-1.5 text-muted-foreground hover:text-foreground"
+            className="shrink-0 gap-1.5 px-1.5 text-muted-foreground hover:text-foreground pointer-coarse:size-11 max-sm:pointer-coarse:gap-0.5 max-sm:pointer-coarse:px-0.5 sm:pointer-coarse:w-auto"
             aria-label="Session activity"
             title="Scheduled Monitors and Outbox delivery"
           >
