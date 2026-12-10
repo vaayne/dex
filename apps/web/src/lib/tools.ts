@@ -49,10 +49,10 @@ export type TurnFold = { kind: "fold"; key: string; blocks: ContentBlock[]; step
 
 /**
  * In a finished user turn that ends with an answer, the narration and steps before that answer.
- * A turn with an error or other items stays as is, so a failure always shows. The turn that has
- * the live item, at index live, also stays as is.
+ * A turn with an error or other items stays as is, so a failure always shows. The turns in open,
+ * by user item ID, also stay as is: the live turn, and a turn that ran while the reader watched.
  */
-export function foldTurns(grouped: Block[], live = -1): (Block | TurnFold)[] {
+export function foldTurns(grouped: Block[], open: ReadonlySet<string> = new Set()): (Block | TurnFold)[] {
   const out: (Block | TurnFold)[] = [];
   let start = 0;
 
@@ -76,7 +76,7 @@ export function foldTurns(grouped: Block[], live = -1): (Block | TurnFold)[] {
       first.item.kind === "user" &&
       last.kind === "item" &&
       last.item.kind === "assistant" &&
-      !(live >= first.index && live <= last.index) &&
+      !open.has(first.item.id) &&
       middle.length >= 2 &&
       middle.every((block) => block.kind === "steps" || block.item.kind === "assistant")
     ) {

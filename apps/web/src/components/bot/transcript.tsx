@@ -1159,7 +1159,7 @@ export function Transcript({
     );
   }
 
-  // A turn that ran in this view stays open when it ends, so the rows do not move under the reader.
+  // A turn that ran in this view does not fold when it ends, so the rows do not move under the reader.
   const liveTurn = running
     ? items.slice(0, lastActive + 1).findLast((item) => item.kind === "user")?.id
     : undefined;
@@ -1168,7 +1168,7 @@ export function Transcript({
 
   if (liveTurn && !seenLive.has(liveTurn)) setSeenLive(new Set(seenLive).add(liveTurn));
 
-  const grouped = foldTurns(blocks(items), running ? lastActive : -1);
+  const grouped = foldTurns(blocks(items), liveTurn ? new Set(seenLive).add(liveTurn) : seenLive);
 
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
@@ -1177,11 +1177,7 @@ export function Transcript({
   grouped.forEach((block, index) => {
     if (block.kind === "fold") {
       rows.push(
-        <TurnFold
-          key={block.key}
-          steps={block.steps}
-          defaultOpen={seenLive.has(block.key.slice("fold-".length))}
-        >
+        <TurnFold key={block.key} steps={block.steps}>
           {(open) =>
             open
               ? block.blocks.map((inner) => content(inner))
@@ -1229,16 +1225,8 @@ export function Transcript({
   return <TranscriptSession.Provider value={sessionId}>{rows}</TranscriptSession.Provider>;
 }
 
-function TurnFold({
-  steps,
-  defaultOpen,
-  children,
-}: {
-  steps: Step[];
-  defaultOpen: boolean;
-  children: (open: boolean) => ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
+function TurnFold({ steps, children }: { steps: Step[]; children: (open: boolean) => ReactNode }) {
+  const [open, setOpen] = useState(false);
   const { text, failedId } = stepSummary(steps);
   const title = text || "Worked";
   const Icon = failedId ? CircleAlert : Check;

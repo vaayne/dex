@@ -763,8 +763,8 @@ const turn = (n: string, middle: Item[]): Item[] => [
 const narration: Item = { kind: "assistant", id: "n1", text: "Narration" };
 const queued: Item = { kind: "user", id: "q", text: "later", queued: true };
 
-const folds = (items: Item[], live?: number) =>
-  foldTurns(blocks(items), live).flatMap((b) => (b.kind === "fold" ? [b.key] : []));
+const folds = (items: Item[], open?: string[]) =>
+  foldTurns(blocks(items), new Set(open)).flatMap((b) => (b.kind === "fold" ? [b.key] : []));
 
 test("a finished turn folds the work before its answer", () => {
   const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
@@ -774,10 +774,10 @@ test("a finished turn folds the work before its answer", () => {
   expect(folds(turn("1", [tool("c1", "done", "x")]))).toEqual([]);
   // An error stays visible.
   expect(folds(turn("1", [...work, { kind: "error", id: "e", reason: "boom" }]))).toEqual([]);
-  // The live turn stays open, also with a queued message after it.
+  // A turn in open stays as is, also with a queued message after it.
   const items = [...turn("1", work), queued];
-  expect(folds(items, 4)).toEqual([]);
-  expect(folds([...turn("1", work), ...turn("2", work)], 9)).toEqual(["fold-u1"]);
+  expect(folds(items, ["u1"])).toEqual([]);
+  expect(folds([...turn("1", work), ...turn("2", work)], ["u2"])).toEqual(["fold-u1"]);
 });
 
 test("a folded turn shows the summary and the answer and hides the narration", async () => {
@@ -797,4 +797,20 @@ test("a folded turn shows the summary and the answer and hides the narration", a
   expect(html).toContain("Answer 1");
   expect(html).not.toContain("Narration");
   expect(html).not.toContain("data-tool");
+});
+
+test("a turn that runs in this view does not fold", async () => {
+  const work = [tool("c1", "done", "x"), narration, tool("c2", "done", "y")];
+
+  const html = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: turn("1", work),
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(html).toContain("Narration");
 });
