@@ -84,8 +84,21 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
       // Then the touch targets and the model label fit without clipping.
       if (touch) {
+        // The owner must tap Remove to clear a failed upload before sending.
+        await card.locator('input[type="file"]').setInputFiles({
+          name: "note.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from("A note"),
+        });
+        const remove = button("Remove note.txt");
+        await remove.waitFor();
+        // Measure after the chip's pop-in scale animation ends.
+        await remove.evaluate((el) =>
+          Promise.all(el.closest("li")!.getAnimations().map((animation) => animation.finished)),
+        );
+
         const targets = await Promise.all(
-          [model, attach, activity, send, runner, project, mode].map(async (control) => ({
+          [model, attach, activity, send, runner, project, mode, remove].map(async (control) => ({
             box: (await control.boundingBox())!,
             name: await control.getAttribute("aria-label"),
           })),

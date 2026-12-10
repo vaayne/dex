@@ -31,7 +31,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
   return (
     <li
       className={cn(
-        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card",
+        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card pointer-coarse:h-auto",
         file.error ? "bg-red-tint" : "bg-card",
       )}
     >
@@ -63,7 +63,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
         size="icon-xs"
         aria-label={`Remove ${file.name}`}
         onClick={onRemove}
-        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground"
+        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground pointer-coarse:size-11"
       >
         <X className="size-[14px]" />
       </Button>
