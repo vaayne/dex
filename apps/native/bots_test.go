@@ -133,6 +133,7 @@ func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
 
 	// Then the Session is listed under the Bot in Desktop, and also in the Pad/Mobile left drawer.
 	app.WaitFor(row, 15*time.Second)
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true})
 	app.Resize(800, 760)
 	app.WaitFor("id:pad-rail", 10*time.Second)
 	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
