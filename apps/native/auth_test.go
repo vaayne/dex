@@ -31,7 +31,7 @@ func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
 	app.Clear("id:server-token")
 	app.Type("id:server-token", token)
 	app.Press("role:button Sign in")
-	app.WaitFor("id:desktop-shell", 10*time.Second)
+	app.WaitFor("id:workspace-shell", 10*time.Second)
 	account := "token:" + dex.URL
 	if got, ok, err := secrets.Get(account); err != nil || !ok || got != token {
 		t.Fatalf("the verified token was not saved in Secrets: %v", err)
@@ -55,7 +55,7 @@ func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
 	app.Type("id:server-token", secondToken)
 	app.Press("role:button Sign in")
 	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
-	app.WaitFor("id:desktop-shell", 10*time.Second)
+	app.WaitFor("id:workspace-shell", 10*time.Second)
 	// Switching workspaces preserves the previous workspace's saved token.
 	if got, ok, err := secrets.Get(account); err != nil || !ok || got != token {
 		t.Fatalf("switch deleted the previous origin's token: got %q, ok=%t, err=%v", got, ok, err)
@@ -80,7 +80,7 @@ func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
 	if _, ok, err := secrets.Get(secondAccount); err != nil || ok {
 		t.Fatalf("forgetting inactive workspace did not delete its token: %v", err)
 	}
-	app.Find("id:desktop-shell")
+	app.Find("id:workspace-shell")
 	// Forgetting the active workspace clears its selection and token.
 	app.Press("id:workspace-item-" + dex.URL + "-forget")
 	app.WaitUntil(10*time.Second, func() bool {

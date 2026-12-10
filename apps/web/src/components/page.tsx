@@ -16,8 +16,6 @@ export const ShellContext = createContext<{
     rail?: boolean;
     toggle: () => void;
     attention: boolean;
-    /** True while the open wide sidebar lists running Sessions under each Bot. */
-    listsSessions?: boolean;
   };
 }>({
   openDrawer: () => {},

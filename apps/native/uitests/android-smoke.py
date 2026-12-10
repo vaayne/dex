@@ -78,7 +78,6 @@ def run():
         tap("Sign in")
 
     def open_chat():
-        tap("Dex QA")
         get("Message Dex QA", kind="android.widget.EditText")
 
     def send(marker):
@@ -87,17 +86,18 @@ def run():
         tap("Send message", kind="android.widget.Button")
         get("echo: " + marker, wait=30)
 
-    def open_settings():
-        tap("Settings", kind="android.widget.LinearLayout")
+    def open_drawer():
+        tap("Toggle Sidebar")
 
     def open_general_settings():
-        tap("General")
+        open_drawer()
+        tap(resource="drawer-settings")
         # A successful authenticated API load renders this Web-only heading.
         get("Bot defaults")
-        key("KEYCODE_BACK")
 
     def switch_workspace_from_settings():
-        tap("Switch Workspace")
+        open_drawer()
+        tap(resource="drawer-workspace")
         get(resource="server-address")
 
     def start():
@@ -127,8 +127,6 @@ def run():
         start()
         open_chat()
         get("echo: " + marker)
-        tap("Back")
-        open_settings()
         open_general_settings()
         primary_requests = chat_requests(args.primary)[primary_start:]
         if len(primary_requests) < 2 or primary_requests[-1].get("qa_primary_cookie") != "present":
@@ -141,8 +139,6 @@ def run():
         alternate_requests = chat_requests(args.alternate)[alternate_start:]
         if not alternate_requests or alternate_requests[0].get("qa_primary_cookie") is not None:
             raise AssertionError("The first alternate WebView request must not carry the primary marker cookie")
-        tap("Back")
-        open_settings()
         open_general_settings()
         switch_workspace_from_settings()
         tap("Forget server")

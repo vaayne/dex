@@ -75,9 +75,6 @@ final class AppleSmoke: XCTestCase {
     private var sendButton: XCUIElement { app.webViews.buttons["Send message"].firstMatch }
 
     private func openChat() {
-        let bot = app.buttons["Dex QA"].firstMatch
-        wait(bot)
-        bot.tap()
         wait(composer)
         XCTAssertFalse(app.webViews.buttons["Open menu"].exists)
     }
@@ -254,19 +251,23 @@ final class AppleSmoke: XCTestCase {
         capture("06-background-catch-up")
     }
 
+    private func openDrawer() {
+        let toggle = control("Toggle Sidebar")
+        wait(toggle)
+        toggle.tap()
+    }
+
     private func openSettings() {
-        let settings = app.tabBars.buttons["Settings"].firstMatch
+        openDrawer()
+        let settings = control("drawer-settings")
         wait(settings)
         settings.tap()
     }
 
     private func switchWorkspaceFromSettings() {
         XCTAssertFalse(control("Change address").exists, "Chat must not have a connection toolbar.")
-        let back = app.buttons["Back"].firstMatch
-        wait(back)
-        back.tap()
-        openSettings()
-        let switcher = control("Switch Workspace")
+        openDrawer()
+        let switcher = control("drawer-workspace")
         wait(switcher)
         capture("16-workspace-switcher")
         switcher.tap()
@@ -353,9 +354,6 @@ final class AppleSmoke: XCTestCase {
         connect(try XCTUnwrap(fixture["navigation"]))
         signIn(try XCTUnwrap(fixture["token"]))
         openSettings()
-        let general = control("General")
-        wait(general)
-        general.tap()
         let link = app.webViews.links["Ordinary outside link"].firstMatch
         if !link.waitForExistence(timeout: 15) {
             capture("21-missing-general-link")

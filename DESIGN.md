@@ -48,9 +48,9 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   promote only human-approval steps into bordered focal cards.
 - **Don't** nest cards inside cards, add decorative gradients, or introduce
   arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
-- **Don't** treat Mobile as a shrunk Desktop sidebar. Respect
-  `DexMobileTabs/1` (Bots, Board, Integrations, Settings) and touch-first
-  ergonomics.
+- **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or
+  Desktop tiers from the available window size and keep touch-first ergonomics
+  on touch devices.
 
 ## 3. Color and surface tokens
 
@@ -92,36 +92,41 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 The [native client contract](docs/dev/native-client.md#native-first-boundaries)
 sets the order of the shell and workspace changes.
 
-- **Desktop:** Use `SidebarShell` for workspace navigation and
-  `CommandDialog` for `Cmd+K`. On macOS, let NSGo own the title bar, menus,
-  and window material. Keep the main pane opaque.
-- **iOS and Android:** Use one native header and tab bar for Bots, Board,
-  Integrations, and Settings. Hide the tab bar on detail pages and when the
-  keyboard or a dialog is open.
-- **Workspace:** Use native Bots, Sessions, and Settings index views. Keep one
-  warm `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
-  Integrations, and configuration. Hide it on native pages. Do not show a
-  second sidebar, tab bar, or title bar. Keep Quick Ask on the native palette.
+- **Unified responsive shell:** Web and native (`apps/native`) use the same
+  three size tiers across macOS, iOS, iPadOS, and Android:
+  - **Mobile** (`width < 640` or `height < 500`): full-width content with a
+    top-left toggle that opens the left-edge sidebar drawer.
+  - **Pad** (`640 <= width < 1024` and `height >= 500`): a docked 56pt/px icon
+    rail on the left plus the same left-edge sidebar drawer.
+  - **Desktop** (`width >= 1024` and `height >= 500`): a docked collapsible
+    sidebar. On macOS, let NSGo own the title bar, menus, and window material.
+    Keep the main pane and narrow drawer opaque.
+- **Workspace:** Open the default Bot Main Chat directly. Keep one warm
+  `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
+  Integrations, and configuration, and keep it mounted across window resizes
+  and orientation changes. Hide it only on the native Sessions page. Do not
+  show a second sidebar, tab bar, or title bar. Keep Quick Ask on the native
+  palette.
 
 ### Screen layout parity
 
 - **Bot identity.** Web and native use the same mascot for each Bot ID. The
   default Bot uses the Dex teapot. Show the avatar beside Bot names in the
   sidebar, Bots list, Chat header, Board rows, and Task Detail.
-- **Desktop sidebar.** Put Search at the top of the sidebar above Board and
+- **Sidebar and drawer.** Put Search at the top of the sidebar above Board and
   Integrations. Put Create Bot in the Bots section title. Anchor Settings and
-  workspace switching in one compact footer row. Under each Bot, the wide
-  sidebar lists that Bot's Sessions that run or wait for the Owner (not Main).
-  It shows nothing when there are none.
+  workspace switching in one compact footer row. Under each Bot, every expanded
+  sidebar (Desktop docked sidebar and Mobile/Pad left drawer) lists that Bot's
+  Sessions that run or wait for the Owner (not Main). It shows nothing when
+  there are none.
 - **Chat.** Use one left-aligned shell header with the Bot title (or clickable
   `Bot / Session` breadcrumb on child sessions) on the left and five flat
   controls on the right: New isolated session (`MessageCircleDashed`, inheriting
   the active session's project directory and opening the new session directly),
   Sessions
   (a `ListTree` popover listing recent sessions with an All sessions link,
-  morphing into a live running/stalled pill when background sessions run; the
-  running pill stays the quiet icon while the open wide sidebar lists those
-  Sessions, and stalled still shows),
+  morphing into a live running/stalled pill whenever background sessions run on
+  every platform and layout tier),
   Artifacts (`FolderOpen`, a popover listing the current session's artifacts
   with an All artifacts link opening `/b/$botId/artifacts` in a master-detail
   preview layout on desktop and drill-down list on mobile), a wide-screen-only
@@ -131,12 +136,12 @@ sets the order of the shell and workspace changes.
   and thinking controls beside attachments in the composer. Use the same Web
   transcript and composer in the browser and the canvas.
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
-  `Providers`, `Runners`, `Secrets`, and `About`). On Desktop (Web and macOS),
-  open the two-column Settings view directly at General with Appearance, a
-  compact native Workspace row when embedded, Bot defaults, and Archived bots.
-  `Secrets` manages the shared Vault and 1Password. On iOS and Android, keep
-  the native Settings index with a compact Workspace card, segmented Appearance
-  control, and one icon-and-summary card matching the same five-item order.
+  `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,
+  macOS, iOS, iPadOS, and Android), open Settings directly at General with
+  Settings sub-navigation beside the page at `md` and above (or above the page
+  when narrower), Appearance, a compact native Workspace row when embedded, Bot
+  defaults, and Archived bots. `Secrets` manages the shared Vault and
+  1Password.
 - **Integrations.** Put `MCP servers`, `Skills`, and `Plugins` in the top-level
   `Integrations` directory so all capability extensions live in one place.
 - **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column

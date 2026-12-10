@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -20,10 +19,19 @@ func embeddedRoute(app *nsgotest.App, path string) {
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedRoute","route":`+strconv.Quote(path)+`}`)
 }
 
+func webCommandCount(app *nsgotest.App, event, detail string) int {
+	want := `{"name":` + strconv.Quote(event) + `,"detail":` + detail + `}`
+	count := 0
+	for _, command := range app.FindMounted(workspaceView).NativeCommands {
+		if command.Args == want {
+			count++
+		}
+	}
+	return count
+}
+
 func webCommand(app *nsgotest.App, event, detail string) bool {
-	return slices.ContainsFunc(app.FindMounted(workspaceView).NativeCommands, func(command nsgotest.NativeCommand) bool {
-		return command.Args == `{"name":`+strconv.Quote(event)+`,"detail":`+detail+`}`
-	})
+	return webCommandCount(app, event, detail) > 0
 }
 
 func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
@@ -31,18 +39,31 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless mobile shell")
 	}
-	app := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	app.WaitFor("id:bots-view", 15*time.Second)
-	app.SelectTab("id:tab-bar", 3)
-	app.WaitFor("id:settings-index", 10*time.Second)
-	app.WaitForGone("id:bots-view", 10*time.Second)
-	app.SelectTab("id:tab-bar", 0)
-	app.WaitFor("id:bots-view >> role:button Dex", 10*time.Second)
-	app.AccessibilityAction("id:bots-view >> role:button Dex", core.ActionActivate)
-	id := app.WaitFor(workspaceView, 10*time.Second).ID
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	id := app.WaitFor(workspaceView, 15*time.Second).ID
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+
+	// Top-left opens the sidebar drawer directly over Chat rather than returning to a list page.
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:sidebar-drawer", 10*time.Second)
+	app.Press("id:drawer-settings")
+	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
+	embeddedRoute(app, "/settings/general")
+
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:sidebar-drawer", 10*time.Second)
+	app.Press("id:drawer-sidebar >> text:Dex")
+	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+	embeddedRoute(app, "/b/default")
+	if app.Find(workspaceView).ID != id {
+		t.Fatal("navigating via the drawer replaced the canvas")
+	}
+
 	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
 	app.WaitFor("id:all-sessions", 10*time.Second)
 	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
@@ -54,9 +75,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	// The hidden canvas cannot navigate the native page.
 	embeddedRoute(app, "/b/default")
 	app.Find("id:sessions-view")
+	beforeReturn := webCommandCount(app, "dex-native-navigate", `"/b/default"`)
 	app.Back()
 	app.WaitFor(workspaceView, 10*time.Second)
-	if webCommand(app, "dex-native-navigate", `"/b/default"`) {
+	if webCommandCount(app, "dex-native-navigate", `"/b/default"`) != beforeReturn {
 		t.Fatal("returning to Main navigated the canvas again")
 	}
 	embeddedRoute(app, "/b/default/s/42")
@@ -86,7 +108,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
-	app.AccessibilityAction("role:button Back", core.ActionActivate)
+	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-back", "true") })
 	app.Find("id:route-header >> text:Workshop notes")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":false}`)
@@ -97,15 +119,73 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	}
 }
 
+func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless resizing across mobile, pad, and desktop tiers")
+	}
+
+	// Given an Android tablet running the local workspace.
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}
+	app := nsgotest.Start(t, root,
+		nsgotest.Size(800, 1280),
+		nsgotest.Environment(env),
+		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}),
+	)
+
+	// When opened in portrait tablet (Pad tier), the 56pt icon rail shows and the warm canvas mounts.
+	canvasID := app.WaitFor(workspaceView, 15*time.Second).ID
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	if app.Exists("id:desktop-sidebar") {
+		t.Fatal("Pad tier should not show the docked wide sidebar")
+	}
+
+	// Opening the left drawer in Pad tier shows the full sidebar with Bots and Settings.
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:sidebar-drawer", 10*time.Second)
+	app.WaitFor("id:drawer-sidebar >> text:Dex", 10*time.Second)
+
+	// When rotated to landscape tablet (Desktop tier), the drawer closes, the wide sidebar docks, and the canvas stays mounted.
+	app.Resize(1280, 800)
+	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+	app.WaitFor("id:desktop-sidebar >> text:Dex", 10*time.Second)
+	if app.Find(workspaceView).ID != canvasID {
+		t.Fatal("rotating from Pad to Desktop replaced the warm canvas")
+	}
+
+	// When resized to phone portrait (Mobile tier), both the rail and docked sidebar hide, and Back closes the drawer.
+	app.Resize(393, 852)
+	app.WaitForGone("id:desktop-sidebar", 10*time.Second)
+	if app.Exists("id:pad-rail") {
+		t.Fatal("Mobile tier should not show the Pad icon rail")
+	}
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> text:Dex", 10*time.Second)
+	app.Back()
+	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	if app.Find(workspaceView).ID != canvasID {
+		t.Fatal("resizing from Desktop to Mobile replaced the warm canvas")
+	}
+
+	// Phone landscape (width >= 640, height < 500) stays in Mobile tier rather than cramping a Pad rail.
+	app.Resize(852, 393)
+	if app.Exists("id:pad-rail") || app.Exists("id:desktop-sidebar") {
+		t.Fatal("phone landscape should remain in Mobile tier")
+	}
+	if app.Find(workspaceView).ID != canvasID {
+		t.Fatal("rotating phone to landscape replaced the warm canvas")
+	}
+}
+
 func TestUserSharesToTheChosenBotAfterTheCanvasIsReady(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless mobile share driver")
 	}
-	app := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	app.WaitFor("id:bots-view >> role:button Dex", 15*time.Second)
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor(workspaceView, 15*time.Second)
 	app.ReceiveShare(core.SharedItem{Text: "Shared notes"})
-	app.WaitFor(workspaceView, 10*time.Second)
 	const draft = `{"botId":"default","text":"Shared notes"}`
 	if webCommand(app, "dex-native-share", draft) {
 		t.Fatal("sent a share before the canvas was ready")
@@ -151,7 +231,7 @@ func TestUserSearchesAndMovesBetweenEmbeddedSettingsPages(t *testing.T) {
 func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	t.Parallel()
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, appearanceKey: "light"}))
-	app.WaitFor("id:desktop-shell", 15*time.Second)
+	app.WaitFor("id:workspace-shell", 15*time.Second)
 	if app.Appearance != core.AppearanceLight {
 		t.Fatal("Dex did not restore the saved appearance")
 	}
@@ -174,12 +254,16 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	if nsgotest.Target() != "" {
 		return
 	}
-	mobile := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
+	mobile := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}),
 		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, appearanceKey: "light"}))
-	mobile.WaitFor("id:bots-view", 15*time.Second)
-	mobile.SelectTab("id:tab-bar", 3)
-	mobile.WaitFor("id:settings-index", 10*time.Second)
-	mobile.Press("id:settings-appearance >> text:Dark")
+	mobile.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(mobile)
+	mobile.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	mobile.WaitFor("id:drawer-settings", 10*time.Second)
+	mobile.Press("id:drawer-settings")
+	mobile.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+	mobile.WaitUntil(10*time.Second, func() bool { return webCommand(mobile, "dex-native-navigate", `"/settings/general"`) })
+	mobile.Emit(workspaceView, "hostMessage", `{"op":"appearance","value":"dark"}`)
 	if saved, _ := mobile.Storage().GetItem(appearanceKey); saved != "dark" || mobile.Appearance != core.AppearanceDark {
 		t.Fatalf("mobile appearance = %v; saved = %q", mobile.Appearance, saved)
 	}
@@ -188,7 +272,7 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
 	t.Parallel()
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
-	app.WaitFor("id:desktop-shell", 15*time.Second)
+	app.WaitFor("id:workspace-shell", 15*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
 	app.WaitFor("id:toggle-chat-width", 10*time.Second)
 	embeddedReady(app)
@@ -208,6 +292,16 @@ func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
 	})
 	app.WaitFor("role:button Use wide reading width", 10*time.Second)
 
+	// Narrowing to Pad and Mobile tiers hides the desktop reading width toggle without losing the canvas.
+	app.Resize(820, 1100)
+	app.WaitForGone("id:toggle-chat-width", 10*time.Second)
+	app.Resize(393, 852)
+	if app.Exists("id:toggle-chat-width") {
+		t.Fatal("Mobile tier rendered the desktop reading width toggle")
+	}
+	app.Resize(1120, 760)
+	app.WaitFor("id:toggle-chat-width", 10*time.Second)
+
 	restored := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, chatWidthKey: chatWidthWide}), nsgotest.Size(1120, 760))
 	restored.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(restored)
@@ -216,11 +310,9 @@ func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
 	if nsgotest.Target() != "" {
 		return
 	}
-	mobile := nsgotest.Start(t, root, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
+	mobile := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
 		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	mobile.WaitFor("id:bots-view >> role:button Dex", 15*time.Second)
-	mobile.AccessibilityAction("id:bots-view >> role:button Dex", core.ActionActivate)
-	mobile.WaitFor(workspaceView, 10*time.Second)
+	mobile.WaitFor(workspaceView, 15*time.Second)
 	if mobile.Exists("id:toggle-chat-width") {
 		t.Fatal("mobile chat header rendered the desktop reading width toggle")
 	}
@@ -239,8 +331,10 @@ func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
 		ReduceMotion:   true,
 	}
 	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	app.WaitFor("id:bots-view", 15*time.Second)
-	app.AccessibilityAction("role:button Search", core.ActionActivate)
+	app.WaitFor("id:workspace-shell", 15*time.Second)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-search", 10*time.Second)
+	app.Press("id:drawer-search")
 	cmd := app.WaitFor("id:command-search", 10*time.Second)
 	frame := cmd.WindowFrame()
 	if frame.Origin.Y < 59 {
@@ -269,12 +363,14 @@ func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 	}
 }
 
-func TestMobileParentFollowsBotProfileDrilldown(t *testing.T) {
+func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		route string
 		want  string
 	}{
+		{"/b/default", ""},
+		{"/b/default/s/42", "/b/default"},
 		{"/b/default/bot", "/b/default"},
 		{"/b/default/integrations", "/b/default/bot"},
 		{"/b/default/secrets", "/b/default/bot"},
@@ -282,16 +378,25 @@ func TestMobileParentFollowsBotProfileDrilldown(t *testing.T) {
 		{"/b/default/automations", "/b/default"},
 		{"/b/default/automations/daily", "/b/default/automations"},
 		{"/b/default/artifacts", "/b/default"},
-		{"/settings/secrets", "/settings"},
+		{"/board", ""},
+		{"/board/DEX-1", "/board"},
+		{"/integrations", ""},
+		{"/settings/secrets", ""},
 	}
 	for _, tc := range cases {
 		r, ok := parseNativeRoute(tc.route)
 		if !ok {
 			t.Fatalf("parse %q failed", tc.route)
 		}
-		got := mobileParent(r, nativeRoute{}, nativeRoute{})
+		got := parentRoute(r, nativeRoute{}, nativeRoute{})
+		if tc.want == "" {
+			if got != nil {
+				t.Errorf("parentRoute(%q) = %q, want nil", tc.route, got.path())
+			}
+			continue
+		}
 		if got == nil || got.path() != tc.want {
-			t.Errorf("mobileParent(%q) = %v, want %q", tc.route, got, tc.want)
+			t.Errorf("parentRoute(%q) = %v, want %q", tc.route, got, tc.want)
 		}
 	}
 }

@@ -2,10 +2,10 @@ import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
-import { Bot, Cable, ListTodo, PanelLeft, Settings, X } from "lucide-react";
+import { PanelLeft, X } from "lucide-react";
 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
@@ -145,7 +145,6 @@ function FullShell() {
   );
 
   const [menu, setMenu] = useState(false);
-  const [desktop, setDesktop] = useState(() => matchMedia(desktopSidebarQuery).matches);
   const [searchOpen, setSearchOpen] = useState(false);
   const [nativeMenuSearch, setNativeMenuSearch] = useState(false);
   const [nativeMobileTabs, setNativeMobileTabs] = useState(false);
@@ -277,8 +276,6 @@ function FullShell() {
     const query = matchMedia(desktopSidebarQuery);
 
     const onChange = (event: MediaQueryListEvent) => {
-      setDesktop(event.matches);
-
       if (event.matches) setMenu(false);
     };
 
@@ -346,10 +343,9 @@ function FullShell() {
         rail: sidebarMode === "rail",
         toggle: toggleSidebar,
         attention,
-        listsSessions: desktop && sidebarMode === "open" && !nativeMobileTabs,
       },
     }),
-    [attention, changeSearch, desktop, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
+    [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
   );
 
   useSystemTheme(bots.isSuccess);
@@ -477,47 +473,6 @@ function FullShell() {
               <Outlet />
             </BotContext.Provider>
           </main>
-          {!nativeMobileTabs && !hideTabBar ? (
-            <nav
-              aria-label="Mobile navigation"
-              className="grid shrink-0 grid-cols-4 border-t border-border bg-background px-2 pt-1 pb-2 sm:hidden"
-            >
-              {(
-                [
-                  ["bots", "/bots", "Bots", Bot],
-                  ["board", "/board", "Board", ListTodo],
-                  ["integrations", "/integrations", "Integrations", Cable],
-                  ["settings", "/settings", "Settings", Settings],
-                ] as const
-              ).map(([key, to, label, Icon]) => {
-                const active = tab === key;
-
-                return (
-                  <Link
-                    key={key}
-                    to={to}
-                    aria-current={active ? "page" : undefined}
-                    className={
-                      active
-                        ? "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-primary"
-                        : "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground"
-                    }
-                  >
-                    <Icon size={18} aria-hidden />
-                    <span>{label}</span>
-                    {key === "board" && attentionCount > 0 ? (
-                      <span
-                        aria-hidden
-                        className="absolute top-1 right-4 rounded-full bg-orange px-1 text-xs leading-tight text-primary-foreground tabular-nums"
-                      >
-                        {attentionCount > 99 ? "99+" : attentionCount}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </nav>
-          ) : null}
         </div>
       </div>
       <Dialog open={menu} onOpenChange={setMenu}>
@@ -530,6 +485,7 @@ function FullShell() {
             path={path}
             openBot={routeBot}
             statuses={statuses}
+            attention={summary.data}
             attentionCount={attentionCount}
             className="max-w-[85vw]"
             compact={false}
