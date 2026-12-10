@@ -219,6 +219,26 @@ func (s *workspaceStore) runningSpawnedCount(botID string) int {
 	return running
 }
 
+// sidebarSessions matches Web's sidebarSessions: questions first, then running work. Main is excluded.
+func (s *workspaceStore) sidebarSessions(botID string) []api.BoardAttentionSession {
+	attention := s.attention.Get()
+	if attention == nil {
+		return nil
+	}
+	var asking, running []api.BoardAttentionSession
+	for _, session := range attention.Sessions {
+		if session.BotId != botID || session.Main {
+			continue
+		}
+		if session.Question != nil {
+			asking = append(asking, session)
+		} else {
+			running = append(running, session)
+		}
+	}
+	return append(asking, running...)
+}
+
 func (s *workspaceStore) botStatus(bot api.Bot) string {
 	count, working := attentionForBot(s.attention.Get(), bot.ID)
 	if count > 0 {

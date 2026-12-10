@@ -111,6 +111,34 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	})
 }
 
+func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
+	t.Parallel()
+	// Given a Session of the default Bot that waits for an answer.
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "tool")
+	var session api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
+		Id: uuid.NewV7().String(), Text: `ask_user {"question":"Which one?","options":["Yes","No"]}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the desktop workspace opens.
+	app := desktopTestWorkspace(t, client)
+	id := strconv.FormatInt(session.Id, 10)
+	row := "id:desktop-sidebar >> id:sidebar-session-" + id
+
+	// Then the Session is listed under the Bot, and pressing it opens the Session.
+	app.WaitFor(row, 15*time.Second)
+	app.Press(row)
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default/s/"+id)
+}
+
 func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
 	t.Parallel()
 	items := []engine.Item{

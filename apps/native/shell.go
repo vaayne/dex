@@ -29,6 +29,7 @@ type workspaceShell struct {
 	local                                                               *localWorkspace
 	notices                                                             *nativeNotifications
 	open                                                                func(nativeRoute)
+	sidebarOpen                                                         func() bool // desktop only: the open sidebar lists running Sessions
 	search                                                              *core.Signal[bool]
 	switcherOpen                                                        *core.Signal[bool]
 	switchWorkspace, forgetWorkspace, authExpired, paneFailed, quickAsk func()
@@ -243,7 +244,13 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute) []core.Node 
 func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Node {
 	botID := r.botID
 	open := core.NewSignal(cx, false)
-	runningCount := core.NewMemo(cx, func() int { return s.store.runningSpawnedCount(botID) }).Get
+	runningCount := core.NewMemo(cx, func() int {
+		// The open sidebar already lists every counted Session, so the trigger stays the quiet icon.
+		if s.sidebarOpen != nil && s.sidebarOpen() {
+			return 0
+		}
+		return s.store.runningSpawnedCount(botID)
+	}).Get
 	colors := ui.ColorsOf(cx)
 	return base.Popover{
 		TestID:       "open-sessions",

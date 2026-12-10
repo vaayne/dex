@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
-import type { Bot } from "../api/generated/types.gen";
+import type { BoardAttention, Bot } from "../api/generated/types.gen";
 import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import type { BotStatus } from "../lib/board-attention";
+import { sidebarSessions, type BotStatus } from "../lib/board-attention";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
@@ -39,6 +39,7 @@ export function Sidebar({
   path,
   openBot,
   statuses,
+  attention,
   attentionCount,
   lead,
   onSearch,
@@ -49,6 +50,8 @@ export function Sidebar({
   path: string;
   openBot?: string;
   statuses: Map<string, BotStatus>;
+  /** Lists running and waiting Sessions under each Bot. Pass it only to the wide sidebar. */
+  attention?: BoardAttention;
   attentionCount: number;
   lead: ReactNode;
   onSearch: () => void;
@@ -246,7 +249,14 @@ export function Sidebar({
         )}
         {(bots.data?.bots ?? []).map((bot) => (
           <BotContext.Provider key={bot.id} value={bot.id!}>
-            <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
+            <BotGroup
+              bot={bot}
+              status={statuses.get(bot.id!)}
+              open={bot.id === openBot}
+              compact={compact}
+              path={path}
+              attention={attention}
+            />
           </BotContext.Provider>
         ))}
         {compact ? (
@@ -424,11 +434,15 @@ function BotGroup({
   status,
   open,
   compact,
+  path,
+  attention,
 }: {
   bot: Bot;
   status: BotStatus;
   open: boolean;
   compact: boolean;
+  path: string;
+  attention?: BoardAttention;
 }) {
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
@@ -437,11 +451,16 @@ function BotGroup({
     .filter(Boolean)
     .join(", ");
 
-  return (
+  const sessions = compact ? [] : sidebarSessions(attention, bot.id!);
+  const sessionPath = (id: number) => `/b/${bot.id}/s/${id}`;
+  // A listed Session takes the current mark from its Bot.
+  const sessionOpen = sessions.some((session) => path === sessionPath(session.id));
+
+  const botLink = (
     <Link
       to="/b/$botId"
       params={{ botId: bot.id! }}
-      aria-current={open ? "page" : undefined}
+      aria-current={open && !sessionOpen ? "page" : undefined}
       aria-label={label}
       title={label}
       className={cn(
@@ -466,5 +485,41 @@ function BotGroup({
         />
       ) : null}
     </Link>
+  );
+
+  if (!sessions.length) return botLink;
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      {botLink}
+      {sessions.map((session) => {
+        const title = session.title.trim() || `Session #${session.id}`;
+        const sessionLabel = `${title}, ${session.question ? "Needs you" : "Running"}`;
+
+        return (
+          <Link
+            key={session.id}
+            to="/b/$botId/s/$sessionId"
+            params={{ botId: bot.id!, sessionId: String(session.id) }}
+            aria-current={path === sessionPath(session.id) ? "page" : undefined}
+            aria-label={sessionLabel}
+            title={sessionLabel}
+            className={cn(
+              "flex h-7 min-w-0 items-center gap-2 rounded-lg pr-2 pl-9 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
+              current,
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                session.question ? "bg-orange" : "animate-pulse bg-primary",
+              )}
+            />
+            <span className="min-w-0 flex-1 truncate">{title}</span>
+          </Link>
+        );
+      })}
+    </div>
   );
 }

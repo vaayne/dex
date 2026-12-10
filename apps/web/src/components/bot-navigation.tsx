@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -25,6 +25,8 @@ import { errorText, refreshSessions } from "../lib/queries";
 import { isStalled, sessionBotId } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { ArtifactIcon } from "../routes/artifacts";
+import { boardAttentionOptions } from "../lib/board-attention";
+import { ShellContext } from "./page";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
@@ -65,6 +67,8 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
   const newSession = useNewSession();
   const bots = useQuery(listBotsOptions());
   const sessions = useQuery(listSessionsOptions({ path: { botId } }));
+  const attention = useQuery(boardAttentionOptions());
+  const listsSessions = useContext(ShellContext).sidebar?.listsSessions;
 
   const sessionArtifacts = useQuery({
     ...listArtifactsOptions({ query: { botId, sessionId: sessionId! } }),
@@ -96,12 +100,15 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
 
   const stalledCount = stalledSessions.length;
   const runningCount = runningSessions.length;
-  const hasLiveActivity = stalledCount > 0 || runningCount > 0;
+  // The open wide sidebar already lists these. Automation runs are not listed there, so they keep the pill.
+  const listed = new Set(attention.data?.sessions.filter((s) => !s.main).map((s) => s.id));
+  const pillRunning = listsSessions && runningSessions.every((s) => listed.has(s.id)) ? 0 : runningCount;
+  const hasLiveActivity = stalledCount > 0 || pillRunning > 0;
 
   const activityLabel = stalledCount
     ? `Sessions: ${stalledCount} stalled`
-    : runningCount
-      ? `Sessions: ${runningCount} running`
+    : pillRunning
+      ? `Sessions: ${pillRunning} running`
       : "Sessions";
 
   const automationLabel = [
@@ -145,7 +152,7 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
                 "shrink-0",
                 stalledCount > 0
                   ? "h-7 gap-1.5 rounded-full border border-orange/30 bg-orange-tint px-2.5 text-xs font-medium text-orange hover:bg-orange-tint/80"
-                  : runningCount > 0
+                  : pillRunning > 0
                     ? "h-7 gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
                     : "text-muted-foreground",
               )}
@@ -160,10 +167,10 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
                 <span className="hidden sm:inline"> stalled</span>
               </span>
             </>
-          ) : runningCount > 0 ? (
+          ) : pillRunning > 0 ? (
             <>
               <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-              <span className="font-mono tabular-nums">{runningCount}</span>
+              <span className="font-mono tabular-nums">{pillRunning}</span>
             </>
           ) : (
             <ListTree size={15} aria-hidden />

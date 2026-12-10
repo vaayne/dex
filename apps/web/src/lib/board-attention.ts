@@ -1,5 +1,10 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
-import type { BotActivity, BoardAttention, HeldEvent } from "../api/generated/types.gen";
+import type {
+  BotActivity,
+  BoardAttention,
+  BoardAttentionSession,
+  HeldEvent,
+} from "../api/generated/types.gen";
 
 export const boardAttentionOptions = getBoardAttentionOptions;
 export const heldEventsOptions = listHeldEventsOptions;
@@ -33,6 +38,19 @@ export function attentionItems(
     count: needsYouCount + results.length,
     working: sessions.some((session) => session.busy),
   };
+}
+
+/** Sessions under a Bot in the wide sidebar: questions first, then running work. Main has its own row. */
+export function sidebarSessions(
+  attention: BoardAttention | undefined,
+  botId: string,
+): BoardAttentionSession[] {
+  const sessions = (attention?.sessions ?? []).filter((session) => session.botId === botId && !session.main);
+
+  return [
+    ...sessions.filter((session) => session.question),
+    ...sessions.filter((session) => !session.question),
+  ];
 }
 
 export type BotStatus = "needs" | "working" | undefined;

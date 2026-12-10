@@ -110,14 +110,18 @@ sets the order of the shell and workspace changes.
   sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Desktop sidebar.** Put Search at the top of the sidebar above Board and
   Integrations. Put Create Bot in the Bots section title. Anchor Settings and
-  workspace switching in one compact footer row.
+  workspace switching in one compact footer row. Under each Bot, the wide
+  sidebar lists that Bot's Sessions that run or wait for the Owner (not Main).
+  It shows nothing when there are none.
 - **Chat.** Use one left-aligned shell header with the Bot title (or clickable
   `Bot / Session` breadcrumb on child sessions) on the left and five flat
   controls on the right: New isolated session (`MessageCircleDashed`, inheriting
   the active session's project directory and opening the new session directly),
   Sessions
   (a `ListTree` popover listing recent sessions with an All sessions link,
-  morphing into a live running/stalled pill when background sessions run),
+  morphing into a live running/stalled pill when background sessions run; the
+  running pill stays the quiet icon while the open wide sidebar lists those
+  Sessions, and stalled still shows),
   Artifacts (`FolderOpen`, a popover listing the current session's artifacts
   with an All artifacts link opening `/b/$botId/artifacts` in a master-detail
   preview layout on desktop and drill-down list on mobile), Automations
