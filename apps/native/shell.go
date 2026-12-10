@@ -30,6 +30,7 @@ type workspaceShell struct {
 	notices                                                             *nativeNotifications
 	open                                                                func(nativeRoute)
 	search                                                              *core.Signal[bool]
+	switcherOpen                                                        *core.Signal[bool]
 	switchWorkspace, forgetWorkspace, authExpired, paneFailed, quickAsk func()
 	appearance                                                          *core.Signal[core.Appearance]
 	setAppearance                                                       func(core.Appearance)

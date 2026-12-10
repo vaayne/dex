@@ -47,22 +47,42 @@ func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {
 	// The test app still owns a stream when t.Cleanup starts.
 	t.Cleanup(func() { second.CloseClientConnections(); second.Close() })
 	app.OpenLinks(webview.SettingsURL)
-	app.Clear("id:server-address")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Press("id:add-server-button")
 	app.Type("id:server-address", second.URL)
 	app.Press("role:button Connect")
 	app.WaitFor("id:server-token", 10*time.Second)
 	app.Type("id:server-token", secondToken)
 	app.Press("role:button Sign in")
+	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
 	app.WaitFor("id:desktop-shell", 10*time.Second)
-	if _, ok, err := secrets.Get(account); err != nil || ok {
-		t.Fatalf("switch did not delete the previous origin's token: %v", err)
+	// Switching workspaces preserves the previous workspace's saved token.
+	if got, ok, err := secrets.Get(account); err != nil || !ok || got != token {
+		t.Fatalf("switch deleted the previous origin's token: got %q, ok=%t, err=%v", got, ok, err)
 	}
-	account = tokenAccount(second.URL)
-	if got, ok, err := secrets.Get(account); err != nil || !ok || got != secondToken {
+	secondAccount := tokenAccount(second.URL)
+	if got, ok, err := secrets.Get(secondAccount); err != nil || !ok || got != secondToken {
 		t.Fatalf("switch did not save the second port's token: %v", err)
 	}
+	// Switching back to the first workspace reuses its saved token without prompting.
 	app.OpenLinks(webview.SettingsURL)
-	app.Press("role:button Forget server")
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Press("id:workspace-item-" + dex.URL)
+	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
+	if got, _ := app.Storage().GetItem(savedOriginKey); got != dex.URL {
+		t.Fatalf("saved origin after switching back = %q, want %q", got, dex.URL)
+	}
+	// Forgetting an inactive workspace removes its saved token without leaving the active workspace.
+	app.OpenLinks(webview.SettingsURL)
+	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
+	app.Press("id:workspace-item-" + second.URL + "-forget")
+	app.WaitForGone("id:workspace-item-"+second.URL, 10*time.Second)
+	if _, ok, err := secrets.Get(secondAccount); err != nil || ok {
+		t.Fatalf("forgetting inactive workspace did not delete its token: %v", err)
+	}
+	app.Find("id:desktop-shell")
+	// Forgetting the active workspace clears its selection and token.
+	app.Press("id:workspace-item-" + dex.URL + "-forget")
 	app.WaitUntil(10*time.Second, func() bool {
 		_, saved := app.Storage().GetItem(savedOriginKey)
 		return !saved

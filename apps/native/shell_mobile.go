@@ -108,10 +108,12 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 	parent := func() *nativeRoute { return mobileParent(active(), sessionParent, artifactsParent) }
 	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
 	s.showTabBar = func() bool {
-		return parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && cx.Env().KeyboardHeight() == 0
+		return parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && (s.switcherOpen == nil || !s.switcherOpen.Get()) && cx.Env().KeyboardHeight() == 0
 	}
 	back := func() bool {
 		switch {
+		case s.switcherOpen != nil && s.switcherOpen.Get():
+			s.switcherOpen.Set(false)
 		case s.createBot.Get():
 			s.createBot.Set(false)
 		case s.search.Get():
@@ -160,7 +162,14 @@ func (s *workspaceShell) mobile(cx *core.Scope, bindBack func(func() bool)) core
 					if r.kind == routeChat {
 						actions = s.chatActions(cx, r)
 					} else if parent() == nil {
-						actions = []core.Node{ui.IconButton{Icon: lucide.Search, Label: locales.Search(cx), Size: 32, IconSize: 16, OnPress: func() { s.search.Set(true) }}}
+						wsIcon := lucide.Globe
+						if s.client.local != nil {
+							wsIcon = lucide.Laptop
+						}
+						actions = []core.Node{
+							ui.IconButton{Icon: wsIcon, Label: locales.SwitchWorkspace(cx), TestID: "mobile-workspace-switcher", Size: 32, IconSize: 16, OnPress: s.switchWorkspace},
+							ui.IconButton{Icon: lucide.Search, Label: locales.Search(cx), Size: 32, IconSize: 16, OnPress: func() { s.search.Set(true) }},
+						}
 						if r.kind == routeBots {
 							actions = append(actions, ui.IconButton{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Size: 32, IconSize: 16, OnPress: func() { s.createBot.Set(true) }})
 						}
