@@ -220,6 +220,8 @@ export function ToolDetails({
   const text = typeof content === "string" ? content : undefined;
   const written = !notice && kind === "write" && tool.status === "done" ? text : undefined;
 
+  // Antigravity can save a large result on its own machine and return only the file URI.
+  const savedFile = !notice && !terminal && /^file:\/\/\S+$/.test(tool.output.trim()) ? tool.output.trim() : "";
   const generic = !terminal && !edit && kind !== "read" && kind !== "write" && kind !== "plan";
   const headerAction = terminal && command ? undefined : commandAction;
 
@@ -246,6 +248,12 @@ export function ToolDetails({
       <TerminalOutput command={command} commandAction={commandAction} output={output} running={running} />
     );
   else if (notice) details = <pre className={outputBox}>{notice}</pre>;
+  else if (savedFile)
+    details = (
+      <p className="text-xs text-muted-foreground" title={savedFile}>
+        The CLI saved the output to a file on its machine.
+      </p>
+    );
   else if (diff) details = <DiffOutput lines={diff} />;
   else if (!error && kind === "read" && tool.output) {
     details = (
@@ -302,7 +310,7 @@ export function ToolDetails({
         </div>
       ) : null}
       {details}
-      {extra && !generic ? (
+      {extra && (!generic || savedFile) ? (
         <div className="rounded-md border border-border">
           <ExtraArgs text={extra} />
         </div>
