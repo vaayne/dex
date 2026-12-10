@@ -229,7 +229,7 @@ export function ToolDetails({
         .flatMap(([key, value]) => {
           if (
             (path && key === "path") ||
-            (terminal && command && key === "command") ||
+            (terminal && command && (key === "command" || key === "description" || key === "timeout")) ||
             (written !== undefined && key === "content") ||
             (diff && diffKeys.has(key))
           )
