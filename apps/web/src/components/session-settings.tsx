@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { ChevronDown, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
-import type { Session, SessionSettingsInput } from "../api/generated/types.gen";
+import type { AcpMode, Session, SessionSettingsInput } from "../api/generated/types.gen";
 import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
@@ -26,6 +26,22 @@ import {
 // The Composer waits for this save. The model of a CLI provider selects the machine of the next message.
 export const sessionSettingsSaveKey = (sessionId: number) => ["patchSessionSettings", sessionId];
 
+export function defaultAcpMode(modes: AcpMode[], command?: string): AcpMode | undefined {
+  const isAgy = command?.split(/[\\/]/).pop() === "agy";
+
+  return (
+    (isAgy
+      ? (modes.find(({ id }) => id === "full-access") ??
+        modes.find(({ name }) => name.trim().toLowerCase() === "full access"))
+      : undefined) ??
+    modes.find(({ id }) => id === "auto") ??
+    modes.find(({ id }) => id === "bypassPermissions") ??
+    modes.find(({ id }) => id === "bypass") ??
+    modes.find(({ id }) => id === "default") ??
+    modes[0]
+  );
+}
+
 // Task overrides apply from the next message. An unset field follows the bot.
 export function SessionSettings({
   session,
@@ -45,14 +61,11 @@ export function SessionSettings({
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
-  const modes = settings.providers.find((p) => p.id === provider && p.api === "acp")?.acpModes ?? [];
+  const acpProvider = settings.providers.find((p) => p.id === provider && p.api === "acp");
+  const modes = acpProvider?.acpModes ?? [];
   const modeId = own.acpMode ?? "";
 
-  const defaultMode =
-    modes.find(({ id }) => id === "auto") ??
-    modes.find(({ id }) => id === "bypassPermissions" || id === "bypass") ??
-    modes.find(({ id }) => id === "default") ??
-    modes[0];
+  const defaultMode = defaultAcpMode(modes, acpProvider?.command);
 
   const selectedMode = modeId || (defaultMode?.id ?? "");
   const showMode = modes.length > 0;

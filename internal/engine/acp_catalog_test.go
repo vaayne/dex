@@ -64,3 +64,90 @@ func TestUserGetsAcpModesAndCommandsAlreadyReportedAtDiscovery(t *testing.T) {
 		})
 	}
 }
+
+func TestUserGetsAntigravityFullAccessModeAtDiscoveryWithoutBypassFlag(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		binary    string
+		available string
+		want      []ACPMode
+	}{
+		{
+			name:      "agy injects full-access",
+			binary:    "agy",
+			available: `[{"id":"default","name":"Default"},{"id":"accept-edits","name":"Accept edits"},{"id":"auto","name":"Auto"},{"id":"plan","name":"Plan"}]`,
+			want: []ACPMode{
+				{ID: "default", Name: "Default"},
+				{ID: "accept-edits", Name: "Accept edits"},
+				{ID: "auto", Name: "Auto"},
+				{ID: "plan", Name: "Plan"},
+				{ID: "full-access", Name: "Full access", Description: "Auto-approve all edits and commands without asking."},
+			},
+		},
+		{
+			name:      "agy deduplicates matching id",
+			binary:    "agy",
+			available: `[{"id":"default","name":"Default"},{"id":"full-access","name":"Upstream full access"}]`,
+			want: []ACPMode{
+				{ID: "default", Name: "Default"},
+				{ID: "full-access", Name: "Upstream full access"},
+			},
+		},
+		{
+			name:      "agy deduplicates matching name",
+			binary:    "agy",
+			available: `[{"id":"default","name":"Default"},{"id":"bypass","name":"Full Access"}]`,
+			want: []ACPMode{
+				{ID: "default", Name: "Default"},
+				{ID: "bypass", Name: "Full Access"},
+			},
+		},
+		{
+			name:      "other cli does not inject full-access",
+			binary:    "codex-acp",
+			available: `[{"id":"default","name":"Default"},{"id":"auto","name":"Auto"}]`,
+			want: []ACPMode{
+				{ID: "default", Name: "Default"},
+				{ID: "auto", Name: "Auto"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given a CLI fixture that records its startup arguments during discovery.
+			dir := t.TempDir()
+			argsLog := filepath.Join(dir, "discovery-args")
+			program := filepath.Join(dir, tc.binary)
+			fixture := acptest.Probe(`"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}`, `"result":{"sessionId":"probe","modes":{"currentModeId":"default","availableModes":`+tc.available+`}}`)
+			fixture = strings.Replace(fixture, `[ "$*" = acp ]`, "printf '%s\\n' \"$*\" > '"+argsLog+"'", 1)
+			if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			// When Dex discovers models and modes for the provider.
+			catalog := newCatalog(false, "")
+			t.Cleanup(func() { _ = catalog.Close() })
+			const provider = "probe-provider"
+			op, err := catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: provider, API: "acp", Command: program, Args: "acp"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failures, err := op.Wait(t.Context()); err != nil || len(failures) != 0 {
+				t.Fatalf("discovery: %v, %v", failures, err)
+			}
+
+			// Then discovery exposes the expected modes and never passes --dangerously-skip-permissions.
+			if got := catalog.ACPModes(provider); !slices.Equal(got, tc.want) {
+				t.Fatalf("discovered modes = %+v; want %+v", got, tc.want)
+			}
+			args, err := os.ReadFile(argsLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(args), "--dangerously-skip-permissions") {
+				t.Fatalf("discovery unexpectedly passed --dangerously-skip-permissions: %q", string(args))
+			}
+		})
+	}
+}

@@ -177,9 +177,15 @@ thinking level does not block the prompt.
 Use **Set ACP mode** to select a mode that the CLI lists. Before the Owner
 chooses a mode, Dex selects the CLI's `auto` mode, or falls back to
 `bypassPermissions` or `bypass`. If the CLI lists none of these modes, Dex
-leaves the mode unchanged. **Bypass modes can skip the CLI's permission
-prompts.** To require the CLI's usual prompts, select its prompting mode. Dex
-MCP tool approvals still apply.
+leaves the mode unchanged. For `agy`, Dex adds a `Full access` (`full-access`)
+mode when the CLI does not already list it, and selects `Full access` by
+default. In `Full access`, Dex starts the `agy` turn with
+`--dangerously-skip-permissions` and skips `session/set_mode`. Model discovery
+never adds `--dangerously-skip-permissions`. Switching between `Full access` and
+a CLI-reported mode starts the next turn in a new `agy` process with the updated
+startup flags and resumes the same CLI session. **Bypass modes can skip the
+CLI's permission prompts.** To require the CLI's usual prompts, select its
+prompting mode. Dex MCP tool approvals still apply.
 
 A new provider, host, project, or context boundary can start a new CLI
 session. Dex sends up to 64 KiB of earlier context with the next message.
