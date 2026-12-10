@@ -297,6 +297,7 @@ func (s *Store) readIdentity() (*age.X25519Identity, error) {
 
 // createIdentity writes through a temp file and a rename, so a crash never leaves a partial key.
 func (s *Store) createIdentity() (*age.X25519Identity, error) {
+	//nolint:staticcheck // SA1019: identity.txt and existing vaults use X25519. A hybrid post-quantum key needs a separate migration.
 	identity, err := age.GenerateX25519Identity()
 	if err != nil {
 		return nil, err
