@@ -131,8 +131,8 @@ func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
 	id := strconv.FormatInt(session.Id, 10)
 	row := "id:desktop-sidebar >> id:sidebar-session-" + id
 
-	// Then the Session is listed under the Bot in Desktop, and also in the Pad/Mobile left drawer.
-	app.WaitFor(row, 15*time.Second)
+	// Then the Session is listed under the Bot in Desktop with its state, and also in the Pad/Mobile left drawer.
+	app.WaitFor(row+" >> text:Needs you", 15*time.Second)
 	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true})
 	app.Resize(800, 760)
 	app.WaitFor("id:pad-rail", 10*time.Second)
@@ -166,7 +166,7 @@ func TestUserSeesHeaderRunningPillWhileDesktopSidebarIsOpen(t *testing.T) {
 	// When the wide Desktop sidebar is open, both the sidebar Session row and the Chat header running pill appear.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	app.WaitFor("id:desktop-sidebar >> id:sidebar-session-"+id, 15*time.Second)
+	app.WaitFor("id:desktop-sidebar >> id:sidebar-session-"+id+" >> text:Running", 15*time.Second)
 	app.WaitFor("id:open-sessions >> text:1 running", 15*time.Second)
 }
 

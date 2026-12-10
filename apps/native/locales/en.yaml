@@ -140,6 +140,12 @@ unarchiveSession: Unarchive session
 archived: Archived
 idle: Idle
 stalled: Stalled
+sessionNeedsYou: Needs you
+sessionRunning: Running
+sessionQueued: Queued
+sessionOffline: Offline
+sessionDone: Done
+sessionFailed: Failed
 noForkHistory: This session has no committed history to fork.
 artifacts: Artifacts
 sessionArtifacts: Session artifacts
