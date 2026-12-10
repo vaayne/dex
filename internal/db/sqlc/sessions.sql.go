@@ -655,16 +655,6 @@ func (q *Queries) PendingCount(ctx context.Context, sessionID int64) (int64, err
 	return column_1, err
 }
 
-const requestParentInputStop = `-- name: RequestParentInputStop :exec
-UPDATE submissions SET stop_requested = 1
-WHERE session_id = ? AND status = 'pending' AND parent_request_id IS NOT NULL
-`
-
-func (q *Queries) RequestParentInputStop(ctx context.Context, sessionID int64) error {
-	_, err := q.db.ExecContext(ctx, requestParentInputStop, sessionID)
-	return err
-}
-
 const searchTurns = `-- name: SearchTurns :many
 SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.answer, s.created_at
 FROM submissions s

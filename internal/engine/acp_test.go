@@ -231,7 +231,7 @@ func TestUserStartsAndResumesAcpV1WithStreamedTextAndThinking(t *testing.T) {
 		// The tool card keeps the initial title and input when the CLI updates its status.
 		response.finish(failure)
 		items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
-		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "ACP: Inspect project" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
+		if len(items) != 1 || items[0].Kind != "tool" || items[0].Name != "Inspect project" || items[0].CLIKind != "read" || items[0].Status != "done" || items[0].Output != "Project inspected" || items[0].Args["path"] != "note.txt" {
 			t.Fatalf("turn %d: tool cards=%+v", i+1, items)
 		}
 	}
@@ -246,6 +246,10 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 			Input:    map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Child work"}},
 			location: &acpToolLocation{Path: "note.txt", Line: 2}},
 		{ID: "legacy", Name: "mcp__dex__session_new", Title: "dex: session_new"},
+		{ID: "agy", Title: "MCP Tool call_tool", Kind: "execute", Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
+			"Arguments": map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Agy work"}}}},
+		{ID: "agy-other", Title: "MCP Tool session_new", Input: map[string]any{"ServerName": "notes", "ToolName": "session_new"}},
+		{ID: "bash-input", Name: "Bash", Title: "Run", Input: map[string]any{"ServerName": "dex", "ToolName": "session_new"}},
 		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
 		{ID: "bash", Name: "Bash", Title: "mcp__dex__session_new"},
 	} {
@@ -254,17 +258,35 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 		response.tool(1, AcpToolUpdate{ID: update.ID, Status: "completed", Output: new(`{"id":"7"}`)})
 	}
 	response.finish("")
-	// Then only the Dex call gets the name that the Web shows as a child card.
+	// Then each Dex call looks like a native call. Other calls keep the CLI title and get a CLI kind.
 	items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
 	var names []string
 	for _, item := range items {
-		names = append(names, item.Name)
+		names = append(names, item.Name+"|"+item.CLIKind)
 	}
-	if want := []string{"session_new", "session_new", "ACP: notes: session_new", "ACP: mcp__dex__session_new"}; !slices.Equal(names, want) {
+	if want := []string{"session_new|", "session_new|", "session_new|", "MCP Tool session_new|other", "Run|other", "notes: session_new|other", "mcp__dex__session_new|other"}; !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
 	}
-	if args := items[0].Args; len(args) != 4 || args["message"] != "Child work" || args["kind"] != "execute" || args["path"] != "note.txt" || args["line"] != int64(2) {
+	if args := items[0].Args; len(args) != 1 || args["message"] != "Child work" {
 		t.Fatalf("unexpected tool card arguments: %+v", args)
+	}
+	if args := items[2].Args; len(args) != 1 || args["message"] != "Agy work" {
+		t.Fatalf("unexpected Antigravity tool card arguments: %+v", args)
+	}
+}
+
+func TestUserDoesNotSeeHiddenArgumentsOfADexToolThatACLICalls(t *testing.T) {
+	t.Parallel()
+	// Given a CLI call to a Dex tool whose arguments are hidden in native calls.
+	response := newAcpResponse(nil)
+	response.tool(1, AcpToolUpdate{ID: "channel", Name: "mcp__dex__call_tool", Status: "completed",
+		Input: map[string]any{"name": "channel_update", "arguments": map[string]any{"token": "secret"}}})
+	response.finish("")
+	hide := func(name string) bool { return name == "channel_update" }
+	// Then the card names the tool and shows no arguments.
+	items := (projection{hideToolArguments: hide}).assistantItems(response.msg, "answer", nil, nil, false, true)
+	if len(items) != 1 || items[0].Name != "channel_update" || items[0].Args != nil {
+		t.Fatalf("hidden arguments shown: %+v", items)
 	}
 }
 
@@ -298,8 +320,8 @@ func TestUserSeesCliErrorAfterAcpV1PromptError(t *testing.T) {
 	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "rpc-error", AcpStream{
 		OnTool: func(update AcpToolUpdate) { tools = append(tools, update) },
 	})
-	// Then Dex warns that the prompt may have changed the project.
-	if answer != "" || failure != acpPromptError || len(tools) != 1 || tools[0].ID != "inspect" {
+	// Then Dex warns that the prompt may have changed the project and includes the CLI error detail.
+	if answer != "" || !strings.HasPrefix(failure, acpPromptError) || !strings.Contains(failure, "private execution detail") || len(tools) != 1 || tools[0].ID != "inspect" {
 		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
 	}
 }
@@ -344,7 +366,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 			// When the owner sends one message.
 			answer, failure := runACPFixtureStream(ctx, a, &binding, tc.prompt, AcpStream{})
 			// Then an idle snapshot or a response on its own cannot confirm success.
-			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) || strings.Contains(failure, "private") {
+			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) {
 				t.Fatalf("answer=%q, failure=%q; want answer=%q, failure containing %q", answer, failure, tc.answer, tc.failure)
 			}
 			if tc.prompt == "max-tokens" || tc.prompt == "null-stop" {
@@ -555,14 +577,14 @@ func TestUserGetsAnAcpIdleFailureWhenCliStdinIsBlocked(t *testing.T) {
 	}
 }
 
-func TestAcpPromptDeniesPermission(t *testing.T) {
+func TestAcpPromptDeclinesPermissionAndContinues(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that checks Dex's permission response.
 	a, binding := newACPFixture(t)
-	// When the CLI requests approval mid-turn.
+	// When the CLI requests approval mid-turn and no Owner can answer.
 	answer, failure := runACPFixture(t, a, &binding, "permission")
-	// Then Dex sends cancelled and does not return a partial answer as success.
-	if answer != "" || !strings.Contains(failure, "Dex denied") {
+	// Then Dex declines this tool call, and the CLI finishes the turn.
+	if answer != "fixture answer" || failure != "" {
 		t.Fatalf("answer=%q, failure=%q", answer, failure)
 	}
 	if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled")); err != nil {
@@ -573,34 +595,25 @@ func TestAcpPromptDeniesPermission(t *testing.T) {
 func TestUserControlsAcpOneTimePermissions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		prompt   string
-		enabled  bool
-		approved bool
+		name    string
+		prompt  string
+		enabled bool
+		option  string
 	}{
-		{name: "off", prompt: "allow-once"},
-		{name: "on", prompt: "allow-once", enabled: true, approved: true},
-		{name: "no one-time option", prompt: "no-allow-once", enabled: true},
+		{name: "off", prompt: "allow-once", option: "decline"},
+		{name: "on", prompt: "allow-once", enabled: true, option: "first-grant"},
+		{name: "no one-time option", prompt: "no-allow-once", enabled: true, option: "decline"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			a, binding := newACPFixture(t)
 			binding.AutoApprove = tc.enabled
 			answer, failure := runACPFixture(t, a, &binding, tc.prompt)
-			if tc.approved {
-				if answer != "fixture answer" || failure != "" {
-					t.Fatalf("answer=%q, failure=%q", answer, failure)
-				}
-				if _, err := os.Stat(filepath.Join(binding.Cwd, "approved")); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				if answer != "" || !strings.Contains(failure, "Dex denied") {
-					t.Fatalf("answer=%q, failure=%q", answer, failure)
-				}
-				if _, err := os.Stat(filepath.Join(binding.Cwd, "cancelled-next")); err != nil {
-					t.Fatal(err)
-				}
+			if answer != "fixture answer" || failure != "" {
+				t.Fatalf("answer=%q, failure=%q", answer, failure)
+			}
+			if _, err := os.Stat(filepath.Join(binding.Cwd, tc.option)); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

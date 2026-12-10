@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -38,8 +37,8 @@ func acpInteractionFixture(version int) string {
         child-approval)
           reply '{"jsonrpc":"2.0","id":"child-permission","method":"session/request_permission","params":{"sessionId":"'"$session"'",`+permission+`,"options":[{"optionId":"grant","name":"Allow read","kind":"allow_once"}]}}'
           IFS= read -r result
-          case "$result" in *'"id":"child-permission"'*'"outcome":"cancelled"'*) ;; *) exit 1 ;; esac
-          printf '%s\n' cancelled > child-refused ;;
+          case "$result" in *'"id":"child-permission"'*'"optionId":"grant"'*) ;; *) exit 1 ;; esac
+          printf '%s\n' granted > child-granted ;;
         interaction-*)
           case "$text" in
             interaction-large-write)
@@ -204,7 +203,7 @@ func TestUserSeesAcpWriteTargetWithoutLargeFileContent(t *testing.T) {
 	d.watch(t, id).until(t, "the CLI received both approvals and the targetless request was cancelled", answered("new: interaction-large-write"))
 }
 
-func TestUserDoesNotGetAcpInteractionFromAChild(t *testing.T) {
+func TestUserApprovesAcpInteractionInTheChild(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	registerAcpFixtureCLI(t, d, "permission-cli", acpInteractionFixture(2))
@@ -215,15 +214,18 @@ func TestUserDoesNotGetAcpInteractionFromAChild(t *testing.T) {
 	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{
 		"title": "ACP child", "message": "child-approval", "provider": acpProviderID, "modelId": "default", "cwd": project,
 	}), &child)
-	waitTaskFile(t, filepath.Join(project, "child-refused"))
-	id, err := strconv.ParseInt(child.ID, 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := child.conversation(t)
+	pending := waitAcpInteraction(t, d, id, true)
+	w := d.watch(t, parent)
+	w.until(t, "child needs attention", func(tr *transcript) bool { return tr.children[id] == "attention" })
+	answer := map[string]string{"interactionId": pending.ID, "action": "select", "optionId": "grant"}
+	d.must(t, http.MethodPost, sessionPath(parent, "acp-interaction"), answer, nil, http.StatusConflict)
+	d.must(t, http.MethodPost, sessionPath(id, "acp-interaction"), answer, nil)
+	waitTaskFile(t, filepath.Join(project, "child-granted"))
 	waitAcpInteraction(t, d, id, false)
-	d.must(t, http.MethodPost, sessionPath(id, "acp-interaction"), map[string]string{
-		"interactionId": "not-active", "action": "select", "optionId": "grant",
-	}, nil, http.StatusForbidden)
+	w.until(t, "child no longer needs attention", func(tr *transcript) bool {
+		return tr.children[id] == "running" || tr.children[id] == "idle"
+	})
 }
 
 func TestUserSeesAcpInteractionDismissedByStopCancellationOrEOF(t *testing.T) {

@@ -155,11 +155,11 @@ func TestUserContinuesAnAcpChildWithItsAPIToolScope(t *testing.T) {
 	w.until(t, "short context needs no compaction", compaction("nothing"))
 	d.must(t, http.MethodPost, sessionPath(id, "continue"), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
 
-	// Then the API model gets the child rules and tools, without top-level tools.
+	// Then the API model gets ordinary Session tools and the child report tool.
 	request := awaitAcpTestAPI(t, requests)
 	if !strings.Contains(request, "This is a child session.") || !strings.Contains(request, `"name":"session_report"`) ||
-		strings.Contains(request, `"name":"session_new"`) || strings.Contains(request, `"name":"automation_list"`) {
-		t.Fatalf("Continue did not restore the child tool scope: %.4000s", request)
+		!strings.Contains(request, `"name":"session_new"`) || strings.Contains(request, `"name":"automation_list"`) {
+		t.Fatalf("Continue scope: child rules=%t, report=%t, new=%t, automation=%t", strings.Contains(request, "This is a child session."), strings.Contains(request, `"name":"session_report"`), strings.Contains(request, `"name":"session_new"`), strings.Contains(request, `"name":"automation_list"`))
 	}
 	w.until(t, "continued child reply", answered("API reply"))
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
 )
 
 func TestUserFinalBoundaryBatch(t *testing.T) {
@@ -100,7 +99,7 @@ func TestUserFinalBoundaryBatch(t *testing.T) {
 	}
 }
 
-func TestUserMixedParentStopDuringMaintenance(t *testing.T) {
+func TestUserParentStopDuringMaintenanceKeepsChildInput(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	parent, source := taskParent(t, r)
@@ -125,28 +124,17 @@ func TestUserMixedParentStopDuringMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.service.ReleaseMaintenance(context.Background()) })
-	err = r.service.CancelSession(t.Context(), "bot", parent)
-	if !errors.Is(err, engine.ErrMaintenance) {
-		t.Fatalf("expected an explicit maintenance error: %v", err)
+	if err := r.service.CancelSession(t.Context(), "bot", parent); err != nil {
+		t.Fatalf("stop parent during maintenance: %v", err)
 	}
-	for _, id := range []string{source.SourceRequestID, turnID(call.Key), "queued-user"} {
+	if got := receipt(t, r, source.SourceRequestID); got.Reason.String != "stopped" {
+		t.Fatalf("parent input was not stopped: %+v", got)
+	}
+	for _, id := range []string{turnID(call.Key), "queued-user"} {
 		if got := receipt(t, r, id); got.Status != "pending" {
-			t.Fatalf("failed Stop committed partial control changes: %+v", got)
+			t.Fatalf("parent stop changed child input: %+v", got)
 		}
 	}
-	if err := r.service.ReleaseMaintenance(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.CancelSession(t.Context(), "bot", parent); err != nil {
-		t.Fatal(err)
-	}
-	if got := receipt(t, r, turnID(call.Key)); got.Reason.String != "stopped" {
-		t.Fatalf("retry did not stop parent input: %+v", got)
-	}
-	if got := receipt(t, r, "queued-user"); got.Status != "pending" {
-		t.Fatalf("retry withdrew user input: %+v", got)
-	}
-	t.Log("ErrMaintenance rolls back Stop; an explicit retry after release stops only parent input")
 }
 
 func TestUserInputAfterStopSnapshotSurvives(t *testing.T) {

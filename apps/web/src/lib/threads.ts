@@ -1,5 +1,5 @@
 import type { ChildEvent, Item, SessionResultItem, ToolItem } from "../api/generated/types.gen";
-import { arg } from "./tools";
+import { arg, dexTool } from "./tools";
 
 /** A child session. A missing botId means the bot of the open page. */
 export type ThreadRef = { sessionId: number; botId?: string };
@@ -34,9 +34,10 @@ function parse(output: string): SessionResult {
 
 /** The thread entry of a tool call, or undefined for any other tool. */
 export function threadCall(tool: ToolItem): ThreadCall | undefined {
-  const send = tool.name === "session_send";
+  const name = dexTool(tool) ?? "";
+  const send = name === "session_send";
 
-  if (!send && !creates.includes(tool.name)) return undefined;
+  if (!send && !creates.includes(name)) return undefined;
 
   const done: SessionResult = tool.status === "done" ? parse(tool.output) : {};
   // session_new returns the new ID. session_send already holds the ID of its child in args.

@@ -141,17 +141,12 @@ func (s *Service) botArchived(botID string) {
 	}
 }
 
-// ToolBotCaller checks the source of a bot tool call. A child session has a Session key, so the stored
-// parent decides, not the key: a conversation with a parent never uses a bot tool. Reading needs
-// Main, a Session, or an automation session. Changing a bot also needs a person's input in the conversation: a task result, an
-// automation run, or a dream cannot change a bot, as with routine tools.
+// ToolBotCaller checks the source of a bot tool call. Reading needs Main, a Web Session,
+// or an automation session. Changing a bot also needs an Owner input in that conversation.
 func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, change bool) error {
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
 		return err
-	}
-	if conv.ParentID.Valid {
-		return fmt.Errorf("%w: a child session cannot use bot tools", errBotCaller)
 	}
 	if !change {
 		if !Writable(conv.ChannelKey) && !strings.HasPrefix(conv.ChannelKey, "automation:") {

@@ -31,8 +31,11 @@ type Item struct {
 	ReportKind     string       `json:"reportKind,omitempty"`
 	Title          string       `json:"title,omitempty"`
 	// Alert marks a legacy Task alert on Main.
-	Alert      bool           `json:"alert,omitzero"`
-	Name       string         `json:"name,omitempty"`
+	Alert bool   `json:"alert,omitzero"`
+	Name  string `json:"name,omitempty"`
+	// CLIKind is the ACP kind of a tool that a CLI runs itself. A Dex tool has none, also when a
+	// CLI calls it, so clients can treat Name as a Dex tool name only when CLIKind is empty.
+	CLIKind    string         `json:"cliKind,omitempty"`
 	Args       map[string]any `json:"args,omitempty"`
 	Output     string         `json:"output,omitempty"`
 	Status     string         `json:"status,omitempty"`
@@ -509,42 +512,7 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 			item.ID = b.ID
 			item.Name = b.Name
 			if m.API == "acp" && b.Namespace == acpToolNamespace {
-				// A CLI can put any text in the title. Only the tool name identifies a Dex tool.
-				if name, _ := b.Arguments["name"].(string); strings.HasPrefix(name, acpDexToolPrefix) {
-					item.Name = strings.TrimPrefix(name, acpDexToolPrefix)
-				}
-				item.Status = "error"
-				switch b.Arguments["status"] {
-				case "completed":
-					item.Status = "done"
-				case "failed":
-				default:
-					if !committed {
-						item.Status = "running"
-					} else if b.Arguments["kind"] == "plan" {
-						item.Status = "done"
-					}
-				}
-				item.Output, _ = b.Arguments["output"].(string)
-				switch input := b.Arguments["input"].(type) {
-				case map[string]any:
-					if inner, _ := input["name"].(string); item.Name == "call_tool" && inner != "" {
-						item.Name = inner
-						input, _ = input["arguments"].(map[string]any)
-					}
-					item.Args = maps.Clone(input)
-				case nil:
-				default:
-					item.Args = map[string]any{"input": input}
-				}
-				for _, key := range []string{"kind", "path", "line"} {
-					if value, ok := b.Arguments[key]; ok {
-						if item.Args == nil {
-							item.Args = map[string]any{}
-						}
-						item.Args[key] = value
-					}
-				}
+				p.acpToolItem(&item, b.Arguments, committed)
 				break
 			}
 			// The review page has validated data. Model-supplied settings arguments can contain secrets.
@@ -610,7 +578,7 @@ func brief(items []Item) []Item {
 	for i := range items {
 		item := &items[i]
 		switch {
-		case item.Kind == "tool" && item.Status == "done" && len(item.Output) > detailLimit && !slices.Contains(sessionCalls, item.Name):
+		case item.Kind == "tool" && item.Status == "done" && len(item.Output) > detailLimit && (item.CLIKind != "" || !slices.Contains(sessionCalls, item.Name)):
 			item.Output, item.Truncated = "", true
 		case item.Kind == "thinking" && item.EntryID != 0 && len(item.Text) > detailLimit:
 			line, _, _ := strings.Cut(item.Text, "\n")
@@ -659,4 +627,48 @@ func diff(old, next []Item) ([]Event, bool) {
 		out = append(out, Event{Type: "item", Item: new(item)})
 	}
 	return out, true
+}
+
+// acpToolItem shows a CLI tool call. A call to a Dex tool looks the same as a native call: it
+// has the Dex name and arguments. Other calls keep the CLI title and get the CLI kind.
+func (p projection) acpToolItem(item *Item, call ai.JsonObject, committed bool) {
+	kind, _ := call["kind"].(string)
+	item.Status = "error"
+	switch call["status"] {
+	case "completed":
+		item.Status = "done"
+	case "failed":
+	default:
+		if !committed {
+			item.Status = "running"
+		} else if kind == "plan" {
+			item.Status = "done"
+		}
+	}
+	item.Output, _ = call["output"].(string)
+	name, _ := call["name"].(string)
+	if tool, args, ok := acpDexTool(name, call["input"]); ok {
+		item.Name = tool
+		if p.hideToolArguments == nil || !p.hideToolArguments(tool) {
+			item.Args = maps.Clone(args)
+		}
+		return
+	}
+	title, _ := call["title"].(string)
+	item.Name, item.CLIKind = cmp.Or(title, name, kind, "tool"), cmp.Or(kind, "other")
+	switch input := call["input"].(type) {
+	case map[string]any:
+		item.Args = maps.Clone(input)
+	case nil:
+	default:
+		item.Args = map[string]any{"input": input}
+	}
+	for _, key := range []string{"path", "line"} {
+		if value, ok := call[key]; ok {
+			if item.Args == nil {
+				item.Args = map[string]any{}
+			}
+			item.Args[key] = value
+		}
+	}
 }

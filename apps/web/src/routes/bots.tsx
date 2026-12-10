@@ -10,7 +10,6 @@ import { FramedPage, Panel, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
 import { boardAttentionOptions, botStatus } from "../lib/board-attention";
 import { playHaptic } from "../lib/native-host";
-import { cn } from "../lib/utils";
 
 export function BotsPage() {
   const { openSearch } = useContext(ShellContext);
@@ -61,19 +60,21 @@ export function BotsPage() {
                     <BotAvatar bot={bot} className="size-9 shrink-0 text-sm" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{bot.name}</span>
-                      {status ? (
+                      {status === "needs" ? (
                         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "size-1.5 rounded-full",
-                              status === "needs" ? "bg-orange" : "bg-primary",
-                            )}
-                          />
-                          {status === "needs" ? "Needs attention" : "Working"}
+                          <span aria-hidden className="size-1.5 rounded-full bg-orange" />
+                          Needs attention
                         </span>
                       ) : null}
                     </span>
+                    {status === "working" ? (
+                      <span
+                        role="img"
+                        aria-label="Working"
+                        title="Working"
+                        className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
+                      />
+                    ) : null}
                     <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
                   </Link>
                 </li>

@@ -48,8 +48,6 @@ type Session struct {
 	Writable bool
 	// ParentID is the session that created this child session. It is zero for any other session.
 	ParentID int64
-	// StoppedByParent is set by List: Stop on the parent would act on this child.
-	StoppedByParent bool
 	// BotID and BotName name the bot of the session. Only a child session in another bot than
 	// the bot that was asked for has them: the list of a parent shows it.
 	BotID, BotName string
@@ -684,24 +682,12 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			return nil, err
 		}
 	}
-	stopped, err := s.q.ListChildrenStoppedByParent(ctx, botID)
-	if err != nil {
-		return nil, err
-	}
-	stoppedByParent := make(map[int64]bool, len(stopped))
-	for _, id := range stopped {
-		reached, err := s.childStoppedByParent(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		stoppedByParent[id] = reached
-	}
 	sessions := make([]Session, len(rows))
 	for i, r := range rows {
 		sessions[i] = Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID], StoppedByParent: stoppedByParent[r.ID],
+			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID],
 		}
 		if r.BotID != botID {
 			sessions[i].BotID, sessions[i].BotName = r.BotID, r.BotName
@@ -717,47 +703,6 @@ func otherBot(botID string, id, name sql.NullString) (string, string) {
 		return "", ""
 	}
 	return id.String, name.String
-}
-
-// childStoppedByParent refines the SQL candidate for a child with mixed pending input. The native
-// queue belongs to the bot of the child, which can differ from the bot that lists it.
-func (s *Service) childStoppedByParent(ctx context.Context, id int64) (bool, error) {
-	pending, err := s.q.ListChildPending(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	user := false
-	parent := false
-	for _, p := range pending {
-		user = user || !p.FromParent
-		parent = parent || p.FromParent
-	}
-	if !parent || !user {
-		return parent, nil
-	}
-	c, err := s.q.GetSession(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	if !c.ExecutionID.Valid {
-		return true, nil
-	}
-	for _, p := range pending {
-		if !p.FromParent {
-			continue
-		}
-		outcome, err := s.engine.PeekWithdrawal(ctx, engine.Ref{BotID: c.BotID, ID: c.ExecutionID.Int64}, p.ID)
-		if errors.Is(err, engine.ErrNotFound) || errors.Is(err, engine.ErrModelsPending) || errors.Is(err, engine.ErrMaintenance) {
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if outcome != engine.Placed {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // Get returns session id of botID, or ErrNotFound.
@@ -874,7 +819,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
 	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
-	steerAcp := input.ACP && input.WhenBusy == "steer" && !conv.ParentID.Valid && p.Origin == "web" && p.Kind == "message" &&
+	steerAcp := input.ACP && input.WhenBusy == "steer" && p.Origin == "web" && p.Kind == "message" &&
 		len(attachments) == 0 && !strings.HasPrefix(p.Content, "/")
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"

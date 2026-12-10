@@ -76,15 +76,14 @@ func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) 
 	return conv, source, err
 }
 
-// sessionParent returns the conversation of a caller that may manage child sessions. A child and
-// a dream cannot, whatever tools they have.
+// sessionParent returns the caller that owns its direct child sessions. Dreams cannot delegate.
 func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
 		return conv, err
 	}
-	if conv.ParentID.Valid || strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return conv, fmt.Errorf("%w: only a conversation without a parent manages child sessions", errSessionInvalid)
+	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
+		return conv, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid)
 	}
 	return conv, nil
 }

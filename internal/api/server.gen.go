@@ -141,6 +141,7 @@ func (e BoundaryItemStatus) Valid() bool {
 
 // Defines values for ChildEventState.
 const (
+	ChildEventStateAttention   ChildEventState = "attention"
 	ChildEventStateIdle        ChildEventState = "idle"
 	ChildEventStateRunning     ChildEventState = "running"
 	ChildEventStateUnavailable ChildEventState = "unavailable"
@@ -150,6 +151,8 @@ const (
 // Valid indicates whether the value is a known member of the ChildEventState enum.
 func (e ChildEventState) Valid() bool {
 	switch e {
+	case ChildEventStateAttention:
+		return true
 	case ChildEventStateIdle:
 		return true
 	case ChildEventStateRunning:
@@ -2482,10 +2485,7 @@ type Session struct {
 
 	// Settings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
 	Settings SessionSettings `json:"settings"`
-
-	// StoppedWithParent True when a cascading Stop on the parent would act on this child. Web Stop on Main does not cascade. Only the session list sets it.
-	StoppedWithParent *bool  `json:"stoppedWithParent,omitempty"`
-	Title             string `json:"title"`
+	Title    string          `json:"title"`
 
 	// ToolStartedAt The earliest start of a tool that runs now. Only the session list sets it, and only while the session is busy and runs a tool.
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
@@ -3131,9 +3131,12 @@ type TimelineNotification struct {
 
 // ToolItem defines model for ToolItem.
 type ToolItem struct {
-	Args       map[string]interface{} `json:"args"`
-	DurationMs *int64                 `json:"durationMs,omitempty"`
-	EntryId    *int64                 `json:"entryId,omitempty"`
+	Args map[string]interface{} `json:"args"`
+
+	// CliKind The ACP kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
+	CliKind    *string `json:"cliKind,omitempty"`
+	DurationMs *int64  `json:"durationMs,omitempty"`
+	EntryId    *int64  `json:"entryId,omitempty"`
 
 	// Id The tool call ID.
 	Id     string       `json:"id"`
