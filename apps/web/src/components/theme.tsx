@@ -6,16 +6,24 @@ import { isEmbeddedNativeWeb, postNativeHost } from "../lib/native-host";
 // This browser preference is independent of dex settings. `system` follows the OS until a choice is made.
 const key = "dex-theme";
 const listeners = new Set<() => void>();
-const system = () => matchMedia("(prefers-color-scheme: dark)");
+const system = () => globalThis.matchMedia?.("(prefers-color-scheme: dark)");
 type ThemeChoice = "light" | "dark" | "system";
 
 function choice(): ThemeChoice {
-  const saved = localStorage.getItem(key);
+  const saved = globalThis.localStorage?.getItem(key);
   return saved === "light" || saved === "dark" || saved === "system" ? saved : "system";
 }
 
 function isDarkFor(next: ThemeChoice) {
-  return next === "dark" || (next === "system" && system().matches);
+  return next === "dark" || (next === "system" && Boolean(system()?.matches));
+}
+
+export function useResolvedDark() {
+  return useSyncExternalStore(
+    subscribe,
+    () => isDarkFor(choice()),
+    () => false,
+  );
 }
 
 function applyColors(dark: boolean) {
@@ -76,6 +84,7 @@ export function useSystemTheme(shellReady: boolean) {
   }, [shellReady]);
   useEffect(() => {
     const media = system();
+    if (!media) return;
     const follow = () => {
       if (choice() === "system") apply(media.matches);
     };

@@ -45,6 +45,7 @@ import {
   takeMainSessionDraft,
 } from "../lib/session-draft";
 import { playHaptic } from "../lib/native-host";
+import { useChatWidth } from "../lib/chat-width";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
@@ -285,6 +286,7 @@ function Session({
   main?: boolean;
 }) {
   const botId = useBotId();
+  const chatWidth = useChatWidth();
 
   const { session, state, setState, queued, setQueued, connection, streamError, reconnect } =
     useSessionStream(sessionId);
@@ -924,7 +926,10 @@ function Session({
   );
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <section
+      data-chat-width={chatWidth}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+    >
       {readOnly && session.data ? (
         <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
           <SessionActivity sessionId={session.data.id} writable={false} />
@@ -949,7 +954,12 @@ function Session({
               }}
             >
               {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
-              <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col justify-end gap-3 py-8">
+              <div
+                className={cn(
+                  "mx-auto flex min-h-full w-full flex-col justify-end gap-3 py-8",
+                  chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
+                )}
+              >
                 {transcript}
               </div>
             </div>
@@ -960,7 +970,12 @@ function Session({
                   blank && "flex min-h-0 flex-1 items-center",
                 )}
               >
-                <div className="relative mx-auto w-full max-w-[760px]">
+                <div
+                  className={cn(
+                    "relative mx-auto w-full",
+                    chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
+                  )}
+                >
                   {blank ? (
                     <div className="mb-4 px-2">
                       <BotAvatar bot={settings.bot} className="mb-3 size-12 rounded-2xl text-xl" />

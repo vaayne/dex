@@ -56,11 +56,13 @@ const components: Components = {
   },
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto rounded-md border border-border">
-      <table className="w-full text-left text-sm">{children}</table>
+      <table className="w-full text-left text-sm break-normal [overflow-wrap:normal]">{children}</table>
     </div>
   ),
   th: ({ children }) => (
-    <th className="border-b border-border bg-muted/50 px-2.5 py-1.5 font-medium">{children}</th>
+    <th className="border-b border-border bg-muted/50 px-2.5 py-1.5 font-medium whitespace-nowrap">
+      {children}
+    </th>
   ),
   td: ({ children }) => <td className="border-b border-border px-2.5 py-1.5 align-top">{children}</td>,
 };

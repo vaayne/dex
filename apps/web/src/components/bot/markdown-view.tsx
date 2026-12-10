@@ -11,6 +11,7 @@ import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { GenUIMarkdownBlock } from "./genui-view";
+import { MermaidBlock } from "./mermaid-view";
 
 const MarkdownState = createContext({
   streaming: false,
@@ -108,16 +109,18 @@ const markdown: Components = {
 
     return (
       <div className="my-2.5 overflow-x-auto rounded-md shadow-card" tabIndex={clipped ? -1 : undefined}>
-        <table className="w-full text-left text-sm leading-normal">{children}</table>
+        <table className="w-full text-left text-sm leading-normal break-normal [overflow-wrap:normal]">
+          {children}
+        </table>
       </div>
     );
   },
   th: ({ children }) => (
-    <th className="border-b border-border bg-muted px-3 py-1.5 font-medium">{children}</th>
+    <th className="border-b border-border bg-muted px-3 py-1.5 font-medium whitespace-nowrap">{children}</th>
   ),
   td: ({ children }) => <td className="border-b border-border px-3 py-1.5 align-top">{children}</td>,
   pre: function MarkdownPre({ node }) {
-    const { streaming, allowGenUI } = useContext(MarkdownState);
+    const { streaming, clipped, allowGenUI } = useContext(MarkdownState);
     const code = node?.children[0];
 
     if (code?.type !== "element" || code.tagName !== "code") return null;
@@ -131,6 +134,10 @@ const markdown: Components = {
 
     if (language === "spec" && allowGenUI) {
       return <GenUIMarkdownBlock text={body} streaming={streaming} />;
+    }
+
+    if (language?.toLowerCase() === "mermaid") {
+      return <MermaidBlock text={body} streaming={streaming} clipped={clipped} />;
     }
 
     return <CodeBlock text={body} language={language} />;
@@ -334,7 +341,7 @@ export const Markdown = memo(function Markdown({
   return (
     <div
       className={cn(
-        "max-w-[680px] text-sm leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "max-w-[var(--dex-chat-prose-max,680px)] text-sm leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         compact ? "text-muted-foreground [&_p]:my-1.5" : "text-foreground",
         user && "[&_p]:whitespace-pre-line",
       )}

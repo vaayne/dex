@@ -129,10 +129,12 @@ sets the order of the shell and workspace changes.
   every platform and layout tier),
   Artifacts (`FolderOpen`, a popover listing the current session's artifacts
   with an All artifacts link opening `/b/$botId/artifacts` in a master-detail
-  preview layout on desktop and drill-down list on mobile), Automations
-  (`CalendarClock`), and Bot settings (`Settings`). Put the model and thinking controls beside attachments in the
-  composer. Use the same Web transcript and composer in the browser and the
-  canvas.
+  preview layout on desktop and drill-down list on mobile), a wide-screen-only
+  Reading width toggle (`UnfoldHorizontal` / `FoldHorizontal`, switching the
+  chat column between centered `760px` and wide `1280px` max width on desktop),
+  Automations (`CalendarClock`), and Bot settings (`Settings`). Put the model
+  and thinking controls beside attachments in the composer. Use the same Web
+  transcript and composer in the browser and the canvas.
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
   `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,
   macOS, iOS, iPadOS, and Android), open Settings directly at General with

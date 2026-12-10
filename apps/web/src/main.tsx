@@ -34,6 +34,7 @@ import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
+import { applySavedChatWidth } from "./lib/chat-width";
 import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
 import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
@@ -382,8 +383,10 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// The theme class is set before the first paint, so a dark page does not flash light.
+// The theme class and reading width are set before the first paint, so the page does not flash.
 applySavedTheme();
+
+applySavedChatWidth();
 
 applyNativeShellClass();
 

@@ -107,6 +107,7 @@ func root(cx *core.Scope) core.Node {
 	var activeClient *workspaceClient
 	host := workspaceHost{target: initial, status: startNativeStatus()}
 	appearance, setAppearance := nativeAppearance(cx)
+	chatWidth, setChatWidth := nativeChatWidth(cx)
 	var shell *workspaceShell
 	var toggleSidebar, toggleQuickAsk func()
 	var shellBack func() bool
@@ -705,6 +706,7 @@ func root(cx *core.Scope) core.Node {
 							s := &workspaceShell{createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
 								search: core.NewSignal(view, false), switcherOpen: switcherOpen, switchWorkspace: openSettings,
 								quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
+								chatWidth: chatWidth, setChatWidth: setChatWidth,
 								paneFailed: func() {
 									if !active() {
 										return

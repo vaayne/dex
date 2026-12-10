@@ -269,6 +269,55 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	}
 }
 
+func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
+	t.Parallel()
+	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
+	app.WaitFor("id:workspace-shell", 15*time.Second)
+	app.WaitFor(workspaceView, 15*time.Second)
+	app.WaitFor("id:toggle-chat-width", 10*time.Second)
+	embeddedReady(app)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"centered"`) })
+
+	app.Press("id:toggle-chat-width")
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"wide"`) })
+	if saved, _ := app.Storage().GetItem(chatWidthKey); saved != chatWidthWide {
+		t.Fatalf("saved chat width = %q, want %q", saved, chatWidthWide)
+	}
+	app.WaitFor("role:button Use centered reading width", 10*time.Second)
+
+	app.Emit(workspaceView, "hostMessage", `{"op":"chatWidth","value":"centered"}`)
+	app.WaitUntil(10*time.Second, func() bool {
+		saved, _ := app.Storage().GetItem(chatWidthKey)
+		return saved == chatWidthCentered
+	})
+	app.WaitFor("role:button Use wide reading width", 10*time.Second)
+
+	// Narrowing to Pad and Mobile tiers hides the desktop reading width toggle without losing the canvas.
+	app.Resize(820, 1100)
+	app.WaitForGone("id:toggle-chat-width", 10*time.Second)
+	app.Resize(393, 852)
+	if app.Exists("id:toggle-chat-width") {
+		t.Fatal("Mobile tier rendered the desktop reading width toggle")
+	}
+	app.Resize(1120, 760)
+	app.WaitFor("id:toggle-chat-width", 10*time.Second)
+
+	restored := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, chatWidthKey: chatWidthWide}), nsgotest.Size(1120, 760))
+	restored.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(restored)
+	restored.WaitUntil(10*time.Second, func() bool { return webCommand(restored, "dex-native-chat-width", `"wide"`) })
+
+	if nsgotest.Target() != "" {
+		return
+	}
+	mobile := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
+		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	mobile.WaitFor(workspaceView, 15*time.Second)
+	if mobile.Exists("id:toggle-chat-width") {
+		t.Fatal("mobile chat header rendered the desktop reading width toggle")
+	}
+}
+
 func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {

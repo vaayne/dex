@@ -7,6 +7,12 @@ import (
 
 const appearanceKey = "dex.appearance"
 
+const (
+	chatWidthKey      = "dex.chat.width"
+	chatWidthCentered = "centered"
+	chatWidthWide     = "wide"
+)
+
 type routeLabel struct {
 	label func(*core.Scope) string
 	route nativeRoute
@@ -51,5 +57,21 @@ func nativeAppearance(cx *core.Scope) (*core.Signal[core.Appearance], func(core.
 				return
 			}
 		}
+	}
+}
+func nativeChatWidth(cx *core.Scope) (*core.Signal[string], func(string)) {
+	storage := cx.Storage()
+	saved, _ := storage.GetItem(chatWidthKey)
+	initial := chatWidthCentered
+	if saved == chatWidthWide {
+		initial = chatWidthWide
+	}
+	state := core.NewSignal(cx, initial)
+	return state, func(next string) {
+		if next != chatWidthCentered && next != chatWidthWide {
+			return
+		}
+		_ = storage.SetItem(chatWidthKey, next)
+		state.Set(next)
 	}
 }

@@ -188,7 +188,11 @@ function BotPane({ settings }: { settings: Settings }) {
               )}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-1">
-              <BotNavigation bot={settings.bot} sessionId={shown?.id} />
+              <BotNavigation
+                bot={settings.bot}
+                sessionId={shown?.id}
+                showWidthToggle={onMain || openSession > 0}
+              />
             </div>
           </header>
         ) : null}

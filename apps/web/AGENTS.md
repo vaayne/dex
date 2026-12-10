@@ -35,7 +35,7 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   and above, and above the page in narrower windows.
 
 Server settings and Automation result state stay on the server. `localStorage`
-keeps theme and sidebar choices. `src/lib/app-state.tsx` keeps unsaved Bot
+keeps theme, chat reading width (`dex-chat-width`), and sidebar choices. `src/lib/app-state.tsx` keeps unsaved Bot
 instructions in memory by Bot ID. A full reload discards them.
 `src/lib/session-draft.ts` uses `sessionStorage` for a one-time composer draft
 handoff. It also holds pending native shares for the matching Main composer
@@ -128,6 +128,7 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 `DexWorkspace/1` and `DexPlatform/<os>`. Keep the standalone Shell unchanged.
 
 - `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
+  chat reading width sync (`dex-native-chat-width` / `chatWidth`),
   `dexHost` handshake, MCP OAuth, and the file picker. It does not mount the
   sidebar, drawer, mobile tabs, title bar, or search dialog. Embedded Settings
   pages show the Settings navigation bar, Appearance, and Workspace row across

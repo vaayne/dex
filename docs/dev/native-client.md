@@ -107,6 +107,12 @@ not UI state. Quick Ask and the native store use the same workspace client.
   launch and sends `dex-native-appearance` to the ready pane. The widget
   follows the OS surface appearance. The native surfaces use the
   [Teapot theme](../../apps/web/theme/dex-teapot.json).
+- **Reading width:** Desktop layout tier (`width >= 1024` and `height >= 500`)
+  stores the chat reading width (`centered` or `wide`, up to `1280px`) under
+  `dex.chat.width`, exposes a toggle button in the Chat header, and
+  synchronizes it bidirectionally with the ready embedded pane via
+  `dex-native-chat-width` and `chatWidth`. Mobile and Pad tiers omit the
+  toggle.
 - **Pane readiness:** Web sends `{op: "ready", embedded: true}` after it attaches
   its listeners. Android sends a readiness event after it adds the page token.
   The host sends `dex-native-navigate` when it selects a different Web route.

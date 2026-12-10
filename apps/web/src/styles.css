@@ -14,6 +14,14 @@
 :root {
   --radius: 0.625rem;
   color-scheme: light;
+  --dex-chat-prose-max: 680px;
+  --dex-chat-card-max: 640px;
+  --dex-chat-note-max: 560px;
+}
+:root[data-chat-width="wide"] {
+  --dex-chat-prose-max: 1280px;
+  --dex-chat-card-max: 1280px;
+  --dex-chat-note-max: 1280px;
 }
 .dark {
   color-scheme: dark;
@@ -452,6 +460,13 @@ p:has(+ .stream-caret) {
 
 .dex-message-fade {
   mask-image: linear-gradient(currentColor 0 calc(100% - 2lh), transparent);
+}
+
+.dex-mermaid svg {
+  display: block;
+  margin-inline: auto;
+  max-width: none;
+  height: auto;
 }
 
 /* The page title takes focus after navigation; it needs no ring. */

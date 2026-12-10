@@ -33,6 +33,8 @@ type workspaceShell struct {
 	switchWorkspace, authExpired, paneFailed, quickAsk func()
 	appearance                                         *core.Signal[core.Appearance]
 	setAppearance                                      func(core.Appearance)
+	chatWidth                                          *core.Signal[string]
+	setChatWidth                                       func(string)
 }
 
 func botSubpage(raw string) (botID, section, detail string, ok bool) {
@@ -225,17 +227,50 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	}}
 }
 
-func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute) []core.Node {
+func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, showWidthToggle bool) []core.Node {
 	botID := r.botID
 	if botID == "" {
 		return nil
 	}
-	return []core.Node{
+	actions := []core.Node{
 		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: 32, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, r) }},
 		s.sessionsPopover(cx, r),
 		s.artifactsPopover(cx, r),
+	}
+	if showWidthToggle && s.chatWidth != nil && s.setChatWidth != nil {
+		actions = append(actions, s.chatWidthToggle(cx))
+	}
+	return append(actions,
 		ui.IconButton{TestID: "open-automations", Label: locales.Automations(cx), Icon: lucide.CalendarClock, Size: 32, IconSize: 16, OnPress: func() { s.open(workspaceWebRoute("/b/" + botID + "/automations")) }},
 		ui.IconButton{TestID: "open-bot-settings", Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: 32, IconSize: 16, OnPress: func() { s.open(workspaceWebRoute("/b/" + botID + "/bot")) }},
+	)
+}
+
+func (s *workspaceShell) chatWidthToggle(cx *core.Scope) core.Node {
+	return ui.IconButton{
+		TestID: "toggle-chat-width",
+		Icon: func() *core.SVG {
+			if s.chatWidth.Get() == chatWidthWide {
+				return lucide.FoldHorizontal()
+			}
+			return lucide.UnfoldHorizontal()
+		},
+		LabelFunc: func() string {
+			if s.chatWidth.Get() == chatWidthWide {
+				return locales.ChatWidthCentered(cx)
+			}
+			return locales.ChatWidthWide(cx)
+		},
+		Selected: func() bool { return s.chatWidth.Get() == chatWidthWide },
+		Size:     32,
+		IconSize: 16,
+		OnPress: func() {
+			if s.chatWidth.GetUntracked() == chatWidthWide {
+				s.setChatWidth(chatWidthCentered)
+			} else {
+				s.setChatWidth(chatWidthWide)
+			}
+		},
 	}
 }
 
