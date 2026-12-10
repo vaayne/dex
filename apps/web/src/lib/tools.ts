@@ -16,7 +16,7 @@ export type ContentBlock =
 
 export type SystemBlock = { kind: "system"; item: SystemInput; blocks: ContentBlock[] };
 
-type Block = ContentBlock | SystemBlock;
+export type Block = ContentBlock | SystemBlock;
 
 // A system input owns the items up to the next turn. Keep indices for Retry and streaming.
 export function blocks(items: Item[]): Block[] {
@@ -41,6 +41,56 @@ export function blocks(items: Item[]): Block[] {
       last.last = index;
     } else target.push({ kind: "steps", steps: [item], key: item.id, last: index });
   });
+
+  return out;
+}
+
+export type TurnFold = { kind: "fold"; key: string; blocks: ContentBlock[]; steps: Step[] };
+
+/**
+ * In a finished user turn that ends with an answer, the narration and steps before that answer.
+ * A turn with an error or other items stays as is, so a failure always shows. The turn that has
+ * the live item, at index live, also stays as is.
+ */
+export function foldTurns(grouped: Block[], live = -1): (Block | TurnFold)[] {
+  const out: (Block | TurnFold)[] = [];
+  let start = 0;
+
+  while (start < grouped.length) {
+    const first = grouped[start];
+    let end = start + 1;
+
+    while (end < grouped.length) {
+      const block = grouped[end];
+
+      if (block.kind === "system" || (block.kind === "item" && isTurnStart(block.item))) break;
+      end++;
+    }
+
+    // The segment ends before a system section, so this only narrows the type.
+    const middle = grouped.slice(start + 1, end - 1).filter((block) => block.kind !== "system");
+    const last = grouped[end - 1];
+
+    if (
+      first.kind === "item" &&
+      first.item.kind === "user" &&
+      last.kind === "item" &&
+      last.item.kind === "assistant" &&
+      !(live >= first.index && live <= last.index) &&
+      middle.length >= 2 &&
+      middle.every((block) => block.kind === "steps" || block.item.kind === "assistant")
+    ) {
+      out.push(first, {
+        kind: "fold",
+        key: `fold-${first.item.id}`,
+        blocks: middle,
+        steps: middle.flatMap((block) => (block.kind === "steps" ? block.steps : [])),
+      });
+      out.push(last);
+    } else out.push(...grouped.slice(start, end));
+
+    start = end;
+  }
 
   return out;
 }

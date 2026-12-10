@@ -48,6 +48,7 @@ import {
   isParentReport,
   isRedactedThought,
   seconds,
+  foldTurns,
   stepSummary,
   toolBundleCategory,
   versionRef,
@@ -421,10 +422,13 @@ export function Steps({
   active = false,
   silent,
   threads = childThreads(steps),
+  folded = false,
 }: {
   steps: Step[];
   memory?: string;
   active?: boolean;
+  /** Show only the thread cards and deliverables. A folded turn hides the other steps. */
+  folded?: boolean;
   /** The label of the folded trace in a silent System Turn. */
   silent?: string;
   threads?: Map<number, ChildThread>;
@@ -437,7 +441,11 @@ export function Steps({
   function flushRun(live: boolean) {
     const first = run[0];
 
-    if (!first) return;
+    if (!first || folded) {
+      run = [];
+
+      return;
+    }
 
     let row: ReactElement;
 
@@ -1151,13 +1159,44 @@ export function Transcript({
     );
   }
 
-  const grouped = blocks(items);
+  // A turn that ran in this view stays open when it ends, so the rows do not move under the reader.
+  const liveTurn = running
+    ? items.slice(0, lastActive + 1).findLast((item) => item.kind === "user")?.id
+    : undefined;
+
+  const [seenLive, setSeenLive] = useState<ReadonlySet<string>>(new Set());
+
+  if (liveTurn && !seenLive.has(liveTurn)) setSeenLive(new Set(seenLive).add(liveTurn));
+
+  const grouped = foldTurns(blocks(items), running ? lastActive : -1);
 
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
   let next = 0;
 
   grouped.forEach((block, index) => {
+    if (block.kind === "fold") {
+      rows.push(
+        <TurnFold
+          key={block.key}
+          steps={block.steps}
+          defaultOpen={seenLive.has(block.key.slice("fold-".length))}
+        >
+          {(open) =>
+            open
+              ? block.blocks.map((inner) => content(inner))
+              : block.blocks.map((inner) =>
+                  inner.kind === "steps" ? (
+                    <Steps key={inner.key} steps={inner.steps} threads={threads} memory={memory} folded />
+                  ) : null,
+                )
+          }
+        </TurnFold>,
+      );
+
+      return;
+    }
+
     const item = block.kind === "steps" ? undefined : block.item;
     const at = item && isQueued(item) ? Infinity : item && "at" in item ? item.at : undefined;
 
@@ -1188,6 +1227,39 @@ export function Transcript({
   for (const notice of notifications?.slice(next) ?? []) rows.push(notificationRow(notice));
 
   return <TranscriptSession.Provider value={sessionId}>{rows}</TranscriptSession.Provider>;
+}
+
+function TurnFold({
+  steps,
+  defaultOpen,
+  children,
+}: {
+  steps: Step[];
+  defaultOpen: boolean;
+  children: (open: boolean) => ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const { text, failedId } = stepSummary(steps);
+  const title = text || "Worked";
+  const Icon = failedId ? CircleAlert : Check;
+
+  return (
+    <div className="flex w-full min-w-0 flex-col">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn(stepRow, stepTone(open), "text-sm")}
+      >
+        <Icon aria-hidden className={cn("size-3.5 shrink-0", failedId && "text-red")} />
+        <span className="min-w-0 flex-1 truncate font-medium" title={title}>
+          {title}
+        </span>
+        <StepChevron open={open} />
+      </button>
+      {children(open)}
+    </div>
+  );
 }
 
 function notificationRow(notice: TimelineNotification) {
