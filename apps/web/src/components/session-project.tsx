@@ -92,7 +92,7 @@ export function SessionProject({
           <Button
             variant="ghost"
             size="sm"
-            className="min-w-0 max-w-32 flex-initial gap-1 px-1.5 sm:max-w-40"
+            className="h-7 max-w-28 gap-1 px-1.5 text-xs text-muted-foreground sm:max-w-48 pointer-coarse:h-11 pointer-coarse:min-w-11"
             title={cwd || "Bot working directory"}
             aria-label="Set project directory"
           />

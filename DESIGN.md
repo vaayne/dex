@@ -132,9 +132,12 @@ sets the order of the shell and workspace changes.
   preview layout on desktop and drill-down list on mobile), a wide-screen-only
   Reading width toggle (`UnfoldHorizontal` / `FoldHorizontal`, switching the
   chat column between centered `760px` and wide `1280px` max width on desktop),
-  Automations (`CalendarClock`), and Bot settings (`Settings`). Put the model
-  and thinking controls beside attachments in the composer. Use the same Web
-  transcript and composer in the browser and the canvas.
+  Automations (`CalendarClock`), and Bot settings (`Settings`). Put the model,
+  thinking, and Activity controls beside attachments in the composer card.
+  Put Runner, Project, ACP Mode, and context usage in a row below the card.
+  Let the row wrap on narrow screens to keep all controls visible. Make each
+  touch target at least 44px wide and 44px high. Use the same Web transcript
+  and composer in the browser and the canvas.
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
   `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,
   macOS, iOS, iPadOS, and Android), open Settings directly at General with
