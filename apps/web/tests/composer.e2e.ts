@@ -180,3 +180,47 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
     ]);
   }
 });
+
+test("the composer lines up with a scrolled transcript beside a classic scrollbar", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+  const botName = `Scrollbar fixture ${Date.now()}`;
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  // Headless Chromium hides scrollbars by default. Desktop browsers with a mouse show them.
+  const chromiumBrowser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+
+  try {
+    // Given a Main transcript long enough to scroll on a short desktop window.
+    const page = await chromiumBrowser.newPage({ viewport: { width: 1280, height: 500 } });
+    await page.goto(`${origin}/b/${bot.id}`);
+    const textbox = page.getByRole("textbox", { name: `Message ${botName}`, exact: true });
+    const card = page.locator("form").filter({ has: textbox });
+    const transcript = page.locator(".overflow-y-auto").filter({ hasText: "Line 39" });
+    const lines = Array.from({ length: 40 }, (_, line) => `Line ${line}`).join("\n");
+
+    await textbox.fill(lines);
+    await textbox.press("Enter");
+    await page.getByText(/^echo: Line 0/).waitFor();
+
+    const scrollbar = await transcript.evaluate((el) => el.offsetWidth - el.clientWidth);
+    expect(scrollbar).toBeGreaterThan(0);
+
+    // Then the reply text and the composer card share the left and right edges of one column.
+    const column = (await transcript.locator(":scope > div").boundingBox())!;
+    const form = (await card.boundingBox())!;
+    expect(Math.abs(form.x - column.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(form.x + form.width - (column.x + column.width))).toBeLessThanOrEqual(1);
+  } finally {
+    await chromiumBrowser.close();
+  }
+});

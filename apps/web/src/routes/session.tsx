@@ -437,6 +437,10 @@ function Session({
     ...queued.filter((item) => !state.items.some((remote) => remote.id === item.id)),
   ];
 
+  // The width of a classic scrollbar in the transcript. The composer leaves the same space, so both
+  // columns line up. Overlay scrollbars (touch devices, default macOS) have no width.
+  const [gutter, setGutter] = useState(0);
+
   useEffect(() => {
     const container = scroller.current;
     const transcript = container?.firstElementChild;
@@ -445,6 +449,7 @@ function Session({
 
     const observer = new ResizeObserver(() => {
       if (pinned.current) container.scrollTop = container.scrollHeight;
+      setGutter(container.offsetWidth - container.clientWidth);
     });
 
     observer.observe(transcript);
@@ -976,6 +981,7 @@ function Session({
                   "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",
                   blank && "flex min-h-0 flex-1 items-center",
                 )}
+                style={gutter ? { marginRight: gutter } : undefined}
               >
                 <div
                   className={cn(
