@@ -117,8 +117,20 @@ sets the order of the shell and workspace changes.
   Integrations. Put Create Bot in the Bots section title. Anchor Settings and
   workspace switching in one compact footer row. Under each Bot, every expanded
   sidebar (Desktop docked sidebar and Mobile/Pad left drawer) lists that Bot's
-  Sessions that run or wait for the Owner (not Main). It shows nothing when
-  there are none.
+  active Sessions and unread results (not Main). It shows nothing when there
+  are none. Each row has a state icon, the title, and a short state text, so
+  it reads without color. Only Running moves:
+
+  | State                             | Icon                                | Text                 |
+  | --------------------------------- | ----------------------------------- | -------------------- |
+  | Needs you                         | `MessageCircleQuestionMark`, orange | `Needs you`          |
+  | Running                           | `LoaderCircle`, spinning, primary   | elapsed time         |
+  | Stalled                           | `TriangleExclamationPoint`, orange  | `Stalled 8 min`      |
+  | Queued, Runner offline            | `CircleDashed` / `Unplug`, muted    | `Queued` / `Offline` |
+  | Done, Failed (unread, bold title) | `CircleCheck` green / `CircleX` red | age / `Failed`       |
+
+  Hover an unread Web row to show Dismiss. Native rows show the state word
+  instead of times.
 - **Chat.** Use one left-aligned shell header with the Bot title (or clickable
   `Bot / Session` breadcrumb on child sessions) on the left and five flat
   controls on the right: New isolated session (`MessageCircleDashed`, inheriting

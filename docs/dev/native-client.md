@@ -179,8 +179,8 @@ for the server contract.
   its Session list from the Chat header or sidebar context menu. The list loads
   on demand and refreshes when the session topic changes. Archive and restore a
   Session from its actions. Both the docked Desktop sidebar and the Mobile/Pad
-  left drawer list running and question Sessions from board attention under
-  each Bot. The Chat header running count pill stays visible across all layout
+  left drawer list board attention Sessions under each Bot with their
+  [sidebar state](sessions.md#sidebar-state). The Chat header running count pill stays visible across all layout
   tiers.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
