@@ -189,7 +189,7 @@ function CodeOutput({ text, language }: { text: string; language?: string }) {
 }
 
 const codeBox = "min-w-0 rounded-md border border-border bg-muted/40";
-const diffKeys = new Set(["edits", "oldText", "newText", "old_string", "new_string"]);
+const diffKeys = new Set(["edits", "Edits", "oldText", "newText", "old_string", "new_string"]);
 
 export function ToolDetails({
   tool,

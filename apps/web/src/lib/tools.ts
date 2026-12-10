@@ -347,7 +347,11 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
     const command = arg(tool, "command");
 
     if (command) {
-      target = title = command;
+      // "Ran <description>" reads badly, so the row keeps the command and the tooltip adds the description.
+      const description = arg(tool, "description");
+
+      target = command;
+      title = description ? `${description}\n${command}` : command;
       mono = true;
     }
   }
