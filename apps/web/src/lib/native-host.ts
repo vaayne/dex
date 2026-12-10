@@ -515,16 +515,14 @@ export function listenToNativeShell(
     if (!ready || !mobileHost || !(event instanceof CustomEvent)) return;
     const detail: unknown = event.detail;
 
-    if (
-      !(
-        detail instanceof Object &&
-        "top" in detail &&
-        "right" in detail &&
-        "bottom" in detail &&
-        "left" in detail &&
-        "keyboard" in detail
-      )
-    )
+    if (!(
+      detail instanceof Object &&
+      "top" in detail &&
+      "right" in detail &&
+      "bottom" in detail &&
+      "left" in detail &&
+      "keyboard" in detail
+    ))
       return;
 
     const values = [detail.top, detail.right, detail.bottom, detail.left, detail.keyboard];
@@ -665,17 +663,15 @@ export function decodeNativeShare(value: unknown): NativeShare | null {
     const entries: unknown[] = value.files;
 
     for (const file of entries) {
-      if (
-        !(
-          file instanceof Object &&
-          "name" in file &&
-          isText(file.name) &&
-          "mime" in file &&
-          isText(file.mime) &&
-          "data" in file &&
-          isText(file.data)
-        )
-      )
+      if (!(
+        file instanceof Object &&
+        "name" in file &&
+        isText(file.name) &&
+        "mime" in file &&
+        isText(file.mime) &&
+        "data" in file &&
+        isText(file.data)
+      ))
         continue;
 
       try {
