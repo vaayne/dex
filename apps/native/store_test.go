@@ -106,7 +106,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	}
 	native := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: remote.URL}),
 		nsgotest.Secrets(map[string]string{tokenAccount(remote.URL): token}), nsgotest.Widgets(true), nsgotest.Size(1120, 760))
-	native.WaitFor("id:desktop-shell", 15*time.Second)
+	native.WaitFor("id:workspace-shell", 15*time.Second)
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 1 })
 	native.ChooseMenu("Dex", "Settings…")
 	native.WaitFor("id:route-header >> text:Settings", 10*time.Second)

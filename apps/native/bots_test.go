@@ -25,7 +25,7 @@ func startNativeTestHTTP(t *testing.T) *workspaceClient {
 func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
 	t.Helper()
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: client.origin}), nsgotest.Secrets(map[string]string{tokenAccount(client.origin): client.token}), nsgotest.Size(1120, 760))
-	app.WaitFor("id:desktop-shell", 15*time.Second)
+	app.WaitFor("id:workspace-shell", 15*time.Second)
 	return app
 }
 
@@ -131,12 +131,42 @@ func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
 	id := strconv.FormatInt(session.Id, 10)
 	row := "id:desktop-sidebar >> id:sidebar-session-" + id
 
-	// Then the Session is listed under the Bot, and pressing it opens the Session.
+	// Then the Session is listed under the Bot in Desktop, and also in the Pad/Mobile left drawer.
 	app.WaitFor(row, 15*time.Second)
-	app.Press(row)
+	app.Resize(800, 760)
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	drawerRow := "id:drawer-sidebar >> id:sidebar-session-" + id
+	app.WaitFor(drawerRow, 10*time.Second)
+	app.Press(drawerRow)
+	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default/s/"+id)
+}
+
+func TestUserSeesHeaderRunningPillWhileDesktopSidebarIsOpen(t *testing.T) {
+	t.Parallel()
+	// Given a Desktop workspace where a spawned Session is actively running.
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "tool")
+	var session api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
+		t.Fatal(err)
+	}
+	gate := t.TempDir()
+	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
+		Id:   uuid.NewV7().String(),
+		Text: `bash {"command":"deadline=$((SECONDS+30)); while test -d '` + gate + `'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the wide Desktop sidebar is open, both the sidebar Session row and the Chat header running pill appear.
+	app := desktopTestWorkspace(t, client)
+	id := strconv.FormatInt(session.Id, 10)
+	app.WaitFor("id:desktop-sidebar >> id:sidebar-session-"+id, 15*time.Second)
+	app.WaitFor("id:open-sessions >> text:1 running", 15*time.Second)
 }
 
 func TestUserForksFromACompletedAssistantEntry(t *testing.T) {

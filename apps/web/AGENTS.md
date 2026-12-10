@@ -111,8 +111,9 @@ behavior and fallback.
 
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
-Only the desktop sidebar (not the rail or the drawer) lists running and
-question Sessions from board attention under each Bot.
+Both the desktop sidebar and the narrow drawer (not the compact icon rail) list
+running and question Sessions from board attention under each Bot, and the Chat
+header running pill stays visible whenever background sessions run.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
 allowlist. Current native hosts ignore `badge`, `status`, and `notify` with
@@ -128,8 +129,9 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 
 - `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
   `dexHost` handshake, MCP OAuth, and the file picker. It does not mount the
-  sidebar, drawer, mobile tabs, title bar, or search dialog. The native store
-  drives badge and status updates.
+  sidebar, drawer, mobile tabs, title bar, or search dialog. Embedded Settings
+  pages show the Settings navigation bar, Appearance, and Workspace row across
+  macOS, iOS, and Android. The native store drives badge and status updates.
 - `BotLayout` keeps `BotPane` and `MainTimeline`. Hide the Bot title bar in the
   canvas. Report the current Web route with `embeddedRoute` and the loaded
   child session title with `embeddedTitle`. Report open dialogs with

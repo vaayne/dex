@@ -703,7 +703,7 @@ func root(cx *core.Scope) core.Node {
 								}
 							}
 							s := &workspaceShell{createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
-								search: core.NewSignal(view, false), switcherOpen: switcherOpen, switchWorkspace: openSettings, forgetWorkspace: forget,
+								search: core.NewSignal(view, false), switcherOpen: switcherOpen, switchWorkspace: openSettings,
 								quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 								paneFailed: func() {
 									if !active() {
@@ -742,21 +742,17 @@ func root(cx *core.Scope) core.Node {
 									shellBack = nil
 								}
 							})
-							var node core.Node
+							body := s.workspace(view, func(toggle func()) { toggleSidebar = toggle }, func(back func() bool) { shellBack = back })
+							node := body
 							if isMobile {
-								body := s.mobile(view, func(back func() bool) { shellBack = back })
+								// SidebarShell owns the top and side safe areas; reserve only the bottom safe area or software keyboard here.
 								node = core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
-									padding := core.EnvAll(core.EnvSafeArea)
-									switch {
-									case view.Env().KeyboardHeight() > 0:
+									padding := core.EnvEdges{Bottom: core.EnvSafeArea}
+									if view.Env().KeyboardHeight() > 0 {
 										padding.Bottom = core.EnvKeyboard
-									case s.showTabBar():
-										padding.Bottom = 0
 									}
 									return core.Style{PaddingEnv: padding}
 								}, Children: []core.Node{body}}
-							} else {
-								node = s.desktop(view, func(toggle func()) { toggleSidebar = toggle })
 							}
 							host.onShare = s.routeShares
 							view.Effect(func() {

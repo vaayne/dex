@@ -50,7 +50,7 @@ export function Sidebar({
   path: string;
   openBot?: string;
   statuses: Map<string, BotStatus>;
-  /** Lists running and waiting Sessions under each Bot. Pass it only to the wide sidebar. */
+  /** Lists running and waiting Sessions under each Bot in expanded sidebars and drawers. */
   attention?: BoardAttention;
   attentionCount: number;
   lead: ReactNode;

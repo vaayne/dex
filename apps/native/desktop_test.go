@@ -17,7 +17,7 @@ func startMacDesktop(t *testing.T, view func(*core.Scope) core.Node, opts ...nsg
 	if nsgotest.Target() != "" {
 		t.Skip("This test uses the headless menu bar and window model.")
 	}
-	return nsgotest.Start(t, view, append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))...)
+	return nsgotest.Start(t, view, append([]nsgotest.Option{nsgotest.Size(1120, 760)}, append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))...)...)
 }
 
 func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
@@ -28,7 +28,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 		}
 		return root(cx)
 	})
-	workspace := app.WaitFor("id:desktop-shell", 15*time.Second).ID
+	workspace := app.WaitFor("id:workspace-shell", 15*time.Second).ID
 	assertMacTitleBar(t, app)
 
 	if app.CloseWindow() {
@@ -45,7 +45,7 @@ func TestUserClosesAndRestoresMacWorkspace(t *testing.T) {
 	if app.Window[len(app.Window)-1].Action != nsgotest.WindowOrderFront {
 		t.Fatal("clicking Dex in the menu bar did not restore the main window")
 	}
-	if got := app.Find("id:desktop-shell").ID; got != workspace {
+	if got := app.Find("id:workspace-shell").ID; got != workspace {
 		t.Fatal("restoring the main window replaced the active workspace")
 	}
 }
@@ -65,7 +65,7 @@ func startMacRemoteWorkspace(t *testing.T, onQuitRequest func(*core.QuitRequest)
 		}
 		return root(cx)
 	})
-	app.WaitFor("id:desktop-shell", 15*time.Second)
+	app.WaitFor("id:workspace-shell", 15*time.Second)
 	return app
 }
 
@@ -89,7 +89,7 @@ func TestUserSwitchesMacWorkspaceFromTray(t *testing.T) {
 	app.Find("text:Switch Workspace")
 	app.Key("escape")
 	app.WaitForGone("id:workspace-switcher-dialog", 10*time.Second)
-	app.Find("id:desktop-shell")
+	app.Find("id:workspace-shell")
 }
 
 func TestUserQuitsDexFromMacTray(t *testing.T) {
@@ -164,7 +164,7 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	app.ChooseMenu("Dex", "Switch Workspace…")
 	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)
 	assertMacTitleBar(t, app)
-	app.Find("id:desktop-shell")
+	app.Find("id:workspace-shell")
 }
 
 func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
@@ -292,7 +292,7 @@ func TestUserClosesQuickAskWithCommandWAndReopensIt(t *testing.T) {
 	panel.WaitForGone("id:composer", 10*time.Second)
 	app.ChooseMenu("File", "Quick Ask…")
 	panel.WaitFor("role:button Reconnect", 10*time.Second)
-	app.Find("id:desktop-shell")
+	app.Find("id:workspace-shell")
 }
 
 func desktopArtifactFixture(t *testing.T) (data, id, path string) {

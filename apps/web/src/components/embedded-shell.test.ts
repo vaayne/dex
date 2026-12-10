@@ -15,10 +15,13 @@ import {
   getSessionOptions,
   getSettingsOptions,
   listBotsOptions,
+  listModelsOptions,
+  listRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import type { Bot, Session } from "../api/generated/types.gen";
 import { AppProvider } from "../lib/app-state";
 import { handoffNativeArtifactLink } from "../lib/native-host";
+import { GeneralSettingsPage } from "../routes/general-settings";
 import { BotLayout } from "./bot-layout";
 import { Shell } from "./shell";
 
@@ -120,3 +123,64 @@ test("an embedded Markdown artifact link sends the Version or the decoded legacy
   expect(handoffNativeArtifactLink("https://outside.test/api/bots/default/artifacts/notes.txt")).toBe(false);
   expect(postMessage).toHaveBeenCalledTimes(2);
 });
+
+test.each(["Android", "iOS"])(
+  "embedded %s General Settings renders Settings navigation, Appearance, and Workspace",
+  async (platform) => {
+    vi.stubGlobal("navigator", { userAgent: `DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1` });
+    vi.stubGlobal("window", {
+      location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    });
+    const root = createRootRoute({ component: Shell });
+
+    const general = createRoute({
+      getParentRoute: () => root,
+      path: "/settings/general",
+      component: GeneralSettingsPage,
+    });
+
+    const router = createRouter({
+      routeTree: root.addChildren([general]),
+      history: createMemoryHistory({ initialEntries: ["/settings/general"] }),
+    });
+
+    const client = new QueryClient();
+
+    const bot: Bot = {
+      id: "default",
+      name: "Dex",
+      provider: "faux",
+      modelId: "echo",
+      thinkingLevel: "off",
+      fallbackProvider: "",
+      fallbackModelId: "",
+      instructions: "",
+      runnerId: "",
+    };
+
+    client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, bot);
+    client.setQueryData(getSettingsOptions().queryKey, {
+      providers: [],
+      builtins: [],
+      apis: {},
+      localClis: [],
+      quietHours: { start: "", end: "", timezone: "UTC" },
+    });
+    client.setQueryData(listModelsOptions().queryKey, { models: [] });
+    client.setQueryData(listRunnersOptions().queryKey, { runners: [] });
+    await router.load();
+
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(AppProvider, null, createElement(RouterProvider, { router })),
+      ),
+    );
+
+    expect(html).toContain('aria-label="Settings pages"');
+    expect(html).toContain("Appearance");
+    expect(html).toContain("Switch workspace");
+  },
+);

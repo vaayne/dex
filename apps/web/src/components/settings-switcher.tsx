@@ -2,7 +2,6 @@ import { useContext, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { Info, KeyRound, Plug, Server, SlidersHorizontal } from "lucide-react";
 import { FramedPage, ShellContext } from "./page";
-import { isNativeMobile } from "../lib/native-host";
 
 /** The pages that belong to the whole Dex installation rather than to one Bot. */
 export const globalPages = [
@@ -45,7 +44,7 @@ export function SettingsPage({
   ...props
 }: ComponentProps<typeof FramedPage> & { page: GlobalPage }) {
   const { nativeMobileTabs } = useContext(ShellContext);
-  const hideSideNavigation = nativeMobileTabs || isNativeMobile();
+  const hideSideNavigation = nativeMobileTabs;
 
   return (
     <FramedPage
