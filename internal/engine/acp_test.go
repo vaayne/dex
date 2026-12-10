@@ -320,8 +320,8 @@ func TestUserSeesCliErrorAfterAcpV1PromptError(t *testing.T) {
 	answer, failure := runACPFixtureStream(t.Context(), a, &binding, "rpc-error", AcpStream{
 		OnTool: func(update AcpToolUpdate) { tools = append(tools, update) },
 	})
-	// Then Dex warns that the prompt may have changed the project.
-	if answer != "" || failure != acpPromptError || len(tools) != 1 || tools[0].ID != "inspect" {
+	// Then Dex warns that the prompt may have changed the project and includes the CLI error detail.
+	if answer != "" || !strings.HasPrefix(failure, acpPromptError) || !strings.Contains(failure, "private execution detail") || len(tools) != 1 || tools[0].ID != "inspect" {
 		t.Fatalf("answer=%q, failure=%q, tools=%+v", answer, failure, tools)
 	}
 }
@@ -366,7 +366,7 @@ func TestUserWaitsForBothAcpPromptAcceptanceAndTurnEnd(t *testing.T) {
 			// When the owner sends one message.
 			answer, failure := runACPFixtureStream(ctx, a, &binding, tc.prompt, AcpStream{})
 			// Then an idle snapshot or a response on its own cannot confirm success.
-			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) || strings.Contains(failure, "private") {
+			if answer != tc.answer || (tc.failure == "" && failure != "") || !strings.Contains(failure, tc.failure) {
 				t.Fatalf("answer=%q, failure=%q; want answer=%q, failure containing %q", answer, failure, tc.answer, tc.failure)
 			}
 			if tc.prompt == "max-tokens" || tc.prompt == "null-stop" {

@@ -75,12 +75,31 @@ func TestUserSeesAcpFailureWithAStructuredStopError(t *testing.T) {
 	fixture := strings.Replace(acpFixture, `        *'"text":"max-tokens"'*)`, `        *'"text":"structured-error"'*)
           update '{"sessionUpdate":"state_update","state":"idle","stopReason":"error","background":[],"error":{"code":-32603,"message":"Model failed"}}'
           exit 0 ;;
+        *'"text":"string-error"'*)
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"error","background":[],"error":"Quota exceeded\nTry later"}'
+          exit 0 ;;
+        *'"text":"notice-error"'*)
+          update '{"sessionUpdate":"notice","message":"Upstream 503"}'
+          update '{"sessionUpdate":"state_update","state":"idle","stopReason":"error","background":[]}'
+          exit 0 ;;
         *'"text":"max-tokens"'*)`, 1)
 	if err := os.WriteFile(pin.Command, []byte(fixture), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, failure := runACPFixture(t, a, &pin, "structured-error"); failure != `The ACP turn ended with stop reason "error".` {
-		t.Fatalf("the accepted prompt ended with idle/error, got %q", failure)
+	cases := []struct {
+		prompt string
+		want   string
+	}{
+		{"structured-error", "The ACP turn ended with error (code -32603): Model failed"},
+		{"string-error", "The ACP turn ended with error: Quota exceeded Try later"},
+		{"notice-error", "The ACP turn ended with error: Upstream 503"},
+	}
+	for _, tc := range cases {
+		casePin := pin
+		casePin.ExternalID = ""
+		if _, failure := runACPFixture(t, a, &casePin, tc.prompt); failure != tc.want {
+			t.Fatalf("%s: got %q, want %q", tc.prompt, failure, tc.want)
+		}
 	}
 }
 
