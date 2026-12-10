@@ -197,9 +197,10 @@ require an API model. The Runner of a started Session cannot change.
 
 In Web, type `/` to see Dex commands. `/clear` and `/new` start a new
 context. If the CLI reports slash commands, Web lists them and sends commands
-that Dex does not own as ordinary messages. If the CLI lists `/compact`, Web
-sends it to the CLI. Otherwise Dex `/compact` requires an API model. To send
-slash text as a message without a command list, put a space before `/`.
+that Dex does not own as ordinary messages. If the CLI lists `/compact`, Web sends it to the CLI. If the CLI completes
+`/compact` with no reply text, Dex records `Context compacted.` as the reply.
+Otherwise Dex `/compact` requires an API model. To send slash text as a message
+without a command list, put a space before `/`.
 
 Dex keeps the latest mode and command lists per provider in memory. Discovery
 reads only the response to `session/new` and updates that arrive before it. A

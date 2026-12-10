@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/acpproc"
@@ -382,7 +383,22 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 			return "", "The CLI rejected the ACP prompt. Dex could not restore the ACP input record."
 		}
 	}
+	if failure == "" && answer == "" && prompt.UserMessage && isAcpCompactCommand(prompt.InputText) {
+		answer = "Context compacted."
+	}
 	return answer, failure
+}
+
+func isAcpCompactCommand(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if len(trimmed) < len("/compact") || !strings.EqualFold(trimmed[:len("/compact")], "/compact") {
+		return false
+	}
+	if len(trimmed) == len("/compact") {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(trimmed[len("/compact"):])
+	return unicode.IsSpace(r)
 }
 
 func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {

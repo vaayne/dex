@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 func TestUserSelectsAcpModeOrUsesAutomaticPreference(t *testing.T) {
@@ -287,4 +288,72 @@ func TestUserUsesAntigravityFullAccessByDefaultAndSwitchesModes(t *testing.T) {
 			t.Fatalf("remote turn 2 set_mode calls = %v; want [plan]", modes)
 		}
 	})
+}
+
+func TestUserSeesConfirmationWhenAcpCompactReturnsNoText(t *testing.T) {
+	t.Parallel()
+	// Given an agy ACP CLI that finishes /compact with usage_update and an empty end_turn (matching real agy acp),
+	// and can also return explicit text when the CLI emits its own message.
+	d := startDex(t, t.TempDir(), "")
+	binDir := t.TempDir()
+	argsLog := filepath.Join(binDir, "args.log")
+	fixture := strings.Replace(agyModeFixture(argsLog),
+		`      case "$text" in`,
+		`      case "$text" in
+        /compact|/compact\ keep*)
+          update '{"sessionUpdate":"usage_update","used":4200,"size":1048576}'
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next"
+          continue ;;
+        /compact\ explicit)
+          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"CLI custom compact note"}}'
+          printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$next"
+          continue ;;`, 1)
+	program := filepath.Join(binDir, "agy")
+	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, acpSettingsPath, map[string]any{
+		"api": "acp", "command": program, "args": "acp",
+	}, nil)
+	project := t.TempDir()
+	id := newMachineACPSession(t, d, "", project)
+
+	// When the user sends /compact and /compact with instructions and the CLI returns no text.
+	d.send(t, id, "hello")
+	d.watch(t, id).until(t, "initial turn", answered("new: hello"))
+	d.waitSettled(t, id)
+
+	lastAssistant := func() string {
+		t.Helper()
+		var page engine.History
+		d.must(t, http.MethodGet, sessionPath(id, "history?before=9007199254740991"), nil, &page)
+		for _, item := range slices.Backward(page.Items) {
+			if item.Kind == "assistant" {
+				return item.Text
+			}
+			if item.Kind == "user" {
+				return ""
+			}
+		}
+		return ""
+	}
+
+	d.send(t, id, "/compact")
+	d.waitSettled(t, id)
+	if got := lastAssistant(); got != "Context compacted." {
+		t.Fatalf("after silent /compact, assistant reply = %q; want %q", got, "Context compacted.")
+	}
+
+	d.send(t, id, "/compact keep schema")
+	d.waitSettled(t, id)
+	if got := lastAssistant(); got != "Context compacted." {
+		t.Fatalf("after silent /compact with args, assistant reply = %q; want %q", got, "Context compacted.")
+	}
+
+	// Then an explicit CLI reply for /compact is preserved without overriding it.
+	d.send(t, id, "/compact explicit")
+	d.waitSettled(t, id)
+	if got := lastAssistant(); got != "CLI custom compact note" {
+		t.Fatalf("after explicit /compact, assistant reply = %q; want %q", got, "CLI custom compact note")
+	}
 }
