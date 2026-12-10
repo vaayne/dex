@@ -4,10 +4,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   CalendarClock,
   ChevronRight,
+  FoldHorizontal,
   FolderOpen,
   ListTree,
   MessageCircleDashed,
   Settings,
+  UnfoldHorizontal,
 } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { createBotSession } from "../api/generated/sdk.gen";
@@ -17,6 +19,7 @@ import {
   listSessionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
+import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { useApp } from "../lib/app-state";
 import { useNow } from "../lib/clock";
 import { instructionsDirty } from "../lib/instructions";
@@ -57,8 +60,19 @@ function useNewSession() {
  * 4. Automations
  * 5. Bot settings
  */
-export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number }) {
+export function BotNavigation({
+  bot,
+  sessionId,
+  showWidthToggle = false,
+}: {
+  bot: Bot;
+  sessionId?: number;
+  showWidthToggle?: boolean;
+}) {
   const botId = bot.id!;
+  const chatWidth = useChatWidth();
+  const wide = chatWidth === "wide";
+  const widthLabel = wide ? "Use centered reading width" : "Use wide reading width";
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -350,6 +364,24 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
           <FolderOpen size={15} aria-hidden />
         </Link>
       )}
+
+      {showWidthToggle ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={widthLabel}
+          title={widthLabel}
+          aria-pressed={wide}
+          onClick={toggleChatWidth}
+          className={cn(
+            "hidden shrink-0 lg:inline-flex",
+            wide ? "bg-accent text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {wide ? <FoldHorizontal size={15} aria-hidden /> : <UnfoldHorizontal size={15} aria-hidden />}
+        </Button>
+      ) : null}
 
       <Link
         to="/b/$botId/automations"

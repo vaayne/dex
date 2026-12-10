@@ -15,6 +15,7 @@ type HostMessage =
   | { op: "unready" }
   | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
+  | { op: "chatWidth"; value: "centered" | "wide" }
   | { op: "badge"; count: number }
   | NativeStatus
   | {

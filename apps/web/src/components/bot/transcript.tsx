@@ -803,7 +803,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
     return (
       <div className="flex flex-col gap-1">
         <Divider label="Runner changed" />
-        <p className="mx-auto max-w-[560px] rounded-md bg-muted px-3 py-2 text-xs text-foreground [overflow-wrap:anywhere]">
+        <p className="mx-auto max-w-[var(--dex-chat-note-max,560px)] rounded-md bg-muted px-3 py-2 text-xs text-foreground [overflow-wrap:anywhere]">
           {item.text}
         </p>
       </div>
@@ -814,7 +814,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       <div className="flex flex-col gap-1">
         <Divider label="Context cleared" />
         {item.text ? (
-          <div className="mx-auto flex max-w-[560px] flex-col gap-1 rounded-md bg-muted px-3 py-2 text-xs">
+          <div className="mx-auto flex max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 rounded-md bg-muted px-3 py-2 text-xs">
             <span className="font-medium text-muted-foreground">Carried into the new context</span>
             <p className="whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{item.text}</p>
           </div>
@@ -849,7 +849,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
       return (
         <div
           role="alert"
-          className="mx-auto flex max-w-[560px] flex-col gap-1 rounded-md bg-red-tint px-3 py-2 text-xs"
+          className="mx-auto flex max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 rounded-md bg-red-tint px-3 py-2 text-xs"
         >
           <span className="font-medium text-red">Could not compact the context</span>
           {item.reason ? (
@@ -862,7 +862,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
         <div className="flex flex-col gap-1">
           <Divider label="Context compacted" />
           {item.text ? (
-            <details className="group mx-auto w-full max-w-[640px] text-xs">
+            <details className="group mx-auto w-full max-w-[var(--dex-chat-card-max,640px)] text-xs">
               <summary className="flex cursor-pointer list-none items-center justify-center gap-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                 Show summary
                 <ChevronRight
@@ -1051,7 +1051,7 @@ function TranscriptItem({
         <div
           role={item.aborted ? "status" : "alert"}
           className={cn(
-            "flex max-w-[640px] flex-col gap-2 rounded-md px-3.5 py-3 text-sm",
+            "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md px-3.5 py-3 text-sm",
             item.aborted ? "bg-muted shadow-card" : "bg-red-tint",
           )}
         >
@@ -1387,7 +1387,7 @@ export function RetryNotice({ retry }: { retry: Retry }) {
   return (
     <div
       role="status"
-      className="flex max-w-[640px] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 shadow-card"
+      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 shadow-card"
     >
       <span className="truncate text-sm font-medium text-muted-foreground">
         Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s

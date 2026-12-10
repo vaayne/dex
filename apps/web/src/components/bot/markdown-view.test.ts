@@ -1,0 +1,112 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vite-plus/test";
+import { renderMermaid } from "../../lib/mermaid";
+import { MarkdownBody } from "../markdown-body";
+import { Markdown } from "./markdown-view";
+import { MermaidBlock } from "./mermaid-view";
+
+const multiColumnTable = [
+  "| Surface | Mode | Notes |",
+  "| --- | --- | --- |",
+  "| Desktop | Centered | Keeps comfortable reading width with wide tables scrolling cleanly. |",
+  "| Pad | Compact | Short column labels must never break letter by letter. |",
+].join("\n");
+
+test("chat Markdown tables reset overflow-wrap and prevent header collapse", () => {
+  const html = renderToStaticMarkup(createElement(Markdown, { text: multiColumnTable }));
+
+  expect(html).toContain("overflow-x-auto");
+  expect(html).toContain(
+    '<table class="w-full text-left text-sm leading-normal break-normal [overflow-wrap:normal]">',
+  );
+  expect(html).toContain("whitespace-nowrap");
+  expect(html).toContain("Desktop");
+  expect(html).toContain("Pad");
+});
+
+test("MarkdownBody tables apply the same overflow-wrap and nowrap header protection", () => {
+  const html = renderToStaticMarkup(createElement(MarkdownBody, { content: multiColumnTable }));
+
+  expect(html).toContain("overflow-x-auto");
+  expect(html).toContain('<table class="w-full text-left text-sm break-normal [overflow-wrap:normal]">');
+  expect(html).toContain("whitespace-nowrap");
+  expect(html).toContain("Desktop");
+});
+
+test("mermaid fenced blocks stay source code during streaming and match case-insensitively", () => {
+  const source = "flowchart LR\n  A[Start] --> B[End]";
+
+  const streamingHtml = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: `\`\`\`mermaid\n${source}\n\`\`\``,
+      streaming: true,
+    }),
+  );
+
+  expect(streamingHtml).toContain('data-mermaid-state="streaming"');
+  expect(streamingHtml).toContain("A[Start] --&gt; B[End]");
+  expect(streamingHtml).not.toContain('aria-label="Mermaid view"');
+  expect(streamingHtml).toContain(">Copy<");
+
+  const upperHtml = renderToStaticMarkup(
+    createElement(Markdown, {
+      text: `\`\`\`Mermaid\n${source}\n\`\`\``,
+      streaming: false,
+    }),
+  );
+
+  expect(upperHtml).toContain('data-mermaid-state="rendering"');
+});
+
+test("MermaidBlock renders SVG with Diagram/Code toggle and silent fallback on syntax errors", () => {
+  const source = "graph TD\n  A --> B";
+  const svg = '<svg viewBox="0 0 100 40"><text>Diagram</text></svg>';
+
+  const diagramHtml = renderToStaticMarkup(
+    createElement(MermaidBlock, {
+      text: source,
+      initialOutcome: { status: "ready", text: source, svg },
+      initialView: "diagram",
+    }),
+  );
+
+  expect(diagramHtml).toContain('data-mermaid-state="diagram"');
+  expect(diagramHtml).toContain('aria-label="Mermaid view"');
+  expect(diagramHtml).toContain(">Diagram<");
+  expect(diagramHtml).toContain(">Code<");
+  expect(diagramHtml).toContain(">Copy<");
+  expect(diagramHtml).toContain("dex-mermaid overflow-x-auto");
+  expect(diagramHtml).toContain("<svg");
+
+  const codeViewHtml = renderToStaticMarkup(
+    createElement(MermaidBlock, {
+      text: source,
+      initialOutcome: { status: "ready", text: source, svg },
+      initialView: "code",
+    }),
+  );
+
+  expect(codeViewHtml).toContain('data-mermaid-state="code"');
+  expect(codeViewHtml).toContain(">Wrap<");
+  expect(codeViewHtml).toContain("A --&gt; B");
+  expect(codeViewHtml).not.toContain("<svg viewBox");
+
+  const errorHtml = renderToStaticMarkup(
+    createElement(MermaidBlock, {
+      text: "not valid mermaid %%%%",
+      initialOutcome: { status: "error", text: "not valid mermaid %%%%" },
+    }),
+  );
+
+  expect(errorHtml).toContain('data-mermaid-state="error"');
+  expect(errorHtml).toContain("Could not render diagram");
+  expect(errorHtml).toContain("not valid mermaid %%%%");
+  expect(errorHtml).not.toContain('role="alert"');
+  expect(errorHtml).not.toContain('aria-label="Mermaid view"');
+});
+
+test("renderMermaid safely returns ok=false without throwing on blank input or missing DOM", async () => {
+  expect(await renderMermaid("   ", false)).toEqual({ ok: false });
+  expect(await renderMermaid("graph TD\n  A --> B", true)).toEqual({ ok: false });
+});

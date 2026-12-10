@@ -29,5 +29,9 @@ function subscribe(listener: () => void) {
 
 /** The current time in ms. It changes every 15 s while a component uses it. */
 export function useNow() {
-  return useSyncExternalStore(subscribe, () => now);
+  return useSyncExternalStore(
+    subscribe,
+    () => now,
+    () => now,
+  );
 }

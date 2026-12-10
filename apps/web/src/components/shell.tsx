@@ -31,6 +31,7 @@ import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { syncSavedNativeAppearance, useSystemTheme } from "./theme";
+import { syncSavedNativeChatWidth, useChatWidthSync } from "../lib/chat-width";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
@@ -80,6 +81,7 @@ export function Shell() {
 function EmbeddedShell() {
   useChangeStream();
   useSystemTheme(true);
+  useChatWidthSync(true);
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const overlayOpen = useNativeOverlayCount() > 0;
@@ -238,6 +240,7 @@ function FullShell() {
 
   const resendNativeState = useEffectEvent(() => {
     syncSavedNativeAppearance();
+    syncSavedNativeChatWidth();
 
     if (mobileNav) postNativeHost(mobileNav);
     postNativeHost({ op: "badge", count: attentionCount });
@@ -350,6 +353,7 @@ function FullShell() {
   );
 
   useSystemTheme(bots.isSuccess);
+  useChatWidthSync(bots.isSuccess);
 
   if (routeBot && routeBot !== lastBot) setLastBot(routeBot);
 
