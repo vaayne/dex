@@ -14,7 +14,8 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-// sidebarSessionItem is one running or waiting Session under its Bot. The dot follows the Bot dot colors.
+// sidebarSessionItem is one running or waiting Session under its Bot. The dot follows the Bot dot colors,
+// and the 28pt inset (20pt avatar and 8pt gap) aligns the row with the Bot name.
 func sidebarSessionItem(cx *core.Scope, botID string, session api.BoardAttentionSession) ui.SidebarItem {
 	id := strconv.FormatInt(session.Id, 10)
 	title := cmp.Or(strings.TrimSpace(session.Title), "Session #"+id)
@@ -29,7 +30,7 @@ func sidebarSessionItem(cx *core.Scope, botID string, session api.BoardAttention
 	text := core.Text{Content: title, MaxLines: 1, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted),
 		Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})}
 	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: title, TestID: "sidebar-session-" + id, Content: core.View{
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 20}},
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
 		Children: []core.Node{dot, text},
 	}}
 }
