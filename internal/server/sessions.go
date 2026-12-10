@@ -304,6 +304,13 @@ func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestO
 	return api.AbortSession200JSONResponse{Status: api.OkStatusOk}, nil
 }
 
+func (h *handler) MarkSessionSeen(ctx context.Context, req api.MarkSessionSeenRequestObject) (api.MarkSessionSeenResponseObject, error) {
+	if err := h.Sessions.MarkSeen(ctx, botID(ctx), req.SessionId); err != nil {
+		return nil, err
+	}
+	return api.MarkSessionSeen204Response{}, nil
+}
+
 func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpInteractionRequestObject) (api.ResolveAcpInteractionResponseObject, error) {
 	if req.Body == nil || req.Body.InteractionID == "" {
 		return nil, errInvalid

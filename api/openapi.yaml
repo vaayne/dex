@@ -2269,6 +2269,23 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/sessions/{sessionId}/seen:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      operationId: markSessionSeen
+      description: >
+        Records that the Owner saw the session. An unread result of the session
+        becomes read, and the session leaves the sidebar when it is idle.
+        A session without an unread result stays as it is.
+      responses:
+        "204": { description: The session is seen. }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/sessions/{sessionId}/acp-interaction:
     parameters:
       - in: path
@@ -4341,13 +4358,33 @@ components:
           items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
     BoardAttentionSession:
       type: object
-      required: [id, botId, title, main, busy]
+      required: [id, botId, title, main, busy, state]
       properties:
         id: { type: integer, format: int64 }
         botId: { type: string }
         title: { type: string }
         main: { type: boolean }
         busy: { type: boolean }
+        state:
+          type: string
+          enum: [attention, running, queued, offline, done, failed]
+          description: >-
+            What the Owner sees in the sidebar. attention: an open Question or
+            ACP interaction waits. running: admitted input runs. queued: input
+            waits to run. offline: input waits for its disconnected Runner.
+            done and failed: an unread result of a top-level session.
+        since:
+          type: integer
+          format: int64
+          description: When the running input started, or when the unread result ended.
+        lastActivityAt:
+          type: integer
+          format: int64
+          description: The latest engine observation of activity of a running session.
+        toolStartedAt:
+          type: integer
+          format: int64
+          description: When the oldest running tool of a running session started.
         question: { $ref: "#/components/schemas/BoardAttentionQuestion" }
     BoardAttentionQuestion:
       type: object

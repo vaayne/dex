@@ -435,6 +435,7 @@ type Session struct {
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
 	AcpMode       string        `json:"acp_mode"`
+	SeenAt        int64         `json:"seen_at"`
 }
 
 type Submission struct {

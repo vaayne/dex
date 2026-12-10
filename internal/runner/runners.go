@@ -38,10 +38,11 @@ type Runners struct {
 	sessions map[string]liveRunner
 	// changed closes when a session starts or ends, or a machine is revoked, to wake the calls
 	// that wait for a session.
-	changed  chan struct{}
-	grace    time.Duration
-	onOnline func(id string)
-	closed   bool
+	changed   chan struct{}
+	grace     time.Duration
+	onOnline  func(id string)
+	onOffline func(id string)
+	closed    bool
 }
 
 type liveRunner struct {
@@ -114,6 +115,14 @@ func (rt *Runners) OnOnline(fn func(id string)) {
 	rt.onOnline = fn
 }
 
+// OnOffline sets fn to run after the current session of a machine ends. Set it before the HTTP
+// server starts.
+func (rt *Runners) OnOffline(fn func(id string)) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.onOffline = fn
+}
+
 // notifyLocked wakes the calls that wait for a session. The caller holds mu.
 func (rt *Runners) notifyLocked() {
 	close(rt.changed)
@@ -154,10 +163,16 @@ func (rt *Runners) Accept(ctx context.Context, id, token string, socket *websock
 	}
 	defer func() {
 		rt.mu.Lock()
-		defer rt.mu.Unlock()
-		if rt.sessions[id].client == session {
+		current := rt.sessions[id].client == session
+		if current {
 			delete(rt.sessions, id)
 			rt.notifyLocked()
+		}
+		onOffline := rt.onOffline
+		rt.mu.Unlock()
+		// A replaced session is not offline: the new session of the machine runs.
+		if current && onOffline != nil {
+			onOffline(id)
 		}
 	}()
 	if onOnline != nil {

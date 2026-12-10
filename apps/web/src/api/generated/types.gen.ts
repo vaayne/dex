@@ -883,6 +883,22 @@ export type BoardAttentionSession = {
     title: string;
     main: boolean;
     busy: boolean;
+    /**
+     * What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+     */
+    state: 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
+    /**
+     * When the running input started, or when the unread result ended.
+     */
+    since?: number;
+    /**
+     * The latest engine observation of activity of a running session.
+     */
+    lastActivityAt?: number;
+    /**
+     * When the oldest running tool of a running session started.
+     */
+    toolStartedAt?: number;
     question?: BoardAttentionQuestion;
 };
 
@@ -5950,6 +5966,34 @@ export type AbortSessionResponses = {
 };
 
 export type AbortSessionResponse = AbortSessionResponses[keyof AbortSessionResponses];
+
+export type MarkSessionSeenData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/seen';
+};
+
+export type MarkSessionSeenErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type MarkSessionSeenError = MarkSessionSeenErrors[keyof MarkSessionSeenErrors];
+
+export type MarkSessionSeenResponses = {
+    /**
+     * The session is seen.
+     */
+    204: void;
+};
+
+export type MarkSessionSeenResponse = MarkSessionSeenResponses[keyof MarkSessionSeenResponses];
 
 export type ResolveAcpInteractionData = {
     body: AcpInteractionAnswer;

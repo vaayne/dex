@@ -32,13 +32,19 @@ import (
 type Session struct {
 	Cwd string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
-	RunnerID          string
-	ID                int64
-	ChannelKey        string
-	Title             string
-	CreatedAt         int64
-	UpdatedAt         int64 // latest conversation or input activity
-	Busy              bool  // a message has no answer yet
+	RunnerID     string
+	ID           int64
+	ChannelKey   string
+	Title        string
+	CreatedAt    int64
+	UpdatedAt    int64 // latest conversation or input activity
+	Busy         bool  // a message has no answer yet
+	RunningSince int64 // when the oldest running input was admitted; zero when no input runs
+	// Ended names how the input that ended last ended (see turnOutcome), at EndedAt. It is empty
+	// before the first input ends.
+	Ended             string
+	EndedAt           int64
+	SeenAt            int64 // when the Owner last saw the session
 	ArchivedAt        int64 // zero when the session is not archived
 	Settings          Settings
 	effectiveProvider string
@@ -688,7 +694,9 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
 			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID],
+			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
+		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		if r.BotID != botID {
 			sessions[i].BotID, sessions[i].BotName = r.BotID, r.BotName
 		}
@@ -724,7 +732,9 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
+		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
 	}
+	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
 	return c, nil
 }
@@ -910,6 +920,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	if steerAcp && sub.Text != "" {
 		s.steerAcp(ctx, ref, p.SessionID, p.ID, input, sub.Text)
+	}
+	if !p.AdmittedAt.Valid {
+		// Queued input runs now.
+		s.activityChanged()
 	}
 	if trace != nil {
 		trace.InfoContext(ctx, "session input", "phase", "admitted", "native_conversation_id", ref.ID, "native_submission_id", sub.ID, "prior_receipt", p.AdmittedAt.Valid)

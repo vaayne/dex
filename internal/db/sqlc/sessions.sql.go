@@ -13,7 +13,7 @@ import (
 const createChildSession = `-- name: CreateChildSession :one
 INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at
 `
 
 type CreateChildSessionParams struct {
@@ -61,6 +61,7 @@ func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSession
 		&i.ParentID,
 		&i.RunnerID,
 		&i.AcpMode,
+		&i.SeenAt,
 	)
 	return i, err
 }
@@ -280,7 +281,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
     AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
@@ -318,6 +319,7 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.ParentID,
 			&i.RunnerID,
 			&i.AcpMode,
+			&i.SeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -642,6 +644,28 @@ func (q *Queries) ListTurns(ctx context.Context, arg ListTurnsParams) ([]ListTur
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSessionSeen = `-- name: MarkSessionSeen :execrows
+UPDATE sessions SET seen_at = ?1
+WHERE sessions.id = ?2 AND sessions.bot_id = ?3 AND sessions.seen_at < coalesce(
+    (SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0
+)
+`
+
+type MarkSessionSeenParams struct {
+	SeenAt int64  `json:"seen_at"`
+	ID     int64  `json:"id"`
+	BotID  string `json:"bot_id"`
+}
+
+// The Owner saw the Session. Only a turn that ended after the last visit changes the row.
+func (q *Queries) MarkSessionSeen(ctx context.Context, arg MarkSessionSeenParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markSessionSeen, arg.SeenAt, arg.ID, arg.BotID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pendingCount = `-- name: PendingCount :one
