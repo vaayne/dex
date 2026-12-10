@@ -42,6 +42,7 @@ test("a completed coding turn folds commands and drops redacted thoughts", async
   );
 
   expect(html).toContain(">Ran 30 commands</span>");
+  expect(html).toContain("-mx-2");
   expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
   expect(html).not.toContain("data-tool");
   expect(html).not.toContain("Not shared by the provider");

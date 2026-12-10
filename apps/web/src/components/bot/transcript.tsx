@@ -112,8 +112,8 @@ function entryName(origin?: string) {
 
 function Trace({ children }: { children: ReactNode }) {
   return (
-    <div className="relative mt-1 ml-[5px] animate-[fade-in_200ms_ease-out_both] pl-4">
-      <span aria-hidden className="absolute top-0 bottom-1 left-[3px] w-px bg-border" />
+    <div className="relative mt-1 animate-[fade-in_200ms_ease-out_both] pl-5">
+      <span aria-hidden className="absolute top-0 bottom-1 left-[6.5px] w-px bg-border" />
       <div className="flex flex-col gap-1 py-1">{children}</div>
     </div>
   );
@@ -226,7 +226,7 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 }
 
 const stepRow =
-  "group/step flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors max-sm:min-h-11 pointer-coarse:min-h-11";
+  "group/step -mx-2 flex min-h-8 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left transition-colors max-sm:min-h-11 pointer-coarse:min-h-11";
 
 const stepTone = (open: boolean) =>
   open ? "bg-muted/60 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground";
