@@ -4,13 +4,35 @@ import (
 	"cmp"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/recally-io/dex/internal/api"
 )
+
+// sidebarSessionItem is one running or waiting Session under its Bot. The dot follows the Bot dot colors.
+func sidebarSessionItem(cx *core.Scope, botID string, session api.BoardAttentionSession) ui.SidebarItem {
+	id := strconv.FormatInt(session.Id, 10)
+	title := cmp.Or(strings.TrimSpace(session.Title), "Session #"+id)
+	waiting := session.Question != nil
+	dot := core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+		p := cx.Palette()
+		if waiting {
+			return core.Style{Background: p.Accent}
+		}
+		return core.Style{Background: p.Warning}
+	}}
+	text := core.Text{Content: title, MaxLines: 1, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted),
+		Style: ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})}
+	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: title, TestID: "sidebar-session-" + id, Content: core.View{
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 20}},
+		Children: []core.Node{dot, text},
+	}}
+}
 
 const sidebarOpenKey = "dex.sidebar.open"
 const sidebarWidthKey = "dex.sidebar.width"
@@ -26,6 +48,7 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 	width := core.NewSignal(cx, core.Points(max(180, min(360, value))))
 	open := core.NewSignal(cx, savedOpen != "false")
 	setOpen := func(next bool) { open.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
+	s.sidebarOpen = open.Get
 	bindToggle(func() { setOpen(!open.GetUntracked()) })
 	route := core.NewSignal(cx, nativeRoute{kind: routeChat})
 	active := core.NewMemo(cx, func() nativeRoute {
@@ -47,6 +70,13 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 	cx.OnKey("mod+k", func() { s.search.Set(true) })
 	side := ui.Sidebar{TestID: "desktop-sidebar", Selected: func() string {
 		r := active()
+		if r.kind == routeChat && r.sessionID > 0 {
+			for _, session := range s.store.sidebarSessions(r.botID) {
+				if session.Id == r.sessionID {
+					return "/b/" + r.botID + "/s/" + strconv.FormatInt(r.sessionID, 10)
+				}
+			}
+		}
 		if r.kind == routeChat || r.kind == routeSessions {
 			return "/b/" + r.botID
 		}
@@ -98,6 +128,9 @@ func (s *workspaceShell) desktop(cx *core.Scope, bindToggle func(func())) core.N
 					botAvatar(bot.ID, name, 20), core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, dot,
 				},
 			}})
+			for _, session := range s.store.sidebarSessions(bot.ID) {
+				bots.Items = append(bots.Items, sidebarSessionItem(cx, bot.ID, session))
+			}
 		}
 		boardBadge := attentionBadge(s.store.attentionCount())
 		var badgeNode core.Node

@@ -164,6 +164,8 @@ for the server contract.
 - **Bots and Sessions:** Create a Bot from the Bots list. Open its Session list
   from the Chat header or desktop sidebar. The list loads on demand and refreshes
   when the session topic changes. Archive and restore a Session from its actions.
+  The desktop sidebar lists running and question Sessions from board attention
+  under each Bot. The running count in the Chat header hides while it is open.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the
