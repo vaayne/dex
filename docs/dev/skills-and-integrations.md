@@ -40,6 +40,36 @@ hidden directories and `node_modules`. The YAML front matter needs a
 `description` of 1 to 1024 characters. An optional `name` overrides the
 directory name. At one level, the first path wins and Dex reports duplicates.
 
+Dex embeds one read-only [Dex skill](../../internal/engine/builtin/dex/SKILL.md)
+in the binary. `skill_list` lists it under the `builtin` scope. Read its index
+with `skill_read` at `builtin/dex/SKILL.md`. When the workflow and reader are
+available, the prompt shows the reference's introduction and its exact
+`builtin/dex/references/<topic>.md` path. These are tool paths, not disk paths. A project or managed skill named `dex`
+keeps its own path and cannot replace the embedded files. Dex does not install,
+sync, or commit built-in files. The same paths work through ACP `call_tool`
+when the Dex bridge exposes `skill_read`.
+
+When you edit a built-in reference, put a short prose paragraph after its H1,
+before the first section. Say when to consult the reference, which action it
+must precede, and what similar work does not need it. Dex joins the paragraph's
+physical lines and appends the `skill_read` path. It does not show the rest of
+the reference. Keep the path list in `SKILL.md` in sync with `references/`; the
+embedded skill test checks both sets.
+
+Built-in skills use the [Agent Skills directory layout](https://agentskills.io/specification).
+To add another built-in skill, add `internal/engine/builtin/<name>/SKILL.md`
+with standard skill front matter. No other file is required. Put optional
+reference documents in `references/` and link them from the index. Other text
+resources can use their own relative paths. Dex embeds the directory tree at
+build time; it serves only UTF-8 text, not executable or rendered assets.
+
+`skill_list` enumerates top-level embedded indexes, and `skill_read` opens
+files under the indexed directory at `builtin/<name>/<file>`. No Go
+registration, extraction, or Runner sync is needed. The listed scope and
+exact path distinguish built-in and managed skills with the same name.
+Built-ins do not take part in project or managed skill precedence. Only the
+Dex workflow sections add automatic reference introductions.
+
 `GET /api/integrations` reads only `<data dir>/.agents/skills` on the control host.
 It reports duplicate names and import warnings in `errors`. It does not open a
 Bot or lease a Runner. Global Integrations shows these skills. Bot Settings →
@@ -124,11 +154,14 @@ The [engine extension loader](../../internal/engine/extensions.go) connects
 servers before it resumes the bot Harness. This is a shared wait for all
 Sessions of a Bot, including Sessions that use another Runner. MCP servers
 use control-host configuration and do not need a lease on the default Runner.
-The loader installs prompt sections for the extension guide and current skills.
+The loader adds the current skill paths and the Bot's extension levels to the native prompt.
 MCP tools use the names `mcp__<server>__<tool>`. A call has a 600-second
 limit. Cancellation stops the local wait but does not confirm remote exit. In owner sessions, `tool_search` searches the built-in
 and MCP tools available to the current model. It adds only matching deferred
-tools to the next model call. It does not expand the session's permissions.
+tools to the next model call. Code Mode does not list tool signatures in the
+initial prompt. Use `searchTools()` or `describeTool()` inside the script for
+signatures, and call tools directly for Owner approval and turn-ending calls.
+Deferral and the Dex skill change discovery, not tool permissions.
 
 ### Secret vault
 
@@ -384,10 +417,7 @@ reload, and confirmed maintenance blocks Reload. Close waits for tracked
 resource work and cannot leave replacement resources open. Recovery isolation
 must be registered before a Harness resumes.
 
-The session extension adds the session tools and the `session-rules` section to
-foreground sessions, including Main, Web sessions, and Automation sessions.
-Main input replaces the `work-loop` section with the `front-desk` section.
-Web and Automation sessions keep `work-loop`.
-Child sessions and dreams have no session tools and neither section. A child gets
-the `child-rules` section.
-See [delegation](sessions.md#internal-delegation) for Session tools.
+Session extensions select the role and guidance for each Session kind.
+Main uses the front-desk section. Top-level Web and Automation sessions use
+work-loop guidance. A child also receives the child section, and a Dream does
+not load session guidance. See [delegation](sessions.md#internal-delegation).

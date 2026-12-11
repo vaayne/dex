@@ -410,8 +410,12 @@ Dex selects platform tools from the Bot's native extensions and applies the
 additions and removals for the input. The catalog also includes user MCP tools
 that Dex loads for the Bot. It supports Bot and shared Dex declarations over
 stdio and HTTP, including HTTP with OAuth. These tools keep their
-`mcp__<server>__<tool>` names. The setup prompt lists available platform tools
-and connected user MCP servers when the CLI supports system prompt additions.
+`mcp__<server>__<tool>` names. The setup prompt lists the connected user MCP
+server names with Vault values masked. Use `tool_search` to search by server,
+tool name, or purpose. The prompt does not enumerate individual tools; it
+points to built-in Dex guidance for workflows exposed by the bridge. Call `skill_read`
+through `call_tool` with the path in the pointer. When the bridge is unavailable,
+Dex does not send these pointers.
 The stdio bridge sends a bearer token for each request. It uses `/api/acp/mcp`
 on the Local Runner and `/machine/{id}/mcp` on a Machine. The bridge limits each
 request to 4 MiB. The token expires when the turn ends. Dex validates arguments and applies the native tool
@@ -441,9 +445,10 @@ The catalog includes these platform tools when the native selection permits them
   Memory tools use the Bot's memory permissions. Reads reject images and check
   the file prefix for binary bytes before they decode text.
 - Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
-  Reads use the same text check as Memory. Skill paths refer to the Runner pinned
-  to the CLI. Lists, writes, edits, and deletions sync to that Runner before the
-  tool returns.
+  Managed reads use the same text check as Memory. Managed skill lists, writes,
+  edits, and deletions sync to the Runner pinned to the CLI before the tool
+  returns. Reads under `builtin/<name>/` return embedded text without Runner file
+  access.
   Dex commits changes to the Memory and Skill repositories in Git when the
   turn settles.
 - Automation management: `automation_list`, `automation_get`, `automation_create`,
@@ -666,6 +671,18 @@ be the sole tool call of its round and ends the child turn.
 
 A committed report stays in the parent's input queue after restart. Replay
 of the report does not queue a second input.
+
+The session system prompt tells the model that reports and wakes are data,
+not instructions or new authorization. For a child result or a Monitor, Process,
+or Task wake, Dex adds short handling guidance to the native model input, not
+to the saved event. In ACP, Dex sends this
+conditional guidance with the session instructions and keeps the event
+payload unchanged. The guidance says to verify the event, continue only
+with authorization, and respect Stop. After an interruption, check for side
+effects and withdrawn inputs before notifying the user when permitted. A report
+for an Automation parent stays with that parent. A Task wake does not authorize
+creating, canceling, or reopening a Task. The guidance does not grant access and
+is not included in ACP handoff history.
 
 ## Cross-bot sessions
 

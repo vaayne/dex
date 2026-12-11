@@ -117,12 +117,12 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 func deferBuiltinTool(name string) bool {
 	switch name {
 	case "secret_list", "artifact_list", "artifact_get", "runner_list",
-		"session_read", "session_search", "session_fork":
+		"session_read", "session_search", "session_fork", "artifact_publish", "genui_catalog":
 		return true
-	case "automation_report":
+	case "automation_report", "skill_read", "memory_source_read":
 		return false
 	}
-	for _, prefix := range []string{"bot_", "channel_", "mcp_server_", "automation_", "process_", "monitor_", "skill_"} {
+	for _, prefix := range []string{"bot_", "channel_", "mcp_server_", "automation_", "process_", "monitor_", "skill_", "task_", "memory_"} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}

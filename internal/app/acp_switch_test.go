@@ -157,9 +157,10 @@ func TestUserContinuesAnAcpChildWithItsAPIToolScope(t *testing.T) {
 
 	// Then the API model gets ordinary Session tools and the child report tool.
 	request := awaitAcpTestAPI(t, requests)
-	if !strings.Contains(request, "This is a child session.") || !strings.Contains(request, `"name":"session_report"`) ||
+	isChild := strings.Contains(request, "This is a child session") && strings.Contains(request, "answers go only to your direct parent")
+	if !isChild || !strings.Contains(request, `"name":"session_report"`) ||
 		!strings.Contains(request, `"name":"session_new"`) || strings.Contains(request, `"name":"automation_list"`) {
-		t.Fatalf("Continue scope: child rules=%t, report=%t, new=%t, automation=%t", strings.Contains(request, "This is a child session."), strings.Contains(request, `"name":"session_report"`), strings.Contains(request, `"name":"session_new"`), strings.Contains(request, `"name":"automation_list"`))
+		t.Fatalf("Continue scope: child rules=%t, report=%t, new=%t, automation=%t", isChild, strings.Contains(request, `"name":"session_report"`), strings.Contains(request, `"name":"session_new"`), strings.Contains(request, `"name":"automation_list"`))
 	}
 	w.until(t, "continued child reply", answered("API reply"))
 }

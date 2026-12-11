@@ -87,6 +87,12 @@ func TestUserDelegatesFromAcpAndReceivesEachChildResult(t *testing.T) {
 	parent := newMachineACPSession(t, d, "", project)
 	first := d.send(t, parent, "Delegate work")
 	parentGrant := awaitAcpMCP(t, project, "resume")
+	setup := waitTaskFile(t, filepath.Join(project, "acp-mcp-resume"))
+	for _, rule := range []string{"Respect Stop", "withdrawn inputs, then notify the user when permitted", "reroute a report because its parent is an Automation"} {
+		if !strings.Contains(setup, rule) {
+			t.Errorf("ACP system instructions lack event guidance %q", rule)
+		}
+	}
 	client := connectAcpMCP(t, parentGrant)
 	conn := sessionDB(t, d)
 

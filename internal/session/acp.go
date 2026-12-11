@@ -393,6 +393,9 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	pin.RunnerID = target.RunnerID
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions
+	// Keep machine-readable ACP event bodies intact. Send guidance through the
+	// instructions path, including the initial user-turn fallback for older CLIs.
+	pin.SystemEventGuidance = systemTurnGuidance + " " + taskWakeGuidance
 	turn.pin = pin
 
 	s.writeMu.Lock()

@@ -845,9 +845,14 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.Content = current.Content
 		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
 	}
-	if input.Origin == "automation" && input.Kind == "message" && !input.Automation {
+	switch {
+	case taskWake && !input.ACP:
+		input.ModelSuffix = systemTurnSuffix + taskWakeSuffix
+	case !input.ACP && (input.Kind == "session_result" || input.Kind == "wake"):
+		input.ModelSuffix = systemTurnSuffix
+	case input.Origin == "automation" && input.Kind == "message" && !input.Automation:
 		input.ModelSuffix = BoundRoutineCheckSuffix
-	} else if isChannelOrigin(input.Origin) && input.Kind == "message" {
+	case isChannelOrigin(input.Origin) && input.Kind == "message":
 		input.ModelSuffix = ChannelReplySuffix
 	}
 	if input.Kind == "wake" && isMonitorEvent(input.RequestID) {
