@@ -1,8 +1,6 @@
 import { type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { BoardAttention } from "../api/generated/types.gen";
 
-export type PreviewRect = { x: number; y: number; width: number; height: number };
-
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
@@ -10,7 +8,7 @@ type HostMessage =
   | { op: "ready"; embedded: true }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
   | { op: "embeddedTitle"; route: string; title: string; main: boolean }
-  | { op: "embeddedOverlay"; open: boolean; previewCovered?: boolean }
+  | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
   | { op: "windowDrag" | "windowTitleBarDoubleClick" }
@@ -31,15 +29,6 @@ type HostMessage =
     }
   | { op: "haptic"; name: Haptic }
   | { op: "revealArtifact" | "quickLookArtifact"; artifactId: string; version: number }
-  | {
-      op: "artifactPreview";
-      slot: string;
-      artifactId: string;
-      version: number;
-      frame: PreviewRect;
-      clip: PreviewRect | null;
-    }
-  | { op: "closeArtifactPreview"; slot: string }
   | { op: "saveArtifact"; artifactId: string; version: number }
   | { op: "saveArtifact"; botId: string; name: string };
 
@@ -124,36 +113,12 @@ export function useNativeOverlayCount() {
   );
 }
 
-let applePreviewCovers = 0;
-
-export function useAppleHtmlPreviewCovered() {
-  return useSyncExternalStore(
-    subscribeToOverlays,
-    () => applePreviewCovers > 0,
-    () => false,
-  );
-}
-
 export function useNativeBackOverlay(open: boolean, onBack: () => void) {
   const back = useEffectEvent(onBack);
-  const applePreview = useAppleHtmlPreview();
 
   useEffect(() => {
     if (open && isNativeMobile()) return registerNativeBackOverlay(() => back());
   }, [open]);
-
-  // iOS already covers the preview through its Back overlay state. Mac needs
-  // to cover the sibling view without registering another owner for Back.
-  useEffect(() => {
-    if (!open || !applePreview || !isNativeMac()) return;
-    applePreviewCovers++;
-    overlayListeners.forEach((listener) => listener());
-
-    return () => {
-      applePreviewCovers--;
-      overlayListeners.forEach((listener) => listener());
-    };
-  }, [open, applePreview]);
 }
 
 declare global {
@@ -174,6 +139,16 @@ export function isNativeWorkspace(userAgent?: string): boolean {
 
 export function isEmbeddedNativeWeb(userAgent?: string): boolean {
   return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
+}
+
+export function supportsNativeHtmlPreview(userAgent?: string): boolean {
+  const platform = hostPlatform(userAgent);
+
+  return (
+    (platform === "macos" || platform === "ios") &&
+    isEmbeddedNativeWeb(userAgent) &&
+    agentTokens(userAgent).includes("DexHtmlPreview/1")
+  );
 }
 
 export function isNativeOwnedRoute(path: string): boolean {
@@ -443,29 +418,6 @@ function clearNativeOAuth() {
   nativeOAuthWaiters.clear();
 }
 
-let applePreviewAvailable = false;
-const applePreviewListeners = new Set<() => void>();
-
-function subscribeToApplePreview(listener: () => void) {
-  applePreviewListeners.add(listener);
-
-  return () => applePreviewListeners.delete(listener);
-}
-
-export function useAppleHtmlPreview() {
-  return useSyncExternalStore(
-    subscribeToApplePreview,
-    () => applePreviewAvailable,
-    () => false,
-  );
-}
-
-function setApplePreviewAvailable(available: boolean) {
-  if (available === applePreviewAvailable) return;
-  applePreviewAvailable = available;
-  applePreviewListeners.forEach((listener) => listener());
-}
-
 export function listenToEmbeddedShell(
   navigate: (href: string) => void,
   handlers: { onShare?: (share: NativeShare) => void; onBack?: () => void; onReady?: () => void } = {},
@@ -497,15 +449,6 @@ export function listenToEmbeddedShell(
     if (event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
   }
 
-  function htmlPreview(event: Event) {
-    const host = hostPlatform();
-
-    setApplePreviewAvailable(
-      (host === "macos" || host === "ios") && event instanceof CustomEvent && event.detail === true,
-    );
-  }
-
-  window.addEventListener("dex-native-html-preview", htmlPreview);
   window.addEventListener("dex-native-navigate", route);
   window.addEventListener("dex-native-share", share);
   window.addEventListener("dex-native-back", back);
@@ -515,8 +458,6 @@ export function listenToEmbeddedShell(
   ready();
 
   return () => {
-    window.removeEventListener("dex-native-html-preview", htmlPreview);
-    setApplePreviewAvailable(false);
     window.removeEventListener("dex-native-navigate", route);
     window.removeEventListener("dex-native-share", share);
     window.removeEventListener("dex-native-back", back);

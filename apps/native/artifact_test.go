@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -201,59 +200,4 @@ func writeNoteVersionWithSession(t *testing.T, dir, id string, version int, bot 
 		}
 	}
 	return path
-}
-
-func TestUserPreviewsOnlyBoundedHTMLFromTheFixedVersion(t *testing.T) {
-	t.Parallel()
-	const size = 512 << 10
-	id := uuid.NewV7().String()
-	for _, tc := range []struct {
-		name, mime    string
-		status, bytes int
-		ok            bool
-	}{
-		{"HTML at the limit", "text/html; charset=utf-8", 200, size, true},
-		{"oversized HTML", "text/html", 200, size + 1, false},
-		{"wrong MIME", "text/plain", 200, 4, false},
-		{"redirect", "text/html", 302, 4, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			calls := make(chan string, 2)
-			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls <- r.URL.RequestURI()
-				if r.URL.Path == "/wrong-version" {
-					w.WriteHeader(http.StatusNotFound)
-					return
-				}
-				w.Header().Set("Content-Type", tc.mime)
-				if tc.status == 302 {
-					w.Header().Set("Location", "/wrong-version")
-				}
-				w.WriteHeader(tc.status)
-				_, _ = io.WriteString(w, strings.Repeat("x", tc.bytes))
-			})
-			server := httptest.NewServer(handler)
-			defer server.Close()
-			for _, client := range []*workspaceClient{{local: handler}, {origin: server.URL}} {
-				body, err := client.readHTMLPreview(t.Context(), id, 1)
-				if tc.ok && (err != nil || len(body) != tc.bytes) || !tc.ok && (err == nil || len(body) != 0) {
-					t.Fatalf("received %d bytes, err=%v", len(body), err)
-				}
-				select {
-				case path := <-calls:
-					if path != "/api/artifacts/"+id+"/versions/1" {
-						t.Fatalf("preview requested %s", path)
-					}
-				default:
-					t.Fatal("preview did not read the requested version")
-				}
-				select {
-				case path := <-calls:
-					t.Fatalf("unexpected second request: %s", path)
-				default:
-				}
-			}
-		})
-	}
 }

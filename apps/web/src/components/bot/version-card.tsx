@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { useBotId } from "../../lib/bot-scope";
-import { handoffNativeArtifactLink, isNativeWorkspace, useAppleHtmlPreview } from "../../lib/native-host";
+import {
+  handoffNativeArtifactLink,
+  isNativeWorkspace,
+  supportsNativeHtmlPreview,
+} from "../../lib/native-host";
 import type { VersionRef } from "../../lib/tools";
 import { ArtifactIcon } from "../artifact-icon";
 import { HtmlVersionPreview } from "./html-version-preview";
@@ -19,11 +23,12 @@ export function VersionCard({
   allowHtmlPreview?: boolean;
 }) {
   const currentBotId = useBotId();
-  const applePreview = useAppleHtmlPreview();
   const targetBotId = botId || currentBotId;
 
   const showHtmlPreview =
-    allowHtmlPreview && (applePreview || !isNativeWorkspace()) && /\.html?$/i.test(version.name);
+    allowHtmlPreview &&
+    (!isNativeWorkspace() || supportsNativeHtmlPreview()) &&
+    /\.html?$/i.test(version.name);
 
   const search =
     sessionId && sessionId > 0
@@ -64,9 +69,7 @@ export function VersionCard({
           </a>
         </div>
       </div>
-      {showHtmlPreview ? (
-        <HtmlVersionPreview url={version.url} nativeVersion={applePreview ? version : undefined} />
-      ) : null}
+      {showHtmlPreview ? <HtmlVersionPreview url={version.url} /> : null}
     </section>
   );
 }

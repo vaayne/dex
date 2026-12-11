@@ -113,9 +113,9 @@ the browser's normal cross-origin rules. Use absolute URLs for external
 resources, or set an external base URL in the HTML; relative URLs do not
 resolve against Dex. The sandbox does not add authentication to a Dex server
 that runs without an access token. The preview does not change the original
-file or the Artifacts page preview. Embedded macOS and supported iOS clients
-use a [separate native preview view](native-client.md#navigation-and-os-services).
-Android and older native clients do not show this action.
+file or the Artifacts page preview. The same card is available in authenticated
+remote chat on supported Apple clients. Apple local workspaces, anonymous
+connections, Android, and older clients keep Open and Download only.
 
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
 For each flat file it stages a full Artifact with the file as Version 1, the Bot

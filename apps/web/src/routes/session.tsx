@@ -48,7 +48,7 @@ import {
   takeSessionDraft,
   takeMainSessionDraft,
 } from "../lib/session-draft";
-import { playHaptic, useAppleHtmlPreview } from "../lib/native-host";
+import { playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
@@ -291,7 +291,6 @@ function Session({
   main?: boolean;
   visible?: boolean;
 }) {
-  const applePreview = useAppleHtmlPreview();
   const botId = useBotId();
   const chatWidth = useChatWidth();
 
@@ -1037,9 +1036,7 @@ function Session({
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
           <div ref={chatPane} className="flex min-w-0 flex-1 flex-col">
-            <div
-              className={cn("relative flex min-h-0 flex-1", applePreview && "flex-col", blank && "hidden")}
-            >
+            <div className={cn("relative flex min-h-0 flex-1", blank && "hidden")}>
               <div
                 ref={scroller}
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8"
@@ -1064,10 +1061,7 @@ function Session({
               </div>
               {jump ? (
                 <div
-                  className={cn(
-                    "pointer-events-none flex justify-center",
-                    applePreview ? "shrink-0 py-1" : "absolute inset-x-0 bottom-3",
-                  )}
+                  className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
                   style={gutter ? { marginRight: gutter } : undefined}
                 >
                   <Button

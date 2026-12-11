@@ -10,7 +10,7 @@ import (
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
-func (s *workspaceShell) routePane(active func() nativeRoute, covered func() bool) core.Node {
+func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
 	var initial string
 	return core.View{Style: ui.FillRest, Children: []core.Node{
 		core.Show{When: func() bool {
@@ -26,7 +26,7 @@ func (s *workspaceShell) routePane(active func() nativeRoute, covered func() boo
 					return core.Style{Display: core.DisplayNone}
 				}
 				return core.Style{}
-			}, Children: []core.Node{s.embedded(cx, active, initial, covered)}}
+			}, Children: []core.Node{s.embedded(cx, active, initial)}}
 		}},
 		core.Show{When: func() bool { return !active().isWeb() }, Then: func(*core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node { return s.page(cx, active()) })
@@ -34,20 +34,11 @@ func (s *workspaceShell) routePane(active func() nativeRoute, covered func() boo
 	}}
 }
 
-func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, initial string, covered func() bool) core.Node {
+func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, initial string) core.Node {
 	confirmedPath, pendingPath := "", initial
 	ready := core.NewSignal(cx, false)
 	warning := core.NewSignal(cx, false)
 	controller := new(webview.HostController)
-	preview := embeddedPreview{controller: controller}
-	os := cx.Env().OS()
-	applePreview := (os == core.OSMacOS || os == core.OSIOS) && webview.SupportsHTMLPreview()
-	clearPreview := func() {
-		if preview.slot != "" {
-			preview.reset()
-			controller.Send("dex-native-html-preview-reset", nil)
-		}
-	}
 	h := s.host
 	h.reset()
 	h.pane = controller
@@ -61,14 +52,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		if !r.isWeb() || path == "" || path == pendingPath || pendingPath == "" && path == confirmedPath {
 			return
 		}
-		clearPreview()
 		pendingPath = path
 		clearSessionTitle()
 		controller.Send("dex-native-navigate", path)
 	}
 	reset := func() {
-		clearPreview()
-		preview.covered = false
 		if stopNotice != nil {
 			stopNotice()
 			stopNotice = nil
@@ -90,15 +78,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			h.onContext = nil
 		}
 	})
-	controller.OnReset = func() {
-		reset()
-		preview.sequence = 0
-	}
-	controller.OnPreviewFailure = func() {
-		if preview.slot != "" {
-			controller.Send("dex-native-html-preview-failed", preview.slot)
-		}
-	}
+	controller.OnReset = reset
 	controller.OnFinished = func() {
 		if s.client.local == nil && !ready.GetUntracked() {
 			if stopNotice != nil {
@@ -130,17 +110,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			// Commit the latest destination before the new page reports its first route.
 			navigate(active())
 			controller.Send("dex-native-oauth", true)
-			if applePreview {
-				controller.Send("dex-native-html-preview", true)
-			}
 			s.deliverShares()
 		case "embeddedRoute":
 			r, ok := parseNativeRoute(msg.Route)
 			if !ready.GetUntracked() || !ok || !r.isWeb() {
 				return
-			}
-			if confirmedPath != r.path() {
-				clearPreview()
 			}
 			confirmedPath = r.path()
 			if pendingPath != "" {
@@ -161,17 +135,6 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		case "embeddedOverlay":
 			if ready.GetUntracked() {
 				s.webOverlayOpen.Set(msg.Open)
-				preview.covered = msg.Open || msg.PreviewCovered
-				preview.send(nil)
-			}
-		case "artifactPreview":
-			r := active()
-			if applePreview && ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && confirmedPath == r.path() {
-				preview.update(cx, s.client, msg)
-			}
-		case "closeArtifactPreview":
-			if msg.Slot == preview.slot {
-				preview.reset()
 			}
 		case "saveArtifact":
 			if ready.GetUntracked() && active().isWeb() && (validArtifactVersion(msg.ArtifactID, msg.Version) || (notificationSegment(msg.BotID) && validArtifactName(msg.Name))) {
@@ -208,19 +171,8 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	h.send = controller.Send
 	h.onContext = controller.SetReady
 	cx.Effect(func() {
-		next := covered()
-		if preview.nativeCovered != next {
-			preview.nativeCovered = next
-			preview.send(nil)
-		}
-	})
-	cx.Effect(func() {
 		if ready.Get() {
-			r := active()
-			if !r.isWeb() {
-				clearPreview()
-			}
-			navigate(r)
+			navigate(active())
 		}
 	})
 	cx.Effect(func() {
