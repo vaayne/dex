@@ -510,13 +510,38 @@ test("runs a published HTML version in an isolated in-chat preview", async ({ ap
       /* eslint-enable no-await-in-loop */
     }
 
-    // A native transcript shows the same cards, without the Web-only preview control.
-    await browser.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
-    });
-    await app.open(chatRoute);
-    await expect(cards).toHaveCount(4);
-    await expect(screen.getByRole("button", "Preview HTML", { exact: true })).toHaveCount(0);
+    // Only the capable Apple embedded shell reuses the existing Web iframe.
+    const agentKey = "dex-test-preview-agent";
+    await browser.addInitScript((key) => {
+      const ua = sessionStorage.getItem(key);
+
+      if (ua) Object.defineProperty(navigator, "userAgent", { value: ua });
+    }, agentKey);
+
+    for (const [tokens, available] of [
+      ["DexPlatform/macOS", false],
+      ["DexPlatform/macOS DexEmbedded/1", false],
+      ["DexPlatform/Android DexEmbedded/1 DexHtmlPreview/1", false],
+      ["DexPlatform/macOS DexEmbedded/1 DexHtmlPreview/1", true],
+      ["DexPlatform/iOS DexEmbedded/1 DexHtmlPreview/1", true],
+    ] as const) {
+      /* eslint-disable no-await-in-loop */
+      await browser.evaluate(
+        ([key, ua]) => sessionStorage.setItem(key, ua),
+        [agentKey, `DexWorkspace/1 ${tokens}`],
+      );
+      await browser.reload();
+      await expect(cards).toHaveCount(4);
+      await expect(screen.getByRole("button", "Preview HTML", { exact: true })).toHaveCount(
+        available ? 4 : 0,
+      );
+      /* eslint-enable no-await-in-loop */
+    }
+
+    await previewButton.click();
+    await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
+    await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(browser).toHaveURL(chatRoute);
   } finally {
     resourceServer.close();
 

@@ -141,6 +141,16 @@ export function isEmbeddedNativeWeb(userAgent?: string): boolean {
   return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
 }
 
+export function supportsNativeHtmlPreview(userAgent?: string): boolean {
+  const platform = hostPlatform(userAgent);
+
+  return (
+    (platform === "macos" || platform === "ios") &&
+    isEmbeddedNativeWeb(userAgent) &&
+    agentTokens(userAgent).includes("DexHtmlPreview/1")
+  );
+}
+
 export function isNativeOwnedRoute(path: string): boolean {
   return /^\/(?:bots|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
 }

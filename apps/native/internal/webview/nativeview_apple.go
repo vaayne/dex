@@ -257,7 +257,7 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	page, err := newDexAppleWebView(origin, storeID, h.emit, config.Embedded)
+	page, err := makeDexAppleWebView(origin, storeID, h.emit, config)
 	if err != nil {
 		h.emit("failure", nil)
 		return
@@ -328,6 +328,7 @@ type dexAppleWebView struct {
 	emit       func(string, any)
 	local      *dexAppleLocal
 	embedded   bool
+	previews   artifactPreviewPermits
 
 	openPanel    objc.ID
 	pickingFiles bool
@@ -358,6 +359,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 			Fn: func(_ objc.ID, _ objc.SEL, _, _, _, _ objc.ID) objc.ID { return 0 }},
 		{Cmd: dexSel("webView:didStartProvisionalNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
+				clear(w.previews)
 				w.finishOpenPanel(nil)
 				w.emit("hostReset", nil)
 			}
@@ -371,6 +373,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		{Cmd: dexSel("webView:didFailProvisionalNavigation:withError:"), Fn: dexNavigationFailure},
 		{Cmd: dexSel("webViewWebContentProcessDidTerminate:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
+				clear(w.previews)
 				w.emit("failure", nil)
 			}
 		}},
@@ -384,12 +387,35 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 	return objc.RegisterClass("DexWorkspaceNavigationDelegate", objc.GetClass("NSObject"), nil, nil, methods)
 })
 
+// Only the capable iOS workspace opts into the public frame-aware file picker.
+var dexIOSPreviewDelegate = sync.OnceValues(func() (objc.Class, error) {
+	parent, err := dexWebDelegate()
+	if err != nil {
+		return 0, err
+	}
+	return objc.RegisterClass("DexPreviewWorkspaceDelegate", parent, nil, nil, []objc.MethodDef{
+		{Cmd: dexSel("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"), Fn: dexRunOpenPanel},
+	})
+})
+
 func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), options ...bool) (*dexAppleWebView, error) {
-	embedded := len(options) > 0 && options[0]
+	return makeDexAppleWebView(origin, id, emit, Config{Embedded: len(options) > 0 && options[0]})
+}
+
+func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), workspace Config) (*dexAppleWebView, error) {
+	embedded := workspace.Embedded
+	version := ""
+	if runtime.GOOS == "ios" {
+		version = dexGoString(dexClass("UIDevice").Send(dexSel("currentDevice")).Send(dexSel("systemVersion")))
+	}
+	preview := supportsArtifactPreview(runtime.GOOS, version, workspace)
 	if err := dexLoadWebKit(); err != nil {
 		return nil, err
 	}
 	delegate, err := dexWebDelegate()
+	if err == nil && preview && runtime.GOOS == "ios" {
+		delegate, err = dexIOSPreviewDelegate()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -407,10 +433,16 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), 
 	if embedded {
 		agent = strings.ReplaceAll(agent, " DexMobileTabs/1", "") + " DexEmbedded/1"
 	}
+	if preview {
+		agent += " " + artifactPreviewUA
+	}
 	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString(agent))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	controller := config.Send(dexSel("userContentController"))
 	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit, embedded: embedded}
+	if preview {
+		w.previews = make(artifactPreviewPermits)
+	}
 	controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexHost"))
 	if origin.scheme == "dex-local" {
 		w.local = &dexAppleLocal{tasks: make(map[string]objc.ID)}
@@ -499,6 +531,7 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
+	clear(w.previews)
 	w.stopObservingWindow()
 	w.finishOpenPanel(nil)
 	if w.eventMonitor != 0 {
@@ -775,6 +808,15 @@ func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.I
 	main := target == 0 || objc.Send[bool](target, dexSel("isMainFrame"))
 	request := action.Send(dexSel("request"))
 	raw := dexGoString(request.Send(dexSel("URL")).Send(dexSel("absoluteString")))
+	if w.previews != nil && view == w.view && !main && strings.HasPrefix(raw, artifactPreviewPrefix) {
+		source := action.Send(dexSel("sourceFrame"))
+		from, _ := dexParseOrigin(dexGoString(source.Send(dexSel("request")).Send(dexSel("URL")).Send(dexSel("absoluteString"))))
+		trusted := objc.Send[bool](source, dexSel("isMainFrame")) && from == w.origin
+		normal := objc.Send[int](action, dexSel("navigationType")) == -1 && // WKNavigationTypeOther
+			!objc.Send[bool](action, dexSel("shouldPerformDownload"))
+		dexDecide(decision, w.previews.allowAction(raw, dexGoString(request.Send(dexSel("HTTPMethod"))), trusted, true, normal))
+		return
+	}
 	origin, u := dexParseOrigin(raw)
 	if origin == w.origin && target != 0 && (w.local == nil || main) {
 		dexDecide(decision, true)
@@ -804,11 +846,16 @@ func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.I
 	}
 }
 
-func dexNavigationResponse(self objc.ID, _ objc.SEL, _, response, decision objc.ID) {
+func dexNavigationResponse(self objc.ID, _ objc.SEL, view, response, decision objc.ID) {
 	w := dexWebViews[self]
 	res := response.Send(dexSel("response"))
-	u := res.Send(dexSel("URL"))
-	origin, _ := dexParseOrigin(dexGoString(u.Send(dexSel("absoluteString"))))
+	raw := dexGoString(res.Send(dexSel("URL")).Send(dexSel("absoluteString")))
+	if w != nil && w.previews != nil && view == w.view && strings.HasPrefix(raw, artifactPreviewPrefix) {
+		dexDecide(decision, w.previews.allowResponse(raw, dexGoString(res.Send(dexSel("MIMEType"))),
+			objc.Send[bool](response, dexSel("isForMainFrame")), objc.Send[bool](response, dexSel("canShowMIMEType"))))
+		return
+	}
+	origin, _ := dexParseOrigin(raw)
 	allow := w != nil && origin != (dexOrigin{}) && origin == w.origin
 	if allow && w.local == nil && objc.Send[bool](response, dexSel("isForMainFrame")) &&
 		objc.Send[bool](res, dexSel("isKindOfClass:"), dexClass("NSHTTPURLResponse")) {

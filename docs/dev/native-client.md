@@ -146,9 +146,14 @@ not UI state. Quick Ask and the native store use the same workspace client.
   can use **Quick Look** or **Reveal in Finder**, for the latest Version or for a
   listed Version. The shared resolver opens `<data dir>/artifacts` as one
   `os.Root` and accepts only a regular file. The bridge accepts the Artifact ID
-  and Version. It does not accept a host path. The native canvas does not preview
-  Artifact HTML. Upgrade old native clients with the server because they use the
-  former list and Save contract.
+  and Version. It does not accept a host path. Authenticated remote workspaces
+  on embedded macOS and iOS 18.4 or later can open the HTML preview in chat.
+  The card reads the fixed Version and uses the same sandboxed `data:` frame
+  as Web. WebKit accepts only the trusted main frame's initial preview load;
+  the child frame cannot call workspace services. iOS 18.4 is the first version
+  with the public file picker delegate that lets Dex reject child frame requests.
+  Android, Apple local workspaces, and anonymous connections keep Open and
+  Download only. The full Artifacts viewer does not use the chat preview.
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Development builds use `-channel none` and do not check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).
