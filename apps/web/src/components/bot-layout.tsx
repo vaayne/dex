@@ -1,4 +1,4 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
@@ -110,6 +110,9 @@ function BotPane({ settings }: { settings: Settings }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
   const onMain = segment === undefined;
+  const [visitedMain, setVisitedMain] = useState(onMain);
+
+  if (onMain && !visitedMain) setVisitedMain(true);
   const sessionId = Number(sessionSegment);
   const openSession = segment === "s" && Number.isSafeInteger(sessionId) && sessionId > 0 ? sessionId : 0;
 
@@ -119,7 +122,7 @@ function BotPane({ settings }: { settings: Settings }) {
     enabled: openSession > 0,
   });
 
-  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: openSession === 0 });
+  const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
   const embedded = isEmbeddedNativeWeb();
 
@@ -198,7 +201,7 @@ function BotPane({ settings }: { settings: Settings }) {
         ) : null}
         <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden">
           <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-            <MainTimeline settings={settings} />
+            {onMain || visitedMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
           </div>
           {!onMain ? <Outlet /> : null}
         </div>

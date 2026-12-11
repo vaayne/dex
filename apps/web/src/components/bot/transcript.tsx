@@ -1142,7 +1142,7 @@ export function Transcript({
         item={block.item}
         live={running && block.index === lastActive}
         retry={() => retry(block.index)}
-        canRetry={canRetry && canRetryItem(items, block.index)}
+        canRetry={canRetry && block.item.kind === "error" && canRetryItem(items, block.index)}
         queuedActions={queuedActions}
         actions={messageActions}
         forkable={!!block.item.entryId && !withNativeCalls.has(block.item.entryId)}

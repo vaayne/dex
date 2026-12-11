@@ -113,20 +113,20 @@ export function SessionPage({ sessionId }: { sessionId?: number }) {
   );
 }
 
-export function MainTimeline({ settings }: { settings: Settings }) {
+export function MainTimeline({ settings, visible = true }: { settings: Settings; visible?: boolean }) {
   const botId = useBotId();
   const main = useQuery(getMainSessionOptions({ path: { botId } }));
 
   return main.isPending ? (
     <MainPane>
-      <Loading />
+      <Loading label="Loading the main chat" />
     </MainPane>
   ) : main.isError ? (
     <MainPane>
       <Failure title="Could not open the timeline" error={main.error} retry={() => void main.refetch()} />
     </MainPane>
   ) : (
-    <Session key={main.data.id} sessionId={main.data.id} settings={settings} main />
+    <Session key={main.data.id} sessionId={main.data.id} settings={settings} main visible={visible} />
   );
 }
 
@@ -281,16 +281,18 @@ function Session({
   sessionId,
   settings,
   main = false,
+  visible = true,
 }: {
   sessionId: number;
   settings: Settings;
   main?: boolean;
+  visible?: boolean;
 }) {
   const botId = useBotId();
   const chatWidth = useChatWidth();
 
   const { session, state, setState, queued, setQueued, connection, streamError, reconnect } =
-    useSessionStream(sessionId);
+    useSessionStream(sessionId, main);
 
   useMarkSeen(botId, sessionId);
 
@@ -303,12 +305,12 @@ function Session({
   const answerWaiting = session.data?.question?.status === "answered";
 
   useEffect(() => {
-    if (!answerWaiting) return;
+    if (!answerWaiting || !visible) return;
 
-    const timer = setInterval(() => void refetchSession(), 2000);
+    const timer = setInterval(() => void refetchSession({ cancelRefetch: false }), 2000);
 
     return () => clearInterval(timer);
-  }, [answerWaiting, refetchSession]);
+  }, [answerWaiting, refetchSession, visible]);
 
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
@@ -768,7 +770,11 @@ function Session({
           session.data ? (
             <div className="flex min-w-0 items-center gap-1">
               <SessionModel session={session.data} settings={settings} />
-              <SessionActivity sessionId={session.data.id} writable={!session.data.readOnly} />
+              <SessionActivity
+                sessionId={session.data.id}
+                writable={!session.data.readOnly}
+                visible={visible && connection === "ready"}
+              />
             </div>
           ) : null
         }
@@ -879,11 +885,15 @@ function Session({
             <p>{readOnlyCopy(session.data?.channel)}</p>
           </div>
         ) : null}
-        {connection !== "ready" ? (
+        {connection === "connecting" ? (
+          <p role="status" className="px-1 text-sm text-muted-foreground">
+            Connecting to the chat…
+          </p>
+        ) : connection === "error" ? (
           <div role="alert" className="flex flex-col gap-2 rounded-md bg-orange-tint px-3.5 py-3 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
               <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange" />
-              {connection === "error" ? "Connection lost. Reconnecting…" : "Connecting to the bot…"}
+              Connection lost.
             </div>
             <p className="pl-3.5 text-muted-foreground [overflow-wrap:anywhere]">
               {streamError || "Messages are paused until the stream returns. Your transcript stays here."}
@@ -947,7 +957,11 @@ function Session({
     >
       {readOnly && session.data ? (
         <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
-          <SessionActivity sessionId={session.data.id} writable={false} />
+          <SessionActivity
+            sessionId={session.data.id}
+            writable={false}
+            visible={visible && connection === "ready"}
+          />
         </div>
       ) : null}
       <ThreadContext.Provider value={threads}>

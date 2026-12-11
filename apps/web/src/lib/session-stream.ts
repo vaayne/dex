@@ -1,5 +1,5 @@
 import { useBotId } from "./bot-scope";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSessionOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { SessionEvent, UserItem } from "../api/generated/types.gen";
@@ -10,19 +10,22 @@ import { dexTool } from "./tools";
 import { documentInBackground, isNativeWorkspace, postNativeHost } from "./native-host";
 
 // A reconnect replaces live items with a snapshot and keeps the loaded history prefix.
-export function useSessionStream(sessionId: number) {
+export function useSessionStream(sessionId: number, knownMain = false) {
   const botId = useBotId();
   const queryClient = useQueryClient();
   const session = useQuery(getSessionOptions({ path: { botId, sessionId } }));
-  const isMain = session.data?.main;
+  const mainSession = useEffectEvent(() => knownMain || session.data?.main);
   const [state, setState] = useState(emptySessionState);
   const [queued, setQueued] = useState<UserItem[]>([]);
   const [connection, setConnection] = useState<"connecting" | "ready" | "error">("connecting");
   const [streamError, setStreamError] = useState("");
   const reconnect = useRef<(() => void) | null>(null);
 
+  // Main already has an authorized session ID. Fetch remaining details while the stream opens.
+  const canConnect = knownMain || session.isSuccess;
+
   useEffect(() => {
-    if (!session.isSuccess) return;
+    if (!canConnect) return;
     let source: EventSource;
     let snapshotSeen = false;
 
@@ -72,7 +75,7 @@ export function useSessionStream(sessionId: number) {
                 op: "notify",
                 kind: "notice",
                 botId,
-                sessionSeg: isMain ? "main" : String(sessionId),
+                sessionSeg: mainSession() ? "main" : String(sessionId),
                 itemId: notice.id,
                 title: "Dex",
                 body: notice.text,
@@ -114,7 +117,7 @@ export function useSessionStream(sessionId: number) {
       reconnect.current = null;
       source.close();
     };
-  }, [botId, sessionId, isMain, session.isSuccess, queryClient]);
+  }, [botId, sessionId, canConnect, queryClient]);
 
   return { session, state, setState, queued, setQueued, connection, streamError, reconnect };
 }
