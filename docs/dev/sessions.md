@@ -33,8 +33,8 @@ by `updatedAt` descending, then ID descending. `updatedAt` is the latest
 session creation, or input creation or settlement. List and detail use the
 same rule. The list excludes Main, dreams, and Sessions with no message. A child
 session is a row with `parentId`. Navigation uses the `activity` summary from the Session list and Main.
-The Board attention feed uses the same state projection, but lists only
-active work and unread results. `busy` alone does not mean an input is running.
+The `sessions` field in `GET /api/board/attention` uses the same state
+projection, but lists only active work and unread results. `busy` alone does not mean an input is running.
 
 ### Sidebar state
 
@@ -47,10 +47,21 @@ The session service computes the state in this order:
 | `queued`         | Pending input waits. `offline` means it waits for a disconnected Runner. |
 | `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`. |
 
-The Session list can also show `idle` and `archived`. The Board leaves these
-out. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
+The Session list can also show `idle` and `archived`. Neither adds to Board attention. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent. Main has its own row.
+
+The `recent` field in `GET /api/board/attention` lists up to five idle
+Sessions per Bot, ordered by `updatedAt` descending, then ID descending. It
+includes Sessions with an ended turn, without a time cutoff. It excludes Main,
+archived Sessions, and Automation run Sessions. A child appears only under
+its owner Bot. This field does not change the Board count.
+
+The expanded sidebar and drawer list active work, unread results, recent
+Sessions, and the open Session, without duplicates. Sessions that need the
+Owner appear first, followed by other Sessions in descending ID order.
+Mark as read clears the unread state. A result can stay in the sidebar as
+an idle Session.
 
 Only a running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Cable, ListTodo, Plus, Search, Settings, X } from "lucide-react";
-import type { BoardAttention, BoardAttentionSession, Bot } from "../api/generated/types.gen";
+import { Link, useParams } from "@tanstack/react-router";
+import { Cable, Check, ListTodo, MessageCircle, Plus, Search, Settings } from "lucide-react";
+import type { BoardAttention, Bot } from "../api/generated/types.gen";
 import {
+  getSessionOptions,
   getSettingsOptions,
   listBotsOptions,
   markSessionSeenMutation,
@@ -11,7 +12,13 @@ import {
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { sidebarSessions, sidebarStateName, sidebarStatus, type BotStatus } from "../lib/board-attention";
+import {
+  sidebarSessions,
+  sidebarStateName,
+  sidebarStatus,
+  type BotStatus,
+  type SidebarSession,
+} from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
@@ -56,7 +63,7 @@ export function Sidebar({
   path: string;
   openBot?: string;
   statuses: Map<string, BotStatus>;
-  /** Lists running and waiting Sessions under each Bot in expanded sidebars and drawers. */
+  /** Lists active and recent Sessions under each Bot in expanded sidebars and drawers. */
   attention?: BoardAttention;
   attentionCount: number;
   lead: ReactNode;
@@ -66,6 +73,22 @@ export function Sidebar({
   resize?: SidebarResize;
 }) {
   const bots = useQuery(listBotsOptions());
+  const params = useParams({ from: "/b/$botId/s/$sessionId", shouldThrow: false });
+  const currentBot = params?.botId;
+  const sessionId = params?.sessionId;
+  const id = Number(sessionId);
+
+  // The Session page owns the fetch. Subscribe here only to its cached title.
+  const routeSession = useQuery({
+    ...getSessionOptions({ path: { botId: currentBot ?? "", sessionId: id || 0 } }),
+    enabled: false,
+  });
+
+  const currentSession =
+    currentBot && Number.isSafeInteger(id) && id > 0 && routeSession.data && !routeSession.data.main
+      ? { id, botId: currentBot, title: routeSession.data.title ?? "" }
+      : undefined;
+
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const sidebar = useRef<HTMLElement>(null);
@@ -262,6 +285,7 @@ export function Sidebar({
               compact={compact}
               path={path}
               attention={attention}
+              currentSession={currentSession}
             />
           </BotContext.Provider>
         ))}
@@ -442,6 +466,7 @@ function BotGroup({
   compact,
   path,
   attention,
+  currentSession,
 }: {
   bot: Bot;
   status: BotStatus;
@@ -449,6 +474,7 @@ function BotGroup({
   compact: boolean;
   path: string;
   attention?: BoardAttention;
+  currentSession?: Parameters<typeof sidebarSessions>[2];
 }) {
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
@@ -458,7 +484,7 @@ function BotGroup({
     .join(", ");
 
   const now = useNow();
-  const sessions = compact ? [] : sidebarSessions(attention, bot.id!);
+  const sessions = compact ? [] : sidebarSessions(attention, bot.id!, currentSession);
   const markSeen = useMutation(markSessionSeenMutation());
   const sessionPath = (id: number) => `/b/${bot.id}/s/${id}`;
   // A listed Session takes the current mark from its Bot.
@@ -513,21 +539,21 @@ function BotGroup({
   );
 }
 
-/** One Session under its Bot. An unread result has a bold title and a Dismiss button on hover. */
+/** One Session under its Bot. An unread result has a bold title and a Mark as read button on hover. */
 function SessionRow({
   session,
   now,
   open,
   seen,
 }: {
-  session: BoardAttentionSession;
+  session: SidebarSession;
   now: number;
   open: boolean;
   seen: () => void;
 }) {
   const { state, text, unread } = sidebarStatus(session, now);
   const title = session.title.trim() || `Session #${session.id}`;
-  const label = `${title}, ${sidebarStateName[state]}`;
+  const label = state ? `${title}, ${sidebarStateName[state]}` : title;
 
   return (
     <div className="group relative">
@@ -542,30 +568,36 @@ function SessionRow({
           current,
         )}
       >
-        <SessionStatusIcon state={state} />
+        {state ? (
+          <SessionStatusIcon state={state} />
+        ) : (
+          <MessageCircle aria-hidden size={14} className="shrink-0" />
+        )}
         <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold text-foreground")}>
           {title}
         </span>
-        <span
-          className={cn(
-            "shrink-0 tabular-nums",
-            (state === "attention" || state === "stalled") && "text-orange",
-            state === "failed" && "text-red",
-            unread && "group-focus-within:invisible group-hover:invisible",
-          )}
-        >
-          {text}
-        </span>
+        {text ? (
+          <span
+            className={cn(
+              "shrink-0 tabular-nums",
+              (state === "attention" || state === "stalled") && "text-orange",
+              state === "failed" && "text-red",
+              unread && "group-focus-within:invisible group-hover:invisible",
+            )}
+          >
+            {text}
+          </span>
+        ) : null}
       </Link>
       {unread ? (
         <button
           type="button"
-          aria-label={`Dismiss ${title}`}
-          title="Dismiss"
+          aria-label={`Mark ${title} as read`}
+          title="Mark as read"
           onClick={seen}
           className="invisible absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground group-focus-within:visible group-hover:visible hover:bg-background hover:text-foreground"
         >
-          <X aria-hidden size={12} />
+          <Check aria-hidden size={12} />
         </button>
       ) : null}
     </div>

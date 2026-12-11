@@ -136,18 +136,18 @@ sets the order of the shell and workspace changes.
   controls on the right: New isolated session (`MessageCircleDashed`, inheriting
   the active session's project directory and opening the new session directly),
   Sessions
-  (a `ListTree` popover listing recent sessions with an All sessions link,
-  showing a count and icon for the highest-priority live state across layout tiers),
+  (an icon-only popover trigger, `ListTree` or the highest-priority live state;
+  its accessible name includes the count, and the popover links to All sessions),
   Artifacts (`FolderOpen`, a popover listing the current session's artifacts
   with an All artifacts link opening `/b/$botId/artifacts` in a master-detail
   preview layout on desktop and drill-down list on mobile), a wide-screen-only
   Reading width toggle (`UnfoldHorizontal` / `FoldHorizontal`, switching the
   chat column between centered `760px` and wide `1280px` max width on desktop),
   Automations (`CalendarClock`), and Bot settings (`Settings`). Put the model,
-  thinking, and Activity controls beside attachments in the composer card.
-  Put Runner, Project, ACP Mode, and context usage below the card when the chat
-  has room. In a narrow chat, put them behind one Session settings button in
-  the card. The attachment button still opens the file picker directly. Keep
+  thinking, and Activity controls in the composer card. At every width, put
+  the icon-only Session settings gear immediately after the attachment button
+  when settings are available. It opens Runner, Project, ACP Mode, and context
+  usage. The attachment button still opens the file picker directly. Keep
   approvals, blocking errors, and their corrective actions visible. Make each
   primary touch target at least 44px wide and 44px high. Center Jump to latest
   on the transcript reading column above the composer. Use the same Web

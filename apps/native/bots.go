@@ -160,9 +160,8 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 		}
 		return ui.FormRow{
 			LeadingWidth: 20,
-			Leading: core.Dynamic(func(*core.Scope) core.Node {
-				icon, tone, _ := status()
-				return ui.Icon(icon, 14, tone)
+			Leading: core.Dynamic(func(inner *core.Scope) core.Node {
+				return sessionStatusIcon(inner, sessionState(read(), s.store.now()), 14)
 			}),
 			TitleFunc: func() string { return sessionName(row, read()) },
 			LabelFunc: func() string {

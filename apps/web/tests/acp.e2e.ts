@@ -295,7 +295,11 @@ test("the owner changes CLI models and switches to an API model in one session",
     await app.open(`/b/${bot.id}/sessions`);
     await screen.getByRole("button", "New isolated session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
-    await screen.getByRole("button", "Set project directory").tap();
+    const settings = screen.getByRole("button", "Session settings", { exact: true });
+    const sessionSettings = screen.getByRole("dialog", "Session settings", { exact: true });
+    const closeSettings = () => sessionSettings.getByRole("button", "Done", { exact: true }).tap();
+    await settings.tap();
+    await sessionSettings.getByRole("button", "Set project directory").tap();
     const project = screen.getByRole("dialog", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");
     await directory.fill(dir);
@@ -303,6 +307,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(project.getByText("No subdirectories")).toBeVisible();
     await project.getByRole("button", "Use this folder").tap();
     await expect(project).toHaveCount(0);
+    await closeSettings();
     const picker = screen.getByRole("button", "Set model");
     await picker.tap();
     await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
@@ -310,13 +315,15 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(picker).toContainText("Model A");
     await screen.getByRole("combobox", "Search models").press("Escape");
 
-    const mode = screen.getByRole("button", "Set ACP mode");
+    await settings.tap();
+    const mode = sessionSettings.getByRole("button", "Set ACP mode");
     await expect(mode).toContainText("Automatic");
     await mode.tap();
     const automatic = screen.getByRole("menuitemradio", "Automatic", { exact: true });
     await expect(automatic).toHaveAttribute("aria-checked", "true");
     await expect(screen.getByRole("menuitemradio")).toHaveCount(2);
     await automatic.tap();
+    await closeSettings();
     const composer = screen.getByRole("textbox", `Message ${bot.name}`);
     const send = screen.getByRole("button", "Send message");
     await expect(screen.getByRole("button", "Attach files")).toBeVisible();
@@ -393,16 +400,20 @@ test("the owner changes CLI models and switches to an API model in one session",
     await thinking.getByRole("button", "High", { exact: true }).tap();
     await expect(picker).toContainText("High");
     await screen.getByRole("combobox", "Search models").press("Escape");
+    await settings.tap();
     await mode.tap();
     await screen.getByRole("menuitemradio", "Review", { exact: true }).tap();
     await expect(mode).toContainText("Review");
+    await closeSettings();
     await send.tap();
     await expect(
       screen.getByText("ACP loaded the same session: model-b, high, review", { exact: true }),
     ).toBeVisible();
 
-    await expect(screen.getByText("Context 22.9k / 1M (2%) · $0.13", { exact: true })).toBeVisible();
-    await expect(screen.getByText("0 in · 0 out", { exact: true })).toHaveCount(0);
+    await settings.tap();
+    await expect(sessionSettings.getByText("Context 22.9k / 1M (2%) · $0.13", { exact: true })).toBeVisible();
+    await expect(sessionSettings.getByText("0 in · 0 out", { exact: true })).toHaveCount(0);
+    await closeSettings();
     await composer.fill("/");
     await expect(options).toHaveCount(3);
     await expect(options.nth(1)).toContainText("/usage");
@@ -417,7 +428,9 @@ test("the owner changes CLI models and switches to an API model in one session",
     await composer.fill("reject this input");
     await send.tap();
     await expect(
-      screen.getByText("The CLI rejected the ACP prompt. The prompt was not inserted."),
+      screen.getByText("The CLI rejected the ACP prompt. The prompt was not inserted. (Not inserted)", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
     await expect(screen.getByRole("button", "Retry", { exact: true })).toHaveCount(0);
@@ -479,7 +492,9 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(picker).toContainText("echo");
     await screen.getByRole("combobox", "Search models").press("Escape");
     await expect(screen.getByRole("button", "Attach files")).toBeVisible();
-    await expect(screen.getByText(/^Context 22/)).toHaveCount(0);
+    await settings.tap();
+    await expect(sessionSettings.getByText(/^Context 22/)).toHaveCount(0);
+    await closeSettings();
     await composer.fill("/usage");
     await composer.press("Enter");
     await expect(screen.getByText(/^Unknown command \/usage/)).toBeVisible();

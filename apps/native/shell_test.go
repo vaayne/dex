@@ -1,12 +1,14 @@
 package main
 
 import (
+	"net/http"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/recally-io/dex/internal/api"
 )
 
 const workspaceView = "id:dex-workspace"
@@ -82,7 +84,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("returning to Main navigated the canvas again")
 	}
 	embeddedRoute(app, "/b/default/s/42")
-	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes"}`)
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
 	app.WaitFor("id:all-sessions", 10*time.Second)
@@ -104,7 +106,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/s/42"`) })
 	embeddedRoute(app, "/b/default/s/42")
-	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes"}`)
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
@@ -117,6 +119,49 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	if app.Exists("id:route-header >> text:Workshop notes") {
 		t.Fatal("Back did not return to Main Chat")
 	}
+}
+
+func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
+	t.Parallel()
+	client := startNativeTestHTTP(t)
+	main, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
+		t.Fatal(err)
+	}
+
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	const sidebar = "id:desktop-sidebar >> "
+	const botRow = sidebar + "label:Dex"
+	app.WaitFor(botRow, 10*time.Second)
+
+	// An Artifact source can open Main by ID. It must not appear twice in navigation.
+	mainID := strconv.FormatInt(main.Id, 10)
+	mainPath := "/b/default/s/" + mainID
+	embeddedRoute(app, mainPath)
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":`+strconv.Quote(mainPath)+`,"title":"Main Chat","main":true}`)
+	app.WaitFor("id:route-header >> text:Main Chat", 10*time.Second)
+	if app.Exists(sidebar+"id:sidebar-session-"+mainID) || !app.Find(botRow).Props.Selected {
+		t.Fatal("Main opened by ID should select only the Bot row")
+	}
+
+	// A Session outside both feeds appears only once the pane identifies it as non-Main.
+	id := strconv.FormatInt(session.Id, 10)
+	path := "/b/default/s/" + id
+	row := sidebar + "id:sidebar-session-" + id
+	embeddedRoute(app, path)
+	if app.Exists(row) || !app.Find(botRow).Props.Selected {
+		t.Fatal("a Session outside both feeds appeared before its title report")
+	}
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":`+strconv.Quote(path)+`,"title":"Old session","main":false}`)
+	app.WaitFor(row+" >> text:Old session", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return app.Find(row).Props.Selected && !app.Find(botRow).Props.Selected })
 }
 
 func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {

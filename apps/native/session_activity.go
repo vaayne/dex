@@ -142,3 +142,25 @@ func sessionStatus(cx *core.Scope, state api.SessionActivityState) (func() *core
 	}
 	return lucide.Circle, colors.Muted, locales.Idle(cx)
 }
+
+// sessionStatusIcon keeps the running indicator in motion unless the Owner reduces motion.
+func sessionStatusIcon(cx *core.Scope, state api.SessionActivityState, size core.Points) core.Node {
+	if state == "" {
+		return ui.Icon(lucide.MessageCircle, size, ui.ColorsOf(cx).Muted)
+	}
+	icon, tint, _ := sessionStatus(cx, state)
+	if state != api.SessionActivityStateRunning {
+		return ui.Icon(icon, size, tint)
+	}
+	return core.Dynamic(func(inner *core.Scope) core.Node {
+		style := core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}
+		if !ui.ReduceMotion(inner) {
+			turn := core.NewAnimatedValue(inner, 0)
+			inner.StartAnimation(core.ValueKeyframes(turn, core.KeyframeTiming{
+				Duration: time.Second, Iterations: core.Forever, Easing: core.Easing{Bezier: core.Linear},
+			}, core.Stops(0, 360)...), nil)
+			style.Animated = &core.AnimatedStyle{Rotate: turn}
+		}
+		return core.View{Style: style, Children: []core.Node{ui.Icon(icon, size, tint)}}
+	})
+}

@@ -55,17 +55,41 @@ export function attentionItems(
   };
 }
 
+type SessionLink = Pick<BoardAttentionSession, "id" | "botId" | "title">;
+
+export type SidebarSession =
+  | BoardAttentionSession
+  | (SessionLink & { state: "idle" })
+  | (SessionLink & { state: undefined });
+
 /** Main has its own row; Board already attributes a cross-Bot Session to its owner. */
-export function sidebarSessions(attention: BoardAttention | undefined, botId: string) {
-  return (attention?.sessions ?? [])
-    .filter((s) => s.botId === botId && !s.main)
-    .sort((a, b) => Number(b.state === "attention") - Number(a.state === "attention") || b.id - a.id);
+export function sidebarSessions(attention: BoardAttention | undefined, botId: string, current?: SessionLink) {
+  const rows = new Map<number, SidebarSession>();
+
+  for (const session of attention?.sessions ?? []) {
+    if (session.botId === botId && !session.main) rows.set(session.id, session);
+  }
+
+  for (const session of attention?.recent ?? []) {
+    if (session.botId === botId && !rows.has(session.id)) rows.set(session.id, { ...session, state: "idle" });
+  }
+
+  if (current?.botId === botId && !rows.has(current.id))
+    rows.set(current.id, { ...current, state: undefined });
+
+  return [...rows.values()].sort(
+    (a, b) => Number(b.state === "attention") - Number(a.state === "attention") || b.id - a.id,
+  );
 }
 
 export const sidebarStateName = { ...sessionStateName, offline: "Runner offline" };
 
 /** The state and the short text of a sidebar Session row at time now. */
-export function sidebarStatus(session: BoardAttentionSession, now: number) {
+export function sidebarStatus(session: SidebarSession, now: number) {
+  if (session.state === undefined) return { state: undefined, text: "", unread: false };
+
+  if (session.state === "idle") return { state: "idle" as const, text: "Idle", unread: false };
+
   const state = sessionState(session, now);
 
   const unread = state === "done" || state === "failed";

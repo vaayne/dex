@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 import type { BoardAttention, HeldEvent } from "../api/generated/types.gen";
 import { attentionItems, botStatus, sidebarSessions, sidebarStatus } from "./board-attention";
 
-const empty: BoardAttention = { sessions: [], automations: [], results: [], taskReviews: [] };
+const empty: BoardAttention = { sessions: [], recent: [], automations: [], results: [], taskReviews: [] };
 const main = { botId: "a", id: 1, title: "Main", main: true, busy: true, state: "running" } as const;
 
 const result = {
@@ -35,6 +35,7 @@ const held: HeldEvent = {
 
 test("Board and the sidebar count each Owner action, with held events only across all Bots", () => {
   const board: BoardAttention = {
+    ...empty,
     sessions: [{ ...main, question: { id: "q", text: "Which one?", options: ["A"] } }],
     automations: [
       { id: "auto", botId: "a", name: "Daily", setup: true },
@@ -90,6 +91,25 @@ test("The sidebar groups Owner waits above running work and unread results, and 
   expect(sidebarSessions(board, "a").map(({ id }) => id)).toEqual([4, 5, 2]);
   expect(sidebarSessions(board, "c")).toEqual([]);
   expect(sidebarSessions(undefined, "a")).toEqual([]);
+});
+
+test("The sidebar keeps active and recent Sessions and adds the open Session with no state", () => {
+  const active = { botId: "a", main: false, busy: true, title: "Working", state: "running" } as const;
+  const recent = { botId: "a", title: "Recent", updatedAt: 1 };
+  const current = { botId: "a", id: 1, title: "Old Session" };
+
+  const board = {
+    ...empty,
+    sessions: [{ ...active, id: 2, state: "attention" as const }, ...[9, 8].map((id) => ({ ...active, id }))],
+    recent: [7, 6, 5, 4, 3].map((id) => ({ ...recent, id })).concat({ ...recent, botId: "b", id: 10 }),
+  };
+
+  const rows = sidebarSessions(board, "a", current);
+  expect(rows.map(({ id }) => id)).toEqual([2, 9, 8, 7, 6, 5, 4, 3, 1]);
+  expect(sidebarStatus(rows[3]!, 1)).toEqual({ state: "idle", text: "Idle", unread: false });
+  expect(sidebarStatus(rows[8]!, 1)).toEqual({ state: undefined, text: "", unread: false });
+  expect(sidebarSessions(board, "a", { ...current, id: 7 })).toEqual(rows.slice(0, -1));
+  expect(sidebarSessions(board, "b", current).map(({ id }) => id)).toEqual([10]);
 });
 
 test("A sidebar row names its state with text, and a silent running Session is stalled", () => {

@@ -43,13 +43,17 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	h.reset()
 	h.pane = controller
 	var stopNotice func() bool
+	clearSessionTitle := func() {
+		s.chatSessionName.Set("")
+		s.chatSessionMain.Set(nil)
+	}
 	navigate := func(r nativeRoute) {
 		path := r.path()
 		if !r.isWeb() || path == "" || path == pendingPath || pendingPath == "" && path == confirmedPath {
 			return
 		}
 		pendingPath = path
-		s.chatSessionName.Set("")
+		clearSessionTitle()
 		controller.Send("dex-native-navigate", path)
 	}
 	reset := func() {
@@ -60,6 +64,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		warning.Set(false)
 		ready.Set(false)
 		confirmedPath, pendingPath = "", ""
+		clearSessionTitle()
 		s.webOverlayOpen.Set(false)
 		if h.pane == controller {
 			h.reset()
@@ -119,12 +124,13 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				return
 			}
 			if current := active(); current.isWeb() && current.path() != confirmedPath {
-				s.chatSessionName.Set("")
+				clearSessionTitle()
 				s.syncWebRoute(r)
 			}
 		case "embeddedTitle":
 			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() {
 				s.chatSessionName.Set(msg.Title)
+				s.chatSessionMain.Set(msg.Main)
 			}
 		case "embeddedOverlay":
 			if ready.GetUntracked() {

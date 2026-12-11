@@ -7,6 +7,7 @@ import {
   FoldHorizontal,
   FolderOpen,
   ListTree,
+  MessageCircle,
   MessageCircleDashed,
   Settings,
   UnfoldHorizontal,
@@ -169,26 +170,14 @@ export function BotNavigation({
           render={
             <Button
               variant="ghost"
-              size={summary.state ? "sm" : "icon-sm"}
+              size="icon-sm"
               aria-label={activityLabel}
               title={activityLabel}
-              className={cn(
-                "shrink-0",
-                summary.state
-                  ? "h-7 gap-1.5 rounded-full border border-border bg-muted px-2 text-xs font-medium"
-                  : "text-muted-foreground",
-              )}
+              className="shrink-0 text-muted-foreground"
             />
           }
         >
-          {summary.state ? (
-            <>
-              <SessionStatusIcon state={summary.state} />
-              <span className="tabular-nums">{activityText}</span>
-            </>
-          ) : (
-            <ListTree size={15} aria-hidden />
-          )}
+          {summary.state ? <SessionStatusIcon state={summary.state} /> : <ListTree size={15} aria-hidden />}
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] p-0">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
@@ -213,7 +202,7 @@ export function BotNavigation({
                   }}
                   className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
                 >
-                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
+                  <MessageCircle aria-hidden size={14} className="shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate font-medium text-foreground">Main Chat</span>
                   <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
                 </Link>

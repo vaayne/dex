@@ -723,6 +723,7 @@ func root(cx *core.Scope) core.Node {
 							s.webOverlayOpen = core.NewSignal(view, false)
 							s.artifactAction = newViewAction(view, s)
 							s.chatSessionName = core.NewSignal(view, "")
+							s.chatSessionMain = core.NewSignal[*bool](view, nil)
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
 							shell = s

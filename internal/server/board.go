@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/automation"
@@ -12,6 +14,8 @@ import (
 	"github.com/recally-io/dex/internal/settings"
 	"github.com/recally-io/dex/internal/task"
 )
+
+const recentSessionLimit = 5
 
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
 	bots, err := h.Bots.ListBots(ctx)
@@ -27,7 +31,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		return nil, err
 	}
 	out := api.BoardAttention{
-		Sessions: []api.BoardAttentionSession{}, Automations: []api.BoardAttentionAutomation{},
+		Sessions: []api.BoardAttentionSession{}, Recent: []api.BoardRecentSession{}, Automations: []api.BoardAttentionAutomation{},
 		Results: make([]api.AutomationResultSummary, 0, len(results)), TaskReviews: make([]api.BoardAttentionTaskReview, 0, len(reviews)),
 	}
 	for _, r := range results {
@@ -81,11 +85,20 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			out.Automations = append(out.Automations, item)
 		}
 	}
+	recent := make(map[string][]api.BoardRecentSession)
 	for i, activity := range h.sessionActivities(ctx, sources) {
-		if activity.State == api.SessionActivityStateIdle || activity.State == api.SessionActivityStateArchived {
+		c := sources[i]
+		if activity.State == api.SessionActivityStateIdle {
+			if c.ChannelKey != session.MainKey && c.EndedAt > 0 {
+				recent[c.owner] = append(recent[c.owner], api.BoardRecentSession{
+					Id: c.ID, BotId: c.owner, Title: c.Title, UpdatedAt: c.UpdatedAt,
+				})
+			}
 			continue
 		}
-		c := sources[i]
+		if activity.State == api.SessionActivityStateArchived {
+			continue
+		}
 		item := api.BoardAttentionSession{
 			Id: c.ID, BotId: c.owner, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy,
 			State: api.BoardAttentionSessionState(activity.State), Since: activity.Since, StalledAt: activity.StalledAt,
@@ -95,6 +108,13 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
 		}
 		out.Sessions = append(out.Sessions, item)
+	}
+	for _, bot := range bots {
+		items := recent[bot.ID]
+		slices.SortFunc(items, func(a, b api.BoardRecentSession) int {
+			return cmp.Or(cmp.Compare(b.UpdatedAt, a.UpdatedAt), cmp.Compare(b.Id, a.Id))
+		})
+		out.Recent = append(out.Recent, items[:min(len(items), recentSessionLimit)]...)
 	}
 	return api.GetBoardAttention200JSONResponse(out), nil
 }

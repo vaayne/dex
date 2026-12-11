@@ -64,7 +64,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
     });
     const url = `${origin}/b/${bot.id}/s/${session.id}`;
 
-    async function checkComposer(page: Page, width: number, height: number, touch: boolean, narrow: boolean) {
+    async function checkComposer(page: Page, width: number, height: number, touch: boolean) {
       // When the owner opens the Session and writes a draft.
       await page.goto(url);
       const textbox = page.getByRole("textbox", { name: `Message ${botName}`, exact: true });
@@ -83,13 +83,15 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const dialog = page.getByRole("dialog", { name: "Session settings", exact: true });
       await model.waitFor();
 
-      if (narrow) {
-        await card.locator(settings).waitFor({ timeout: 5000 });
-        expect(await runner.count()).toBe(0);
-      } else {
-        await runner.waitFor();
-        expect(await settings.count()).toBe(0);
-      }
+      await card.locator(settings).waitFor({ timeout: 5000 });
+      expect(await settings.textContent()).toBe("");
+      expect(await region.count()).toBe(0);
+
+      const actions = await card
+        .locator("button[aria-label]")
+        .evaluateAll((buttons) => buttons.map((control) => control.getAttribute("aria-label")));
+
+      expect(actions[actions.indexOf("Attach files") + 1]).toBe("Session settings");
 
       // Then the touch targets and the model label fit without clipping.
       if (touch) {
@@ -112,12 +114,10 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, activity, send, remove, ...(narrow ? [settings] : [runner, project, mode])].map(
-            async (control) => ({
-              box: (await control.boundingBox())!,
-              name: await control.getAttribute("aria-label"),
-            }),
-          ),
+          [model, attach, settings, activity, send, remove].map(async (control) => ({
+            box: (await control.boundingBox())!,
+            name: await control.getAttribute("aria-label"),
+          })),
         );
 
         for (const { box, name } of targets) {
@@ -141,7 +141,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       }
 
       // Then the primary controls share a row in the card at either width.
-      const primary = [attach, model, activity, send, ...(narrow ? [settings] : [])];
+      const primary = [attach, settings, model, activity, send];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
@@ -154,39 +154,31 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(8);
 
-      if (narrow) {
-        await settings.click();
-        await dialog.waitFor();
+      await settings.click();
+      await dialog.waitFor();
 
-        const boxes = await Promise.all(
-          [runner, project, mode].map((control) => dialog.locator(control).boundingBox()),
-        );
+      // Use the layout size, not the bounding box during the opening transition.
+      const sizes = await Promise.all(
+        [runner, project, mode].map((control) =>
+          dialog.locator(control).evaluate((el) => {
+            if (!(el instanceof HTMLElement)) throw new Error("Session setting is not an HTML control");
 
-        for (const box of boxes) {
-          if (!box) throw new Error("Session setting is not visible");
-          expect(box.height).toBeGreaterThanOrEqual(44);
-          expect(box.width).toBeGreaterThanOrEqual(44);
-        }
+            return { width: el.offsetWidth, height: el.offsetHeight };
+          }),
+        ),
+      );
 
-        await page.keyboard.press("Escape");
-        await dialog.waitFor({ state: "hidden" });
-        await settings.evaluate((el) => {
-          if (el !== document.activeElement) throw new Error("Focus did not return to Session settings");
-        });
-        expect(await textbox.inputValue()).toBe("A draft");
-      } else {
-        expect(await card.locator(region).count()).toBe(0);
-
-        const counts = await Promise.all(
-          [runner, project, mode].map((control) => region.locator(control).count()),
-        );
-
-        expect(counts).toEqual([1, 1, 1]);
-
-        const cardBox = (await card.boundingBox())!;
-        const regionBox = (await region.boundingBox())!;
-        expect(regionBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height);
+      for (const size of sizes) {
+        expect(size.height).toBeGreaterThanOrEqual(44);
+        expect(size.width).toBeGreaterThanOrEqual(44);
       }
+
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await settings.evaluate((el) => {
+        if (el !== document.activeElement) throw new Error("Focus did not return to Session settings");
+      });
+      expect(await textbox.inputValue()).toBe("A draft");
     }
 
     const chromiumBrowser = await chromium.launch();
@@ -198,20 +190,20 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         isMobile: true,
       });
 
-      await checkComposer(phone, 390, 844, true, true);
+      await checkComposer(phone, 390, 844, true);
 
       const narrowMouse = await chromiumBrowser.newPage({ viewport: { width: 520, height: 800 } });
-      await checkComposer(narrowMouse, 520, 800, false, true);
+      await checkComposer(narrowMouse, 520, 800, false);
 
       const wideTouch = await chromiumBrowser.newPage({
         viewport: { width: 1000, height: 800 },
         hasTouch: true,
       });
 
-      await checkComposer(wideTouch, 1000, 800, true, false);
+      await checkComposer(wideTouch, 1000, 800, true);
 
       const desktop = await chromiumBrowser.newPage({ viewport: { width: 1280, height: 800 } });
-      await checkComposer(desktop, 1280, 800, false, false);
+      await checkComposer(desktop, 1280, 800, false);
     } finally {
       await chromiumBrowser.close();
     }

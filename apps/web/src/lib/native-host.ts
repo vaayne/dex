@@ -7,7 +7,7 @@ type HostMessage =
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
   | { op: "ready"; embedded: true }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
-  | { op: "embeddedTitle"; route: string; title: string }
+  | { op: "embeddedTitle"; route: string; title: string; main: boolean }
   | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }

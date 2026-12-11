@@ -140,6 +140,7 @@ type hostMessage struct {
 	SessionSeg string `json:"sessionSeg"`
 	ItemID     string `json:"itemId"`
 	Title      string `json:"title"`
+	Main       *bool  `json:"main"`
 	Body       string `json:"body"`
 	Count      int    `json:"count"`
 	Name       string `json:"name"`

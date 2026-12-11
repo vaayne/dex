@@ -4,7 +4,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Clock, GitBranch, Lock, Send, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, Clock, GitBranch, Lock, Send, Settings as SettingsIcon } from "lucide-react";
 import type {
   AcpUsage,
   Attachment,
@@ -449,7 +449,6 @@ function Session({
   const chatPane = useRef<HTMLDivElement>(null);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false);
-  const [narrow, setNarrow] = useState(false);
 
   if (!visible && sessionSettingsOpen) setSessionSettingsOpen(false);
   // Leave the classic scrollbar space outside both the composer and the Jump control.
@@ -463,8 +462,6 @@ function Session({
     if (!pane || !container || !transcript) return;
 
     const measure = () => {
-      setNarrow(pane.clientWidth < 640);
-
       if (pinned.current) container.scrollTop = container.scrollHeight;
       setGutter(container.offsetWidth - container.clientWidth);
     };
@@ -715,7 +712,7 @@ function Session({
 
   const sessionContext =
     session.data && hasSessionSettings ? (
-      <SessionContext session={session.data} settings={settings} started={!blank} panel={sessionSettingsOpen}>
+      <SessionContext session={session.data} settings={settings} started={!blank}>
         {usage ? (
           <span
             className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
@@ -814,27 +811,27 @@ function Session({
         controls={
           session.data ? (
             <div className="flex min-w-0 items-center gap-1">
+              {hasSessionSettings ? (
+                <Button
+                  ref={settingsTrigger}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+                  aria-label="Session settings"
+                  aria-haspopup="dialog"
+                  title="Session settings"
+                  onClick={() => setSessionSettingsOpen(true)}
+                >
+                  <SettingsIcon className="size-4" aria-hidden />
+                </Button>
+              ) : null}
               <SessionModel session={session.data} settings={settings} />
               <SessionActivity
                 sessionId={session.data.id}
                 writable={!session.data.readOnly}
                 visible={visible && connection === "ready"}
               />
-              {hasSessionSettings && (narrow || sessionSettingsOpen) ? (
-                <Button
-                  ref={settingsTrigger}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-11 shrink-0 text-muted-foreground"
-                  aria-label="Session settings"
-                  aria-haspopup="dialog"
-                  title="Session settings"
-                  onClick={() => setSessionSettingsOpen(true)}
-                >
-                  <SlidersHorizontal aria-hidden />
-                </Button>
-              ) : null}
             </div>
           ) : null
         }
@@ -853,15 +850,13 @@ function Session({
             >
               {sessionContext}
             </AdaptiveOverlay>
-          ) : !narrow ? (
-            sessionContext
           ) : null
         }
         commands={commands}
         cliCommands={cliCommands}
         fix={
           modelReady ? (
-            narrow && hasSessionSettings && runnerBlock && !settingsPending ? (
+            hasSessionSettings && runnerBlock && !settingsPending ? (
               <button
                 type="button"
                 className="font-medium text-primary underline pointer-coarse:min-h-11"
