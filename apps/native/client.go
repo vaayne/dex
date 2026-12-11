@@ -203,16 +203,7 @@ func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, artifactI
 	}
 	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
 	defer cancel()
-	req, err := a.request(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, "", "", err
-	}
-	var resp *http.Response
-	if a.local != nil {
-		resp, err = localWorkspaceStream(req, a.local, true)
-	} else {
-		resp, err = a.send(req, false)
-	}
+	resp, err := a.openArtifact(ctx, path)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -234,6 +225,47 @@ func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, artifactI
 		name = cmp.Or(legacyName, "artifact")
 	}
 	return data, contentType, name, nil
+}
+
+// readHTMLPreview reads one fixed Version directly, with no local JavaScript bridge.
+func (a *workspaceClient) readHTMLPreview(ctx context.Context, id string, version int) ([]byte, error) {
+	if !validArtifactVersion(id, version) {
+		return nil, artifact.ErrInvalidName
+	}
+	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
+	defer cancel()
+	resp, err := a.openArtifact(ctx, artifact.VersionURL(id, version))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("preview returned HTTP %d", resp.StatusCode)
+	}
+	kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || kind != "text/html" {
+		return nil, errors.New("expected an HTML Artifact Version")
+	}
+	const limit = 512 << 10
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > limit {
+		return nil, errors.New("HTML preview exceeds 512 KiB")
+	}
+	return body, nil
+}
+
+func (a *workspaceClient) openArtifact(ctx context.Context, path string) (*http.Response, error) {
+	req, err := a.request(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if a.local != nil {
+		return localWorkspaceStream(req, a.local, true)
+	}
+	return a.send(req, false)
 }
 
 func (a *workspaceClient) streamSession(ctx context.Context, path string, onEvent func(string, []byte)) error {

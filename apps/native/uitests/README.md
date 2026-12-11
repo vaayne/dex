@@ -61,3 +61,24 @@ mise exec -- bash apps/native/uitests/run-macos.sh \
 ```
 
 The runner stops if port `8787` is in use. It builds an ad hoc app with a new bundle ID and launches it with a temporary home. Its proxy holds port `8787`, first returns `503`, then lets Retry reach the local echo fixture. The host must already allow XCTest UI automation. If XCUI cannot start, keep the failure log and do not change system settings for this check.
+
+## Check Apple chat HTML preview
+
+Run the focused real WebKit tests from `apps/native`. Use a dedicated iOS 26.5
+simulator, or another iOS simulator with version 18.4 or later:
+
+```sh
+mise exec -- go tool nsgo test -target macos -run '^TestUserAppleHTMLPreview' ./internal/webview
+mise exec -- go tool nsgo test -target ios_simulator -device "$QA_UDID" -run '^TestUserAppleHTMLPreview' ./internal/webview
+```
+
+These tests start their own loopback fixtures. They check the rendered chart,
+read-only session isolation, and native hit testing before and after clipping,
+hiding, and detaching the slot. They do not send system mouse or touch input.
+For the full App check, use the `Preview HTML` button in the `Artifact: <name>`
+region. The region `Native HTML preview` marks the mounted slot; wait for the
+fixture heading and enabled chart button in the sibling WebKit view before
+interacting. Scroll until `Jump to latest` appears, open and dismiss `Set model`,
+and verify that the nearby controls and visible chart button still work. On
+iOS, pinch or pan the zoomed page and restore its normal scale. The preview
+must stop intercepting input while zoomed and return without reopening it.

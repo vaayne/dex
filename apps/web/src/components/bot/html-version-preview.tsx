@@ -1,6 +1,8 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { artifactVersionUrl } from "../../lib/native-host";
+import type { VersionRef } from "../../lib/tools";
+import { AppleHtmlPreviewSlot, closeAppleHtmlPreview } from "./apple-html-preview-slot";
 import { Button } from "../ui/button";
 
 const byteLimit = 512 * 1024;
@@ -95,7 +97,7 @@ function PreviewFrame({ url }: { url: string }) {
   );
 }
 
-export function HtmlVersionPreview({ url }: { url: string }) {
+export function HtmlVersionPreview({ url, nativeVersion }: { url: string; nativeVersion?: VersionRef }) {
   const [open, setOpen] = useState(false);
   const id = useId();
 
@@ -108,7 +110,10 @@ export function HtmlVersionPreview({ url }: { url: string }) {
         aria-expanded={open}
         aria-controls={id}
         aria-describedby={`${id}-warning`}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open && nativeVersion) closeAppleHtmlPreview();
+          setOpen(!open);
+        }}
       >
         <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
         {open ? "Hide HTML preview" : "Preview HTML"}
@@ -117,7 +122,13 @@ export function HtmlVersionPreview({ url }: { url: string }) {
         This preview runs code and can access the network. Data requests follow the other site's CORS policy.
       </p>
       <div id={id} hidden={!open}>
-        {open ? <PreviewFrame key={url} url={url} /> : null}
+        {open ? (
+          nativeVersion ? (
+            <AppleHtmlPreviewSlot key={url} version={nativeVersion} onClose={() => setOpen(false)} />
+          ) : (
+            <PreviewFrame key={url} url={url} />
+          )
+        ) : null}
       </div>
     </div>
   );

@@ -24,6 +24,8 @@ import {
   nativeStatus,
   postNativeHost,
   sessionRoute,
+  useAppleHtmlPreview,
+  useAppleHtmlPreviewCovered,
   useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
@@ -85,10 +87,16 @@ function EmbeddedShell() {
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const overlayOpen = useNativeOverlayCount() > 0;
+  const applePreview = useAppleHtmlPreview();
+  const previewCovered = useAppleHtmlPreviewCovered();
 
   const reportReadyState = useEffectEvent(() => {
     postNativeHost({ op: "embeddedRoute", route: location.href });
-    postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
+    postNativeHost({
+      op: "embeddedOverlay",
+      open: overlayOpen,
+      previewCovered: applePreview ? previewCovered : undefined,
+    });
   });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
@@ -117,8 +125,12 @@ function EmbeddedShell() {
     postNativeHost({ op: "embeddedRoute", route: location.href });
   }, [location.href]);
   useEffect(() => {
-    postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
-  }, [overlayOpen]);
+    postNativeHost({
+      op: "embeddedOverlay",
+      open: overlayOpen,
+      previewCovered: applePreview ? previewCovered : undefined,
+    });
+  }, [overlayOpen, applePreview, previewCovered]);
 
   return (
     <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">

@@ -230,6 +230,7 @@ func dexParseOrigin(raw string) (dexOrigin, *url.URL) {
 
 type dexWorkspaceHost struct {
 	container objc.ID
+	preview   *dexPreview
 	page      *dexAppleWebView
 	emit      func(string, any)
 }
@@ -257,7 +258,13 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	page, err := newDexAppleWebView(origin, storeID, h.emit, config.Embedded)
+	page, err := newDexAppleWebView(origin, storeID, func(event string, data any) {
+		if event == "hostReset" || event == "failure" || event == "authRequired" {
+			h.preview.close()
+			h.preview = nil
+		}
+		h.emit(event, data)
+	}, config.Embedded)
 	if err != nil {
 		h.emit("failure", nil)
 		return
@@ -306,12 +313,43 @@ func (w *dexAppleWebView) loadWorkspace(address string, config Config) {
 }
 
 func (h *dexWorkspaceHost) Command(name string, value any) {
-	if raw, ok := value.(string); ok && h.page != nil {
+	raw, ok := value.(string)
+	if !ok || h.page == nil {
+		return
+	}
+	if name != "artifactPreview" {
 		h.page.command(name, raw)
+		return
+	}
+	if !h.page.embedded || !SupportsHTMLPreview() {
+		return
+	}
+	var update PreviewUpdate
+	if json.Unmarshal([]byte(raw), &update) != nil {
+		return
+	}
+	if update.Reset {
+		h.preview.close()
+		h.preview = nil
+		return
+	}
+	if h.preview == nil && len(update.Body) != 0 {
+		h.preview = newDexPreview(h.container)
+		if h.preview == nil {
+			h.emit("artifactPreviewFailed", nil)
+		}
+	}
+	if h.preview != nil {
+		h.preview.place(h.container, update)
+		if len(update.Body) != 0 {
+			h.preview.load(update.Body)
+		}
 	}
 }
 
 func (h *dexWorkspaceHost) Close() {
+	h.preview.close()
+	h.preview = nil
 	delete(dexFocusContainers, h.container)
 	if h.page != nil {
 		h.page.close()

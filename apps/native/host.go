@@ -129,28 +129,32 @@ func (h *workspaceHost) deliver() {
 }
 
 type hostMessage struct {
-	Open       bool   `json:"open"`
-	Op         string `json:"op"`
-	Embedded   bool   `json:"embedded"`
-	Commands   bool   `json:"commands"`
-	Chrome     bool   `json:"chrome"`
-	Value      string `json:"value"`
-	Kind       string `json:"kind"`
-	BotID      string `json:"botId"`
-	SessionSeg string `json:"sessionSeg"`
-	ItemID     string `json:"itemId"`
-	Title      string `json:"title"`
-	Main       *bool  `json:"main"`
-	Body       string `json:"body"`
-	Count      int    `json:"count"`
-	Name       string `json:"name"`
-	ArtifactID string `json:"artifactId"`
-	Version    int    `json:"version"`
-	Working    int    `json:"working"`
-	Attention  int    `json:"attention"`
-	Route      string `json:"route"`
-	URL        string `json:"url"`
-	Nonce      string `json:"nonce"`
+	PreviewCovered bool                 `json:"previewCovered"`
+	Slot           string               `json:"slot"`
+	Frame          webview.PreviewRect  `json:"frame"`
+	Clip           *webview.PreviewRect `json:"clip"`
+	Open           bool                 `json:"open"`
+	Op             string               `json:"op"`
+	Embedded       bool                 `json:"embedded"`
+	Commands       bool                 `json:"commands"`
+	Chrome         bool                 `json:"chrome"`
+	Value          string               `json:"value"`
+	Kind           string               `json:"kind"`
+	BotID          string               `json:"botId"`
+	SessionSeg     string               `json:"sessionSeg"`
+	ItemID         string               `json:"itemId"`
+	Title          string               `json:"title"`
+	Main           *bool                `json:"main"`
+	Body           string               `json:"body"`
+	Count          int                  `json:"count"`
+	Name           string               `json:"name"`
+	ArtifactID     string               `json:"artifactId"`
+	Version        int                  `json:"version"`
+	Working        int                  `json:"working"`
+	Attention      int                  `json:"attention"`
+	Route          string               `json:"route"`
+	URL            string               `json:"url"`
+	Nonce          string               `json:"nonce"`
 }
 
 func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *nativeNotifications, raw string) {

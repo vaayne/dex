@@ -639,8 +639,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		})},
 		Content: []core.Node{
 			core.View{
-				Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
-				Children: []core.Node{padRail, s.routePane(active)},
+				Style: ui.FillRest.Merge(core.Style{Direction: core.Row}),
+				Children: []core.Node{padRail, s.routePane(active, func() bool {
+					return drawerOpen.Get() || s.search.Get() || s.createBot.Get() || (s.switcherOpen != nil && s.switcherOpen.Get())
+				})},
 			},
 			drawer,
 			s.commandDialog(cx),

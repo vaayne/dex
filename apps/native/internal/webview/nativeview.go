@@ -22,12 +22,14 @@ const SettingsURL = "dex-workspace://settings"
 
 // HostController connects the mounted workspace to native OS services.
 type HostController struct {
-	Send           func(name string, detail any)
-	SetReady       func(bool)
-	OnMessage      func(string)
-	OnReset        func()
-	OnFinished     func()
-	OnAuthRequired func()
+	Send             func(name string, detail any)
+	Preview          func(PreviewUpdate)
+	SetReady         func(bool)
+	OnMessage        func(string)
+	OnReset          func()
+	OnFinished       func()
+	OnAuthRequired   func()
+	OnPreviewFailure func()
 }
 
 type Config struct {
@@ -82,6 +84,14 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 		}{name, detail})
 		if err == nil {
 			ref.Command("hostEvent", string(raw))
+		}
+	}
+	host.Preview = func(update PreviewUpdate) {
+		if !active {
+			return
+		}
+		if raw, err := json.Marshal(update); err == nil {
+			ref.Command("artifactPreview", string(raw))
 		}
 	}
 	mac := cx.Env().OS() == core.OSMacOS
@@ -139,6 +149,11 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 			case "hostMessage":
 				if raw, ok := data.(string); ok {
 					host.OnMessage(raw)
+				}
+				return
+			case "artifactPreviewFailed":
+				if host.OnPreviewFailure != nil {
+					host.OnPreviewFailure()
 				}
 				return
 			case "hostReset":
