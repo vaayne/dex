@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { defaultFilter } from "cmdk";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Archive, MessageCircle } from "lucide-react";
@@ -14,9 +15,11 @@ export function SearchDialog({
   open,
   onOpenChange,
   nativeMenuSearch,
+  returnFocus,
 }: {
   open: boolean;
   nativeMenuSearch: boolean;
+  returnFocus: () => HTMLElement | true;
   onOpenChange: (open: boolean) => void;
 }) {
   useEffect(() => {
@@ -38,7 +41,12 @@ export function SearchDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open ? (
-        <DialogContent instant showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogContent
+          instant
+          showCloseButton={false}
+          finalFocus={returnFocus}
+          className="gap-0 overflow-hidden p-0 sm:max-w-lg"
+        >
           <DialogTitle className="sr-only">Search bots and sessions</DialogTitle>
           <DialogDescription className="sr-only">Search bot names and conversation titles.</DialogDescription>
           <SearchResults close={() => onOpenChange(false)} />
@@ -50,6 +58,7 @@ export function SearchDialog({
 
 function SearchResults({ close }: { close: () => void }) {
   const navigate = useNavigate();
+  const [search, setSearch] = useState("");
   const botList = useQuery(listBotsOptions());
   const bots = botList.data?.bots ?? [];
 
@@ -73,15 +82,32 @@ function SearchResults({ close }: { close: () => void }) {
     }
   });
 
-  const sorted = [...sessions.values()].sort(
-    (a, b) => b.session.updatedAt - a.session.updatedAt || b.session.id - a.session.id,
+  const term = search.trim();
+  const matches = bots.filter((bot) => !term || defaultFilter(bot.name, term, ["Main"]) > 0);
+
+  const results = [...sessions.values()].flatMap((row) => {
+    const score = term ? defaultFilter(row.session.title || "New session", term, [row.name]) : 1;
+
+    return score > 0 ? [{ ...row, score }] : [];
+  });
+
+  results.sort(
+    (a, b) => b.score - a.score || b.session.updatedAt - a.session.updatedAt || b.session.id - a.session.id,
   );
+
+  const limit = 30;
 
   const loading = botList.isPending || lists.some((list) => list.isPending);
 
   return (
-    <Command>
-      <CommandInput autoFocus aria-label="Search bots and sessions" placeholder="Search bots and sessions…" />
+    <Command shouldFilter={false}>
+      <CommandInput
+        autoFocus
+        aria-label="Search bots and sessions"
+        placeholder="Search bots and sessions…"
+        value={search}
+        onValueChange={setSearch}
+      />
       <CommandList className="max-h-[min(360px,60dvh)] p-1">
         {loading ? (
           <p role="status" className="p-2 text-xs text-muted-foreground">
@@ -91,7 +117,7 @@ function SearchResults({ close }: { close: () => void }) {
           <CommandEmpty>No matches.</CommandEmpty>
         )}
         <CommandGroup heading="Bots">
-          {bots.map((bot) => (
+          {matches.map((bot) => (
             <CommandItem
               key={bot.id}
               value={`bot/${bot.id}`}
@@ -108,7 +134,7 @@ function SearchResults({ close }: { close: () => void }) {
           ))}
         </CommandGroup>
         <CommandGroup heading="Sessions">
-          {sorted.map(({ session, botId, name }) => (
+          {results.slice(0, limit).map(({ session, botId, name }) => (
             <CommandItem
               key={`${botId}/${session.id}`}
               value={`session/${botId}/${session.id}`}
@@ -147,6 +173,9 @@ function SearchResults({ close }: { close: () => void }) {
         ) : null,
       )}
       <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+        {results.length > limit
+          ? `Showing ${limit} of ${results.length} sessions. Refine the search. `
+          : null}
         Searches titles, not message contents.
       </p>
     </Command>

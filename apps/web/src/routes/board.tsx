@@ -8,7 +8,7 @@ import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { QuestionRow, ResultGroupRow, TaskReviewRow, groupResults } from "../components/board-results";
-import { Failure, Loading } from "../components/feedback";
+import { Failure, Spinner } from "../components/feedback";
 import { HeldEventRows } from "../components/held-events";
 import { FramedPage } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
@@ -107,7 +107,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     laterTasks.length > 0 ||
     completedTasks.length > 0;
 
-  const loading = tasks.isPending && summary.isPending;
+  const loadingAttention = summary.isPending || held.isPending;
 
   return (
     <FramedPage
@@ -129,159 +129,173 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     >
       <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} />
 
-      {loading ? <Loading /> : null}
       {tasks.isError ? (
         <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
       ) : null}
-      {summary.isError ? <Failure title="Could not load attention items" error={summary.error} /> : null}
-      {held.isError ? <Failure title="Could not load held events" error={held.error} /> : null}
+      {summary.isError ? (
+        <Failure
+          title="Could not load attention items"
+          error={summary.error}
+          retry={() => void summary.refetch()}
+        />
+      ) : null}
+      {held.isError ? (
+        <Failure title="Could not load held events" error={held.error} retry={() => void held.refetch()} />
+      ) : null}
 
-      {!loading ? (
-        <div className="mt-6 space-y-7">
-          {needsYouCount > 0 ? (
-            <BoardSection title="Needs you" count={needsYouCount} emphasis="needs">
-              <ul className="divide-y divide-border">
-                {questions.map(({ session, question }) => (
-                  <QuestionRow
-                    key={`${session.botId}:${session.id}:${question.id}`}
-                    bot={botOf(session.botId)}
-                    session={session}
-                    questionId={question.id}
-                    text={question.text}
-                    options={question.options}
-                  />
-                ))}
-                {interactions.map(({ botId, id, main, title }) => (
-                  <li
-                    key={`${botId}:${id}`}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3.5"
+      <div className="mt-6 space-y-7">
+        {loadingAttention ? (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner /> Loading attention items…
+          </p>
+        ) : null}
+        {needsYouCount > 0 ? (
+          <BoardSection title="Needs you" count={needsYouCount} emphasis="needs">
+            <ul className="divide-y divide-border">
+              {questions.map(({ session, question }) => (
+                <QuestionRow
+                  key={`${session.botId}:${session.id}:${question.id}`}
+                  bot={botOf(session.botId)}
+                  session={session}
+                  questionId={question.id}
+                  text={question.text}
+                  options={question.options}
+                />
+              ))}
+              {interactions.map(({ botId, id, main, title }) => (
+                <li
+                  key={`${botId}:${id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <BotAvatar bot={botOf(botId)} className="size-5 text-xs" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {main ? "Main Chat" : title || `Session #${id}`}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {botOf(botId).name} · CLI needs your input
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                    to={main ? "/b/$botId" : "/b/$botId/s/$sessionId"}
+                    params={{ botId, sessionId: String(id) }}
                   >
+                    Open session
+                  </Link>
+                </li>
+              ))}
+              {taskReviews.map((task) => (
+                <TaskReviewRow key={task.key} task={task} bot={botOf(task.assigneeBotId)} />
+              ))}
+              {setup.map(({ botId, id, name, targetSessionId }) => {
+                const setupBot = botOf(botId);
+
+                return (
+                  <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <BotAvatar bot={botOf(botId)} className="size-5 text-xs" />
+                      <AlertTriangle className="size-4 shrink-0 text-orange" aria-hidden />
+                      <BotAvatar bot={setupBot} className="size-5 text-xs" />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {main ? "Main Chat" : title || `Session #${id}`}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {botOf(botId).name} · CLI needs your input
-                        </p>
+                        <p className="truncate text-sm font-medium text-foreground">{name}</p>
+                        <p className="text-xs text-muted-foreground">{setupBot.name} · No available model</p>
                       </div>
                     </div>
-                    <Link
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                      to={main ? "/b/$botId" : "/b/$botId/s/$sessionId"}
-                      params={{ botId, sessionId: String(id) }}
-                    >
-                      Open session
-                    </Link>
+                    {targetSessionId ? (
+                      <Link
+                        className={buttonVariants({ variant: "secondary", size: "sm" })}
+                        to="/b/$botId/s/$sessionId"
+                        params={{ botId, sessionId: String(targetSessionId) }}
+                      >
+                        Configure session model
+                      </Link>
+                    ) : (
+                      <Link
+                        className={buttonVariants({ variant: "secondary", size: "sm" })}
+                        to="/b/$botId/bot"
+                        params={{ botId }}
+                      >
+                        Configure model
+                      </Link>
+                    )}
                   </li>
-                ))}
-                {taskReviews.map((task) => (
-                  <TaskReviewRow key={task.key} task={task} bot={botOf(task.assigneeBotId)} />
-                ))}
-                {setup.map(({ botId, id, name, targetSessionId }) => {
-                  const setupBot = botOf(botId);
+                );
+              })}
+              {heldEvents ? <HeldEventRows {...heldEvents} /> : null}
+            </ul>
+          </BoardSection>
+        ) : null}
 
-                  return (
-                    <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <AlertTriangle className="size-4 shrink-0 text-orange" aria-hidden />
-                        <BotAvatar bot={setupBot} className="size-5 text-xs" />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">{name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {setupBot.name} · No available model
-                          </p>
-                        </div>
-                      </div>
-                      {targetSessionId ? (
-                        <Link
-                          className={buttonVariants({ variant: "secondary", size: "sm" })}
-                          to="/b/$botId/s/$sessionId"
-                          params={{ botId, sessionId: String(targetSessionId) }}
-                        >
-                          Configure session model
-                        </Link>
-                      ) : (
-                        <Link
-                          className={buttonVariants({ variant: "secondary", size: "sm" })}
-                          to="/b/$botId/bot"
-                          params={{ botId }}
-                        >
-                          Configure model
-                        </Link>
-                      )}
-                    </li>
-                  );
-                })}
-                {heldEvents ? <HeldEventRows {...heldEvents} /> : null}
-              </ul>
-            </BoardSection>
-          ) : null}
+        {tasks.isPending ? (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner /> Loading tasks…
+          </p>
+        ) : null}
 
-          {blockedTasks.length > 0 ? (
-            <BoardSection title="Blocked" count={blockedTasks.length}>
-              <ul className="divide-y divide-border">
-                {blockedTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-                ))}
-              </ul>
-            </BoardSection>
-          ) : null}
+        {blockedTasks.length > 0 ? (
+          <BoardSection title="Blocked" count={blockedTasks.length}>
+            <ul className="divide-y divide-border">
+              {blockedTasks.map((task) => (
+                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+              ))}
+            </ul>
+          </BoardSection>
+        ) : null}
 
-          {activeTasks.length > 0 ? (
-            <BoardSection title="Active" count={activeTasks.length}>
-              <ul className="divide-y divide-border">
-                {activeTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-                ))}
-              </ul>
-            </BoardSection>
-          ) : null}
+        {activeTasks.length > 0 ? (
+          <BoardSection title="Active" count={activeTasks.length}>
+            <ul className="divide-y divide-border">
+              {activeTasks.map((task) => (
+                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+              ))}
+            </ul>
+          </BoardSection>
+        ) : null}
 
-          <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
+        <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
 
-          {laterTasks.length > 0 ? (
-            <BoardSection title="Later" count={laterTasks.length}>
-              <ul className="divide-y divide-border">
-                {laterTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-                ))}
-              </ul>
-            </BoardSection>
-          ) : null}
+        {laterTasks.length > 0 ? (
+          <BoardSection title="Later" count={laterTasks.length}>
+            <ul className="divide-y divide-border">
+              {laterTasks.map((task) => (
+                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+              ))}
+            </ul>
+          </BoardSection>
+        ) : null}
 
-          {tasks.isSuccess && summary.isSuccess && !held.isPending && !hasAnyContent ? (
-            <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
-          ) : null}
+        {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
+          <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
+        ) : null}
 
-          {completedTasks.length > 0 ? (
-            <section aria-label="Completed">
-              <button
-                type="button"
-                aria-expanded={showCompleted}
-                onClick={() => setShowCompleted(!showCompleted)}
-                className="flex items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {showCompleted ? (
-                  <ChevronDown className="size-4" aria-hidden />
-                ) : (
-                  <ChevronRight className="size-4" aria-hidden />
-                )}
-                <span>Completed</span>
-                <span className="font-mono text-xs">{completedTasks.length}</span>
-              </button>
+        {completedTasks.length > 0 ? (
+          <section aria-label="Completed">
+            <button
+              type="button"
+              aria-expanded={showCompleted}
+              onClick={() => setShowCompleted(!showCompleted)}
+              className="flex items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
               {showCompleted ? (
-                <ul className="mt-1 divide-y divide-border">
-                  {completedTasks.map((task) => (
-                    <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} muted />
-                  ))}
-                </ul>
-              ) : null}
-            </section>
-          ) : null}
-        </div>
-      ) : null}
+                <ChevronDown className="size-4" aria-hidden />
+              ) : (
+                <ChevronRight className="size-4" aria-hidden />
+              )}
+              <span>Completed</span>
+              <span className="font-mono text-xs">{completedTasks.length}</span>
+            </button>
+            {showCompleted ? (
+              <ul className="mt-1 divide-y divide-border">
+                {completedTasks.map((task) => (
+                  <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} muted />
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
+      </div>
     </FramedPage>
   );
 }

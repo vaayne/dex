@@ -36,7 +36,7 @@ import {
   uniqueSessions,
 } from "../lib/sessions";
 import { cn } from "../lib/utils";
-import { ArtifactIcon } from "../routes/artifacts";
+import { ArtifactIcon } from "./artifact-icon";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { SessionStatusIcon } from "./session-status";

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,6 +9,7 @@ import {
   createBot,
   createBotSession,
   deleteArtifact,
+  getMainSession,
   listArtifacts,
   patchSessionSettings,
   sendMessage,
@@ -15,6 +17,71 @@ import {
 } from "../src/api/generated/sdk.gen";
 
 const hostOpsKey = "dex-test-host-ops";
+
+test("a background native pane opened on Automations delivers live Main notices", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a native pane opened directly on a bot's Automations page, not Main.
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Native Main notice fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const eventsPath = `/api/bots/${bot.id}/sessions/${main.id}/events`;
+  await browser.addInitScript((mainEventsPath) => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    });
+    Object.assign(window, {
+      __dexHostToken: "main-notice-test",
+      dexHost: {
+        postMessage(_token: string, json: string) {
+          const message = JSON.parse(json);
+
+          if (message.op === "notify" && message.kind === "notice") {
+            sessionStorage.setItem("main-notice", json);
+          }
+        },
+      },
+      EventSource: class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+
+          if (url === mainEventsPath) {
+            this.addEventListener("snapshot", () => sessionStorage.setItem("main-stream-ready", "yes"));
+          }
+        }
+      },
+    });
+  }, eventsPath);
+  const path = `/b/${bot.id}/automations`;
+  await app.open(path);
+  await expect(screen.getByRole("heading", "Automations", { exact: true })).toBeVisible();
+  await expect.poll(() => browser.evaluate(() => sessionStorage.getItem("main-stream-ready"))).toBe("yes");
+
+  // When the pane backgrounds and the faux model calls the real notify_user tool in Main.
+  await browser.evaluate(() => (document.documentElement.dataset.windowFocused = "false"));
+  const content = "Main sent this while Automations was open";
+  await sendMessage({
+    client,
+    path: { botId: bot.id, sessionId: main.id },
+    body: { id: randomUUID(), text: `notify_user ${JSON.stringify({ content })}` },
+    throwOnError: true,
+  });
+
+  // Then the native notification bridge receives it without a visit to Main.
+  await expect
+    .poll(() => browser.evaluate(() => JSON.parse(sessionStorage.getItem("main-notice") ?? "null")))
+    .toMatchObject({ op: "notify", kind: "notice", botId: bot.id, sessionSeg: "main", body: content });
+  await expect(browser).toHaveURL(path);
+});
 
 test("embedded Markdown links open Web routes in place and hand native routes to the host", async ({
   app,

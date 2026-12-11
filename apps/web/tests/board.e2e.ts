@@ -43,6 +43,45 @@ function boardLabel(count: number) {
   return count === 0 ? "Board" : `Board, ${count} ${count === 1 ? "item needs" : "items need"} attention`;
 }
 
+test("preloads Task Detail on hover and keeps Board visible while it loads", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a cold Task Detail chunk on a slow connection.
+  const chunk = /\/assets\/task-detail-[^/]+\.js$/;
+  const release = Promise.withResolvers<void>();
+  await browser.route(chunk, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: `Cold detail ${randomUUID()}`, assigneeBotId: "default" },
+    throwOnError: true,
+  });
+
+  await app.open("/board");
+  const link = screen.getByRole("link", new RegExp(task.title));
+
+  try {
+    // When the user hovers, the chunk starts downloading before the click.
+    await Promise.all([browser.waitForRequest(chunk, { timeout: 5_000 }), link.hover()]);
+    await link.click();
+
+    // Then the already loaded Board remains visible until the new page can render.
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(screen.getByRole("heading", "Board", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+
+  await expect(screen.getByRole("heading", task.title, { exact: true })).toBeVisible();
+});
+
 test("quick-adds a Task and shows it live on another Bot-filtered Board", async ({
   app,
   browser,
@@ -537,5 +576,29 @@ test("sees Source events on the Task and decides held events on Board", async ({
     await expect(screen.getByText(`pull_request 44 · webhook/${reviews.id}`)).toBeVisible();
   } finally {
     await deletePlugin({ client, path: { name: "webhook" }, throwOnError: true });
+  }
+});
+
+test("shows tasks while attention is still loading", async ({ app, browser, screen }) => {
+  const respond = Promise.withResolvers<void>();
+  await browser.route("**/api/board/attention", async (route) => {
+    await respond.promise;
+    await route.continue();
+  });
+
+  try {
+    await app.open("/board");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const title = `Independent task ${randomUUID()}`;
+
+    await createTask({
+      client,
+      body: { title, status: "ready", assigneeBotId: "default" },
+      throwOnError: true,
+    });
+    await expect(screen.getByText(title, { exact: true })).toBeVisible();
+    await expect(screen.getByText("Loading attention items…")).toBeVisible();
+  } finally {
+    respond.resolve();
   }
 });
