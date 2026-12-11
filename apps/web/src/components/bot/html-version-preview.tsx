@@ -4,45 +4,11 @@ import { artifactVersionUrl } from "../../lib/native-host";
 import { Button } from "../ui/button";
 
 const byteLimit = 512 * 1024;
-const htmlNamespace = "http://www.w3.org/1999/xhtml";
 
-const passiveTags = new Set(
-  "article section main header footer div span h1 h2 h3 h4 h5 h6 p br hr blockquote pre code kbd strong em b i u s small sub sup mark ul ol li dl dt dd table caption thead tbody tfoot tr th td".split(
-    " ",
-  ),
-);
+// Bound each fromCharCode call independently of the stream's chunk size.
+const encodeChunkSize = 8192;
 
-function projectHtml(html: string) {
-  // Parse into inert template contents. Never adopt, clone, or mount those nodes.
-  const source = document.createElement("template");
-  source.innerHTML = html;
-  const output = document.createElement("div");
-
-  function appendChildren(parent: Node, target: HTMLElement, depth: number) {
-    if (depth > 64) throw new Error("HTML preview is nested too deeply");
-
-    for (const child of parent.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        target.append(document.createTextNode(child.nodeValue ?? ""));
-      } else if (child instanceof Element && child.namespaceURI === htmlNamespace) {
-        const tag = child.localName === "a" ? "span" : child.localName;
-
-        // Drop unrecognized subtrees entirely; copy no attributes, including URL and style attributes.
-        if (!passiveTags.has(tag)) continue;
-        const element = document.createElement(tag);
-        appendChildren(child, element, depth + 1);
-        target.append(element);
-      }
-    }
-  }
-
-  appendChildren(source.content, output, 0);
-
-  // Only browser-serialized, freshly created passive elements and text follow this fixed head.
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'"><meta name="color-scheme" content="light dark"><title>Static HTML preview</title></head><body>${output.innerHTML}</body></html>`;
-}
-
-type Preview = { srcDoc: string } | { message: string };
+type Preview = { src: string } | { message: string };
 
 async function loadPreview(url: string, signal: AbortSignal): Promise<Preview> {
   if (artifactVersionUrl.exec(url)?.[0] !== url) throw new Error("Expected a fixed Artifact Version path");
@@ -61,9 +27,8 @@ async function loadPreview(url: string, signal: AbortSignal): Promise<Preview> {
   }
 
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const parts: string[] = [];
   let bytes = 0;
-  let html = "";
 
   try {
     for (;;) {
@@ -81,16 +46,19 @@ async function loadPreview(url: string, signal: AbortSignal): Promise<Preview> {
         return { message: "This file is too large to preview here. Open or download it instead." };
       }
 
-      html += decoder.decode(chunk.value, { stream: true });
+      for (let offset = 0; offset < chunk.value.length; offset += encodeChunkSize) {
+        parts.push(String.fromCharCode(...chunk.value.subarray(offset, offset + encodeChunkSize)));
+      }
     }
   } finally {
     reader.releaseLock();
   }
 
-  return { srcDoc: projectHtml(html + decoder.decode()) };
+  // Preserve the original bytes. A data document has no Dex origin or base URL.
+  return { src: `data:text/html;charset=utf-8;base64,${btoa(parts.join(""))}` };
 }
 
-function StaticPreview({ url }: { url: string }) {
+function PreviewFrame({ url }: { url: string }) {
   const [result, setResult] = useState<Preview>();
 
   useEffect(() => {
@@ -109,14 +77,14 @@ function StaticPreview({ url }: { url: string }) {
     return () => controller.abort();
   }, [url]);
 
-  if (result && "srcDoc" in result)
+  if (result && "src" in result)
     return (
       <iframe
         className="h-80 w-full rounded-md border border-border bg-card"
-        title="Static HTML preview"
-        sandbox=""
+        title="HTML preview"
+        sandbox="allow-scripts"
         referrerPolicy="no-referrer"
-        srcDoc={result.srcDoc}
+        src={result.src}
       />
     );
 
@@ -139,21 +107,17 @@ export function HtmlVersionPreview({ url }: { url: string }) {
         type="button"
         aria-expanded={open}
         aria-controls={id}
+        aria-describedby={`${id}-warning`}
         onClick={() => setOpen(!open)}
       >
         <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
         {open ? "Hide HTML preview" : "Preview HTML"}
       </Button>
-      <div id={id} className="space-y-2" hidden={!open}>
-        {open ? (
-          <>
-            <p className="text-xs text-muted-foreground">
-              Static preview · Basic formatting and tables. No original styles, scripts, images, or active
-              links.
-            </p>
-            <StaticPreview key={url} url={url} />
-          </>
-        ) : null}
+      <p id={`${id}-warning`} className="text-xs text-muted-foreground">
+        This preview runs code and can access the network. Data requests follow the other site's CORS policy.
+      </p>
+      <div id={id} hidden={!open}>
+        {open ? <PreviewFrame key={url} url={url} /> : null}
       </div>
     </div>
   );

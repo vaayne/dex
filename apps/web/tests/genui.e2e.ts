@@ -9,6 +9,7 @@ import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createBotSession,
+  createSession,
   createTask,
   createTaskEntry,
   deleteArtifact,
@@ -185,18 +186,36 @@ test("renders inline spec UI in chat, submits reply actions, and previews .ui.js
   }
 });
 
-test("previews a published HTML version in chat without loading resources or leaving the session", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("runs a published HTML version in an isolated in-chat preview", async ({ app, browser, screen }) => {
   const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
   const fileName = `demo-${Date.now()}.html`;
 
   const htmlV2 = "<!doctype html><html><body><h1>Teapot Chart v2</h1><p>Refined snapshot</p></body></html>";
 
   await app.open("/b/default");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const origin = new URL(await browser.url()).origin;
+  // For the auth variant, configure the test server to use this fixture token as DEX_TOKEN.
+  const token = process.env.DEX_E2E_TOKEN;
+
+  const client = createClient({
+    baseUrl: origin,
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  const permissionUrl = `${origin}/api/bots/default?preview-permission-check=1`;
+
+  if (token) {
+    const { response } = await createSession({ client, body: { token }, throwOnError: true });
+
+    const cookie = response.headers
+      .get("set-cookie")
+      ?.match(/^dex_session=([^;]+);.*HttpOnly; SameSite=Strict/);
+
+    if (!cookie?.[1]) throw new Error("Expected an HttpOnly, SameSite=Strict test session");
+    await browser.setCookies([
+      { name: "dex_session", value: cookie[1], url: origin, httpOnly: true, sameSite: "Strict" },
+    ]);
+  }
 
   const { data: bot } = await createBot({
     client,
@@ -219,8 +238,19 @@ test("previews a published HTML version in chat without loading resources or lea
   const requests: string[] = [];
 
   const resourceServer = createServer((request, response) => {
-    requests.push(request.url ?? "");
-    response.end("Preview fixture");
+    const url = request.url ?? "";
+    requests.push(url);
+
+    if (url === "/chart.js") {
+      response.setHeader("Content-Type", "text/javascript");
+      response.end("window.setLevel = (value) => { document.querySelector('meter').value = value; };");
+    } else if (url === "/chart-value") {
+      response.setHeader("Access-Control-Allow-Origin", "*");
+      response.setHeader("Content-Type", "application/json");
+      response.end('{"value":7}');
+    } else {
+      response.writeHead(404).end();
+    }
   });
 
   resourceServer.listen(0, "127.0.0.1");
@@ -233,13 +263,19 @@ test("previews a published HTML version in chat without loading resources or lea
     const { port } = resourceServer.address() as AddressInfo;
     const resources = `http://127.0.0.1:${port}`;
 
-    const htmlV1 = `<!doctype html><html><head><style>p { display: none }</style></head><body>
-      <h1 id="artifact-heading">Teapot Chart v1</h1><p>Literal &lt;teapot&gt; label</p>
-      <table><tbody><tr><td>Initial snapshot</td></tr></tbody></table>
-      <a href="${resources}/reference">Reference page</a>
-      <img src="${resources}/teapot.png" alt="Teapot image">
-      <script>document.body.append("Script ran")</script>
-      <svg><text>Graphic label</text></svg>
+    const htmlV1 = `<!doctype html><html><head>
+      <script src="${resources}/chart.js"></script>
+      </head><body>
+      <h1>Teapot Chart v1</h1><p>茶 &lt;teapot&gt;</p>
+      <meter value="2" max="10" aria-label="Teapot level"></meter>
+      <button type="button">Load chart data</button>
+      <script>
+        document.querySelector("button").addEventListener("click", async () => {
+          const response = await fetch(${JSON.stringify(`${resources}/chart-value`)});
+          window.setLevel((await response.json()).value);
+        });
+        ${token ? `fetch(${JSON.stringify(permissionUrl)}, { mode: "no-cors", credentials: "include" }).catch(() => {});` : ""}
+      </script>
       </body></html>`;
 
     await mkdir(workspaceDir, { recursive: true });
@@ -264,7 +300,7 @@ test("previews a published HTML version in chat without loading resources or lea
     const cards = screen.getByRole("region", `Artifact: ${fileName}`);
     const v1 = cards.first();
     const previewButton = v1.getByRole("button", "Preview HTML", { exact: true });
-    const previewSelector = 'iframe[title="Static HTML preview"]';
+    const previewSelector = 'iframe[title="HTML preview"]';
     const iframe = browser.locator(previewSelector);
     const preview = browser.frameLocator(previewSelector);
     const versionUrl = `/api/artifacts/${artifactId}/versions/1`;
@@ -274,24 +310,59 @@ test("previews a published HTML version in chat without loading resources or lea
       await route.continue();
     });
 
-    // The preview loads only on request, into a sandboxed frame, not the chat document.
+    // Read-only positive control: the authenticated chat page has the normal test session.
+    let previewHasSession: boolean | undefined;
+
+    if (token) {
+      expect(await browser.evaluate(async (url) => (await fetch(url)).status, permissionUrl)).toBe(200);
+      await browser.route(permissionUrl, async (route) => {
+        previewHasSession = /(?:^|;\s*)dex_session=/.test(route.request.headers.cookie ?? "");
+        await route.continue();
+      });
+    }
+
+    // The app warns before running code and loads the pinned version only on request.
+    const warning = v1.getByText(/runs code and can access the network/);
     await expect(previewButton).toBeVisible();
+    await expect(warning).toBeVisible();
     await expect(iframe).toHaveCount(0);
     expect(versionReads).toEqual([]);
-    await previewButton.click();
-    await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
-    await expect(iframe).toHaveAttribute("sandbox", "");
-    await expect(preview.getByText("Literal <teapot> label", { exact: true })).toBeVisible();
-    await expect(preview.locator("teapot")).toHaveCount(0);
-    await expect(preview.getByRole("cell", "Initial snapshot")).toBeVisible();
-    await expect(preview.getByText("Script ran", { exact: true })).toHaveCount(0);
-    await expect(preview.getByText("Graphic label", { exact: true })).toHaveCount(0);
-    await expect(preview.locator("script, style, svg, img, [href], [src], #artifact-heading")).toHaveCount(0);
-    expect(await browser.evaluate(() => document.body.innerText.includes("Teapot Chart v1"))).toBe(false);
-    await preview.getByText("Reference page", { exact: true }).click();
-    await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
-    await expect(browser).toHaveURL(chatRoute);
     expect(requests).toEqual([]);
+
+    if (token) {
+      // The browser observes the actual authorization response, not just a CORS error.
+      const [response] = await Promise.all([
+        browser.waitForResponse(permissionUrl, { timeout: 10000 }),
+        previewButton.click(),
+      ]);
+
+      expect(response.status).toBe(401);
+      expect(previewHasSession).toBe(false);
+      await browser.unroute(permissionUrl);
+    } else {
+      await previewButton.click();
+    }
+
+    await expect(warning).toBeVisible();
+    await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
+    await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(iframe).toHaveAttribute("src", /^data:text\/html;charset=utf-8;base64,/);
+    await expect(preview.getByText("茶 <teapot>", { exact: true })).toBeVisible();
+    await expect(preview.locator("teapot")).toHaveCount(0);
+    const meter = preview.locator("meter");
+    await expect(meter).toHaveAttribute("value", "2");
+    await preview.getByRole("button", "Load chart data").click();
+    await expect(meter).toHaveAttribute("value", "7");
+    expect(requests).toEqual(["/chart.js", "/chart-value"]);
+    expect(
+      await browser.evaluate((selector) => {
+        const frame = document.querySelector<HTMLIFrameElement>(selector);
+
+        return frame?.contentDocument === null && !document.body.innerText.includes("Teapot Chart v1");
+      }, previewSelector),
+    ).toBe(true);
+    await expect(browser).toHaveURL(chatRoute);
     expect([...new Set(versionReads)]).toEqual([versionUrl]);
     const readsAfterFirstOpen = versionReads.length;
 
@@ -322,8 +393,8 @@ test("previews a published HTML version in chat without loading resources or lea
     await previewButton.click();
     await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
     await expect(preview.getByRole("heading", "Teapot Chart v2")).toHaveCount(0);
+    await expect(meter).toHaveAttribute("value", "2");
     await expect(browser).toHaveURL(chatRoute);
-    expect(requests).toEqual([]);
     expect([...new Set(versionReads)]).toEqual([versionUrl]);
     expect(versionReads.length).toBeGreaterThan(readsAfterFirstOpen);
     await v1.getByRole("button", "Hide HTML preview", { exact: true }).click();
