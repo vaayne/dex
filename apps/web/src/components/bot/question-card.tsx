@@ -60,7 +60,7 @@ export function QuestionCard({
                 disabled={pending}
                 onClick={() => answer(option)}
                 className={cn(
-                  "flex items-center gap-2.5 border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-50",
+                  "flex items-center gap-2.5 border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-50 pointer-coarse:min-h-11",
                   action && index === 0 ? "border-red text-red" : "border-border",
                 )}
               >
@@ -86,7 +86,7 @@ export function QuestionCard({
               maxLength={2000}
               onChange={(event) => setOther(event.target.value)}
             />
-            <Button type="submit" disabled={pending || !other.trim()}>
+            <Button type="submit" disabled={pending || !other.trim()} className="pointer-coarse:min-h-11">
               Answer
             </Button>
           </form>

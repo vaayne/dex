@@ -7,27 +7,20 @@ import (
 	"github.com/MichaelKinsy/PiG/durable/harness"
 )
 
-func (a *Bots) updateActivity(ref Ref, event Event, view harness.ConversationView, observedAt int64) {
-	if !event.Running {
-		a.mu.Lock()
-		delete(a.activity, ref)
-		a.mu.Unlock()
-		return
-	}
+func (a *Bots) updateActivity(ref Ref, view harness.ConversationView, observedAt int64) (bool, error) {
 	var live harness.LiveState
-	doc, ok := view.Docs.Get("pi.live")
-	if !ok {
-		a.mu.Lock()
-		delete(a.activity, ref)
-		a.mu.Unlock()
-		return
+	if doc, ok := view.Docs.Get("pi.live"); ok {
+		var err error
+		live, err = durable.FromJsonValue[harness.LiveState](doc)
+		if err != nil {
+			return false, err
+		}
 	}
-	live, err := durable.FromJsonValue[harness.LiveState](doc)
-	if err != nil {
+	if live.Run == nil {
 		a.mu.Lock()
 		delete(a.activity, ref)
 		a.mu.Unlock()
-		return
+		return false, nil
 	}
 	current := map[string]int64{}
 	a.mu.Lock()
@@ -56,6 +49,7 @@ func (a *Bots) updateActivity(ref Ref, event Event, view harness.ConversationVie
 	}
 	a.activity[ref] = &activityRecord{lastActivityAt: observedAt, toolStarted: current, runningTools: running}
 	a.mu.Unlock()
+	return true, nil
 }
 
 // Tool names from extensions and unoffered calls can contain private data.

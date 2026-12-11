@@ -520,3 +520,33 @@ func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
 	d.send(t, id, "after exit")
 	d.watch(t, id).until(t, "replaced after group exit", answeredWith("Assistant: new: first"))
 }
+
+func TestUserSeesQueuedAttachmentsWaitForTheAcpRunner(t *testing.T) {
+	t.Parallel()
+	// Given a local Session and an ACP provider on a disconnected Machine.
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, "", "")
+	m.disconnect()
+	m.waitOnline(d, false)
+
+	// When an attachment needs to be staged before the turn can start.
+	file := d.mustUpload(t, "note.txt", []byte("a note for the CLI"))
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	d.must(t, http.MethodPost, path+"/messages", map[string]any{
+		"id": uuid.NewV7().String(), "text": "read the note", "attachments": []string{file.ID},
+	}, nil, http.StatusAccepted)
+
+	// Then both navigation and Board identify the disconnected Runner.
+	eventually(t, "ACP attachment waits for the Runner", func() (bool, any) {
+		s := d.boardSession(t, id)
+		return s != nil && s.State == api.BoardAttentionSessionStateOffline, s
+	})
+	var list api.SessionList
+	d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
+	for _, s := range list.Sessions {
+		if s.Id == id && s.Activity != nil && s.Activity.State == api.SessionActivityStateOffline {
+			return
+		}
+	}
+	t.Fatalf("Session %d does not show as offline in navigation: %+v", id, list.Sessions)
+}

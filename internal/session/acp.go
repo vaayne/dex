@@ -42,7 +42,7 @@ func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sql
 	p, err := q.GetProvider(ctx, options.Model.Provider)
 	options.ACP = p.Api == "acp"
 	if options.ACP {
-		selected := cmp.Or(p.RunnerID, runner.LocalID)
+		selected := acpRunnerID(p)
 		if selected != options.RunnerID {
 			options.Cwd = ""
 		}
@@ -52,6 +52,20 @@ func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sql
 		err = nil
 	}
 	return options, err
+}
+
+func acpRunnerID(provider sqlc.Provider) string {
+	return cmp.Or(provider.RunnerID, runner.LocalID)
+}
+
+// QueuedRunnerID reports the configured Runner for input not yet admitted.
+func (s *Service) QueuedRunnerID(ctx context.Context, c Session) string {
+	if s.engine.Catalog.IsACP(c.effectiveProvider) {
+		if provider, err := s.q.GetProvider(ctx, c.effectiveProvider); err == nil {
+			return acpRunnerID(provider)
+		}
+	}
+	return c.EffectiveRunnerID()
 }
 
 type acpTurn struct {

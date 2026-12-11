@@ -32,33 +32,36 @@ main's model context or send its answers to main.
 by `updatedAt` descending, then ID descending. `updatedAt` is the latest
 session creation, or input creation or settlement. List and detail use the
 same rule. The list excludes Main, dreams, and Sessions with no message. A child
-session is a row with `parentId`. While a session is busy, the list
-adds `lastActivityAt` and `toolStartedAt` from the engine. The web uses them to
-show a stalled hint. Detail does not carry them.
+session is a row with `parentId`. Navigation uses the `activity` summary from the Session list and Main.
+The Board attention feed uses the same state projection, but lists only
+active work and unread results. `busy` alone does not mean an input is running.
 
 ### Sidebar state
 
-`GET /api/board/attention` gives each listed session one `state`. The
-session service computes it in `Service.Status`, in this order:
+The session service computes the state in this order:
 
-| State            | Rule                                                                       |
-| ---------------- | -------------------------------------------------------------------------- |
-| `attention`      | An open Question or an ACP interaction waits for the Owner.                |
-| `running`        | Pending input was admitted. `since` is the oldest admission.               |
-| `queued`         | Pending input waits. The Board shows `offline` when its Runner is offline. |
-| `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`.   |
+| State            | Rule                                                                     |
+| ---------------- | ------------------------------------------------------------------------ |
+| `attention`      | An open Question or an ACP interaction waits for the Owner.              |
+| `running`        | Pending input was admitted. `since` is the oldest admission.             |
+| `queued`         | Pending input waits. `offline` means it waits for a disconnected Runner. |
+| `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`. |
 
-Other sessions are idle and the Board leaves them out. `done` is a `done`
-receipt. `failed` is a failed or interrupted receipt. A stop, a withdrawal, or
-a rejection while busy does not make an unread result. Child sessions report
-to their parent, so they have no unread result. Main has its own row.
+The Session list can also show `idle` and `archived`. The Board leaves these
+out. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
+A stop, a withdrawal, or a rejection while busy does not make an unread result.
+Child Sessions report to their parent. Main has its own row.
+
+Only a running Session can look stalled. The server gives the deadline: an
+active tool reaches 30 minutes, or no tool is active and the last activity
+reaches 5 minutes. Clients update the display on a clock. This hint does not
+change execution or which actions the Owner can take.
 
 `POST /api/bots/{botId}/sessions/{sessionId}/seen` sets `sessions.seen_at`.
-It changes the row only when a result is unread, and only then publishes the
-`board` topic. The Web session page calls it while the page is visible and the
-Board reports an unread result for that session. Admission, ACP interactions,
-seen changes, and Runner connections publish the `board` topic, so the sidebar
-changes without a reload.
+It changes the row only when a result is unread. The Web session page calls
+it while the page is visible and the Board reports an unread result for that
+session. Admission, ACP interactions, seen changes, and Runner connections
+refresh both navigation and Board data.
 
 The list of a bot also holds the children of its sessions that belong to another
 bot. Such a child has `botId` and `botName`, and its row opens under that bot.

@@ -54,8 +54,8 @@ Main can keep its composer mounted while hidden. Browser tests must skip
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
 owns the event and history format. The Sessions list checks the clock every
-15 seconds. A busy Session is **Stalled** if a tool has run for more than
-30 minutes, or if no tool is running and activity is more than 5 minutes old.
+15 seconds. Only a running Session can display **Stalled**. Use the deadline
+from the [Session activity contract](../../docs/dev/sessions.md#sidebar-state).
 
 Shell opens one control stream with `src/lib/change-stream.ts`. Topics
 invalidate Bot, Session, Board, Automation, and Artifact queries. Each
@@ -113,7 +113,7 @@ The application menu sends `dex-native-command` for Settings, Board, Search, and
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
 Both the desktop sidebar and the narrow drawer (not the compact icon rail) list
 board attention Sessions under each Bot with their [sidebar state](../../docs/dev/sessions.md#sidebar-state),
-and the Chat header running pill stays visible whenever background sessions run.
+and the Chat header shows a live Session status summary.
 `src/lib/session-seen.ts` marks an open Session seen.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link

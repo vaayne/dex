@@ -56,7 +56,17 @@ test("Board and the sidebar count each Owner action, with held events only acros
   expect(attentionItems(board, heldPage, "c").count).toBe(0);
 });
 
-test("The sidebar lists a Bot's questions first, then its other Sessions newest first, and skips Main", () => {
+test("An ACP wait counts as an Owner action without adding a Question", () => {
+  const waiting = { ...main, botId: "a", id: 12, state: "attention" } as const;
+  const board = { ...empty, sessions: [waiting] };
+  const items = attentionItems(board, undefined, "a");
+  expect(items.needsYouCount).toBe(1);
+  expect(items.questions).toEqual([]);
+  expect(items.interactions).toEqual([waiting]);
+  expect(botStatus("a", board, undefined)).toBe("needs");
+});
+
+test("The sidebar groups Owner waits above running work and unread results, and skips Main", () => {
   const session = { botId: "a", main: false, busy: true, state: "running" } as const;
 
   const board: BoardAttention = {

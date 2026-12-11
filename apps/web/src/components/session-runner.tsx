@@ -5,29 +5,26 @@ import { useBotId } from "../lib/bot-scope";
 import { errorText, refreshSessions } from "../lib/queries";
 import { Select } from "./form";
 
-const saveKey = ["setSessionRunner"];
+export const sessionRunnerSaveKey = (sessionId: number | undefined) => ["setSessionRunner", sessionId];
 
 // The first message must not run before the selection is saved: it would run in the default
 // environment, and the selection would then fail with 409. This returns why sending waits, from
 // the latest selection of the session.
 export function useRunnerSendBlock(sessionId: number | undefined): string | undefined {
-  const states = useMutationState({
-    filters: { mutationKey: saveKey },
-    select: (m) => {
-      // SAFETY: only SessionRunner uses saveKey, and it passes the setSessionRunner options.
-      const variables = m.state.variables as { path: { sessionId: number } } | undefined;
-
-      return { sessionId: variables?.path.sessionId, status: m.state.status };
-    },
-  });
-
-  const latest = states.filter((s) => s.sessionId === sessionId).at(-1);
+  const latest = useRunnerSave(sessionId);
 
   if (latest?.status === "pending") return "Saving the Runner…";
 
   if (latest?.status === "error") return "The Runner was not saved. Choose it again before you send.";
 
   return undefined;
+}
+
+function useRunnerSave(sessionId: number | undefined) {
+  return useMutationState({
+    filters: { mutationKey: sessionRunnerSaveKey(sessionId), exact: true },
+    select: (m) => m.state,
+  }).at(-1);
 }
 
 // A session picks its environment before the first message. After that the name is read-only.
@@ -40,9 +37,11 @@ export function SessionRunner({ session, started }: { session: Session; started:
 
   const save = useMutation({
     ...setSessionRunnerMutation(),
-    mutationKey: saveKey,
+    mutationKey: sessionRunnerSaveKey(session.id),
     onSuccess: () => refreshSessions(botId),
   });
+
+  const latest = useRunnerSave(session.id);
 
   if (started || session.readOnly) {
     const name = list.find((env) => env.id === selected)?.name;
@@ -65,7 +64,7 @@ export function SessionRunner({ session, started }: { session: Session; started:
         aria-label="Runner"
         className="h-7 w-auto max-w-28 min-w-0 truncate rounded-4xl bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:max-w-48 pointer-coarse:h-11 pointer-coarse:min-w-11"
         value={selected}
-        disabled={save.isPending}
+        disabled={latest?.status === "pending"}
         onChange={(event) =>
           save.mutate({ path: { botId, sessionId: session.id }, body: { runnerId: event.target.value } })
         }
@@ -83,9 +82,9 @@ export function SessionRunner({ session, started }: { session: Session; started:
           </option>
         ))}
       </Select>
-      {save.isError ? (
-        <span role="alert" className="truncate text-xs text-red">
-          {errorText(save.error)}
+      {latest?.status === "error" ? (
+        <span role="alert" className="text-xs text-red">
+          {errorText(latest.error)}
         </span>
       ) : null}
     </>

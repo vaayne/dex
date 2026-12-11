@@ -7,11 +7,51 @@ import {
   parentName,
   sessionBotId,
   sessionKind,
+  sortSessions,
+  sessionState,
 } from "./sessions";
 
-test("user sees one count for every busy session", () => {
-  expect(activeSessionCount([{ busy: true }, { busy: true }, { busy: false }])).toBe(2);
-  expect(activeSessionCount([])).toBe(0);
+test("Users find Owner waits before other work and count only distinct active sessions", () => {
+  const now = 10_000_000;
+
+  const row = (
+    id: number,
+    state: NonNullable<Session["activity"]>["state"],
+    rest: Partial<Session> = {},
+  ): Session => ({
+    id,
+    channel: "web",
+    main: false,
+    readOnly: false,
+    cwd: "",
+    title: "",
+    createdAt: 0,
+    updatedAt: 0,
+    busy: false,
+    settings: {},
+    activity: { state },
+    ...rest,
+  });
+
+  const wait = row(1, "attention", { botId: "other" });
+  const offline = row(2, "offline", { busy: true });
+  const stalled = row(3, "running", { activity: { state: "running", stalledAt: now - 1 } });
+  const rows = [row(7, "idle"), row(6, "done"), row(5, "queued"), row(4, "running"), offline, stalled, wait];
+  expect(
+    sortSessions(rows, now)
+      .slice(0, 5)
+      .map((s) => s.id),
+  ).toEqual([1, 3, 2, 4, 5]);
+  expect(
+    activeSessionCount(
+      [...rows, wait, row(8, "running", { main: true }), row(9, "running", { channel: "automation" })],
+      "default",
+      now,
+    ),
+  ).toBe(5);
+  expect(sessionState({ busy: false }, now)).toBe("idle");
+  expect(sessionState({ busy: true, lastActivityAt: now - 6 * 60_000 }, now)).toBe("stalled");
+  expect(sessionState(offline, now)).toBe("offline");
 });
 
 test("user can filter each session kind, and a child session is a Session", () => {

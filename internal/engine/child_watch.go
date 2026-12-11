@@ -16,7 +16,7 @@ type childActivityWatch struct {
 	running, observed bool
 }
 
-// startActivityWatch shares a child watch across queued inputs. Replays do not own a second
+// startActivityWatch shares an activity watch across queued inputs. Replays do not own a second
 // reference. The first input's settlement must not stop observation of the next input.
 func (a *Bots) startActivityWatch(ctx context.Context, ref Ref, conversation harness.Conversation, input Input) (func(), error) {
 	for {
@@ -53,16 +53,14 @@ func (a *Bots) startActivityWatch(ctx context.Context, ref Ref, conversation har
 			a.mu.Unlock()
 			return nil, err
 		}
-		var active activeContext
 		update := func(view harness.ConversationView) error {
-			event, err := active.project(watchCtx, conversation, view)
+			running, err := a.updateActivity(ref, view, activityNow())
 			if err != nil {
 				return err
 			}
-			a.updateActivity(ref, event, view, activityNow())
 			a.mu.Lock()
-			changed := !owned.observed || owned.running != event.Running
-			owned.running, owned.observed = event.Running, true
+			changed := !owned.observed || owned.running != running
+			owned.running, owned.observed = running, true
 			a.mu.Unlock()
 			if changed {
 				if input.Changed != nil {

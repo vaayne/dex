@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/recally-io/dex/apps/native/locales"
@@ -19,6 +20,7 @@ type workspaceStore struct {
 	attention *core.Signal[*api.BoardAttention]
 	held      *core.Signal[*api.ListHeldEvents200JSONResponse]
 	connected *core.Signal[bool]
+	now       func() int64
 	listeners map[string]map[*topicListener]struct{}
 }
 
@@ -44,6 +46,8 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		connected: core.NewSignal(cx, false),
 		listeners: make(map[string]map[*topicListener]struct{}),
 	}
+	now := core.NewSignal(cx, time.Now().UnixMilli())
+	s.now = now.Get
 	post := func(apply func()) {
 		cx.Post(func() {
 			if ctx.Err() == nil {
@@ -55,6 +59,18 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	refreshBots := workspaceFeed(ctx, post, client.ListBots, s.bots.Set, expire)
 	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
+	var tick func()
+	tick = func() {
+		now.Set(time.Now().UnixMilli())
+		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
+			return session.State == api.BoardAttentionSessionStateRunning
+		}) {
+			refreshAttention()
+			s.invalidate("sessions")
+		}
+		cx.AfterFunc(15*time.Second, tick)
+	}
+	cx.AfterFunc(15*time.Second, tick)
 	board := func() { refreshAttention(); refreshHeld() }
 	go client.streamChanges(ctx, func() {
 		refreshBots()
@@ -174,7 +190,7 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 		if !match(session.BotId) {
 			continue
 		}
-		if session.Question != nil {
+		if sessionWaits(session) {
 			count++
 		}
 		if session.Busy {
@@ -207,22 +223,28 @@ func (s *workspaceStore) attentionCount() int {
 	return count
 }
 
-func (s *workspaceStore) runningSpawnedCount(botID string) int {
-	attention := s.attention.Get()
-	if attention == nil {
-		return 0
-	}
-	var running int
-	for _, session := range attention.Sessions {
-		if session.BotId == botID && !session.Main && session.Busy {
-			running++
-		}
-	}
-	return running
+func sessionWaits(c api.BoardAttentionSession) bool {
+	return c.State == api.BoardAttentionSessionStateAttention || c.Question != nil
 }
 
-// sidebarSessions matches Web's sidebarSessions: questions first, then the others, newest first.
-// Main is excluded.
+func (s *workspaceStore) sessionSummary(botID string) (api.SessionActivityState, int) {
+	var first api.SessionActivityState
+	var count int
+	for _, session := range s.sidebarSessions(botID) {
+		state := boardSessionState(session, s.now())
+		if sessionPriority(state) > sessionPriority(api.SessionActivityStateQueued) {
+			continue
+		}
+		if count == 0 || sessionPriority(state) < sessionPriority(first) {
+			first, count = state, 1
+		} else if state == first {
+			count++
+		}
+	}
+	return first, count
+}
+
+// sidebarSessions puts owner waits first and keeps the other rows newest first.
 func (s *workspaceStore) sidebarSessions(botID string) []api.BoardAttentionSession {
 	attention := s.attention.Get()
 	if attention == nil {
@@ -235,9 +257,8 @@ func (s *workspaceStore) sidebarSessions(botID string) []api.BoardAttentionSessi
 		}
 	}
 	slices.SortStableFunc(sessions, func(a, b api.BoardAttentionSession) int {
-		asking := func(c api.BoardAttentionSession) bool { return c.State == api.BoardAttentionSessionStateAttention }
-		if asking(a) != asking(b) {
-			if asking(a) {
+		if sessionWaits(a) != sessionWaits(b) {
+			if sessionWaits(a) {
 				return -1
 			}
 			return 1
@@ -269,7 +290,7 @@ func workspaceStatusOf(attention *api.BoardAttention, held *api.ListHeldEvents20
 	}
 	status.Route = "/board"
 	for _, session := range attention.Sessions {
-		if working > 0 && !session.Busy || working == 0 && session.Question == nil {
+		if !sessionWaits(session) && (working == 0 || !session.Busy) {
 			continue
 		}
 		status.Title = session.Title

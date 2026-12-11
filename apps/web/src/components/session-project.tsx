@@ -21,6 +21,8 @@ import {
   DialogTrigger,
 } from "./ui/dialog";
 
+export const sessionProjectSaveKey = (sessionId: number) => ["setSessionProject", sessionId];
+
 export function SessionProject({
   sessionId,
   cwd,
@@ -54,6 +56,7 @@ export function SessionProject({
 
   const save = useMutation({
     ...setSessionProjectMutation(),
+    mutationKey: sessionProjectSaveKey(sessionId),
     onSuccess: async () => {
       await refreshSessions(botId);
       close();
@@ -77,14 +80,18 @@ export function SessionProject({
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) close();
-        else setOpen(true);
+      disablePointerDismissal={save.isPending}
+      onOpenChange={(nextOpen, event) => {
+        if (!nextOpen) {
+          if (save.isPending) event.cancel();
+          else close();
 
-        if (nextOpen) {
-          navigate(cwd || "~");
-          save.reset();
+          return;
         }
+
+        setOpen(true);
+        navigate(cwd || "~");
+        save.reset();
       }}
     >
       <DialogTrigger
@@ -101,7 +108,10 @@ export function SessionProject({
         <Folder aria-hidden="true" />
         <span className="truncate">{cwd ? folderName(cwd) : "Bot working directory"}</span>
       </DialogTrigger>
-      <DialogContent className="flex h-[min(40rem,calc(100dvh-2rem))] flex-col">
+      <DialogContent
+        showCloseButton={!save.isPending}
+        className="flex h-[min(40rem,calc(100dvh-2rem))] flex-col"
+      >
         <DialogHeader>
           <DialogTitle>Project directory</DialogTitle>
           <DialogDescription>

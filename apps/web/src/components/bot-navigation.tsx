@@ -25,11 +25,21 @@ import { useNow } from "../lib/clock";
 import { instructionsDirty } from "../lib/instructions";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
-import { isStalled, sessionBotId } from "../lib/sessions";
+import { boardAttentionOptions } from "../lib/board-attention";
+import {
+  sessionActivitySummary,
+  refreshRunningSessions,
+  sessionBotId,
+  sessionState,
+  sessionStateName,
+  sortSessions,
+  uniqueSessions,
+} from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { ArtifactIcon } from "../routes/artifacts";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { SessionStatusIcon } from "./session-status";
 
 /**
  * Opens a session without a project. The server reuses the newest empty session, which keeps its
@@ -78,7 +88,13 @@ export function BotNavigation({
   const [artifactsSession, setArtifactsSession] = useState(sessionId);
   const newSession = useNewSession();
   const bots = useQuery(listBotsOptions());
-  const sessions = useQuery(listSessionsOptions({ path: { botId } }));
+
+  const sessions = useQuery({
+    ...listSessionsOptions({ path: { botId } }),
+    refetchInterval: refreshRunningSessions,
+  });
+
+  const board = useQuery(boardAttentionOptions());
 
   const sessionArtifacts = useQuery({
     ...listArtifactsOptions({ query: { botId, sessionId: sessionId! } }),
@@ -99,24 +115,25 @@ export function BotNavigation({
   useNativeBackOverlay(activityOpen, () => setActivityOpen(false));
   useNativeBackOverlay(artifactsOpen, () => setArtifactsOpen(false));
 
-  const spawned = (sessions.data?.sessions ?? []).filter((s) => !s.archivedAt && !s.main);
-  const stalledSessions = spawned.filter((s) => isStalled(s, now));
-  const runningSessions = spawned.filter((s) => s.busy && !isStalled(s, now));
-
-  const recentActivity = [...stalledSessions, ...runningSessions, ...spawned.filter((s) => !s.busy)].slice(
-    0,
-    5,
+  const spawned = uniqueSessions(
+    (sessions.data?.sessions ?? []).filter((s) => !s.archivedAt && !s.main),
+    botId,
   );
 
-  const stalledCount = stalledSessions.length;
-  const runningCount = runningSessions.length;
-  const hasLiveActivity = stalledCount > 0 || runningCount > 0;
+  const recentActivity = sortSessions(spawned, now).slice(0, 5);
 
-  const activityLabel = stalledCount
-    ? `Sessions: ${stalledCount} stalled`
-    : runningCount
-      ? `Sessions: ${runningCount} running`
-      : "Sessions";
+  const summary = sessionActivitySummary(
+    board.data?.sessions.filter((s) => s.botId === botId) ??
+      spawned.filter((s) => sessionBotId(s, botId) === botId),
+    botId,
+    now,
+  );
+
+  const activityText = summary.state
+    ? `${summary.count} ${sessionStateName[summary.state].toLowerCase()}`
+    : "";
+
+  const activityLabel = activityText ? `Sessions: ${activityText}` : "Sessions";
 
   const automationLabel = [
     "Automations",
@@ -152,32 +169,22 @@ export function BotNavigation({
           render={
             <Button
               variant="ghost"
-              size={hasLiveActivity ? "sm" : "icon-sm"}
+              size={summary.state ? "sm" : "icon-sm"}
               aria-label={activityLabel}
               title={activityLabel}
               className={cn(
                 "shrink-0",
-                stalledCount > 0
-                  ? "h-7 gap-1.5 rounded-full border border-orange/30 bg-orange-tint px-2.5 text-xs font-medium text-orange hover:bg-orange-tint/80"
-                  : runningCount > 0
-                    ? "h-7 gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
-                    : "text-muted-foreground",
+                summary.state
+                  ? "h-7 gap-1.5 rounded-full border border-border bg-muted px-2 text-xs font-medium"
+                  : "text-muted-foreground",
               )}
             />
           }
         >
-          {stalledCount > 0 ? (
+          {summary.state ? (
             <>
-              <span aria-hidden className="size-1.5 rounded-full bg-orange" />
-              <span className="font-mono tabular-nums">
-                {stalledCount}
-                <span className="hidden sm:inline"> stalled</span>
-              </span>
-            </>
-          ) : runningCount > 0 ? (
-            <>
-              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-              <span className="font-mono tabular-nums">{runningCount}</span>
+              <SessionStatusIcon state={summary.state} />
+              <span className="tabular-nums">{activityText}</span>
             </>
           ) : (
             <ListTree size={15} aria-hidden />
@@ -214,12 +221,12 @@ export function BotNavigation({
               {recentActivity.map((item) => {
                 const targetBotId = sessionBotId(item, botId);
                 const sid = String(item.id);
-                const stalled = isStalled(item, now);
+                const state = sessionState(item, now);
                 const title = item.title?.trim() || `Session #${sid}`;
 
                 return (
                   <Link
-                    key={sid}
+                    key={`${targetBotId}:${sid}`}
                     to="/b/$botId/s/$sessionId"
                     params={{ botId: targetBotId, sessionId: sid }}
                     onClick={() => {
@@ -228,19 +235,9 @@ export function BotNavigation({
                     }}
                     className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
                   >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "size-1.5 shrink-0 rounded-full",
-                        stalled ? "bg-orange" : item.busy ? "animate-pulse bg-primary" : "bg-green",
-                      )}
-                    />
+                    <SessionStatusIcon state={state} />
                     <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
-                    {stalled ? (
-                      <span className="shrink-0 font-mono text-xs text-orange">stalled</span>
-                    ) : (
-                      <span className="sr-only">{item.busy ? "running" : "done"}</span>
-                    )}
+                    <span className="shrink-0 text-muted-foreground">{sessionStateName[state]}</span>
                     <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
                   </Link>
                 );

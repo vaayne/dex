@@ -64,7 +64,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
     });
     const url = `${origin}/b/${bot.id}/s/${session.id}`;
 
-    async function checkComposer(page: Page, width: number, height: number, touch: boolean) {
+    async function checkComposer(page: Page, width: number, height: number, touch: boolean, narrow: boolean) {
       // When the owner opens the Session and writes a draft.
       await page.goto(url);
       const textbox = page.getByRole("textbox", { name: `Message ${botName}`, exact: true });
@@ -79,8 +79,17 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const send = button("Send message");
       const card = page.locator("form").filter({ has: textbox });
       const region = page.getByRole("region", { name: "Task settings", exact: true });
-      await runner.waitFor();
+      const settings = button("Session settings");
+      const dialog = page.getByRole("dialog", { name: "Session settings", exact: true });
       await model.waitFor();
+
+      if (narrow) {
+        await card.locator(settings).waitFor({ timeout: 5000 });
+        expect(await runner.count()).toBe(0);
+      } else {
+        await runner.waitFor();
+        expect(await settings.count()).toBe(0);
+      }
 
       // Then the touch targets and the model label fit without clipping.
       if (touch) {
@@ -103,10 +112,12 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, activity, send, runner, project, mode, remove].map(async (control) => ({
-            box: (await control.boundingBox())!,
-            name: await control.getAttribute("aria-label"),
-          })),
+          [model, attach, activity, send, remove, ...(narrow ? [settings] : [runner, project, mode])].map(
+            async (control) => ({
+              box: (await control.boundingBox())!,
+              name: await control.getAttribute("aria-label"),
+            }),
+          ),
         );
 
         for (const { box, name } of targets) {
@@ -129,8 +140,8 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       }
 
-      // Then the primary controls share a row in the card. The settings are below it.
-      const primary = [attach, model, activity, send];
+      // Then the primary controls share a row in the card at either width.
+      const primary = [attach, model, activity, send, ...(narrow ? [settings] : [])];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
@@ -142,18 +153,40 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       );
 
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(8);
-      expect(await card.locator(region).count()).toBe(0);
-      await Promise.all(
-        [runner, project, mode].map(async (control) => {
-          expect(await region.locator(control).count()).toBe(1);
-        }),
-      );
 
-      const cardBox = (await card.boundingBox())!;
-      const regionBox = (await region.boundingBox())!;
-      expect(regionBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height);
+      if (narrow) {
+        await settings.click();
+        await dialog.waitFor();
 
-      if (!touch) expect(regionBox.height).toBeLessThanOrEqual(36);
+        const boxes = await Promise.all(
+          [runner, project, mode].map((control) => dialog.locator(control).boundingBox()),
+        );
+
+        for (const box of boxes) {
+          if (!box) throw new Error("Session setting is not visible");
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.width).toBeGreaterThanOrEqual(44);
+        }
+
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await settings.evaluate((el) => {
+          if (el !== document.activeElement) throw new Error("Focus did not return to Session settings");
+        });
+        expect(await textbox.inputValue()).toBe("A draft");
+      } else {
+        expect(await card.locator(region).count()).toBe(0);
+
+        const counts = await Promise.all(
+          [runner, project, mode].map((control) => region.locator(control).count()),
+        );
+
+        expect(counts).toEqual([1, 1, 1]);
+
+        const cardBox = (await card.boundingBox())!;
+        const regionBox = (await region.boundingBox())!;
+        expect(regionBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height);
+      }
     }
 
     const chromiumBrowser = await chromium.launch();
@@ -165,10 +198,20 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         isMobile: true,
       });
 
-      await checkComposer(phone, 390, 844, true);
+      await checkComposer(phone, 390, 844, true, true);
+
+      const narrowMouse = await chromiumBrowser.newPage({ viewport: { width: 520, height: 800 } });
+      await checkComposer(narrowMouse, 520, 800, false, true);
+
+      const wideTouch = await chromiumBrowser.newPage({
+        viewport: { width: 1000, height: 800 },
+        hasTouch: true,
+      });
+
+      await checkComposer(wideTouch, 1000, 800, true, false);
 
       const desktop = await chromiumBrowser.newPage({ viewport: { width: 1280, height: 800 } });
-      await checkComposer(desktop, 1280, 800, false);
+      await checkComposer(desktop, 1280, 800, false, false);
     } finally {
       await chromiumBrowser.close();
     }
@@ -220,6 +263,30 @@ test("the composer lines up with a scrolled transcript beside a classic scrollba
     const form = (await card.boundingBox())!;
     expect(Math.abs(form.x - column.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(form.x + form.width - (column.x + column.width))).toBeLessThanOrEqual(1);
+
+    // When the Owner scrolls back, Jump stays centered in the reading column above the composer.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await transcript.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const jump = page.getByRole("button", { name: "Jump to latest", exact: true });
+    await jump.waitFor({ timeout: 5000 });
+    const bounds = (await jump.boundingBox())!;
+    expect(Math.abs(bounds.x + bounds.width / 2 - (column.x + column.width / 2))).toBeLessThanOrEqual(1);
+    expect(bounds.y + bounds.height).toBeLessThan(form.y);
+    await jump.click();
+    await jump.waitFor({ state: "hidden" });
+    expect(
+      await transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+    ).toBeLessThanOrEqual(1);
+
+    // New output stays in view after the jump.
+    await textbox.fill(`More output\n${lines}`);
+    await textbox.press("Enter");
+    await page.getByText(/^echo: More output/).waitFor();
+    await expect
+      .poll(() => transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThanOrEqual(1);
   } finally {
     await chromiumBrowser.close();
   }

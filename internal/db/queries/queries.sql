@@ -217,6 +217,7 @@ SELECT
     c.bot_id,
     a.name AS bot_name,
     a.runner_id AS bot_runner_id,
+    CAST(CASE WHEN c.model_id = '' THEN a.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,

@@ -1812,6 +1812,7 @@ SELECT
     c.bot_id,
     a.name AS bot_name,
     a.runner_id AS bot_runner_id,
+    CAST(CASE WHEN c.model_id = '' THEN a.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,
@@ -1857,31 +1858,32 @@ ORDER BY updated_at DESC, c.id DESC
 `
 
 type ListSessionSummariesRow struct {
-	ID            int64          `json:"id"`
-	BotID         string         `json:"bot_id"`
-	BotName       string         `json:"bot_name"`
-	BotRunnerID   string         `json:"bot_runner_id"`
-	ParentBotID   sql.NullString `json:"parent_bot_id"`
-	ParentBotName sql.NullString `json:"parent_bot_name"`
-	ChannelKey    string         `json:"channel_key"`
-	Title         string         `json:"title"`
-	ModelProvider string         `json:"model_provider"`
-	ModelID       string         `json:"model_id"`
-	ThinkingLevel string         `json:"thinking_level"`
-	AcpMode       string         `json:"acp_mode"`
-	Cwd           string         `json:"cwd"`
-	RunnerID      string         `json:"runner_id"`
-	CreatedAt     int64          `json:"created_at"`
-	ArchivedAt    sql.NullInt64  `json:"archived_at"`
-	ParentID      sql.NullInt64  `json:"parent_id"`
-	ExecutionID   sql.NullInt64  `json:"execution_id"`
-	UpdatedAt     int64          `json:"updated_at"`
-	Pending       int64          `json:"pending"`
-	RunningSince  int64          `json:"running_since"`
-	SeenAt        int64          `json:"seen_at"`
-	LastStatus    sql.NullString `json:"last_status"`
-	LastReason    sql.NullString `json:"last_reason"`
-	LastSettledAt sql.NullInt64  `json:"last_settled_at"`
+	ID                int64          `json:"id"`
+	BotID             string         `json:"bot_id"`
+	BotName           string         `json:"bot_name"`
+	BotRunnerID       string         `json:"bot_runner_id"`
+	EffectiveProvider string         `json:"effective_provider"`
+	ParentBotID       sql.NullString `json:"parent_bot_id"`
+	ParentBotName     sql.NullString `json:"parent_bot_name"`
+	ChannelKey        string         `json:"channel_key"`
+	Title             string         `json:"title"`
+	ModelProvider     string         `json:"model_provider"`
+	ModelID           string         `json:"model_id"`
+	ThinkingLevel     string         `json:"thinking_level"`
+	AcpMode           string         `json:"acp_mode"`
+	Cwd               string         `json:"cwd"`
+	RunnerID          string         `json:"runner_id"`
+	CreatedAt         int64          `json:"created_at"`
+	ArchivedAt        sql.NullInt64  `json:"archived_at"`
+	ParentID          sql.NullInt64  `json:"parent_id"`
+	ExecutionID       sql.NullInt64  `json:"execution_id"`
+	UpdatedAt         int64          `json:"updated_at"`
+	Pending           int64          `json:"pending"`
+	RunningSince      int64          `json:"running_since"`
+	SeenAt            int64          `json:"seen_at"`
+	LastStatus        sql.NullString `json:"last_status"`
+	LastReason        sql.NullString `json:"last_reason"`
+	LastSettledAt     sql.NullInt64  `json:"last_settled_at"`
 }
 
 // The sessions of one bot, and the children of its sessions that belong to another bot.
@@ -1900,6 +1902,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]Lis
 			&i.BotID,
 			&i.BotName,
 			&i.BotRunnerID,
+			&i.EffectiveProvider,
 			&i.ParentBotID,
 			&i.ParentBotName,
 			&i.ChannelKey,

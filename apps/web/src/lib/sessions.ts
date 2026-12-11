@@ -1,5 +1,10 @@
 import { format, isToday } from "date-fns";
-import type { Session } from "../api/generated/types.gen";
+import type {
+  BoardAttentionSession,
+  Session,
+  SessionActivity,
+  SessionList,
+} from "../api/generated/types.gen";
 
 const STALLED_IDLE_MS = 5 * 60 * 1000;
 const STALLED_TOOL_MS = 30 * 60 * 1000;
@@ -53,8 +58,106 @@ export function parentName(
   return startedBy(session, title);
 }
 
-export function activeSessionCount(sessions: Pick<Session, "busy">[]) {
-  return sessions.filter((session) => session.busy).length;
+export type SessionState = SessionActivity["state"] | "stalled";
+
+type NavigationState = Pick<
+  Session,
+  "busy" | "activity" | "archivedAt" | "lastActivityAt" | "toolStartedAt"
+> &
+  Partial<Pick<BoardAttentionSession, "state" | "stalledAt">> & {
+    question?: { id: string; status?: string };
+  };
+
+export const sessionStateName: Record<SessionState, string> = {
+  attention: "Needs you",
+  stalled: "Stalled",
+  offline: "Offline",
+  running: "Running",
+  queued: "Queued",
+  done: "Done",
+  failed: "Failed",
+  idle: "Idle",
+  archived: "Archived",
+};
+
+const priority: Record<SessionState, number> = {
+  attention: 0,
+  stalled: 1,
+  offline: 2,
+  running: 3,
+  queued: 4,
+  done: 5,
+  failed: 5,
+  idle: 6,
+  archived: 7,
+};
+
+export function sessionState(session: NavigationState, now: number): SessionState {
+  const state = session.activity?.state ?? session.state;
+
+  if (state === "running") {
+    const deadline = session.activity?.stalledAt ?? session.stalledAt;
+    const stalled = deadline !== undefined ? now >= deadline : !session.activity && isStalled(session, now);
+
+    return stalled ? "stalled" : "running";
+  }
+
+  if (state) return state;
+
+  // An older list has no admission or unread state. Do not call a quiet row Done.
+  if (session.archivedAt !== undefined) return "archived";
+
+  if (session.question?.status === "open") return "attention";
+
+  return isStalled(session, now) ? "stalled" : session.busy ? "running" : "idle";
+}
+
+export function sortSessions<T extends NavigationState & { id: number; updatedAt?: number }>(
+  sessions: T[],
+  now: number,
+) {
+  return sessions.toSorted(
+    (a, b) =>
+      priority[sessionState(a, now)] - priority[sessionState(b, now)] ||
+      (b.updatedAt ?? 0) - (a.updatedAt ?? 0) ||
+      b.id - a.id,
+  );
+}
+
+export function uniqueSessions<T extends { id: number; botId?: string }>(sessions: T[], botId: string) {
+  const seen = new Set<string>();
+
+  return sessions.filter((session) => {
+    const key = `${sessionBotId(session, botId)}:${session.id}`;
+
+    if (seen.has(key)) return false;
+    seen.add(key);
+
+    return true;
+  });
+}
+
+export function sessionActivitySummary(
+  sessions: (NavigationState & { id: number; botId?: string; main: boolean; channel?: Session["channel"] })[],
+  botId: string,
+  now: number,
+) {
+  const states = uniqueSessions(sessions, botId)
+    .filter((s) => !s.main && s.channel !== "automation")
+    .map((s) => sessionState(s, now))
+    .filter((state) => priority[state] <= priority.queued);
+
+  const state = states.toSorted((a, b) => priority[a] - priority[b])[0];
+
+  return { state, count: states.filter((item) => item === state).length, total: states.length };
+}
+
+export function refreshRunningSessions(query: { state: { data: SessionList | undefined } }): number | false {
+  return query.state.data?.sessions.some((session) => session.activity?.state === "running") ? 30_000 : false;
+}
+
+export function activeSessionCount(sessions: Session[], botId: string, now: number) {
+  return sessionActivitySummary(sessions, botId, now).total;
 }
 
 export function sessionTime(at: number) {

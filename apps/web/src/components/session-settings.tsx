@@ -8,6 +8,7 @@ import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { errorText, refreshSessions } from "../lib/queries";
+import { cn } from "../lib/utils";
 import { useApp } from "../lib/app-state";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { SessionRunner } from "./session-runner";
@@ -123,11 +124,13 @@ export function SessionContext({
   session,
   settings,
   started,
+  panel = false,
   children,
 }: {
   session: Session;
   settings: Settings;
   started: boolean;
+  panel?: boolean;
   children?: ReactNode;
 }) {
   const { change, pending } = useSettingsSave(session);
@@ -153,7 +156,10 @@ export function SessionContext({
     <div
       role="region"
       aria-label="Task settings"
-      className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-1"
+      className={cn(
+        "flex flex-wrap items-center gap-x-1 gap-y-0.5 px-1",
+        panel ? "[&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&_select]:min-w-11" : "mt-1.5",
+      )}
     >
       {!session.main ? (
         <>

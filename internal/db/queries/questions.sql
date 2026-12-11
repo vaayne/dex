@@ -13,7 +13,12 @@ SELECT * FROM questions WHERE session_id = ? AND queued = 0 AND status IN ('open
 ORDER BY rowid DESC LIMIT 1;
 
 -- name: ListCurrentQuestions :many
-SELECT * FROM questions WHERE bot_id = ? AND queued = 0 AND status IN ('open', 'answered');
+-- Match the Bot and cross-Bot children in ListSessionSummaries.
+SELECT q.* FROM questions q
+JOIN sessions c ON c.id = q.session_id
+LEFT JOIN sessions p ON p.id = c.parent_id
+WHERE (q.bot_id = @bot_id OR p.bot_id = @bot_id)
+  AND q.queued = 0 AND q.status IN ('open', 'answered');
 
 -- name: PromoteQueuedQuestion :one
 UPDATE questions SET queued = 0

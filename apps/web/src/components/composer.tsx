@@ -242,7 +242,7 @@ export function Composer({
   );
 
   return (
-    <div className="relative w-full">
+    <div className="@container/composer relative w-full">
       <SlashMenu
         id={menuId}
         options={options}
@@ -271,7 +271,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 shadow-card transition-[border-color] duration-150 focus-within:border-ring",
+          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 shadow-card transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
           dropping && "border-primary focus-within:border-primary",
         )}
       >

@@ -180,8 +180,8 @@ for the server contract.
   on demand and refreshes when the session topic changes. Archive and restore a
   Session from its actions. Both the docked Desktop sidebar and the Mobile/Pad
   left drawer list board attention Sessions under each Bot with their
-  [sidebar state](sessions.md#sidebar-state). The Chat header running count pill stays visible across all layout
-  tiers.
+  [sidebar state](sessions.md#sidebar-state). The Chat header shows the same
+  live Session status summary as Web.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the
@@ -192,6 +192,8 @@ for the server contract.
   The history request has separate cursors for messages and notices. Expand a
   tool or reasoning block to load its full content if the server shortened it.
   Message and question retries use the same request ID if the request is unchanged.
+  The Web canvas owns responsive composer settings and Jump placement. The host
+  owns the keyboard and safe-area geometry.
 
 ## Quick Ask, widgets, and Live Activities
 
