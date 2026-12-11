@@ -15,7 +15,12 @@ import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
 import { cn } from "../lib/utils";
-import { isEmbeddedNativeWeb, postNativeHost, titleBarDragProps } from "../lib/native-host";
+import {
+  isEmbeddedNativeWeb,
+  isNativeWorkspace,
+  postNativeHost,
+  titleBarDragProps,
+} from "../lib/native-host";
 
 const channelNames = new Map([
   ["telegram", "Telegram"],
@@ -53,9 +58,8 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
 }
 
 /**
- * The bot header holds navigation and task controls. The main timeline stays mounted under the
- * other pages, so its stream and the
- * unsent message survive a visit to them.
+ * Keep Main mounted after a visit to preserve its stream and draft. Native panes mount it
+ * even on direct entry to a subpage because the stream forwards live Main notices to the host.
  */
 export function BotLayout() {
   const { botId = "default" } = useParams({ strict: false });
@@ -125,6 +129,7 @@ function BotPane({ settings }: { settings: Settings }) {
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
   const embedded = isEmbeddedNativeWeb();
+  const mountMain = onMain || visitedMain || isNativeWorkspace();
 
   useEffect(() => {
     if (!embedded || !openSession || !session.data) return;
@@ -201,7 +206,7 @@ function BotPane({ settings }: { settings: Settings }) {
         ) : null}
         <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden">
           <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
-            {onMain || visitedMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
+            {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
           </div>
           {!onMain ? <Outlet /> : null}
         </div>
