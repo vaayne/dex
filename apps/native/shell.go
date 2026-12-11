@@ -22,6 +22,7 @@ type workspaceShell struct {
 	createBot                                          *core.Signal[bool]
 	artifactAction                                     viewAction
 	chatSessionName                                    *core.Signal[string]
+	chatSessionMain                                    *core.Signal[*bool]
 	store                                              *workspaceStore
 	client                                             *workspaceClient
 	host                                               *workspaceHost
@@ -277,19 +278,6 @@ func (s *workspaceShell) chatWidthToggle(cx *core.Scope) core.Node {
 func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Node {
 	botID := r.botID
 	open := core.NewSignal(cx, false)
-	summary := func(inner *core.Scope) (func() *core.SVG, func() core.Color, string) {
-		state, count := s.store.sessionSummary(botID)
-		if count == 0 {
-			return nil, nil, ""
-		}
-		icon, tint, label := sessionStatus(inner, state)
-		if state == api.SessionActivityStateRunning {
-			label = locales.RunningSessions(inner, strconv.Itoa(count))
-		} else {
-			label = strconv.Itoa(count) + " " + label
-		}
-		return icon, tint, label
-	}
 	colors := ui.ColorsOf(cx)
 	return base.Popover{
 		TestID:       "open-sessions",
@@ -300,39 +288,26 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 		Offset:       4,
 		Margin:       8,
 		LabelFunc: func() string {
-			if _, _, label := summary(cx); label != "" {
-				return locales.Sessions(cx) + ": " + label
+			state, count := s.store.sessionSummary(botID)
+			label := locales.Sessions(cx)
+			if count == 0 {
+				return label
 			}
-			return locales.Sessions(cx)
+			if state == api.SessionActivityStateRunning {
+				return label + ": " + locales.RunningSessions(cx, strconv.Itoa(count))
+			}
+			_, _, status := sessionStatus(cx, state)
+			return label + ": " + strconv.Itoa(count) + " " + status
 		},
 		Style: core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
 		StyleFunc: func() core.Style {
 			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
 		},
 		Trigger: core.Dynamic(func(trigCx *core.Scope) core.Node {
-			if icon, tint, label := summary(trigCx); label != "" {
-				return core.View{
-					Style: core.Style{
-						Direction:    core.Row,
-						AlignItems:   core.AlignCenter,
-						Gap:          6,
-						Height:       core.Pt(28),
-						Padding:      core.Symmetric(0, 10),
-						CornerRadius: 14,
-						BorderWidth:  1,
-					},
-					StyleFunc: func() core.Style {
-						return core.Style{
-							Background:  ui.Alpha(colors.Text(), 0.06),
-							BorderColor: trigCx.Palette().Border,
-							Hover:       &core.Style{Background: ui.Alpha(colors.Text(), 0.10)},
-						}
-					},
-					Children: []core.Node{
-						ui.Icon(icon, 14, tint),
-						core.Text{Content: label, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)},
-					},
-				}
+			state, count := s.store.sessionSummary(botID)
+			icon := ui.Icon(lucide.ListTree, 16, colors.Text)
+			if count > 0 {
+				icon = sessionStatusIcon(trigCx, state, 16)
 			}
 			return core.View{
 				Style: core.Style{
@@ -345,7 +320,7 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 				StyleFunc: func() core.Style {
 					return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
 				},
-				Children: []core.Node{ui.Icon(lucide.ListTree, 16, colors.Text)},
+				Children: []core.Node{icon},
 			}
 		}),
 		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
@@ -361,7 +336,7 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 					}
 					return resp.Sessions, nil
 				})
-				rowButton := func(title, status string, icon func() *core.SVG, tint func() core.Color, onPress func()) core.Node {
+				rowButton := func(title, status string, icon core.Node, onPress func()) core.Node {
 					label := title
 					var trailing []core.Node
 					if status != "" {
@@ -377,7 +352,7 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 							return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(popCx, -2)}
 						},
 						Children: append([]core.Node{
-							ui.Icon(icon, 14, tint),
+							icon,
 							core.Text{Content: title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 						}, trailing...),
 					}
@@ -398,7 +373,7 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 							}
 							var rows []core.Node
 							if r.sessionID > 0 {
-								rows = append(rows, rowButton(locales.MainChat(inner), "", lucide.MessageCircle, colors.Muted, func() {
+								rows = append(rows, rowButton(locales.MainChat(inner), "", sessionStatusIcon(inner, "", 14), func() {
 									s.open(nativeRoute{kind: routeChat, botID: botID})
 								}))
 							}
@@ -406,8 +381,9 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 								targetBot := sessionOwner(item, botID)
 								sid := item.Id
 								title := cmp.Or(strings.TrimSpace(item.Title), "Session #"+strconv.FormatInt(sid, 10))
-								icon, tint, status := sessionStatus(inner, sessionState(item, now))
-								rows = append(rows, rowButton(title, status, icon, tint, func() {
+								state := sessionState(item, now)
+								_, _, status := sessionStatus(inner, state)
+								rows = append(rows, rowButton(title, status, sessionStatusIcon(inner, state, 14), func() {
 									s.open(nativeRoute{kind: routeChat, botID: targetBot, sessionID: sid})
 								}))
 							}

@@ -133,11 +133,12 @@ function BotPane({ settings }: { settings: Settings }) {
 
   useEffect(() => {
     if (!embedded || !openSession || !session.data) return;
-    const title = session.data.title ?? "";
+    const { main: isMain, title = "" } = session.data;
 
     const report = () =>
       queueMicrotask(() => {
-        if (location.pathname === path) postNativeHost({ op: "embeddedTitle", route: path, title });
+        if (location.pathname === path)
+          postNativeHost({ op: "embeddedTitle", route: path, title, main: isMain });
       });
 
     // The shell must report the route before the host can apply its title.

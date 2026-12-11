@@ -122,24 +122,29 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 // sidebarSessionItem is one Session under its Bot. Each state has its own icon and text, as on Web,
 // so the row reads without color. An unread result has a bold title. The 28pt inset (20pt avatar
 // and 8pt gap) aligns the row with the Bot name.
-func sidebarSessionItem(cx *core.Scope, session api.BoardAttentionSession, now int64) ui.SidebarItem {
-	id := strconv.FormatInt(session.Id, 10)
-	title := cmp.Or(strings.TrimSpace(session.Title), "Session #"+id)
+func sidebarSessionItem(cx *core.Scope, botID string, session sidebarSession) ui.SidebarItem {
+	id := strconv.FormatInt(session.id, 10)
+	title := cmp.Or(strings.TrimSpace(session.title), "Session #"+id)
 	colors := ui.ColorsOf(cx)
-	icon, tint, label := sessionStatus(cx, boardSessionState(session, now))
-	unread := session.State == api.BoardAttentionSessionStateDone || session.State == api.BoardAttentionSessionStateFailed
+	unread := session.state == api.SessionActivityStateDone || session.state == api.SessionActivityStateFailed
 	titleStyle := ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})
 	titleColor := colors.Muted
 	if unread {
 		titleStyle, titleColor = titleStyle.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text
 	}
-	return ui.SidebarItem{ID: "/b/" + session.BotId + "/s/" + id, Text: title + ", " + label, TestID: "sidebar-session-" + id, Content: core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
-		Children: []core.Node{
-			ui.Icon(icon, 14, tint),
-			core.Text{Content: title, MaxLines: 1, Style: titleStyle, StyleFunc: ui.Colored(titleColor)},
-			core.Text{Content: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)},
-		},
+	label := title
+	children := []core.Node{
+		sessionStatusIcon(cx, session.state, 14),
+		core.Text{Content: title, MaxLines: 1, Style: titleStyle, StyleFunc: ui.Colored(titleColor)},
+	}
+	if session.state != "" {
+		_, tint, status := sessionStatus(cx, session.state)
+		label += ", " + status
+		children = append(children, core.Text{Content: status, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)})
+	}
+	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: label, TestID: "sidebar-session-" + id, Content: core.View{
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
+		Children: children,
 	}}
 }
 
@@ -240,8 +245,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	selectedRoute := func() string {
 		r := active()
 		if r.kind == routeChat && r.sessionID > 0 {
-			for _, session := range s.store.sidebarSessions(r.botID) {
-				if session.Id == r.sessionID {
+			for _, session := range s.sidebarSessions(r.botID, r) {
+				if session.id == r.sessionID {
 					return "/b/" + r.botID + "/s/" + strconv.FormatInt(r.sessionID, 10)
 				}
 			}
@@ -299,8 +304,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					botAvatar(bot.ID, name, 20), core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, dot,
 				},
 			}})
-			for _, session := range s.store.sidebarSessions(bot.ID) {
-				bots.Items = append(bots.Items, sidebarSessionItem(cx, session, s.store.now()))
+			for _, session := range s.sidebarSessions(bot.ID, active()) {
+				bots.Items = append(bots.Items, sidebarSessionItem(cx, bot.ID, session))
 			}
 		}
 		boardBadge := attentionBadge(s.store.attentionCount())

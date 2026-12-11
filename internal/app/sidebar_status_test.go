@@ -2,8 +2,11 @@ package app_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/recally-io/dex/internal/api"
 )
@@ -153,4 +156,60 @@ func TestUserSeesTheQuestionStateOfACrossBotSession(t *testing.T) {
 			t.Errorf("Bot %s shows child state %q, want attention", botID, state)
 		}
 	}
+}
+
+func TestUserGetsFiveRecentIdleSessionsPerBot(t *testing.T) {
+	t.Parallel()
+	// Given six read Sessions, with new work in the oldest one.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	var ids []int64
+	for range 6 {
+		id := d.newSessionWithMessage(t, "hello")
+		d.awaitIdle(t, id)
+		d.markSeen(t, id)
+		ids = append(ids, id)
+	}
+	d.send(t, ids[0], "more recent work")
+	d.awaitIdle(t, ids[0])
+	d.markSeen(t, ids[0])
+
+	// Also exercise a newer Main, an unread result, an archived result, a blank Session,
+	// a dedicated Automation run, and a child that is listed by both Bots.
+	main := d.mainSession(t)
+	d.send(t, main, "main input")
+	d.awaitIdle(t, main)
+	d.markSeen(t, main)
+	unread := d.newSessionWithMessage(t, "unread")
+	d.awaitIdle(t, unread)
+	archived := d.newSessionWithMessage(t, "archived")
+	d.awaitIdle(t, archived)
+	d.archive(t, http.MethodPut, archived, http.StatusOK)
+	d.newSession(t)
+	a := d.createAutomation(t, "Recent test", "automation work", "new", map[string]any{
+		"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli(),
+	})
+	run := d.runNow(t, a.ID)
+	eventually(t, "automation session ended", func() (bool, any) {
+		runs := d.runs(t, a.ID)
+		result := runs[0]
+		return result.ID == run.ID && result.SessionID > 0 && result.Status == "failed", runs
+	})
+	var other apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Recent owner", "provider": "faux", "modelId": "echo"}, &other, http.StatusCreated)
+	var child childRef
+	toolJSON(t, callSessionTool(t, d, unread, "session_new", map[string]any{"bot": other.ID, "title": "Another Bot's work", "message": "hello"}), &child)
+	childID := child.conversation(t)
+
+	// Then recent work is ranked by activity, not ID. The child is only under its owner.
+	want := map[string][]int64{"default": {ids[0], ids[5], ids[4], ids[3], ids[2]}, other.ID: {childID}}
+	eventually(t, "recent idle Sessions by owner", func() (bool, any) {
+		var board api.BoardAttention
+		d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
+		got := make(map[string][]int64)
+		for _, item := range board.Recent {
+			got[item.BotId] = append(got[item.BotId], item.Id)
+		}
+		return maps.EqualFunc(got, want, slices.Equal[[]int64]), board
+	})
 }

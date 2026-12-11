@@ -250,7 +250,7 @@ test("matches the browser theme color to the effective appearance", async ({ app
       localStorage.setItem("dex-theme", "dark");
     }
   });
-  await app.open("/settings/about");
+  await app.open("/settings/general");
 
   const appearance = () =>
     browser.evaluate(() => {
@@ -445,10 +445,10 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expect(browser).toHaveURL("/settings/about");
   await expectNav("settings", true, true);
   await expect(screen.getByRole("link", "Back to Settings")).toBeVisible();
-  await expect(screen.getByRole("button", "System mode")).toHaveAttribute("aria-pressed", "true");
   await back();
   await expect(browser).toHaveURL("/settings");
   await expectNav("settings", false, false);
+  await expect(screen.getByRole("button", "System mode")).toHaveAttribute("aria-pressed", "true");
   expect(await systemOps()).toHaveLength(1);
   await pickTab("bots");
   await screen.getByRole("link", /^Dex(?: |$)/).click();
@@ -468,13 +468,16 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("button", "New isolated session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expectNav("none", true, true);
-  const openProject = screen.getByRole("button", "Set project directory");
+  await screen.getByRole("button", "Session settings", { exact: true }).click();
+  const settings = screen.getByRole("dialog", "Session settings", { exact: true });
+  const openProject = settings.getByRole("button", "Set project directory");
   const project = screen.getByRole("dialog", "Project directory");
   await openProject.click();
   await expect(project).toBeVisible();
   await expectNav("none", true, true);
   await back();
   await expect(project).toBeHidden();
+  await expect(settings).toBeVisible();
   await expectNav("none", true, true);
 
   await openProject.click();
@@ -498,6 +501,9 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   }
 
   await expect(project).toBeHidden();
+  await expect(settings).toBeVisible();
+  await back();
+  await expect(settings).toBeHidden();
 
   const dataDir = resolve(process.env.DEX_E2E_DATA_DIR || ".e2e/data");
   const health = await fetch(new URL("/api/health", await browser.url()));
@@ -629,7 +635,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     await expect(rename).toBeHidden();
     // Back returns from the mobile artifact detail view to the artifact list.
     await back();
-    await expect(screen.getByText(renamedFile)).toBeVisible();
+    await expect(screen.getByRole("button", new RegExp(`^${renamedFile}`))).toBeVisible();
     await expectNav("none", true, true);
   } finally {
     await rm(join(workspaceDir, fileName), { force: true });
@@ -834,7 +840,6 @@ test("uses macOS menu commands and keeps browser shortcuts until the host takes 
   await command("settings");
   await expect(browser).toHaveURL("/settings/general");
   await expect(search).toBeHidden();
-  await screen.getByRole("link", "About").click();
   await screen.getByRole("button", "Light mode").click();
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"light"}');
   await screen.getByRole("button", "System mode").click();

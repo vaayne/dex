@@ -1557,6 +1557,9 @@ type AutomationTarget struct {
 type BoardAttention struct {
 	Automations []BoardAttentionAutomation `json:"automations"`
 
+	// Recent Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+	Recent []BoardRecentSession `json:"recent"`
+
 	// Results Unhandled failed and changed Automation results.
 	Results     []AutomationResultSummary  `json:"results"`
 	Sessions    []BoardAttentionSession    `json:"sessions"`
@@ -1614,6 +1617,14 @@ type BoardAttentionTaskReview struct {
 	AssigneeBotId string `json:"assigneeBotId"`
 	Key           string `json:"key"`
 	Title         string `json:"title"`
+}
+
+// BoardRecentSession defines model for BoardRecentSession.
+type BoardRecentSession struct {
+	BotId     string `json:"botId"`
+	Id        int64  `json:"id"`
+	Title     string `json:"title"`
+	UpdatedAt int64  `json:"updatedAt"`
 }
 
 // Bot defines model for Bot.

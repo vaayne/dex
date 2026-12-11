@@ -885,12 +885,23 @@ export type Automation = AutomationInput & {
 
 export type BoardAttention = {
     sessions: Array<BoardAttentionSession>;
+    /**
+     * Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+     */
+    recent: Array<BoardRecentSession>;
     automations: Array<BoardAttentionAutomation>;
     /**
      * Unhandled failed and changed Automation results.
      */
     results: Array<AutomationResultSummary>;
     taskReviews: Array<BoardAttentionTaskReview>;
+};
+
+export type BoardRecentSession = {
+    id: number;
+    botId: string;
+    title: string;
+    updatedAt: number;
 };
 
 export type BoardAttentionSession = {

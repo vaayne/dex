@@ -4370,11 +4370,15 @@ components:
 
     BoardAttention:
       type: object
-      required: [sessions, automations, results, taskReviews]
+      required: [sessions, recent, automations, results, taskReviews]
       properties:
         sessions:
           type: array
           items: { $ref: "#/components/schemas/BoardAttentionSession" }
+        recent:
+          type: array
+          description: Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+          items: { $ref: "#/components/schemas/BoardRecentSession" }
         automations:
           type: array
           items: { $ref: "#/components/schemas/BoardAttentionAutomation" }
@@ -4385,6 +4389,14 @@ components:
         taskReviews:
           type: array
           items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
+    BoardRecentSession:
+      type: object
+      required: [id, botId, title, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        botId: { type: string }
+        title: { type: string }
+        updatedAt: { type: integer, format: int64 }
     BoardAttentionSession:
       type: object
       required: [id, botId, title, main, busy, state]

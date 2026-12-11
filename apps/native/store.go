@@ -230,7 +230,14 @@ func sessionWaits(c api.BoardAttentionSession) bool {
 func (s *workspaceStore) sessionSummary(botID string) (api.SessionActivityState, int) {
 	var first api.SessionActivityState
 	var count int
-	for _, session := range s.sidebarSessions(botID) {
+	attention := s.attention.Get()
+	if attention == nil {
+		return first, count
+	}
+	for _, session := range attention.Sessions {
+		if session.BotId != botID || session.Main {
+			continue
+		}
 		state := boardSessionState(session, s.now())
 		if sessionPriority(state) > sessionPriority(api.SessionActivityStateQueued) {
 			continue
@@ -244,28 +251,47 @@ func (s *workspaceStore) sessionSummary(botID string) (api.SessionActivityState,
 	return first, count
 }
 
-// sidebarSessions puts owner waits first and keeps the other rows newest first.
-func (s *workspaceStore) sidebarSessions(botID string) []api.BoardAttentionSession {
-	attention := s.attention.Get()
-	if attention == nil {
-		return nil
-	}
-	var sessions []api.BoardAttentionSession
-	for _, session := range attention.Sessions {
-		if session.BotId == botID && !session.Main {
-			sessions = append(sessions, session)
+type sidebarSession struct {
+	id    int64
+	title string
+	state api.SessionActivityState
+	waits bool
+}
+
+// sidebarSessions puts owner waits first and sorts the other rows by descending ID.
+func (s *workspaceShell) sidebarSessions(botID string, route nativeRoute) []sidebarSession {
+	var rows []sidebarSession
+	seen := make(map[int64]bool)
+	if attention := s.store.attention.Get(); attention != nil {
+		now := s.store.now()
+		for _, item := range attention.Sessions {
+			if item.BotId == botID && !item.Main {
+				rows = append(rows, sidebarSession{item.Id, item.Title, boardSessionState(item, now), sessionWaits(item)})
+				seen[item.Id] = true
+			}
+		}
+		for _, item := range attention.Recent {
+			if item.BotId == botID && !seen[item.Id] {
+				rows = append(rows, sidebarSession{id: item.Id, title: item.Title, state: api.SessionActivityStateIdle})
+				seen[item.Id] = true
+			}
 		}
 	}
-	slices.SortStableFunc(sessions, func(a, b api.BoardAttentionSession) int {
-		if sessionWaits(a) != sessionWaits(b) {
-			if sessionWaits(a) {
+	if route.kind == routeChat && route.botID == botID && route.sessionID > 0 && !seen[route.sessionID] {
+		if main := s.chatSessionMain.Get(); main != nil && !*main {
+			rows = append(rows, sidebarSession{id: route.sessionID, title: s.chatSessionName.Get()})
+		}
+	}
+	slices.SortFunc(rows, func(a, b sidebarSession) int {
+		if a.waits != b.waits {
+			if a.waits {
 				return -1
 			}
 			return 1
 		}
-		return cmp.Compare(b.Id, a.Id)
+		return cmp.Compare(b.id, a.id)
 	})
-	return sessions
+	return rows
 }
 
 func (s *workspaceStore) botStatus(bot api.Bot) string {

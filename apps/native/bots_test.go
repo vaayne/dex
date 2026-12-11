@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -146,7 +148,7 @@ func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/"+id)
 }
 
-func TestUserSeesHeaderRunningPillWhileDesktopSidebarIsOpen(t *testing.T) {
+func TestUserKeepsARecentSessionInTheDesktopSidebar(t *testing.T) {
 	t.Parallel()
 	// Given a Desktop workspace where a spawned Session is actively running.
 	client := startNativeTestHTTP(t)
@@ -163,11 +165,53 @@ func TestUserSeesHeaderRunningPillWhileDesktopSidebarIsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When the wide Desktop sidebar is open, both the sidebar Session row and the Chat header running pill appear.
+	// The sidebar shows the running Session, and the icon-only header still names its state.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	app.WaitFor("id:desktop-sidebar >> id:sidebar-session-"+id+" >> text:Running", 15*time.Second)
-	app.WaitFor("id:open-sessions >> text:1 running", 15*time.Second)
+	row := "id:desktop-sidebar >> id:sidebar-session-" + id
+	app.WaitFor(row+" >> text:Running", 15*time.Second)
+	app.WaitFor(`label:"Sessions: 1 running"`, 15*time.Second)
+	if app.Exists("id:open-sessions >> text:1 running") {
+		t.Error("the Sessions trigger displays a running count")
+	}
+
+	// When the turn ends and the result is marked read, the same route stays in the sidebar.
+	if err := os.Remove(gate); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor(row+" >> text:Done", 15*time.Second)
+	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions/"+id+"/seen", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor(row+" >> text:Idle", 15*time.Second)
+	app.Press(row)
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default/s/"+id)
+}
+
+func TestUserSeesTheRunningSessionIconRotateUnlessMotionIsReduced(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("requires the headless animator")
+	}
+	for name, os := range map[string]core.OS{"macOS": core.OSMacOS, "iOS": core.OSIOS, "Android": core.OSAndroid} {
+		t.Run(name, func(t *testing.T) {
+			for _, reduceMotion := range []bool{false, true} {
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return core.View{TestID: "running-status", Children: []core.Node{sessionStatusIcon(cx, api.SessionActivityStateRunning, 14)}}
+				}, nsgotest.Environment(core.Environment{OS: os, ReduceMotion: reduceMotion}))
+				icon := app.Find("id:running-status").Children[0]
+				selector := fmt.Sprintf("view:%d", icon.ID)
+				before := app.Animated(selector).Transform.Rotate
+				app.Advance(1250 * time.Millisecond)
+				after := app.Animated(selector).Transform.Rotate
+				if (before == after) != reduceMotion {
+					t.Errorf("rotation before=%v, after=%v with ReduceMotion=%v", before, after, reduceMotion)
+				}
+			}
+		})
+	}
 }
 
 func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
