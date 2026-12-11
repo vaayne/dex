@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.21.3] - 2026-12-11
+
+### Changed
+
+- Start Main chat updates sooner, load fewer assets on the first page, and improve loading, search, and mobile controls on the Board (#592).
+- Show consistent Session states across Web and native chat and lists. On narrow screens, group Runner, Project, ACP Mode, and usage in Session settings, and center Jump to latest over the transcript (#593).
+
+### Fixed
+
+- Hide the question card as soon as Dex saves the answer. The transcript still shows the answer and its actual queue state. A failed send keeps the card, and withdrawing the answer reopens it (#594, #595).
+
 ## [v0.21.2] - 2026-12-10
 
 ### Changed
@@ -201,7 +212,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.2...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.3...HEAD
+[v0.21.3]: https://github.com/vaayne/dex/compare/v0.21.2...v0.21.3
 [v0.21.2]: https://github.com/vaayne/dex/compare/v0.21.1...v0.21.2
 [v0.21.1]: https://github.com/vaayne/dex/compare/v0.21.0...v0.21.1
 [v0.21.0]: https://github.com/vaayne/dex/compare/v0.20.0...v0.21.0
