@@ -11,12 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Start Main chat updates sooner, load fewer assets on the first page, and improve loading, search, and mobile controls on the Board (#592).
+- Start Main chat updates sooner, load fewer assets on the first page, and improve Board loading, global search, and mobile controls (#592).
 - Show consistent Session states across Web and native chat and lists. On narrow screens, group Runner, Project, ACP Mode, and usage in Session settings, and center Jump to latest over the transcript (#593).
 
 ### Fixed
 
-- Hide the question card as soon as Dex saves the answer. The transcript still shows the answer and its actual queue state. A failed send keeps the card, and withdrawing the answer reopens it (#594, #595).
+- Hide the question card as soon as Dex saves the answer. The transcript still shows the answer and its actual queue state. A failed send keeps the card. Withdrawing a queued answer reopens a plain question (#594, #595).
 
 ## [v0.21.2] - 2026-12-10
 
