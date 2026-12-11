@@ -517,6 +517,7 @@ export function Steps({
         <VersionCard
           key={`artifact-${step.id}`}
           version={ref}
+          allowHtmlPreview
           sessionId={sessionId > 0 ? sessionId : undefined}
         />,
       );

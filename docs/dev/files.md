@@ -104,6 +104,11 @@ The transcript shows one compact card for each Version that an
 `artifact_publish` or native `notify_user` call returned. The card has the
 file-type icon, file name, `v{n}`, an in-app `Open` link to
 `/b/$botId/artifacts?artifact={id}&version={n}`, and a direct Download action.
+In Web chat, an HTML card also offers a collapsed static preview of that
+Version. It reads up to 512 KiB and renders basic text and tables in a sandboxed
+frame without scripts, original styles, external resources, or active links.
+This preview does not change the original file or the Artifacts page preview.
+Native clients do not show this action.
 It stays visible when the step run is folded and in a silent System Turn.
 
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
