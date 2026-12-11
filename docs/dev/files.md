@@ -106,6 +106,15 @@ file-type icon, file name, `v{n}`, an in-app `Open` link to
 `/b/$botId/artifacts?artifact={id}&version={n}`, and a direct Download action.
 It stays visible when the step run is folded and in a silent System Turn.
 
+In Web chat, an HTML card offers a collapsed preview of that fixed Version.
+Opening the preview reads up to 512 KiB and runs the page in a sandboxed frame
+separate from the Dex page. It can run scripts and make network requests under
+the browser's normal cross-origin rules. Use absolute URLs for external
+resources, or set an external base URL in the HTML; relative URLs do not
+resolve against Dex. The sandbox does not add authentication to a Dex server
+that runs without an access token. The preview does not change the original
+file or the Artifacts page preview. Native clients do not show this action.
+
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
 For each flat file it stages a full Artifact with the file as Version 1, the Bot
 ID, and `legacyName`, renames it into place, and then removes the old file. If

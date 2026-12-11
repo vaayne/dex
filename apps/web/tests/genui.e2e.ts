@@ -1,10 +1,17 @@
+import { once } from "node:events";
 import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { expect, test } from "e2e";
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
   createBot,
   createBotSession,
+  createSession,
+  createTask,
+  createTaskEntry,
   deleteArtifact,
   listArtifacts,
   patchSessionSettings,
@@ -179,20 +186,36 @@ test("renders inline spec UI in chat, submits reply actions, and previews .ui.js
   }
 });
 
-test("opens HTML artifacts in-app from VersionCard with exact version, Source toggle, and new-tab link", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("runs a published HTML version in an isolated in-chat preview", async ({ app, browser, screen }) => {
   const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
   const fileName = `demo-${Date.now()}.html`;
-
-  const htmlV1 = "<!doctype html><html><body><h1>Teapot Chart v1</h1><p>Initial snapshot</p></body></html>";
 
   const htmlV2 = "<!doctype html><html><body><h1>Teapot Chart v2</h1><p>Refined snapshot</p></body></html>";
 
   await app.open("/b/default");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const origin = new URL(await browser.url()).origin;
+  // For the auth variant, configure the test server to use this fixture token as DEX_TOKEN.
+  const token = process.env.DEX_E2E_TOKEN;
+
+  const client = createClient({
+    baseUrl: origin,
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  const permissionUrl = `${origin}/api/bots/default?preview-permission-check=1`;
+
+  if (token) {
+    const { response } = await createSession({ client, body: { token }, throwOnError: true });
+
+    const cookie = response.headers
+      .get("set-cookie")
+      ?.match(/^dex_session=([^;]+);.*HttpOnly; SameSite=Strict/);
+
+    if (!cookie?.[1]) throw new Error("Expected an HttpOnly, SameSite=Strict test session");
+    await browser.setCookies([
+      { name: "dex_session", value: cookie[1], url: origin, httpOnly: true, sameSite: "Strict" },
+    ]);
+  }
 
   const { data: bot } = await createBot({
     client,
@@ -209,11 +232,52 @@ test("opens HTML artifacts in-app from VersionCard with exact version, Source to
   });
 
   const path = { botId: bot.id, sessionId: session.id };
-  await app.open(`/b/${bot.id}/s/${session.id}`);
+  const chatRoute = `/b/${bot.id}/s/${session.id}`;
+  await app.open(chatRoute);
+
+  const requests: string[] = [];
+
+  const resourceServer = createServer((request, response) => {
+    const url = request.url ?? "";
+    requests.push(url);
+
+    if (url === "/chart.js") {
+      response.setHeader("Content-Type", "text/javascript");
+      response.end("window.setLevel = (value) => { document.querySelector('meter').value = value; };");
+    } else if (url === "/chart-value") {
+      response.setHeader("Access-Control-Allow-Origin", "*");
+      response.setHeader("Content-Type", "application/json");
+      response.end('{"value":7}');
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+
+  resourceServer.listen(0, "127.0.0.1");
 
   let artifactId = "";
 
   try {
+    await once(resourceServer, "listening");
+    // SAFETY: A listening server bound with a numeric TCP port returns AddressInfo.
+    const { port } = resourceServer.address() as AddressInfo;
+    const resources = `http://127.0.0.1:${port}`;
+
+    const htmlV1 = `<!doctype html><html><head>
+      <script src="${resources}/chart.js"></script>
+      </head><body>
+      <h1>Teapot Chart v1</h1><p>茶 &lt;teapot&gt;</p>
+      <meter value="2" max="10" aria-label="Teapot level"></meter>
+      <button type="button">Load chart data</button>
+      <script>
+        document.querySelector("button").addEventListener("click", async () => {
+          const response = await fetch(${JSON.stringify(`${resources}/chart-value`)});
+          window.setLevel((await response.json()).value);
+        });
+        ${token ? `fetch(${JSON.stringify(permissionUrl)}, { mode: "no-cors", credentials: "include" }).catch(() => {});` : ""}
+      </script>
+      </body></html>`;
+
     await mkdir(workspaceDir, { recursive: true });
     await writeFile(join(workspaceDir, fileName), htmlV1);
 
@@ -233,7 +297,79 @@ test("opens HTML artifacts in-app from VersionCard with exact version, Source to
       })
       .toBe(true);
 
-    // Publish v2 so we can verify that clicking v1's VersionCard opens exact version=1 in-app.
+    const cards = screen.getByRole("region", `Artifact: ${fileName}`);
+    const v1 = cards.first();
+    const previewButton = v1.getByRole("button", "Preview HTML", { exact: true });
+    const previewSelector = 'iframe[title="HTML preview"]';
+    const iframe = browser.locator(previewSelector);
+    const preview = browser.frameLocator(previewSelector);
+    const versionUrl = `/api/artifacts/${artifactId}/versions/1`;
+    const versionReads: string[] = [];
+    await browser.route(`**/api/artifacts/${artifactId}/versions/*`, async (route) => {
+      versionReads.push(new URL(route.request.url).pathname);
+      await route.continue();
+    });
+
+    // Read-only positive control: the authenticated chat page has the normal test session.
+    let previewHasSession: boolean | undefined;
+
+    if (token) {
+      expect(await browser.evaluate(async (url) => (await fetch(url)).status, permissionUrl)).toBe(200);
+      await browser.route(permissionUrl, async (route) => {
+        previewHasSession = /(?:^|;\s*)dex_session=/.test(route.request.headers.cookie ?? "");
+        await route.continue();
+      });
+    }
+
+    // The app warns before running code and loads the pinned version only on request.
+    const warning = v1.getByText(/runs code and can access the network/);
+    await expect(previewButton).toBeVisible();
+    await expect(warning).toBeVisible();
+    await expect(iframe).toHaveCount(0);
+    expect(versionReads).toEqual([]);
+    expect(requests).toEqual([]);
+
+    if (token) {
+      // The browser observes the actual authorization response, not just a CORS error.
+      const [response] = await Promise.all([
+        browser.waitForResponse(permissionUrl, { timeout: 10000 }),
+        previewButton.click(),
+      ]);
+
+      expect(response.status).toBe(401);
+      expect(previewHasSession).toBe(false);
+      await browser.unroute(permissionUrl);
+    } else {
+      await previewButton.click();
+    }
+
+    await expect(warning).toBeVisible();
+    await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
+    await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(iframe).toHaveAttribute("src", /^data:text\/html;charset=utf-8;base64,/);
+    await expect(preview.getByText("茶 <teapot>", { exact: true })).toBeVisible();
+    await expect(preview.locator("teapot")).toHaveCount(0);
+    const meter = preview.locator("meter");
+    await expect(meter).toHaveAttribute("value", "2");
+    await preview.getByRole("button", "Load chart data").click();
+    await expect(meter).toHaveAttribute("value", "7");
+    expect(requests).toEqual(["/chart.js", "/chart-value"]);
+    expect(
+      await browser.evaluate((selector) => {
+        const frame = document.querySelector<HTMLIFrameElement>(selector);
+
+        return frame?.contentDocument === null && !document.body.innerText.includes("Teapot Chart v1");
+      }, previewSelector),
+    ).toBe(true);
+    await expect(browser).toHaveURL(chatRoute);
+    expect([...new Set(versionReads)]).toEqual([versionUrl]);
+    const readsAfterFirstOpen = versionReads.length;
+
+    await v1.getByRole("button", "Hide HTML preview", { exact: true }).click();
+    await expect(iframe).toHaveCount(0);
+
+    // Publishing v2 doesn't retarget v1, even when the original preview is reopened.
     await writeFile(join(workspaceDir, fileName), htmlV2);
     await sendMessage({
       client,
@@ -253,10 +389,34 @@ test("opens HTML artifacts in-app from VersionCard with exact version, Source to
       })
       .toBe(2);
 
-    const cards = screen.getByRole("region", `Artifact: ${fileName}`);
     await expect(cards).toHaveCount(2);
+    await previewButton.click();
+    await expect(preview.getByRole("heading", "Teapot Chart v1")).toBeVisible();
+    await expect(preview.getByRole("heading", "Teapot Chart v2")).toHaveCount(0);
+    await expect(meter).toHaveAttribute("value", "2");
+    await expect(browser).toHaveURL(chatRoute);
+    expect([...new Set(versionReads)]).toEqual([versionUrl]);
+    expect(versionReads.length).toBeGreaterThan(readsAfterFirstOpen);
+    await v1.getByRole("button", "Hide HTML preview", { exact: true }).click();
 
-    // Clicking Open on the first VersionCard (v1) navigates in-app to /b/$botId/artifacts?artifact=...&version=1.
+    // A Markdown link in a normal chat turn does not create another preview entry.
+    await patchSessionSettings({
+      client,
+      path,
+      body: { provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+    await sendMessage({
+      client,
+      path,
+      body: { id: crypto.randomUUID(), text: `Regular chat [HTML artifact](${versionUrl})` },
+      throwOnError: true,
+    });
+    await expect(screen.getByRole("link", "HTML artifact", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Preview HTML", { exact: true })).toHaveCount(2);
+
+    // Open and Download still point to the original Version; the viewer is unchanged.
+    await expect(v1.getByRole("link", `Download ${fileName}`)).toHaveAttribute("href", versionUrl);
     await cards.first().getByRole("link", "Open", { exact: true }).click();
     await expect(browser).toHaveURL(
       new RegExp(`/b/${bot.id}/artifacts\\?.*artifact=${artifactId}.*version=1`),
@@ -287,7 +447,79 @@ test("opens HTML artifacts in-app from VersionCard with exact version, Source to
     await expect.poll(frameSrc).toBe(`/api/artifacts/${artifactId}/versions/2`);
     await screen.getByRole("button", "Source", { exact: true }).click();
     await expect(screen.getByText(/Teapot Chart v2/)).toBeVisible();
+
+    // The shared Board VersionCard is not opted in.
+    const { data: task } = await createTask({
+      client,
+      body: { title: "HTML deliverable fixture", assigneeBotId: bot.id },
+      throwOnError: true,
+    });
+
+    await createTaskEntry({
+      client,
+      path: { taskKey: task.key },
+      body: { kind: "artifact", content: versionUrl },
+      throwOnError: true,
+    });
+    await app.open(`/board/${task.key}`);
+    await expect(screen.getByRole("region", `Artifact: ${fileName}`)).toBeVisible();
+    await expect(screen.getByRole("button", "Preview HTML", { exact: true })).toHaveCount(0);
+
+    // The extension only offers the control; the real response still decides what can be previewed.
+    await app.open(chatRoute);
+    await patchSessionSettings({
+      client,
+      path,
+      body: { provider: "faux", modelId: "tool" },
+      throwOnError: true,
+    });
+
+    const fallbackCases = [
+      {
+        version: 3,
+        bytes: Buffer.from("89504e470d0a1a0a", "hex"), // A PNG signature under an HTML filename.
+        message: "Could not preview this file. Open or download it instead.",
+      },
+      {
+        version: 4,
+        bytes: `<p>${"茶".repeat(200_000)}</p>`, // 600 KB of UTF-8, even though it has fewer characters.
+        message: "This file is too large to preview here. Open or download it instead.",
+      },
+    ];
+
+    for (const { version, bytes, message } of fallbackCases) {
+      // Each version is published and checked before the next edit of the same fixture.
+      /* eslint-disable no-await-in-loop */
+      await writeFile(join(workspaceDir, fileName), bytes);
+      await sendMessage({
+        client,
+        path,
+        body: {
+          id: crypto.randomUUID(),
+          text: `artifact_publish ${JSON.stringify({ path: fileName, artifactId })}`,
+        },
+        throwOnError: true,
+      });
+      await expect(cards).toHaveCount(version);
+      const card = cards.last();
+      await card.getByRole("button", "Preview HTML", { exact: true }).click();
+      await expect(card.getByText(message, { exact: true })).toBeVisible();
+      await expect(iframe).toHaveCount(0);
+      await expect(card.getByRole("link", "Open", { exact: true })).toBeVisible();
+      await expect(card.getByRole("link", `Download ${fileName}`)).toBeVisible();
+      /* eslint-enable no-await-in-loop */
+    }
+
+    // A native transcript shows the same cards, without the Web-only preview control.
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
+    });
+    await app.open(chatRoute);
+    await expect(cards).toHaveCount(4);
+    await expect(screen.getByRole("button", "Preview HTML", { exact: true })).toHaveCount(0);
   } finally {
+    resourceServer.close();
+
     if (artifactId) {
       await deleteArtifact({ client, path: { artifactId } }).catch(() => {});
     }
