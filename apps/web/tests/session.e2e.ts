@@ -259,6 +259,7 @@ describe("Sessions", () => {
     const client = createClient({ baseUrl: origin });
     const dir = await mkdtemp(join(tmpdir(), "dex-answer-e2e-"));
     const gate = join(dir, "release");
+    const reload = Promise.withResolvers<void>();
 
     try {
       // Given a Main Session that asked a question and then started a run that waits for a gate.
@@ -301,7 +302,6 @@ describe("Sessions", () => {
       // When the user picks an answer, then the card goes away while the answer still waits to run.
       // The page cannot reload the Session meanwhile, so the saved answer alone removes the card.
       const sessionUrl = `**/api/bots/${bot.id}/sessions/${main.id}`;
-      const reload = Promise.withResolvers<void>();
 
       await browser.route(sessionUrl, async (route) => {
         if (route.request.method === "GET") await reload.promise;
@@ -323,6 +323,7 @@ describe("Sessions", () => {
       await expect(screen.getByText("NEEDS YOU · QUESTION", { exact: true })).toBeVisible();
       await expect(screen.getByRole("button", "A Blue", { exact: true })).toBeVisible();
     } finally {
+      reload.resolve();
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -395,8 +396,8 @@ describe("Sessions", () => {
     await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
     await blue.tap();
     await expect.poll(() => sends.length).toBe(2);
-    // A failed answer keeps the card, so the user can answer again.
-    await expect(blue).toBeVisible();
+    // A failed answer keeps the card, so the user can answer again. The option is disabled until the send ends.
+    await expect(blue).toBeEnabled();
     expect(sends[0]?.answersQuestionId).toBeUndefined();
     expect(sends[1]?.id).not.toBe(sends[0]?.id);
     expect(sends[1]?.answersQuestionId).toBe(asked.question?.id);
