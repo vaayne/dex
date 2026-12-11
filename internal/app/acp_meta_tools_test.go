@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,15 @@ func TestUserCallsCustomAcpToolsFromStdioHTTPAndOAuth(t *testing.T) {
 	_, index, found := strings.Cut(setup, "Connected user MCP servers: ")
 	if names, _, _ := strings.Cut(index, "."); !found || !strings.Contains(names, "local (4 tools)") || !strings.Contains(names, "oauth (8 tools)") || !strings.Contains(names, "shared (9 tools)") {
 		t.Fatalf("unexpected user MCP index: %q", names)
+	}
+
+	byServer := callAcpMeta(t, client, "tool_search", map[string]any{"query": "local", "limit": 25})
+	foundLocal := slices.ContainsFunc(byServer.Content, func(block mcp.Content) bool {
+		text, ok := block.(*mcp.TextContent)
+		return ok && strings.HasPrefix(text.Text, "mcp__local__read")
+	})
+	if byServer.IsError || !foundLocal || strings.Contains(setup, "mcp__local__read") {
+		t.Fatal("expected tool discovery by server name without an inline tool index")
 	}
 
 	// Then single calls return text, structured results, and images via the bridge.

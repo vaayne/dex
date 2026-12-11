@@ -1,0 +1,211 @@
+package app_test
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/recally-io/dex/internal/app"
+)
+
+const memoryRef = "builtin/dex/refs/memory.md"
+
+func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"Main", "Web", "Child", "Child with Task", "Automation"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Given a Bot, project and memory with distinct instructions, and a project skill named dex.
+			dir, project := t.TempDir(), t.TempDir()
+			d := startDex(t, dir, "")
+			var bot apiBot
+			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+			bot.Instructions = "owner-instruction-fixture"
+			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture")
+			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "bot-memory-fixture")
+			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-instruction-fixture")
+			writeFile(t, filepath.Join(project, ".agents", "skills", "shadow", "SKILL.md"), "---\nname: dex\ndescription: project-dex-shadow\n---\n")
+			// When a plain turn reaches the fixture provider, capture the actual request.
+			requests := registerAcpTestAPI(t, d, nil)
+			finish := acpToolListTurn(t, d, kind)("acp-test-api", "test-api", project)
+			text, names, _ := dexSkillRequest(t, requests)
+			finish()
+			// Then only applicable pointers and essential context are sent up front.
+			for marker, present := range map[string]bool{
+				memoryRef: true, "builtin/dex/refs/extensions.md": true, "builtin/dex/refs/session.md": true,
+				"builtin/dex/refs/task.md":  kind == "Main" || kind == "Web" || kind == "Child with Task",
+				"builtin/dex/refs/genui.md": kind != "Automation", "builtin/dex/refs/automation.md": kind != "Automation",
+				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
+				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
+				"project-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
+			} {
+				if strings.Contains(text, marker) != present {
+					t.Errorf("system prompt contains %q = %t; want %t", marker, !present, present)
+				}
+			}
+			for _, name := range []string{"tool_search", "codemode", "skill_read"} {
+				if !slices.Contains(names, name) {
+					t.Errorf("no initial %s tool", name)
+				}
+			}
+			for _, name := range []string{"skill_list", "task_list", "memory_read", "memory_source_read", "genui_catalog"} {
+				if slices.Contains(names, name) {
+					t.Errorf("unexpected initial %s tool", name)
+				}
+			}
+		})
+	}
+}
+
+func dexSkillRequest(t *testing.T, requests <-chan string) (string, []string, []string) {
+	t.Helper()
+	select {
+	case raw := <-requests:
+		var request struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+			Tools jsontext.Value `json:"tools"`
+		}
+		if err := json.Unmarshal([]byte(raw), &request); err != nil {
+			t.Fatal(err)
+		}
+		var tools []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		}
+		if err := json.Unmarshal(request.Tools, &tools); err != nil {
+			t.Fatal(err)
+		}
+		var system, results, names []string
+		for _, msg := range request.Messages {
+			switch msg.Role {
+			case "system", "developer":
+				system = append(system, msg.Content)
+			case "tool":
+				results = append(results, msg.Content)
+			}
+		}
+		for _, tool := range tools {
+			names = append(names, tool.Function.Name)
+		}
+		text := strings.Join(system, "\n")
+		t.Logf("native wire request (%s): system=%d bytes; tool schemas=%d bytes (%d tools); request=%d bytes; cumulative tool results=%d bytes", t.Name(), len(text), len(request.Tools), len(names), len(raw), len(strings.Join(results, "")))
+		return text, names, results
+	case <-time.After(20 * time.Second):
+		t.Fatal("no fixture provider request")
+		return "", nil, nil
+	}
+}
+
+func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
+	t.Parallel()
+	// Given an isolated project and control host with no materialized built-in skill.
+	home, dir, project := t.TempDir(), t.TempDir(), t.TempDir()
+	d := startDexHome(t, app.Config{DataDir: dir}, home)
+	id := d.newSession(t).ID
+	path := fmt.Sprintf("/api/bots/default/sessions/%d", id)
+	d.must(t, http.MethodPut, path+"/project", map[string]string{"cwd": project}, nil)
+	calls := [][2]string{
+		{"skill_read", `{"path":"` + memoryRef + `"}`},
+		{"tool_search", `{"query":"skill_write","limit":1}`},
+		{"skill_write", `{"path":"` + memoryRef + `","content":"overwrite"}`},
+	}
+	requests := make(chan string, 6)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		select {
+		case requests <- string(raw):
+		case <-r.Context().Done():
+			return
+		}
+		step := strings.Count(string(raw), `"role":"tool"`)
+		w.Header().Set("Content-Type", "text/event-stream")
+		if step >= len(calls) {
+			_, _ = fmt.Fprint(w, `data: {"id":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Fixture complete"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
+		_, _ = fmt.Fprintf(w, `data: {"id":"test","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"test_%d","type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":null}]}`+"\n\n", step, calls[step][0], calls[step][1])
+		_, _ = fmt.Fprint(w, `data: {"id":"test","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(upstream.Close)
+	d.must(t, http.MethodPut, "/api/settings/providers/dex-skill-fixture", map[string]any{"api": "openai-completions", "baseUrl": upstream.URL, "models": []string{"fixture"}}, nil)
+	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": "dex-skill-fixture", "modelId": "fixture"}, nil)
+	// When the model reads the reference, then discovers a direct write tool and tries to overwrite it.
+	turn := d.send(t, id, "Read Dex memory guidance and check that it is read-only.")
+	_, _, _ = dexSkillRequest(t, requests)
+	_, _, first := dexSkillRequest(t, requests)
+	_, nextNames, _ := dexSkillRequest(t, requests)
+	_, _, last := dexSkillRequest(t, requests)
+	if !slices.Contains(nextNames, "skill_write") || len(last) != 3 || !strings.Contains(last[2], "read-only") {
+		t.Errorf("expected a discovered direct write and read-only error: %v", last)
+	}
+	if len(first) != 1 || !strings.Contains(first[0], "Agent Memory Repo") {
+		t.Fatalf("native did not read embedded memory guidance: %q", first)
+	}
+	waitAnswer(t, d, turn)
+
+	// Then ACP discovers skill_read, reads the same bytes and cannot edit or delete them.
+	registerAcpProvider(t, d)
+	cliProject := t.TempDir()
+	release := holdAcpMCP(t, cliProject)
+	finish := acpToolListTurn(t, d, "Web")(acpProviderID, "default", cliProject)
+	client := connectAcpMCP(t, awaitAcpMCP(t, cliProject, "resume"))
+	listed := requireAcpToolText(t, client, "skill_list", nil)
+	if !strings.Contains(listed, `"path":"builtin/dex/SKILL.md"`) || !strings.Contains(listed, `"scope":"builtin"`) {
+		t.Fatalf("ACP skill_list did not discover the embedded skill: %q", listed)
+	}
+	index := requireAcpToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/SKILL.md"})
+	for _, topic := range []string{"memory", "extensions", "session", "task", "automation", "genui"} {
+		if !strings.Contains(index, "refs/"+topic+".md") {
+			t.Errorf("skill index does not link %s", topic)
+		}
+	}
+	if res := callAcpTool(t, client, "skill_read", map[string]any{"path": "builtin/dex/../../go.mod"}); !res.IsError {
+		t.Error("skill_read accepted traversal outside the built-in skill")
+	}
+	read := requireAcpToolText(t, client, "skill_read", map[string]any{"path": memoryRef})
+	t.Logf("ACP reference response content: %d bytes (without JSON-RPC framing)", len(read))
+	if read != first[0] {
+		t.Errorf("native and ACP reference contents differ")
+	}
+	for name, args := range map[string]map[string]any{
+		"skill_edit":   {"path": memoryRef, "edits": []map[string]string{{"oldText": "Agent", "newText": "Shadow"}}},
+		"skill_delete": {"path": "builtin/dex"},
+	} {
+		res := callAcpTool(t, client, name, args)
+		if !res.IsError || !strings.Contains(acpMCPText(t, res), "read-only") {
+			t.Errorf("%s did not reject the built-in path: %+v", name, res)
+		}
+	}
+	if _, err := release.WriteString("release\n"); err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	for _, root := range []string{home, dir, project, cliProject} {
+		if err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, err error) error {
+			if err == nil && (entry.Name() == "SKILL.md" || entry.Name() == "memory.md") {
+				t.Errorf("built-in skill was materialized: %s", entry.Name())
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

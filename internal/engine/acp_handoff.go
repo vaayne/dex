@@ -213,7 +213,8 @@ func handoffExcerpt(lines []handoffLine, budget int) []handoffLine {
 }
 
 func handoffUserText(entry durable.EntryRecord, msg ai.UserMessage) string {
-	if entry.Kind == "dex.user" {
+	switch entry.Kind {
+	case "dex.user", "dex.session_result", "dex.wake", "dex.task_wake":
 		if m := metadata(entry.Data); len(m.Attachments) > 0 || m.HasSuffix {
 			return m.Content // The native prompt contains attachment paths or model-only suffix.
 		}

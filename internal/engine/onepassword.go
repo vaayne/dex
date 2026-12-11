@@ -52,7 +52,7 @@ func secretsGuide(op OnePassword, opPath string) string {
 	if op.Mode == "" || opPath == "" {
 		return ""
 	}
-	return "1Password: the op CLI is signed in through the tool environment. Read a secret inside the command that needs it, for example curl -H \"Authorization: Bearer $(op read 'op://<vault>/<item>/<field>')\". An environment value that starts with op:// is a reference: use $(op read \"$KEY\"). For a stdio MCP server, run it through op run -- <command>, and put op:// references in its env. Never print a secret."
+	return "The tool environment has a signed-in 1Password CLI: resolve references with op read and never print secrets."
 }
 
 // ResolveProviderAPIKey keeps an explicit 1Password reference out of HTTP headers and storage.

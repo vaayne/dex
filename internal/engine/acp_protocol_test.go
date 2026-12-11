@@ -41,7 +41,7 @@ func TestUserAcpPromptSharesOnlyAuditedSections(t *testing.T) {
 	}
 
 	// When ACP renders the prompt, only the final shared registrations can appear.
-	got, err := catalog.renderPrompt(t.Context(), extensions, 42)
+	got, err := catalog.renderPrompt(t.Context(), extensions, nil, 42)
 	const want = "<memory-rules>\nshared replacement\n</memory-rules>\n\n<work-loop>\nshared rules\n</work-loop>"
 	if err != nil || got != want {
 		t.Fatalf("ACP prompt = %q (%v), want %q", got, err, want)

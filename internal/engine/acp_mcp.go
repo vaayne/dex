@@ -223,11 +223,17 @@ func (c acpCatalog) selectTools(extensions []*Extension) map[string]acpMCPTool {
 	return selected
 }
 
-func (c acpCatalog) renderPrompt(ctx context.Context, extensions []*Extension, convID int64) (string, error) {
+func (c acpCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]acpMCPTool, convID int64) (string, error) {
 	// As in PiG, a later registration replaces the earlier one. Resolve keys
 	// before checking which registrations are shared.
 	resolved := harness.NewOrderedMap[*durable.PromptSection]()
+	var agent durable.Agent
 	for _, extension := range extensions {
+		for _, registration := range extension.Tools {
+			if _, ok := tools[registration.Name]; ok {
+				agent.Tools = append(agent.Tools, registration)
+			}
+		}
 		for _, section := range extension.Sections {
 			resolved.Set(section.Key, section)
 		}
@@ -238,7 +244,7 @@ func (c acpCatalog) renderPrompt(ctx context.Context, extensions []*Extension, c
 			sections = append(sections, section)
 		}
 	}
-	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationId: durable.ConversationId(convID)}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
+	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationId: durable.ConversationId(convID), Agent: agent}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
 		slog.WarnContext(ctx, "skip ACP prompt section", "section", section.Key)
 	})
 	if err != nil {
@@ -323,20 +329,22 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	if len(tools) == 0 {
 		return func() {}, nil
 	}
-	prompt, err := resource.acp.renderPrompt(ctx, extensions, source().ConversationID)
+	prompt, err := resource.acp.renderPrompt(ctx, extensions, tools, source().ConversationID)
 	if err != nil {
 		return func() {}, err
 	}
 	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
 	servers, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
 	if len(servers) != 0 {
-		pin.MCPServers, pin.DexPrompt = servers, prompt
-		pin.DexTools = slices.DeleteFunc(slices.Sorted(maps.Keys(tools)), func(name string) bool { return tools[name].native != nil })
-		pin.DexMCPIndex = nil
+		pin.MCPServers, pin.DexPrompt, pin.DexRouting = servers, prompt, acpToolRouting(tools)
+		var index []string
 		for _, server := range resource.loaded.serverInfo() {
 			if server.State == "connected" {
-				pin.DexMCPIndex = append(pin.DexMCPIndex, fmt.Sprintf("%s (%d tools)", secrets.Mask(server.Name), len(server.Tools)))
+				index = append(index, fmt.Sprintf("%s (%d tools)", secrets.Mask(server.Name), len(server.Tools)))
 			}
+		}
+		if len(index) > 0 {
+			pin.DexRouting += " Connected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
 		}
 	}
 	return revoke, nil
