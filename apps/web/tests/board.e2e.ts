@@ -602,3 +602,31 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
     respond.resolve();
   }
 });
+
+test("shows an unattended in-progress Task on Board and in Task Detail", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: `Unattended plan ${randomUUID()}`, assigneeBotId: "default", status: "in_progress" },
+    throwOnError: true,
+  });
+
+  try {
+    await app.open("/board");
+    const row = screen.getByRole("link", new RegExp(`${task.title}.*Unattended`));
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(screen.getByText("Unattended", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Status", { exact: true })).toBeVisible();
+  } finally {
+    await updateTask({
+      client,
+      path: { taskKey: task.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+  }
+});

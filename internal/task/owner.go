@@ -16,6 +16,7 @@ var ErrRevision = errors.New("task changed since you opened it")
 type Summary struct {
 	Task           sqlc.Task
 	BlockerCount   int
+	Handoff        string
 	PrimarySession *sqlc.ListTaskSessionsRow
 }
 
@@ -41,9 +42,19 @@ func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
 	if err != nil {
 		return nil, err
 	}
+	var working []sqlc.Task
+	for _, task := range tasks {
+		if task.Status == StatusInProgress {
+			working = append(working, task)
+		}
+	}
+	holders, err := Holders(ctx, q, working)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Summary, 0, len(tasks))
 	for _, task := range tasks {
-		view, err := readTaskSummary(ctx, q, task)
+		view, err := summarizeTask(ctx, q, task, holders[task.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -71,12 +82,31 @@ func NewSummary(task sqlc.Task, blockerCount int, sessions []sqlc.ListTaskSessio
 }
 
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	blockers, err := ComputeBlockers(ctx, q, task)
+	if task.Status != StatusInProgress {
+		return summarizeTask(ctx, q, task, Attention{})
+	}
+	holders, err := Holders(ctx, q, []sqlc.Task{task})
 	if err != nil {
 		return Summary{}, err
 	}
+	return summarizeTask(ctx, q, task, holders[task.ID])
+}
+
+// summarizeTask reuses the blocker count in attention for an in-progress Task,
+// which Holders already computed.
+func summarizeTask(ctx context.Context, q *sqlc.Queries, task sqlc.Task, attention Attention) (Summary, error) {
+	count := attention.Blockers
+	if task.Status != StatusInProgress {
+		blockers, err := ComputeBlockers(ctx, q, task)
+		if err != nil {
+			return Summary{}, err
+		}
+		count = len(blockers)
+	}
 	sessions, err := q.ListTaskSessions(ctx, task.ID)
-	return NewSummary(task, len(blockers), sessions), err
+	out := NewSummary(task, count, sessions)
+	out.Handoff = attention.Handoff(task.Status)
+	return out, err
 }
 
 func checkTaskReviewer(ctx context.Context, q *sqlc.Queries, kind, id string) error {

@@ -3421,6 +3421,9 @@ components:
           type: array,
           items: { $ref: "#/components/schemas/TaskSummary" },
         }
+    TaskHandoff:
+      type: string
+      enum: [active, queued, unattended]
     TaskSummary:
       type: object
       required: [
@@ -3454,6 +3457,9 @@ components:
         blockerCount: { type: integer, format: int64 }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
+        handoff:
+          description: Live work state for an in-progress Task. Omitted for other statuses.
+          $ref: "#/components/schemas/TaskHandoff"
         primarySession: { $ref: "#/components/schemas/TaskSession" }
     TaskSession:
       type: object

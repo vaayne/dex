@@ -96,6 +96,7 @@ func (s *Service) CreateTask(ctx context.Context, actor Actor, origin Origin, p 
 // Detail holds a Task and its related records from one snapshot.
 type Detail struct {
 	Task                   sqlc.Task
+	Handoff                string
 	ParentTask             *sqlc.Task
 	Subtasks, Dependencies []sqlc.Task
 	Entries                []sqlc.TaskEntry
@@ -143,6 +144,13 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 		return Detail{}, err
 	}
 	out := Detail{Task: task, Entries: entries, Questions: questions, Objects: objects, Waits: waits, Sessions: sessions, Blockers: blockers}
+	if task.Status == StatusInProgress {
+		holders, err := Holders(ctx, q, []sqlc.Task{task})
+		if err != nil {
+			return Detail{}, err
+		}
+		out.Handoff = holders[task.ID].Handoff(task.Status)
+	}
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
 	if err != nil {
 		return Detail{}, err

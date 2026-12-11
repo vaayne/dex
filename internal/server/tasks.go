@@ -38,7 +38,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if err != nil {
 		return nil, taskError(err)
 	}
-	return api.CreateTask201JSONResponse(taskSummary(tasksvc.Summary{Task: row})), nil
+	return api.CreateTask201JSONResponse(taskSummary(tasksvc.Summary{Task: row, Handoff: tasksvc.Attention{}.Handoff(row.Status)})), nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {
@@ -46,8 +46,10 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 	if err != nil {
 		return nil, err
 	}
+	summary := tasksvc.NewSummary(detail.Task, len(detail.Blockers), detail.Sessions)
+	summary.Handoff = detail.Handoff
 	out := api.GetTask200JSONResponse{
-		Task:      taskSummary(tasksvc.NewSummary(detail.Task, len(detail.Blockers), detail.Sessions)),
+		Task:      taskSummary(summary),
 		Entries:   make([]api.TaskEntry, len(detail.Entries)),
 		Sessions:  make([]api.TaskSession, len(detail.Sessions)),
 		Questions: make([]api.TaskQuestion, len(detail.Questions)),
@@ -197,6 +199,9 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind), ReviewerId: t.ReviewerID,
 		ReviewSeq: t.ReviewSeq, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blocked: row.BlockerCount > 0, BlockerCount: int64(row.BlockerCount),
+	}
+	if row.Handoff != "" {
+		out.Handoff = new(api.TaskHandoff(row.Handoff))
 	}
 	if row.PrimarySession != nil {
 		out.PrimarySession = new(taskSession(*row.PrimarySession))

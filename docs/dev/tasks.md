@@ -32,7 +32,10 @@ badge. It uses the same attention data for Bot status. See [Web UI](../../apps/w
 
 Task detail (`/board/$taskKey`) shows status, Assignee, Reviewer, blockers,
 linked Sessions and runs, related Tasks, external links and waits, and the
-Timeline. The composer sends to the Assignee's Main by default. Select
+Timeline. Board rows and Task detail show the live handoff for in-progress
+Tasks: **Working** when a holder is active or blocking, **Queued** when only
+unadmitted inputs hold it, and **Unattended** when no holder remains.
+The composer sends to the Assignee's Main by default. Select
 **Note only** to add a Timeline entry without starting a turn.
 
 ## Storage and HTTP API
@@ -246,7 +249,24 @@ delivery and do not hold two Session delivery gates.
 
 A linked child delivers a `session_result` to its parent under the Session
 settlement rules. Dex uses the first parent message receipt to set the linked
-Session state. Settlement does not send a second Task wake.
+Session state. Task attribution can also follow the input that created a Task
+and the inputs that caused child turns, results, Process wakes, or Monitor
+wakes. This read-time attribution does not add Task links or grant tool access.
+
+After a non-Owner turn settles, Dex checks the in-progress Tasks attributed to
+that turn. A Task without a holder gets a handoff note and an unattended wake.
+Holders include pending inputs, live Processes with a wake, scheduled Monitors,
+running external executions, and Task blockers. After a handoff note, a new
+handoff requires new work: an Owner input or entry, a child delegation, a
+Process with a wake, a Monitor, or a real status change. A result or output
+alone does not reset the check. A Monitor that ends automatically without an
+output also checks for a handoff. Stop and explicit Monitor cancellation do
+not trigger a handoff; Stop does not remove a queued Task wake.
+
+Before native admission, Dex removes unattended items if the Task has changed
+status or Assignee, or already has another holder. An unadmitted unattended
+item on the former Assignee's Main is not a holder. Dex keeps items with other
+reasons and withdraws an empty wake.
 
 ## External agents and Runners
 

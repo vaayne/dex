@@ -20,6 +20,7 @@ const (
 	WakeExecutionFailed   = "execution_failed"
 	WakeExecutionStale    = "execution_stale"
 	WakeQuestionAnswered  = "question_answered"
+	WakeUnattended        = "unattended"
 )
 
 type WakeItem struct {
@@ -30,6 +31,46 @@ type WakeItem struct {
 type WakePayload struct {
 	HighWaterEntryID int64      `json:"highWaterEntryId"`
 	Items            []WakeItem `json:"items"`
+}
+
+// FilterUnattendedWake checks the current assignee, status, and competing holders
+// in the control transaction that will take the admission snapshot.
+func FilterUnattendedWake(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, botID string) (WakePayload, bool, error) {
+	var payload WakePayload
+	if err := json.Unmarshal([]byte(wake.Content), &payload); err != nil {
+		return payload, false, err
+	}
+	eligible := make(map[string]string)
+	var tasks []sqlc.Task
+	for _, item := range payload.Items {
+		if item.Reason != WakeUnattended {
+			continue
+		}
+		row, err := Lookup(ctx, q, item.TaskKey)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return payload, false, err
+		}
+		if row.Status == StatusInProgress && row.AssigneeBotID == botID {
+			eligible[item.TaskKey] = row.ID
+			tasks = append(tasks, row)
+		}
+	}
+	holders, err := holdersExcept(ctx, q, tasks, wake.ID)
+	if err != nil {
+		return payload, false, err
+	}
+	before := len(payload.Items)
+	payload.Items = slices.DeleteFunc(payload.Items, func(item WakeItem) bool {
+		if item.Reason != WakeUnattended {
+			return false
+		}
+		id, ok := eligible[item.TaskKey]
+		return !ok || holders[id].Held()
+	})
+	return payload, len(payload.Items) != before, nil
 }
 
 // queueWake uses the entry just appended by this mutation. It returns false if the Bot has no active Main.
