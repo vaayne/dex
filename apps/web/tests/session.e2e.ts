@@ -250,6 +250,84 @@ describe("Sessions", () => {
     await expect(screen.getByText(`echo: ${handoff}`, { exact: true })).toBeVisible();
   });
 
+  test("removes the question card once Dex saves the answer, before the answer runs", async ({
+    app,
+    screen,
+    browser,
+  }) => {
+    const origin = new URL(await browser.url()).origin;
+    const client = createClient({ baseUrl: origin });
+    const dir = await mkdtemp(join(tmpdir(), "dex-answer-e2e-"));
+    const gate = join(dir, "release");
+    const reload = Promise.withResolvers<void>();
+
+    try {
+      // Given a Main Session that asked a question and then started a run that waits for a gate.
+      const name = `Answer fixture ${Date.now()}`;
+
+      const { data: bot } = await createBot({
+        client,
+        body: { name, provider: "faux", modelId: "tool", runnerId: "local" },
+        throwOnError: true,
+      });
+
+      const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+      const path = { botId: bot.id, sessionId: main.id };
+
+      await sendMessage({
+        client,
+        path,
+        body: {
+          id: randomUUID(),
+          text: 'ask_user {"question":"Which color should the bot use?","options":["Blue","Green"]}',
+        },
+        throwOnError: true,
+      });
+      await app.open(`/b/${bot.id}`);
+
+      const card = screen.getByRole("region", "Question from the bot", { exact: true });
+
+      await screen.getByRole("button", "A Blue", { exact: true }).waitFor();
+      await sendMessage({
+        client,
+        path,
+        body: {
+          id: randomUUID(),
+          text: `bash ${JSON.stringify({ command: `deadline=$((SECONDS+45)); until test -f '${gate}'; do if (( SECONDS >= deadline )) || ! test -d '${dir}'; then exit 1; fi; sleep 0.05; done` })}`,
+        },
+        throwOnError: true,
+      });
+      await screen.getByRole("button", "Stop run").waitFor();
+
+      // When the user picks an answer, then the card goes away while the answer still waits to run.
+      // The page cannot reload the Session meanwhile, so the saved answer alone removes the card.
+      const sessionUrl = `**/api/bots/${bot.id}/sessions/${main.id}`;
+
+      await browser.route(sessionUrl, async (route) => {
+        if (route.request.method === "GET") await reload.promise;
+
+        return route.continue();
+      });
+      await screen.getByRole("button", "A Blue", { exact: true }).tap();
+      await expect(card).toHaveCount(0);
+      reload.resolve();
+      await browser.unroute(sessionUrl);
+      await screen.getByRole("button", "Remove", { exact: true }).waitFor();
+
+      const { data: answered } = await getSession({ client, path, throwOnError: true });
+
+      expect(answered.question?.status).toBe("answered");
+
+      // When the user removes the queued answer, then Dex opens the question again and the card returns.
+      await screen.getByRole("button", "Remove", { exact: true }).tap();
+      await expect(screen.getByText("NEEDS YOU · QUESTION", { exact: true })).toBeVisible();
+      await expect(screen.getByRole("button", "A Blue", { exact: true })).toBeVisible();
+    } finally {
+      reload.resolve();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("retries a failed answer as the same answer, not as a failed message", async ({
     app,
     screen,
@@ -318,6 +396,8 @@ describe("Sessions", () => {
     await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();
     await blue.tap();
     await expect.poll(() => sends.length).toBe(2);
+    // A failed answer keeps the card, so the user can answer again. The option is disabled until the send ends.
+    await expect(blue).toBeEnabled();
     expect(sends[0]?.answersQuestionId).toBeUndefined();
     expect(sends[1]?.id).not.toBe(sends[0]?.id);
     expect(sends[1]?.answersQuestionId).toBe(asked.question?.id);
