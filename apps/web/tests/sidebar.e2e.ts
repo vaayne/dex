@@ -280,7 +280,7 @@ test("lists a running Session under its Bot in the sidebar and drawer with an ic
   await expect(browser).toHaveURL(path);
 });
 
-test("keeps recent work in Owner order when an older Session finishes after newer work", async ({
+test("keeps sidebar order while work finishes, is read, and the page reloads", async ({
   app,
   browser,
   screen,
@@ -296,7 +296,7 @@ test("keeps recent work in Owner order when an older Session finishes after newe
   });
 
   const path = { botId: bot.id };
-  // Create B first so descending IDs cannot accidentally reproduce the expected order.
+  // Create B first so the newer input in B would change an activity-sorted sidebar.
   const { data: b } = await createBotSession({ client, path, throwOnError: true });
 
   await sendMessage({
@@ -323,7 +323,7 @@ test("keeps recent work in Owner order when an older Session finishes after newe
           { sidebar: sidebarSelector, prefix: `/b/${bot.id}/s/` },
         ),
       )
-      .toEqual([pathB, pathA]);
+      .toEqual([pathA, pathB]);
 
   const send = async (text: string) => {
     await screen.getByRole("textbox", `Message ${bot.name}`).fill(text);
@@ -415,6 +415,7 @@ test("keeps a finished Session in the sidebar when the Owner opens it or marks i
   screen,
 }) => {
   await browser.setViewport({ width: 1280, height: 800 });
+  await browser.clock.install({ time: Date.now() });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -494,9 +495,31 @@ test("keeps a finished Session in the sidebar when the Owner opens it or marks i
   await browser.locator(`main a[href="${readPath}"]`).click();
   await expect(readRow).toHaveAccessibleName(read.title);
   await expect(readRow).toHaveAttribute("aria-current", "page");
+
+  // The existing clock expires the idle row even when Board has not updated its cached candidates.
+  await browser.clock.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
+  await browser.clock.runFor(15_000);
+  await expect(openedRow).toHaveCount(0);
+
+  await screen.getByRole("button", "Sessions", { exact: true }).click();
+  await screen.getByRole("link", "All sessions", { exact: true }).click();
+  await screen
+    .getByRole("region", "All sessions")
+    .getByRole("link", /^first result/)
+    .click();
+  await expect(browser).toHaveURL(openedPath);
+  await expect(openedRow).toHaveAttribute("aria-current", "page");
+  await browser.reload();
+  await expect(openedRow).toHaveAttribute("aria-current", "page");
+  await app.open(`/b/${bot.id}`);
+  await expect(openedRow).toHaveCount(0);
 });
 
-test("opening a cross-Bot Session from history pins it only under its own Bot", async ({ app, browser }) => {
+test("shows a background child only while open until the Owner sends it a message", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
@@ -544,14 +567,23 @@ test("opening a cross-Bot Session from history pins it only under its own Bot", 
   const path = `/b/${owner.id}/s/${childId}`;
   const row = browser.locator(sidebarLink(path));
 
-  // The background child is absent until the Owner opens it from history. Direct links do not count.
+  // Direct links and history can reopen the child without keeping it in the sidebar.
   await app.open(path);
   await expect(row).toHaveAttribute("aria-current", "page");
   await app.open(`/b/${parent.id}/sessions`);
   await expect(row).toHaveCount(0);
   await browser.locator(`main a[href="${path}"]`).click();
   await expect(browser).toHaveURL(path);
-  await expect(row).toHaveAccessibleName(`${title}, Idle`);
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await browser.reload();
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await app.open(`/b/${parent.id}/sessions`);
+  await expect(row).toHaveCount(0);
+  await browser.locator(`main a[href="${path}"]`).click();
+  await expect(browser).toHaveURL(path);
+  await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
+  await screen.getByRole("button", "Send message", { exact: true }).click();
+  await expect(screen.getByText("echo: Owner follow-up", { exact: true })).toBeVisible();
   await app.open(`/b/${parent.id}`);
   await expect(row).toHaveCount(1);
   await expect(

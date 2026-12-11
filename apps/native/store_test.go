@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -53,6 +54,45 @@ func setNativeTestModel(t *testing.T, client *workspaceClient, model string) {
 	if err := client.doJSON(t.Context(), http.MethodPut, "/api/bots/default", bot, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestUserKeepsAnIdleSidebarRowThroughTheSevenDayBoundary(t *testing.T) {
+	t.Parallel()
+	// Given cached Board data, including an old Owner wait and the open Session.
+	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC).UnixMilli()
+	cutoff := now - (7 * 24 * time.Hour).Milliseconds()
+	attention := &api.BoardAttention{
+		Sessions: []api.BoardAttentionSession{{Id: 1, BotId: "default", State: api.BoardAttentionSessionStateAttention}},
+		Recent: []api.BoardRecentSession{
+			{Id: 1, BotId: "default", Title: "Waiting", UpdatedAt: cutoff - 1},
+			{Id: 4, BotId: "default", Title: "Expired", UpdatedAt: cutoff - 1},
+			{Id: 2, BotId: "default", Title: "At boundary", UpdatedAt: cutoff},
+			{Id: 3, BotId: "default", Title: "One millisecond newer", UpdatedAt: cutoff + 1},
+		},
+	}
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := workspaceShell{
+			store:           &workspaceStore{attention: core.NewSignal(cx, attention)},
+			chatSessionMain: core.NewSignal(cx, new(false)),
+			chatSessionName: core.NewSignal(cx, "Current"),
+		}
+		route := nativeRoute{kind: routeChat, botID: "default", sessionID: 4}
+
+		// When the clock advances without a new Board response, then only idle rows expire.
+		for _, tc := range []struct {
+			clock int64
+			want  []sidebarSession
+		}{
+			{now, []sidebarSession{{1, "Waiting", api.SessionActivityStateAttention}, {3, "One millisecond newer", api.SessionActivityStateIdle}, {2, "At boundary", api.SessionActivityStateIdle}, {4, "Current", ""}}},
+			{now + 1, []sidebarSession{{1, "Waiting", api.SessionActivityStateAttention}, {3, "One millisecond newer", api.SessionActivityStateIdle}, {4, "Current", ""}}},
+		} {
+			s.store.now = func() int64 { return tc.clock }
+			if rows := s.sidebarSessions("default", route); !slices.Equal(rows, tc.want) {
+				t.Errorf("sidebar at %d = %+v, want %+v", tc.clock, rows, tc.want)
+			}
+		}
+		return core.View{}
+	})
 }
 
 func TestUserCanOpenAnACPWaitFromTheWorkspaceStatus(t *testing.T) {

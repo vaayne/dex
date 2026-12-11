@@ -13,7 +13,7 @@ import (
 const createChildSession = `-- name: CreateChildSession :one
 INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, owner_work_at
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at
 `
 
 type CreateChildSessionParams struct {
@@ -62,7 +62,6 @@ func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSession
 		&i.RunnerID,
 		&i.AcpMode,
 		&i.SeenAt,
-		&i.OwnerWorkAt,
 	)
 	return i, err
 }
@@ -282,7 +281,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, owner_work_at FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, archived_at, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
     AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
@@ -321,7 +320,6 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.RunnerID,
 			&i.AcpMode,
 			&i.SeenAt,
-			&i.OwnerWorkAt,
 		); err != nil {
 			return nil, err
 		}
@@ -679,29 +677,6 @@ func (q *Queries) PendingCount(ctx context.Context, sessionID int64) (int64, err
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const recordSessionWork = `-- name: RecordSessionWork :execrows
-UPDATE sessions SET owner_work_at = ?1
-WHERE sessions.id = ?2 AND sessions.bot_id = ?3 AND sessions.archived_at IS NULL
-    AND sessions.channel_key <> 'main' AND sessions.channel_key NOT LIKE 'automation:%'
-    AND sessions.channel_key NOT LIKE 'retired-telegram:%'
-    AND (sessions.channel_key LIKE 'chat:%' OR sessions.parent_id IS NOT NULL)
-    AND sessions.owner_work_at < ?1
-`
-
-type RecordSessionWorkParams struct {
-	WorkedAt int64  `json:"worked_at"`
-	ID       int64  `json:"id"`
-	BotID    string `json:"bot_id"`
-}
-
-func (q *Queries) RecordSessionWork(ctx context.Context, arg RecordSessionWorkParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, recordSessionWork, arg.WorkedAt, arg.ID, arg.BotID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const searchTurns = `-- name: SearchTurns :many

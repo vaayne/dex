@@ -41,7 +41,7 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 		if view.State == api.SessionActivityStateQueued && h.Envs.Status(ctx, s.owner, h.Sessions.QueuedRunnerID(ctx, s.Session)) == "offline" {
 			view.State = api.SessionActivityStateOffline
 		}
-		if view.State == api.SessionActivityStateRunning && s.ExecutionID != 0 {
+		if s.ExecutionID != 0 && (view.State == api.SessionActivityStateRunning || view.State == api.SessionActivityStateIdle) {
 			refs = append(refs, s.ref())
 		}
 		if status.Since != 0 {
@@ -51,10 +51,16 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 	activity := h.Engine.Activity(refs)
 	for i, s := range sources {
 		view := &views[i]
+		native, active := activity[s.ref()]
+		// Continue can start a native turn without a Session receipt. The cache contains
+		// only observed live runs; it does not provide a receipt start time.
+		if view.State == api.SessionActivityStateIdle && active {
+			view.State = api.SessionActivityStateRunning
+		}
 		if view.State != api.SessionActivityStateRunning {
 			continue
 		}
-		view.Activity = activity[s.ref()]
+		view.Activity = native
 		if at := view.ToolStartedAt; at != nil {
 			view.StalledAt = new(*at + (30 * time.Minute).Milliseconds())
 		} else if at := view.LastActivityAt; at != nil {
@@ -66,5 +72,6 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 
 func (v sessionActivityView) apply(s *api.Session) {
 	s.Activity = &v.SessionActivity
+	s.Busy = s.Busy || v.State == api.SessionActivityStateRunning
 	s.LastActivityAt, s.ToolStartedAt = v.LastActivityAt, v.ToolStartedAt
 }

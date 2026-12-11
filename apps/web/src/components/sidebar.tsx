@@ -63,7 +63,7 @@ export function Sidebar({
   path: string;
   openBot?: string;
   statuses: Map<string, BotStatus>;
-  /** Lists recent work under each Bot in expanded sidebars and drawers. */
+  /** Lists eligible Sessions under each Bot in expanded sidebars and drawers. */
   attention?: BoardAttention;
   attentionCount: number;
   lead: ReactNode;
@@ -474,7 +474,7 @@ function BotGroup({
   compact: boolean;
   path: string;
   attention?: BoardAttention;
-  currentSession?: Parameters<typeof sidebarSessions>[2];
+  currentSession?: Parameters<typeof sidebarSessions>[3];
 }) {
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
@@ -484,7 +484,7 @@ function BotGroup({
     .join(", ");
 
   const now = useNow();
-  const sessions = compact ? [] : sidebarSessions(attention, bot.id!, currentSession);
+  const sessions = compact ? [] : sidebarSessions(attention, bot.id!, now, currentSession);
   const markSeen = useMutation(markSessionSeenMutation());
   const sessionPath = (id: number) => `/b/${bot.id}/s/${id}`;
   // A listed Session takes the current mark from its Bot.

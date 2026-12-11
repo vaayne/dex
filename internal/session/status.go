@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 
 	"github.com/recally-io/dex/internal/change"
@@ -65,30 +64,6 @@ func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
 		s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	}
 	return nil
-}
-
-// RecordOpened records an explicit history open. Excluded Sessions remain navigable.
-func (s *Service) RecordOpened(ctx context.Context, botID string, id int64) error {
-	changed, err := s.recordOwnerWork(ctx, botID, id)
-	if err != nil || changed {
-		return err
-	}
-	c, err := s.q.GetSession(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && c.BotID != botID {
-		return ErrNotFound
-	}
-	return err
-}
-
-func (s *Service) recordOwnerWork(ctx context.Context, botID string, id int64) (bool, error) {
-	n, err := s.q.RecordSessionWork(ctx, sqlc.RecordSessionWorkParams{WorkedAt: s.now().UnixMilli(), ID: id, BotID: botID})
-	if err != nil {
-		return false, err
-	}
-	if n > 0 {
-		s.Changes.Publish(change.TopicBoard)
-	}
-	return n > 0, nil
 }
 
 // EffectiveRunnerID is the Runner that runs the input of c: its own, else its bot's.

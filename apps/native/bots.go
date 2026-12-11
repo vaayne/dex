@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -127,12 +126,6 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 			r := nativeRoute{kind: routeChat, botID: sessionOwner(c, botID)}
 			if !c.Main {
 				r.sessionID = c.Id
-				// Navigation unmounts this page. Use the workspace lifetime for the write.
-				go func() {
-					if err := s.client.doJSON(s.workspaceContext, http.MethodPost, sessionPath(r.botID, r.sessionID)+"/opened", nil, nil); err != nil && s.workspaceContext.Err() == nil {
-						slog.Warn("record Session opened", "session", r.sessionID, "error", err)
-					}
-				}()
 			}
 			s.open(r)
 		}

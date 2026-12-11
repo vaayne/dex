@@ -100,7 +100,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.Press(actions)
 	app.Press("text:Unarchive session")
 	app.WaitForGone("id:sessions-view >> text:Archived", 15*time.Second)
-	// When the Owner explicitly opens older work, it stays first after leaving the chat.
+	// When the Owner opens older work from history, it does not change the sidebar order.
 	app.Press("id:sessions-view >> text:" + extra.Title)
 	app.WaitForGone("id:sessions-view", 10*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
@@ -112,7 +112,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.WaitFor("id:sessions-popover >> text:Main Chat", 10*time.Second)
 	app.Press("id:all-sessions")
 	app.WaitFor(actions, 10*time.Second)
-	app.WaitUntil(15*time.Second, func() bool { return above(oldRow, newRow) })
+	app.WaitUntil(15*time.Second, func() bool { return above(newRow, oldRow) })
 	app.Press(actions)
 	app.Press("text:Fork session")
 	app.WaitForGone("id:sessions-view", 15*time.Second)

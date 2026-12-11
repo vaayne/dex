@@ -886,7 +886,7 @@ export type Automation = AutomationInput & {
 export type BoardAttention = {
     sessions: Array<BoardAttentionSession>;
     /**
-     * Up to five Sessions per Bot with Owner work, ordered by workedAt descending, then ID descending. This list does not depend on Session state and does not change Board attention counts.
+     * Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
      *
      */
     recent: Array<BoardRecentSession>;
@@ -903,9 +903,9 @@ export type BoardRecentSession = {
     botId: string;
     title: string;
     /**
-     * The time of the latest Owner Web message, explicit All sessions open, or Continue, in Unix milliseconds.
+     * The latest Session creation, input creation, or input settlement time, in Unix milliseconds.
      */
-    workedAt: number;
+    updatedAt: number;
 };
 
 export type BoardAttentionSession = {
@@ -6029,38 +6029,6 @@ export type MarkSessionSeenResponses = {
 };
 
 export type MarkSessionSeenResponse = MarkSessionSeenResponses[keyof MarkSessionSeenResponses];
-
-export type RecordSessionOpenedData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/opened';
-};
-
-export type RecordSessionOpenedErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type RecordSessionOpenedError = RecordSessionOpenedErrors[keyof RecordSessionOpenedErrors];
-
-export type RecordSessionOpenedResponses = {
-    /**
-     * The open was accepted.
-     */
-    204: void;
-};
-
-export type RecordSessionOpenedResponse = RecordSessionOpenedResponses[keyof RecordSessionOpenedResponses];
 
 export type ResolveAcpInteractionData = {
     body: AcpInteractionAnswer;

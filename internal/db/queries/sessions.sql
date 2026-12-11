@@ -152,11 +152,3 @@ UPDATE sessions SET seen_at = @seen_at
 WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.seen_at < coalesce(
     (SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0
 );
-
--- name: RecordSessionWork :execrows
-UPDATE sessions SET owner_work_at = @worked_at
-WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.archived_at IS NULL
-    AND sessions.channel_key <> 'main' AND sessions.channel_key NOT LIKE 'automation:%'
-    AND sessions.channel_key NOT LIKE 'retired-telegram:%'
-    AND (sessions.channel_key LIKE 'chat:%' OR sessions.parent_id IS NOT NULL)
-    AND sessions.owner_work_at < @worked_at;

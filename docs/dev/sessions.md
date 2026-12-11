@@ -51,27 +51,29 @@ The Session list can also show `idle` and `archived`. Neither adds to Board atte
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent. Main has its own row.
 
-The `recent` field in `GET /api/board/attention` lists up to five Sessions per Bot.
-The server orders them by `workedAt` descending, then ID descending. `workedAt`
-is the latest of these actions by the Owner:
+The `recent` field in `GET /api/board/attention` supplies the sidebar candidates.
+There is no per-Bot limit. A regular Session belongs under its own Bot. A child
+Session belongs there only if the server recorded a Web or native chat message
+from the Owner. Background-only children can still appear on Board if they need
+the Owner. Main, archived Sessions, and dedicated Automation runs do not enter
+the candidate list.
 
-- Send a Web or native chat message. The server uses the time it recorded the
-  input, even if the message is later rejected while busy, withdrawn, or stopped.
-- Open the Session from **All sessions**. The history row sends
-  `POST /api/bots/{botId}/sessions/{sessionId}/opened` with the Session's own Bot ID.
-- Continue a run. An accepted Continue counts without a new message.
+Candidates that need attention, are active, or have an unread result do not
+expire. An idle candidate must have an ended turn and `updatedAt` no more than
+168 hours ago. Exactly seven days still qualifies. `updatedAt` includes Session
+creation, input submission, and input settlement. This includes an Automation
+that runs in an existing regular Session. Opening, reloading, and marking as
+read do not change `updatedAt`. Marking an old result as read can remove its
+sidebar row as soon as it becomes idle. The Session remains in **All sessions**.
 
-Main, archived Sessions, and Automation run Sessions do not enter this list.
-A child can enter only through Owner work and only under its own Bot. Background
-inputs, including Automations that target an existing Session, do not count.
-Opening a direct link, refreshing the page, using a sidebar row, seeing a result,
-and input settlement do not change `workedAt`. Board attention counts are unchanged.
-
-The expanded sidebar and drawer follow this order. They use the `sessions` field
-only to show the state of each row. A recent Session with no state is idle.
-If the open Session is not in the list, the clients add it last, outside the
-five slots. It has no state icon if the Board has no state for it. Main always
-has its own row. Mark as read clears the unread state without moving the row.
+The expanded sidebar and drawer use `sessions` from the same response only to
+show each candidate's state. The clients use their existing clock to expire
+cached idle rows. Sessions that need the Owner appear first, then other
+candidates. Each group uses descending ID order. The current non-Main Session
+appears last if it is not already shown. It can be old, archived, an Automation
+run, a blank Session, or a background-only child. If Board has no state for
+that extra row, the row has no state icon. Opening it does not keep it in the
+sidebar after leaving. Main always has its own row.
 
 Only a running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity

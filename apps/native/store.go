@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -256,7 +257,9 @@ type sidebarSession struct {
 	state api.SessionActivityState
 }
 
-// sidebarSessions follows the server's recent work order and appends the current Session if needed.
+const idleSidebarAge = 7 * 24 * time.Hour
+
+// sidebarSessions orders the Board candidates and appends the current Session if needed.
 func (s *workspaceShell) sidebarSessions(botID string, route nativeRoute) []sidebarSession {
 	var rows []sidebarSession
 	states := make(map[int64]api.SessionActivityState)
@@ -271,12 +274,25 @@ func (s *workspaceShell) sidebarSessions(botID string, route nativeRoute) []side
 			if item.BotId == botID {
 				state, found := states[item.Id]
 				if !found {
+					if item.UpdatedAt < now-idleSidebarAge.Milliseconds() {
+						continue
+					}
 					state = api.SessionActivityStateIdle
 				}
 				rows = append(rows, sidebarSession{id: item.Id, title: item.Title, state: state})
 			}
 		}
 	}
+	slices.SortFunc(rows, func(a, b sidebarSession) int {
+		aWait, bWait := a.state == api.SessionActivityStateAttention, b.state == api.SessionActivityStateAttention
+		if aWait != bWait {
+			if aWait {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(b.id, a.id)
+	})
 	if route.kind == routeChat && route.botID == botID && route.sessionID > 0 && !slices.ContainsFunc(rows, func(row sidebarSession) bool { return row.id == route.sessionID }) {
 		if main := s.chatSessionMain.Get(); main != nil && !*main {
 			rows = append(rows, sidebarSession{id: route.sessionID, title: s.chatSessionName.Get(), state: states[route.sessionID]})

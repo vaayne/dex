@@ -38,7 +38,6 @@ type Session struct {
 	Title        string
 	CreatedAt    int64
 	UpdatedAt    int64 // latest conversation or input activity
-	OwnerWorkAt  int64 // latest Owner work in the session list, independent of activity
 	Busy         bool  // a message has no answer yet
 	RunningSince int64 // when the oldest running input was admitted; zero when no input runs
 	// Ended names how the input that ended last ended (see turnOutcome), at EndedAt. It is empty
@@ -55,6 +54,8 @@ type Session struct {
 	Writable bool
 	// ParentID is the session that created this child session. It is zero for any other session.
 	ParentID int64
+	// HasOwnerMessage is true when the Session list finds a Web Owner message receipt.
+	HasOwnerMessage bool
 	// BotID and BotName name the bot of the session. Only a child session in another bot than
 	// the bot that was asked for has them: the list of a parent shows it.
 	BotID, BotName string
@@ -692,8 +693,9 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 	sessions := make([]Session, len(rows))
 	for i, r := range rows {
 		sessions[i] = Session{
-			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, OwnerWorkAt: r.OwnerWorkAt,
-			Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			HasOwnerMessage: r.HasOwnerMessage != 0,
+			Busy:            r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
 			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}

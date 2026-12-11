@@ -16,7 +16,6 @@ import (
 )
 
 type workspaceShell struct {
-	workspaceContext                                   context.Context
 	syncWebRoute                                       func(nativeRoute)
 	webOverlayOpen                                     *core.Signal[bool]
 	activeRoute                                        func() nativeRoute

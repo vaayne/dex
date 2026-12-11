@@ -2035,8 +2035,7 @@ paths:
       description: >
         Runs this writable session again on its current context, for example
         after a failed or stopped run. It sends no new message. A repeated
-        UUID starts nothing new. An accepted Continue counts as recent work.
-        When the context ends in a complete answer,
+        UUID starts nothing new. When the context ends in a complete answer,
         the run ends at once and the timeline shows "Nothing to continue".
         409 while the session runs or when it never ran. Automation and
         channel sessions return 403.
@@ -2281,27 +2280,10 @@ paths:
       operationId: markSessionSeen
       description: >
         Records that the Owner saw the session. An unread result of the session
-        becomes read. This does not affect recent work.
+        becomes read. An idle session older than seven days leaves the sidebar.
         A session without an unread result stays as it is.
       responses:
         "204": { description: The session is seen. }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/opened:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-    post:
-      operationId: recordSessionOpened
-      description: >
-        Records an explicit open from All sessions as recent work, without changing unread state.
-        Use the Session's own Bot ID. Main, archived Sessions, and Automation run Sessions do not enter recent work.
-      responses:
-        "204": { description: The open was accepted. }
-        "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/sessions/{sessionId}/acp-interaction:
@@ -4396,8 +4378,9 @@ components:
         recent:
           type: array
           description: >
-            Up to five Sessions per Bot with Owner work, ordered by workedAt descending, then ID descending.
-            This list does not depend on Session state and does not change Board attention counts.
+            Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message.
+            Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn
+            and activity within the last seven days, inclusive. Separate from Board attention counts.
           items: { $ref: "#/components/schemas/BoardRecentSession" }
         automations:
           type: array
@@ -4411,15 +4394,15 @@ components:
           items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
     BoardRecentSession:
       type: object
-      required: [id, botId, title, workedAt]
+      required: [id, botId, title, updatedAt]
       properties:
         id: { type: integer, format: int64 }
         botId: { type: string }
         title: { type: string }
-        workedAt:
+        updatedAt:
           type: integer
           format: int64
-          description: The time of the latest Owner Web message, explicit All sessions open, or Continue, in Unix milliseconds.
+          description: The latest Session creation, input creation, or input settlement time, in Unix milliseconds.
     BoardAttentionSession:
       type: object
       required: [id, botId, title, main, busy, state]

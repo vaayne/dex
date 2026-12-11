@@ -8,7 +8,6 @@ import {
   getMainSessionOptions,
   listSessionsOptions,
   archiveSessionMutation,
-  recordSessionOpenedMutation,
   unarchiveSessionMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useNow } from "../lib/clock";
@@ -148,9 +147,6 @@ function SessionRow({ session, parent, now }: { session: Session; parent?: strin
   const kind = sessionKind(session);
   const state = sessionState(session, now);
 
-  const ownerBotId = sessionBotId(session, botId);
-  const opened = useMutation(recordSessionOpenedMutation());
-
   const changeArchive = useMutation({
     ...(session.archivedAt ? unarchiveSessionMutation() : archiveSessionMutation()),
     onSuccess: () => refreshSessions(botId),
@@ -161,8 +157,7 @@ function SessionRow({ session, parent, now }: { session: Session; parent?: strin
       <SessionStatusIcon state={state} className="mt-0.5 self-start" />
       <Link
         to="/b/$botId/s/$sessionId"
-        params={{ botId: ownerBotId, sessionId: String(session.id) }}
-        onClick={() => opened.mutate({ path: { botId: ownerBotId, sessionId: session.id } })}
+        params={{ botId: sessionBotId(session, botId), sessionId: String(session.id) }}
         className="min-w-0 flex-1 hover:underline"
       >
         <span className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">
@@ -180,7 +175,7 @@ function SessionRow({ session, parent, now }: { session: Session; parent?: strin
           disabled={changeArchive.isPending}
           onClick={() =>
             changeArchive.mutate({
-              path: { botId: ownerBotId, sessionId: session.id },
+              path: { botId: sessionBotId(session, botId), sessionId: session.id },
             })
           }
         >
