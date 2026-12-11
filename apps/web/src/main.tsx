@@ -99,6 +99,14 @@ const page = <P extends string>(path: P, component: RouteComponent) =>
 const botPage = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => botPages, path, component });
 
+// Router preloads only the registered component, not the lazy page it renders.
+function withPagePreload(
+  component: RouteComponent,
+  lazyPage: Pick<RouteComponent, "preload">,
+): RouteComponent {
+  return Object.assign(component, { preload: () => lazyPage.preload?.() });
+}
+
 const botSettings = botPage("/bot", BotPage);
 const bots = page("/bots", BotsPage);
 
@@ -122,7 +130,10 @@ const botIntegrations = createRoute({
   getParentRoute: () => botPages,
   path: "/integrations",
   validateSearch: sectionSearch,
-  component: () => <BotIntegrationsPage section={botIntegrations.useSearch().section} />,
+  component: withPagePreload(
+    () => <BotIntegrationsPage section={botIntegrations.useSearch().section} />,
+    BotIntegrationsPage,
+  ),
 });
 
 const botChannels = createRoute({
@@ -165,7 +176,7 @@ const integrations = createRoute({
     // eslint-disable-next-line anti-slop/no-runtime-typeof
     target: typeof search.target === "string" ? search.target : search.target === undefined ? undefined : "",
   }),
-  component: IntegrationsRoute,
+  component: withPagePreload(IntegrationsRoute, IntegrationsPage),
 });
 
 function IntegrationsRoute() {
@@ -184,11 +195,13 @@ function IntegrationsRoute() {
   );
 }
 
-const taskDetail = page("/board/$taskKey", () => {
+const taskDetail = page("/board/$taskKey", withPagePreload(TaskDetailRoute, TaskDetailPage));
+
+function TaskDetailRoute() {
   const { taskKey } = taskDetail.useParams();
 
   return <TaskDetailPage key={taskKey} taskKey={taskKey} />;
-});
+}
 
 const boardResult = page("/board/results/$runId", () => {
   const { runId } = boardResult.useParams();
@@ -227,7 +240,7 @@ const channel = createRoute({
     if (params.channelId !== "wechat" && params.channelId !== "telegram" && params.channelId !== "feishu")
       throw notFound();
   },
-  component: ChannelRoute,
+  component: withPagePreload(ChannelRoute, ChannelPage),
 });
 
 function ChannelRoute() {
@@ -262,7 +275,7 @@ const defaultSettings = createRoute({
 const automation = createRoute({
   getParentRoute: () => botPages,
   path: "/automations/$automationId",
-  component: AutomationRoute,
+  component: withPagePreload(AutomationRoute, AutomationPage),
 });
 
 function AutomationRoute() {
@@ -302,7 +315,7 @@ const botArtifacts = createRoute({
 
     return out;
   },
-  component: BotArtifactsRoute,
+  component: withPagePreload(BotArtifactsRoute, ArtifactsPage),
 });
 
 function BotArtifactsRoute() {

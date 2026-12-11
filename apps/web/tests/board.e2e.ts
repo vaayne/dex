@@ -43,6 +43,45 @@ function boardLabel(count: number) {
   return count === 0 ? "Board" : `Board, ${count} ${count === 1 ? "item needs" : "items need"} attention`;
 }
 
+test("preloads Task Detail on hover and keeps Board visible while it loads", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  // Given a cold Task Detail chunk on a slow connection.
+  const chunk = /\/assets\/task-detail-[^/]+\.js$/;
+  const release = Promise.withResolvers<void>();
+  await browser.route(chunk, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: task } = await createTask({
+    client,
+    body: { title: `Cold detail ${randomUUID()}`, assigneeBotId: "default" },
+    throwOnError: true,
+  });
+
+  await app.open("/board");
+  const link = screen.getByRole("link", new RegExp(task.title));
+
+  try {
+    // When the user hovers, the chunk starts downloading before the click.
+    await Promise.all([browser.waitForRequest(chunk, { timeout: 5_000 }), link.hover()]);
+    await link.click();
+
+    // Then the already loaded Board remains visible until the new page can render.
+    await expect(browser).toHaveURL(`/board/${task.key}`);
+    await expect(screen.getByRole("heading", "Board", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+
+  await expect(screen.getByRole("heading", task.title, { exact: true })).toBeVisible();
+});
+
 test("quick-adds a Task and shows it live on another Bot-filtered Board", async ({
   app,
   browser,
