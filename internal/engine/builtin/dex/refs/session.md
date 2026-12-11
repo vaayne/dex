@@ -1,5 +1,9 @@
 # Session delegation, continuation, and delivery
 
+Before delegating, continuing an existing child, or deciding what to do or
+report after a child result, read the Session workflow. Updating a Board card
+does not resume the child.
+
 ## Choose and continue the work
 
 - In the front desk (Main), do quick work inline. Delegate long commands,

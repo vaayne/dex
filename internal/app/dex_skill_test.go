@@ -40,11 +40,9 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			finish := acpToolListTurn(t, d, kind)("acp-test-api", "test-api", project)
 			text, names, _ := dexSkillRequest(t, requests)
 			finish()
-			// Then only applicable pointers and essential context are sent up front.
+			// Then only applicable introductions, paths, and essential context are sent up front.
+			assertDexSkillIntroductions(t, text, kind == "Main" || kind == "Web" || kind == "Child with Task", kind != "Automation", kind != "Automation", true, kind == "Main")
 			for marker, present := range map[string]bool{
-				memoryRef: true, "builtin/dex/refs/extensions.md": true, "builtin/dex/refs/session.md": true,
-				"builtin/dex/refs/task.md":  kind == "Main" || kind == "Web" || kind == "Child with Task",
-				"builtin/dex/refs/genui.md": kind != "Automation", "builtin/dex/refs/automation.md": kind != "Automation",
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
 				"project-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
@@ -64,6 +62,46 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Check the rendered payload against the authored Markdown, not a second copy
+// of the introductions. The shipped files use blank lines between blocks.
+func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, genui, reader, logExamples bool) {
+	t.Helper()
+	for _, topic := range []struct {
+		name    string
+		visible bool
+	}{
+		{"memory", reader}, {"extensions", reader}, {"session", reader},
+		{"task", reader && task}, {"automation", reader && automation}, {"genui", reader && genui},
+	} {
+		path := "builtin/dex/refs/" + topic.name + ".md"
+		body, err := os.ReadFile(filepath.Join("..", "engine", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks := strings.SplitN(strings.TrimSpace(string(body)), "\n\n", 3)
+		if len(blocks) != 3 || strings.HasPrefix(blocks[1], "#") {
+			t.Fatalf("%s must start with a title, an introduction, and more guidance", path)
+		}
+		intro := strings.Join(strings.Fields(blocks[1]), " ")
+		hint := intro + " Use skill_read on `" + path + "`."
+		if !topic.visible {
+			if strings.Contains(prompt, intro) || strings.Contains(prompt, path) {
+				t.Errorf("unavailable reference %s appeared in the prompt", path)
+			}
+			continue
+		}
+		if i := strings.Index(prompt, hint); i == -1 {
+			t.Errorf("missing complete introduction and path: %q", hint)
+		} else if logExamples {
+			t.Logf("rendered skill trigger (%s): %s", topic.name, prompt[i:i+len(hint)])
+		}
+		nextLine, _, _ := strings.Cut(blocks[2], "\n")
+		if strings.Contains(prompt, nextLine) {
+			t.Errorf("prompt contains content after the introduction in %s: %q", path, nextLine)
+		}
 	}
 }
 

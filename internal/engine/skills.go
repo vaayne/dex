@@ -258,7 +258,7 @@ func skillText(text string) durable.ToolExecutionResult {
 	return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}}
 }
 
-func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *durable.Extension {
+func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments, builtins builtinSkillStore) *durable.Extension {
 	pinnedEnv := func(ctx context.Context) (durableenv.ExecutionEnv, error) {
 		project, ok := AcpProjectForTool(ctx)
 		if !ok {
@@ -277,7 +277,7 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *d
 	}
 	list := &durable.ToolRegistration{
 		Name:        "skill_list",
-		Description: "List the built-in Dex skill and managed dex and bot skills, including overrides and warnings.",
+		Description: "List read-only built-in skills and managed Dex and Bot skills, including overrides and warnings.",
 		Parameters:  skillObject([]string{}, map[string]any{}),
 		Replay:      durable.ReplaySafe,
 		Execute: func(ctx context.Context, _ any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
@@ -291,7 +291,7 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *d
 				}
 			}
 			skills, warnings := target.managedSkills()
-			data, err := json.Marshal(map[string]any{"skills": append([]SkillInfo{builtinSkillInfo()}, skills...), "warnings": warnings})
+			data, err := json.Marshal(map[string]any{"skills": append(builtins.list(), skills...), "warnings": warnings})
 			return skillText(string(data)), err
 		},
 	}
@@ -301,15 +301,13 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *d
 	props := maps.Clone(properties)
 	props["mode"] = map[string]any{"type": "string", "pattern": "^0?[0-7]{3}$", "description": "Optional octal mode, for example 0755 for an executable script."}
 	write.Parameters["properties"] = props
-	read := a.wrapSkillFileTool(tools.CreateReadTool(nil), "skill_read", "Read a managed skill at <dex|agent>/<name>/<file> or a read-only built-in Dex skill file at builtin/dex/<file>.")
-	write = a.wrapSkillFileTool(write, "skill_write", "Write a control-host skill file and sync it to this environment. Use <dex|agent>/<name>/<file>.")
-	edit := a.wrapSkillFileTool(tools.CreateEditTool(), "skill_edit", "Edit a control-host skill file with exact oldText replacements and sync it to this environment.")
-	remove := a.wrapSkillFileTool(nil, "skill_delete", "Delete <dex|agent>/<name>/<file> or a whole skill at <dex|agent>/<name>.")
+	read := a.wrapSkillFileTool(builtins, tools.CreateReadTool(nil), "skill_read", "Read a managed skill at <dex|agent>/<name>/<file> or a read-only built-in skill file at builtin/<name>/<file>.")
+	write = a.wrapSkillFileTool(builtins, write, "skill_write", "Write a control-host skill file and sync it to this environment. Use <dex|agent>/<name>/<file>.")
+	edit := a.wrapSkillFileTool(builtins, tools.CreateEditTool(), "skill_edit", "Edit a control-host skill file with exact oldText replacements and sync it to this environment.")
+	remove := a.wrapSkillFileTool(builtins, nil, "skill_delete", "Delete <dex|agent>/<name>/<file> or a whole skill at <dex|agent>/<name>.")
 	acpList := acpFileTool(list, pinnedEnv)
 	acpList.jsonResult = true
-	return &durable.Extension{Name: "skills", Sections: []*durable.PromptSection{
-		acpTools.ExposeSection(DexSkillSection("dex-skill", "extensions", "")),
-	}, Tools: []*durable.ToolRegistration{
+	return &durable.Extension{Name: "skills", Tools: []*durable.ToolRegistration{
 		acpTools.Expose(list, acpList, true),
 		acpTools.Expose(read, acpFileTool(read, nil), true),
 		acpTools.Expose(write, acpFileTool(write, pinnedEnv), false),
@@ -319,7 +317,7 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments) *d
 	}}
 }
 
-func (a *botExtensions) wrapSkillFileTool(base *durable.ToolRegistration, name, description string) *durable.ToolRegistration {
+func (a *botExtensions) wrapSkillFileTool(builtins builtinSkillStore, base *durable.ToolRegistration, name, description string) *durable.ToolRegistration {
 	schema := ai.ToolSchema{Parameters: skillPathSchema()}
 	if base != nil {
 		schema = base.ToolSchema
@@ -338,11 +336,11 @@ func (a *botExtensions) wrapSkillFileTool(base *durable.ToolRegistration, name, 
 			return durable.ToolExecutionResult{}, err
 		}
 		rawPath, _ := args["path"].(string)
-		if scope, _, _ := strings.Cut(rawPath, "/"); scope == "builtin" {
+		if scope, _, _ := strings.Cut(rawPath, "/"); scope == builtinSkillScope {
 			if !read {
 				return durable.ToolExecutionResult{}, errors.New("built-in skills are read-only")
 			}
-			return readBuiltinSkill(args)
+			return builtins.read(args)
 		}
 		scope, dir, rel, err := a.skillPath(rawPath, name == "skill_delete")
 		if err != nil {

@@ -450,12 +450,14 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	}
 	code := durablecode.CreateExtension(durablecode.ToolOptions{Sandbox: a.codeSandbox, Models: new(false), InlineBudget: new(0)})
 	code.Tools[0].Description += "\n\nUse tool_search and call tools directly for Owner approval or to end a turn."
+	skills := files.skillExtension(acpTools, envs, builtinSkills)
+	skills.Sections = append(skills.Sections, acpTools.ExposeSection(DexSkillSection("dex-skill", "extensions", "")))
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
 		codingTools(session, a.config.BashTimeout, loaded.Vault), vaultExtension(botID, loaded.Vault, acpTools),
 		a.memory.Extension(botID, acpTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
-		}), files.skillExtension(acpTools, envs), code,
+		}), skills, code,
 		loaded.Extension, {Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
 		// Last, so the saved order of the other extensions stays. It has no tools.
 		toolGateExtension(botID, a.config.ToolGate),

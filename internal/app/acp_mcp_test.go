@@ -373,16 +373,15 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("ACP wire fixture (%s): system=%d bytes; MCP tool definitions (JSON)=%d bytes (%d tools); session/resume=%d bytes", kind, len(text), len(schema), len(got), len(raw))
+			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), false, true, kind == "Main")
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
 				"This is a child session":                                     child,
 				"Use session_new, session_send, session_fork for delegation.": slices.Contains(want, "session_new"),
 				"Use process_start for background commands.":                  slices.Contains(want, "process_start"),
-				"builtin/dex/refs/memory.md":                                  true, "builtin/dex/refs/session.md": true, "builtin/dex/refs/extensions.md": true,
-				"builtin/dex/refs/task.md": taskRead, "builtin/dex/refs/automation.md": slices.Contains(want, "automation_list"),
-				"builtin/dex/refs/genui.md": false, "Use call_tool with an exact tool name": true,
-				"Each entry is one bullet": false, "Available Dex tools:": false,
+				"Use call_tool with an exact tool name":                       true,
+				"Each entry is one bullet":                                    false, "Available Dex tools:": false,
 				"shared-memory-fixture-marker": false, "agent-memory-fixture-marker": false, "project-fixture-marker": false,
 			} {
 				if strings.Contains(text, marker) != present {

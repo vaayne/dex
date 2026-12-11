@@ -1,60 +1,60 @@
 package engine
 
 import (
-	"context"
 	"embed"
 	"fmt"
-	"slices"
+	"io/fs"
+	"path"
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/tools"
 )
 
-//go:embed builtin/dex/SKILL.md builtin/dex/refs/*.md
-var builtinSkills embed.FS
+//go:embed builtin/*/SKILL.md builtin/*/refs/*.md
+var builtinFiles embed.FS
 
-const builtinSkillRoot = "builtin/dex/"
+const builtinSkillScope = "builtin"
 
-func builtinSkillInfo() SkillInfo {
-	return SkillInfo{Name: "dex", Description: "Dex operating guidance (read-only)", Scope: "builtin", Path: builtinSkillRoot + "SKILL.md"}
-}
+// builtinSkillStore reads the static contents of the binary, never a Runner
+// or a managed store. The directory, not the front matter name, owns the path.
+type builtinSkillStore struct{ files fs.FS }
 
-// DexSkillHint points to one topic from the extension that owns its workflow.
-// A pointer is not useful when this model cannot call the skill reader.
-func DexSkillHint(input durable.PromptInput, topic string) string {
-	if !slices.ContainsFunc(input.Agent.Tools, func(t *durable.ToolRegistration) bool { return t.Name == "skill_read" }) {
-		return ""
-	}
-	ref := builtinSkillRoot + "refs/" + topic + ".md"
-	doc, err := builtinSkills.ReadFile(ref)
-	if err != nil {
-		return ""
-	}
-	title, _, _ := strings.Cut(string(doc), "\n")
-	return "For " + strings.TrimPrefix(title, "# ") + ", use skill_read on `" + ref + "`."
-}
+var builtinSkills = builtinSkillStore{files: builtinFiles}
 
-// DexSkillSection adds an untagged topic pointer and any guidance that must be
-// present even before the model reads that topic.
-func DexSkillSection(key, topic, immediate string) *durable.PromptSection {
-	return &durable.PromptSection{Key: key, Tag: new(false), Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
-		if text := strings.TrimSpace(immediate + " " + DexSkillHint(input, topic)); text != "" {
-			return new(text), nil
+func (b builtinSkillStore) list() []SkillInfo {
+	indexes, _ := fs.Glob(b.files, builtinSkillScope+"/*/SKILL.md")
+	var skills []SkillInfo
+	for _, index := range indexes {
+		body, err := fs.ReadFile(b.files, index)
+		if err != nil {
+			continue
 		}
-		return nil, nil
-	}}
+		name, desc, warning := parseSkill(string(body), path.Base(path.Dir(index)))
+		skills = append(skills, SkillInfo{Name: name, Description: desc, Scope: builtinSkillScope, Path: index, Error: warning})
+	}
+	return skills
 }
 
-func readBuiltinSkill(raw any) (durable.ToolExecutionResult, error) {
+func (b builtinSkillStore) readFile(file string) ([]byte, error) {
+	rel, builtin := strings.CutPrefix(file, builtinSkillScope+"/")
+	name, leaf, _ := strings.Cut(rel, "/")
+	if !builtin || leaf == "" || !validSkillRel(rel) {
+		return nil, fmt.Errorf("unknown built-in skill file %q", file)
+	}
+	index, err := fs.Stat(b.files, builtinSkillScope+"/"+name+"/SKILL.md")
+	if err != nil || !index.Mode().IsRegular() {
+		return nil, fmt.Errorf("unknown built-in skill %q", name)
+	}
+	return fs.ReadFile(b.files, file)
+}
+
+func (b builtinSkillStore) read(raw any) (durable.ToolExecutionResult, error) {
 	input, err := durable.FromJsonValue[tools.ReadToolInput](raw)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	if !strings.HasPrefix(input.Path, builtinSkillRoot) || !validSkillRel(input.Path) {
-		return durable.ToolExecutionResult{}, fmt.Errorf("unknown built-in skill file %q", input.Path)
-	}
-	body, err := builtinSkills.ReadFile(input.Path)
+	body, err := b.readFile(input.Path)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}

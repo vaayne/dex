@@ -85,8 +85,14 @@ func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
 				if sp := p.SystemPrompt; sp != nil && (sp.Mode != "append" || len(sp.Content) != 1 || sp.Content[0].Type != "text" || !strings.HasPrefix(sp.Content[0].Text, "Keep each reply short.\n\n"+acpBareSetup)) {
 					t.Fatalf("session/%s has unexpected system prompt: %+v", method, sp)
 				}
+				if p.SystemPrompt != nil {
+					assertDexSkillIntroductions(t, p.SystemPrompt.Content[0].Text, false, false, false, false, false)
+				}
 			}
 			first := awaitAcpInputs(t, project, 1)[0].text
+			if !tc.native {
+				assertDexSkillIntroductions(t, first, tc.tools, tc.tools, false, tc.tools, false)
+			}
 			if tc.native && first != "hello" || !tc.native && (!strings.HasPrefix(first, "[Bot Instructions]\n") || !strings.Contains(first, "Keep each reply short.")) ||
 				strings.Contains(first, "Dex MCP server") != tc.tools || strings.Contains(first, "You are the main bot loop") != tc.tools ||
 				!tc.native && strings.Contains(first, "builtin/dex/refs/") != tc.tools {
