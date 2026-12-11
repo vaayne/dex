@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { Check, CircleAlert } from "lucide-react";
 import type { SessionQuestion } from "../../api/generated/types.gen";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../../lib/utils";
 
-// The question that the bot asked with ask_user. An answered question stays visible until its answer runs,
-// so a reload does not hide what the user chose.
+// The question that the bot asked with ask_user. An answered question stays visible until its answer settles,
+// so a reload does not hide what the user chose. The transcript shows whether that answer is still queued.
 export function QuestionCard({
   question,
   pending,
@@ -24,20 +24,23 @@ export function QuestionCard({
   return (
     <section
       aria-label="Question from the bot"
-      className="mb-3 flex flex-col gap-2 border border-orange bg-orange-tint px-3.5 py-3"
+      className={cn(
+        "mb-3 flex flex-col gap-2 border px-3.5 py-3",
+        answered ? "border-border bg-card" : "border-orange bg-orange-tint",
+      )}
     >
-      <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-orange">
-        <CircleAlert className="size-3" aria-hidden />
+      <div
+        className={cn(
+          "flex items-center gap-2 text-xs font-bold tracking-wide",
+          answered ? "text-muted-foreground" : "text-orange",
+        )}
+      >
+        {answered ? <Check className="size-3" aria-hidden /> : <CircleAlert className="size-3" aria-hidden />}
         <span className="grow">
-          {action === "archive"
-            ? "NEEDS YOU · ARCHIVE BOT"
-            : action === "tool"
-              ? "NEEDS YOU · APPROVE TOOL CALL"
-              : "NEEDS YOU · QUESTION"}
+          {`${answered ? "ANSWERED" : "NEEDS YOU"} · ${
+            action === "archive" ? "ARCHIVE BOT" : action === "tool" ? "APPROVE TOOL CALL" : "QUESTION"
+          }`}
         </span>
-        {answered ? (
-          <span className="font-normal text-muted-foreground">Queued · runs after the current reply</span>
-        ) : null}
       </div>
       <p className="text-sm leading-relaxed font-bold">{question.text}</p>
       {answered ? (
