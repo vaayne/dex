@@ -48,8 +48,9 @@ type Settings struct {
 	// APIs are the APIs of custom providers: ID → name.
 	APIs map[string]string `json:"apis"`
 	// LocalCLIs are the known ACP CLIs and their status on this host.
-	LocalCLIs  []engine.DetectedCLI `json:"localClis"`
-	QuietHours notify.QuietHours    `json:"quietHours"`
+	LocalCLIs     []engine.DetectedCLI `json:"localClis"`
+	QuietHours    notify.QuietHours    `json:"quietHours"`
+	ContextWindow *int                 `json:"contextWindow,omitzero"`
 }
 
 // thinkingLevels are pi-ai's ModelThinkingLevel values. pi-ai sends the nearest level that the
@@ -122,13 +123,30 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	window, err := s.q.GetContextWindow(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	var contextWindow *int
+	if window.Valid {
+		contextWindow = new(int(window.Int64))
+	}
 	return Settings{
-		QuietHours: quietHours,
-		Providers:  providers,
-		Builtins:   builtins,
-		APIs:       APIs,
-		LocalCLIs:  s.catalog.DetectLocalCLIs(ctx),
+		ContextWindow: contextWindow,
+		QuietHours:    quietHours,
+		Providers:     providers,
+		Builtins:      builtins,
+		APIs:          APIs,
+		LocalCLIs:     s.catalog.DetectLocalCLIs(ctx),
 	}, nil
+}
+
+// SetContextWindow saves the default API model cap. Nil removes the cap.
+func (s *Service) SetContextWindow(ctx context.Context, window *int) error {
+	if window == nil {
+		return s.q.SetContextWindow(ctx, sql.NullInt64{})
+	}
+	return s.q.SetContextWindow(ctx, sql.NullInt64{Int64: int64(*window), Valid: true})
 }
 
 // SetQuietHours saves the daily Quiet Hours window for new notifications.

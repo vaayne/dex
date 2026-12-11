@@ -18,7 +18,10 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
 	}
-	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000})
+	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000},
+		ai.FauxModelDefinition{ID: "window"},
+		ai.FauxModelDefinition{ID: "window-small", ContextWindow: 36000},
+	)
 	faux := ai.NewFauxProvider(ai.FauxConfig{ProviderID: "faux", Models: defs, TokensPerSecond: 200})
 	reply := ai.FauxResponseFactory(func(t ai.TranscriptContext, o ai.StreamOptions, _ *ai.FauxProviderState, m *ai.Model) (ai.AssistantMessage, error) {
 		text := trimInputSuffixes(lastUserText(t), inputSuffixes)
@@ -78,6 +81,8 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			return fakeText("context: " + string(data)), err
 		case "memory":
 			return fakeText("memory: " + fakeSection(t, "memory")), nil
+		case "window", "window-small":
+			return fakeText(fmt.Sprintf("%s: %d", text, m.Capabilities.ContextWindow)), nil
 		case "section", "section-small":
 			return fakeText("section: " + fakeSection(t, text)), nil
 		case "think":

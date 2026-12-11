@@ -270,6 +270,17 @@ decides whether work is active. A refused `/clear` shows a warning and keeps the
 same request ID for a retry with the same handoff. The menu greys out `/clear`
 and `/compact` when the last non-compaction item is a plain reset or is absent.
 
+For native models, a bot can set a context window or inherit the global value.
+Clearing the bot value restores inheritance, including later global changes.
+With neither value set, PiG uses the model window. A configured window can
+reduce a known model window, but cannot increase it. The model's declared
+maximum output stays the same. For each API request, PiG can lower the output
+budget to fit the estimated input and a safety margin in the effective window.
+PiG reserves room for the answer and can start background compaction before it
+needs to block a request. Both thresholds require older
+history that PiG can compact. The window is not a hard limit on a single input.
+An ACP CLI manages its own context; neither Dex setting controls it.
+
 Manual and automatic compaction keep recent context and use a local summary.
 The summary contains selected older user and assistant text and native entry
 IDs. Its limit is 4 KiB, including up to 1 KiB of manual instructions. It omits

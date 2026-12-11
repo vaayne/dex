@@ -70,6 +70,7 @@ type Bot struct {
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
 	RunnerID         string    `json:"runnerId"`
+	ContextWindow    *int      `json:"contextWindow,omitzero"`
 	// ArchivedAt is the archive time in Unix milliseconds; zero for an active bot.
 	ArchivedAt int64 `json:"archivedAt,omitzero"`
 }
@@ -84,8 +85,13 @@ func (s *Service) Bot(ctx context.Context, id string) (Bot, error) {
 }
 
 func botView(row sqlc.Bot) Bot {
+	var window *int
+	if row.ContextWindow.Valid {
+		window = new(int(row.ContextWindow.Int64))
+	}
 	return Bot{
-		ID: row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
+		ContextWindow: window,
+		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
 		Instructions: row.Instructions, RunnerID: row.RunnerID, ArchivedAt: row.ArchivedAt.Int64,
 	}
@@ -109,8 +115,8 @@ func (s *Service) ListBots(ctx context.Context) ([]Bot, error) {
 	return bots, nil
 }
 
-// SaveBot changes one bot. Its next message uses the settings.
-func (s *Service) SaveBot(ctx context.Context, id string, a Bot) error {
+// SaveBot changes one bot. An omitted window keeps the saved override.
+func (s *Service) SaveBot(ctx context.Context, id string, a Bot, setContextWindow bool) error {
 	var oldRow sqlc.Bot
 	err := func() error {
 		s.mu.Lock()
@@ -128,7 +134,15 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot) error {
 		if cleanErr != nil {
 			return cleanErr
 		}
+		window := oldRow.ContextWindow
+		if setContextWindow {
+			window = sql.NullInt64{}
+			if a.ContextWindow != nil {
+				window = sql.NullInt64{Int64: int64(*a.ContextWindow), Valid: true}
+			}
+		}
 		if err := s.saveSettings(ctx, oldRow, sqlc.UpdateBotSettingsParams{
+			ContextWindow: window,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
 			Instructions: a.Instructions, RunnerID: a.RunnerID, ID: id, Name: a.Name,

@@ -53,7 +53,20 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	if err := h.Bots.SaveBot(ctx, req.BotId, *req.Body); err != nil {
+	b := req.Body
+	var window *int
+	if len(b.ContextWindow) != 0 {
+		var err error
+		window, err = parseContextWindow(b.ContextWindow)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := h.Bots.SaveBot(ctx, req.BotId, bot.Bot{
+		Name: b.Name, Provider: b.Provider, ModelID: b.ModelId, ThinkingLevel: string(b.ThinkingLevel),
+		FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId),
+		Instructions: deref(b.Instructions), RunnerID: deref(b.RunnerId), ContextWindow: window,
+	}, len(b.ContextWindow) != 0); err != nil {
 		return nil, err
 	}
 	bot, err := h.Bots.Bot(ctx, req.BotId)

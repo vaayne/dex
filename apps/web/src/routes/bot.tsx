@@ -17,6 +17,7 @@ import { errorText, refreshRunners } from "../lib/queries";
 import { findModel, saveBot, thinkingNames, useBotModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { runnerBotHint, runnerOptionLabel } from "../lib/runners";
+import { ContextWindowRow } from "../components/context-window";
 import { ModelPicker } from "../components/model-picker";
 import { ThinkingPicker } from "../components/thinking-picker";
 import { Failure, Loading, Spinner } from "../components/feedback";
@@ -262,6 +263,18 @@ function Bot({ settings }: { settings: Settings }) {
               }
             />
           </div>
+          <ContextWindowRow
+            key={botId}
+            className="border-t border-border"
+            value={settings.bot.contextWindow}
+            placeholder={
+              settings.contextWindow === undefined
+                ? "Model default (global)"
+                : `${settings.contextWindow.toLocaleString()} tokens (global)`
+            }
+            hint="Cap the model window in tokens for this bot. Leave blank to follow the global setting."
+            save={(contextWindow) => saveBot(botId, (bot) => ({ ...bot, contextWindow }))}
+          />
           <RunnerRow runnerId={settings.bot.runnerId} />
         </Panel>
       </Section>

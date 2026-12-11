@@ -16,6 +16,12 @@ func (a *Bots) modelsFor(botID string) durable.Models {
 		acp: func(ctx context.Context, model *ai.Model, ticket *acpTicket) *ai.AssistantMessageEventStream {
 			return a.streamAcp(ctx, botID, model, ticket)
 		},
+		contextWindow: func(ctx context.Context) int {
+			if a.config.ContextWindow == nil {
+				return 0
+			}
+			return a.config.ContextWindow(ctx, botID)
+		},
 		fallback: func(ctx context.Context) ModelRef {
 			if a.config.FallbackModel == nil {
 				return ModelRef{}
@@ -30,20 +36,34 @@ func (a *Bots) modelsFor(botID string) durable.Models {
 // preserves optional PiG interfaces (ModelsLister, ModelsCatalog).
 type botModels struct {
 	*ai.Models
-	catalog  *Catalog
-	acp      func(context.Context, *ai.Model, *acpTicket) *ai.AssistantMessageEventStream
-	fallback func(context.Context) ModelRef
+	catalog       *Catalog
+	acp           func(context.Context, *ai.Model, *acpTicket) *ai.AssistantMessageEventStream
+	fallback      func(context.Context) ModelRef
+	contextWindow func(context.Context) int
 }
 
 func (m *botModels) GetModel(provider, id string) *ai.Model {
 	if resolved := m.Models.GetModel(provider, id); resolved != nil || m.catalog.IsACP(provider) {
-		return resolved
+		return m.limitContextWindow(context.Background(), resolved)
 	}
 	fb := m.fallback(context.Background())
 	if fb.ModelID == "" || (fb.Provider == provider && fb.ModelID == id) {
 		return nil
 	}
-	return m.Models.GetModel(fb.Provider, fb.ModelID)
+	return m.limitContextWindow(context.Background(), m.Models.GetModel(fb.Provider, fb.ModelID))
+}
+
+func (m *botModels) limitContextWindow(ctx context.Context, model *ai.Model) *ai.Model {
+	if model == nil || isAcpModel(model) || model.Capabilities.ContextWindow <= 0 {
+		return model
+	}
+	window := m.contextWindow(ctx)
+	if window <= 0 || window >= model.Capabilities.ContextWindow {
+		return model
+	}
+	limited := *model
+	limited.Capabilities.ContextWindow = window
+	return &limited
 }
 
 func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessage {
@@ -192,6 +212,8 @@ func (m *botModels) streamWithFallback(
 		}
 	}
 	if failover {
+		// The original request was already prepared for the primary model.
+		fallbackModel = m.limitContextWindow(ctx, fallbackModel)
 		forward(ctx, out, m.Models.StreamSimple(ctx, fallbackModel, request, fallbackStreamOptions(fallbackModel, options)...), fallbackModel)
 		return
 	}

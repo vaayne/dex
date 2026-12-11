@@ -150,3 +150,38 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Settings", { exact: true }).tap();
   await expect(browser).toHaveURL("/b/default/bot");
 });
+
+test("sets an API model context window and clears a Bot override back to inheritance", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/settings/general");
+  const window = screen.getByLabel("API model context window");
+  const save = screen.getByRole("button", "Save context window");
+  await expect(window).toHaveAttribute("placeholder", "Model default");
+  await window.fill("64000");
+  await save.click();
+  await expect(save).toBeDisabled();
+
+  await app.open("/b/default/bot");
+  await expect(window).toHaveValue("");
+  await expect(window).toHaveAttribute("placeholder", "64,000 tokens (global)");
+  await expect(screen.getByText(/Local CLIs manage their own context/)).toBeVisible();
+  await window.fill("48000");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await app.open("/b/default/bot");
+  await expect(window).toHaveValue("48000");
+  await window.fill("");
+  await save.click();
+  await expect(save).toBeDisabled();
+
+  await app.open("/b/default/bot");
+  await expect(window).toHaveValue("");
+  await expect(window).toHaveAttribute("placeholder", "64,000 tokens (global)");
+  await app.open("/settings/general");
+  await expect(window).toHaveValue("64000");
+  await window.fill("");
+  await save.click();
+  await expect(save).toBeDisabled();
+});

@@ -2,6 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
+	"fmt"
 	"strings"
 
 	"github.com/recally-io/dex/internal/acpproc"
@@ -16,11 +19,12 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		return nil, err
 	}
 	out := api.GetSettings200JSONResponse{
-		Providers:  make([]api.Provider, len(s.Providers)),
-		Builtins:   make([]api.ProviderInfo, len(s.Builtins)),
-		Apis:       s.APIs,
-		LocalClis:  localCLIViews(s.LocalCLIs),
-		QuietHours: api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
+		Providers:     make([]api.Provider, len(s.Providers)),
+		Builtins:      make([]api.ProviderInfo, len(s.Builtins)),
+		Apis:          s.APIs,
+		LocalClis:     localCLIViews(s.LocalCLIs),
+		ContextWindow: s.ContextWindow,
+		QuietHours:    api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
 	}
 	for i, p := range s.Providers {
 		out.Providers[i] = providerView(p)
@@ -37,6 +41,28 @@ func localCLIViews(clis []acpproc.CLI) []api.LocalCLI {
 		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Args: optional(cli.Args), Path: optional(cli.Path), Detected: cli.Detected}
 	}
 	return out
+}
+
+func (h *handler) SetContextWindow(ctx context.Context, req api.SetContextWindowRequestObject) (api.SetContextWindowResponseObject, error) {
+	if req.Body == nil {
+		return nil, errInvalid
+	}
+	window, err := parseContextWindow(req.Body.ContextWindow)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Settings.SetContextWindow(ctx, window); err != nil {
+		return nil, err
+	}
+	return api.SetContextWindow204Response{}, nil
+}
+
+func parseContextWindow(raw jsontext.Value) (*int, error) {
+	var window *int
+	if err := json.Unmarshal(raw, &window); err != nil || (window != nil && (*window < 1 || *window > 2147483647)) {
+		return nil, fmt.Errorf("%w: context window must be a positive whole number of tokens up to 2147483647, or null", settings.ErrInvalid)
+	}
+	return window, nil
 }
 
 func (h *handler) SetQuietHours(ctx context.Context, req api.SetQuietHoursRequestObject) (api.SetQuietHoursResponseObject, error) {

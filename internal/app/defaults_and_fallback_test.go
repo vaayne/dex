@@ -121,6 +121,7 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	t.Cleanup(upstream.Close)
 
 	d := startDex(t, t.TempDir(), "")
+	d.setContextWindow(t, 64000)
 	d.must(t, http.MethodPut, "/api/settings/providers/flaky", map[string]any{
 		"api":     "openai-completions",
 		"name":    "Flaky",
@@ -133,7 +134,7 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 		"modelId":          "broken-primary",
 		"thinkingLevel":    "off",
 		"fallbackProvider": "faux",
-		"fallbackModelId":  "echo",
+		"fallbackModelId":  "window",
 	}, nil)
 
 	// An active automation counts fallback as usable on /api/board/attention.
@@ -149,10 +150,10 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	// When the primary model returns 503 before emitting content, the engine fails over to fallback.
 	failoverSession := d.newSessionWithMessage(t, "failover check")
 	w := d.watch(t, failoverSession)
-	w.until(t, "fallback answer after HTTP 503", answered("echo: failover check"))
+	w.until(t, "fallback answer after HTTP 503", answered("failover check: 64000"))
 	last := w.tr.items[len(w.tr.items)-1]
-	if last.Model != "faux/echo" {
-		t.Fatalf("assistant model = %q, want faux/echo", last.Model)
+	if last.Model != "faux/window" {
+		t.Fatalf("assistant model = %q, want faux/window", last.Model)
 	}
 
 	// When the primary provider is deleted, work remains usable and sessions still answer via fallback.
@@ -170,7 +171,7 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	}
 
 	missingSession := d.newSessionWithMessage(t, "missing provider check")
-	d.watch(t, missingSession).until(t, "fallback answer when primary missing", answered("echo: missing provider check"))
+	d.watch(t, missingSession).until(t, "fallback answer when primary missing", answered("missing provider check: 64000"))
 
 	// A new bot does not copy the default bot's removed model, and so no fallback model either.
 	var fresh api.Bot

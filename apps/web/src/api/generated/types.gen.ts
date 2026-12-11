@@ -1393,6 +1393,17 @@ export type Settings = {
      */
     localClis: Array<LocalCli>;
     quietHours: QuietHours;
+    /**
+     * Default API model context window cap in tokens. Absent to use the model window.
+     */
+    contextWindow?: number;
+};
+
+export type ContextWindowInput = {
+    /**
+     * Cap in tokens, or null to use the model window.
+     */
+    contextWindow: number | null;
 };
 
 /**
@@ -1595,6 +1606,10 @@ export type Bot = {
      */
     runnerId: string;
     /**
+     * Bot override in tokens for API models. Absent to follow the global setting.
+     */
+    contextWindow?: number;
+    /**
      * Archive time in Unix milliseconds. Absent for an active bot.
      */
     readonly archivedAt?: number;
@@ -1621,6 +1636,10 @@ export type BotInput = {
      * Empty or "local" selects the built-in Local Runner.
      */
     runnerId?: string;
+    /**
+     * Cap in tokens. Null restores inheritance and omission keeps the saved override.
+     */
+    contextWindow?: number | null;
 };
 
 export type CreateBotInput = {
@@ -2244,6 +2263,10 @@ export type BotWritable = {
      * Empty means the built-in Local Runner.
      */
     runnerId: string;
+    /**
+     * Bot override in tokens for API models. Absent to follow the global setting.
+     */
+    contextWindow?: number;
 };
 
 export type TelegramInputWritable = {
@@ -3837,6 +3860,35 @@ export type GetSettingsResponses = {
 };
 
 export type GetSettingsResponse = GetSettingsResponses[keyof GetSettingsResponses];
+
+export type SetContextWindowData = {
+    body: ContextWindowInput;
+    path?: never;
+    query?: never;
+    url: '/api/settings/context-window';
+};
+
+export type SetContextWindowErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetContextWindowError = SetContextWindowErrors[keyof SetContextWindowErrors];
+
+export type SetContextWindowResponses = {
+    /**
+     * Saved.
+     */
+    204: void;
+};
+
+export type SetContextWindowResponse = SetContextWindowResponses[keyof SetContextWindowResponses];
 
 export type SetQuietHoursData = {
     body: QuietHours;

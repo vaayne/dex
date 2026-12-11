@@ -893,6 +893,20 @@ paths:
               schema: { $ref: "#/components/schemas/Settings" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/context-window:
+    put:
+      operationId: setContextWindow
+      description: Saves the default context window cap for API models. Bots can override it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContextWindowInput" }
+      responses:
+        "204": { description: Saved. }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/quiet-hours:
     put:
       operationId: setQuietHours
@@ -4958,6 +4972,26 @@ components:
           description: Known local ACP CLIs, with installed executables first.
           items: { $ref: "#/components/schemas/LocalCLI" }
         quietHours: { $ref: "#/components/schemas/QuietHours" }
+        contextWindow:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Default API model context window cap in tokens. Absent to use the model window.
+
+    ContextWindowInput:
+      type: object
+      required: [contextWindow]
+      properties:
+        contextWindow:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 2147483647
+          description: Cap in tokens, or null to use the model window.
+          x-go-type: jsontext.Value
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: encoding/json/jsontext
 
     QuietHours:
       type: object
@@ -5220,6 +5254,11 @@ components:
           type: string,
           description: Empty means the built-in Local Runner.,
         }
+        contextWindow:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Bot override in tokens for API models. Absent to follow the global setting.
         archivedAt:
           type: integer
           format: int64
@@ -5227,9 +5266,6 @@ components:
           description: Archive time in Unix milliseconds. Absent for an active bot.
 
     BotInput:
-      x-go-type: bot.Bot
-      x-go-type-import:
-        path: github.com/recally-io/dex/internal/bot
       type: object
       required: [name, provider, modelId, thinkingLevel]
       properties:
@@ -5252,6 +5288,16 @@ components:
           type: string,
           description: Empty or "local" selects the built-in Local Runner.,
         }
+        contextWindow:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 2147483647
+          description: Cap in tokens. Null restores inheritance and omission keeps the saved override.
+          x-go-type: jsontext.Value
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: encoding/json/jsontext
 
     CreateBotInput:
       type: object

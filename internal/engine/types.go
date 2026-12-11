@@ -138,6 +138,8 @@ type Config struct {
 	SessionRunner func(ctx context.Context, ref Ref) (string, error)
 	// FallbackModel returns the current fallback model for a bot, or an empty ModelRef.
 	FallbackModel func(ctx context.Context, botID string) ModelRef
+	// ContextWindow returns the current context window cap, or zero for no cap.
+	ContextWindow func(ctx context.Context, botID string) int
 	// OnModelsDiscovered runs when an asynchronous model catalog refresh ends.
 	OnModelsDiscovered func()
 	FakeModel          bool
