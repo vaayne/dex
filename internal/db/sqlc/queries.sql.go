@@ -273,7 +273,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 const createBot = `-- name: CreateBot :one
 INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, runner_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id
+RETURNING id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window
 `
 
 type CreateBotParams struct {
@@ -317,6 +317,7 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.RunnerSandboxID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
+		&i.ContextWindow,
 	)
 	return i, err
 }
@@ -772,7 +773,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -792,6 +793,7 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.RunnerSandboxID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
+		&i.ContextWindow,
 	)
 	return i, err
 }
@@ -1205,7 +1207,7 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 }
 
 const listArchivedBots = `-- name: ListArchivedBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id FROM bots WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id
+SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window FROM bots WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id
 `
 
 func (q *Queries) ListArchivedBots(ctx context.Context) ([]Bot, error) {
@@ -1231,6 +1233,7 @@ func (q *Queries) ListArchivedBots(ctx context.Context) ([]Bot, error) {
 			&i.RunnerSandboxID,
 			&i.FallbackProvider,
 			&i.FallbackModelID,
+			&i.ContextWindow,
 		); err != nil {
 			return nil, err
 		}
@@ -1447,7 +1450,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id FROM bots WHERE archived_at IS NULL ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, archived_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window FROM bots WHERE archived_at IS NULL ORDER BY created_at, id
 `
 
 // Active bots only. Startup starts channels for these bots.
@@ -1474,6 +1477,7 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.RunnerSandboxID,
 			&i.FallbackProvider,
 			&i.FallbackModelID,
+			&i.ContextWindow,
 		); err != nil {
 			return nil, err
 		}
@@ -2324,21 +2328,23 @@ UPDATE bots SET
     fallback_provider = ?5,
     fallback_model_id = ?6,
     instructions = ?7,
-    runner_sandbox_id = CASE WHEN runner_id = ?8 THEN runner_sandbox_id ELSE '' END,
-    runner_id = ?8
-WHERE id = ?9
+    context_window = ?8,
+    runner_sandbox_id = CASE WHEN runner_id = ?9 THEN runner_sandbox_id ELSE '' END,
+    runner_id = ?9
+WHERE id = ?10
 `
 
 type UpdateBotSettingsParams struct {
-	Name             string `json:"name"`
-	ModelProvider    string `json:"model_provider"`
-	ModelID          string `json:"model_id"`
-	ThinkingLevel    string `json:"thinking_level"`
-	FallbackProvider string `json:"fallback_provider"`
-	FallbackModelID  string `json:"fallback_model_id"`
-	Instructions     string `json:"instructions"`
-	RunnerID         string `json:"runner_id"`
-	ID               string `json:"id"`
+	Name             string        `json:"name"`
+	ModelProvider    string        `json:"model_provider"`
+	ModelID          string        `json:"model_id"`
+	ThinkingLevel    string        `json:"thinking_level"`
+	FallbackProvider string        `json:"fallback_provider"`
+	FallbackModelID  string        `json:"fallback_model_id"`
+	Instructions     string        `json:"instructions"`
+	ContextWindow    sql.NullInt64 `json:"context_window"`
+	RunnerID         string        `json:"runner_id"`
+	ID               string        `json:"id"`
 }
 
 func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsParams) error {
@@ -2350,6 +2356,7 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 		arg.FallbackProvider,
 		arg.FallbackModelID,
 		arg.Instructions,
+		arg.ContextWindow,
 		arg.RunnerID,
 		arg.ID,
 	)

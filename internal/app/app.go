@@ -321,6 +321,14 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		InputExtensions:   inputExtensions,
 		HideToolArguments: pairing.IsChannelTool,
 		ToolGate:          gate,
+		ContextWindow: func(ctx context.Context, botID string) int {
+			window, err := q.EffectiveContextWindow(ctx, botID)
+			if err != nil {
+				slog.Warn("read context window cap", "agent", botID, "err", err)
+				return 0
+			}
+			return int(window)
+		},
 		FallbackModel: func(ctx context.Context, botID string) engine.ModelRef {
 			row, err := q.GetBot(ctx, botID)
 			if err != nil {

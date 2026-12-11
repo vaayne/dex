@@ -1636,7 +1636,28 @@ type Bot = bot.Bot
 type BotActivity = bot.Activity
 
 // BotInput defines model for BotInput.
-type BotInput = bot.Bot
+type BotInput struct {
+	// ContextWindow Cap in tokens. Null restores inheritance and omission keeps the saved override.
+	ContextWindow jsontext.Value `json:"contextWindow,omitempty"`
+
+	// FallbackModelId Empty when no fallback model is chosen. Needs a model.
+	FallbackModelId  *string `json:"fallbackModelId,omitempty"`
+	FallbackProvider *string `json:"fallbackProvider,omitempty"`
+	Instructions     *string `json:"instructions,omitempty"`
+
+	// ModelId Empty when no model is chosen.
+	ModelId string `json:"modelId"`
+
+	// Name The bot name. Trim spaces before validation.
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+
+	// RunnerId Empty or "local" selects the built-in Local Runner.
+	RunnerId *string `json:"runnerId,omitempty"`
+
+	// ThinkingLevel pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the model supports.
+	ThinkingLevel ThinkingLevel `json:"thinkingLevel"`
+}
 
 // BotIntegrations defines model for BotIntegrations.
 type BotIntegrations struct {
@@ -1735,6 +1756,12 @@ type ChildEventState string
 
 // ChildEventType defines model for ChildEvent.Type.
 type ChildEventType string
+
+// ContextWindowInput defines model for ContextWindowInput.
+type ContextWindowInput struct {
+	// ContextWindow Cap in tokens, or null to use the model window.
+	ContextWindow jsontext.Value `json:"contextWindow"`
+}
 
 // CreateBotInput defines model for CreateBotInput.
 type CreateBotInput struct {
@@ -2702,6 +2729,9 @@ type Settings struct {
 
 	// Builtins All pi-ai built-in providers that take an API key.
 	Builtins []ProviderInfo `json:"builtins"`
+
+	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
+	ContextWindow *int `json:"contextWindow,omitempty"`
 
 	// LocalClis Known local ACP CLIs, with installed executables first.
 	LocalClis []LocalCLI `json:"localClis"`
@@ -3722,6 +3752,9 @@ type StartSharedMcpOAuthJSONRequestBody StartSharedMcpOAuthJSONBody
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = NewSession
 
+// SetContextWindowJSONRequestBody defines body for SetContextWindow for application/json ContentType.
+type SetContextWindowJSONRequestBody = ContextWindowInput
+
 // SetOnePasswordJSONRequestBody defines body for SetOnePassword for application/json ContentType.
 type SetOnePasswordJSONRequestBody = OnePasswordInput
 
@@ -4700,6 +4733,9 @@ type ServerInterface interface {
 
 	// (GET /api/settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
+
+	// (PUT /api/settings/context-window)
+	SetContextWindow(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(w http.ResponseWriter, r *http.Request)
@@ -7764,6 +7800,20 @@ func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// SetContextWindow operation middleware
+func (siw *ServerInterfaceWrapper) SetContextWindow(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetContextWindow(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOnePassword operation middleware
 func (siw *ServerInterfaceWrapper) GetOnePassword(w http.ResponseWriter, r *http.Request) {
 
@@ -9354,6 +9404,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}", wrapper.UpdatePluginSource)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/plugins/{name}/sources/{sourceId}/secrets/{secret}", wrapper.SetPluginSourceSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/context-window", wrapper.SetContextWindow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
@@ -15074,6 +15125,53 @@ func (response GetSettingsdefaultJSONResponse) VisitGetSettingsResponse(w http.R
 	return err
 }
 
+type SetContextWindowRequestObject struct {
+	Body *SetContextWindowJSONRequestBody
+}
+
+type SetContextWindowResponseObject interface {
+	VisitSetContextWindowResponse(w http.ResponseWriter) error
+}
+
+type SetContextWindow204Response struct {
+}
+
+func (response SetContextWindow204Response) VisitSetContextWindowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetContextWindow400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetContextWindow400JSONResponse) VisitSetContextWindowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetContextWindowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetContextWindowdefaultJSONResponse) VisitSetContextWindowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOnePasswordRequestObject struct {
 }
 
@@ -18036,6 +18134,9 @@ type StrictServerInterface interface {
 	// (GET /api/settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
 
+	// (PUT /api/settings/context-window)
+	SetContextWindow(ctx context.Context, request SetContextWindowRequestObject) (SetContextWindowResponseObject, error)
+
 	// (GET /api/settings/onepassword)
 	GetOnePassword(ctx context.Context, request GetOnePasswordRequestObject) (GetOnePasswordResponseObject, error)
 
@@ -20988,6 +21089,37 @@ func (sh *strictHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSettingsResponseObject); ok {
 		if err := validResponse.VisitGetSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetContextWindow operation middleware
+func (sh *strictHandler) SetContextWindow(w http.ResponseWriter, r *http.Request) {
+	var request SetContextWindowRequestObject
+
+	var body SetContextWindowJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetContextWindow(ctx, request.(SetContextWindowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetContextWindow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetContextWindowResponseObject); ok {
+		if err := validResponse.VisitSetContextWindowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -7,17 +7,55 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
+
+const effectiveContextWindow = `-- name: EffectiveContextWindow :one
+SELECT CAST(coalesce(bots.context_window, system_settings.context_window, 0) AS INTEGER)
+FROM bots CROSS JOIN system_settings WHERE bots.id = ? AND system_settings.id = 1
+`
+
+func (q *Queries) EffectiveContextWindow(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, effectiveContextWindow, id)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const getContextWindow = `-- name: GetContextWindow :one
+SELECT context_window FROM system_settings WHERE id = 1
+`
+
+func (q *Queries) GetContextWindow(ctx context.Context) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, getContextWindow)
+	var context_window sql.NullInt64
+	err := row.Scan(&context_window)
+	return context_window, err
+}
 
 const getSystemSettings = `-- name: GetSystemSettings :one
 SELECT id, update_channel FROM system_settings WHERE id = 1
 `
 
-func (q *Queries) GetSystemSettings(ctx context.Context) (SystemSetting, error) {
+type GetSystemSettingsRow struct {
+	ID            int64  `json:"id"`
+	UpdateChannel string `json:"update_channel"`
+}
+
+func (q *Queries) GetSystemSettings(ctx context.Context) (GetSystemSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getSystemSettings)
-	var i SystemSetting
+	var i GetSystemSettingsRow
 	err := row.Scan(&i.ID, &i.UpdateChannel)
 	return i, err
+}
+
+const setContextWindow = `-- name: SetContextWindow :exec
+UPDATE system_settings SET context_window = ? WHERE id = 1
+`
+
+func (q *Queries) SetContextWindow(ctx context.Context, contextWindow sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, setContextWindow, contextWindow)
+	return err
 }
 
 const setUpdateChannel = `-- name: SetUpdateChannel :exec

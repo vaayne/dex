@@ -4,16 +4,19 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   getBotOptions,
   getSettingsOptions,
+  getSettingsQueryKey,
   listBotsQueryKey,
   listRunnersOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
+import { setContextWindow } from "../api/generated/sdk.gen";
 import type { Bot } from "../api/generated/types.gen";
 import { findModel, saveBot, thinkingNames } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { runnerOptionLabel } from "../lib/runners";
 import { queryClient } from "../lib/queries";
+import { ContextWindowRow } from "../components/context-window";
 import { Failure, Loading } from "../components/feedback";
 import { Select } from "../components/form";
 import { ModelPicker } from "../components/model-picker";
@@ -80,7 +83,7 @@ export function GeneralSettingsPage() {
     <SettingsPage
       page="/settings/general"
       title="General"
-      description="New bots copy these settings from the default bot. Existing bots keep their own settings."
+      description="Manage workspace preferences and defaults for bots."
     >
       {!nativeMobileTabs ? (
         <Section title="Appearance">
@@ -293,6 +296,21 @@ export function GeneralSettingsPage() {
                 </Note>
               </div>
             ) : null}
+          </Panel>
+        </Section>
+      ) : null}
+      {settings.data ? (
+        <Section title="Context management">
+          <Panel>
+            <ContextWindowRow
+              value={settings.data.contextWindow}
+              placeholder="Model default"
+              hint="Cap the model window in tokens for bots without an override. Leave blank to use the model default."
+              save={async (contextWindow) => {
+                await setContextWindow({ body: { contextWindow }, throwOnError: true });
+                await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
+              }}
+            />
           </Panel>
         </Section>
       ) : null}

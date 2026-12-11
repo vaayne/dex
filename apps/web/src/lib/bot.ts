@@ -1,6 +1,6 @@
 import type { BotSettings as Settings } from "./bot-scope";
 import { useQuery } from "@tanstack/react-query";
-import type { Bot, Model, ThinkingLevel } from "../api/generated/types.gen";
+import type { Bot, BotInput, Model, ThinkingLevel } from "../api/generated/types.gen";
 import { updateBot } from "../api/generated/sdk.gen";
 import {
   getBotOptions,
@@ -15,12 +15,14 @@ let queue: Promise<void> = Promise.resolve();
 // PUT /api/bots/{botId} writes the name, model, thinking level and instructions together.
 // Saves run one at a time, and each reads the saved bot just before it writes, so a model change
 // keeps the saved instructions and an instructions save keeps the saved model.
-export function saveBot(botId: string, change: (saved: Bot) => Bot): Promise<void> {
+export function saveBot(botId: string, change: (saved: Bot) => BotInput): Promise<void> {
   const run = queue.then(async () => {
     const bot = await queryClient.fetchQuery({ ...getBotOptions({ path: { botId } }), staleTime: 0 });
 
     try {
-      await updateBot({ path: { botId }, body: change(bot), throwOnError: true });
+      const changed = change(bot);
+      const contextWindow = changed.contextWindow === bot.contextWindow ? undefined : changed.contextWindow;
+      await updateBot({ path: { botId }, body: { ...changed, contextWindow }, throwOnError: true });
     } catch (cause) {
       void refreshBot(botId);
       throw cause;

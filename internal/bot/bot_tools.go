@@ -63,6 +63,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 			return cleanErr
 		}
 		if err := s.saveSettings(ctx, oldRow, sqlc.UpdateBotSettingsParams{
+			ContextWindow: oldRow.ContextWindow,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
 			Instructions: a.Instructions, RunnerID: a.RunnerID, ID: id, Name: a.Name,

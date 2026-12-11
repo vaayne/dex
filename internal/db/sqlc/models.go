@@ -121,6 +121,7 @@ type Bot struct {
 	RunnerSandboxID             string         `json:"runner_sandbox_id"`
 	FallbackProvider            string         `json:"fallback_provider"`
 	FallbackModelID             string         `json:"fallback_model_id"`
+	ContextWindow               sql.NullInt64  `json:"context_window"`
 }
 
 type BotPlugin struct {
@@ -468,8 +469,9 @@ type Submission struct {
 }
 
 type SystemSetting struct {
-	ID            int64  `json:"id"`
-	UpdateChannel string `json:"update_channel"`
+	ID            int64         `json:"id"`
+	UpdateChannel string        `json:"update_channel"`
+	ContextWindow sql.NullInt64 `json:"context_window"`
 }
 
 type Task struct {
