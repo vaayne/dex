@@ -2039,7 +2039,7 @@ export const abortSession = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 /**
- * Records that the Owner saw the session. An unread result of the session becomes read, and the session leaves the sidebar when it is idle. A session without an unread result stays as it is.
+ * Records that the Owner saw the session. An unread result of the session becomes read. An idle session older than seven days leaves the sidebar. A session without an unread result stays as it is.
  *
  */
 export const markSessionSeen = <ThrowOnError extends boolean = false>(options: Options<MarkSessionSeenData, ThrowOnError>): RequestResult<MarkSessionSeenResponses, MarkSessionSeenErrors, ThrowOnError> => (options.client ?? client).post<MarkSessionSeenResponses, MarkSessionSeenErrors, ThrowOnError>({

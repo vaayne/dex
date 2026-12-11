@@ -1,12 +1,16 @@
 package app_test
 
 import (
+	"bufio"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
 )
@@ -142,6 +146,12 @@ func TestUserSeesTheQuestionStateOfACrossBotSession(t *testing.T) {
 		return s != nil && s.BotId == other.ID && s.State == api.BoardAttentionSessionStateAttention, s
 	})
 
+	var board api.BoardAttention
+	d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
+	if slices.ContainsFunc(board.Recent, func(row api.BoardRecentSession) bool { return row.Id == id }) {
+		t.Fatal("a background child appears in the sidebar just because Board needs the Owner")
+	}
+
 	// When the Owner checks either Bot's list, both show the same attention state.
 	for _, botID := range []string{"default", other.ID} {
 		var list api.SessionList
@@ -158,7 +168,7 @@ func TestUserSeesTheQuestionStateOfACrossBotSession(t *testing.T) {
 	}
 }
 
-func TestUserGetsFiveRecentIdleSessionsPerBot(t *testing.T) {
+func TestUserKeepsMoreThanFiveEligibleSessionsPerBot(t *testing.T) {
 	t.Parallel()
 	// Given six read Sessions, with new work in the oldest one.
 	d := startDex(t, t.TempDir(), "")
@@ -201,15 +211,166 @@ func TestUserGetsFiveRecentIdleSessionsPerBot(t *testing.T) {
 	toolJSON(t, callSessionTool(t, d, unread, "session_new", map[string]any{"bot": other.ID, "title": "Another Bot's work", "message": "hello"}), &child)
 	childID := child.conversation(t)
 
-	// Then recent work is ranked by activity, not ID. The child is only under its owner.
-	want := map[string][]int64{"default": {ids[0], ids[5], ids[4], ids[3], ids[2]}, other.ID: {childID}}
-	eventually(t, "recent idle Sessions by owner", func() (bool, any) {
-		var board api.BoardAttention
-		d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
-		got := make(map[string][]int64)
-		for _, item := range board.Recent {
-			got[item.BotId] = append(got[item.BotId], item.Id)
-		}
-		return maps.EqualFunc(got, want, slices.Equal[[]int64]), board
+	// Then unread work stays on the list, and a background child does not enter either Bot's list.
+	want := map[string][]int64{"default": append(slices.Clone(ids), unread)}
+	d.expectSidebarCandidates(t, want)
+
+	// Seen and a directed Automation leave an eligible Session in the sidebar.
+	d.markSeen(t, unread)
+	var before api.Session
+	targetPath := fmt.Sprintf("/api/bots/default/sessions/%d", ids[1])
+	d.must(t, http.MethodGet, targetPath, nil, &before)
+	var routine automationInfo
+	d.must(t, http.MethodPost, routinesPath, boundRoutine(ids[1], "background work"), &routine, http.StatusCreated)
+	bound := d.runNow(t, routine.ID)
+	if got := settledRoutine(t, d, routine.ID, bound.ID); got.SessionID != ids[1] {
+		t.Fatalf("directed run = %+v, want target %d", got, ids[1])
+	}
+	var after api.Session
+	d.must(t, http.MethodGet, targetPath, nil, &after)
+	if after.UpdatedAt <= before.UpdatedAt {
+		t.Fatalf("directed Automation did not update target activity: before=%d, after=%d", before.UpdatedAt, after.UpdatedAt)
+	}
+	d.expectSidebarCandidates(t, want)
+
+	// When the Owner sends to the child, it enters only its actual Bot's list.
+	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/messages", other.ID, childID),
+		map[string]string{"id": uuid.NewV7().String(), "text": "Owner follow-up"}, nil, http.StatusAccepted)
+	want[other.ID] = []int64{childID}
+	d.expectSidebarCandidates(t, want)
+}
+
+func (d *dex) expectSidebarCandidates(t *testing.T, want map[string][]int64) {
+	t.Helper()
+	var board api.BoardAttention
+	d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
+	got := make(map[string][]int64)
+	for _, item := range board.Recent {
+		got[item.BotId] = append(got[item.BotId], item.Id)
+	}
+	if !maps.EqualFunc(got, want, func(a, b []int64) bool {
+		return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+	}) {
+		t.Fatalf("sidebar candidates by Bot = %v, want %v", got, want)
+	}
+}
+
+func TestUserKeepsOldUnreadWorkUntilTheyMarkItRead(t *testing.T) {
+	t.Parallel()
+	// Given a saved result older than seven days and an old idle fork with no turns.
+	d := startDex(t, t.TempDir(), "")
+	old := time.Now().Add(-8 * 24 * time.Hour).UnixMilli()
+	id := sessionFixture(t, d, "chat:old-result", old)
+	fork := sessionFixture(t, d, "chat:old-fork", old)
+	conn := sessionDB(t, d)
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET forked_from = ? WHERE id = ?", id, fork); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO submissions (id, session_id, content, status, created_at, settled_at, origin, producer)
+		VALUES ('old-result', ?, 'saved input', 'done', ?, ?, 'web', 'user')`, id, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if s := d.boardSession(t, id); s == nil || s.State != api.BoardAttentionSessionStateDone {
+		t.Fatalf("old result state = %+v, want done", s)
+	}
+	d.expectSidebarCandidates(t, map[string][]int64{"default": {id}})
+
+	// When the Owner marks it read, then it leaves the sidebar but stays in history.
+	d.markSeen(t, id)
+	d.expectSidebarCandidates(t, nil)
+	if s := d.boardSession(t, id); s != nil {
+		t.Fatalf("read result still on Board: %+v", s)
+	}
+	var list api.SessionList
+	d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
+	if len(list.Sessions) != 2 || list.Sessions[0].Id != fork || list.Sessions[1].Id != id || list.Sessions[1].UpdatedAt != old {
+		t.Fatalf("mark read changed history or last activity: %+v", list.Sessions)
+	}
+}
+
+func TestUserSeesAnOldSessionWhileContinueRuns(t *testing.T) {
+	t.Parallel()
+	// Given an eight-day-old failed Session whose result the Owner has read.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "spawn") // The first attempt fails before running this shell command.
+	gate := newGatedRun(t, "continued")
+	id := d.newSessionWithMessage(t, gate.command)
+	eventually(t, "first attempt failed", func() (bool, any) {
+		s := d.boardSession(t, id)
+		return s != nil && s.State == api.BoardAttentionSessionStateFailed, s
 	})
+	old := time.Now().Add(-8 * 24 * time.Hour).UnixMilli()
+	conn := sessionDB(t, d)
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET created_at = ? WHERE id = ?", old, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET created_at = ?, settled_at = ? WHERE session_id = ?", old, old, id); err != nil {
+		t.Fatal(err)
+	}
+	d.markSeen(t, id)
+	d.setModel(t, "bash")
+	d.expectSidebarCandidates(t, nil)
+
+	// When the Owner continues from history, listen only to workspace changes, not the transcript.
+	observe := func() (*bufio.Scanner, func()) {
+		t.Helper()
+		stream, closeStream := openTestSSE(t, d, "/api/events/stream")
+		if frame := readTestSSE(t, stream); frame != "event: ready\ndata: {}" {
+			t.Fatalf("workspace stream ready = %q", frame)
+		}
+		return stream, closeStream
+	}
+	wantChange := func(stream *bufio.Scanner, state api.BoardAttentionSessionState) {
+		t.Helper()
+		for {
+			frame := readTestSSE(t, stream)
+			payload, ok := strings.CutPrefix(frame, "event: invalidate\ndata: ")
+			if !ok {
+				t.Fatalf("unexpected workspace frame: %q", frame)
+			}
+			var event struct {
+				Topics []string `json:"topics"`
+			}
+			if err := json.Unmarshal([]byte(payload), &event); err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(event.Topics, "board") && slices.Contains(event.Topics, "sessions") {
+				observed := d.boardSession(t, id)
+				if state == "" && observed == nil || observed != nil && observed.State == state {
+					return
+				}
+			}
+		}
+	}
+	stream, disconnect := observe()
+	d.must(t, http.MethodPost, continuePath(id), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+	gate.waitStarted(t)
+
+	// Then the genuinely running Session stays on Board and in navigation, with its old activity time.
+	d.expectSidebarCandidates(t, map[string][]int64{"default": {id}})
+	wantChange(stream, api.BoardAttentionSessionStateRunning)
+	if s := d.boardSession(t, id); s == nil || !s.Busy || s.Since != nil {
+		t.Fatalf("continued Board state = %+v, want busy with no receipt start time", s)
+	}
+	checkList := func(state api.SessionActivityState, busy bool) {
+		t.Helper()
+		var list api.SessionList
+		d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
+		for _, s := range list.Sessions {
+			if s.Id == id && s.UpdatedAt == old && s.Activity != nil && s.Activity.State == state && s.Busy == busy {
+				return
+			}
+		}
+		t.Fatalf("list did not show old Session %d as %s (busy=%t): %+v", id, state, busy, list.Sessions)
+	}
+	checkList(api.SessionActivityStateRunning, true)
+
+	// Once it finishes, a fresh change subscriber sees the exit and the old idle row disappears.
+	disconnect()
+	stream, disconnect = observe()
+	defer disconnect()
+	gate.open()
+	wantChange(stream, "")
+	d.expectSidebarCandidates(t, nil)
+	checkList(api.SessionActivityStateIdle, false)
 }

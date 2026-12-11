@@ -1832,6 +1832,7 @@ SELECT
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
     ) AS INTEGER) AS updated_at,
+    CAST(coalesce(max(s.kind = 'message' AND s.producer = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
     -- Admitted pending input is running. Other pending input waits in the queue.
     CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
@@ -1878,6 +1879,7 @@ type ListSessionSummariesRow struct {
 	ParentID          sql.NullInt64  `json:"parent_id"`
 	ExecutionID       sql.NullInt64  `json:"execution_id"`
 	UpdatedAt         int64          `json:"updated_at"`
+	HasOwnerMessage   int64          `json:"has_owner_message"`
 	Pending           int64          `json:"pending"`
 	RunningSince      int64          `json:"running_since"`
 	SeenAt            int64          `json:"seen_at"`
@@ -1918,6 +1920,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]Lis
 			&i.ParentID,
 			&i.ExecutionID,
 			&i.UpdatedAt,
+			&i.HasOwnerMessage,
 			&i.Pending,
 			&i.RunningSince,
 			&i.SeenAt,

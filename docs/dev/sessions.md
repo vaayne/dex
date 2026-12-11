@@ -51,17 +51,29 @@ The Session list can also show `idle` and `archived`. Neither adds to Board atte
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent. Main has its own row.
 
-The `recent` field in `GET /api/board/attention` lists up to five idle
-Sessions per Bot, ordered by `updatedAt` descending, then ID descending. It
-includes Sessions with an ended turn, without a time cutoff. It excludes Main,
-archived Sessions, and Automation run Sessions. A child appears only under
-its owner Bot. This field does not change the Board count.
+The `recent` field in `GET /api/board/attention` supplies the sidebar candidates.
+There is no per-Bot limit. A regular Session belongs under its own Bot. A child
+Session belongs there only if the server recorded a Web or native chat message
+from the Owner. Background-only children can still appear on Board if they need
+the Owner. Main, archived Sessions, and dedicated Automation runs do not enter
+the candidate list.
 
-The expanded sidebar and drawer list active work, unread results, recent
-Sessions, and the open Session, without duplicates. Sessions that need the
-Owner appear first, followed by other Sessions in descending ID order.
-Mark as read clears the unread state. A result can stay in the sidebar as
-an idle Session.
+Candidates that need attention, are active, or have an unread result do not
+expire. An idle candidate must have an ended turn and `updatedAt` no more than
+168 hours ago. Exactly seven days still qualifies. `updatedAt` includes Session
+creation, input submission, and input settlement. This includes an Automation
+that runs in an existing regular Session. Opening, reloading, and marking as
+read do not change `updatedAt`. Marking an old result as read can remove its
+sidebar row as soon as it becomes idle. The Session remains in **All sessions**.
+
+The expanded sidebar and drawer use `sessions` from the same response only to
+show each candidate's state. The clients use their existing clock to expire
+cached idle rows. Sessions that need the Owner appear first, then other
+candidates. Each group uses descending ID order. The current non-Main Session
+appears last if it is not already shown. It can be old, archived, an Automation
+run, a blank Session, or a background-only child. If Board has no state for
+that extra row, the row has no state icon. Opening it does not keep it in the
+sidebar after leaving. Main always has its own row.
 
 Only a running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity

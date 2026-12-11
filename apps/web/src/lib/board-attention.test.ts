@@ -67,49 +67,56 @@ test("An ACP wait counts as an Owner action without adding a Question", () => {
   expect(botStatus("a", board, undefined)).toBe("needs");
 });
 
-test("The sidebar groups Owner waits above running work and unread results, and skips Main", () => {
-  const session = { botId: "a", main: false, busy: true, state: "running" } as const;
+test("The sidebar expires only idle rows after seven days and keeps the current Session", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = 10 * day;
+  const cutoff = now - 7 * day;
+  const active = { botId: "a", main: false, busy: true, title: "Working", state: "running" } as const;
+  const recent = { botId: "a", title: "Recent", updatedAt: cutoff - 1 };
+  const current = { botId: "a", id: 10, title: "Old Session" };
 
   const board: BoardAttention = {
     ...empty,
     sessions: [
       main,
-      { ...session, id: 2, title: "Build" },
-      { ...session, id: 5, title: "Report", busy: false, state: "done", since: 1 },
-      { ...session, id: 3, title: "Other", botId: "b" },
-      {
-        ...session,
-        id: 4,
-        title: "",
-        busy: false,
-        state: "attention",
-        question: { id: "q", text: "?", options: [] },
-      },
+      { ...active, id: 2, state: "attention" },
+      { ...active, id: 6, state: "queued" },
+      { ...active, id: 8, state: "offline" },
+      { ...active, id: 5, stalledAt: now - 1 },
+      { ...active, id: 4 },
+      { ...active, id: 9, state: "done", busy: false },
+      { ...active, id: 11, state: "attention" },
+    ],
+    recent: [
+      ...[4, 10, 2, 6, 8, 5, 9].map((id) => ({ ...recent, id })),
+      { ...recent, id: 3, updatedAt: cutoff },
+      { ...recent, id: 7, updatedAt: cutoff + 1 },
+      { ...recent, id: 12, updatedAt: now, botId: "b" },
     ],
   };
 
-  expect(sidebarSessions(board, "a").map(({ id }) => id)).toEqual([4, 5, 2]);
-  expect(sidebarSessions(board, "c")).toEqual([]);
-  expect(sidebarSessions(undefined, "a")).toEqual([]);
-});
+  const rows = sidebarSessions(board, "a", now, current);
 
-test("The sidebar keeps active and recent Sessions and adds the open Session with no state", () => {
-  const active = { botId: "a", main: false, busy: true, title: "Working", state: "running" } as const;
-  const recent = { botId: "a", title: "Recent", updatedAt: 1 };
-  const current = { botId: "a", id: 1, title: "Old Session" };
-
-  const board = {
-    ...empty,
-    sessions: [{ ...active, id: 2, state: "attention" as const }, ...[9, 8].map((id) => ({ ...active, id }))],
-    recent: [7, 6, 5, 4, 3].map((id) => ({ ...recent, id })).concat({ ...recent, botId: "b", id: 10 }),
-  };
-
-  const rows = sidebarSessions(board, "a", current);
-  expect(rows.map(({ id }) => id)).toEqual([2, 9, 8, 7, 6, 5, 4, 3, 1]);
-  expect(sidebarStatus(rows[3]!, 1)).toEqual({ state: "idle", text: "Idle", unread: false });
-  expect(sidebarStatus(rows[8]!, 1)).toEqual({ state: undefined, text: "", unread: false });
-  expect(sidebarSessions(board, "a", { ...current, id: 7 })).toEqual(rows.slice(0, -1));
-  expect(sidebarSessions(board, "b", current).map(({ id }) => id)).toEqual([10]);
+  expect(rows.map((row) => [row.id, sidebarStatus(row, now).state])).toEqual([
+    [2, "attention"],
+    [9, "done"],
+    [8, "offline"],
+    [7, "idle"],
+    [6, "queued"],
+    [5, "stalled"],
+    [4, "running"],
+    [3, "idle"],
+    [10, undefined],
+  ]);
+  expect(sidebarSessions(board, "a", now + 1).map(({ id }) => id)).toEqual([2, 9, 8, 7, 6, 5, 4]);
+  expect(
+    sidebarSessions({ ...board, sessions: board.sessions.filter(({ id }) => id !== 9) }, "a", now).some(
+      ({ id }) => id === 9,
+    ),
+  ).toBe(false);
+  expect(sidebarSessions(board, "a", now, { ...current, id: 11 }).at(-1)?.state).toBe("attention");
+  expect(sidebarSessions(board, "b", now, current).map(({ id }) => id)).toEqual([12]);
+  expect(sidebarSessions(undefined, "a", now)).toEqual([]);
 });
 
 test("A sidebar row names its state with text, and a silent running Session is stalled", () => {

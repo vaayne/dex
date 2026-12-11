@@ -1557,7 +1557,7 @@ type AutomationTarget struct {
 type BoardAttention struct {
 	Automations []BoardAttentionAutomation `json:"automations"`
 
-	// Recent Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+	// Recent Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
 	Recent []BoardRecentSession `json:"recent"`
 
 	// Results Unhandled failed and changed Automation results.
@@ -1601,7 +1601,7 @@ type BoardAttentionSession struct {
 	// StalledAt When the running session becomes stalled if there is no new activity, in Unix milliseconds.
 	StalledAt *int64 `json:"stalledAt,omitempty"`
 
-	// State What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+	// State The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 	State BoardAttentionSessionState `json:"state"`
 	Title string                     `json:"title"`
 
@@ -1609,7 +1609,7 @@ type BoardAttentionSession struct {
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
 }
 
-// BoardAttentionSessionState What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+// BoardAttentionSessionState The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 type BoardAttentionSessionState string
 
 // BoardAttentionTaskReview defines model for BoardAttentionTaskReview.
@@ -1621,10 +1621,12 @@ type BoardAttentionTaskReview struct {
 
 // BoardRecentSession defines model for BoardRecentSession.
 type BoardRecentSession struct {
-	BotId     string `json:"botId"`
-	Id        int64  `json:"id"`
-	Title     string `json:"title"`
-	UpdatedAt int64  `json:"updatedAt"`
+	BotId string `json:"botId"`
+	Id    int64  `json:"id"`
+	Title string `json:"title"`
+
+	// UpdatedAt The latest Session creation, input creation, or input settlement time, in Unix milliseconds.
+	UpdatedAt int64 `json:"updatedAt"`
 }
 
 // Bot defines model for Bot.

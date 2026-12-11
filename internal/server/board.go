@@ -1,10 +1,9 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
+	"time"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/automation"
@@ -15,7 +14,7 @@ import (
 	"github.com/recally-io/dex/internal/task"
 )
 
-const recentSessionLimit = 5
+const idleSidebarAge = 7 * 24 * time.Hour
 
 func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttentionRequestObject) (api.GetBoardAttentionResponseObject, error) {
 	bots, err := h.Bots.ListBots(ctx)
@@ -85,22 +84,17 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			out.Automations = append(out.Automations, item)
 		}
 	}
-	recent := make(map[string][]api.BoardRecentSession)
+	cutoff := time.Now().Add(-idleSidebarAge).UnixMilli()
 	for i, activity := range h.sessionActivities(ctx, sources) {
 		c := sources[i]
-		if activity.State == api.SessionActivityStateIdle {
-			if c.ChannelKey != session.MainKey && c.EndedAt > 0 {
-				recent[c.owner] = append(recent[c.owner], api.BoardRecentSession{
-					Id: c.ID, BotId: c.owner, Title: c.Title, UpdatedAt: c.UpdatedAt,
-				})
-			}
-			continue
+		if sidebarCandidate(c.Session, activity.State, cutoff) {
+			out.Recent = append(out.Recent, api.BoardRecentSession{Id: c.ID, BotId: c.owner, Title: c.Title, UpdatedAt: c.UpdatedAt})
 		}
-		if activity.State == api.SessionActivityStateArchived {
+		if activity.State == api.SessionActivityStateIdle || activity.State == api.SessionActivityStateArchived {
 			continue
 		}
 		item := api.BoardAttentionSession{
-			Id: c.ID, BotId: c.owner, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy,
+			Id: c.ID, BotId: c.owner, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy || activity.State == api.SessionActivityStateRunning,
 			State: api.BoardAttentionSessionState(activity.State), Since: activity.Since, StalledAt: activity.StalledAt,
 			LastActivityAt: activity.LastActivityAt, ToolStartedAt: activity.ToolStartedAt,
 		}
@@ -109,14 +103,22 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		}
 		out.Sessions = append(out.Sessions, item)
 	}
-	for _, bot := range bots {
-		items := recent[bot.ID]
-		slices.SortFunc(items, func(a, b api.BoardRecentSession) int {
-			return cmp.Or(cmp.Compare(b.UpdatedAt, a.UpdatedAt), cmp.Compare(b.Id, a.Id))
-		})
-		out.Recent = append(out.Recent, items[:min(len(items), recentSessionLimit)]...)
-	}
 	return api.GetBoardAttention200JSONResponse(out), nil
+}
+
+// sidebarCandidate runs on the same sources as Board, but does not decide which states appear on Board.
+func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff int64) bool {
+	if state == api.SessionActivityStateArchived || c.ChannelKey == session.MainKey {
+		return false
+	}
+	if c.ParentID != 0 {
+		if !c.HasOwnerMessage {
+			return false
+		}
+	} else if !session.Writable(c.ChannelKey) {
+		return false
+	}
+	return state != api.SessionActivityStateIdle || c.EndedAt > 0 && c.UpdatedAt >= cutoff
 }
 
 func (h *handler) automationNeedsModel(ctx context.Context, bot bot.Bot, a automation.Automation, checked map[engine.ModelRef]bool) (bool, error) {

@@ -1964,7 +1964,7 @@ export const abortSessionMutation = (options?: Partial<Options<AbortSessionData>
 };
 
 /**
- * Records that the Owner saw the session. An unread result of the session becomes read, and the session leaves the sidebar when it is idle. A session without an unread result stays as it is.
+ * Records that the Owner saw the session. An unread result of the session becomes read. An idle session older than seven days leaves the sidebar. A session without an unread result stays as it is.
  *
  */
 export const markSessionSeenMutation = (options?: Partial<Options<MarkSessionSeenData>>): UseMutationOptions<MarkSessionSeenResponse, MarkSessionSeenError, Options<MarkSessionSeenData>> => {

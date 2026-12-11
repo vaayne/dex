@@ -61,7 +61,7 @@ type activityRecord struct {
 func (a *Bots) Activity(refs []Ref) map[Ref]Activity {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := make(map[Ref]Activity, len(refs))
+	out := make(map[Ref]Activity, min(len(refs), len(a.activity)))
 	for _, ref := range refs {
 		r := a.activity[ref]
 		if r == nil || r.lastActivityAt == 0 {
@@ -891,11 +891,33 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
 		return err
 	}
-	_, err = conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
+	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
 	if _, ok := errors.AsType[*durable.ConversationBusy](err); ok {
 		return errors.Join(ErrBusy, err)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+
+	input.RequestID = requestID
+	stopActivity, err := a.startActivityWatch(ctx, ref, conversation, input)
+	if err != nil {
+		slog.Error("track Continue activity", "agent", ref.BotID, "conversation", ref.ID, "error", err)
+		return nil
+	}
+	// A shared watch may keep the callback of an earlier submission.
+	if input.Changed != nil {
+		input.Changed()
+	}
+	settlementCtx := context.WithoutCancel(ctx)
+	a.settle(ref.BotID, func() {
+		_, _ = native.Wait(settlementCtx)
+		stopActivity()
+		if input.Changed != nil {
+			input.Changed()
+		}
+	})
+	return nil
 }
 
 // Compact starts a manual compaction and returns its native task ID. It runs beside an active run;

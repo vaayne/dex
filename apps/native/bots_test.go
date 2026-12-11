@@ -72,8 +72,23 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 		extra = updated
 		return true
 	})
+	// Given newer work in the same Bot, the older history row is below it.
+	var newer api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, botPath(created.ID)+"/sessions", nil, &newer); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), created.ID, newer.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Newer workshop work"}); err != nil {
+		t.Fatal(err)
+	}
+	oldRow := "id:desktop-sidebar >> id:sidebar-session-" + strconv.FormatInt(extra.Id, 10)
+	newRow := "id:desktop-sidebar >> id:sidebar-session-" + strconv.FormatInt(newer.Id, 10)
+	above := func(first, second string) bool {
+		return app.Exists(first) && app.Exists(second) && app.Find(first).Frame.Origin.Y < app.Find(second).Frame.Origin.Y
+	}
+	app.WaitFor(newRow+" >> text:Done", 15*time.Second)
+	app.WaitUntil(15*time.Second, func() bool { return above(newRow, oldRow) })
 	app.Press("id:open-sessions")
-	app.WaitFor("id:sessions-popover >> text:"+extra.Title, 15*time.Second)
+	app.WaitFor("id:sessions-popover >> text:Newer workshop work", 15*time.Second)
 	app.Press("id:all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:Main Chat", 15*time.Second)
@@ -85,6 +100,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.Press(actions)
 	app.Press("text:Unarchive session")
 	app.WaitForGone("id:sessions-view >> text:Archived", 15*time.Second)
+	// When the Owner opens older work from history, it does not change the sidebar order.
 	app.Press("id:sessions-view >> text:" + extra.Title)
 	app.WaitForGone("id:sessions-view", 10*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
@@ -96,6 +112,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.WaitFor("id:sessions-popover >> text:Main Chat", 10*time.Second)
 	app.Press("id:all-sessions")
 	app.WaitFor(actions, 10*time.Second)
+	app.WaitUntil(15*time.Second, func() bool { return above(newRow, oldRow) })
 	app.Press(actions)
 	app.Press("text:Fork session")
 	app.WaitForGone("id:sessions-view", 15*time.Second)

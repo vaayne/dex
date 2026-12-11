@@ -886,7 +886,8 @@ export type Automation = AutomationInput & {
 export type BoardAttention = {
     sessions: Array<BoardAttentionSession>;
     /**
-     * Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+     * Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
+     *
      */
     recent: Array<BoardRecentSession>;
     automations: Array<BoardAttentionAutomation>;
@@ -901,6 +902,9 @@ export type BoardRecentSession = {
     id: number;
     botId: string;
     title: string;
+    /**
+     * The latest Session creation, input creation, or input settlement time, in Unix milliseconds.
+     */
     updatedAt: number;
 };
 
@@ -911,7 +915,7 @@ export type BoardAttentionSession = {
     main: boolean;
     busy: boolean;
     /**
-     * What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+     * The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
      */
     state: 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
     /**

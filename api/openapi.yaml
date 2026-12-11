@@ -2280,7 +2280,7 @@ paths:
       operationId: markSessionSeen
       description: >
         Records that the Owner saw the session. An unread result of the session
-        becomes read, and the session leaves the sidebar when it is idle.
+        becomes read. An idle session older than seven days leaves the sidebar.
         A session without an unread result stays as it is.
       responses:
         "204": { description: The session is seen. }
@@ -4377,7 +4377,10 @@ components:
           items: { $ref: "#/components/schemas/BoardAttentionSession" }
         recent:
           type: array
-          description: Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+          description: >
+            Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message.
+            Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn
+            and activity within the last seven days, inclusive. Separate from Board attention counts.
           items: { $ref: "#/components/schemas/BoardRecentSession" }
         automations:
           type: array
@@ -4396,7 +4399,10 @@ components:
         id: { type: integer, format: int64 }
         botId: { type: string }
         title: { type: string }
-        updatedAt: { type: integer, format: int64 }
+        updatedAt:
+          type: integer
+          format: int64
+          description: The latest Session creation, input creation, or input settlement time, in Unix milliseconds.
     BoardAttentionSession:
       type: object
       required: [id, botId, title, main, busy, state]
@@ -4410,7 +4416,7 @@ components:
           type: string
           enum: [attention, running, queued, offline, done, failed]
           description: >-
-            What the Owner sees in the sidebar. attention: an open Question or
+            The Session state on Board. attention: an open Question or
             ACP interaction waits. running: admitted input runs. queued: input
             waits to run. offline: input waits for its disconnected Runner.
             done and failed: an unread result of a top-level session.

@@ -57,6 +57,7 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	if err != nil {
 		return err
 	}
+	input.Changed = s.activityChanged
 	err = s.engine.Continue(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, requestID, input)
 	if err == nil {
 		s.signal(sessionID)
