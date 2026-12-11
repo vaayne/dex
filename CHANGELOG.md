@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.22.0] - 2026-12-12
+
+### Added
+
+- The Board shows whether an in-progress Task is working, queued, or unattended. When its last holder finishes without handing off the Task, Dex records a handoff and wakes the Assignee (#606).
+- Preview a published HTML Artifact version in chat without opening a separate viewer. The preview runs in an isolated frame on Web and in authenticated remote workspaces on supported Apple clients (#600, #602).
+- Limit the context window for API models in General settings or override the limit per Bot (#604).
+
+### Changed
+
+- Web and native show Session status icons. The sidebar keeps recent Sessions for seven days after they become idle, without a five-row limit. Unread results and Sessions that need attention do not expire (#597, #598).
+- Native and ACP Sessions can read built-in Dex workflow references on demand instead of receiving long instructions at startup (#601).
+
 ## [v0.21.3] - 2026-12-11
 
 ### Changed
@@ -212,7 +225,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.21.3...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.22.0...HEAD
+[v0.22.0]: https://github.com/vaayne/dex/compare/v0.21.3...v0.22.0
 [v0.21.3]: https://github.com/vaayne/dex/compare/v0.21.2...v0.21.3
 [v0.21.2]: https://github.com/vaayne/dex/compare/v0.21.1...v0.21.2
 [v0.21.1]: https://github.com/vaayne/dex/compare/v0.21.0...v0.21.1
