@@ -150,8 +150,14 @@ function FullShell() {
   const [nativeMobileTabs, setNativeMobileTabs] = useState(false);
   const openOverlayCount = useNativeOverlayCount();
 
+  const searchOpener = useRef<HTMLElement | null>(null);
+
   const changeSearch = useCallback((open: boolean) => {
-    if (open) setMenu(false);
+    if (open) {
+      searchOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setMenu(false);
+    }
+
     setSearchOpen(open);
   }, []);
 
@@ -501,7 +507,25 @@ function FullShell() {
           />
         </DialogContent>
       </Dialog>
-      <SearchDialog open={searchOpen} onOpenChange={changeSearch} nativeMenuSearch={nativeMenuSearch} />
+      <SearchDialog
+        open={searchOpen}
+        onOpenChange={changeSearch}
+        nativeMenuSearch={nativeMenuSearch}
+        returnFocus={() => {
+          const opener = searchOpener.current;
+
+          if (opener?.isConnected && opener !== document.body && opener.getClientRects().length)
+            return opener;
+
+          return (
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                'button[aria-label^="Open navigation"], button[aria-label="Search bots and sessions"]',
+              ),
+            ].find((button) => button.getClientRects().length > 0) ?? true
+          );
+        }}
+      />
     </ShellContext.Provider>
   );
 }

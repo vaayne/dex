@@ -539,3 +539,27 @@ test("sees Source events on the Task and decides held events on Board", async ({
     await deletePlugin({ client, path: { name: "webhook" }, throwOnError: true });
   }
 });
+
+test("shows tasks while attention is still loading", async ({ app, browser, screen }) => {
+  const respond = Promise.withResolvers<void>();
+  await browser.route("**/api/board/attention", async (route) => {
+    await respond.promise;
+    await route.continue();
+  });
+
+  try {
+    await app.open("/board");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const title = `Independent task ${randomUUID()}`;
+
+    await createTask({
+      client,
+      body: { title, status: "ready", assigneeBotId: "default" },
+      throwOnError: true,
+    });
+    await expect(screen.getByText(title, { exact: true })).toBeVisible();
+    await expect(screen.getByText("Loading attention items…")).toBeVisible();
+  } finally {
+    respond.resolve();
+  }
+});
