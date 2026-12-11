@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -60,6 +61,9 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	err = s.engine.Continue(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, requestID, input)
 	if err == nil {
 		s.signal(sessionID)
+		if _, workErr := s.recordOwnerWork(ctx, botID, sessionID); workErr != nil {
+			slog.WarnContext(ctx, "record recent work after Continue", "session", sessionID, "error", workErr)
+		}
 	}
 	return err
 }

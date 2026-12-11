@@ -1557,7 +1557,7 @@ type AutomationTarget struct {
 type BoardAttention struct {
 	Automations []BoardAttentionAutomation `json:"automations"`
 
-	// Recent Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+	// Recent Up to five Sessions per Bot with Owner work, ordered by workedAt descending, then ID descending. This list does not depend on Session state and does not change Board attention counts.
 	Recent []BoardRecentSession `json:"recent"`
 
 	// Results Unhandled failed and changed Automation results.
@@ -1601,7 +1601,7 @@ type BoardAttentionSession struct {
 	// StalledAt When the running session becomes stalled if there is no new activity, in Unix milliseconds.
 	StalledAt *int64 `json:"stalledAt,omitempty"`
 
-	// State What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+	// State The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 	State BoardAttentionSessionState `json:"state"`
 	Title string                     `json:"title"`
 
@@ -1609,7 +1609,7 @@ type BoardAttentionSession struct {
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
 }
 
-// BoardAttentionSessionState What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+// BoardAttentionSessionState The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 type BoardAttentionSessionState string
 
 // BoardAttentionTaskReview defines model for BoardAttentionTaskReview.
@@ -1621,10 +1621,12 @@ type BoardAttentionTaskReview struct {
 
 // BoardRecentSession defines model for BoardRecentSession.
 type BoardRecentSession struct {
-	BotId     string `json:"botId"`
-	Id        int64  `json:"id"`
-	Title     string `json:"title"`
-	UpdatedAt int64  `json:"updatedAt"`
+	BotId string `json:"botId"`
+	Id    int64  `json:"id"`
+	Title string `json:"title"`
+
+	// WorkedAt The time of the latest Owner Web message, explicit All sessions open, or Continue, in Unix milliseconds.
+	WorkedAt int64 `json:"workedAt"`
 }
 
 // Bot defines model for Bot.
@@ -4618,6 +4620,9 @@ type ServerInterface interface {
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	CancelSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/opened)
+	RecordSessionOpened(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
 	// (GET /api/bots/{botId}/sessions/{sessionId}/outbox)
 	ListSessionOutbox(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
@@ -7006,6 +7011,41 @@ func (siw *ServerInterfaceWrapper) CancelSessionMonitor(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CancelSessionMonitor(w, r, botId, sessionId, monitorId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordSessionOpened operation middleware
+func (siw *ServerInterfaceWrapper) RecordSessionOpened(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordSessionOpened(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9418,6 +9458,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/seen", wrapper.MarkSessionSeen)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/opened", wrapper.RecordSessionOpened)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/acp-interaction", wrapper.ResolveAcpInteraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.CancelSessionMonitor)
@@ -13493,6 +13534,54 @@ type CancelSessionMonitordefaultJSONResponse struct {
 }
 
 func (response CancelSessionMonitordefaultJSONResponse) VisitCancelSessionMonitorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordSessionOpenedRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type RecordSessionOpenedResponseObject interface {
+	VisitRecordSessionOpenedResponse(w http.ResponseWriter) error
+}
+
+type RecordSessionOpened204Response struct {
+}
+
+func (response RecordSessionOpened204Response) VisitRecordSessionOpenedResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RecordSessionOpened404JSONResponse struct{ ErrorJSONResponse }
+
+func (response RecordSessionOpened404JSONResponse) VisitRecordSessionOpenedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordSessionOpeneddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RecordSessionOpeneddefaultJSONResponse) VisitRecordSessionOpenedResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -17953,6 +18042,9 @@ type StrictServerInterface interface {
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	CancelSessionMonitor(ctx context.Context, request CancelSessionMonitorRequestObject) (CancelSessionMonitorResponseObject, error)
 
+	// (POST /api/bots/{botId}/sessions/{sessionId}/opened)
+	RecordSessionOpened(ctx context.Context, request RecordSessionOpenedRequestObject) (RecordSessionOpenedResponseObject, error)
+
 	// (GET /api/bots/{botId}/sessions/{sessionId}/outbox)
 	ListSessionOutbox(ctx context.Context, request ListSessionOutboxRequestObject) (ListSessionOutboxResponseObject, error)
 
@@ -20223,6 +20315,33 @@ func (sh *strictHandler) CancelSessionMonitor(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CancelSessionMonitorResponseObject); ok {
 		if err := validResponse.VisitCancelSessionMonitorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordSessionOpened operation middleware
+func (sh *strictHandler) RecordSessionOpened(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request RecordSessionOpenedRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordSessionOpened(ctx, request.(RecordSessionOpenedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordSessionOpened")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordSessionOpenedResponseObject); ok {
+		if err := validResponse.VisitRecordSessionOpenedResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

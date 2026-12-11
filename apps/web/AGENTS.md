@@ -112,9 +112,11 @@ behavior and fallback.
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
 Both the desktop sidebar and the narrow drawer (not the compact icon rail) list
-active, recent, and current Sessions under each Bot with their [sidebar state](../../docs/dev/sessions.md#sidebar-state),
+recent work in server order under each Bot, and append the open Session if needed.
+They use the [Board state](../../docs/dev/sessions.md#sidebar-state) for the rows,
 and the Chat header shows a live Session status summary.
-`src/lib/session-seen.ts` marks an open Session seen.
+`src/lib/session-seen.ts` marks an open Session seen without moving it.
+Only an explicit history row click in `src/routes/sessions.tsx` records an open as recent work.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
 allowlist. Current native hosts ignore `badge`, `status`, and `notify` with

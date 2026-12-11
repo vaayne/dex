@@ -436,6 +436,7 @@ type Session struct {
 	RunnerID      string        `json:"runner_id"`
 	AcpMode       string        `json:"acp_mode"`
 	SeenAt        int64         `json:"seen_at"`
+	OwnerWorkAt   int64         `json:"owner_work_at"`
 }
 
 type Submission struct {

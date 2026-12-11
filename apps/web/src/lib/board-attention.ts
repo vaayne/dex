@@ -64,22 +64,22 @@ export type SidebarSession =
 
 /** Main has its own row; Board already attributes a cross-Bot Session to its owner. */
 export function sidebarSessions(attention: BoardAttention | undefined, botId: string, current?: SessionLink) {
-  const rows = new Map<number, SidebarSession>();
+  const states = new Map<number, BoardAttentionSession>();
 
   for (const session of attention?.sessions ?? []) {
-    if (session.botId === botId && !session.main) rows.set(session.id, session);
+    if (session.botId === botId && !session.main) states.set(session.id, session);
   }
+
+  const rows: SidebarSession[] = [];
 
   for (const session of attention?.recent ?? []) {
-    if (session.botId === botId && !rows.has(session.id)) rows.set(session.id, { ...session, state: "idle" });
+    if (session.botId === botId) rows.push(states.get(session.id) ?? { ...session, state: "idle" });
   }
 
-  if (current?.botId === botId && !rows.has(current.id))
-    rows.set(current.id, { ...current, state: undefined });
+  if (current?.botId === botId && !rows.some((session) => session.id === current.id))
+    rows.push(states.get(current.id) ?? { ...current, state: undefined });
 
-  return [...rows.values()].sort(
-    (a, b) => Number(b.state === "attention") - Number(a.state === "attention") || b.id - a.id,
-  );
+  return rows;
 }
 
 export const sidebarStateName = { ...sessionStateName, offline: "Runner offline" };

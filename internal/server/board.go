@@ -60,13 +60,22 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		if err != nil {
 			return nil, err
 		}
-		for _, session := range sessions {
-			_, automationRun := automation.SessionAutomation(session.ChannelKey)
-			// Cross-Bot child sessions appear in both lists. Count them for their own Bot.
-			if session.BotID == "" && !automationRun {
-				sources = append(sources, sessionActivitySource{owner: bot.ID, Session: session})
+		var recent []api.BoardRecentSession
+		for _, c := range sessions {
+			_, automationRun := automation.SessionAutomation(c.ChannelKey)
+			// Cross-Bot child sessions appear in both lists. Count them only for their own Bot.
+			if c.BotID != "" || automationRun {
+				continue
+			}
+			sources = append(sources, sessionActivitySource{owner: bot.ID, Session: c})
+			if c.OwnerWorkAt > 0 && c.ArchivedAt == 0 && c.ChannelKey != session.MainKey {
+				recent = append(recent, api.BoardRecentSession{Id: c.ID, BotId: bot.ID, Title: c.Title, WorkedAt: c.OwnerWorkAt})
 			}
 		}
+		slices.SortFunc(recent, func(a, b api.BoardRecentSession) int {
+			return cmp.Or(cmp.Compare(b.WorkedAt, a.WorkedAt), cmp.Compare(b.Id, a.Id))
+		})
+		out.Recent = append(out.Recent, recent[:min(len(recent), recentSessionLimit)]...)
 		list, err := h.Automations.List(ctx, bot.ID)
 		if err != nil {
 			return nil, err
@@ -85,20 +94,11 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			out.Automations = append(out.Automations, item)
 		}
 	}
-	recent := make(map[string][]api.BoardRecentSession)
 	for i, activity := range h.sessionActivities(ctx, sources) {
+		if activity.State == api.SessionActivityStateIdle || activity.State == api.SessionActivityStateArchived {
+			continue
+		}
 		c := sources[i]
-		if activity.State == api.SessionActivityStateIdle {
-			if c.ChannelKey != session.MainKey && c.EndedAt > 0 {
-				recent[c.owner] = append(recent[c.owner], api.BoardRecentSession{
-					Id: c.ID, BotId: c.owner, Title: c.Title, UpdatedAt: c.UpdatedAt,
-				})
-			}
-			continue
-		}
-		if activity.State == api.SessionActivityStateArchived {
-			continue
-		}
 		item := api.BoardAttentionSession{
 			Id: c.ID, BotId: c.owner, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy,
 			State: api.BoardAttentionSessionState(activity.State), Since: activity.Since, StalledAt: activity.StalledAt,
@@ -108,13 +108,6 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
 		}
 		out.Sessions = append(out.Sessions, item)
-	}
-	for _, bot := range bots {
-		items := recent[bot.ID]
-		slices.SortFunc(items, func(a, b api.BoardRecentSession) int {
-			return cmp.Or(cmp.Compare(b.UpdatedAt, a.UpdatedAt), cmp.Compare(b.Id, a.Id))
-		})
-		out.Recent = append(out.Recent, items[:min(len(items), recentSessionLimit)]...)
 	}
 	return api.GetBoardAttention200JSONResponse(out), nil
 }

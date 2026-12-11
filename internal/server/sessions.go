@@ -294,6 +294,13 @@ func (h *handler) MarkSessionSeen(ctx context.Context, req api.MarkSessionSeenRe
 	return api.MarkSessionSeen204Response{}, nil
 }
 
+func (h *handler) RecordSessionOpened(ctx context.Context, req api.RecordSessionOpenedRequestObject) (api.RecordSessionOpenedResponseObject, error) {
+	if err := h.Sessions.RecordOpened(ctx, botID(ctx), req.SessionId); err != nil {
+		return nil, err
+	}
+	return api.RecordSessionOpened204Response{}, nil
+}
+
 func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpInteractionRequestObject) (api.ResolveAcpInteractionResponseObject, error) {
 	if req.Body == nil || req.Body.InteractionID == "" {
 		return nil, errInvalid

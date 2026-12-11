@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
 )
@@ -158,7 +159,7 @@ func TestUserSeesTheQuestionStateOfACrossBotSession(t *testing.T) {
 	}
 }
 
-func TestUserGetsFiveRecentIdleSessionsPerBot(t *testing.T) {
+func TestUserGetsFiveRecentWorkSessionsPerBot(t *testing.T) {
 	t.Parallel()
 	// Given six read Sessions, with new work in the oldest one.
 	d := startDex(t, t.TempDir(), "")
@@ -190,9 +191,11 @@ func TestUserGetsFiveRecentIdleSessionsPerBot(t *testing.T) {
 		"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli(),
 	})
 	run := d.runNow(t, a.ID)
+	var automationID int64
 	eventually(t, "automation session ended", func() (bool, any) {
 		runs := d.runs(t, a.ID)
 		result := runs[0]
+		automationID = result.SessionID
 		return result.ID == run.ID && result.SessionID > 0 && result.Status == "failed", runs
 	})
 	var other apiBot
@@ -201,15 +204,64 @@ func TestUserGetsFiveRecentIdleSessionsPerBot(t *testing.T) {
 	toolJSON(t, callSessionTool(t, d, unread, "session_new", map[string]any{"bot": other.ID, "title": "Another Bot's work", "message": "hello"}), &child)
 	childID := child.conversation(t)
 
-	// Then recent work is ranked by activity, not ID. The child is only under its owner.
-	want := map[string][]int64{"default": {ids[0], ids[5], ids[4], ids[3], ids[2]}, other.ID: {childID}}
-	eventually(t, "recent idle Sessions by owner", func() (bool, any) {
-		var board api.BoardAttention
-		d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
-		got := make(map[string][]int64)
-		for _, item := range board.Recent {
-			got[item.BotId] = append(got[item.BotId], item.Id)
-		}
-		return maps.EqualFunc(got, want, slices.Equal[[]int64]), board
+	// Then unread work stays on the list, and a background child does not enter either Bot's list.
+	want := map[string][]int64{"default": {unread, ids[0], ids[5], ids[4], ids[3]}}
+	d.expectRecentWork(t, want)
+
+	// Seen and a directed Automation change status/activity but do not move older work.
+	d.markSeen(t, unread)
+	var routine automationInfo
+	d.must(t, http.MethodPost, routinesPath, boundRoutine(ids[1], "background work"), &routine, http.StatusCreated)
+	bound := d.runNow(t, routine.ID)
+	if got := settledRoutine(t, d, routine.ID, bound.ID); got.SessionID != ids[1] {
+		t.Fatalf("directed run = %+v, want target %d", got, ids[1])
+	}
+	d.expectRecentWork(t, want)
+
+	// When the Owner opens the child from history, it enters only its actual Bot's list.
+	open := func(bot string, id int64, status int) {
+		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/opened", bot, id), nil, nil, status)
+	}
+	open("default", childID, http.StatusNotFound)
+	open(other.ID, childID, http.StatusNoContent)
+	for _, excluded := range []int64{main, archived, automationID} {
+		open("default", excluded, http.StatusNoContent)
+	}
+	want[other.ID] = []int64{childID}
+	d.expectRecentWork(t, want)
+}
+
+func (d *dex) expectRecentWork(t *testing.T, want map[string][]int64) {
+	t.Helper()
+	var board api.BoardAttention
+	d.must(t, http.MethodGet, "/api/board/attention", nil, &board)
+	got := make(map[string][]int64)
+	for _, item := range board.Recent {
+		got[item.BotId] = append(got[item.BotId], item.Id)
+	}
+	if !maps.EqualFunc(got, want, slices.Equal[[]int64]) {
+		t.Fatalf("recent work by Bot = %v, want %v", got, want)
+	}
+}
+
+func TestUserMovesAStoppedSessionToTheTopWhenTheyContinue(t *testing.T) {
+	t.Parallel()
+	// Given a stopped session that is older than other work.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "bash")
+	gate := newGatedRun(t, "run")
+	id := d.newSessionWithMessage(t, gate.command)
+	gate.waitStarted(t)
+	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/abort", id), nil, nil)
+	w := d.watch(t, id)
+	w.until(t, "stopped card", func(tr *transcript) bool {
+		return !tr.running && lastItem(tr).Failure == "aborted"
 	})
+	newer := d.newSessionWithMessage(t, "echo newer")
+	d.awaitIdle(t, newer)
+	d.expectRecentWork(t, map[string][]int64{"default": {newer, id}})
+
+	// When the Owner continues the stopped session, then it moves up with no new input.
+	d.must(t, http.MethodPost, continuePath(id), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+	d.expectRecentWork(t, map[string][]int64{"default": {id, newer}})
 }

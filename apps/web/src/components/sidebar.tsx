@@ -63,7 +63,7 @@ export function Sidebar({
   path: string;
   openBot?: string;
   statuses: Map<string, BotStatus>;
-  /** Lists active and recent Sessions under each Bot in expanded sidebars and drawers. */
+  /** Lists recent work under each Bot in expanded sidebars and drawers. */
   attention?: BoardAttention;
   attentionCount: number;
   lead: ReactNode;

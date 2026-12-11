@@ -12,6 +12,8 @@ import {
   createBotSession,
   getBoardAttention,
   getMainSession,
+  getSessionHistory,
+  listSessions,
   sendMessage,
 } from "../src/api/generated/sdk.gen";
 
@@ -190,7 +192,7 @@ test("lists a running Session under its Bot in the sidebar and drawer with an ic
   // A running Session does not add to the Board count that other tests read.
   const gate = await mkdtemp(join(tmpdir(), "dex-sidebar-e2e-"));
   const path = `/b/${bot.id}/s/${session.id}`;
-  const row = browser.locator(sidebarLink(path));
+  const row = browser.locator(`#desktop-sidebar a[href="${path}"]`);
   let label = "";
 
   try {
@@ -276,6 +278,135 @@ test("lists a running Session under its Bot in the sidebar and drawer with an ic
   await expect(row).toHaveAccessibleName(idleLabel);
   await row.click();
   await expect(browser).toHaveURL(path);
+});
+
+test("keeps recent work in Owner order when an older Session finishes after newer work", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `Work ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const path = { botId: bot.id };
+  // Create B first so descending IDs cannot accidentally reproduce the expected order.
+  const { data: b } = await createBotSession({ client, path, throwOnError: true });
+
+  await sendMessage({
+    client,
+    path: { ...path, sessionId: b.id },
+    body: { id: randomUUID(), text: 'bash {"command":"echo older work"}' },
+    throwOnError: true,
+  });
+
+  const { data: a } = await createBotSession({ client, path, throwOnError: true });
+  const pathA = `/b/${bot.id}/s/${a.id}`;
+  const pathB = `/b/${bot.id}/s/${b.id}`;
+  const rowA = browser.locator(sidebarLink(pathA));
+  const rowB = browser.locator(sidebarLink(pathB));
+
+  const order = () =>
+    expect
+      .poll(() =>
+        browser.evaluate(
+          ({ sidebar, prefix }) =>
+            Array.from(document.querySelectorAll(`${sidebar} a[href^="${prefix}"]`), (row) =>
+              row.getAttribute("href"),
+            ),
+          { sidebar: sidebarSelector, prefix: `/b/${bot.id}/s/` },
+        ),
+      )
+      .toEqual([pathB, pathA]);
+
+  const send = async (text: string) => {
+    await screen.getByRole("textbox", `Message ${bot.name}`).fill(text);
+    await screen.getByRole("button", "Send message", { exact: true }).click();
+  };
+
+  const gate = await mkdtemp(join(tmpdir(), "dex-recent-e2e-"));
+
+  const gatedMessage = (marker: string) =>
+    `bash ${JSON.stringify({ command: `deadline=$((SECONDS+45)); while test -d '${gate}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done; printf %s '${marker}'` })}`;
+
+  const parentMarker = "gated-parent-finished";
+  const childTitle = "Background work from A";
+
+  const sessions = async () => {
+    const { data } = await listSessions({ client, path, throwOnError: true });
+
+    return {
+      parent: data.sessions.find((item) => item.id === a.id),
+      child: data.sessions.find((item) => item.parentId === a.id && item.title === childTitle),
+    };
+  };
+
+  try {
+    // The Owner sends in A and switches to B while A still runs.
+    await app.open(pathA);
+    await send(
+      `session_new ${JSON.stringify({ title: childTitle, message: gatedMessage("gated-child-finished"), provider: "faux", modelId: "tool" })}`,
+    );
+    await expect.poll(async () => (await sessions()).child?.busy, { timeout: 15_000 }).toBe(true);
+    await send(gatedMessage(parentMarker));
+    await expect(rowA).toHaveAccessibleName(/, Running$/, { timeout: 15_000 });
+    await rowB.click();
+    await expect(browser).toHaveURL(pathB);
+    await expect(rowB).toHaveAccessibleName(/, Idle$/, { timeout: 15_000 });
+    await send('bash {"command":"echo newer work"}');
+    await expect(screen.getByText("tool: newer work", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(rowB).toHaveAccessibleName(/, Idle$/, { timeout: 15_000 });
+    await order();
+  } finally {
+    await rm(gate, { recursive: true, force: true });
+  }
+
+  // A's gated reply and the delivered child result must both be in history before marking it read.
+  await expect
+    .poll(
+      async () => {
+        const { data: history } = await getSessionHistory({
+          client,
+          path: { ...path, sessionId: a.id },
+          query: { before: Number.MAX_SAFE_INTEGER },
+          throwOnError: true,
+        });
+
+        const { parent, child } = await sessions();
+
+        const replied = history.items.some(
+          (item) => item.kind === "assistant" && item.text.includes(parentMarker),
+        );
+
+        const delivered =
+          !!child &&
+          history.items.some((item) => item.kind === "session_result" && item.childSessionId === child.id);
+
+        return { replied, delivered, parentBusy: parent?.busy, childBusy: child?.busy };
+      },
+      { timeout: 15_000 },
+    )
+    .toEqual({ replied: true, delivered: true, parentBusy: false, childBusy: false });
+
+  // Either unread outcome is valid: the internal turn for the child result may fail in faux/tool.
+  await expect(rowA).toHaveAccessibleName(/, (Done|Failed)$/, { timeout: 15_000 });
+  await order();
+  await rowA.hover();
+  await browser.locator(`${sidebarLink(pathA)} + button`).click();
+  await expect(rowA).toHaveAccessibleName(/, Idle$/, { timeout: 15_000 });
+  await order();
+  await rowA.click();
+  await expect(browser).toHaveURL(pathA);
+  await order();
+  await browser.reload();
+  await expect(browser).toHaveURL(pathA);
+  await order();
 });
 
 test("keeps a finished Session in the sidebar when the Owner opens it or marks it as read", async ({
@@ -365,7 +496,7 @@ test("keeps a finished Session in the sidebar when the Owner opens it or marks i
   await expect(readRow).toHaveAttribute("aria-current", "page");
 });
 
-test("a finished cross-Bot Session appears only under the Bot that ran it", async ({ app, browser }) => {
+test("opening a cross-Bot Session from history pins it only under its own Bot", async ({ app, browser }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
@@ -399,8 +530,10 @@ test("a finished cross-Bot Session appears only under the Bot that ran it", asyn
   await expect
     .poll(
       async () => {
-        const { data: board } = await getBoardAttention({ client, throwOnError: true });
-        childId = board.recent.find((item) => item.botId === owner.id && item.title === title)?.id;
+        const { data } = await listSessions({ client, path: { botId: parent.id }, throwOnError: true });
+        childId = data.sessions.find(
+          (item) => item.title === title && item.botId === owner.id && !item.busy,
+        )?.id;
 
         return childId ?? 0;
       },
@@ -411,8 +544,16 @@ test("a finished cross-Bot Session appears only under the Bot that ran it", asyn
   const path = `/b/${owner.id}/s/${childId}`;
   const row = browser.locator(sidebarLink(path));
 
-  await expect(row).toHaveCount(1);
+  // The background child is absent until the Owner opens it from history. Direct links do not count.
+  await app.open(path);
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await app.open(`/b/${parent.id}/sessions`);
+  await expect(row).toHaveCount(0);
+  await browser.locator(`main a[href="${path}"]`).click();
+  await expect(browser).toHaveURL(path);
   await expect(row).toHaveAccessibleName(`${title}, Idle`);
+  await app.open(`/b/${parent.id}`);
+  await expect(row).toHaveCount(1);
   await expect(
     browser.locator(`${sidebarSelector} div:has(> a[href="/b/${owner.id}"]) a[href="${path}"]`),
   ).toHaveCount(1);

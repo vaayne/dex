@@ -51,17 +51,27 @@ The Session list can also show `idle` and `archived`. Neither adds to Board atte
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent. Main has its own row.
 
-The `recent` field in `GET /api/board/attention` lists up to five idle
-Sessions per Bot, ordered by `updatedAt` descending, then ID descending. It
-includes Sessions with an ended turn, without a time cutoff. It excludes Main,
-archived Sessions, and Automation run Sessions. A child appears only under
-its owner Bot. This field does not change the Board count.
+The `recent` field in `GET /api/board/attention` lists up to five Sessions per Bot.
+The server orders them by `workedAt` descending, then ID descending. `workedAt`
+is the latest of these actions by the Owner:
 
-The expanded sidebar and drawer list active work, unread results, recent
-Sessions, and the open Session, without duplicates. Sessions that need the
-Owner appear first, followed by other Sessions in descending ID order.
-Mark as read clears the unread state. A result can stay in the sidebar as
-an idle Session.
+- Send a Web or native chat message. The server uses the time it recorded the
+  input, even if the message is later rejected while busy, withdrawn, or stopped.
+- Open the Session from **All sessions**. The history row sends
+  `POST /api/bots/{botId}/sessions/{sessionId}/opened` with the Session's own Bot ID.
+- Continue a run. An accepted Continue counts without a new message.
+
+Main, archived Sessions, and Automation run Sessions do not enter this list.
+A child can enter only through Owner work and only under its own Bot. Background
+inputs, including Automations that target an existing Session, do not count.
+Opening a direct link, refreshing the page, using a sidebar row, seeing a result,
+and input settlement do not change `workedAt`. Board attention counts are unchanged.
+
+The expanded sidebar and drawer follow this order. They use the `sessions` field
+only to show the state of each row. A recent Session with no state is idle.
+If the open Session is not in the list, the clients add it last, outside the
+five slots. It has no state icon if the Board has no state for it. Main always
+has its own row. Mark as read clears the unread state without moving the row.
 
 Only a running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity

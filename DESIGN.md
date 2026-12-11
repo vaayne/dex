@@ -117,9 +117,10 @@ sets the order of the shell and workspace changes.
   Integrations. Put Create Bot in the Bots section title. Anchor Settings and
   workspace switching in one compact footer row. Under each Bot, every expanded
   sidebar (Desktop docked sidebar and Mobile/Pad left drawer) lists that Bot's
-  active Sessions and unread results (not Main). It shows nothing when there
-  are none. Each row has a state icon, the title, and a short state text, so
-  it reads without color. Only Running moves:
+  five most recent Sessions worked on by the Owner (not Main) in server order.
+  If the open Session is not on the list, add it last. Each row with a known
+  state has a state icon, the title, and a short state text, so it reads without
+  color. Only Running moves:
 
   | State                             | Icon                                | Text                 |
   | --------------------------------- | ----------------------------------- | -------------------- |

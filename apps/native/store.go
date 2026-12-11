@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -255,42 +254,34 @@ type sidebarSession struct {
 	id    int64
 	title string
 	state api.SessionActivityState
-	waits bool
 }
 
-// sidebarSessions puts owner waits first and sorts the other rows by descending ID.
+// sidebarSessions follows the server's recent work order and appends the current Session if needed.
 func (s *workspaceShell) sidebarSessions(botID string, route nativeRoute) []sidebarSession {
 	var rows []sidebarSession
-	seen := make(map[int64]bool)
+	states := make(map[int64]api.SessionActivityState)
 	if attention := s.store.attention.Get(); attention != nil {
 		now := s.store.now()
 		for _, item := range attention.Sessions {
 			if item.BotId == botID && !item.Main {
-				rows = append(rows, sidebarSession{item.Id, item.Title, boardSessionState(item, now), sessionWaits(item)})
-				seen[item.Id] = true
+				states[item.Id] = boardSessionState(item, now)
 			}
 		}
 		for _, item := range attention.Recent {
-			if item.BotId == botID && !seen[item.Id] {
-				rows = append(rows, sidebarSession{id: item.Id, title: item.Title, state: api.SessionActivityStateIdle})
-				seen[item.Id] = true
+			if item.BotId == botID {
+				state, found := states[item.Id]
+				if !found {
+					state = api.SessionActivityStateIdle
+				}
+				rows = append(rows, sidebarSession{id: item.Id, title: item.Title, state: state})
 			}
 		}
 	}
-	if route.kind == routeChat && route.botID == botID && route.sessionID > 0 && !seen[route.sessionID] {
+	if route.kind == routeChat && route.botID == botID && route.sessionID > 0 && !slices.ContainsFunc(rows, func(row sidebarSession) bool { return row.id == route.sessionID }) {
 		if main := s.chatSessionMain.Get(); main != nil && !*main {
-			rows = append(rows, sidebarSession{id: route.sessionID, title: s.chatSessionName.Get()})
+			rows = append(rows, sidebarSession{id: route.sessionID, title: s.chatSessionName.Get(), state: states[route.sessionID]})
 		}
 	}
-	slices.SortFunc(rows, func(a, b sidebarSession) int {
-		if a.waits != b.waits {
-			if a.waits {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(b.id, a.id)
-	})
 	return rows
 }
 

@@ -886,7 +886,8 @@ export type Automation = AutomationInput & {
 export type BoardAttention = {
     sessions: Array<BoardAttentionSession>;
     /**
-     * Up to five recently active idle Sessions per Bot, newest first. Separate from Board attention counts.
+     * Up to five Sessions per Bot with Owner work, ordered by workedAt descending, then ID descending. This list does not depend on Session state and does not change Board attention counts.
+     *
      */
     recent: Array<BoardRecentSession>;
     automations: Array<BoardAttentionAutomation>;
@@ -901,7 +902,10 @@ export type BoardRecentSession = {
     id: number;
     botId: string;
     title: string;
-    updatedAt: number;
+    /**
+     * The time of the latest Owner Web message, explicit All sessions open, or Continue, in Unix milliseconds.
+     */
+    workedAt: number;
 };
 
 export type BoardAttentionSession = {
@@ -911,7 +915,7 @@ export type BoardAttentionSession = {
     main: boolean;
     busy: boolean;
     /**
-     * What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+     * The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
      */
     state: 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
     /**
@@ -6025,6 +6029,38 @@ export type MarkSessionSeenResponses = {
 };
 
 export type MarkSessionSeenResponse = MarkSessionSeenResponses[keyof MarkSessionSeenResponses];
+
+export type RecordSessionOpenedData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/opened';
+};
+
+export type RecordSessionOpenedErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type RecordSessionOpenedError = RecordSessionOpenedErrors[keyof RecordSessionOpenedErrors];
+
+export type RecordSessionOpenedResponses = {
+    /**
+     * The open was accepted.
+     */
+    204: void;
+};
+
+export type RecordSessionOpenedResponse = RecordSessionOpenedResponses[keyof RecordSessionOpenedResponses];
 
 export type ResolveAcpInteractionData = {
     body: AcpInteractionAnswer;
