@@ -2,7 +2,7 @@ import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
-import { useIsMutating, useQuery, useMutation } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Lock, Send, SlidersHorizontal } from "lucide-react";
 import type {
@@ -14,6 +14,7 @@ import type {
 } from "../api/generated/types.gen";
 import {
   getSessionOptions,
+  getSessionQueryKey,
   getHealthOptions,
   getMainSessionOptions,
   sendMessageMutation,
@@ -347,6 +348,7 @@ function Session({
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
+  const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
   const models = useQuery(listModelsOptions());
   const files = useAttachments(main);
@@ -655,14 +657,23 @@ function Session({
       if (!answersQuestionId) playHaptic("light");
       await send.mutateAsync({ path: { botId, sessionId }, body });
 
-      if (answersQuestionId) playHaptic("success");
+      if (answersQuestionId) {
+        playHaptic("success");
+        // Control saved the answer, so the card goes away now. It does not wait for the answer to run.
+        // A later refetch shows the question again if control reopens it, for example after a withdrawal.
+        queryClient.setQueryData<SessionInfo>(getSessionQueryKey({ path: { botId, sessionId } }), (current) =>
+          current?.question?.id === answersQuestionId
+            ? { ...current, question: { ...current.question, status: "answered", answer: text } }
+            : current,
+        );
+      }
 
       failedMessage.current = null;
       setDraft((current) => (current.trim() === text ? "" : current));
       files.sent(ids);
       await refreshSessions(botId);
 
-      // The question card shows the saved answer. A plain message leaves the question as it was.
+      // A plain message leaves the question as it was.
       if (answersQuestionId) await Promise.all([refetchSession(), refreshBoardAttention()]);
     } catch (cause) {
       setQueued((previous) => previous.filter((item) => item.id !== body.id));
@@ -741,7 +752,7 @@ function Session({
           }
         />
       ) : null}
-      {session.data?.question ? (
+      {session.data?.question?.status === "open" ? (
         <QuestionCard
           key={session.data.question.id}
           question={session.data.question}
