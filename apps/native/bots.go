@@ -59,23 +59,14 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 		if err != nil {
 			return nil, err
 		}
-		all := []api.Session{main}
-		for _, session := range list.Sessions {
-			if session.Id != main.Id {
-				all = append(all, session)
-			}
-		}
-		return all, nil
+		return append([]api.Session{main}, list.Sessions...), nil
 	})
 	action := newViewAction(cx, s)
 	pending := make(map[string]string)
 	forkEntries := make(map[string]int64)
 	run := func(op string, session api.Session) {
 		id := session.Id
-		targetBot := botID
-		if session.BotId != nil {
-			targetBot = *session.BotId
-		}
+		targetBot := sessionOwner(session, botID)
 		path := sessionPath(targetBot, id)
 		key := path + "/" + op
 		requestID := pending[key]
@@ -126,18 +117,15 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 	}
 	rows := core.Each(func() []api.Session {
 		if list := sessions.value.Get(); list != nil {
-			return *list
+			return navigationSessions(*list, botID, s.store.now(), false)
 		}
 		return nil
-	}, func(c api.Session) int64 { return c.Id }, func(row *core.Scope, read func() api.Session, _ func() int) core.Node {
+	}, func(c api.Session) string { return sessionIdentity(c, botID) }, func(row *core.Scope, read func() api.Session, _ func() int) core.Node {
 		open := func() {
 			c := read()
-			r := nativeRoute{kind: routeChat, botID: botID}
+			r := nativeRoute{kind: routeChat, botID: sessionOwner(c, botID)}
 			if !c.Main {
 				r.sessionID = c.Id
-			}
-			if c.BotId != nil {
-				r.botID = *c.BotId
 			}
 			s.open(r)
 		}
@@ -167,14 +155,29 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 			}
 			return core.View{Children: nodes}
 		})}}
-		return ui.FormRow{TitleFunc: func() string { return sessionName(row, read()) }, DetailFunc: func() string {
-			c := read()
-			status := sessionActivity(row, c)
-			if c.UpdatedAt > 0 {
-				status += " · " + time.UnixMilli(c.UpdatedAt).Format("Jan 2, 15:04")
-			}
-			return status
-		}, OnPress: open, Control: menu}
+		status := func() (func() *core.SVG, func() core.Color, string) {
+			return sessionStatus(row, sessionState(read(), s.store.now()))
+		}
+		return ui.FormRow{
+			LeadingWidth: 20,
+			Leading: core.Dynamic(func(*core.Scope) core.Node {
+				icon, tone, _ := status()
+				return ui.Icon(icon, 14, tone)
+			}),
+			TitleFunc: func() string { return sessionName(row, read()) },
+			LabelFunc: func() string {
+				_, _, label := status()
+				return sessionName(row, read()) + ", " + label
+			},
+			DetailFunc: func() string {
+				c := read()
+				_, _, label := status()
+				if c.UpdatedAt > 0 {
+					label += " · " + time.UnixMilli(c.UpdatedAt).Format("Jan 2, 15:04")
+				}
+				return label
+			}, OnPress: open, Control: menu,
+		}
 	})
 	return viewScroll("sessions-view", action.feedback(), sessions.feedback(cx), ui.FormSection{Children: []core.Node{rows}})
 }
@@ -184,34 +187,6 @@ func sessionName(cx *core.Scope, c api.Session) string {
 		return locales.MainChat(cx)
 	}
 	return cmp.Or(c.Title, locales.Sessions(cx))
-}
-
-func sessionStalled(c api.Session) bool {
-	return stalled(c.Busy, c.ToolStartedAt, c.LastActivityAt)
-}
-
-func boardSessionStalled(c api.BoardAttentionSession) bool {
-	return stalled(c.Busy, c.ToolStartedAt, c.LastActivityAt)
-}
-
-// stalled matches Web's isStalled: a tool runs for more than 30 minutes, or no tool runs and
-// nothing happened for more than 5 minutes.
-func stalled(busy bool, toolStartedAt, lastActivityAt *int64) bool {
-	return busy && (toolStartedAt != nil && time.Since(time.UnixMilli(*toolStartedAt)) > 30*time.Minute ||
-		toolStartedAt == nil && lastActivityAt != nil && time.Since(time.UnixMilli(*lastActivityAt)) > 5*time.Minute)
-}
-
-func sessionActivity(cx *core.Scope, c api.Session) string {
-	if c.ArchivedAt != nil {
-		return locales.Archived(cx)
-	}
-	if !c.Busy {
-		return locales.Idle(cx)
-	}
-	if sessionStalled(c) {
-		return locales.Stalled(cx)
-	}
-	return locales.QuickAskWorking(cx)
 }
 
 func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {

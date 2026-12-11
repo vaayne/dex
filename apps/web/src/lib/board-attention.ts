@@ -1,6 +1,6 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { ago } from "./automations";
-import { isStalled } from "./sessions";
+import { sessionState, sessionStateName } from "./sessions";
 import type {
   BotActivity,
   BoardAttention,
@@ -8,7 +8,16 @@ import type {
   HeldEvent,
 } from "../api/generated/types.gen";
 
-export const boardAttentionOptions = getBoardAttentionOptions;
+export function boardAttentionOptions() {
+  const options = getBoardAttentionOptions();
+
+  return {
+    ...options,
+    refetchInterval: (query: { state: { data: BoardAttention | undefined } }) =>
+      query.state.data?.sessions.some((session) => session.state === "running") ? 30_000 : (false as const),
+  };
+}
+
 export const heldEventsOptions = listHeldEventsOptions;
 
 export function attentionItems(
@@ -23,15 +32,19 @@ export function attentionItems(
     session.question ? [{ session, question: session.question }] : [],
   );
 
+  const interactions = sessions.filter((session) => session.state === "attention" && !session.question);
   const results = (attention?.results ?? []).filter(forBot);
   const setup = (attention?.automations ?? []).filter((item) => item.setup && forBot(item));
   const taskReviews = (attention?.taskReviews ?? []).filter((item) => !bot || item.assigneeBotId === bot);
   // A held event has no Bot until the Owner attaches it. Blocked Tasks have their own section.
   const held = bot ? undefined : heldEvents;
-  const needsYouCount = questions.length + setup.length + taskReviews.length + (held?.total ?? 0);
+
+  const needsYouCount =
+    questions.length + interactions.length + setup.length + taskReviews.length + (held?.total ?? 0);
 
   return {
     questions,
+    interactions,
     results,
     setup,
     taskReviews,
@@ -42,41 +55,18 @@ export function attentionItems(
   };
 }
 
-/**
- * Sessions under a Bot in the wide sidebar: questions first, then the others, newest first. A Session
- * keeps its place when its state changes. Main has its own row.
- */
-export function sidebarSessions(
-  attention: BoardAttention | undefined,
-  botId: string,
-): BoardAttentionSession[] {
-  const sessions = (attention?.sessions ?? [])
-    .filter((session) => session.botId === botId && !session.main)
-    .sort((a, b) => b.id - a.id);
-
-  return [
-    ...sessions.filter((session) => session.state === "attention"),
-    ...sessions.filter((session) => session.state !== "attention"),
-  ];
+/** Main has its own row; Board already attributes a cross-Bot Session to its owner. */
+export function sidebarSessions(attention: BoardAttention | undefined, botId: string) {
+  return (attention?.sessions ?? [])
+    .filter((s) => s.botId === botId && !s.main)
+    .sort((a, b) => Number(b.state === "attention") - Number(a.state === "attention") || b.id - a.id);
 }
 
-/** A sidebar state. Stalled is a running Session without recent activity. */
-export type SidebarState = BoardAttentionSession["state"] | "stalled";
-
-export const sidebarStateName: Record<SidebarState, string> = {
-  attention: "Needs you",
-  running: "Running",
-  stalled: "Stalled",
-  queued: "Queued",
-  offline: "Runner offline",
-  done: "Done",
-  failed: "Failed",
-};
+export const sidebarStateName = { ...sessionStateName, offline: "Runner offline" };
 
 /** The state and the short text of a sidebar Session row at time now. */
 export function sidebarStatus(session: BoardAttentionSession, now: number) {
-  const state: SidebarState =
-    session.state === "running" && isStalled(session, now) ? "stalled" : session.state;
+  const state = sessionState(session, now);
 
   const unread = state === "done" || state === "failed";
   const since = session.since === undefined ? "now" : ago(session.since, now);
@@ -91,6 +81,8 @@ export function sidebarStatus(session: BoardAttentionSession, now: number) {
     offline: "Offline",
     done: since === "now" ? "Just now" : `${since} ago`,
     failed: "Failed",
+    idle: "Idle",
+    archived: "Archived",
   }[state];
 
   return { state, text, unread };

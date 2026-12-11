@@ -406,14 +406,10 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 }
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
-	var err error
 	result := &Submission{ID: int64(native.Id()), ACP: input.ACP, native: native, done: make(chan struct{})}
-	var stopActivity func()
-	if input.Child {
-		stopActivity, err = a.startActivityWatch(ctx, ref, conversation, input)
-		if err != nil {
-			slog.Error("track child activity", "agent", ref.BotID, "conversation", ref.ID, "error", err)
-		}
+	stopActivity, watchErr := a.startActivityWatch(ctx, ref, conversation, input)
+	if watchErr != nil {
+		slog.Error("track session activity", "agent", ref.BotID, "conversation", ref.ID, "error", watchErr)
 	}
 	settlementCtx := context.WithoutCancel(ctx)
 	a.settle(ref.BotID, func() {

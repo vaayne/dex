@@ -122,18 +122,18 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 // sidebarSessionItem is one Session under its Bot. Each state has its own icon and text, as on Web,
 // so the row reads without color. An unread result has a bold title. The 28pt inset (20pt avatar
 // and 8pt gap) aligns the row with the Bot name.
-func sidebarSessionItem(cx *core.Scope, botID string, session api.BoardAttentionSession) ui.SidebarItem {
+func sidebarSessionItem(cx *core.Scope, session api.BoardAttentionSession, now int64) ui.SidebarItem {
 	id := strconv.FormatInt(session.Id, 10)
 	title := cmp.Or(strings.TrimSpace(session.Title), "Session #"+id)
 	colors := ui.ColorsOf(cx)
-	icon, tint, label := sessionStatus(cx, session)
+	icon, tint, label := sessionStatus(cx, boardSessionState(session, now))
 	unread := session.State == api.BoardAttentionSessionStateDone || session.State == api.BoardAttentionSessionStateFailed
 	titleStyle := ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})
 	titleColor := colors.Muted
 	if unread {
 		titleStyle, titleColor = titleStyle.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text
 	}
-	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: title + ", " + label, TestID: "sidebar-session-" + id, Content: core.View{
+	return ui.SidebarItem{ID: "/b/" + session.BotId + "/s/" + id, Text: title + ", " + label, TestID: "sidebar-session-" + id, Content: core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
 		Children: []core.Node{
 			ui.Icon(icon, 14, tint),
@@ -141,28 +141,6 @@ func sidebarSessionItem(cx *core.Scope, botID string, session api.BoardAttention
 			core.Text{Content: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)},
 		},
 	}}
-}
-
-// sessionStatus is the icon, tint, and text of a sidebar Session state.
-func sessionStatus(cx *core.Scope, session api.BoardAttentionSession) (func() *core.SVG, func() core.Color, string) {
-	colors := ui.ColorsOf(cx)
-	switch session.State {
-	case api.BoardAttentionSessionStateAttention:
-		return lucide.MessageCircleQuestionMark, colors.Warn, locales.SessionNeedsYou(cx)
-	case api.BoardAttentionSessionStateRunning:
-		if boardSessionStalled(session) {
-			return lucide.TriangleAlert, colors.Warn, locales.Stalled(cx)
-		}
-		return lucide.LoaderCircle, colors.Accent, locales.SessionRunning(cx)
-	case api.BoardAttentionSessionStateOffline:
-		return lucide.Unplug, colors.Muted, locales.SessionOffline(cx)
-	case api.BoardAttentionSessionStateDone:
-		return lucide.CircleCheck, colors.Up, locales.SessionDone(cx)
-	case api.BoardAttentionSessionStateFailed:
-		return lucide.CircleX, colors.Danger, locales.SessionFailed(cx)
-	case api.BoardAttentionSessionStateQueued:
-	}
-	return lucide.CircleDashed, colors.Muted, locales.SessionQueued(cx)
 }
 
 func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bindBack func(func() bool)) core.Node {
@@ -322,7 +300,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				},
 			}})
 			for _, session := range s.store.sidebarSessions(bot.ID) {
-				bots.Items = append(bots.Items, sidebarSessionItem(cx, bot.ID, session))
+				bots.Items = append(bots.Items, sidebarSessionItem(cx, session, s.store.now()))
 			}
 		}
 		boardBadge := attentionBadge(s.store.attentionCount())

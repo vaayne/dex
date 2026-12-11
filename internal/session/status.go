@@ -61,7 +61,7 @@ func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
 		return err
 	}
 	if n > 0 {
-		s.Changes.Publish(change.TopicBoard)
+		s.Changes.Publish(change.TopicSessions, change.TopicBoard)
 	}
 	return nil
 }

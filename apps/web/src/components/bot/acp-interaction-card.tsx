@@ -44,7 +44,7 @@ export function AcpInteractionCard({
           </p>
         ) : null}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
         {interaction.options.map((option) => (
           <Button
             key={option.optionId}

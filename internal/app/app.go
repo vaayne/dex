@@ -540,10 +540,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	envs.Runners().OnOnline(func(id string) {
 		forRunnerBots(runCtx, id, func(botID string) { native.MarkRestorable(runCtx, botID) })
 		sessions.RetryNow()
-		changes.Publish(change.TopicBoard)
+		changes.Publish(change.TopicSessions, change.TopicBoard)
 	})
 	// Queued input of the machine now waits for it.
-	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicBoard) })
+	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
 	sessions.ConfigureAcpMCP(acpMCP)
 	a.handler = server.New(server.Config{
 		AcpMCP:          acpMCP,

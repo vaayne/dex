@@ -326,7 +326,11 @@ export function nativeStatus(summary: Pick<BoardAttention, "sessions"> | undefin
   if (!summary) return;
 
   const busy = summary.sessions.filter((session) => session.busy);
-  const session = busy[0] ?? (attention > 0 ? summary.sessions.find((item) => item.question) : undefined);
+
+  const waiting =
+    attention > 0 ? summary.sessions.find((item) => item.state === "attention" || item.question) : undefined;
+
+  const session = waiting ?? busy[0];
 
   const safe =
     session &&

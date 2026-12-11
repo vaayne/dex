@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import { createBot, createBotSession, getBoardAttention, sendMessage } from "../src/api/generated/sdk.gen";
 
@@ -224,6 +225,32 @@ test("lists a running Session under its Bot in the sidebar and drawer while keep
     const drawer = screen.getByRole("dialog", "Navigation");
     await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
     await expect(drawer.getByRole("link", label, { exact: true })).toBeVisible();
+
+    // A coarse-pointer phone still fits all actions when a draft shows the split run button.
+    const phoneBrowser = await chromium.launch();
+
+    try {
+      const phone = await phoneBrowser.newPage({
+        viewport: { width: 320, height: 760 },
+        isMobile: true,
+        hasTouch: true,
+      });
+
+      const path = new URL(await browser.url()).origin + `/b/${bot.id}/s/${session.id}`;
+      await phone.goto(path);
+      await phone.getByRole("textbox", { name: "Add to this run…", exact: true }).fill("Follow up");
+      const settings = phone.getByRole("button", { name: "Session settings", exact: true });
+      const send = phone.getByRole("button", { name: "Steer this run", exact: true });
+      const [settingsBox, sendBox] = await Promise.all([settings.boundingBox(), send.boundingBox()]);
+
+      if (!settingsBox || !sendBox) throw new Error("Composer actions not visible");
+      expect(settingsBox.width).toBeGreaterThanOrEqual(44);
+      expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(sendBox.x);
+      await settings.click();
+      await phone.getByRole("dialog", { name: "Session settings", exact: true }).waitFor();
+    } finally {
+      await phoneBrowser.close();
+    }
   } finally {
     await rm(gate, { recursive: true, force: true });
   }

@@ -457,6 +457,7 @@ function BotGroup({
     .filter(Boolean)
     .join(", ");
 
+  const now = useNow();
   const sessions = compact ? [] : sidebarSessions(attention, bot.id!);
   const markSeen = useMutation(markSessionSeenMutation());
   const sessionPath = (id: number) => `/b/${bot.id}/s/${id}`;
@@ -487,7 +488,7 @@ function BotGroup({
           className={cn(
             "size-2 shrink-0 rounded-full",
             compact && "absolute top-1 right-1",
-            status === "needs" ? "bg-orange" : "animate-pulse bg-primary",
+            status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-primary",
           )}
         />
       ) : null}
@@ -503,6 +504,7 @@ function BotGroup({
         <SessionRow
           key={session.id}
           session={session}
+          now={now}
           open={path === sessionPath(session.id)}
           seen={() => markSeen.mutate({ path: { botId: bot.id!, sessionId: session.id } })}
         />
@@ -514,14 +516,15 @@ function BotGroup({
 /** One Session under its Bot. An unread result has a bold title and a Dismiss button on hover. */
 function SessionRow({
   session,
+  now,
   open,
   seen,
 }: {
   session: BoardAttentionSession;
+  now: number;
   open: boolean;
   seen: () => void;
 }) {
-  const now = useNow();
   const { state, text, unread } = sidebarStatus(session, now);
   const title = session.title.trim() || `Session #${session.id}`;
   const label = `${title}, ${sidebarStateName[state]}`;

@@ -3897,6 +3897,32 @@ components:
               status:
                 type: string
                 description: "available, offline, or unavailable: <reason>."
+    SessionActivity:
+      type: object
+      description: Navigation state. Idle does not indicate a successful turn.
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [
+            idle,
+            archived,
+            attention,
+            running,
+            queued,
+            offline,
+            done,
+            failed,
+          ]
+        since:
+          type: integer
+          format: int64
+          description: When input started running or an unread result ended, in Unix milliseconds.
+        stalledAt:
+          type: integer
+          format: int64
+          description: When a running session becomes stalled if there is no new activity, in Unix milliseconds.
+
     Session:
       type: object
       required: [
@@ -3979,14 +4005,17 @@ components:
         parentBotName:
           type: string
           description: The name of the bot in parentBotId. Present with parentBotId.
+        activity:
+          $ref: "#/components/schemas/SessionActivity"
+          description: Navigation state on List and Main. Absent on detail and mutation responses.
         lastActivityAt:
           type: integer
           format: int64
-          description: The latest engine observation of activity. Only the session list sets it, and only while the session is busy.
+          description: Legacy activity timestamp of a running session.
         toolStartedAt:
           type: integer
           format: int64
-          description: The earliest start of a tool that runs now. Only the session list sets it, and only while the session is busy and runs a tool.
+          description: Legacy start timestamp of the oldest running tool.
 
     SessionOrigin:
       type: object
@@ -4385,6 +4414,10 @@ components:
           type: integer
           format: int64
           description: When the oldest running tool of a running session started.
+        stalledAt:
+          type: integer
+          format: int64
+          description: When the running session becomes stalled if there is no new activity, in Unix milliseconds.
         question: { $ref: "#/components/schemas/BoardAttentionQuestion" }
     BoardAttentionQuestion:
       type: object

@@ -12,7 +12,6 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/automation"
-	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
 	"github.com/recally-io/dex/internal/upload"
 )
@@ -100,29 +99,13 @@ func (h *handler) listSessions(ctx context.Context, botID string) (api.ListSessi
 		return api.ListSessions200JSONResponse{}, err
 	}
 	out := api.ListSessions200JSONResponse{Sessions: make([]api.Session, len(sessions))}
-	// The list has no execution ID. Only a busy session needs one, to tell the web UI that it stalled.
-	var refs []engine.Ref
-	refOf := map[int]engine.Ref{}
+	sources := make([]sessionActivitySource, len(sessions))
 	for i, c := range sessions {
 		out.Sessions[i] = sessionView(c)
-		if !c.Busy {
-			continue
-		}
-		// A child in another bot belongs to that bot.
-		owner := cmp.Or(c.BotID, botID)
-		full, err := h.Sessions.Get(ctx, owner, c.ID)
-		if err != nil {
-			return api.ListSessions200JSONResponse{}, err
-		}
-		if full.ExecutionID > 0 {
-			refOf[i] = engine.Ref{BotID: owner, ID: full.ExecutionID}
-			refs = append(refs, refOf[i])
-		}
+		sources[i] = sessionActivitySource{owner: cmp.Or(c.BotID, botID), Session: c}
 	}
-	activities := h.Engine.Activity(refs)
-	for i, ref := range refOf {
-		out.Sessions[i].LastActivityAt = activities[ref].LastActivityAt
-		out.Sessions[i].ToolStartedAt = activities[ref].ToolStartedAt
+	for i, activity := range h.sessionActivities(ctx, sources) {
+		activity.apply(&out.Sessions[i])
 	}
 	return out, nil
 }
@@ -385,7 +368,9 @@ func (h *handler) GetMainSession(ctx context.Context, _ api.GetMainSessionReques
 	if err != nil {
 		return nil, err
 	}
-	return api.GetMainSession200JSONResponse(sessionView(c)), nil
+	out := sessionView(c)
+	h.sessionActivities(ctx, []sessionActivitySource{{owner: botID(ctx), Session: c}})[0].apply(&out)
+	return api.GetMainSession200JSONResponse(out), nil
 }
 
 func (h *handler) ClearContext(ctx context.Context, req api.ClearContextRequestObject) (api.ClearContextResponseObject, error) {

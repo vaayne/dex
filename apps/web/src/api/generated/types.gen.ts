@@ -527,6 +527,21 @@ export type BotRunners = {
     }>;
 };
 
+/**
+ * Navigation state. Idle does not indicate a successful turn.
+ */
+export type SessionActivity = {
+    state: 'idle' | 'archived' | 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
+    /**
+     * When input started running or an unread result ended, in Unix milliseconds.
+     */
+    since?: number;
+    /**
+     * When a running session becomes stalled if there is no new activity, in Unix milliseconds.
+     */
+    stalledAt?: number;
+};
+
 export type Session = {
     id: number;
     /**
@@ -596,12 +611,13 @@ export type Session = {
      * The name of the bot in parentBotId. Present with parentBotId.
      */
     parentBotName?: string;
+    activity?: SessionActivity;
     /**
-     * The latest engine observation of activity. Only the session list sets it, and only while the session is busy.
+     * Legacy activity timestamp of a running session.
      */
     lastActivityAt?: number;
     /**
-     * The earliest start of a tool that runs now. Only the session list sets it, and only while the session is busy and runs a tool.
+     * Legacy start timestamp of the oldest running tool.
      */
     toolStartedAt?: number;
 };
@@ -899,6 +915,10 @@ export type BoardAttentionSession = {
      * When the oldest running tool of a running session started.
      */
     toolStartedAt?: number;
+    /**
+     * When the running session becomes stalled if there is no new activity, in Unix milliseconds.
+     */
+    stalledAt?: number;
     question?: BoardAttentionQuestion;
 };
 

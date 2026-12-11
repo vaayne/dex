@@ -1,10 +1,10 @@
 import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
-import { useEffect, useEffectEvent, useMemo, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
+import { ArrowDown, Clock, GitBranch, Lock, Send, SlidersHorizontal } from "lucide-react";
 import type {
   AcpUsage,
   Attachment,
@@ -38,7 +38,9 @@ import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionActivity } from "../components/session-activity";
 import { SessionContext, SessionModel, sessionSettingsSaveKey } from "../components/session-settings";
-import { useRunnerSendBlock } from "../components/session-runner";
+import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
+import { sessionProjectSaveKey } from "../components/session-project";
+import { AdaptiveOverlay } from "../components/dialog";
 import {
   sessionDraftEvent,
   putSessionDraft,
@@ -442,21 +444,32 @@ function Session({
     ...queued.filter((item) => !state.items.some((remote) => remote.id === item.id)),
   ];
 
-  // The width of a classic scrollbar in the transcript. The composer leaves the same space, so both
-  // columns line up. Overlay scrollbars (touch devices, default macOS) have no width.
+  const chatPane = useRef<HTMLDivElement>(null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+
+  if (!visible && sessionSettingsOpen) setSessionSettingsOpen(false);
+  // Leave the classic scrollbar space outside both the composer and the Jump control.
   const [gutter, setGutter] = useState(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const pane = chatPane.current;
     const container = scroller.current;
     const transcript = container?.firstElementChild;
 
-    if (!container || !transcript) return;
+    if (!pane || !container || !transcript) return;
 
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
+      setNarrow(pane.clientWidth < 640);
+
       if (pinned.current) container.scrollTop = container.scrollHeight;
       setGutter(container.offsetWidth - container.clientWidth);
-    });
+    };
 
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
     observer.observe(transcript);
     observer.observe(container);
 
@@ -479,7 +492,11 @@ function Session({
     .slice(0, 3);
 
   const runnerBlock = useRunnerSendBlock(sessionId);
-  const savingSettings = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
+  const savingModelOrMode = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
+  const savingProject = useIsMutating({ mutationKey: sessionProjectSaveKey(sessionId) }) > 0;
+  const savingSettings = savingModelOrMode || savingProject;
+  const savingRunner = useIsMutating({ mutationKey: sessionRunnerSaveKey(sessionId) }) > 0;
+  const settingsPending = savingRunner || savingSettings;
 
   const reason = !modelReady
     ? "Choose an available model before you send."
@@ -682,6 +699,23 @@ function Session({
   const interaction = running ? session.data?.acpInteraction : undefined;
   const resolving = resolveInteraction.variables?.body.interactionId === interaction?.id;
 
+  const hasSessionSettings =
+    session.data && (!session.data.main || Boolean(acpProvider?.acpModes?.length) || Boolean(usage));
+
+  const sessionContext =
+    session.data && hasSessionSettings ? (
+      <SessionContext session={session.data} settings={settings} started={!blank} panel={sessionSettingsOpen}>
+        {usage ? (
+          <span
+            className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
+            title={acpUsageLabel(usage)}
+          >
+            {acpUsageLabel(usage)}
+          </span>
+        ) : null}
+      </SessionContext>
+    ) : null;
+
   const composer = readOnly ? null : (
     <>
       {withdraw.error ? (
@@ -775,40 +809,69 @@ function Session({
                 writable={!session.data.readOnly}
                 visible={visible && connection === "ready"}
               />
+              {hasSessionSettings && (narrow || sessionSettingsOpen) ? (
+                <Button
+                  ref={settingsTrigger}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-11 shrink-0 text-muted-foreground"
+                  aria-label="Session settings"
+                  aria-haspopup="dialog"
+                  title="Session settings"
+                  onClick={() => setSessionSettingsOpen(true)}
+                >
+                  <SlidersHorizontal aria-hidden />
+                </Button>
+              ) : null}
             </div>
           ) : null
         }
         footer={
-          session.data ? (
-            <SessionContext session={session.data} settings={settings} started={!blank}>
-              {usage ? (
-                <span
-                  className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
-                  title={acpUsageLabel(usage)}
-                >
-                  {/* Show only the percentage on narrow screens. */}
-                  <span className="sr-only sm:not-sr-only">{acpUsageLabel(usage)}</span>
-                  <span className="sm:hidden" aria-hidden="true">
-                    {acpUsagePercent(usage)}
-                  </span>
-                </span>
-              ) : null}
-            </SessionContext>
+          visible && sessionSettingsOpen ? (
+            <AdaptiveOverlay
+              title="Session settings"
+              pending={settingsPending}
+              onClose={() => setSessionSettingsOpen(false)}
+              finalFocus={() => settingsTrigger.current ?? true}
+              footer={
+                <Button disabled={settingsPending} onClick={() => setSessionSettingsOpen(false)}>
+                  Done
+                </Button>
+              }
+            >
+              {sessionContext}
+            </AdaptiveOverlay>
+          ) : !narrow ? (
+            sessionContext
           ) : null
         }
         commands={commands}
         cliCommands={cliCommands}
         fix={
-          modelReady ? null : settings.providers.length ? (
+          modelReady ? (
+            narrow && hasSessionSettings && runnerBlock && !settingsPending ? (
+              <button
+                type="button"
+                className="font-medium text-primary underline pointer-coarse:min-h-11"
+                onClick={() => setSessionSettingsOpen(true)}
+              >
+                Open Runner settings
+              </button>
+            ) : null
+          ) : settings.providers.length ? (
             <ModelPicker
               trigger={
-                <button type="button" className="font-medium text-primary underline">
+                <button type="button" className="font-medium text-primary underline pointer-coarse:min-h-11">
                   Choose a model
                 </button>
               }
             />
           ) : (
-            <Link className="font-medium text-primary underline" to="/settings/providers">
+            <Link
+              className="inline-flex items-center font-medium text-primary underline pointer-coarse:min-h-11"
+              to="/settings/providers"
+            >
               Add a provider
             </Link>
           )
@@ -821,7 +884,7 @@ function Session({
             ? connection === "ready" && running && Boolean(state.runTarget)
             : running ||
               items.some((item) => item.kind === "user" && item.queued) ||
-              (connection !== "ready" && session.data?.busy === true)
+              session.data?.busy === true
         }
         pending={pending}
         disabledReason={reason}
@@ -966,31 +1029,54 @@ function Session({
       ) : null}
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
-          <div className="relative flex min-w-0 flex-1 flex-col">
-            <div
-              ref={scroller}
-              className={cn(
-                "min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8",
-                blank && "hidden",
-              )}
-              onScroll={() => {
-                const el = scroller.current;
-
-                if (el) {
-                  pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-                  setJump(!pinned.current);
-                }
-              }}
-            >
-              {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
+          <div ref={chatPane} className="flex min-w-0 flex-1 flex-col">
+            <div className={cn("relative flex min-h-0 flex-1", blank && "hidden")}>
               <div
-                className={cn(
-                  "mx-auto flex min-h-full w-full flex-col justify-end gap-3 py-8",
-                  chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
-                )}
+                ref={scroller}
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8"
+                onScroll={() => {
+                  const el = scroller.current;
+
+                  if (el) {
+                    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+                    setJump(!pinned.current);
+                  }
+                }}
               >
-                {transcript}
+                {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
+                <div
+                  className={cn(
+                    "mx-auto flex min-h-full w-full flex-col justify-end gap-3 py-8",
+                    chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
+                  )}
+                >
+                  {transcript}
+                </div>
               </div>
+              {jump ? (
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+                  style={gutter ? { marginRight: gutter } : undefined}
+                >
+                  <Button
+                    size="icon-lg"
+                    variant="secondary"
+                    aria-label="Jump to latest"
+                    title="Jump to latest"
+                    className="pointer-events-auto size-11 rounded-full shadow-card"
+                    onClick={() => {
+                      pinned.current = true;
+                      setJump(false);
+                      scroller.current?.scrollTo({
+                        top: scroller.current.scrollHeight,
+                        behavior: "instant",
+                      });
+                    }}
+                  >
+                    <ArrowDown aria-hidden className="size-4" />
+                  </Button>
+                </div>
+              ) : null}
             </div>
             {readOnly ? null : (
               <div
@@ -1019,27 +1105,6 @@ function Session({
                         Tools run on this computer without a sandbox.
                       </p>
                     </div>
-                  ) : null}
-                  {jump ? (
-                    <Button
-                      size="icon-lg"
-                      variant="secondary"
-                      aria-label="Jump to latest"
-                      title="Jump to latest"
-                      className="absolute -top-12 right-0 rounded-full shadow-card"
-                      onClick={() => {
-                        pinned.current = true;
-                        setJump(false);
-                        scroller.current?.scrollTo({
-                          top: scroller.current.scrollHeight,
-                          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-                            ? "auto"
-                            : "smooth",
-                        });
-                      }}
-                    >
-                      <ArrowDown className="size-4" />
-                    </Button>
                   ) : null}
                   {composer}
                   {blank ? (

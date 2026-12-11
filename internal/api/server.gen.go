@@ -661,6 +661,42 @@ func (e SessionChannel) Valid() bool {
 	}
 }
 
+// Defines values for SessionActivityState.
+const (
+	SessionActivityStateArchived  SessionActivityState = "archived"
+	SessionActivityStateAttention SessionActivityState = "attention"
+	SessionActivityStateDone      SessionActivityState = "done"
+	SessionActivityStateFailed    SessionActivityState = "failed"
+	SessionActivityStateIdle      SessionActivityState = "idle"
+	SessionActivityStateOffline   SessionActivityState = "offline"
+	SessionActivityStateQueued    SessionActivityState = "queued"
+	SessionActivityStateRunning   SessionActivityState = "running"
+)
+
+// Valid indicates whether the value is a known member of the SessionActivityState enum.
+func (e SessionActivityState) Valid() bool {
+	switch e {
+	case SessionActivityStateArchived:
+		return true
+	case SessionActivityStateAttention:
+		return true
+	case SessionActivityStateDone:
+		return true
+	case SessionActivityStateFailed:
+		return true
+	case SessionActivityStateIdle:
+		return true
+	case SessionActivityStateOffline:
+		return true
+	case SessionActivityStateQueued:
+		return true
+	case SessionActivityStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionQuestionAction.
 const (
 	SessionQuestionActionArchive SessionQuestionAction = "archive"
@@ -1558,6 +1594,9 @@ type BoardAttentionSession struct {
 
 	// Since When the running input started, or when the unread result ended.
 	Since *int64 `json:"since,omitempty"`
+
+	// StalledAt When the running session becomes stalled if there is no new activity, in Unix milliseconds.
+	StalledAt *int64 `json:"stalledAt,omitempty"`
 
 	// State What the Owner sees in the sidebar. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 	State BoardAttentionSessionState `json:"state"`
@@ -2478,6 +2517,9 @@ type Session struct {
 	AcpInteraction *AcpInteraction `json:"acpInteraction,omitempty"`
 	AcpUsage       *ACPUsage       `json:"acpUsage,omitempty"`
 
+	// Activity Navigation state. Idle does not indicate a successful turn.
+	Activity *SessionActivity `json:"activity,omitempty"`
+
 	// ArchivedAt When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
 	ArchivedAt *int64 `json:"archivedAt,omitempty"`
 
@@ -2504,7 +2546,7 @@ type Session struct {
 	ForkedFrom *SessionOrigin `json:"forkedFrom,omitempty"`
 	Id         int64          `json:"id"`
 
-	// LastActivityAt The latest engine observation of activity. Only the session list sets it, and only while the session is busy.
+	// LastActivityAt Legacy activity timestamp of a running session.
 	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
 
 	// Main This is the bot's main timeline.
@@ -2532,7 +2574,7 @@ type Session struct {
 	Settings SessionSettings `json:"settings"`
 	Title    string          `json:"title"`
 
-	// ToolStartedAt The earliest start of a tool that runs now. Only the session list sets it, and only while the session is busy and runs a tool.
+	// ToolStartedAt Legacy start timestamp of the oldest running tool.
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
 
 	// UpdatedAt Latest activity time, in Unix milliseconds. Includes session creation, and input creation and settlement.
@@ -2541,6 +2583,19 @@ type Session struct {
 
 // SessionChannel External channel sessions are read-only in the web UI.
 type SessionChannel string
+
+// SessionActivity Navigation state. Idle does not indicate a successful turn.
+type SessionActivity struct {
+	// Since When input started running or an unread result ended, in Unix milliseconds.
+	Since *int64 `json:"since,omitempty"`
+
+	// StalledAt When a running session becomes stalled if there is no new activity, in Unix milliseconds.
+	StalledAt *int64               `json:"stalledAt,omitempty"`
+	State     SessionActivityState `json:"state"`
+}
+
+// SessionActivityState defines model for SessionActivity.State.
+type SessionActivityState string
 
 // SessionEvent defines model for SessionEvent.
 type SessionEvent struct {

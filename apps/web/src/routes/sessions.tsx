@@ -2,7 +2,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { ChevronRight, MessageCircle, Clock3 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { Session } from "../api/generated/types.gen";
 import {
   getMainSessionOptions,
@@ -13,17 +13,20 @@ import {
 import { useNow } from "../lib/clock";
 import {
   activeSessionCount,
-  isStalled,
   parentName,
+  refreshRunningSessions,
   sessionBotId,
   sessionKind,
+  sessionState,
+  sessionStateName,
   sessionTime,
+  uniqueSessions,
 } from "../lib/sessions";
 import { refreshSessions } from "../lib/queries";
 import { Empty, FramedPage, Panel, Section } from "../components/page";
 import { Failure, Loading } from "../components/feedback";
 import { Button } from "../components/ui/button";
-import { Badge } from "../components/ui/badge";
+import { SessionStatusIcon } from "../components/session-status";
 import { Select } from "../components/form";
 
 export function SessionsPage() {
@@ -32,6 +35,7 @@ export function SessionsPage() {
 
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
+    refetchInterval: refreshRunningSessions,
     placeholderData: (previous) => previous,
   });
 
@@ -40,8 +44,14 @@ export function SessionsPage() {
   const [archivedOpen, setArchivedOpen] = useState(false);
   const name = settings.data?.bot.name ?? "dex";
   const everySession = sessions.data?.sessions ?? [];
-  const all = everySession.filter((session) => !session.archivedAt);
-  const list = all.filter((session) => kind === "All kinds" || sessionKind(session) === kind);
+  const now = useNow();
+
+  const all = uniqueSessions(
+    everySession.filter((s) => !s.archivedAt),
+    botId,
+  );
+
+  const list = all.filter((s) => kind === "All kinds" || sessionKind(s) === kind);
 
   return (
     <FramedPage
@@ -50,7 +60,7 @@ export function SessionsPage() {
     >
       <Section
         title="All sessions"
-        caption={all.length ? `${activeSessionCount(list)} active · newest first` : undefined}
+        caption={all.length ? `${activeSessionCount(list, botId, now)} active` : undefined}
         action={
           all.length ? (
             <Select
@@ -79,8 +89,9 @@ export function SessionsPage() {
             <ul>
               {list.map((session) => (
                 <SessionRow
-                  key={session.id}
+                  key={`${sessionBotId(session, botId)}:${session.id}`}
                   session={session}
+                  now={now}
                   parent={parentName(session, main.data?.id, everySession)}
                 />
               ))}
@@ -116,8 +127,9 @@ export function SessionsPage() {
                   .filter((session) => session.archivedAt)
                   .map((session) => (
                     <SessionRow
-                      key={session.id}
+                      key={`${sessionBotId(session, botId)}:${session.id}`}
                       session={session}
+                      now={now}
                       parent={parentName(session, main.data?.id, everySession)}
                     />
                   ))}
@@ -130,13 +142,10 @@ export function SessionsPage() {
   );
 }
 
-/** A busy row says Running, or Stalled when the session shows no sign of work. */
-function SessionRow({ session, parent }: { session: Session; parent?: string }) {
+function SessionRow({ session, parent, now }: { session: Session; parent?: string; now: number }) {
   const botId = useBotId();
   const kind = sessionKind(session);
-  const Icon = kind === "Session" ? MessageCircle : Clock3;
-  const now = useNow();
-  const stalled = isStalled(session, now);
+  const state = sessionState(session, now);
 
   const changeArchive = useMutation({
     ...(session.archivedAt ? unarchiveSessionMutation() : archiveSessionMutation()),
@@ -145,7 +154,7 @@ function SessionRow({ session, parent }: { session: Session; parent?: string }) 
 
   return (
     <li className="flex items-center gap-3 border-t border-border px-4 py-3.5 first:border-t-0">
-      <Icon size={16} className="mt-0.5 shrink-0 self-start text-muted-foreground" />
+      <SessionStatusIcon state={state} className="mt-0.5 self-start" />
       <Link
         to="/b/$botId/s/$sessionId"
         params={{ botId: sessionBotId(session, botId), sessionId: String(session.id) }}
@@ -155,21 +164,10 @@ function SessionRow({ session, parent }: { session: Session; parent?: string }) 
           {session.title || "New session"}
         </span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
-          {parent === undefined ? kind : `Started by ${parent}`} · {sessionTime(session.updatedAt)}
+          {sessionStateName[state]} · {parent === undefined ? kind : `Started by ${parent}`} ·{" "}
+          {sessionTime(session.updatedAt)}
         </span>
       </Link>
-      {session.busy && stalled ? (
-        <Badge variant="secondary" className="h-5 shrink-0 bg-orange-tint px-2 text-xs text-orange">
-          Stalled
-        </Badge>
-      ) : session.busy ? (
-        <span
-          role="img"
-          aria-label="Running"
-          title="Running"
-          className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
-        />
-      ) : null}
       {kind === "Session" ? (
         <Button
           variant="ghost"

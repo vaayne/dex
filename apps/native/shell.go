@@ -277,9 +277,19 @@ func (s *workspaceShell) chatWidthToggle(cx *core.Scope) core.Node {
 func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Node {
 	botID := r.botID
 	open := core.NewSignal(cx, false)
-	runningCount := core.NewMemo(cx, func() int {
-		return s.store.runningSpawnedCount(botID)
-	}).Get
+	summary := func(inner *core.Scope) (func() *core.SVG, func() core.Color, string) {
+		state, count := s.store.sessionSummary(botID)
+		if count == 0 {
+			return nil, nil, ""
+		}
+		icon, tint, label := sessionStatus(inner, state)
+		if state == api.SessionActivityStateRunning {
+			label = locales.RunningSessions(inner, strconv.Itoa(count))
+		} else {
+			label = strconv.Itoa(count) + " " + label
+		}
+		return icon, tint, label
+	}
 	colors := ui.ColorsOf(cx)
 	return base.Popover{
 		TestID:       "open-sessions",
@@ -290,8 +300,8 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 		Offset:       4,
 		Margin:       8,
 		LabelFunc: func() string {
-			if running := runningCount(); running > 0 {
-				return locales.RunningSessions(cx, strconv.Itoa(running))
+			if _, _, label := summary(cx); label != "" {
+				return locales.Sessions(cx) + ": " + label
 			}
 			return locales.Sessions(cx)
 		},
@@ -300,8 +310,7 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
 		},
 		Trigger: core.Dynamic(func(trigCx *core.Scope) core.Node {
-			if running := runningCount(); running > 0 {
-				label := locales.RunningSessions(trigCx, strconv.Itoa(running))
+			if icon, tint, label := summary(trigCx); label != "" {
 				return core.View{
 					Style: core.Style{
 						Direction:    core.Row,
@@ -313,16 +322,15 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 						BorderWidth:  1,
 					},
 					StyleFunc: func() core.Style {
-						accent := colors.Accent()
 						return core.Style{
-							Background:  ui.Alpha(accent, 0.12),
-							BorderColor: ui.Alpha(accent, 0.3),
-							Hover:       &core.Style{Background: ui.Alpha(accent, 0.18)},
+							Background:  ui.Alpha(colors.Text(), 0.06),
+							BorderColor: trigCx.Palette().Border,
+							Hover:       &core.Style{Background: ui.Alpha(colors.Text(), 0.10)},
 						}
 					},
 					Children: []core.Node{
-						core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}, StyleFunc: func() core.Style { return core.Style{Background: colors.Accent()} }},
-						core.Text{Content: label, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Accent)},
+						ui.Icon(icon, 14, tint),
+						core.Text{Content: label, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)},
 					},
 				}
 			}
@@ -353,21 +361,23 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 					}
 					return resp.Sessions, nil
 				})
-				rowButton := func(title, status string, dotColor func() core.Color, onPress func()) core.Node {
+				rowButton := func(title, status string, icon func() *core.SVG, tint func() core.Color, onPress func()) core.Node {
+					label := title
 					var trailing []core.Node
 					if status != "" {
+						label += ", " + status
 						trailing = append(trailing, core.Text{Content: status, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)})
 					}
 					trailing = append(trailing, ui.Icon(lucide.ChevronRight, 13, colors.Muted))
 					return base.Button{
-						Label:   title,
+						Label:   label,
 						OnPress: func(core.PressEvent) { open.Set(false); onPress() },
 						Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 						StyleFunc: func() core.Style {
 							return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(popCx, -2)}
 						},
 						Children: append([]core.Node{
-							core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: dotColor()} }},
+							ui.Icon(icon, 14, tint),
 							core.Text{Content: title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 						}, trailing...),
 					}
@@ -377,51 +387,27 @@ func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Nod
 					Style:  core.Style{Direction: core.Column},
 					Children: []core.Node{
 						core.Dynamic(func(inner *core.Scope) core.Node {
-							var stalled, running, idle []api.Session
+							now := s.store.now()
+							var recent []api.Session
 							if items := list.value.Get(); items != nil {
-								for _, item := range *items {
-									if item.ArchivedAt != nil || item.Main {
-										continue
-									}
-									switch {
-									case sessionStalled(item):
-										stalled = append(stalled, item)
-									case item.Busy:
-										running = append(running, item)
-									default:
-										idle = append(idle, item)
-									}
-								}
+								recent = navigationSessions(*items, botID, now, true)
 							}
-							recent := append(append(stalled, running...), idle...)
 							total := len(recent)
 							if len(recent) > 5 {
 								recent = recent[:5]
 							}
 							var rows []core.Node
 							if r.sessionID > 0 {
-								rows = append(rows, rowButton(locales.MainChat(inner), "", colors.Accent, func() {
+								rows = append(rows, rowButton(locales.MainChat(inner), "", lucide.MessageCircle, colors.Muted, func() {
 									s.open(nativeRoute{kind: routeChat, botID: botID})
 								}))
 							}
 							for _, item := range recent {
-								targetBot := botID
-								if item.BotId != nil {
-									targetBot = *item.BotId
-								}
+								targetBot := sessionOwner(item, botID)
 								sid := item.Id
 								title := cmp.Or(strings.TrimSpace(item.Title), "Session #"+strconv.FormatInt(sid, 10))
-								dot := colors.Muted
-								status := locales.Idle(inner)
-								switch {
-								case sessionStalled(item):
-									dot = func() core.Color { return inner.Palette().Warning }
-									status = locales.Stalled(inner)
-								case item.Busy:
-									dot = colors.Accent
-									status = locales.QuickAskWorking(inner)
-								}
-								rows = append(rows, rowButton(title, status, dot, func() {
+								icon, tint, status := sessionStatus(inner, sessionState(item, now))
+								rows = append(rows, rowButton(title, status, icon, tint, func() {
 									s.open(nativeRoute{kind: routeChat, botID: targetBot, sessionID: sid})
 								}))
 							}

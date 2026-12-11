@@ -55,6 +55,18 @@ func setNativeTestModel(t *testing.T, client *workspaceClient, model string) {
 	}
 }
 
+func TestUserCanOpenAnACPWaitFromTheWorkspaceStatus(t *testing.T) {
+	t.Parallel()
+	// Given an ACP interaction with no Question, when status is shown,
+	// then the badge counts it and the status opens the right session.
+	board := &api.BoardAttention{Sessions: []api.BoardAttentionSession{{
+		Id: 42, BotId: "coder", Title: "Task", State: api.BoardAttentionSessionStateAttention, Busy: true,
+	}}}
+	if got := workspaceStatusOf(board, nil); got.Attention != 1 || got.Route != "/b/coder/s/42" {
+		t.Fatalf("workspace status = %+v, want one item at /b/coder/s/42", got)
+	}
+}
+
 func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	// The widget test host is process-wide.
 	const token = "native-test-token"

@@ -362,10 +362,13 @@ test("status waits for Board attention and picks a safe Session or Board route",
     op: "status",
     working: 1,
     attention: 1,
-    title: "Check build",
-    route: "/b/side-bot/s/23",
+    title: "Review",
+    route: "/b/default",
   });
   expect(nativeStatus({ sessions: [question] }, 1)?.route).toBe("/b/default");
+  expect(nativeStatus({ sessions: [{ ...busy, state: "attention", busy: false }] }, 1)?.route).toBe(
+    "/b/side-bot/s/23",
+  );
   expect(nativeStatus({ sessions: [] }, 1)?.route).toBe("/board");
   expect(nativeStatus({ sessions: [{ ...busy, botId: ".." }] }, 0)?.route).toBe("/board");
   expect(nativeStatus({ sessions: [] }, 0)?.route).toBe("");

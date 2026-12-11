@@ -298,9 +298,14 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 }
 
 const listCurrentQuestions = `-- name: ListCurrentQuestions :many
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE bot_id = ? AND queued = 0 AND status IN ('open', 'answered')
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.queued, q.approval FROM questions q
+JOIN sessions c ON c.id = q.session_id
+LEFT JOIN sessions p ON p.id = c.parent_id
+WHERE (q.bot_id = ?1 OR p.bot_id = ?1)
+  AND q.queued = 0 AND q.status IN ('open', 'answered')
 `
 
+// Match the Bot and cross-Bot children in ListSessionSummaries.
 func (q *Queries) ListCurrentQuestions(ctx context.Context, botID string) ([]Question, error) {
 	rows, err := q.db.QueryContext(ctx, listCurrentQuestions, botID)
 	if err != nil {
