@@ -68,7 +68,7 @@ func FilterUnattendedWake(ctx context.Context, q *sqlc.Queries, wake sqlc.Submis
 			return false
 		}
 		id, ok := eligible[item.TaskKey]
-		return !ok || len(holders[id]) != 0
+		return !ok || holders[id].Held()
 	})
 	return payload, len(payload.Items) != before, nil
 }

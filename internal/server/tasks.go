@@ -38,7 +38,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if err != nil {
 		return nil, taskError(err)
 	}
-	return api.CreateTask201JSONResponse(taskSummary(tasksvc.Summary{Task: row, Handoff: tasksvc.HandoffState(row.Status, nil)})), nil
+	return api.CreateTask201JSONResponse(taskSummary(tasksvc.Summary{Task: row, Handoff: tasksvc.Attention{}.Handoff(row.Status)})), nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {

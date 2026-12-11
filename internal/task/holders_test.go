@@ -3,6 +3,7 @@ package task_test
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -47,10 +48,76 @@ func TestUserTaskHolderFollowsOnlyDirectChildResults(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := holders[task.ID]
-			if tc.want && (len(got) != 1 || got[0].Kind != "session_result" || got[0].SessionID != 1 || !got[0].Queued) || !tc.want && len(got) != 0 {
-				t.Fatalf("holder from the result = %+v; want a queued result holder: %v", got, tc.want)
+			if want := (tasksvc.Attention{Queued: tc.want}); got != want {
+				t.Fatalf("attention from the result = %+v; want %+v", got, want)
 			}
 		})
+	}
+}
+
+func TestUserTaskHandoffSummarizesHolders(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		given func(t *testing.T, conn *sql.DB, q *sqlc.Queries, svc *tasksvc.Service, task sqlc.Task)
+		want  tasksvc.Attention
+		state string
+	}{
+		{"no holder", func(*testing.T, *sql.DB, *sqlc.Queries, *tasksvc.Service, sqlc.Task) {}, tasksvc.Attention{}, "unattended"},
+		{"queued input", func(t *testing.T, conn *sql.DB, q *sqlc.Queries, _ *tasksvc.Service, task sqlc.Task) {
+			storeTaskInput(t, conn, q, task, "queued", false)
+		}, tasksvc.Attention{Queued: true}, "queued"},
+		{"admitted input", func(t *testing.T, conn *sql.DB, q *sqlc.Queries, _ *tasksvc.Service, task sqlc.Task) {
+			storeTaskInput(t, conn, q, task, "running", true)
+			storeTaskInput(t, conn, q, task, "next", false)
+		}, tasksvc.Attention{Active: true, Queued: true}, "active"},
+		{"two blockers", func(t *testing.T, _ *sql.DB, q *sqlc.Queries, svc *tasksvc.Service, task sqlc.Task) {
+			for _, title := range []string{"Build", "Verify"} {
+				upstream := createBoardTestTask(t, svc, title, "ready", "")
+				if _, err := q.InsertTaskDependency(t.Context(), sqlc.InsertTaskDependencyParams{TaskID: task.ID, DependsOnTaskID: upstream.ID, CreatedAt: 1}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, tasksvc.Attention{Active: true, Blockers: 2}, "active"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given an in-progress Task with the case's holders.
+			conn, q, svc := openBoardTest(t)
+			task := createBoardTestTask(t, svc, "Review", "in_progress", "")
+			tc.given(t, conn, q, svc, task)
+
+			// When reading its holders and its Board summary.
+			holders, err := tasksvc.Holders(t.Context(), q, []sqlc.Task{task})
+			if err != nil {
+				t.Fatal(err)
+			}
+			list, err := svc.ListTasks(t.Context(), tasksvc.Filter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Then the Board shows the same state and blocker count as the summary.
+			got := holders[task.ID]
+			if got != tc.want || got.Handoff(task.Status) != tc.state {
+				t.Fatalf("attention = %+v (%s); want %+v (%s)", got, got.Handoff(task.Status), tc.want, tc.state)
+			}
+			i := slices.IndexFunc(list, func(row tasksvc.Summary) bool { return row.Task.ID == task.ID })
+			if i < 0 || list[i].Handoff != tc.state || list[i].BlockerCount != tc.want.Blockers {
+				t.Fatalf("Board rows = %+v; want %s with handoff %q and %d blockers", list, task.ID, tc.state, tc.want.Blockers)
+			}
+		})
+	}
+}
+
+func storeTaskInput(t *testing.T, conn *sql.DB, q *sqlc.Queries, task sqlc.Task, id string, admitted bool) {
+	t.Helper()
+	storeHandoffInput(t, conn, id, 1, "message", "web", "user", "pending", "", `work`, 1)
+	if admitted {
+		boardExec(t, conn, `UPDATE submissions SET admitted_at = 1 WHERE id = ?`, id)
+	}
+	if err := q.AssociateTaskInput(t.Context(), sqlc.AssociateTaskInputParams{SubmissionID: id, TaskID: task.ID}); err != nil {
+		t.Fatal(err)
 	}
 }
 

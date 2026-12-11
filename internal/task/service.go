@@ -149,7 +149,7 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 		if err != nil {
 			return Detail{}, err
 		}
-		out.Handoff = HandoffState(task.Status, holders[task.ID])
+		out.Handoff = holders[task.ID].Handoff(task.Status)
 	}
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
 	if err != nil {

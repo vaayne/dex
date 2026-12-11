@@ -11,12 +11,31 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-// Holder keeps a Task attended. Queued is true only for a pending input that
-// has not been admitted. SessionID is zero for holders without a Session.
-type Holder struct {
-	Kind      string
-	SessionID int64
-	Queued    bool
+// Attention summarizes what keeps an in-progress Task attended. Active is
+// true for admitted or running work, an external run, or a blocker. Queued is
+// true for a pending input that has not been admitted. Blockers reuses
+// ComputeBlockers.
+type Attention struct {
+	Active   bool
+	Queued   bool
+	Blockers int
+}
+
+// Held reports whether any work or blocker keeps the Task attended.
+func (a Attention) Held() bool { return a.Active || a.Queued }
+
+// Handoff classifies an in-progress Task. Other lifecycle states do not expose
+// a handoff.
+func (a Attention) Handoff(status string) string {
+	switch {
+	case status != StatusInProgress:
+		return ""
+	case a.Active:
+		return "active"
+	case a.Queued:
+		return "queued"
+	}
+	return "unattended"
 }
 
 // tasksOfInput derives attribution without extending Task tool permissions.
@@ -169,43 +188,44 @@ func resultSourceTurn(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission)
 	return turn, nil
 }
 
-// Holders computes the live holders of the requested Tasks in the given read
-// snapshot. No Task input or Session links are written by attribution.
-func Holders(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task) (map[string][]Holder, error) {
+// Holders summarizes the live holders of the requested Tasks in the given
+// read snapshot. No Task input or Session links are written by attribution.
+func Holders(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task) (map[string]Attention, error) {
 	return holdersExcept(ctx, q, tasks, "")
 }
 
-func holdersExcept(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task, excludedInput string) (map[string][]Holder, error) {
-	out := make(map[string][]Holder, len(tasks))
+func holdersExcept(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task, excludedInput string) (map[string]Attention, error) {
+	out := make(map[string]Attention, len(tasks))
 	if len(tasks) == 0 {
 		return out, nil
 	}
 	for _, task := range tasks {
-		out[task.ID] = nil
 		blockers, err := ComputeBlockers(ctx, q, task)
 		if err != nil {
 			return nil, err
-		}
-		for _, blocker := range blockers {
-			out[task.ID] = append(out[task.ID], Holder{Kind: blocker.Kind})
 		}
 		runs, err := q.CountTaskHolderExternalRuns(ctx, task.ID)
 		if err != nil {
 			return nil, err
 		}
-		for range runs {
-			out[task.ID] = append(out[task.ID], Holder{Kind: "external"})
-		}
+		out[task.ID] = Attention{Active: len(blockers) > 0 || runs > 0, Blockers: len(blockers)}
 	}
-	add := func(holder Holder, sources ...string) error {
+	mark := func(queued bool, sources ...string) error {
 		ids, err := tasksOfInput(ctx, q, sources...)
 		if err != nil {
 			return err
 		}
 		for id := range ids {
-			if prior, ok := out[id]; ok {
-				out[id] = append(prior, holder)
+			a, ok := out[id]
+			if !ok {
+				continue
 			}
+			if queued {
+				a.Queued = true
+			} else {
+				a.Active = true
+			}
+			out[id] = a
 		}
 		return nil
 	}
@@ -217,11 +237,7 @@ func holdersExcept(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task, excl
 		if sub.ID == excludedInput {
 			continue
 		}
-		kind := sub.Kind
-		if sub.ParentRequestID.Valid {
-			kind = "child_turn"
-		}
-		if err := add(Holder{Kind: kind, SessionID: sub.SessionID, Queued: !sub.AdmittedAt.Valid}, sub.ID); err != nil {
+		if err := mark(!sub.AdmittedAt.Valid, sub.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -230,7 +246,7 @@ func holdersExcept(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task, excl
 		return nil, err
 	}
 	for _, p := range processes {
-		if err := add(Holder{Kind: "process", SessionID: p.SessionID}, p.SourceRequestID); err != nil {
+		if err := mark(false, p.SourceRequestID); err != nil {
 			return nil, err
 		}
 	}
@@ -239,7 +255,7 @@ func holdersExcept(ctx context.Context, q *sqlc.Queries, tasks []sqlc.Task, excl
 		return nil, err
 	}
 	for _, m := range monitors {
-		if err := add(Holder{Kind: "monitor", SessionID: m.SessionID}, m.SourceSubmissionID, m.RootRequestID); err != nil {
+		if err := mark(false, m.SourceSubmissionID, m.RootRequestID); err != nil {
 			return nil, err
 		}
 	}
@@ -318,7 +334,7 @@ func (l *Ledger) NudgeUnattended(ctx context.Context, now int64, ownerOrigin fun
 		return err
 	}
 	for _, task := range tasks {
-		if len(holders[task.ID]) != 0 {
+		if holders[task.ID].Held() {
 			continue
 		}
 		rearmed, err := taskRearmed(ctx, q, task.ID, ownerOrigin)

@@ -81,26 +81,9 @@ func NewSummary(task sqlc.Task, blockerCount int, sessions []sqlc.ListTaskSessio
 	return out
 }
 
-// HandoffState classifies an in-progress Task from its live holders.
-// Other lifecycle states do not expose a handoff.
-func HandoffState(status string, holders []Holder) string {
-	if status != StatusInProgress {
-		return ""
-	}
-	for _, holder := range holders {
-		if !holder.Queued {
-			return "active"
-		}
-	}
-	if len(holders) > 0 {
-		return "queued"
-	}
-	return "unattended"
-}
-
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
 	if task.Status != StatusInProgress {
-		return summarizeTask(ctx, q, task, nil)
+		return summarizeTask(ctx, q, task, Attention{})
 	}
 	holders, err := Holders(ctx, q, []sqlc.Task{task})
 	if err != nil {
@@ -109,16 +92,11 @@ func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summ
 	return summarizeTask(ctx, q, task, holders[task.ID])
 }
 
-func summarizeTask(ctx context.Context, q *sqlc.Queries, task sqlc.Task, holders []Holder) (Summary, error) {
-	count := 0
-	if task.Status == StatusInProgress {
-		for _, holder := range holders {
-			switch holder.Kind {
-			case "dependency", "wait", "question":
-				count++
-			}
-		}
-	} else {
+// summarizeTask reuses the blocker count in attention for an in-progress Task,
+// which Holders already computed.
+func summarizeTask(ctx context.Context, q *sqlc.Queries, task sqlc.Task, attention Attention) (Summary, error) {
+	count := attention.Blockers
+	if task.Status != StatusInProgress {
 		blockers, err := ComputeBlockers(ctx, q, task)
 		if err != nil {
 			return Summary{}, err
@@ -127,7 +105,7 @@ func summarizeTask(ctx context.Context, q *sqlc.Queries, task sqlc.Task, holders
 	}
 	sessions, err := q.ListTaskSessions(ctx, task.ID)
 	out := NewSummary(task, count, sessions)
-	out.Handoff = HandoffState(task.Status, holders)
+	out.Handoff = attention.Handoff(task.Status)
 	return out, err
 }
 
