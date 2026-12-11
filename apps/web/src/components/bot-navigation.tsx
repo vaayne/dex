@@ -27,7 +27,7 @@ import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { isStalled, sessionBotId } from "../lib/sessions";
 import { cn } from "../lib/utils";
-import { ArtifactIcon } from "../routes/artifacts";
+import { ArtifactIcon } from "./artifact-icon";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 

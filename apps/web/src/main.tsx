@@ -5,6 +5,8 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
+  type RouteComponent,
   RouterProvider,
   redirect,
   notFound,
@@ -14,22 +16,12 @@ import { errorText, queryClient } from "./lib/queries";
 import { BoardResultPage } from "./components/board-results";
 import { BoardPage } from "./routes/board";
 import { BotsPage } from "./routes/bots";
-import { IntegrationsPage, type DirectorySection, type IntegrationsSearch } from "./routes/integrations";
-import { TaskDetailPage } from "./routes/task-detail";
+import type { DirectorySection, IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
 import { SessionPage } from "./routes/session";
-import { ArtifactsPage } from "./routes/artifacts";
-import { AutomationPage, AutomationsPage } from "./routes/automations";
 import { SessionsPage } from "./routes/sessions";
-import { BotPage } from "./routes/bot";
-import { GeneralSettingsPage } from "./routes/general-settings";
-import { SettingsIndexPage } from "./routes/settings-index";
-import { ProvidersPage } from "./routes/providers";
-import { ChannelPage } from "./routes/channels";
-import { BotIntegrationsPage, BotSecretsPage, type IntegrationSection } from "./routes/skills";
-import { RunnersPage, SharedSecretsPage } from "./routes/runners";
-import { AboutPage } from "./routes/about";
+import type { IntegrationSection } from "./routes/skills";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
@@ -40,6 +32,27 @@ import { SignIn } from "./components/sign-in";
 import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
 import { isEmbeddedNativeWeb, supportsNativeMobileTabs } from "./lib/native-host";
 import "./styles.css";
+
+const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
+const TaskDetailPage = lazyRouteComponent(() => import("./routes/task-detail"), "TaskDetailPage");
+const ArtifactsPage = lazyRouteComponent(() => import("./routes/artifacts"), "ArtifactsPage");
+const AutomationPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationPage");
+const AutomationsPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationsPage");
+const BotPage = lazyRouteComponent(() => import("./routes/bot"), "BotPage");
+
+const GeneralSettingsPage = lazyRouteComponent(
+  () => import("./routes/general-settings"),
+  "GeneralSettingsPage",
+);
+
+const SettingsIndexPage = lazyRouteComponent(() => import("./routes/settings-index"), "SettingsIndexPage");
+const ProvidersPage = lazyRouteComponent(() => import("./routes/providers"), "ProvidersPage");
+const ChannelPage = lazyRouteComponent(() => import("./routes/channels"), "ChannelPage");
+const BotIntegrationsPage = lazyRouteComponent(() => import("./routes/skills"), "BotIntegrationsPage");
+const BotSecretsPage = lazyRouteComponent(() => import("./routes/skills"), "BotSecretsPage");
+const RunnersPage = lazyRouteComponent(() => import("./routes/runners"), "RunnersPage");
+const SharedSecretsPage = lazyRouteComponent(() => import("./routes/runners"), "SharedSecretsPage");
+const AboutPage = lazyRouteComponent(() => import("./routes/about"), "AboutPage");
 
 function Missing({ title, description }: { title: string; description: string }) {
   return (
@@ -80,10 +93,10 @@ function SessionRoute() {
   );
 }
 
-const page = <P extends string>(path: P, component: () => React.ReactNode) =>
+const page = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => root, path, component });
 
-const botPage = <P extends string>(path: P, component: () => React.ReactNode) =>
+const botPage = <P extends string>(path: P, component: RouteComponent) =>
   createRoute({ getParentRoute: () => botPages, path, component });
 
 const botSettings = botPage("/bot", BotPage);
