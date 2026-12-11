@@ -44,7 +44,7 @@ Dex embeds one read-only [Dex skill](../../internal/engine/builtin/dex/SKILL.md)
 in the binary. `skill_list` lists it under the `builtin` scope. Read its index
 with `skill_read` at `builtin/dex/SKILL.md`. When the workflow and reader are
 available, the prompt shows the reference's introduction and its exact
-`builtin/dex/refs/<topic>.md` path. These are tool paths, not disk paths. A project or managed skill named `dex`
+`builtin/dex/references/<topic>.md` path. These are tool paths, not disk paths. A project or managed skill named `dex`
 keeps its own path and cannot replace the embedded files. Dex does not install,
 sync, or commit built-in files. The same paths work through ACP `call_tool`
 when the Dex bridge exposes `skill_read`.
@@ -53,17 +53,22 @@ When you edit a built-in reference, put a short prose paragraph after its H1,
 before the first section. Say when to consult the reference, which action it
 must precede, and what similar work does not need it. Dex joins the paragraph's
 physical lines and appends the `skill_read` path. It does not show the rest of
-the reference. Keep the path list in `SKILL.md` in sync with `refs/`; the
+the reference. Keep the path list in `SKILL.md` in sync with `references/`; the
 embedded skill test checks both sets.
 
+Built-in skills use the [Agent Skills directory layout](https://agentskills.io/specification).
 To add another built-in skill, add `internal/engine/builtin/<name>/SKILL.md`
-and any Markdown files under its `refs/` directory. Give the index standard
-skill front matter and list the relative paths users can read. Rebuild Dex.
-`skill_list` enumerates the embedded indexes, and `skill_read` opens files at
-`builtin/<name>/<file>`. No Go registration or installation is needed. The
-listed scope and exact path distinguish built-in and managed skills with the
-same name. Built-ins do not take part in project or managed skill precedence.
-Only the Dex workflow sections add automatic reference introductions.
+with standard skill front matter. No other file is required. Put optional
+reference documents in `references/` and link them from the index. Other text
+resources can use their own relative paths. Dex embeds the directory tree at
+build time; it serves only UTF-8 text, not executable or rendered assets.
+
+`skill_list` enumerates top-level embedded indexes, and `skill_read` opens
+files under the indexed directory at `builtin/<name>/<file>`. No Go
+registration, extraction, or Runner sync is needed. The listed scope and
+exact path distinguish built-in and managed skills with the same name.
+Built-ins do not take part in project or managed skill precedence. Only the
+Dex workflow sections add automatic reference introductions.
 
 `GET /api/integrations` reads only `<data dir>/.agents/skills` on the control host.
 It reports duplicate names and import warnings in `errors`. It does not open a

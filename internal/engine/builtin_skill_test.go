@@ -20,19 +20,19 @@ func TestUserFindsEveryEmbeddedDexReferenceInTheIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs, err := fs.Glob(builtinFiles, builtinDexRoot+"refs/*.md")
+	refs, err := fs.Glob(builtinFiles, builtinDexRoot+"references/*.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// When the user reads the index, it lists each reference exactly once.
 	var links []string
 	for line := range strings.SplitSeq(string(index), "\n") {
-		if rel, ok := strings.CutPrefix(line, "- `refs/"); ok {
+		if rel, ok := strings.CutPrefix(line, "- `references/"); ok {
 			name, ok := strings.CutSuffix(rel, "`")
 			if !ok {
 				t.Fatalf("malformed reference index entry: %q", line)
 			}
-			links = append(links, builtinDexRoot+"refs/"+name)
+			links = append(links, builtinDexRoot+"references/"+name)
 		}
 	}
 	slices.Sort(links)
@@ -70,13 +70,17 @@ func TestUserSeesOnlyTheReferenceIntroduction(t *testing.T) {
 func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T) {
 	t.Parallel()
 	// Given two embedded skills and a second name also in managed and project skills.
-	const refPath = "builtin/quickstart/refs/note.md"
+	const refPath = "builtin/quickstart/references/note.md"
 	const refText = "This built-in reference has no Dex rules.\n"
+	const indexOnly = "builtin/standalone/SKILL.md"
+	const indexText = "---\ndescription: Index-only fixture\n---\n"
 	store := builtinSkillStore{files: fstest.MapFS{
-		"builtin/dex/SKILL.md":        {Data: []byte("---\ndescription: Dex fixture\n---\n")},
-		"builtin/quickstart/SKILL.md": {Data: []byte("---\ndescription: Quickstart fixture\n---\n")},
-		refPath:                       {Data: []byte(refText)},
-		"builtin/orphan/refs/note.md": {Data: []byte("Not a listed skill\n")},
+		"builtin/dex/SKILL.md":              {Data: []byte("---\ndescription: Dex fixture\n---\n")},
+		"builtin/quickstart/SKILL.md":       {Data: []byte("---\ndescription: Quickstart fixture\n---\n")},
+		refPath:                             {Data: []byte(refText)},
+		indexOnly:                           {Data: []byte(indexText)},
+		"builtin/quickstart/assets/binary":  {Data: []byte{0, 255}},
+		"builtin/orphan/references/note.md": {Data: []byte("Not a listed skill\n")},
 	}}
 	a, _, _ := extensionFixture(t)
 	for _, level := range a.levels {
@@ -110,7 +114,7 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 	if err := json.Unmarshal([]byte(ai.ContentText(out.Output)), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"builtin/dex/SKILL.md", "builtin/quickstart/SKILL.md", "dex", "agent"}
+	want := []string{"builtin/dex/SKILL.md", "builtin/quickstart/SKILL.md", indexOnly, "dex", "agent"}
 	var got []string
 	for _, skill := range catalog.Skills {
 		if skill.Scope == builtinSkillScope {
@@ -139,6 +143,10 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 
 	// Then both registered read adapters return the same embedded bytes.
 	read := tool("skill_read")
+	standalone, err := read.Execute(ctx, map[string]any{"path": indexOnly}, nil)
+	if err != nil || ai.ContentText(standalone.Output) != indexText {
+		t.Fatalf("index-only skill_read = %q, %v", ai.ContentText(standalone.Output), err)
+	}
 	args := map[string]any{"path": refPath}
 	native, err := read.Execute(ctx, args, nil)
 	if err != nil || ai.ContentText(native.Output) != refText {
@@ -155,15 +163,36 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 	if err != nil || !strings.Contains(ai.ContentText(managed.Output), "agent fixture") {
 		t.Fatalf("same-name managed skill_read = %q, %v", ai.ContentText(managed.Output), err)
 	}
-	extensionFile(t, filepath.Join(a.stores["agent"].repo.Dir, "quickstart", "refs", "extra.md"), "Managed content only\n")
-	for _, path := range []string{"builtin/orphan/refs/note.md", "builtin/quickstart/refs/extra.md"} {
+	extensionFile(t, filepath.Join(a.stores["agent"].repo.Dir, "quickstart", "references", "extra.md"), "Managed content only\n")
+	for _, path := range []string{
+		"builtin/orphan/references/note.md", "builtin/quickstart/references/extra.md",
+		"builtin/quickstart/../standalone/SKILL.md", "builtin/quickstart/assets/binary",
+	} {
 		if _, err := read.Execute(ctx, map[string]any{"path": path}, nil); err == nil {
-			t.Errorf("skill_read accepted a missing or unlisted embedded file: %s", path)
+			t.Errorf("skill_read accepted an invalid embedded file: %s", path)
 		}
 	}
 	for _, name := range []string{"skill_write", "skill_edit", "skill_delete"} {
 		if _, err := tool(name).Execute(ctx, args, nil); err == nil || !strings.Contains(err.Error(), "read-only") {
 			t.Errorf("%s did not reject an embedded path: %v", name, err)
 		}
+	}
+}
+
+func TestUserReadsACompiledBuiltinExampleOutsideReferences(t *testing.T) {
+	t.Parallel()
+	// Given a text resource in the production embedded filesystem, outside the
+	// documentation directory, read it through the built-in skill store.
+	result, err := builtinSkills.read(map[string]any{"path": builtinDexRoot + "examples/pause-automation.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Then it is text with an existing automation ID and only the enabled setting.
+	var args map[string]any
+	if err := json.Unmarshal([]byte(ai.ContentText(result.Output)), &args); err != nil {
+		t.Fatal(err)
+	}
+	if len(args) != 2 || args["id"] != "existing-automation-id" || args["enabled"] != false {
+		t.Fatalf("unexpected pause example: %v", args)
 	}
 }

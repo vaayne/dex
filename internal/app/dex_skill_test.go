@@ -17,7 +17,7 @@ import (
 	"github.com/recally-io/dex/internal/app"
 )
 
-const memoryRef = "builtin/dex/refs/memory.md"
+const memoryRef = "builtin/dex/references/memory.md"
 
 func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 	t.Parallel()
@@ -69,6 +69,9 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 // of the introductions. The shipped files use blank lines between blocks.
 func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, genui, reader, logExamples bool) {
 	t.Helper()
+	if strings.Contains(prompt, "builtin/dex/refs/") {
+		t.Error("prompt contains the old built-in reference path")
+	}
 	for _, topic := range []struct {
 		name    string
 		visible bool
@@ -76,7 +79,7 @@ func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, 
 		{"memory", reader}, {"extensions", reader}, {"session", reader},
 		{"task", reader && task}, {"automation", reader && automation}, {"genui", reader && genui},
 	} {
-		path := "builtin/dex/refs/" + topic.name + ".md"
+		path := "builtin/dex/references/" + topic.name + ".md"
 		body, err := os.ReadFile(filepath.Join("..", "engine", path))
 		if err != nil {
 			t.Fatal(err)
@@ -211,12 +214,14 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 	}
 	index := requireAcpToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/SKILL.md"})
 	for _, topic := range []string{"memory", "extensions", "session", "task", "automation", "genui"} {
-		if !strings.Contains(index, "refs/"+topic+".md") {
+		if !strings.Contains(index, "references/"+topic+".md") {
 			t.Errorf("skill index does not link %s", topic)
 		}
 	}
-	if res := callAcpTool(t, client, "skill_read", map[string]any{"path": "builtin/dex/../../go.mod"}); !res.IsError {
-		t.Error("skill_read accepted traversal outside the built-in skill")
+	for _, path := range []string{"builtin/dex/../../go.mod", "builtin/dex/refs/memory.md"} {
+		if res := callAcpTool(t, client, "skill_read", map[string]any{"path": path}); !res.IsError {
+			t.Errorf("skill_read accepted a traversal or the old reference path: %s", path)
+		}
 	}
 	read := requireAcpToolText(t, client, "skill_read", map[string]any{"path": memoryRef})
 	t.Logf("ACP reference response content: %d bytes (without JSON-RPC framing)", len(read))

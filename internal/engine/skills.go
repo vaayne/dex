@@ -301,7 +301,7 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments, bu
 	props := maps.Clone(properties)
 	props["mode"] = map[string]any{"type": "string", "pattern": "^0?[0-7]{3}$", "description": "Optional octal mode, for example 0755 for an executable script."}
 	write.Parameters["properties"] = props
-	read := a.wrapSkillFileTool(builtins, tools.CreateReadTool(nil), "skill_read", "Read a managed skill at <dex|agent>/<name>/<file> or a read-only built-in skill file at builtin/<name>/<file>.")
+	read := a.wrapSkillFileTool(builtins, tools.CreateReadTool(nil), "skill_read", "Read a managed skill at <dex|agent>/<name>/<file> or a read-only built-in text file at builtin/<name>/<file>.")
 	write = a.wrapSkillFileTool(builtins, write, "skill_write", "Write a control-host skill file and sync it to this environment. Use <dex|agent>/<name>/<file>.")
 	edit := a.wrapSkillFileTool(builtins, tools.CreateEditTool(), "skill_edit", "Edit a control-host skill file with exact oldText replacements and sync it to this environment.")
 	remove := a.wrapSkillFileTool(builtins, nil, "skill_delete", "Delete <dex|agent>/<name>/<file> or a whole skill at <dex|agent>/<name>.")

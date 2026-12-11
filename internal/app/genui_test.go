@@ -51,7 +51,7 @@ func TestChannelTurnKeepsToolPrefixStableAndAddsChannelGuidance(t *testing.T) {
 	// And the system prompt genui section stays identical across Web and Channel turns as well.
 	d.setModel(t, "section")
 	d.send(t, main, "genui")
-	w.until(t, "web section reply", answeredWith("builtin/dex/refs/genui.md"))
+	w.until(t, "web section reply", answeredWith("builtin/dex/references/genui.md"))
 	webSection := w.tr.items[len(w.tr.items)-1].Text
 	beforeTGSection := len(w.tr.items)
 	f.message(2, 42, 7, "genui")

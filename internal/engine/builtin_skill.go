@@ -1,17 +1,19 @@
 package engine
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
 	"io/fs"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/tools"
 )
 
-//go:embed builtin/*/SKILL.md builtin/*/refs/*.md
+//go:embed builtin
 var builtinFiles embed.FS
 
 const builtinSkillScope = "builtin"
@@ -46,7 +48,14 @@ func (b builtinSkillStore) readFile(file string) ([]byte, error) {
 	if err != nil || !index.Mode().IsRegular() {
 		return nil, fmt.Errorf("unknown built-in skill %q", name)
 	}
-	return fs.ReadFile(b.files, file)
+	body, err := fs.ReadFile(b.files, file)
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
+		return nil, fmt.Errorf("built-in skill files must be UTF-8 text: %q", file)
+	}
+	return body, nil
 }
 
 func (b builtinSkillStore) read(raw any) (durable.ToolExecutionResult, error) {

@@ -16,7 +16,7 @@ func DexSkillHint(input durable.PromptInput, topic string) string {
 	if !slices.ContainsFunc(input.Agent.Tools, func(t *durable.ToolRegistration) bool { return t.Name == "skill_read" }) {
 		return ""
 	}
-	ref := builtinDexRoot + "refs/" + topic + ".md"
+	ref := builtinDexRoot + "references/" + topic + ".md"
 	doc, err := builtinSkills.readFile(ref)
 	if err != nil {
 		return ""

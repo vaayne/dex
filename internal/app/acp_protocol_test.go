@@ -95,7 +95,7 @@ func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
 			}
 			if tc.native && first != "hello" || !tc.native && (!strings.HasPrefix(first, "[Bot Instructions]\n") || !strings.Contains(first, "Keep each reply short.")) ||
 				strings.Contains(first, "Dex MCP server") != tc.tools || strings.Contains(first, "You are the main bot loop") != tc.tools ||
-				!tc.native && strings.Contains(first, "builtin/dex/refs/") != tc.tools {
+				!tc.native && strings.Contains(first, "builtin/dex/references/") != tc.tools {
 				t.Fatalf("unexpected first prompt: %q", first)
 			}
 			if b := readAcpBinding(t, d, id); b.InstructionsHash == "" {
@@ -164,7 +164,7 @@ func TestUserAntigravityAppendsAndClearsInstructionsInTheSameAcpSession(t *testi
 			d.watch(t, id).until(t, "first answer", answered("new: first"))
 			d.waitSettled(t, id)
 			first := read("new")
-			if !strings.Contains(first, marker) || !strings.Contains(first, "builtin/dex/refs/memory.md") {
+			if !strings.Contains(first, marker) || !strings.Contains(first, "builtin/dex/references/memory.md") {
 				t.Fatal("session/new did not append the Bot instructions and granted tool guidance")
 			}
 			prior := readAcpBinding(t, d, id)
@@ -174,7 +174,7 @@ func TestUserAntigravityAppendsAndClearsInstructionsInTheSameAcpSession(t *testi
 			d.waitSettled(t, id)
 			// The fixture names its setup capture by phase for both resume methods.
 			updated := read("resume")
-			if strings.Contains(updated, marker) || !strings.Contains(updated, "builtin/dex/refs/memory.md") {
+			if strings.Contains(updated, marker) || !strings.Contains(updated, "builtin/dex/references/memory.md") {
 				t.Fatalf("session/%s did not deliver the new assembled prompt", method)
 			}
 			binding := readAcpBinding(t, d, id)

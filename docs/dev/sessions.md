@@ -435,7 +435,7 @@ The catalog includes these platform tools when the native selection permits them
 - Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
   Managed reads use the same text check as Memory. Managed skill lists, writes,
   edits, and deletions sync to the Runner pinned to the CLI before the tool
-  returns. Reads under `builtin/dex/` return embedded text without Runner file
+  returns. Reads under `builtin/<name>/` return embedded text without Runner file
   access.
   Dex commits changes to the Memory and Skill repositories in Git when the
   turn settles.
