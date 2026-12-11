@@ -127,12 +127,15 @@ through a port forward or any other listener.
 
    ```caddyfile
    dex.example.net {
+       @webText path /assets/*.js /assets/*.css
+       encode @webText zstd gzip
        reverse_proxy 127.0.0.1:8787 {
            header_down Set-Cookie "^(dex_session=.*)$" "$1; Secure"
        }
    }
    ```
 
+   The `encode` rule compresses scripts and styles, not API event streams.
    The proxy adds `Secure` only to the Dex sign-in cookie. Dex already sets
    `HttpOnly` and `SameSite=Strict`. Dex does not use `X-Forwarded-Proto` to set
    the cookie. Keep the original `Host` header and do not log authorization

@@ -71,7 +71,15 @@ function outboxBadgeVariant(
   }
 }
 
-export function SessionActivity({ sessionId, writable }: { sessionId: number; writable: boolean }) {
+export function SessionActivity({
+  sessionId,
+  writable,
+  visible = true,
+}: {
+  sessionId: number;
+  writable: boolean;
+  visible?: boolean;
+}) {
   const botId = useBotId();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -79,12 +87,14 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
 
   const monitorsQuery = useQuery({
     ...listSessionMonitorsOptions({ path: { botId, sessionId } }),
-    refetchInterval: open ? 5000 : 30000,
+    enabled: visible,
+    refetchInterval: visible ? (open ? 5000 : 30000) : false,
   });
 
   const outboxQuery = useQuery({
     ...listSessionOutboxOptions({ path: { botId, sessionId } }),
-    refetchInterval: open ? 5000 : 30000,
+    enabled: visible,
+    refetchInterval: visible ? (open ? 5000 : 30000) : false,
   });
 
   const cancel = useMutation({
@@ -119,7 +129,7 @@ export function SessionActivity({ sessionId, writable }: { sessionId: number; wr
           <Button
             variant="ghost"
             size="sm"
-            className="shrink-0 gap-1.5 px-1.5 text-muted-foreground hover:text-foreground pointer-coarse:size-11 max-sm:pointer-coarse:gap-0.5 max-sm:pointer-coarse:px-0.5 sm:pointer-coarse:w-auto"
+            className="shrink-0 gap-1.5 px-1.5 text-muted-foreground hover:text-foreground max-sm:size-11 max-sm:gap-0.5 max-sm:px-0.5 pointer-coarse:h-11"
             aria-label="Session activity"
             title="Scheduled Monitors and Outbox delivery"
           >

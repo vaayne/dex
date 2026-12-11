@@ -301,3 +301,52 @@ test("keeps a finished Session in the sidebar until the Owner opens or dismisses
   await expect(dismissedRow).toHaveCount(0, { timeout: 15_000 });
   await expect(browser).toHaveURL(`/b/${bot.id}/s/${opened.id}`);
 });
+
+test("returns keyboard focus to search after Escape", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const search = screen.getByRole("button", "Search bots and sessions");
+  await search.click();
+  await expect(screen.getByRole("dialog", "Search bots and sessions")).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect
+    .poll(() => browser.evaluate(() => document.activeElement?.getAttribute("aria-label")))
+    .toBe("Search bots and sessions");
+});
+
+test("opens automation settings directly without opening the main chat", async ({ app, browser, screen }) => {
+  await app.open("/b/default/automations");
+  await expect(screen.getByRole("heading", "Automations", { exact: true })).toBeVisible();
+  await expect
+    .poll(() => browser.evaluate(() => document.querySelectorAll("[inert] [data-chat-width]").length))
+    .toBe(0);
+});
+
+test("limits the recent picker without hiding older matches", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await browser.route("**/api/bots/default/sessions", (route) =>
+    route.fulfill({
+      json: {
+        sessions: Array.from({ length: 45 }, (_, index) => ({
+          id: 100 + index,
+          title: index === 0 ? "A singular archived example" : `Recent example ${index}`,
+          channel: "web",
+          main: false,
+          readOnly: false,
+          cwd: "",
+          createdAt: index,
+          updatedAt: index,
+          busy: false,
+          archivedAt: index === 0 ? 1 : 0,
+        })),
+      },
+    }),
+  );
+  await app.open("/board");
+  await screen.getByRole("button", "Search bots and sessions").click();
+  const dialog = screen.getByRole("dialog", "Search bots and sessions");
+  await expect(dialog.getByText(/Showing 30 of \d+ sessions/)).toBeVisible();
+  await expect(dialog.getByRole("option", /A singular archived example/)).toBeHidden();
+  await dialog.getByRole("combobox").fill("singular archived");
+  await expect(dialog.getByRole("option", /A singular archived example/)).toBeVisible();
+});

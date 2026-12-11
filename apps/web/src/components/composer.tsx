@@ -63,7 +63,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
         size="icon-xs"
         aria-label={`Remove ${file.name}`}
         onClick={onRemove}
-        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground pointer-coarse:size-11"
+        className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
       >
         <X className="size-[14px]" />
       </Button>
@@ -388,7 +388,7 @@ export function Composer({
                 title="Attach files"
                 disabled={!canAttach}
                 onClick={() => picker.current?.click()}
-                className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+                className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
               >
                 <Plus className="size-4" />
               </Button>
@@ -418,27 +418,27 @@ export function Composer({
               // A missing model blocks new messages, not stopping the current run.
               disabled={pending}
               onClick={onStop}
-              className="shrink-0 rounded-md bg-foreground text-card hover:bg-foreground pointer-coarse:size-11"
+              className="shrink-0 rounded-md bg-foreground text-card hover:bg-foreground max-sm:size-11 pointer-coarse:size-11"
             >
               <span aria-hidden className="size-2.5 rounded-xs bg-current" />
             </Button>
           ) : hasRunMenu ? (
             // While anything can be stopped, a draft gets a split button: the main part sends,
             // the menu picks the mode and keeps Stop in reach.
-            <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-md bg-foreground text-card pointer-coarse:h-11">
+            <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-md bg-foreground text-card max-sm:h-11 pointer-coarse:h-11">
               <button
                 type="submit"
                 aria-label={sendLabel}
                 title={blocked || `${sendLabel} (Enter)`}
                 disabled={!canSend}
-                className="flex w-9 items-center justify-center disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:w-11"
+                className="flex w-9 items-center justify-center disabled:opacity-40 max-sm:min-h-11 max-sm:w-11 pointer-coarse:min-h-11 pointer-coarse:w-11"
               >
                 {sendIcon}
               </button>
               <DropdownMenu open={runMenuOpen} onOpenChange={setRunMenuOpen}>
                 <DropdownMenuTrigger
                   aria-label={running && !queueOnly ? "Choose when to send" : "More run actions"}
-                  className="flex w-6 items-center justify-center border-l border-card/20 text-card/70 hover:text-card pointer-coarse:min-h-11 pointer-coarse:w-11"
+                  className="flex w-6 items-center justify-center border-l border-card/20 text-card/70 hover:text-card max-sm:min-h-11 max-sm:w-11 pointer-coarse:min-h-11 pointer-coarse:w-11"
                 >
                   <ChevronDown className="size-3.5" />
                 </DropdownMenuTrigger>
@@ -477,7 +477,7 @@ export function Composer({
               title={handlesCommand ? "Run command (Enter)" : blocked || sendLabel}
               disabled={handlesCommand ? pending : !canSend}
               className={cn(
-                "shrink-0 rounded-md transition-[background-color,border-color,color,box-shadow,translate] duration-200 pointer-coarse:size-11",
+                "shrink-0 rounded-md transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11",
                 // A disabled button is gray, so the accent color always means "you can send".
                 canSend || command
                   ? "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/85"

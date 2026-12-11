@@ -333,3 +333,35 @@ describe("Sessions", () => {
     await browser.unroute(messages);
   });
 });
+
+test("opens the main stream without waiting for detailed session metadata", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const { data: session } = await getMainSession({ client, path: { botId: "default" }, throwOnError: true });
+  const detail = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let streamOpened = false;
+  await browser.route(`**/api/bots/default/sessions/${session.id}`, async (route) => {
+    detail.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  await browser.route(`**/api/bots/default/sessions/${session.id}/events`, async (route) => {
+    streamOpened = true;
+    await route.continue();
+  });
+
+  try {
+    await app.open("/b/default");
+    await detail.promise;
+    await expect.poll(() => streamOpened).toBe(true);
+  } finally {
+    release.resolve();
+  }
+
+  await expect(screen.getByRole("textbox", "Message Dex")).toBeEnabled();
+});
