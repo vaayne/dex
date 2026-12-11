@@ -843,7 +843,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		// Keep the mutable wake in control storage while Main is busy.
 		input.WhenBusy = "reject"
 		input.Content = current.Content
-		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
+		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID, conv.BotID) }
 	}
 	switch {
 	case taskWake && !input.ACP:

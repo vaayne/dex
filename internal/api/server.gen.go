@@ -1114,6 +1114,27 @@ func (e TaskExecutionFinishOutcome) Valid() bool {
 	}
 }
 
+// Defines values for TaskHandoff.
+const (
+	TaskHandoffActive     TaskHandoff = "active"
+	TaskHandoffQueued     TaskHandoff = "queued"
+	TaskHandoffUnattended TaskHandoff = "unattended"
+)
+
+// Valid indicates whether the value is a known member of the TaskHandoff enum.
+func (e TaskHandoff) Valid() bool {
+	switch e {
+	case TaskHandoffActive:
+		return true
+	case TaskHandoffQueued:
+		return true
+	case TaskHandoffUnattended:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskReviewDecision.
 const (
 	TaskReviewDecisionApprove        TaskReviewDecision = "approve"
@@ -3049,6 +3070,9 @@ type TaskExternalTask struct {
 	Task       TaskRef     `json:"task"`
 }
 
+// TaskHandoff defines model for TaskHandoff.
+type TaskHandoff string
+
 // TaskLink An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
 type TaskLink struct {
 	Key       string     `json:"key"`
@@ -3133,6 +3157,7 @@ type TaskSummary struct {
 	Blocked        bool             `json:"blocked"`
 	BlockerCount   int64            `json:"blockerCount"`
 	CreatedAt      int64            `json:"createdAt"`
+	Handoff        *TaskHandoff     `json:"handoff,omitempty"`
 	Id             string           `json:"id"`
 	Key            string           `json:"key"`
 	Number         int64            `json:"number"`

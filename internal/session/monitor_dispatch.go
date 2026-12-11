@@ -11,6 +11,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // FireDueMonitors uses the scheduler's single job. A persisted script claim with no
@@ -146,12 +147,15 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 		}
 		return row, target, tx.Commit()
 	}
-	if _, err := q.FinishMonitor(ctx, params); err != nil {
+	ledger, err := s.finishMonitorIn(ctx, q, row, params, params.State == "expired")
+	if err != nil {
 		return row, sqlc.Session{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return row, sqlc.Session{}, err
 	}
+	s.tasks.Notify(ledger)
+	s.activityChanged()
 	s.signal(row.SessionID)
 	return row, sqlc.Session{}, nil
 }
@@ -184,14 +188,17 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 	params := monitorResultParams(row, now)
 	_, err = monitorTarget(ctx, q, current)
 	var content string
+	recheck := true
 	switch {
 	case errors.Is(err, errMonitorTarget):
+		recheck = false
 		params.State, params.Outcome = "cancelled", errMonitorTarget.Error()
 	case err != nil:
 		return err
 	case row.ExpiresAt > 0 && now.UnixMilli() >= row.ExpiresAt:
 		params.State, params.Outcome = "expired", "time limit reached"
 	case s.leaseUntil.Load() != 0:
+		recheck = false
 		if row.Running == 0 {
 			return nil
 		}
@@ -235,13 +242,15 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			return err
 		}
 	}
-	if _, err := q.FinishMonitor(ctx, params); err != nil {
+	ledger, err := s.finishMonitorIn(ctx, q, row, params, recheck && content == "" && params.State != "scheduled")
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if content != "" {
+	s.tasks.Notify(ledger)
+	if content != "" || params.State != "scheduled" {
 		s.activityChanged()
 	}
 	s.signal(row.SessionID)
@@ -249,6 +258,20 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 		s.Wake()
 	}
 	return nil
+}
+
+// A quiet, automatic end can release the last Task holder without submitting
+// an input. Check after updating the Monitor so it no longer counts as a holder.
+func (s *Service) finishMonitorIn(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor, params sqlc.FinishMonitorParams, recheck bool) (*tasksvc.Ledger, error) {
+	changed, err := q.FinishMonitor(ctx, params)
+	if err != nil || changed == 0 || !recheck {
+		return nil, err
+	}
+	ledger := tasksvc.NewLedger(q)
+	if err := ledger.NudgeUnattended(ctx, params.UpdatedAt, s.ownerOrigin, row.SessionID, row.SourceSubmissionID, row.RootRequestID); err != nil {
+		return nil, err
+	}
+	return ledger, nil
 }
 
 func monitorFailure(err error) string {

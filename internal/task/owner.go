@@ -16,6 +16,7 @@ var ErrRevision = errors.New("task changed since you opened it")
 type Summary struct {
 	Task           sqlc.Task
 	BlockerCount   int
+	Handoff        string
 	PrimarySession *sqlc.ListTaskSessionsRow
 }
 
@@ -41,9 +42,19 @@ func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
 	if err != nil {
 		return nil, err
 	}
+	var working []sqlc.Task
+	for _, task := range tasks {
+		if task.Status == StatusInProgress {
+			working = append(working, task)
+		}
+	}
+	holders, err := Holders(ctx, q, working)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Summary, 0, len(tasks))
 	for _, task := range tasks {
-		view, err := readTaskSummary(ctx, q, task)
+		view, err := summarizeTask(ctx, q, task, holders[task.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -70,13 +81,54 @@ func NewSummary(task sqlc.Task, blockerCount int, sessions []sqlc.ListTaskSessio
 	return out
 }
 
+// HandoffState classifies an in-progress Task from its live holders.
+// Other lifecycle states do not expose a handoff.
+func HandoffState(status string, holders []Holder) string {
+	if status != StatusInProgress {
+		return ""
+	}
+	for _, holder := range holders {
+		if !holder.Queued {
+			return "active"
+		}
+	}
+	if len(holders) > 0 {
+		return "queued"
+	}
+	return "unattended"
+}
+
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	blockers, err := ComputeBlockers(ctx, q, task)
+	if task.Status != StatusInProgress {
+		return summarizeTask(ctx, q, task, nil)
+	}
+	holders, err := Holders(ctx, q, []sqlc.Task{task})
 	if err != nil {
 		return Summary{}, err
 	}
+	return summarizeTask(ctx, q, task, holders[task.ID])
+}
+
+func summarizeTask(ctx context.Context, q *sqlc.Queries, task sqlc.Task, holders []Holder) (Summary, error) {
+	count := 0
+	if task.Status == StatusInProgress {
+		for _, holder := range holders {
+			switch holder.Kind {
+			case "dependency", "wait", "question":
+				count++
+			}
+		}
+	} else {
+		blockers, err := ComputeBlockers(ctx, q, task)
+		if err != nil {
+			return Summary{}, err
+		}
+		count = len(blockers)
+	}
 	sessions, err := q.ListTaskSessions(ctx, task.ID)
-	return NewSummary(task, len(blockers), sessions), err
+	out := NewSummary(task, count, sessions)
+	out.Handoff = HandoffState(task.Status, holders)
+	return out, err
 }
 
 func checkTaskReviewer(ctx context.Context, q *sqlc.Queries, kind, id string) error {

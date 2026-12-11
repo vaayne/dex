@@ -212,6 +212,8 @@ export type TaskList = {
     tasks: Array<TaskSummary>;
 };
 
+export type TaskHandoff = 'active' | 'queued' | 'unattended';
+
 export type TaskSummary = {
     id: string;
     key: string;
@@ -227,6 +229,7 @@ export type TaskSummary = {
     blockerCount: number;
     createdAt: number;
     updatedAt: number;
+    handoff?: TaskHandoff;
     primarySession?: TaskSession;
 };
 

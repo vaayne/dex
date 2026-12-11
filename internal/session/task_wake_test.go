@@ -125,7 +125,7 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 	}
 	native, err := r.bots.Submit(ctx, ref, engine.Input{
 		RequestID: wake.ID, Content: wake.Content, Kind: "task_wake", Origin: "web", Main: true, Options: options,
-		RefreshContent: func(ctx context.Context) (string, error) { return r.service.snapshotTaskWake(ctx, wake.ID) },
+		RefreshContent: func(ctx context.Context) (string, error) { return r.service.snapshotTaskWake(ctx, wake.ID, conv.BotID) },
 	})
 	if err != nil {
 		t.Fatal(err)

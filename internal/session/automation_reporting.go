@@ -13,6 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // ToolReportCheck stores a provisional report. Settlement decides the final outcome.
@@ -80,19 +81,22 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 		return 0, 0, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	changed, parent, outboxPeer, err = s.settleIn(ctx, s.q.WithTx(tx), id, event, 0)
+	q := s.q.WithTx(tx)
+	ledger := tasksvc.NewLedger(q)
+	changed, parent, outboxPeer, err = s.settleIn(ctx, q, ledger, id, event, 0)
 	if err != nil || changed == 0 {
 		return 0, 0, "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, 0, "", err
 	}
+	s.tasks.Notify(ledger)
 	s.activityChanged()
 	return changed, parent, outboxPeer, nil
 }
 
 // settleIn writes the outcome of one input in the transaction of q.
-func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, id string, event engine.Outcome, withdrawn int) (changed, parent int64, outboxPeer string, err error) {
+func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int) (changed, parent int64, outboxPeer string, err error) {
 	changed, err = q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: id, Status: event.Status, Answer: sql.NullString{String: event.Answer, Valid: event.Status == "done"}, Reason: sql.NullString{String: event.Reason, Valid: event.Reason != ""}, SettledAt: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
 	if err != nil || changed == 0 {
 		return 0, 0, "", err
@@ -105,7 +109,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, id string, even
 	if err != nil {
 		return 0, 0, "", err
 	}
-	// The existing child result informs the parent. The projection does not send a wake.
+	// Project the child outcome before checking whether any Task lost its holder.
 	if conv.ParentID.Valid {
 		if err := q.ProjectTaskChildSession(ctx, conv.ID); err != nil {
 			return 0, 0, "", err
@@ -174,6 +178,11 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, id string, even
 				return 0, 0, "", cerr
 			}
 			parent = conv.ParentID.Int64
+		}
+	}
+	if (sub.Kind != "message" || !s.UserOrigin(sub.Origin)) && !routineCanceled(event.Status, event.Reason) {
+		if err := ledger.NudgeUnattended(ctx, s.now().UnixMilli(), s.ownerOrigin, sub.SessionID, sub.ID); err != nil {
+			return 0, 0, "", err
 		}
 	}
 	return changed, parent, outboxPeer, nil

@@ -7,6 +7,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // RecoverSessions registers pending stops before any Harness can resume. This includes retired
@@ -106,6 +107,7 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	ledger := tasksvc.NewLedger(q)
 	var parents []int64
 	for _, in := range settled {
 		if in.outcome.Reason == "stopped" {
@@ -119,7 +121,7 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 		if in.outcome.Reason == "interrupted" {
 			count = withdrawn
 		}
-		_, parent, _, err := s.settleIn(ctx, q, in.id, in.outcome, count)
+		_, parent, _, err := s.settleIn(ctx, q, ledger, in.id, in.outcome, count)
 		if err != nil {
 			return err
 		}
@@ -135,6 +137,7 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.tasks.Notify(ledger)
 	s.signal(c.ID)
 	for _, parent := range parents {
 		s.signal(parent)

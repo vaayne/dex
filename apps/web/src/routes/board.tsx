@@ -16,7 +16,7 @@ import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/au
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { isClosed, statusLabel } from "../lib/tasks";
+import { handoffLabel, isClosed, statusLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
@@ -606,14 +606,14 @@ function taskStatusHint(task: TaskSummary): TaskHint {
   }
 
   if (task.blocked) {
-    return { label: "Blocked", urgent: true };
+    return { label: task.handoff ? `Blocked · ${handoffLabel[task.handoff]}` : "Blocked", urgent: true };
   }
 
   if (task.status === "in_review") {
     return { label: "Bot review" };
   }
 
-  return { label: statusLabel[task.status] };
+  return { label: task.handoff ? handoffLabel[task.handoff] : statusLabel[task.status] };
 }
 
 function taskStatusDotClass(task: TaskSummary) {
@@ -621,7 +621,7 @@ function taskStatusDotClass(task: TaskSummary) {
     return "size-2 shrink-0 rounded-full bg-orange";
   }
 
-  if (task.status === "in_progress" || task.status === "done") {
+  if (task.handoff === "active" || task.status === "done") {
     return "size-2 shrink-0 rounded-full bg-green";
   }
 

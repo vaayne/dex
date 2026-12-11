@@ -69,7 +69,7 @@ import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
 import { invalidateTasks } from "../lib/change-stream";
-import { isClosed, nextStatuses, statusLabel } from "../lib/tasks";
+import { handoffLabel, isClosed, nextStatuses, statusLabel } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
 import { newId } from "../lib/utils";
 
@@ -397,6 +397,12 @@ function TaskPropertyStrip({
           <span className="text-muted-foreground">Reviewer:</span>
           <span className="font-medium">{reviewerLabel}</span>
         </button>
+
+        {task.handoff ? (
+          <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+            {handoffLabel[task.handoff]}
+          </span>
+        ) : null}
 
         {task.blocked ? (
           <span className="inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange">
