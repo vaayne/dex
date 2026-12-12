@@ -39,7 +39,7 @@ func renderCard(text string, failed bool) string {
 	}
 	doc := markdown.Parse(text)
 	var elements []cardElement
-	if len(doc.Blocks) > 0 && !doc.HasUnresolvedRef {
+	if len(doc.Blocks) > 0 && !doc.HasUnresolvedRef && !doc.HasNestedRefDef {
 		elements = cardElements(doc)
 		if elements == nil {
 			return ""
@@ -114,13 +114,18 @@ func cardElements(doc *markdown.Document) []cardElement {
 			out = append(out, cardElement{Tag: "hr"})
 			continue
 		}
-		raw := b.Raw
+		raw := b.CloseCodeFence()
 		switch {
 		case b.Promoted:
 			raw = "### " + b.PromotedInner
 		case b.SetextHeading:
-			inner := raw[:strings.LastIndexByte(raw, '\n')]
-			raw = strings.Repeat("#", b.HeadingLevel) + " " + strings.Join(strings.Split(strings.TrimSpace(inner), "\n"), " ")
+			inner, _, _ := strings.CutLast(raw, "\n")
+			inner = strings.ReplaceAll(strings.TrimSpace(inner), "\n", " ")
+			before := strings.TrimRight(inner, "#")
+			if len(before) < len(inner) && (before == "" || strings.HasSuffix(before, " ") || strings.HasSuffix(before, "\t")) {
+				inner = before + `\` + inner[len(before):]
+			}
+			raw = strings.Repeat("#", b.HeadingLevel) + " " + inner
 		case b.IndentedCode:
 			code := string(b.Node.Lines().Value(doc.Source))
 			fence := markdown.CodeFence(code, '`', 3)

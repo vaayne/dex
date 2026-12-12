@@ -19,7 +19,13 @@ func finalMessage(bot channel.Bot, body, reason string) (channel.Part, error) {
 	if preTruncated {
 		body = bytePrefix(body, previewScanBytes)
 	}
-	body = summarizeSpecBlocks(markdown.NormalizeNewlines(body))
+	body = markdown.NormalizeNewlines(body)
+	if preTruncated {
+		// The generated notice is plain text in this path, not a potential reference.
+		body = summarizeSpecBlocksWithNotice(body, "Interactive UI — open in Dex")
+	} else {
+		body = summarizeSpecBlocks(body)
+	}
 	render := func(answer string) (channel.Part, bool) {
 		parts := bot.Parts(channel.Reply{Status: "done", Answer: answer})
 		if len(parts) == 1 {
@@ -35,10 +41,10 @@ func finalMessage(bot channel.Bot, body, reason string) (channel.Part, error) {
 	if body != "" {
 		doc := markdown.Parse(body)
 		if !doc.InvalidBoundaries {
-			if part, ok := wholeBlockPreview(doc, render); ok {
+			if part, ok := wholeBlockPreview(doc, preTruncated, render); ok {
 				return part, nil
 			}
-			if part, ok := fragmentPreview(doc, render); ok {
+			if part, ok := fragmentPreview(doc, preTruncated, render); ok {
 				return part, nil
 			}
 		}
@@ -87,7 +93,7 @@ func dangling(block markdown.Block) bool {
 	return block.Kind == markdown.KindHeading || block.Kind == markdown.KindThematicBreak
 }
 
-func wholeBlockPreview(doc *markdown.Document, render renderPreview) (channel.Part, bool) {
+func wholeBlockPreview(doc *markdown.Document, preTruncated bool, render renderPreview) (channel.Part, bool) {
 	var cuts []int
 	var raw []string
 	var refs []markdown.RefUse
@@ -95,6 +101,11 @@ func wholeBlockPreview(doc *markdown.Document, render renderPreview) (channel.Pa
 	for i, block := range doc.Blocks {
 		if i == len(doc.Blocks)-1 || block.UnresolvedRef {
 			break
+		}
+		if preTruncated {
+			if _, unsafe := block.UnconfirmedBracket(doc.Source); unsafe {
+				break
+			}
 		}
 		raw = append(raw, block.Raw)
 		refs = append(refs, block.RefUses...)
@@ -108,7 +119,7 @@ func wholeBlockPreview(doc *markdown.Document, render renderPreview) (channel.Pa
 	}, render)
 }
 
-func fragmentPreview(doc *markdown.Document, render renderPreview) (channel.Part, bool) {
+func fragmentPreview(doc *markdown.Document, preTruncated bool, render renderPreview) (channel.Part, bool) {
 	for _, block := range doc.Blocks {
 		if dangling(block) {
 			continue
@@ -120,7 +131,7 @@ func fragmentPreview(doc *markdown.Document, render renderPreview) (channel.Part
 		case markdown.KindCodeBlock:
 			return codePreview(doc, block, render)
 		case markdown.KindParagraph:
-			return paragraphPreview(doc, block, render)
+			return paragraphPreview(doc, block, preTruncated, render)
 		case markdown.KindHeading, markdown.KindThematicBreak, markdown.KindList, markdown.KindBlockquote, markdown.KindTable, markdown.KindHTMLBlock:
 			// Do not take a fragment of a structural block.
 		}
@@ -169,7 +180,7 @@ func codePreview(doc *markdown.Document, block markdown.Block, render renderPrev
 	return largestPreview(cuts, format, render)
 }
 
-func paragraphPreview(doc *markdown.Document, block markdown.Block, render renderPreview) (channel.Part, bool) {
+func paragraphPreview(doc *markdown.Document, block markdown.Block, preTruncated bool, render renderPreview) (channel.Part, bool) {
 	limit, firstRef := len(block.Raw), len(block.Raw)
 	for _, ref := range block.RefUses {
 		firstRef = min(firstRef, ref.Offset)
@@ -177,11 +188,22 @@ func paragraphPreview(doc *markdown.Document, block markdown.Block, render rende
 			limit = min(limit, ref.Offset)
 		}
 	}
-	// b.Raw can only be cut at a balanced inline boundary. Append definitions
-	// even when a missing later definition restricted the available prefix.
-	preferred, cuts := paragraphCuts(block.Raw, limit, block.AutoLinks)
+	if preTruncated {
+		if offset, unsafe := block.UnconfirmedBracket(doc.Source); unsafe {
+			limit = min(limit, offset)
+		}
+	}
+	preferred, cuts := paragraphCuts(block, limit)
 	format := func(cut int) (string, bool) {
-		return markdown.AppendBlockRefs(strings.TrimRight(block.Raw[:cut], " \t\n"), doc, block.RefUses, cut)
+		excerpt, ok := markdown.AppendBlockRefs(strings.TrimRight(block.Raw[:cut], " \t\n"), doc, block.RefUses, cut)
+		if !ok {
+			return "", false
+		}
+		parsed := markdown.Parse(excerpt + webContinueSuffix)
+		if len(parsed.Blocks) != 2 || parsed.Blocks[1].Kind != markdown.KindParagraph || parsed.Blocks[1].Raw != strings.TrimSpace(webContinueSuffix) || !markdown.SameInlineStructure(block, cut, parsed.Blocks[0]) {
+			return "", false
+		}
+		return excerpt, true
 	}
 	if part, ok := largestPreview(preferred, format, render); ok {
 		return part, true
@@ -196,78 +218,75 @@ func paragraphPreview(doc *markdown.Document, block markdown.Block, render rende
 	return largestPreview(cuts, format, render)
 }
 
-// paragraphCuts is conservative: an unmatched marker can shorten the preview
-// but cannot expose the middle of a code span, emphasis run, or link label.
-func paragraphCuts(raw string, limit int, links []markdown.InlineRange) (preferred, cuts []int) {
+// paragraphCuts only cuts direct text. AST nodes for links and formatting are
+// atomic. Balance literal markup separately so a cut cannot leave an escape
+// or an unmatched construct in the middle of a plain-text range.
+func paragraphCuts(block markdown.Block, limit int) (preferred, cuts []int) {
+	raw := block.Raw
 	var stack []string
-	var ticks int
-	runes := 0
-	for i := 0; i < limit; {
-		start := i
-		r, size := utf8.DecodeRuneInString(raw[i:])
-		i += size
-		runes++
-		top := ""
-		if len(stack) > 0 {
-			top = stack[len(stack)-1]
+	last, runes := 0, 0
+	add := func(at int, boundary rune) {
+		if at <= limit && len(stack) == 0 && runes >= 20 && at > 0 && raw[at-1] != '\\' {
+			if len(cuts) == 0 || cuts[len(cuts)-1] != at {
+				cuts = append(cuts, at)
+			}
+			if strings.ContainsRune("。！？.!?\n", boundary) {
+				preferred = append(preferred, at)
+			}
 		}
-		switch {
-		case r == '`':
-			for i < len(raw) && raw[i] == '`' {
-				i++
-				runes++
-			}
-			switch ticks {
-			case 0:
-				ticks = i - start
-			case i - start:
-				ticks = 0
-			}
-		case ticks != 0:
-			continue
-		case r == '\\' && i < len(raw) && strings.ContainsRune("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", rune(raw[i])):
-			i++
+	}
+	for _, span := range block.PlainInlineRanges() {
+		if span.Start > limit || span.Start < last {
+			break
+		}
+		runes += utf8.RuneCountInString(raw[last:span.Start])
+		add(span.Start, 0)
+		for i := span.Start; i < min(span.End, limit); {
+			start := i
+			r, size := utf8.DecodeRuneInString(raw[i:])
+			i += size
 			runes++
-		case r == '*' || r == '_' || r == '~':
-			for i < len(raw) && raw[i] == raw[start] {
-				i++
-				runes++
+			top := ""
+			if len(stack) > 0 {
+				top = stack[len(stack)-1]
 			}
-			marker := raw[start:i]
-			if r == '~' && len(marker) > 2 {
-				continue
+			switch r {
+			case '\\':
+				if i == span.End {
+					continue
+				}
+				if strings.ContainsRune("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", rune(raw[i])) {
+					i++
+					runes++
+				}
+			case '[':
+				stack = append(stack, "]")
+			case '(':
+				stack = append(stack, ")")
+			case '<':
+				stack = append(stack, ">")
+			case ']', ')', '>':
+				if top == raw[start:i] {
+					stack = stack[:len(stack)-1]
+				}
+				if r == ']' && i < len(raw) && (raw[i] == '[' || raw[i] == '(') {
+					continue
+				}
+			case '*', '_', '~', '`':
+				for i < span.End && raw[i] == raw[start] {
+					i++
+					runes++
+				}
+				marker := raw[start:i]
+				if top == marker {
+					stack = stack[:len(stack)-1]
+				} else {
+					stack = append(stack, marker)
+				}
 			}
-			if top == marker {
-				stack = stack[:len(stack)-1]
-			} else {
-				stack = append(stack, marker)
-			}
-		case r == '[':
-			stack = append(stack, "]")
-		case r == '(':
-			stack = append(stack, ")")
-		case r == '<':
-			stack = append(stack, ">")
-		case r == ']' || r == ')' || r == '>':
-			if top == raw[start:i] {
-				stack = stack[:len(stack)-1]
-			}
-			if r == ']' && i < len(raw) && (raw[i] == '[' || raw[i] == '(') {
-				continue
-			}
+			add(i, r)
 		}
-		for len(links) > 0 && links[0].End <= i {
-			links = links[1:]
-		}
-		if len(links) > 0 && links[0].Start < i {
-			continue
-		}
-		if i <= limit && runes >= 20 && ticks == 0 && len(stack) == 0 {
-			cuts = append(cuts, i)
-			if strings.ContainsRune("。！？.!?\n", r) {
-				preferred = append(preferred, i)
-			}
-		}
+		last = span.End
 	}
 	return preferred, cuts
 }

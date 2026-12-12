@@ -16,6 +16,10 @@ const (
 // summarizeSpecBlocks replaces fenced ```spec Generative UI blocks with a readable
 // plain-text summary so IM channels do not send raw JSONL patches.
 func summarizeSpecBlocks(body string) string {
+	return summarizeSpecBlocksWithNotice(body, specOpenNotice)
+}
+
+func summarizeSpecBlocksWithNotice(body, notice string) string {
 	if !strings.Contains(body, "```") {
 		return body
 	}
@@ -44,7 +48,7 @@ func summarizeSpecBlocks(body string) string {
 			continue
 		}
 		if isClosingFence(trimmed, fence) {
-			out.WriteString(formatSpecSummary(spec.String()))
+			out.WriteString(formatSpecSummary(spec.String(), notice))
 			out.WriteByte('\n')
 			fence = ""
 			spec.Reset()
@@ -64,7 +68,7 @@ func summarizeSpecBlocks(body string) string {
 		return body
 	}
 	if fence != "" {
-		out.WriteString(formatSpecSummary(spec.String()))
+		out.WriteString(formatSpecSummary(spec.String(), notice))
 	}
 	return strings.TrimSpace(out.String())
 }
@@ -106,7 +110,7 @@ type specDocument struct {
 	Elements map[string]specElement `json:"elements"`
 }
 
-func formatSpecSummary(raw string) string {
+func formatSpecSummary(raw, notice string) string {
 	var summary []string
 	addLine := func(line string) {
 		line = strings.Join(strings.Fields(line), " ")
@@ -160,9 +164,9 @@ func formatSpecSummary(raw string) string {
 	}
 
 	if len(summary) == 0 {
-		return specOpenNotice
+		return notice
 	}
-	return strings.Join(summary, "\n") + "\n" + specOpenNotice
+	return strings.Join(summary, "\n") + "\n" + notice
 }
 
 func extractElementSummary(typ string, props map[string]any, add func(string)) {

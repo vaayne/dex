@@ -48,7 +48,7 @@ type Block struct {
 	Raw, PromotedInner                                                      string
 	RefUses                                                                 []RefUse
 	Node                                                                    ast.Node
-	AutoLinks                                                               []InlineRange
+	Start                                                                   int // Source offset of Raw.
 }
 
 type Document struct {
@@ -58,6 +58,7 @@ type Document struct {
 	RefDefs                             []LinkRefDef
 	FirstRefIndex                       map[string]int
 	RefBudgetExceeded, HasUnresolvedRef bool
+	HasNestedRefDef                     bool
 	// InvalidBoundaries prevents source-based previews when node positions disagree.
 	InvalidBoundaries bool
 }
@@ -77,6 +78,7 @@ func Parse(input string) *Document {
 	source := []byte(input)
 	root, _ := dialect.Parser().Parse(text.NewReader(source)).(*ast.Document)
 	doc := &Document{Source: source, AST: root}
+	nestedFirst := doc.nestedFirstRefs()
 	type boundary struct {
 		node  ast.Node
 		start int
@@ -99,7 +101,6 @@ func Parse(input string) *Document {
 		bounds = append(bounds, boundary{n, start})
 	}
 	bounds = append(bounds, boundary{start: len(input)})
-	var starts []int
 	refBytes := 0
 	for i, edge := range bounds[:len(bounds)-1] {
 		raw := trimTrailingBlankLines(input[edge.start:bounds[i+1].start])
@@ -113,13 +114,13 @@ func Parse(input string) *Document {
 			if doc.FirstRefIndex == nil {
 				doc.FirstRefIndex = make(map[string]int)
 			}
-			if _, exists := doc.FirstRefIndex[label]; !exists {
+			if _, exists := doc.FirstRefIndex[label]; !exists && !nestedFirst[label] {
 				doc.FirstRefIndex[label] = len(doc.RefDefs)
 			}
 			doc.RefDefs = append(doc.RefDefs, LinkRefDef{label, raw})
 			refBytes += len(raw)
 		default:
-			block := Block{Raw: raw, Node: n}
+			block := Block{Raw: raw, Node: n, Start: edge.start}
 			switch n := n.(type) {
 			case *ast.Paragraph:
 				block.Kind = KindParagraph
@@ -149,7 +150,6 @@ func Parse(input string) *Document {
 				block.Kind = KindHTMLBlock
 			}
 			doc.Blocks = append(doc.Blocks, block)
-			starts = append(starts, edge.start)
 		}
 	}
 	for i := range doc.Blocks {
@@ -157,7 +157,7 @@ func Parse(input string) *Document {
 		if i < len(doc.Blocks)-1 {
 			promote(block, source)
 		}
-		doc.collectUses(block, starts[i])
+		doc.collectUses(block)
 	}
 	return doc
 }
@@ -173,37 +173,43 @@ func trimTrailingBlankLines(s string) string {
 	}
 }
 
-func (doc *Document) collectUses(block *Block, start int) {
+// nestedFirstRefs follows source order, including definitions inside containers.
+// A later top-level definition cannot stand in for an earlier nested one.
+func (doc *Document) nestedFirstRefs() map[string]bool {
+	var first map[string]bool
+	_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if def, ok := n.(*ast.LinkReferenceDefinition); entering && ok {
+			if first == nil {
+				first = make(map[string]bool)
+			}
+			nested := def.Parent() != doc.AST
+			doc.HasNestedRefDef = doc.HasNestedRefDef || nested
+			label := util.ToLinkReference(def.Label)
+			if _, exists := first[label]; !exists {
+				first[label] = nested
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return first
+}
+
+func reference(n ast.Node) *ast.ReferenceLink {
+	switch n := n.(type) {
+	case *ast.Link:
+		return n.Reference
+	case *ast.Image:
+		return n.Reference
+	default:
+		return nil
+	}
+}
+
+func (doc *Document) collectUses(block *Block) {
 	_ = ast.Walk(block.Node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		var ref *ast.ReferenceLink
-		switch n := n.(type) {
-		case *ast.Link:
-			ref = n.Reference
-		case *ast.Image:
-			ref = n.Reference
-		case *ast.AutoLink:
-			if block.Kind != KindParagraph {
-				break
-			}
-			offset := n.Pos() - start
-			label := n.Label(doc.Source)
-			if len(label) > 0 && offset >= 0 && offset < len(block.Raw) {
-				// Linkify can consume one leading space or punctuation character.
-				for _, shift := range []int{0, 1} {
-					begin := offset + shift
-					if strings.HasPrefix(block.Raw[begin:], string(label)) {
-						block.AutoLinks = append(block.AutoLinks, InlineRange{begin, begin + len(label)})
-						break
-					}
-				}
-			}
-		}
-		if ref != nil {
+		if ref := reference(n); entering && ref != nil {
 			label := util.ToLinkReference(ref.Value)
-			block.RefUses = append(block.RefUses, RefUse{label, max(0, n.Pos()-start)})
+			block.RefUses = append(block.RefUses, RefUse{label, max(0, n.Pos()-block.Start)})
 			if _, ok := doc.FirstRefIndex[label]; !ok {
 				block.UnresolvedRef, doc.HasUnresolvedRef = true, true
 			}
@@ -246,6 +252,10 @@ func AppendBlockRefs(md string, doc *Document, uses []RefUse, maxOffset int) (st
 			return "", false
 		}
 		refs = append(refs, def.Raw)
+	}
+	if doc.HasNestedRefDef {
+		// Keep globally first top-level definitions ahead of retained nested duplicates.
+		return strings.Join(refs, "\n") + "\n\n" + md, true
 	}
 	return md + "\n\n" + strings.Join(refs, "\n"), true
 }
@@ -301,4 +311,28 @@ func CodeFence(code string, marker byte, minimum int) string {
 		}
 	}
 	return strings.Repeat(string(marker), size)
+}
+
+// CloseCodeFence adds a closing marker only when a top-level fenced code block
+// is still open. Callers use it before appending Markdown outside the code.
+func (b Block) CloseCodeFence() string {
+	if _, ok := b.Node.(*ast.FencedCodeBlock); !ok {
+		return b.Raw
+	}
+	opening, body, _ := strings.Cut(b.Raw, "\n")
+	start := strings.TrimLeft(opening, " ")
+	if start == "" {
+		return b.Raw
+	}
+	marker := start[:1]
+	minimum := len(start) - len(strings.TrimLeft(start, marker))
+	last, _, hasBodyLine := strings.CutLast(body, "\n")
+	if hasBodyLine {
+		body = body[len(last)+1:]
+	}
+	end := strings.TrimLeft(body, " ")
+	if len(body)-len(end) < 4 && len(end)-len(strings.TrimLeft(end, marker)) >= minimum && strings.TrimSpace(strings.TrimLeft(end, marker)) == "" {
+		return b.Raw
+	}
+	return b.Raw + "\n" + CodeFence(body, marker[0], minimum)
 }

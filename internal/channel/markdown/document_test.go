@@ -112,3 +112,44 @@ func TestUntrackedReferencesFailClosed(t *testing.T) {
 		t.Fatal("large log altered")
 	}
 }
+
+func TestNestedReferenceDefinitionKeepsFirstTarget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		input       string
+		nestedFirst bool
+	}{
+		{"> [r]: https://first.example\n\n[查看][r]\n\n[r]: https://second.example", true},
+		{"[r]: https://first.example\n\n> [r]: https://second.example\n\n[查看][r]", false},
+		{"- [r]: https://first.example\n\n[查看][r]\n\n[r]: https://second.example", true},
+	} {
+		doc := Parse(tc.input)
+		b := doc.Blocks[len(doc.Blocks)-1]
+		link, ok := b.Node.FirstChild().(*ast.Link)
+		if !ok || string(link.Destination) != "https://first.example" || !doc.HasNestedRefDef || b.UnresolvedRef != tc.nestedFirst {
+			t.Fatalf("incorrect first definition for %q: %+v", tc.input, b)
+		}
+		if _, ok := doc.FirstRefIndex["r"]; ok == tc.nestedFirst {
+			t.Fatalf("wrong indexed definition for %q: %+v", tc.input, doc.FirstRefIndex)
+		}
+		if !tc.nestedFirst {
+			body, ok := AppendBlockRefs(doc.Blocks[0].Raw+"\n\n"+b.Raw, doc, b.RefUses, -1)
+			if !ok || !strings.HasPrefix(body, "[r]: https://first.example") {
+				t.Fatalf("preview reordered first definition: %q", body)
+			}
+		}
+	}
+}
+
+func TestUnconfirmedBracketSkipsKnownInlineAndCode(t *testing.T) {
+	t.Parallel()
+	input := "`[code]` \\[escaped] [inline](https://example.test) [known] ![known][] then [unseen][ref]\n\n```\n[code]\n```\n\n[known]: /guide"
+	doc := Parse(input)
+	b := doc.Blocks[0]
+	if offset, unsafe := b.UnconfirmedBracket(doc.Source); !unsafe || !strings.HasPrefix(b.Raw[offset:], "[unseen]") {
+		t.Fatalf("first unconfirmed bracket: %d %v", offset, unsafe)
+	}
+	if _, unsafe := doc.Blocks[1].UnconfirmedBracket(doc.Source); unsafe {
+		t.Fatal("fenced code rejected as a possible reference")
+	}
+}

@@ -419,7 +419,9 @@ The sender uses the platform's single-message limits, not a shared byte limit.
 If the whole answer cannot fit, the sender tries a prefix of complete blocks.
 It removes trailing headings and rules from the prefix. If no complete prefix
 fits, it can use a safe extract of a paragraph or code block. It does not cut a
-table, list, or quote. The extract ends with `Full answer in Web.`. The full
+table, list, or quote. It treats inline links and formatting as whole units.
+If the scan stops before the end of an answer, it omits references it cannot
+resolve. The extract ends with `Full answer in Web.`. The full
 answer stays in Web. The independent `/feedback` draft limit is 4,000 bytes.
 
 Global Quiet Hours are off by default. Read them in `GET /api/settings` and set
@@ -613,8 +615,9 @@ can extend a delay to at most 2 seconds. Reply delivery remains at least once.
 
 WeChat sends one text message of up to 2,000 characters. Dex separates visible
 Markdown blocks with one blank line. It preserves code blocks and appends
-shared link definitions once. Dex filters unsupported markup before it sends
-the text.
+shared link definitions once. If definitions are in a list or quote, Dex keeps
+the original order. Dex filters unsupported markup without changing reference
+labels or targets.
 
 [`wechat.Bot`](../../internal/channel/wechat/bot.go) connects one iLink bot to its
 owner's private messages. The WeChat channel page starts QR login and polls each
