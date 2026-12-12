@@ -175,8 +175,8 @@ func parsePost(data []byte) (string, []resource, error) {
 	return text.String(), resources, nil
 }
 
-// cardContent has no buttons or tool data. Text is one platform-sized part.
-func cardContent(text string, failed bool) string {
+// legacyCardContent restores the original format of a Text-only frozen row.
+func legacyCardContent(text string, failed bool) string {
 	color := "blue"
 	if failed {
 		color = "red"

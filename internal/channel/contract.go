@@ -10,8 +10,8 @@ import (
 	"unicode"
 )
 
-// ErrPermanent marks a part the platform cannot accept. The sender logs and skips it.
-// Other errors keep the part for retry.
+// ErrPermanent marks a part the platform cannot accept. The sender fails the
+// delivery and does not send any remaining parts. Other errors keep the part for retry.
 var ErrPermanent = errors.New("permanent channel delivery failure")
 
 // Status is the public runtime state. Reason must contain no credentials.
@@ -33,11 +33,11 @@ type Bot interface {
 	// already in the platform's own format. Manager stores a reply's parts
 	// before its first Send, so a retry sends the same parts.
 	Parts(Reply) []Part
-	// Send delivers one part. Replies use the submission ID; commands use the
-	// source key. Part is zero-based. The receipt contains every remote
-	// message ID for that part. ErrPermanent rejects the part; other errors keep
-	// it for retry. A Part variant that this adapter cannot deliver is the
-	// adapter's own decision; it does not change what other platforms support.
+	// Send delivers one part with a stable delivery ID. The first part uses the
+	// Outbox ID. Later parts append the zero-based index. The receipt identifies
+	// the remote message where the platform provides an ID. ErrPermanent rejects
+	// the delivery; other errors keep this part for retry. Each adapter decides
+	// which Part variants its platform can deliver.
 	Send(ctx context.Context, peer, deliveryID string, content Part) (Receipt, error)
 }
 
@@ -62,7 +62,7 @@ type Reply struct {
 
 // ArtifactReference builds the external notice for an artifact without a native
 // file part. Dex has no trusted public base URL. Put the reference before the
-// message text so that it stays visible if the sender truncates the message.
+// message text so that it is visible in the first part.
 func ArtifactReference(text, url string) string {
 	return "Open Dex and select Artifacts to download the file.\nDex reference: " + url + "\n\n" + text
 }

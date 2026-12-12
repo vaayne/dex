@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -41,9 +42,18 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless mobile shell")
 	}
-	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	var previewID string
+	seed := func(cx *core.Scope) core.Node {
+		dir := filepath.Join(cx.DataDir(), "dex")
+		previewID, _ = writeSessionVersionNote(t, dir, "default", 42, "preview.html")
+		writeNoteVersionWithSession(t, dir, previewID, 1, "default", 42, "preview.html", "<!doctype html><h1>Offline report</h1>")
+		return root(cx)
+	}
+	app := nsgotest.Start(t, seed, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 	id := app.WaitFor(workspaceView, 15*time.Second).ID
+	const canvasVisible = "dex-native-canvas-visible"
 	embeddedReady(app)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "true") })
 	embeddedRoute(app, "/b/default")
 	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
 
@@ -71,6 +81,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "false") })
 	if app.FindMounted(workspaceView).ID != id {
 		t.Fatal("Sessions replaced the canvas")
 	}
@@ -78,8 +89,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default")
 	app.Find("id:sessions-view")
 	beforeReturn := webCommandCount(app, "dex-native-navigate", `"/b/default"`)
+	beforeVisible := webCommandCount(app, canvasVisible, "true")
 	app.Back()
 	app.WaitFor(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, canvasVisible, "true") > beforeVisible })
 	if webCommandCount(app, "dex-native-navigate", `"/b/default"`) != beforeReturn {
 		t.Fatal("returning to Main navigated the canvas again")
 	}
@@ -99,6 +112,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
 	app.WaitFor("id:all-artifacts", 10*time.Second)
 	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-navigate", `"/artifacts?session=42"`)
+	})
+	embeddedRoute(app, "/b/default/artifacts?session=42")
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 	if app.Find(workspaceView).ID != id {
 		t.Fatal("opening Artifacts replaced the canvas")
@@ -110,6 +127,14 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
+	app.Emit(workspaceView, "hostMessage", `{"op":"previewArtifact","version":1,"artifactId":`+strconv.Quote(previewID)+`}`)
+	app.WaitFor("id:dex-artifact-preview", 10*time.Second)
+	app.Back()
+	app.WaitForGone("id:artifact-preview-dialog", 10*time.Second)
+	if webCommand(app, "dex-native-back", "true") {
+		t.Fatal("Back reached the Web overlay while the native viewer was open")
+	}
+
 	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-back", "true") })
 	app.Find("id:route-header >> text:Workshop notes")
@@ -437,10 +462,17 @@ func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
 
 func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 	t.Parallel()
-	for _, raw := range []string{"/bots", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/board/results/run-123"} {
+	for _, raw := range []string{"/bots", "/sessions", "/sessions?bot=default", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/board/results/run-123", "/artifacts", "/artifacts?artifact=id&bot=default&session=42&version=2"} {
 		r, ok := parseNativeRoute(raw)
 		if !ok || r.path() != raw {
 			t.Errorf("parse %q = %q, %t", raw, r.path(), ok)
+		}
+	}
+	for _, raw := range []string{"/b/default/artifacts?version=2&session=42&bot=default&artifact=id", "/artifacts?session=42&version=2&artifact=id&bot=default"} {
+		const want = "/artifacts?artifact=id&bot=default&session=42&version=2"
+		r, ok := parseNativeRoute(raw)
+		if !ok || r.path() != want {
+			t.Errorf("parse %q = %q, %t; want %s", raw, r.path(), ok, want)
 		}
 	}
 	for _, raw := range []string{"//outside.test/settings", "https://outside.test/bots", "/b/default/s/-1", "/b/default/s/9223372036854775808", "/settings/%67eneral", "/board/results", "/b/../bot", "/settings/unknown"} {
@@ -464,7 +496,8 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		{"/b/default/channels/telegram", "/b/default/bot"},
 		{"/b/default/automations", "/b/default"},
 		{"/b/default/automations/daily", "/b/default/automations"},
-		{"/b/default/artifacts", "/b/default"},
+		{"/b/default/artifacts", ""},
+		{"/artifacts", ""},
 		{"/board", ""},
 		{"/board/DEX-1", "/board"},
 		{"/integrations", ""},

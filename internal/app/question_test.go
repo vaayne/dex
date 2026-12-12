@@ -374,3 +374,70 @@ func TestUserAnswersTelegramQuestionWithFullQuotedContext(t *testing.T) {
 		t.Fatalf("question answer count=%d", n)
 	}
 }
+
+func TestUserAnswersMultipartTelegramQuestion(t *testing.T) {
+	t.Parallel()
+	for _, method := range []string{"quote first part", "final button"} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			// Given a real ask_user question after a long assistant body. The ask_user
+			// prompt itself is limited to 1,000 runes and normalized to one line.
+			dir := t.TempDir()
+			f := newFakeTelegram(t)
+			d := startTelegram(t, f, dir, 42)
+			d.setModel(t, "tool")
+			conn := controlWriteDB(t, dir)
+			prefix := "Earlier assistant content\n\n" + strings.Repeat("- Segment\n", 255) + "\n"
+			execSQL(t, conn, `CREATE TRIGGER fixture_question_body AFTER INSERT ON outbox_messages WHEN NEW.kind='question'
+				BEGIN UPDATE outbox_messages SET body='`+prefix+`' || NEW.body WHERE id=NEW.id; END;`)
+			f.message(1, 42, 42, `ask_user {"question":"Choose a route.","options":["Route A","Route B"]}`)
+			first, last := f.next(t), f.next(t)
+			checkRichPayload(t, first)
+			checkRichPayload(t, last)
+			if !strings.Contains(first.Text, "Earlier assistant content") || !strings.Contains(last.Text, "Route B") {
+				t.Fatalf("question not split in order: first=%q final=%q", first.Text, last.Text)
+			}
+			f.mu.Lock()
+			firstRows := len(f.keyboards[first.ID])
+			f.mu.Unlock()
+			if firstRows != 0 {
+				t.Fatalf("first part carried %d button rows", firstRows)
+			}
+			button := f.button(t, last.ID, "Route B")
+			main := d.mainSession(t)
+			q := d.awaitQuestion(t, main, "open")
+			eventually(t, "both question parts confirmed", func() (bool, any) {
+				n := count(t, conn, `SELECT count(*) FROM outbox_messages WHERE kind='question' AND status='sent' AND json_array_length(remote_ids)=2`)
+				return n == 1, n
+			})
+
+			// Moving the callback to an earlier part cannot authorize it.
+			d.setModel(t, "echo")
+			f.callback(2, 42, 42, 0, first.ID, button)
+			if event := f.callbackResult(t); event.Text == "Accepted." {
+				t.Fatal("button was accepted on the first part")
+			}
+			if got := d.question(t, main); got == nil || got.ID != q.ID || got.Status != "open" {
+				t.Fatalf("misplaced callback changed the question: %+v", got)
+			}
+
+			// When the owner quotes the first part or taps the original button, the same question is answered.
+			switch method {
+			case "quote first part":
+				f.reply(3, 42, 42, "Route B", first.ID)
+			case "final button":
+				f.callback(3, 42, 42, 0, last.ID, button)
+				if event := f.callbackResult(t); event.Text != "Accepted." {
+					t.Fatalf("button rejected on the final part: %+v", event)
+				}
+			}
+			d.awaitNoQuestion(t, main)
+			if n := count(t, conn, "SELECT count(*) FROM submissions WHERE content=?", "Answer to: Choose a route.\nRoute B"); n != 1 {
+				t.Fatalf("expected one submitted Route B answer, got %d", n)
+			}
+			if status := questionStatus(t, conn, q.ID); status != "consumed" {
+				t.Fatalf("question status=%q, want consumed", status)
+			}
+		})
+	}
+}

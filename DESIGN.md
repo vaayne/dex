@@ -113,8 +113,8 @@ sets the order of the shell and workspace changes.
 - **Bot identity.** Web and native use the same mascot for each Bot ID. The
   default Bot uses the Dex teapot. Show the avatar beside Bot names in the
   sidebar, Bots list, Chat header, Board rows, and Task Detail.
-- **Sidebar and drawer.** Put Search at the top of the sidebar above Board and
-  Integrations. Put Create Bot in the Bots section title. Anchor Settings and
+- **Sidebar and drawer.** Put Search at the top of the sidebar above Board,
+  Artifacts, and Integrations. Put Create Bot in the Bots section title. Anchor Settings and
   workspace switching in one compact footer row. Sidebar, rail, and drawer show
   Bot avatars, names, and status dots. They do not list Session rows.
 - **Activity.** Put the pulse icon at the far right of each signed-in header.
@@ -140,6 +140,15 @@ sets the order of the shell and workspace changes.
   primary touch target at least 44px wide and 44px high. Center Jump to latest
   on the transcript reading column above the composer. Use the same Web
   transcript and composer in the browser and the canvas.
+- **Artifacts.** Put the global `/artifacts` directory between Board and
+  Integrations. Use a collapsible list beside the preview on desktop and
+  list-to-detail navigation with a Back control on phones. Keep standard
+  Dex controls for file search, Bot and type filters, and Version selection.
+  Primary phone actions use 44px touch targets. The Chat folder lists only
+  the current Session's Artifacts. Keep the preview stage clean: use the
+  information popover to explain script execution and the platform's
+  isolation limits. Keep Source available without running scripts. See
+  [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
   `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,
   macOS, iOS, iPadOS, and Android), open Settings directly at General with

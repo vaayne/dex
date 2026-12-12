@@ -10,6 +10,41 @@ import (
 	"database/sql"
 )
 
+const advanceOutboxMessage = `-- name: AdvanceOutboxMessage :execrows
+UPDATE outbox_messages
+SET rendered_message = ?1,
+    remote_ids = CASE WHEN CAST(?2 AS TEXT) = '' THEN remote_ids
+        ELSE json_insert(remote_ids, '$[#]', json_object('id', ?2, 'kind', CAST(?3 AS TEXT))) END,
+    status = CASE WHEN ?4 IS NULL THEN 'pending' ELSE 'sent' END,
+    delivered_at = ?4, retry_at = 0, error = '', attempts = 0
+WHERE id = ?5 AND status = 'pending' AND rendered_message = ?6
+`
+
+type AdvanceOutboxMessageParams struct {
+	Remaining  string        `json:"remaining"`
+	RemoteID   string        `json:"remote_id"`
+	RemoteKind string        `json:"remote_kind"`
+	FinishedAt sql.NullInt64 `json:"finished_at"`
+	ID         string        `json:"id"`
+	Previous   string        `json:"previous"`
+}
+
+// Replace the frozen remainder and commit its receipt in one write.
+func (q *Queries) AdvanceOutboxMessage(ctx context.Context, arg AdvanceOutboxMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, advanceOutboxMessage,
+		arg.Remaining,
+		arg.RemoteID,
+		arg.RemoteKind,
+		arg.FinishedAt,
+		arg.ID,
+		arg.Previous,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const bindFileDeliveries = `-- name: BindFileDeliveries :exec
 UPDATE outbox_files SET outbox_id = 'file:' || id
 WHERE submission_id = ?1 AND outbox_id IS NULL
@@ -83,7 +118,7 @@ func (q *Queries) DeleteUnboundOutboxFiles(ctx context.Context, submissionID sql
 
 const failOutboxMessage = `-- name: FailOutboxMessage :exec
 UPDATE outbox_messages SET status = 'failed', retry_at = 0, error = ?1
-WHERE id = ?2 AND status = 'pending'
+WHERE status = 'pending' AND (id = ?2 OR (kind = 'file' AND id = 'file:' || ?2))
 `
 
 type FailOutboxMessageParams struct {
@@ -111,7 +146,7 @@ func (q *Queries) FindNotificationReceipt(ctx context.Context, eventID string) (
 	return id, err
 }
 
-const freezeOutboxMessage = `-- name: FreezeOutboxMessage :exec
+const freezeOutboxMessage = `-- name: FreezeOutboxMessage :execrows
 UPDATE outbox_messages SET rendered_message = ?1
 WHERE id = ?2 AND status = 'pending' AND rendered_message = ''
 `
@@ -121,9 +156,12 @@ type FreezeOutboxMessageParams struct {
 	ID              string `json:"id"`
 }
 
-func (q *Queries) FreezeOutboxMessage(ctx context.Context, arg FreezeOutboxMessageParams) error {
-	_, err := q.db.ExecContext(ctx, freezeOutboxMessage, arg.RenderedMessage, arg.ID)
-	return err
+func (q *Queries) FreezeOutboxMessage(ctx context.Context, arg FreezeOutboxMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, freezeOutboxMessage, arg.RenderedMessage, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getChannelReactionReceipt = `-- name: GetChannelReactionReceipt :one
@@ -213,6 +251,17 @@ func (q *Queries) GetOutboxMessage(ctx context.Context, id string) (OutboxMessag
 		&i.DeliverAfter,
 	)
 	return i, err
+}
+
+const getOutboxMessageBody = `-- name: GetOutboxMessageBody :one
+SELECT body FROM outbox_messages WHERE id = ?
+`
+
+func (q *Queries) GetOutboxMessageBody(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getOutboxMessageBody, id)
+	var body string
+	err := row.Scan(&body)
+	return body, err
 }
 
 const getPendingAutomationOutboxPeer = `-- name: GetPendingAutomationOutboxPeer :one
@@ -441,7 +490,8 @@ func (q *Queries) ListOutboxBySession(ctx context.Context, sessionID int64) ([]L
 }
 
 const listPendingOutboxMessages = `-- name: ListPendingOutboxMessages :many
-SELECT o.id, o.event_id, o.bot_id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel, o.target, o.channel_context, o.topic_key, o.body, o.reason, o.rendered_message, o.remote_ids, o.status, o.retry_at, o.attempts, o.error, o.created_at, o.delivered_at, o.deliver_after
+SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
+       o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
@@ -471,41 +521,46 @@ type ListPendingOutboxMessagesParams struct {
 	Now     int64          `json:"now"`
 }
 
+type ListPendingOutboxMessagesRow struct {
+	ID                 string         `json:"id"`
+	SessionID          int64          `json:"session_id"`
+	SourceSubmissionID sql.NullString `json:"source_submission_id"`
+	Kind               string         `json:"kind"`
+	Peer               string         `json:"peer"`
+	ChannelContext     string         `json:"channel_context"`
+	Reason             string         `json:"reason"`
+	CreatedAt          int64          `json:"created_at"`
+	RenderedMessage    string         `json:"rendered_message"`
+	Attempts           int64          `json:"attempts"`
+	RetryAt            int64          `json:"retry_at"`
+	Error              string         `json:"error"`
+}
+
 // Deferred messages do not hold the queue. Keep rows with retry_at so the sender
 // can hold later rows for the same peer. An earlier input without a terminal reply
 // can also hold the queue before it has an Outbox row.
-func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]OutboxMessage, error) {
+func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]ListPendingOutboxMessagesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []OutboxMessage{}
+	items := []ListPendingOutboxMessagesRow{}
 	for rows.Next() {
-		var i OutboxMessage
+		var i ListPendingOutboxMessagesRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.EventID,
-			&i.BotID,
 			&i.SessionID,
 			&i.SourceSubmissionID,
 			&i.Kind,
 			&i.Peer,
-			&i.Channel,
-			&i.Target,
 			&i.ChannelContext,
-			&i.TopicKey,
-			&i.Body,
 			&i.Reason,
-			&i.RenderedMessage,
-			&i.RemoteIds,
-			&i.Status,
-			&i.RetryAt,
-			&i.Attempts,
-			&i.Error,
 			&i.CreatedAt,
-			&i.DeliveredAt,
-			&i.DeliverAfter,
+			&i.RenderedMessage,
+			&i.Attempts,
+			&i.RetryAt,
+			&i.Error,
 		); err != nil {
 			return nil, err
 		}
@@ -691,6 +746,27 @@ func (q *Queries) QueueOutboxFile(ctx context.Context, arg QueueOutboxFileParams
 		arg.BotID,
 		arg.ExecutionID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordLateOutboxReceipt = `-- name: RecordLateOutboxReceipt :execrows
+UPDATE outbox_messages
+SET remote_ids = json_insert(remote_ids, '$[#]', json_object('id', CAST(?1 AS TEXT), 'kind', CAST(?2 AS TEXT)))
+WHERE id = ?3 AND status = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM json_each(remote_ids) r WHERE r.value ->> 'id' = ?1)
+`
+
+type RecordLateOutboxReceiptParams struct {
+	RemoteID   string `json:"remote_id"`
+	RemoteKind string `json:"remote_kind"`
+	ID         string `json:"id"`
+}
+
+func (q *Queries) RecordLateOutboxReceipt(ctx context.Context, arg RecordLateOutboxReceiptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordLateOutboxReceipt, arg.RemoteID, arg.RemoteKind, arg.ID)
 	if err != nil {
 		return 0, err
 	}

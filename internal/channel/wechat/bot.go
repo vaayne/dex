@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -213,20 +212,20 @@ func (b *Bot) receive(ctx context.Context, msg message) error {
 	return errors.Join(receiveErr, err)
 }
 
-// Parts renders Markdown that fits within the 2000-character limit.
+// Parts renders the complete reply into native WeChat text messages.
 func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	text := reply.Answer
 	if reply.Status != "done" {
 		text = "No answer. Please try again."
 	}
-	text = filterMarkdown(text)
-	if strings.TrimSpace(text) == "" {
-		text = "(empty answer)"
+	var parts []channel.Part
+	for _, text := range layoutMarkdown(text) {
+		parts = append(parts, channel.Part{Text: text})
 	}
-	if utf8.RuneCountInString(text) > 2000 {
-		return nil
+	if len(parts) == 0 {
+		parts = append(parts, channel.Part{Text: "(empty answer)"})
 	}
-	return []channel.Part{{Text: text}}
+	return parts
 }
 
 // Send keeps the same client ID across retries of a durable reply.

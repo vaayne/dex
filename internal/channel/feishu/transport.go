@@ -49,7 +49,7 @@ func (c *client) Listen(ctx context.Context, handle func(context.Context, []byte
 			}
 		}
 		if !connected {
-			delay = retryDelay(min(attempts-1, 2), "")
+			delay = retryDelay(min(attempts-1, 2))
 		}
 		if err := pause(ctx, delay); err != nil {
 			return nil //nolint:nilerr // Cancellation is a requested shutdown.

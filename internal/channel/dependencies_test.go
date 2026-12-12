@@ -20,11 +20,12 @@ func TestChannelImportBoundaries(t *testing.T) {
 	const root = channelPath
 	const delivery = root + "/delivery"
 	const pairing = root + "/pairing"
+	const markdown = root + "/markdown"
 	packages := listPackages(t, root+"/...")
 	var adapters []string
 	for _, pkg := range packages {
 		name, child := strings.CutPrefix(pkg, root+"/")
-		if child && pkg != delivery && pkg != pairing && !strings.Contains(name, "/") {
+		if child && pkg != delivery && pkg != pairing && pkg != markdown && !strings.Contains(name, "/") {
 			adapters = append(adapters, pkg)
 		}
 	}
@@ -36,6 +37,9 @@ func TestChannelImportBoundaries(t *testing.T) {
 			for _, dep := range listPackages(t, "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", pkg) {
 				if pkg == dep {
 					continue
+				}
+				if pkg == markdown && !within(dep, "github.com/yuin/goldmark") {
+					t.Errorf("%s must not depend on %s", pkg, dep)
 				}
 				if pkg == root || (pkg != delivery && within(dep, delivery)) || (pkg != pairing && within(dep, pairing)) {
 					t.Errorf("%s must not depend on %s", pkg, dep)

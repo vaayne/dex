@@ -2,6 +2,7 @@ import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
@@ -9,6 +10,7 @@ import { PanelLeft, X } from "lucide-react";
 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
+  ArtifactPreviewVisibility,
   type MobileTab,
   type NativeCommand,
   type NativeShare,
@@ -86,6 +88,8 @@ function EmbeddedShell() {
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const overlayOpen = useNativeOverlayCount() > 0;
+  // Older embedded hosts do not report canvas visibility.
+  const [previewVisible, setPreviewVisible] = useState(true);
 
   const reportReadyState = useEffectEvent(() => {
     postNativeHost({ op: "embeddedRoute", route: location.href });
@@ -107,6 +111,10 @@ function EmbeddedShell() {
       onShare: receiveShare,
       onBack: closeTopNativeOverlay,
       onReady: reportReadyState,
+      onCanvasVisible: (visible) => {
+        if (visible) setPreviewVisible(true);
+        else flushSync(() => setPreviewVisible(false));
+      },
     });
 
     return () => {
@@ -125,7 +133,9 @@ function EmbeddedShell() {
     <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">
       <InPaneContext.Provider value={true}>
         <BotContext.Provider value="default">
-          <Outlet />
+          <ArtifactPreviewVisibility.Provider value={previewVisible}>
+            <Outlet />
+          </ArtifactPreviewVisibility.Provider>
         </BotContext.Provider>
       </InPaneContext.Provider>
     </main>

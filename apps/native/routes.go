@@ -27,8 +27,10 @@ type nativeRoute struct {
 	webPath   string
 }
 
+const artifactsPath = "/artifacts"
+
 var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "about"}
-var botWebPages = []string{"bot", "integrations", "channels", "automations", "artifacts", "secrets"}
+var botWebPages = []string{"bot", "integrations", "channels", "automations", "secrets"}
 
 func parseNativeRoute(raw string) (nativeRoute, bool) {
 	u, err := url.ParseRequestURI(raw)
@@ -36,6 +38,13 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 		return nativeRoute{}, false
 	}
 	parts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), "/"), "/")
+	artifacts := func() (nativeRoute, bool) {
+		q, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			return nativeRoute{}, false
+		}
+		return workspaceWebRoute(artifactsURL(q)), true
+	}
 	web := func() (nativeRoute, bool) { return nativeRoute{kind: routeWeb, webPath: raw}, true }
 	switch parts[0] {
 	case "bots":
@@ -46,6 +55,10 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 		bot := u.Query().Get("bot")
 		if len(parts) == 1 && (bot == "" || notificationSegment(bot)) {
 			return nativeRoute{kind: routeSessions, botID: bot}, true
+		}
+	case "artifacts":
+		if len(parts) == 1 {
+			return artifacts()
 		}
 	case "integrations":
 		if len(parts) == 1 {
@@ -80,6 +93,9 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 		case 2:
 			return r, true
 		case 3:
+			if parts[2] == "artifacts" {
+				return artifacts()
+			}
 			if parts[2] == "sessions" {
 				r.kind = routeSessions
 				return r, true
@@ -147,3 +163,30 @@ func (r nativeRoute) path() string {
 }
 
 func workspaceWebRoute(path string) nativeRoute { return nativeRoute{kind: routeWeb, webPath: path} }
+
+func (r nativeRoute) isArtifacts() bool {
+	path, _, _ := strings.Cut(r.webPath, "?")
+	return r.kind == routeWeb && path == artifactsPath
+}
+
+func artifactsURL(q url.Values) string {
+	if encoded := q.Encode(); encoded != "" {
+		return artifactsPath + "?" + encoded
+	}
+	return artifactsPath
+}
+
+// updateArtifactsParent preserves the originating Chat while the Owner changes filters or versions.
+// An explicit global destination is a fresh entry, even when the selected route is unchanged.
+func updateArtifactsParent(parent, previous, next nativeRoute, globalEntry bool) nativeRoute {
+	switch {
+	case !next.isArtifacts() || globalEntry:
+		return nativeRoute{}
+	case previous.kind == routeChat:
+		return previous
+	case previous.isArtifacts():
+		return parent
+	default:
+		return nativeRoute{}
+	}
+}

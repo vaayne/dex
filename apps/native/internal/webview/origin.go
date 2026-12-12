@@ -19,6 +19,9 @@ func CanonicalOrigin(input string, mac bool) (string, bool) {
 	}
 
 	host := strings.ToLower(u.Hostname())
+	if host == "artifact-preview.dex.internal" {
+		return "", false
+	}
 	macLoopback := mac && u.Scheme == "http" && host == "127.0.0.1"
 	if u.Scheme != "https" && !macLoopback {
 		return "", false

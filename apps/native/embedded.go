@@ -66,6 +66,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		confirmedPath, pendingPath = "", ""
 		clearSessionTitle()
 		s.webOverlayOpen.Set(false)
+		s.artifactViewer.close()
 		if h.pane == controller {
 			h.reset()
 		}
@@ -112,18 +113,23 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			controller.Send("dex-native-oauth", true)
 			s.deliverShares()
 		case "embeddedRoute":
-			r, ok := parseNativeRoute(msg.Route)
-			if !ready.GetUntracked() || !ok || !r.isWeb() {
+			if !ready.GetUntracked() {
 				return
 			}
+			r, ok := parseNativeRoute(msg.Route)
+			if !ok || !r.isWeb() {
+				confirmedPath = ""
+				return
+			}
+			// The parsed path canonicalizes legacy Artifacts links and query order,
+			// just as native destinations are canonical before being sent to Web.
 			confirmedPath = r.path()
+			current := active()
 			if pendingPath != "" {
 				if confirmedPath == pendingPath {
 					pendingPath = ""
 				}
-				return
-			}
-			if current := active(); current.isWeb() && current.path() != confirmedPath {
+			} else if current.isWeb() && current.path() != confirmedPath {
 				clearSessionTitle()
 				s.syncWebRoute(r)
 			}
@@ -139,6 +145,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		case "saveArtifact":
 			if ready.GetUntracked() && active().isWeb() && (validArtifactVersion(msg.ArtifactID, msg.Version) || (notificationSegment(msg.BotID) && validArtifactName(msg.Name))) {
 				s.saveArtifact(msg.BotID, msg.ArtifactID, msg.Version, msg.Name)
+			}
+		case "previewArtifact":
+			if ready.GetUntracked() && pendingPath == "" && active().isWeb() && confirmedPath == active().path() {
+				s.previewArtifact(msg.ArtifactID, msg.Version)
 			}
 		case "openNativeRoute":
 			if r, ok := parseNativeRoute(msg.Route); ok && !r.isWeb() {
@@ -167,7 +177,9 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			}
 		}
 	}
-	web := webview.View(cx, webview.Config{Origin: s.client.origin, InitialPath: initial, AuthToken: s.client.token, Embedded: true}, s.client.local, s.paneFailed, s.switchWorkspace, controller)
+	client := s.client
+	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token, Embedded: true}
+	web := webview.View(cx, config, client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
 	h.onContext = controller.SetReady
 	// The title signals are set only by a matching embeddedTitle report. If the
@@ -186,8 +198,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		visited = r
 	})
 	cx.Effect(func() {
+		r := active()
 		if ready.Get() {
-			navigate(active())
+			navigate(r)
+			controller.Send("dex-native-canvas-visible", r.isWeb())
 		}
 	})
 	cx.Effect(func() {

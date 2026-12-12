@@ -25,6 +25,7 @@ type runtime struct {
 	done            chan struct{}
 	wake            chan struct{}
 	inboundWake     chan struct{}
+	peerNextAt      map[string]time.Time // owned by the delivery loop
 	webhook         *channel.Webhook
 	status          channel.Status
 	reactions       map[string]*reactionWatch // guarded by Manager.mu
@@ -38,17 +39,20 @@ type PairingCheck func(ctx context.Context, q *sqlc.Queries, botID, peer, accoun
 type Manager struct {
 	Changes *change.Broker // Set before use.
 
-	ctx      context.Context
-	q        *sqlc.Queries
-	db       *sql.DB
-	sessions *session.Service
-	botID    string
-	now      func() time.Time
-	setMu    sync.Mutex
-	intakeMu sync.Mutex // Orders callback commits with runtime removal.
-	mu       sync.Mutex
-	commands map[string]chan struct{} // source key to active command owner
-	bots     map[string]*runtime
+	ctx       context.Context
+	q         *sqlc.Queries
+	db        *sql.DB
+	sessions  *session.Service
+	botID     string
+	now       func() time.Time
+	timer     func(time.Duration) (<-chan time.Time, func())
+	partPace  time.Duration
+	batchPace time.Duration
+	setMu     sync.Mutex
+	intakeMu  sync.Mutex // Orders callback commits with runtime removal.
+	mu        sync.Mutex
+	commands  map[string]chan struct{} // source key to active command owner
+	bots      map[string]*runtime
 	// These bindings do not change after New.
 	pairingCheck    PairingCheck
 	policies        map[string]Policy
@@ -61,6 +65,7 @@ func New(ctx context.Context, db *sql.DB, sessions *session.Service, botID strin
 	return &Manager{
 		ctx: ctx, db: db, q: sqlc.New(db), sessions: sessions, botID: botID, now: time.Now,
 		commands: make(map[string]chan struct{}), bots: make(map[string]*runtime),
+		timer: deliveryTimer, partPace: 200 * time.Millisecond, batchPace: time.Second,
 		pairingCheck: pairingCheck, policies: maps.Clone(policies), reactionAllowed: maps.Clone(reactionAllowed),
 	}
 }
@@ -181,21 +186,33 @@ func (m *Manager) Pending(ctx context.Context, peer string) (bool, error) {
 func (m *Manager) deliver(ctx context.Context, name string, r *runtime) {
 	delay := 5 * time.Second
 	for {
-		err := m.flush(ctx, name, r.bot)
+		nextWake, err := m.flush(ctx, name, r)
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("channel: reply delivery waits for retry", "channel", name, "err", err)
 		}
 		if err == nil {
 			delay = 5 * time.Second
 		}
+		wait := delay
+		if err == nil && nextWake > 0 {
+			wait = min(wait, nextWake)
+		}
+		timer, stop := m.timer(wait)
 		select {
 		case <-ctx.Done():
+			stop()
 			return
 		case <-r.wake:
-		case <-time.After(delay):
+		case <-timer:
 		}
+		stop()
 		if err != nil {
 			delay = min(delay*2, 60*time.Second)
 		}
 	}
+}
+
+func deliveryTimer(delay time.Duration) (<-chan time.Time, func()) {
+	timer := time.NewTimer(delay)
+	return timer.C, func() { timer.Stop() }
 }
