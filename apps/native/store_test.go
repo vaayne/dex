@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -56,40 +55,31 @@ func setNativeTestModel(t *testing.T, client *workspaceClient, model string) {
 	}
 }
 
-func TestUserKeepsAnIdleSidebarRowThroughTheSevenDayBoundary(t *testing.T) {
+func TestUserKeepsVisitOrderAndSeparatesWorkspaces(t *testing.T) {
 	t.Parallel()
-	// Given cached Board data, including an old Owner wait and the open Session.
-	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC).UnixMilli()
-	cutoff := now - (7 * 24 * time.Hour).Milliseconds()
-	attention := &api.BoardAttention{
-		Sessions: []api.BoardAttentionSession{{Id: 1, BotId: "default", State: api.BoardAttentionSessionStateAttention}},
-		Recent: []api.BoardRecentSession{
-			{Id: 1, BotId: "default", Title: "Waiting", UpdatedAt: cutoff - 1},
-			{Id: 4, BotId: "default", Title: "Expired", UpdatedAt: cutoff - 1},
-			{Id: 2, BotId: "default", Title: "At boundary", UpdatedAt: cutoff},
-			{Id: 3, BotId: "default", Title: "One millisecond newer", UpdatedAt: cutoff + 1},
-		},
-	}
 	nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s := workspaceShell{
-			store:           &workspaceStore{attention: core.NewSignal(cx, attention)},
-			chatSessionMain: core.NewSignal(cx, new(false)),
-			chatSessionName: core.NewSignal(cx, "Current"),
+		// Given visits in a workspace, one with a live Board title and the current Session.
+		visits := newRecentVisits(cx, "local")
+		for id := int64(1); id <= 22; id++ {
+			visits.record(recentVisit{sessionKey{"dex", id}, "Old title", id}, false)
 		}
-		route := nativeRoute{kind: routeChat, botID: "default", sessionID: 4}
-
-		// When the clock advances without a new Board response, then only idle rows expire.
-		for _, tc := range []struct {
-			clock int64
-			want  []sidebarSession
-		}{
-			{now, []sidebarSession{{1, "Waiting", api.SessionActivityStateAttention}, {3, "One millisecond newer", api.SessionActivityStateIdle}, {2, "At boundary", api.SessionActivityStateIdle}, {4, "Current", ""}}},
-			{now + 1, []sidebarSession{{1, "Waiting", api.SessionActivityStateAttention}, {3, "One millisecond newer", api.SessionActivityStateIdle}, {4, "Current", ""}}},
-		} {
-			s.store.now = func() int64 { return tc.clock }
-			if rows := s.sidebarSessions("default", route); !slices.Equal(rows, tc.want) {
-				t.Errorf("sidebar at %d = %+v, want %+v", tc.clock, rows, tc.want)
-			}
+		board := &api.BoardAttention{Recent: []api.BoardRecentSession{{BotId: "dex", Id: 20, Title: "Live title"}}}
+		// When the Owner reopens a visit, renames a second, and removes a third.
+		visits.record(recentVisit{sessionKey{"dex", 6}, "Reopened", 23}, false)
+		visits.record(recentVisit{sessionKey{"dex", 21}, "Renamed", 24}, true)
+		visits.remove(sessionKey{"dex", 19})
+		// Then reload preserves visit order and current and removed entries are not shown.
+		reloaded := newRecentVisits(cx, "local").rows.Get()
+		view := sessionActivity(board, 25, reloaded, sessionKey{"dex", 6})
+		if len(reloaded) != 19 || len(view.recent) != 5 || view.recent[0].ID != 22 || view.recent[1].Title != "Renamed" || view.recent[2].Title != "Live title" || view.recent[3].ID != 18 {
+			t.Errorf("visible visits = %+v; persisted count = %d", view.recent, len(reloaded))
+		}
+		if rows := newRecentVisits(cx, "https://other.example").rows.Get(); len(rows) != 0 {
+			t.Errorf("other workspace sees %+v", rows)
+		}
+		visits.put(nil)
+		if rows := newRecentVisits(cx, "local").rows.Get(); len(rows) != 0 {
+			t.Errorf("clear left %+v", rows)
 		}
 		return core.View{}
 	})

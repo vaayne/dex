@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/api"
 )
 
 type layoutTier uint8
@@ -87,10 +86,10 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 			return new(nativeRoute{kind: routeChat, botID: r.botID})
 		}
 	case routeSessions:
-		if sessionParent.kind == routeChat && sessionParent.botID == r.botID {
+		if sessionParent != (nativeRoute{}) {
 			return &sessionParent
 		}
-		return new(nativeRoute{kind: routeChat, botID: r.botID})
+		return new(nativeRoute{kind: routeChat})
 	case routeTask:
 		return new(nativeRoute{kind: routeBoard})
 	case routeWeb:
@@ -117,35 +116,6 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 	case routeBots, routeBoard, routeSettingsIndex:
 	}
 	return nil
-}
-
-// sidebarSessionItem is one Session under its Bot. Each state has its own icon and text, as on Web,
-// so the row reads without color. An unread result has a bold title. The 28pt inset (20pt avatar
-// and 8pt gap) aligns the row with the Bot name.
-func sidebarSessionItem(cx *core.Scope, botID string, session sidebarSession) ui.SidebarItem {
-	id := strconv.FormatInt(session.id, 10)
-	title := cmp.Or(strings.TrimSpace(session.title), "Session #"+id)
-	colors := ui.ColorsOf(cx)
-	unread := session.state == api.SessionActivityStateDone || session.state == api.SessionActivityStateFailed
-	titleStyle := ui.TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail})
-	titleColor := colors.Muted
-	if unread {
-		titleStyle, titleColor = titleStyle.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text
-	}
-	label := title
-	children := []core.Node{
-		sessionStatusIcon(cx, session.state, 14),
-		core.Text{Content: title, MaxLines: 1, Style: titleStyle, StyleFunc: ui.Colored(titleColor)},
-	}
-	if session.state != "" {
-		_, tint, status := sessionStatus(cx, session.state)
-		label += ", " + status
-		children = append(children, core.Text{Content: status, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)})
-	}
-	return ui.SidebarItem{ID: "/b/" + botID + "/s/" + id, Text: label, TestID: "sidebar-session-" + id, Content: core.View{
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 28}},
-		Children: children,
-	}}
 }
 
 func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bindBack func(func() bool)) core.Node {
@@ -188,7 +158,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		return r
 	}).Get
 	var sessionParent, artifactsParent nativeRoute
-	s.activeRoute, s.syncWebRoute = active, route.Set
+	openActivity := core.NewSignal(cx, false)
+	s.recents = newRecentVisits(cx, cmp.Or(s.client.origin, localWorkspaceTarget))
+	s.activeRoute = active
+	s.syncWebRoute = func(next nativeRoute) { openActivity.Set(false); route.Set(next) }
 	s.open = func(next nativeRoute) {
 		drawerOpen.Set(false)
 		switch next.kind {
@@ -199,10 +172,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case routeChat, routeSessions, routeBoard, routeTask, routeWeb:
 		}
 		previous := active()
+		openActivity.Set(false)
 		if next == previous {
 			return
 		}
-		if next.kind == routeSessions {
+		if next.kind == routeSessions && previous.kind != routeSessions {
 			sessionParent = previous
 		}
 		if next.kind == routeWeb {
@@ -222,6 +196,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			s.createBot.Set(false)
 		case s.search.Get():
 			s.search.Set(false)
+		case openActivity.Get():
+			openActivity.Set(false)
 		case drawerOpen.Get():
 			drawerOpen.Set(false)
 		case activeOverlay():
@@ -244,13 +220,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 
 	selectedRoute := func() string {
 		r := active()
-		if r.kind == routeChat && r.sessionID > 0 {
-			for _, session := range s.sidebarSessions(r.botID, r) {
-				if session.id == r.sessionID {
-					return "/b/" + r.botID + "/s/" + strconv.FormatInt(r.sessionID, 10)
-				}
-			}
-		}
 		if r.kind == routeChat || r.kind == routeSessions {
 			return "/b/" + r.botID
 		}
@@ -304,9 +273,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					botAvatar(bot.ID, name, 20), core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, dot,
 				},
 			}})
-			for _, session := range s.sidebarSessions(bot.ID, active()) {
-				bots.Items = append(bots.Items, sidebarSessionItem(cx, bot.ID, session))
-			}
 		}
 		boardBadge := attentionBadge(s.store.attentionCount())
 		var badgeNode core.Node
@@ -632,10 +598,17 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		})},
 		Actions: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
-			if r.kind != routeChat {
-				return nil
+			var controls []core.Node
+			if r.kind == routeChat {
+				controls = s.chatActions(cx, r, tier(), tier() == tierDesktop)
+			} else if botID, _, _, ok := botSubpage(r.path()); r.kind == routeWeb && ok {
+				controls = s.chatActions(cx, nativeRoute{kind: routeChat, botID: botID}, tier(), false)
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: s.chatActions(cx, r, tier() == tierDesktop)}
+			if len(controls) > 0 {
+				controls = append(controls, core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(20)}, StyleFunc: ui.Filled(colors.Line)})
+			}
+			controls = append(controls, s.activityControl(cx, openActivity, tier() == tierMobile, active))
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}
 		})},
 		Content: []core.Node{
 			core.View{

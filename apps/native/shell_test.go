@@ -66,7 +66,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("navigating via the drawer replaced the canvas")
 	}
 
-	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+	app.AccessibilityAction("id:open-activity", core.ActionActivate)
 	app.WaitFor("id:all-sessions", 10*time.Second)
 	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
 	app.WaitFor("id:sessions-view", 10*time.Second)
@@ -86,7 +86,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
-	app.AccessibilityAction("id:open-sessions", core.ActionActivate)
+	app.AccessibilityAction("id:open-activity", core.ActionActivate)
 	app.WaitFor("id:all-sessions", 10*time.Second)
 	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
 	app.WaitFor("id:sessions-view", 10*time.Second)
@@ -151,17 +151,18 @@ func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 		t.Fatal("Main opened by ID should select only the Bot row")
 	}
 
-	// A Session outside both feeds appears only once the pane identifies it as non-Main.
+	// A Session still selects its Bot after the pane identifies it as non-Main.
 	id := strconv.FormatInt(session.Id, 10)
 	path := "/b/default/s/" + id
-	row := sidebar + "id:sidebar-session-" + id
 	embeddedRoute(app, path)
-	if app.Exists(row) || !app.Find(botRow).Props.Selected {
-		t.Fatal("a Session outside both feeds appeared before its title report")
-	}
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":`+strconv.Quote(path)+`,"title":"Old session","main":false}`)
-	app.WaitFor(row+" >> text:Old session", 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return app.Find(row).Props.Selected && !app.Find(botRow).Props.Selected })
+	app.WaitFor("id:route-header >> text:Old session", 10*time.Second)
+	if app.Exists(sidebar+"id:sidebar-session-"+id) || !app.Find(botRow).Props.Selected {
+		t.Fatal("Session should select only its Bot")
+	}
+	embeddedRoute(app, "/board")
+	app.Press("id:open-activity")
+	app.WaitFor("text:Old session", 10*time.Second)
 }
 
 func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
@@ -319,33 +320,31 @@ func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
 	app.WaitFor("id:workspace-shell", 15*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
-	app.WaitFor("id:toggle-chat-width", 10*time.Second)
+	app.WaitFor("id:bot-menu", 10*time.Second)
 	embeddedReady(app)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"centered"`) })
-
+	app.Press("id:bot-menu")
+	app.WaitFor("id:open-automations", 10*time.Second)
+	app.WaitFor("id:open-bot-settings", 10*time.Second)
 	app.Press("id:toggle-chat-width")
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"wide"`) })
 	if saved, _ := app.Storage().GetItem(chatWidthKey); saved != chatWidthWide {
-		t.Fatalf("saved chat width = %q, want %q", saved, chatWidthWide)
+		t.Fatalf("saved chat width = %q", saved)
 	}
-	app.WaitFor("role:button Use centered reading width", 10*time.Second)
-
 	app.Emit(workspaceView, "hostMessage", `{"op":"chatWidth","value":"centered"}`)
-	app.WaitUntil(10*time.Second, func() bool {
-		saved, _ := app.Storage().GetItem(chatWidthKey)
-		return saved == chatWidthCentered
-	})
-	app.WaitFor("role:button Use wide reading width", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { saved, _ := app.Storage().GetItem(chatWidthKey); return saved == chatWidthCentered })
 
-	// Narrowing to Pad and Mobile tiers hides the desktop reading width toggle without losing the canvas.
-	app.Resize(820, 1100)
-	app.WaitForGone("id:toggle-chat-width", 10*time.Second)
-	app.Resize(393, 852)
-	if app.Exists("id:toggle-chat-width") {
-		t.Fatal("Mobile tier rendered the desktop reading width toggle")
+	// Narrowing to Pad and Mobile hides the checkbox, even when the Bot menu is open.
+	for _, width := range []core.Points{820, 393} {
+		app.Resize(width, 852)
+		app.AccessibilityAction("id:bot-menu", core.ActionActivate)
+		app.WaitFor("id:open-bot-settings", 10*time.Second)
+		if app.Exists("id:toggle-chat-width") {
+			t.Fatalf("width %v rendered desktop width control", width)
+		}
+		app.Key("Escape")
+		app.WaitForGone("id:open-bot-settings", 10*time.Second)
 	}
-	app.Resize(1120, 760)
-	app.WaitFor("id:toggle-chat-width", 10*time.Second)
 
 	restored := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, chatWidthKey: chatWidthWide}), nsgotest.Size(1120, 760))
 	restored.WaitFor(workspaceView, 15*time.Second)
@@ -443,5 +442,39 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		if got == nil || got.path() != tc.want {
 			t.Errorf("parentRoute(%q) = %v, want %q", tc.route, got, tc.want)
 		}
+	}
+}
+
+func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless shell at two window sizes")
+	}
+	for _, width := range []core.Points{393, 1120} {
+		// Given a signed-in window with a warm canvas.
+		app := nsgotest.Start(t, root, nsgotest.Size(width, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+		app.WaitFor(workspaceView, 15*time.Second)
+		embeddedReady(app)
+		embeddedRoute(app, "/b/default")
+		// When Activity opens on Chat, and later Board.
+		app.AccessibilityAction("id:open-activity", core.ActionActivate)
+		app.WaitFor("id:all-sessions", 10*time.Second)
+		if got := app.Exists("id:activity-sheet"); got != (width == 393) {
+			t.Fatalf("width %v: Activity sheet = %v", width, got)
+		}
+		app.Back()
+		app.WaitForGone("id:all-sessions", 10*time.Second)
+		embeddedRoute(app, "/board")
+		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
+		app.AccessibilityAction("id:open-activity", core.ActionActivate)
+		app.WaitFor("id:all-sessions", 10*time.Second)
+		app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+		app.WaitFor("id:sessions-view", 10*time.Second)
+		// Then All sessions keeps Board as its source, even when the Bot filter changes.
+		app.AccessibilityAction("id:sessions-bot-filter", core.ActionActivate)
+		app.WaitFor("text:Dex · 1", 10*time.Second)
+		app.Press("text:Dex · 1")
+		app.Back()
+		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
 	}
 }

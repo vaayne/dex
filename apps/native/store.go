@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -16,12 +15,14 @@ import (
 // workspaceStore keeps only the data that the shell and OS surfaces need.
 // The workspace scope owns the signals and topic listeners.
 type workspaceStore struct {
-	bots      *core.Signal[[]api.Bot]
-	attention *core.Signal[*api.BoardAttention]
-	held      *core.Signal[*api.ListHeldEvents200JSONResponse]
-	connected *core.Signal[bool]
-	now       func() int64
-	listeners map[string]map[*topicListener]struct{}
+	bots             *core.Signal[[]api.Bot]
+	attention        *core.Signal[*api.BoardAttention]
+	attentionProblem *core.Signal[string]
+	refreshAttention func()
+	held             *core.Signal[*api.ListHeldEvents200JSONResponse]
+	connected        *core.Signal[bool]
+	now              func() int64
+	listeners        map[string]map[*topicListener]struct{}
 }
 
 type topicListener struct{ refresh func() }
@@ -40,11 +41,12 @@ func (s *workspaceStore) listen(cx *core.Scope, topic string, refresh func()) {
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
 	ctx, cancel := context.WithCancel(cx.Context())
 	s := &workspaceStore{
-		bots:      core.NewSignalFunc[[]api.Bot](cx, nil, nil),
-		attention: core.NewSignal[*api.BoardAttention](cx, nil),
-		held:      core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
-		connected: core.NewSignal(cx, false),
-		listeners: make(map[string]map[*topicListener]struct{}),
+		bots:             core.NewSignalFunc[[]api.Bot](cx, nil, nil),
+		attention:        core.NewSignal[*api.BoardAttention](cx, nil),
+		attentionProblem: core.NewSignal(cx, ""),
+		held:             core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
+		connected:        core.NewSignal(cx, false),
+		listeners:        make(map[string]map[*topicListener]struct{}),
 	}
 	now := core.NewSignal(cx, time.Now().UnixMilli())
 	s.now = now.Get
@@ -57,7 +59,18 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}
 	expire := func() { post(onAuthExpired) }
 	refreshBots := workspaceFeed(ctx, post, client.ListBots, s.bots.Set, expire)
-	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
+	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
+		data, err := client.GetBoardAttention(ctx)
+		post(func() {
+			if err != nil {
+				s.attentionProblem.Set(viewError(err))
+			} else {
+				s.attentionProblem.Set("")
+			}
+		})
+		return data, err
+	}, s.attention.Set, expire)
+	s.refreshAttention = refreshAttention
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	var tick func()
 	tick = func() {
@@ -225,80 +238,6 @@ func (s *workspaceStore) attentionCount() int {
 
 func sessionWaits(c api.BoardAttentionSession) bool {
 	return c.State == api.BoardAttentionSessionStateAttention || c.Question != nil
-}
-
-func (s *workspaceStore) sessionSummary(botID string) (api.SessionActivityState, int) {
-	var first api.SessionActivityState
-	var count int
-	attention := s.attention.Get()
-	if attention == nil {
-		return first, count
-	}
-	for _, session := range attention.Sessions {
-		if session.BotId != botID || session.Main {
-			continue
-		}
-		state := boardSessionState(session, s.now())
-		if sessionPriority(state) > sessionPriority(api.SessionActivityStateQueued) {
-			continue
-		}
-		if count == 0 || sessionPriority(state) < sessionPriority(first) {
-			first, count = state, 1
-		} else if state == first {
-			count++
-		}
-	}
-	return first, count
-}
-
-type sidebarSession struct {
-	id    int64
-	title string
-	state api.SessionActivityState
-}
-
-const idleSidebarAge = 7 * 24 * time.Hour
-
-// sidebarSessions orders the Board candidates and appends the current Session if needed.
-func (s *workspaceShell) sidebarSessions(botID string, route nativeRoute) []sidebarSession {
-	var rows []sidebarSession
-	states := make(map[int64]api.SessionActivityState)
-	if attention := s.store.attention.Get(); attention != nil {
-		now := s.store.now()
-		for _, item := range attention.Sessions {
-			if item.BotId == botID && !item.Main {
-				states[item.Id] = boardSessionState(item, now)
-			}
-		}
-		for _, item := range attention.Recent {
-			if item.BotId == botID {
-				state, found := states[item.Id]
-				if !found {
-					if item.UpdatedAt < now-idleSidebarAge.Milliseconds() {
-						continue
-					}
-					state = api.SessionActivityStateIdle
-				}
-				rows = append(rows, sidebarSession{id: item.Id, title: item.Title, state: state})
-			}
-		}
-	}
-	slices.SortFunc(rows, func(a, b sidebarSession) int {
-		aWait, bWait := a.state == api.SessionActivityStateAttention, b.state == api.SessionActivityStateAttention
-		if aWait != bWait {
-			if aWait {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(b.id, a.id)
-	})
-	if route.kind == routeChat && route.botID == botID && route.sessionID > 0 && !slices.ContainsFunc(rows, func(row sidebarSession) bool { return row.id == route.sessionID }) {
-		if main := s.chatSessionMain.Get(); main != nil && !*main {
-			rows = append(rows, sidebarSession{id: route.sessionID, title: s.chatSessionName.Get(), state: states[route.sessionID]})
-		}
-	}
-	return rows
 }
 
 func (s *workspaceStore) botStatus(bot api.Bot) string {

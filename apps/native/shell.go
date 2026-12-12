@@ -23,6 +23,7 @@ type workspaceShell struct {
 	artifactAction                                     viewAction
 	chatSessionName                                    *core.Signal[string]
 	chatSessionMain                                    *core.Signal[*bool]
+	recents                                            recentVisits
 	store                                              *workspaceStore
 	client                                             *workspaceClient
 	host                                               *workspaceHost
@@ -65,7 +66,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 	case routeTask:
 		return r.taskKey
 	case routeSessions:
-		return locales.Sessions(cx)
+		return locales.AllSessions(cx)
 	case routeChat:
 		for _, b := range s.store.bots.Get() {
 			if b.ID == r.botID {
@@ -184,21 +185,21 @@ func (s *workspaceShell) botBreadcrumb(cx *core.Scope, botID string, parents []b
 
 func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
-	if (r.kind == routeChat || r.kind == routeSessions) && r.botID != "" {
-		if r.kind == routeSessions || r.sessionID > 0 {
+	if r.kind == routeChat && r.botID != "" {
+		if r.sessionID > 0 {
 			leafTitle := func() string {
-				if r.kind == routeSessions {
-					return locales.Sessions(cx)
-				}
 				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
 			}
 			return s.botBreadcrumb(cx, r.botID, nil, leafTitle)
 		}
 		botName := s.botName(cx, r.botID)
-		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
-			botAvatar(r.botID, botName, 22),
-			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
-				Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
+		return core.View{TestID: "route-header", Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{
+			base.Button{Label: botName, OnPress: func(core.PressEvent) { s.open(nativeRoute{kind: routeChat, botID: r.botID}) },
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+					botAvatar(r.botID, botName, 22),
+					core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
+						Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
+				}},
 		}}
 	}
 	if r.kind == routeTask {
@@ -228,209 +229,53 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	}}
 }
 
-func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, showWidthToggle bool) []core.Node {
-	botID := r.botID
-	if botID == "" {
+func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier, showWidth bool) []core.Node {
+	if r.botID == "" {
 		return nil
 	}
-	actions := []core.Node{
-		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: 32, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, r) }},
-		s.sessionsPopover(cx, r),
-		s.artifactsPopover(cx, r),
+	colors := ui.ColorsOf(cx)
+	size := core.Points(32)
+	if tier == tierMobile {
+		size = 44
 	}
-	if showWidthToggle && s.chatWidth != nil && s.setChatWidth != nil {
-		actions = append(actions, s.chatWidthToggle(cx))
+	failed := func() bool {
+		for _, bot := range s.store.bots.Get() {
+			if bot.ID == r.botID {
+				return bot.Activity != nil && bot.Activity.AutomationFailed
+			}
+		}
+		return false
 	}
-	return append(actions,
-		ui.IconButton{TestID: "open-automations", Label: locales.Automations(cx), Icon: lucide.CalendarClock, Size: 32, IconSize: 16, OnPress: func() { s.open(workspaceWebRoute("/b/" + botID + "/automations")) }},
-		ui.IconButton{TestID: "open-bot-settings", Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: 32, IconSize: 16, OnPress: func() { s.open(workspaceWebRoute("/b/" + botID + "/bot")) }},
-	)
-}
-
-func (s *workspaceShell) chatWidthToggle(cx *core.Scope) core.Node {
-	return ui.IconButton{
-		TestID: "toggle-chat-width",
-		Icon: func() *core.SVG {
-			if s.chatWidth.Get() == chatWidthWide {
-				return lucide.FoldHorizontal()
-			}
-			return lucide.UnfoldHorizontal()
-		},
-		LabelFunc: func() string {
-			if s.chatWidth.Get() == chatWidthWide {
-				return locales.ChatWidthCentered(cx)
-			}
-			return locales.ChatWidthWide(cx)
-		},
-		Selected: func() bool { return s.chatWidth.Get() == chatWidthWide },
-		Size:     32,
-		IconSize: 16,
-		OnPress: func() {
+	link := func(segment string) func() {
+		return func() { s.open(workspaceWebRoute("/b/" + r.botID + "/" + segment)) }
+	}
+	label := func() string {
+		if failed() {
+			return locales.Automations(cx) + " · Latest run failed"
+		}
+		return locales.Automations(cx)
+	}
+	items := []core.Node{
+		ui.MenuItem{TestID: "open-automations", TextFunc: label, Icon: lucide.CalendarClock, OnSelect: link("automations")},
+		ui.MenuItem{TestID: "open-bot-settings", Text: locales.BotSettings(cx), Icon: lucide.Settings, OnSelect: link("bot")},
+	}
+	if showWidth && s.chatWidth != nil && s.setChatWidth != nil {
+		items = append(items, ui.MenuItem{TestID: "toggle-chat-width", Text: "Wide reading width", Checked: func() bool { return s.chatWidth.Get() == chatWidthWide }, OnSelect: func() {
 			if s.chatWidth.GetUntracked() == chatWidthWide {
 				s.setChatWidth(chatWidthCentered)
 			} else {
 				s.setChatWidth(chatWidthWide)
 			}
-		},
+		}})
 	}
-}
-
-func (s *workspaceShell) sessionsPopover(cx *core.Scope, r nativeRoute) core.Node {
-	botID := r.botID
-	open := core.NewSignal(cx, false)
-	colors := ui.ColorsOf(cx)
-	return base.Popover{
-		TestID:       "open-sessions",
-		Open:         open.Get,
-		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		Placement:    core.PlaceBottom,
-		Align:        core.AlignEnd,
-		Offset:       4,
-		Margin:       8,
-		LabelFunc: func() string {
-			state, count := s.store.sessionSummary(botID)
-			label := locales.Sessions(cx)
-			if count == 0 {
-				return label
-			}
-			if state == api.SessionActivityStateRunning {
-				return label + ": " + locales.RunningSessions(cx, strconv.Itoa(count))
-			}
-			_, _, status := sessionStatus(cx, state)
-			return label + ": " + strconv.Itoa(count) + " " + status
-		},
-		Style: core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
-		StyleFunc: func() core.Style {
-			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
-		},
-		Trigger: core.Dynamic(func(trigCx *core.Scope) core.Node {
-			state, count := s.store.sessionSummary(botID)
-			icon := ui.Icon(lucide.ListTree, 16, colors.Text)
-			if count > 0 {
-				icon = sessionStatusIcon(trigCx, state, 16)
-			}
-			return core.View{
-				Style: core.Style{
-					Width:          core.Pt(32),
-					Height:         core.Pt(32),
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					CornerRadius:   8,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
-				},
-				Children: []core.Node{icon},
-			}
-		}),
-		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
-		PopupStyleFunc: func() core.Style {
-			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: colors.Text()})
-		},
-		Children: []core.Node{
-			core.Dynamic(func(popCx *core.Scope) core.Node {
-				list := watchView(popCx, s, "sessions", func(ctx context.Context) ([]api.Session, error) {
-					resp, err := loadJSON[api.SessionList](ctx, s.client, botPath(botID)+"/sessions")
-					if err != nil {
-						return nil, err
-					}
-					return resp.Sessions, nil
-				})
-				rowButton := func(title, status string, icon core.Node, onPress func()) core.Node {
-					label := title
-					var trailing []core.Node
-					if status != "" {
-						label += ", " + status
-						trailing = append(trailing, core.Text{Content: status, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)})
-					}
-					trailing = append(trailing, ui.Icon(lucide.ChevronRight, 13, colors.Muted))
-					return base.Button{
-						Label:   label,
-						OnPress: func(core.PressEvent) { open.Set(false); onPress() },
-						Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
-						StyleFunc: func() core.Style {
-							return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(popCx, -2)}
-						},
-						Children: append([]core.Node{
-							icon,
-							core.Text{Content: title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
-						}, trailing...),
-					}
-				}
-				return core.View{
-					TestID: "sessions-popover",
-					Style:  core.Style{Direction: core.Column},
-					Children: []core.Node{
-						core.Dynamic(func(inner *core.Scope) core.Node {
-							now := s.store.now()
-							var recent []api.Session
-							if items := list.value.Get(); items != nil {
-								recent = navigationSessions(*items, botID, now, true)
-							}
-							total := len(recent)
-							if len(recent) > 5 {
-								recent = recent[:5]
-							}
-							var rows []core.Node
-							if r.sessionID > 0 {
-								rows = append(rows, rowButton(locales.MainChat(inner), "", sessionStatusIcon(inner, "", 14), func() {
-									s.open(nativeRoute{kind: routeChat, botID: botID})
-								}))
-							}
-							for _, item := range recent {
-								targetBot := sessionOwner(item, botID)
-								sid := item.Id
-								title := cmp.Or(strings.TrimSpace(item.Title), "Session #"+strconv.FormatInt(sid, 10))
-								state := sessionState(item, now)
-								_, _, status := sessionStatus(inner, state)
-								rows = append(rows, rowButton(title, status, sessionStatusIcon(inner, state, 14), func() {
-									s.open(nativeRoute{kind: routeChat, botID: targetBot, sessionID: sid})
-								}))
-							}
-							var body core.Node
-							if len(rows) == 0 {
-								body = core.View{Style: core.Style{Padding: core.Symmetric(16, 12), AlignItems: core.AlignCenter}, Children: []core.Node{
-									core.Text{Content: locales.NoBackgroundSessions(inner), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-								}}
-							} else {
-								body = core.View{Style: core.Style{Padding: core.All(6), Gap: 2}, Children: rows}
-							}
-							return core.View{Children: []core.Node{
-								core.View{
-									Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Borders: core.Edges{Bottom: 1}},
-									StyleFunc: func() core.Style { return core.Style{BorderColor: inner.Palette().Border} },
-									Children: []core.Node{
-										core.Text{Content: s.title(inner, r) + " · " + locales.Sessions(inner), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},
-										core.Text{Content: strconv.Itoa(total), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-									},
-								},
-								list.feedback(inner),
-								body,
-							}}
-						}),
-						core.View{
-							Style:     core.Style{Borders: core.Edges{Top: 1}, Padding: core.Symmetric(4, 6)},
-							StyleFunc: func() core.Style { return core.Style{BorderColor: popCx.Palette().Border} },
-							Children: []core.Node{
-								base.Button{
-									TestID:  "all-sessions",
-									Label:   locales.AllSessions(popCx),
-									OnPress: func(core.PressEvent) { open.Set(false); s.open(nativeRoute{kind: routeSessions, botID: botID}) },
-									Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
-									StyleFunc: func() core.Style {
-										return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(popCx, -2)}
-									},
-									Children: []core.Node{
-										core.Text{Content: locales.AllSessions(popCx), Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Accent)},
-										ui.Icon(lucide.ChevronRight, 13, colors.Accent),
-									},
-								},
-							},
-						},
-					},
-				}
-			}),
-		},
+	dims := core.Style{Width: core.Pt(size), Height: core.Pt(size)}
+	return []core.Node{
+		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: size, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, r) }},
+		s.artifactsPopover(cx, r, size),
+		ui.Menu{TestID: "bot-menu", Label: "Bot menu", Align: core.AlignEnd, Trigger: ui.Button{Variant: ui.ButtonGhost, Style: dims}, Face: core.View{
+			Style:    dims.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+			Children: []core.Node{ui.Icon(lucide.Ellipsis, 16, colors.Text), core.Show{When: failed, Then: func(*core.Scope) core.Node { return activityDot(colors.Danger) }}},
+		}, Children: items},
 	}
 }
 
@@ -454,7 +299,7 @@ func artifactsRoutePath(botID, artifactID string, sessionID int64) string {
 	return path
 }
 
-func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute) core.Node {
+func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size core.Points) core.Node {
 	botID := r.botID
 	open := core.NewSignal(cx, false)
 	colors := ui.ColorsOf(cx)
@@ -473,8 +318,8 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute) core.No
 		},
 		Trigger: core.View{
 			Style: core.Style{
-				Width:          core.Pt(32),
-				Height:         core.Pt(32),
+				Width:          core.Pt(size),
+				Height:         core.Pt(size),
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				CornerRadius:   8,
@@ -614,13 +459,6 @@ func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {
 		}
 	}
 	return s.client.origin
-}
-
-func (s *workspaceShell) page(cx *core.Scope, route nativeRoute) core.Node {
-	if route.kind == routeSessions {
-		return s.sessions(cx, route.botID)
-	}
-	return nil
 }
 
 func (s *workspaceShell) defaultBot() string {

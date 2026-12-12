@@ -42,6 +42,11 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 		if len(parts) == 1 {
 			return nativeRoute{kind: routeBots}, true
 		}
+	case "sessions":
+		bot := u.Query().Get("bot")
+		if len(parts) == 1 && (bot == "" || notificationSegment(bot)) {
+			return nativeRoute{kind: routeSessions, botID: bot}, true
+		}
 	case "integrations":
 		if len(parts) == 1 {
 			return web()
@@ -122,7 +127,10 @@ func (r nativeRoute) path() string {
 		}
 		return base
 	case routeSessions:
-		return "/b/" + r.botID + "/sessions"
+		if r.botID != "" {
+			return "/sessions?bot=" + url.QueryEscape(r.botID)
+		}
+		return "/sessions"
 	case routeBoard:
 		if r.botID != "" {
 			return "/board?bot=" + url.QueryEscape(r.botID)

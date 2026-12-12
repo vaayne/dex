@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -49,25 +51,115 @@ func (s *workspaceShell) createBotDialog(cx *core.Scope) core.Node {
 	}, []core.Node{ui.Button{Text: locales.CreateBot(cx), TestID: "submit-bot", OnPress: create, Disabled: func() bool { return action.busy.Get() || strings.TrimSpace(name.Get()) == "" }}})
 }
 
-func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
-	sessions := watchView(cx, s, "sessions", func(ctx context.Context) ([]api.Session, error) {
-		main, err := s.client.GetMainSession(ctx, botID)
+type botSessions struct {
+	bot      api.Bot
+	sessions []api.Session
+	problem  string
+}
+
+type ownedSession struct {
+	api.Session
+	key     sessionKey
+	sources []string
+	botName string
+	parent  string
+}
+
+func mergeSessions(lists []botSessions) []ownedSession {
+	var rows []ownedSession
+	seen := map[sessionKey]int{}
+	bots := map[string]string{}
+	parents := map[int64]string{}
+	for _, list := range lists {
+		bots[list.bot.ID] = list.bot.Name
+		for _, row := range list.sessions {
+			key := sessionKey{sessionOwner(row, list.bot.ID), row.Id}
+			parentTitle := cmp.Or(row.Title, "New session")
+			if row.Main {
+				parentTitle = "Main"
+			}
+			parents[row.Id] = parentTitle
+			if pos, ok := seen[key]; ok {
+				rows[pos].sources = append(rows[pos].sources, list.bot.ID)
+				if key.BotID == list.bot.ID {
+					rows[pos].Session = row
+				}
+				continue
+			}
+			seen[key] = len(rows)
+			rows = append(rows, ownedSession{Session: row, key: key, sources: []string{list.bot.ID}})
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		row.botName = cmp.Or(bots[row.key.BotID], row.key.BotID)
+		if row.ParentId != nil {
+			row.parent = cmp.Or(parents[*row.ParentId], *cmp.Or(row.ParentBotName, new("")), "a session")
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b ownedSession) int { return cmp.Compare(b.UpdatedAt, a.UpdatedAt) })
+	return rows
+}
+
+func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) core.Node {
+	sessions := watchView(cx, s, "sessions", func(ctx context.Context) ([]botSessions, error) {
+		bots, err := s.client.ListBots(ctx)
 		if err != nil {
 			return nil, err
 		}
-		list, err := loadJSON[api.SessionList](ctx, s.client, botPath(botID)+"/sessions")
-		if err != nil {
-			return nil, err
+		lists := make([]botSessions, len(bots))
+		var wg sync.WaitGroup
+		for i, bot := range bots {
+			wg.Go(func() {
+				list := botSessions{bot: bot}
+				main, mainErr := s.client.GetMainSession(ctx, bot.ID)
+				if mainErr == nil {
+					list.sessions = append(list.sessions, main)
+				}
+				data, listErr := loadJSON[api.SessionList](ctx, s.client, botPath(bot.ID)+"/sessions")
+				if listErr == nil {
+					list.sessions = append(list.sessions, data.Sessions...)
+				}
+				if err := errors.Join(mainErr, listErr); err != nil {
+					list.problem = viewError(err)
+				}
+				lists[i] = list
+			})
 		}
-		return append([]api.Session{main}, list.Sessions...), nil
+		wg.Wait()
+		return lists, nil
 	})
+	s.store.listen(cx, "bots", sessions.refresh)
+	query := core.NewSignal(cx, "")
+	kind := core.NewSignal(cx, "All kinds")
+	showArchived := core.NewSignal(cx, false)
+	all := core.NewMemoFunc(cx, func() []ownedSession {
+		if rows := sessions.value.Get(); rows != nil {
+			return mergeSessions(*rows)
+		}
+		return nil
+	}, nil).Get
+	match := func(row ownedSession, filter string) bool {
+		return filter == "" || row.key.BotID == filter || slices.Contains(row.sources, filter)
+	}
+	rowKind := func(row ownedSession) string {
+		switch {
+		case row.Main:
+			return "Main"
+		case row.Channel == "automation":
+			return "Automation"
+		case row.Channel == "web":
+			return "Session"
+		default:
+			return "Channel"
+		}
+	}
 	action := newViewAction(cx, s)
 	pending := make(map[string]string)
 	forkEntries := make(map[string]int64)
-	run := func(op string, session api.Session) {
-		id := session.Id
-		targetBot := sessionOwner(session, botID)
-		path := sessionPath(targetBot, id)
+	run := func(op string, session ownedSession) {
+		targetBot := session.key.BotID
+		path := sessionPath(targetBot, session.Id)
 		key := path + "/" + op
 		requestID := pending[key]
 		if requestID == "" {
@@ -115,17 +207,12 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 			}
 		})
 	}
-	rows := core.Each(func() []api.Session {
-		if list := sessions.value.Get(); list != nil {
-			return navigationSessions(*list, botID, s.store.now(), false)
-		}
-		return nil
-	}, func(c api.Session) string { return sessionIdentity(c, botID) }, func(row *core.Scope, read func() api.Session, _ func() int) core.Node {
+	itemRow := func(row *core.Scope, read func() ownedSession, _ func() int) core.Node {
 		open := func() {
 			c := read()
-			r := nativeRoute{kind: routeChat, botID: sessionOwner(c, botID)}
-			if !c.Main {
-				r.sessionID = c.Id
+			r := c.key.route()
+			if c.Main {
+				r.sessionID = 0
 			}
 			s.open(r)
 		}
@@ -156,29 +243,113 @@ func (s *workspaceShell) sessions(cx *core.Scope, botID string) core.Node {
 			return core.View{Children: nodes}
 		})}}
 		status := func() (func() *core.SVG, func() core.Color, string) {
-			return sessionStatus(row, sessionState(read(), s.store.now()))
+			return sessionStatus(row, sessionState(read().Session, s.store.now()))
 		}
 		return ui.FormRow{
 			LeadingWidth: 20,
 			Leading: core.Dynamic(func(inner *core.Scope) core.Node {
-				return sessionStatusIcon(inner, sessionState(read(), s.store.now()), 14)
+				return sessionStatusIcon(inner, sessionState(read().Session, s.store.now()), 14)
 			}),
-			TitleFunc: func() string { return sessionName(row, read()) },
+			TitleFunc: func() string { return sessionName(row, read().Session) },
 			LabelFunc: func() string {
 				_, _, label := status()
-				return sessionName(row, read()) + ", " + label
+				return sessionName(row, read().Session) + ", " + label
 			},
 			DetailFunc: func() string {
 				c := read()
 				_, _, label := status()
+				label = c.botName + " · " + label
+				if c.parent != "" {
+					label += " · Started by " + c.parent
+				}
+				if slices.ContainsFunc(s.recents.rows.Get(), func(visit recentVisit) bool { return visit.sessionKey == c.key }) {
+					label += " · Recently opened"
+				}
 				if c.UpdatedAt > 0 {
 					label += " · " + time.UnixMilli(c.UpdatedAt).Format("Jan 2, 15:04")
 				}
 				return label
 			}, OnPress: open, Control: menu,
 		}
+	}
+	filterRows := func(archived bool) []ownedSession {
+		var out []ownedSession
+		filter, needle, selectedKind := active().botID, strings.ToLower(strings.TrimSpace(query.Get())), kind.Get()
+		for _, row := range all() {
+			if (row.ArchivedAt != nil) == archived && match(row, filter) && (selectedKind == "All kinds" || rowKind(row) == selectedKind) &&
+				(strings.Contains(strings.ToLower(sessionName(cx, row.Session)), needle) || strings.Contains(strings.ToLower(row.botName), needle)) {
+				out = append(out, row)
+			}
+		}
+		return out
+	}
+	key := func(row ownedSession) sessionKey { return row.key }
+	menu := func(id string, label func() string, items core.Node) core.Node {
+		return ui.Menu{TestID: id, LabelFunc: label, Trigger: ui.Button{TextFunc: label, Icon: lucide.ChevronDown, Variant: ui.ButtonGhost}, Children: []core.Node{items}}
+	}
+	botLabel := func() string {
+		if id := active().botID; id != "" {
+			return s.botName(cx, id)
+		}
+		return "All bots"
+	}
+	filters := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+		menu("sessions-bot-filter", botLabel, core.Dynamic(func(*core.Scope) core.Node {
+			item := func(id, name string) core.Node {
+				count := 0
+				for _, row := range all() {
+					if row.ArchivedAt == nil && match(row, id) {
+						count++
+					}
+				}
+				return ui.MenuItem{Text: name + " · " + strconv.Itoa(count), Checked: func() bool { return active().botID == id }, OnSelect: func() { s.open(nativeRoute{kind: routeSessions, botID: id}) }}
+			}
+			items := []core.Node{item("", "All bots")}
+			if lists := sessions.value.Get(); lists != nil {
+				for _, list := range *lists {
+					items = append(items, item(list.bot.ID, list.bot.Name))
+				}
+			}
+			return core.Group(items)
+		})),
+		menu("sessions-kind-filter", kind.Get, core.Dynamic(func(*core.Scope) core.Node {
+			var items []core.Node
+			for _, name := range []string{"All kinds", "Main", "Session", "Automation", "Channel"} {
+				items = append(items, ui.MenuItem{Text: name, Checked: func() bool { return kind.Get() == name }, OnSelect: func() { kind.Set(name) }})
+			}
+			return core.Group(items)
+		})),
+	}}
+	problems := core.Dynamic(func(cx *core.Scope) core.Node {
+		var notices []core.Node
+		if lists := sessions.value.Get(); lists != nil {
+			for _, list := range *lists {
+				if list.problem != "" {
+					notices = append(notices, core.Text{Content: "Could not load sessions for " + list.bot.Name + ": " + list.problem, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Danger)})
+				}
+			}
+		}
+		if len(notices) > 0 {
+			notices = append(notices, ui.Button{Text: locales.Retry(cx), OnPress: sessions.refresh})
+		}
+		return core.Group(notices)
 	})
-	return viewScroll("sessions-view", action.feedback(), sessions.feedback(cx), ui.FormSection{Children: []core.Node{rows}})
+	return viewScroll("sessions-view", ui.Input{TestID: "sessions-search", Label: "Search sessions", Placeholder: "Search title or Bot name", Value: query.Get, OnChange: query.Set}, filters,
+		action.feedback(), sessions.feedback(cx), problems,
+		ui.FormSection{Children: []core.Node{core.Each(func() []ownedSession { return filterRows(false) }, key, itemRow)}},
+		core.Show{When: func() bool { return len(filterRows(true)) > 0 }, Then: func(*core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				ui.Button{TextFunc: func() string {
+					if showArchived.Get() {
+						return "Hide archived"
+					}
+					return "Show archived"
+				}, OnPress: func() { showArchived.Set(!showArchived.GetUntracked()) }},
+				core.Show{When: showArchived.Get, Then: func(*core.Scope) core.Node {
+					return ui.FormSection{Children: []core.Node{core.Each(func() []ownedSession { return filterRows(true) }, key, itemRow)}}
+				}},
+			}}
+		}})
 }
 
 func sessionName(cx *core.Scope, c api.Session) string {

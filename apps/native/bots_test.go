@@ -42,7 +42,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.Type("id:bot-name", "Native Workshop")
 	app.Type("id:bot-instructions", "Write concise notes.")
 	app.Press("id:submit-bot")
-	app.WaitFor("id:open-sessions", 15*time.Second)
+	app.WaitFor("id:open-activity", 15*time.Second)
 	app.WaitFor("id:route-header >> text:Native Workshop", 15*time.Second)
 	bots, err := client.ListBots(t.Context())
 	if err != nil {
@@ -80,27 +80,26 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	if err := client.SendMessage(t.Context(), created.ID, newer.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Newer workshop work"}); err != nil {
 		t.Fatal(err)
 	}
-	oldRow := "id:desktop-sidebar >> id:sidebar-session-" + strconv.FormatInt(extra.Id, 10)
-	newRow := "id:desktop-sidebar >> id:sidebar-session-" + strconv.FormatInt(newer.Id, 10)
-	above := func(first, second string) bool {
-		return app.Exists(first) && app.Exists(second) && app.Find(first).Frame.Origin.Y < app.Find(second).Frame.Origin.Y
+	app.WaitFor(`label:"Activity: 2 unread"`, 15*time.Second)
+	if app.Exists("id:desktop-sidebar >> id:sidebar-session-" + strconv.FormatInt(extra.Id, 10)) {
+		t.Fatal("sidebar shows the Session instead of only its Bot")
 	}
-	app.WaitFor(newRow+" >> text:Done", 15*time.Second)
-	app.WaitUntil(15*time.Second, func() bool { return above(newRow, oldRow) })
-	app.Press("id:open-sessions")
-	app.WaitFor("id:sessions-popover >> text:Newer workshop work", 15*time.Second)
+	app.Press("id:open-activity")
+	app.WaitFor("text:Newer workshop work", 15*time.Second)
 	app.Press("id:all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
-	app.WaitFor("id:sessions-view >> text:Main Chat", 15*time.Second)
+	app.WaitFor("id:sessions-view >> text:Main Chat >> nth=0", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:"+extra.Title, 15*time.Second)
 	actions := "id:session-actions-" + strconv.FormatInt(extra.Id, 10)
 	app.Press(actions)
 	app.Press("text:Archive session")
+	app.WaitFor("id:sessions-view >> text:Show archived", 15*time.Second)
+	app.Press("text:Show archived")
 	app.WaitFor("id:sessions-view >> text:Archived", 15*time.Second)
 	app.Press(actions)
 	app.Press("text:Unarchive session")
 	app.WaitForGone("id:sessions-view >> text:Archived", 15*time.Second)
-	// When the Owner opens older work from history, it does not change the sidebar order.
+	// When the Owner opens older work from history, All sessions still lists it.
 	app.Press("id:sessions-view >> text:" + extra.Title)
 	app.WaitForGone("id:sessions-view", 10*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
@@ -108,11 +107,10 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	extraPath := "/b/" + created.ID + "/s/" + strconv.FormatInt(extra.Id, 10)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(extraPath)) })
 	embeddedRoute(app, extraPath)
-	app.Press("id:open-sessions")
-	app.WaitFor("id:sessions-popover >> text:Main Chat", 10*time.Second)
+	app.Press("id:open-activity")
+	app.WaitFor("text:Status", 10*time.Second)
 	app.Press("id:all-sessions")
 	app.WaitFor(actions, 10*time.Second)
-	app.WaitUntil(15*time.Second, func() bool { return above(newRow, oldRow) })
 	app.Press(actions)
 	app.Press("text:Fork session")
 	app.WaitForGone("id:sessions-view", 15*time.Second)
@@ -130,7 +128,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	})
 }
 
-func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
+func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {
 	t.Parallel()
 	// Given a Session of the default Bot that waits for an answer.
 	client := startNativeTestHTTP(t)
@@ -148,24 +146,30 @@ func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
 	// When the desktop workspace opens.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	row := "id:desktop-sidebar >> id:sidebar-session-" + id
-
-	// Then the Session is listed under the Bot in Desktop with its state, and also in the Pad/Mobile left drawer.
-	app.WaitFor(row+" >> text:Needs you", 15*time.Second)
+	// Then the desktop Activity count identifies the wait, not a sidebar row.
+	app.WaitFor(`label:"Activity: 1 needs you"`, 15*time.Second)
+	if app.Exists("id:desktop-sidebar >> id:sidebar-session-" + id) {
+		t.Fatal("desktop sidebar contains a Session")
+	}
 	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true})
 	app.Resize(800, 760)
 	app.WaitFor("id:pad-rail", 10*time.Second)
 	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	drawerRow := "id:drawer-sidebar >> id:sidebar-session-" + id
-	app.WaitFor(drawerRow, 10*time.Second)
-	app.Press(drawerRow)
-	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	app.WaitFor("id:drawer-sidebar", 10*time.Second)
+	if app.Exists("id:drawer-sidebar >> id:sidebar-session-" + id) {
+		t.Fatal("drawer contains a Session")
+	}
+	app.Back()
+	app.WaitForGone("id:drawer-sidebar", 10*time.Second)
+	app.Press("id:open-activity")
+	app.WaitFor("text:Needs you", 10*time.Second)
+	app.Press("text:Needs you")
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default/s/"+id)
 }
 
-func TestUserKeepsARecentSessionInTheDesktopSidebar(t *testing.T) {
+func TestUserReadsWorkInActivityAndFindsItInAllSessions(t *testing.T) {
 	t.Parallel()
 	// Given a Desktop workspace where a spawned Session is actively running.
 	client := startNativeTestHTTP(t)
@@ -182,25 +186,31 @@ func TestUserKeepsARecentSessionInTheDesktopSidebar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The sidebar shows the running Session, and the icon-only header still names its state.
+	// When the Owner opens Activity, running work is visible there, not in the sidebar.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	row := "id:desktop-sidebar >> id:sidebar-session-" + id
-	app.WaitFor(row+" >> text:Running", 15*time.Second)
-	app.WaitFor(`label:"Sessions: 1 running"`, 15*time.Second)
-	if app.Exists("id:open-sessions >> text:1 running") {
-		t.Error("the Sessions trigger displays a running count")
+	app.WaitFor(`label:"Activity: 1 running"`, 15*time.Second)
+	if app.Exists("id:desktop-sidebar >> id:sidebar-session-" + id) {
+		t.Fatal("sidebar shows the running Session")
 	}
-
-	// When the turn ends and the result is marked read, the same route stays in the sidebar.
+	app.Press("id:open-activity")
+	app.WaitFor("text:Status", 15*time.Second)
 	if err := os.Remove(gate); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor(row+" >> text:Done", 15*time.Second)
-	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions/"+id+"/seen", nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitFor(row+" >> text:Idle", 15*time.Second)
+	app.WaitFor("text:Mark done as read", 15*time.Second)
+	app.Press("text:Mark done as read")
+	// Then the result leaves Status without leaving history.
+	app.WaitFor("text:Nothing is running or waiting.", 15*time.Second)
+	app.Press("id:all-sessions")
+	row := "id:sessions-view >> label:Session #" + id + ", Idle"
+	app.WaitUntil(15*time.Second, func() bool {
+		updated, err := client.GetSession(t.Context(), "default", session.Id)
+		if err == nil && updated.Title != "" {
+			row = "id:sessions-view >> label:" + updated.Title + ", Idle"
+		}
+		return app.Exists(row)
+	})
 	app.Press(row)
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
@@ -243,5 +253,21 @@ func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
 	}
 	if got := finishedAssistantEntry(items[1:]); got != 0 {
 		t.Fatalf("forked without a valid answer at entry %d", got)
+	}
+}
+
+func TestUserOpensAllSessionsFromTheOldBotLink(t *testing.T) {
+	t.Parallel()
+	// Given the global URL or a previously saved Bot link.
+	for input, filter := range map[string]string{"/sessions": "", "/sessions?bot=ops": "ops", "/b/ops/sessions": "ops"} {
+		// When native takes ownership of the route.
+		route, ok := parseNativeRoute(input)
+		// Then it opens the global list with the intended filter.
+		if !ok || route.kind != routeSessions || route.botID != filter {
+			t.Fatalf("%q: route=%+v valid=%v, want sessions with filter %q", input, route, ok, filter)
+		}
+		if roundTrip, ok := parseNativeRoute(route.path()); !ok || roundTrip != route {
+			t.Fatalf("route round trip for %q: %+v", input, roundTrip)
+		}
 	}
 }

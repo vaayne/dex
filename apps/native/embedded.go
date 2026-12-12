@@ -28,8 +28,8 @@ func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
 				return core.Style{}
 			}, Children: []core.Node{s.embedded(cx, active, initial)}}
 		}},
-		core.Show{When: func() bool { return !active().isWeb() }, Then: func(*core.Scope) core.Node {
-			return core.Dynamic(func(cx *core.Scope) core.Node { return s.page(cx, active()) })
+		core.Show{When: func() bool { return active().kind == routeSessions }, Then: func(cx *core.Scope) core.Node {
+			return s.sessions(cx, active)
 		}},
 	}}
 }
@@ -170,6 +170,21 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	web := webview.View(cx, webview.Config{Origin: s.client.origin, InitialPath: initial, AuthToken: s.client.token, Embedded: true}, s.client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
 	h.onContext = controller.SetReady
+	// The title signals are set only by a matching embeddedTitle report. If the
+	// warm canvas returns from All sessions, it still has that confirmed title.
+	var visited nativeRoute
+	cx.Effect(func() {
+		r := active()
+		main, title := s.chatSessionMain.Get(), s.chatSessionName.Get()
+		if r != visited && (r.sessionID == 0 || r.kind != routeChat) {
+			visited = nativeRoute{}
+		}
+		if r.kind != routeChat || r.sessionID == 0 || main == nil || *main || r.path() != confirmedPath {
+			return
+		}
+		s.recents.record(recentVisit{sessionKey{r.botID, r.sessionID}, title, time.Now().UnixMilli()}, visited == r)
+		visited = r
+	})
 	cx.Effect(func() {
 		if ready.Get() {
 			navigate(active())
