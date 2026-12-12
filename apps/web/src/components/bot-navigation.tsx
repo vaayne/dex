@@ -147,8 +147,7 @@ export function BotNavigation({
                 {sessionArtifacts.data.artifacts.map((item) => (
                   <Link
                     key={item.id}
-                    to="/b/$botId/artifacts"
-                    params={{ botId }}
+                    to="/artifacts"
                     search={{ artifact: item.id, session: sessionId }}
                     onClick={() => {
                       selectTab();
@@ -168,8 +167,7 @@ export function BotNavigation({
             )}
             <div className="border-t border-border bg-sidebar px-3 py-2">
               <Link
-                to="/b/$botId/artifacts"
-                params={{ botId }}
+                to="/artifacts"
                 search={{ session: sessionId }}
                 onClick={() => {
                   selectTab();
@@ -185,8 +183,7 @@ export function BotNavigation({
         </Popover>
       ) : (
         <Link
-          to="/b/$botId/artifacts"
-          params={{ botId }}
+          to="/artifacts"
           onClick={selectTab}
           aria-label="Artifacts"
           title="Artifacts"

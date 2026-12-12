@@ -120,6 +120,41 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 	}
 }
 
+func TestUserLocalWorkspaceBlocksRawArtifactDocuments(t *testing.T) {
+	t.Parallel()
+	const fixed = "/api/artifacts/019570b9-3897-7485-914b-3b70cfe6391e/versions/1"
+	const legacy = "/api/bots/default/%61rtifacts/report.svg"
+	for _, origin := range []string{AppleOrigin, localAndroidOrigin} {
+		for _, route := range []string{fixed, legacy} {
+			for _, mediaType := range []string{"text/html; charset=utf-8", "image/svg+xml", "image/png"} {
+				b := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", mediaType)
+					_, _ = w.Write([]byte("artifact bytes"))
+				}))
+				got, err := b.serveStatic(t.Context(), http.MethodGet, origin+route, nil)
+				wantStatus, wantBody := http.StatusForbidden, ""
+				if mediaType == "image/png" {
+					wantStatus, wantBody = http.StatusOK, "artifact bytes"
+				}
+				if err != nil || got.Status != wantStatus || string(got.Body) != wantBody {
+					t.Errorf("static %s%s (%s): status=%d body=%q error=%v", origin, route, mediaType, got.Status, got.Body, err)
+				}
+				if got := fetchLocal(t, b, http.MethodGet, route, nil, "", http.StatusOK); string(got.Body) != "artifact bytes" {
+					t.Errorf("fetch %s (%s) changed raw bytes: %q", route, mediaType, got.Body)
+				}
+			}
+		}
+		b := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<main>Approve channel change</main>"))
+		}))
+		approval, err := b.serveStatic(t.Context(), http.MethodGet, origin+"/channel-approvals/fixture", nil)
+		if err != nil || approval.Status != http.StatusOK || !bytes.Contains(approval.Body, []byte("Approve channel change")) {
+			t.Errorf("approval %s: status=%d body=%q error=%v", origin, approval.Status, approval.Body, err)
+		}
+	}
+}
+
 func startTestBridge(t *testing.T) *Bridge {
 	t.Helper()
 	dir := t.TempDir()

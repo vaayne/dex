@@ -138,7 +138,7 @@ async function createBot(dex: string, name: string, modelId = "echo") {
   return id;
 }
 
-test("keeps Board and Integrations above Bots and Settings in the fixed footer", async ({
+test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fixed footer", async ({
   app,
   browser,
   screen,
@@ -147,7 +147,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
   await browser.setViewport({ width: 1280, height: 360 });
   await app.open("/b/default");
 
-  // Board and Integrations sit at the top of the shell; Settings stays in the footer.
+  // Workspace links sit at the top of the shell; Settings stays in the footer.
   const workspace = screen.getByRole("navigation", "Workspace", { exact: true });
   const footer = screen.getByRole("navigation", "Settings", { exact: true });
 
@@ -171,7 +171,7 @@ test("keeps Board and Integrations above Bots and Settings in the fixed footer",
     };
   });
 
-  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Integrations"]);
+  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Artifacts", "Integrations"]);
   expect(layout.footerLabels).toEqual(["Settings"]);
   expect(layout.workspaceAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);
@@ -254,7 +254,8 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await expect(browser).toHaveURL(`/b/${id}`);
 
     // Then the header keeps Artifacts visible and the Bot menu names the draft.
-    await expect(screen.getByRole("button", "Artifacts", { exact: true })).toBeVisible();
+    const artifacts = browser.locator("main").getByRole("button", "Artifacts", { exact: true });
+    await expect(artifacts).toBeVisible();
     await screen.getByRole("button", "Bot menu").tap();
     await expect(screen.getByRole("menuitem", /Bot settings.*Unsaved draft/)).toBeVisible();
   } finally {

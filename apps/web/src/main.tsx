@@ -321,8 +321,8 @@ const legacySessions = createRoute({
 
 type ArtifactsSearch = { artifact?: string; version?: number; session?: number; bot?: string };
 
-const botArtifacts = createRoute({
-  getParentRoute: () => botPages,
+const artifacts = createRoute({
+  getParentRoute: () => root,
   path: "/artifacts",
   validateSearch: (search: {
     artifact?: unknown;
@@ -348,12 +348,12 @@ const botArtifacts = createRoute({
 
     return out;
   },
-  component: withPagePreload(BotArtifactsRoute, ArtifactsPage),
+  component: withPagePreload(ArtifactsRoute, ArtifactsPage),
 });
 
-function BotArtifactsRoute() {
-  const { artifact, version, session: sessionId, bot } = botArtifacts.useSearch();
-  const navigate = botArtifacts.useNavigate();
+function ArtifactsRoute() {
+  const { artifact, version, session: sessionId, bot } = artifacts.useSearch();
+  const navigate = artifacts.useNavigate();
 
   return (
     <ArtifactsPage
@@ -363,7 +363,7 @@ function BotArtifactsRoute() {
       botFilter={bot}
       onSelectArtifact={(id) =>
         void navigate({
-          search: (prev) => ({ ...prev, artifact: id, version: undefined }),
+          search: (prev) => ({ ...prev, artifact: id, version: undefined, session: undefined }),
           replace: true,
         })
       }
@@ -375,13 +375,30 @@ function BotArtifactsRoute() {
       }
       onBotFilterChange={(nextBot) =>
         void navigate({
-          search: (prev) => ({ ...prev, bot: nextBot, version: undefined }),
+          search: (prev) => ({
+            ...prev,
+            bot: nextBot,
+            version: undefined,
+            artifact: undefined,
+            session: undefined,
+          }),
           replace: true,
         })
       }
     />
   );
 }
+
+const legacyArtifacts = createRoute({
+  getParentRoute: () => botPages,
+  path: "/artifacts",
+  beforeLoad: ({ location }) => {
+    throw redirect({
+      href: `/artifacts${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
+      replace: true,
+    });
+  },
+});
 
 const index = createRoute({
   getParentRoute: () => root,
@@ -399,7 +416,7 @@ const router = createRouter({
       home,
       session,
       legacySessions,
-      botArtifacts,
+      legacyArtifacts,
       channel,
       automations,
       automation,
@@ -413,6 +430,7 @@ const router = createRouter({
     bots,
     sessions,
     board,
+    artifacts,
     integrations,
     taskDetail,
     boardResult,
