@@ -316,7 +316,7 @@ path. It returns `{decision, reason?}`, where the decision is `allow`,
 `deny`, or `ask`, and the reason has at most 500 characters. See the
 [SDK types](../../plugins/sdk/index.d.ts).
 
-For `bash`, `process_start`, and `monitor_set`, the policy sees the `env`
+For `bash` and `monitor_create`, the policy sees the `env`
 references and the `vault` flag before the tool resolves any values. Dex
 does not send resolved vault values to plugins. `vault: true` gives the
 command every effective vault secret. A policy that limits secret access

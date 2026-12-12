@@ -59,7 +59,7 @@ Main can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. All writable Sessions share the composer settings popover.
 The Runner row uses `runnerEditable`, not transcript content. The project
 browser stays in the same popover and does not send the composer draft.
-Session Background is separate from header Activity. Its overview queries run
+Session Monitors are separate from header Activity. The list query runs
 only while the Session is visible and ready. Command detail uses local state,
 not the query cache. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)

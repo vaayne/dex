@@ -30,7 +30,7 @@ package "Native PiG session run (QueueAll boundary batching)" as run {
   rectangle "System Turn\nNo user input in the batch\nNo automatic channel reply" as sys_turn
 }
 
-rectangle "Session tools, when allowed\nnotify_user, session_report, monitor_set" as tools
+rectangle "Session tools, when allowed\nnotify_user, session_report, monitor_create" as tools
 database "Outbox (outbox_messages)\nOne message per destination" as outbox
 rectangle "Channel senders\nConfirm or retry one message" as dispatch
 
@@ -46,7 +46,7 @@ queue --> user_turn : Batch includes user message
 user_turn --> outbox : Reply if the selected route is a Channel
 sys_turn --> tools : Optional tools
 tools --> outbox : notify_user
-tools --> monitors : monitor_set (bounded)
+tools --> monitors : monitor_create (bounded)
 
 auto --> outbox : Eligible Automation alerts
 outbox --> dispatch : Deliver one platform message

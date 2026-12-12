@@ -123,7 +123,7 @@ Run scripts from the skill directory on the Session's Runner. Every `bash`
 call sets `DEX_SKILL_CACHE` to `<workspace>/.dex/cache/skills`. Create
 `$DEX_SKILL_CACHE/<name>` with `mkdir -p` and put runtime files there. Keep
 secrets in the vault. Pass references in the `env` argument of `bash` or
-`process_start`.
+`monitor_create`.
 
 Each host store is a Git repository. dex commits changes at submission settlement
 as `Update skills from <source>`, with the same source as memory. On open, dex
@@ -171,7 +171,7 @@ name. `GET /api/bots/{botId}/vault` returns names, scopes, and last change
 times. `PUT` sets a value and `DELETE` removes it. Neither returns a value.
 The bot has only `secret_list`, which shows effective names and metadata.
 
-`bash`, `process_start`, and `monitor_set` accept `vault:NAME` as an `env`
+`bash` and `monitor_create` accept `vault:NAME` as an `env`
 value. Prefer explicit references when you know the names. `vault: true`
 gives the command, its child processes, and the Runner every effective secret
 under its vault name. The default is `false`. Vault variables override Session

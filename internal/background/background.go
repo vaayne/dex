@@ -581,11 +581,6 @@ func (m *Manager) stopAll(ids []string) {
 	}
 }
 
-// List returns the commands of a session, the newest first.
-func (m *Manager) List(ctx context.Context, sessionID int64) ([]sqlc.BackgroundCommand, error) {
-	return m.q.ListBackgroundCommands(ctx, sessionID)
-}
-
 const defaultWaitTimeout = 60 * time.Second
 
 // Wait blocks until every specified background command of a session reaches a terminal state or

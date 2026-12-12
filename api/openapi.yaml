@@ -2261,10 +2261,10 @@ paths:
       - $ref: "#/components/parameters/SessionId"
     get:
       operationId: listSessionMonitors
-      description: Returns scheduled and recent follow-up monitors for this session.
+      description: List active Monitors, unknown Processes and the latest three completions.
       responses:
         "200":
-          description: Follow-up monitors ordered with scheduled monitors first.
+          description: Active Monitors first, then unknown and completed Monitors.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MonitorList" }
@@ -2283,8 +2283,8 @@ paths:
         required: true
         schema: { type: string }
     delete:
-      operationId: cancelSessionMonitor
-      description: Cancels a scheduled follow-up monitor of this session.
+      operationId: stopSessionMonitor
+      description: Stop a Monitor in a writable Session.
       responses:
         "200":
           description: The updated monitor record.
@@ -2293,124 +2293,23 @@ paths:
               schema: { $ref: "#/components/schemas/Monitor" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/processes:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-    get:
-      operationId: listSessionProcesses
-      description: Lists active and recent Processes without command details.
-      responses:
-        "200":
-          description: Lists active and recent Processes without command details.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SessionProcessList" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/processes/{processId}:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-      - in: path
-        name: processId
-        required: true
-        schema: { type: string }
-    delete:
-      operationId: stopSessionProcess
-      description: Stops an active Process and returns the recorded result.
-      responses:
-        "200":
-          description: Stops an active Process and returns the recorded result.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SessionProcess" }
-        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-      - in: path
-        name: processId
-        required: true
-        schema: { type: string }
-    get:
-      operationId: getSessionProcessCommand
-      description: Returns the literal Process command for a writable Session.
-      responses:
-        "200":
-          description: Returns the literal Process command for a writable Session.
-          headers:
-            Cache-Control:
-              required: true
-              schema: { type: string }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/BackgroundCommandDetail" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-      - in: path
-        name: monitorId
-        required: true
-        schema: { type: string }
     get:
       operationId: getSessionMonitorCommand
-      description: Returns the literal script check command for a writable Session.
+      description: Returns the literal Monitor command for a writable Session.
       responses:
         "200":
-          description: Returns the literal script check command for a writable Session.
+          description: Returns the literal Monitor command for a writable Session.
           headers:
             Cache-Control:
               required: true
               schema: { type: string }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/BackgroundCommandDetail" }
+              schema: { $ref: "#/components/schemas/MonitorCommand" }
         "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/outbox:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-    get:
-      operationId: listSessionOutbox
-      description: Returns recent outbound messages and delivery states for this session.
-      responses:
-        "200":
-          description: Recent outbox messages, newest first.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/OutboxMessageList" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -6050,7 +5949,7 @@ components:
       properties:
         session: { type: string }
 
-    BackgroundCommandDetail:
+    MonitorCommand:
       type: object
       required: [command]
       properties:
@@ -6059,84 +5958,36 @@ components:
           description: Original unexpanded command text. May contain sensitive parameters.,
         }
 
-    SessionProcess:
-      type: object
-      required: [id, state, startedAt]
-      properties:
-        id: {
-          type: string,
-          description: Full Process tool ID with the command- prefix.,
-        }
-        state: {
-          type: string,
-          enum: [starting, running, exited, stopped, timed_out, unknown],
-        }
-        startedAt: {
-          type: integer,
-          format: int64,
-          description: Start time in milliseconds since epoch.,
-        }
-        endedAt: {
-          type: integer,
-          format: int64,
-          description: End time in milliseconds since epoch when known.,
-        }
-        exitStatus: {
-          type: integer,
-          description: Exit status when known,
-          including zero.,
-        }
-
-    SessionProcessList:
-      type: object
-      required: [processes]
-      properties:
-        processes:
-          type: array
-          items: { $ref: "#/components/schemas/SessionProcess" }
-
     Monitor:
       type: object
-      required: [
-        id,
-        dueAt,
-        timeZone,
-        prompt,
-        state,
-        chainDepth,
-        createdAt,
-        updatedAt,
-        intervalSeconds,
-        mode,
-        maxRuns,
-        runs,
-        expiresAt,
-        outcome,
-      ]
+      required: [id, type, state, createdAt]
       properties:
         id: { type: string }
-        dueAt: { type: integer, format: int64 }
-        timeZone: { type: string }
-        prompt: { type: string }
+        type: { type: string, enum: [reminder, check, process] }
         state:
           type: string
-          enum: [scheduled, fired, cancelled, expired]
-        chainDepth: { type: integer }
+          enum: [
+            scheduled,
+            fired,
+            cancelled,
+            expired,
+            starting,
+            running,
+            exited,
+            stopped,
+            timed_out,
+            unknown,
+          ]
         createdAt: { type: integer, format: int64 }
-        updatedAt: { type: integer, format: int64 }
+        endedAt: { type: integer, format: int64 }
+        exitStatus: { type: integer }
+        prompt: { type: string }
+        dueAt: { type: integer, format: int64 }
         intervalSeconds: { type: integer }
-        mode: { type: string, enum: [prompt, script] }
         maxRuns: { type: integer }
         runs: { type: integer }
-        expiresAt: {
-          type: integer,
-          format: int64,
-          description: Deadline in milliseconds since epoch. Zero means no explicit deadline. A one-shot Monitor without a deadline expires one hour after it is due.,
-        }
-        outcome: {
-          type: string,
-          description: Last check or stop outcome (empty before the first check).,
-        }
+        expiresAt: { type: integer, format: int64 }
+        outcome: { type: string }
 
     MonitorList:
       type: object
@@ -6145,51 +5996,3 @@ components:
         monitors:
           type: array
           items: { $ref: "#/components/schemas/Monitor" }
-
-    OutboxMessage:
-      type: object
-      required: [
-        id,
-        kind,
-        peer,
-        topicKey,
-        body,
-        reason,
-        status,
-        error,
-        retryAt,
-        createdAt,
-        deliveredAt,
-      ]
-      properties:
-        id: { type: string }
-        kind:
-          type: string
-          enum: [
-            reply,
-            proactive,
-            question,
-            automation,
-            file,
-            control,
-            feedback,
-          ]
-        peer: { type: string }
-        topicKey: { type: string }
-        body: { type: string }
-        reason: { type: string }
-        status:
-          type: string
-          enum: [pending, sent, superseded, failed]
-        error: { type: string }
-        retryAt: { type: integer, format: int64 }
-        createdAt: { type: integer, format: int64 }
-        deliveredAt: { type: integer, format: int64 }
-
-    OutboxMessageList:
-      type: object
-      required: [messages]
-      properties:
-        messages:
-          type: array
-          items: { $ref: "#/components/schemas/OutboxMessage" }

@@ -37,7 +37,7 @@ import { botModel, findModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
-import { SessionBackground } from "../components/session-background";
+import { SessionMonitors } from "../components/session-monitors";
 import { SessionSettings, SessionModel, sessionSettingsSaveKey } from "../components/session-settings";
 import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
 import { sessionProjectSaveKey } from "../components/session-project";
@@ -801,7 +801,7 @@ function Session({
                 usage={usage ? acpUsageLabel(usage) : undefined}
               />
               <SessionModel session={session.data} settings={settings} />
-              <SessionBackground
+              <SessionMonitors
                 sessionId={session.data.id}
                 writable={!session.data.readOnly}
                 visible={visible}
@@ -986,7 +986,7 @@ function Session({
     >
       {readOnly && session.data ? (
         <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
-          <SessionBackground
+          <SessionMonitors
             sessionId={session.data.id}
             writable={false}
             visible={visible}

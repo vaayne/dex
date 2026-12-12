@@ -373,9 +373,9 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", pinned), map[string]any{"runnerId": "local"}, nil)
 
 	var stopped bgInfo
-	toolJSON(t, callSessionTool(t, d, sessionID, "process_stop", map[string]any{"id": bg.ID}), &stopped)
+	toolJSON(t, callSessionTool(t, d, sessionID, "monitor_stop", map[string]any{"id": bg.ID}), &stopped)
 	if stopped.State != "stopped" {
-		t.Fatalf("process_stop returned %+v", stopped)
+		t.Fatalf("monitor_stop returned %+v", stopped)
 	}
 
 	// When PiG has accepted input that has not started, then the change fails too.

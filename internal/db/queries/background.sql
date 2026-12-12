@@ -20,13 +20,10 @@ SELECT * FROM background_commands WHERE id = ?;
 SELECT * FROM background_commands WHERE call_key = ?;
 
 -- name: ListBackgroundCommands :many
-SELECT * FROM background_commands WHERE session_id = ? ORDER BY process_started_at DESC, rowid DESC;
-
--- name: ListBackgroundOverviews :many
 -- Keep all active commands and at most three records in each of the other groups.
 WITH scoped AS (
-    SELECT id, state, process_started_at, ended_at, exit_status
-    FROM background_commands WHERE session_id = ?
+    SELECT id, state, process_started_at, ended_at
+    FROM background_commands WHERE background_commands.session_id = ?
 ), recent AS (
     SELECT * FROM scoped WHERE state IN ('exited', 'stopped', 'timed_out')
     ORDER BY coalesce(ended_at, process_started_at) DESC, id DESC LIMIT 3
@@ -34,9 +31,11 @@ WITH scoped AS (
     SELECT * FROM scoped WHERE state = 'unknown'
     ORDER BY process_started_at DESC, id DESC LIMIT 3
 )
-SELECT * FROM scoped WHERE state IN ('starting', 'running')
-UNION ALL SELECT * FROM recent
-UNION ALL SELECT * FROM unknown
+SELECT * FROM background_commands WHERE id IN (
+    SELECT id FROM scoped WHERE state IN ('starting', 'running')
+    UNION ALL SELECT id FROM recent
+    UNION ALL SELECT id FROM unknown
+)
 ORDER BY process_started_at DESC, id DESC;
 
 -- name: ListRunningBackgroundIDs :many

@@ -67,7 +67,7 @@ describe("Automation run history", () => {
     await expect(browser).toHaveURL("/board");
     await expect(group).toHaveCount(0);
   });
-  test("offers Background on a read-only Automation transcript", async ({ app, browser, screen }) => {
+  test("offers Monitors on a read-only Automation transcript", async ({ app, browser, screen }) => {
     await app.open("/");
     const origin = new URL(await browser.url());
 
@@ -104,9 +104,9 @@ describe("Automation run history", () => {
 
     expect(run.sessionId).toBeDefined();
     await app.open(`/b/${bot.id}/s/${run.sessionId}`);
-    await screen.getByRole("button", /^Session background:/).tap();
-    await expect(screen.getByText("No background work in this session.")).toBeVisible();
-    await expect(screen.getByRole("button", /Show command|Stop process|Cancel monitor/)).toHaveCount(0);
+    await screen.getByRole("button", /^Monitors:/).tap();
+    await expect(screen.getByText("No monitors in this session.")).toBeVisible();
+    await expect(screen.getByRole("button", /Show command|^Stop$/)).toHaveCount(0);
     await expect(screen.getByRole("textbox", "Message Dex")).toHaveCount(0);
   });
 

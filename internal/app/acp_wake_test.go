@@ -46,7 +46,7 @@ func TestUserGetsProcessExitInTheSameAcpSession(t *testing.T) {
 		args map[string]any
 	}{
 		{"set_project", map[string]any{"path": other}},
-		{"process_start", map[string]any{"command": "read -r release < process-release && cat note.txt"}},
+		{"monitor_create", map[string]any{"type": "process", "command": "read -r release < process-release && cat note.txt"}},
 		{"set_project", map[string]any{"path": project}},
 	} {
 		result := callAcpTool(t, client, step.tool, step.args)
@@ -158,19 +158,19 @@ func TestUserReceivesAcpMonitorWakeFromItsBoundProject(t *testing.T) {
 	first := d.send(t, id, "Set a Monitor")
 	active := awaitAcpMCP(t, project, "resume")
 	client := connectAcpMCP(t, active)
-	check := map[string]any{"delaySeconds": 300, "prompt": "Monitor prompt fixture", "checkCommand": "cat note.txt && exit 10"}
+	check := map[string]any{"type": "check", "delaySeconds": 300, "prompt": "Monitor prompt fixture", "command": "cat note.txt && exit 10"}
 	register := func(args map[string]any) string {
 		t.Helper()
-		r := callAcpTool(t, client, "monitor_set", args)
+		r := callAcpTool(t, client, "monitor_create", args)
 		var info session.MonitorInfo
 		text := acpMCPText(t, r)
 		if r.IsError || json.Unmarshal([]byte(text), &info) != nil || info.ID == "" {
-			t.Fatalf("monitor_set: %s", text)
+			t.Fatalf("monitor_create: %s", text)
 		}
 		return strings.TrimPrefix(info.ID, "schedule-")
 	}
 	due := register(check)
-	stale := register(map[string]any{"delaySeconds": 300, "prompt": "Stale target", "checkCommand": "touch stale-ran && exit 10"})
+	stale := register(map[string]any{"type": "check", "delaySeconds": 300, "prompt": "Stale target", "command": "touch stale-ran && exit 10"})
 	move := func(path string) {
 		t.Helper()
 		result := callAcpTool(t, client, "set_project", map[string]any{"path": path})
@@ -179,8 +179,8 @@ func TestUserReceivesAcpMonitorWakeFromItsBoundProject(t *testing.T) {
 		}
 	}
 	move(other)
-	if result := callAcpTool(t, client, "monitor_set", check); !result.IsError || !strings.Contains(acpMCPText(t, result), "target does not match this ACP turn") {
-		t.Fatalf("monitor_set did not reject the new target: %s", acpMCPText(t, result))
+	if result := callAcpTool(t, client, "monitor_create", check); !result.IsError || !strings.Contains(acpMCPText(t, result), "target does not match this ACP turn") {
+		t.Fatalf("monitor_create did not reject the new target: %s", acpMCPText(t, result))
 	}
 	move(project)
 	conn := controlWriteDB(t, dir)
@@ -235,8 +235,8 @@ func TestUserGetsAnAcpReminderWhenTheSessionRunnerIsOffline(t *testing.T) {
 		name string
 		args map[string]any
 	}{
-		{"process_start", map[string]any{"command": "printf process"}},
-		{"monitor_set", map[string]any{"delaySeconds": 300, "prompt": "Check", "checkCommand": "printf check"}},
+		{"monitor_create", map[string]any{"type": "process", "command": "printf process"}},
+		{"monitor_create", map[string]any{"type": "check", "delaySeconds": 300, "prompt": "Check", "command": "printf check"}},
 		{"set_project", map[string]any{"path": workspace}},
 	} {
 		result := callAcpTool(t, client, call.name, call.args)
@@ -244,11 +244,11 @@ func TestUserGetsAnAcpReminderWhenTheSessionRunnerIsOffline(t *testing.T) {
 			t.Fatalf("%s: %s", call.name, acpMCPText(t, result))
 		}
 	}
-	result := callAcpTool(t, client, "monitor_set", map[string]any{"delaySeconds": 300, "prompt": "Reminder fixture"})
+	result := callAcpTool(t, client, "monitor_create", map[string]any{"type": "reminder", "delaySeconds": 300, "prompt": "Reminder fixture"})
 	var info session.MonitorInfo
 	text := acpMCPText(t, result)
 	if result.IsError || json.Unmarshal([]byte(text), &info) != nil || info.ID == "" {
-		t.Fatalf("monitor_set: %s", text)
+		t.Fatalf("monitor_create: %s", text)
 	}
 	monitorID := strings.TrimPrefix(info.ID, "schedule-")
 	if _, err := controlWriteDB(t, dir).ExecContext(t.Context(), "UPDATE monitors SET due_at = ? WHERE id = ?", time.Now().UnixMilli(), monitorID); err != nil {
@@ -313,7 +313,7 @@ func TestUserDoesNotReplayAnUnconfirmedAcpWake(t *testing.T) {
 	id := newMachineACPSession(t, d, "", project)
 	first := d.send(t, id, "Start an exit wake")
 	active := awaitAcpMCP(t, project, "resume")
-	if r := callAcpTool(t, connectAcpMCP(t, active), "process_start", map[string]any{"command": "printf 'wake fixture\\n'"}); r.IsError {
+	if r := callAcpTool(t, connectAcpMCP(t, active), "monitor_create", map[string]any{"type": "process", "command": "printf 'wake fixture\\n'"}); r.IsError {
 		t.Fatal(acpMCPText(t, r))
 	}
 	finishAcpMCP(t, release, d, first)

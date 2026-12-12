@@ -52,15 +52,13 @@ func TestUserSeesWebChildAndMonitorNotificationsInTheirOrigin(t *testing.T) {
 	conn := sessionDB(t, d)
 	reloaded := d.watch(t, sessionID)
 	waitTimelineNotice(t, reloaded, child.Text, true)
-	var outbox api.OutboxMessageList
-	d.must(t, http.MethodGet, sessionPath(sessionID, "outbox"), nil, &outbox)
-	if len(outbox.Messages) != 0 {
-		t.Fatalf("Web-only notice entered the channel Outbox: %+v", outbox)
+	if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=?", sessionID); n != 0 {
+		t.Fatalf("Web-only notice entered the channel Outbox: %d entries", n)
 	}
 
 	// A Web-started Monitor posts its own notice to Main, not to the Session.
 	d.setModel(t, "tool")
-	d.send(t, mainID, `monitor_set {"delaySeconds":60,"prompt":"notify_user {\"content\":\"Monitor conclusion\"}"}`)
+	d.send(t, mainID, `monitor_create {"type":"reminder", "delaySeconds":60,"prompt":"notify_user {\"content\":\"Monitor conclusion\"}"}`)
 	d.waitSettled(t, mainID)
 	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET due_at = ? WHERE session_id = ?`, time.Now().UnixMilli(), mainID); err != nil {
 		t.Fatal(err)
@@ -115,13 +113,13 @@ func TestUserCannotReadTimelineNotificationsUnderAnotherOrDeletedBot(t *testing.
 	bot.send(`notify_user {"content":"Second bot's notice"}`)
 	notice := waitTimelineNotice(t, w, "Second bot's notice", false)
 	defaultBase := sessionPath(bot.id, "")
-	for _, path := range []string{"events", "history?beforeNotification=" + url.QueryEscape(notice.Id), "outbox"} {
+	for _, path := range []string{"events", "history?beforeNotification=" + url.QueryEscape(notice.Id), "monitors"} {
 		s.d.must(t, http.MethodGet, defaultBase+path, nil, nil, http.StatusNotFound)
 	}
 
 	// When the Owner deletes that Bot, its own endpoints no longer authorize it.
 	deleteCoder(t, s.d)
-	for _, path := range []string{"/events", "/history?beforeNotification=" + url.QueryEscape(notice.Id), "/outbox"} {
+	for _, path := range []string{"/events", "/history?beforeNotification=" + url.QueryEscape(notice.Id), "/monitors"} {
 		s.d.must(t, http.MethodGet, base+path, nil, nil, http.StatusNotFound)
 	}
 	deadline := time.After(10 * time.Second)

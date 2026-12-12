@@ -136,9 +136,8 @@ sets the order of the shell and workspace changes.
   including Main. Put the settings gear after the attachment button. It opens
   a non-modal popover with Runner, Project, and supported ACP controls. Browse
   project folders in the popover. Keep model and thinking in the model picker.
-  Use an icon with an active dot for Session Background. Put counts in its
-  tooltip and accessible name, not on the button. Show active Processes and
-  Monitors before at most three recent completions. Keep Outbox out of this panel. The attachment button still opens the file picker directly. Keep
+  Use an icon with an active dot for Monitors. Put the active count in its
+  tooltip and accessible name, not on the button. Show active reminders, checks and processes before at most three recent completions. Keep Outbox out of this panel. The attachment button still opens the file picker directly. Keep
   approvals, blocking errors, and their corrective actions visible. Make each
   primary touch target at least 44px wide and 44px high. Center Jump to latest
   on the transcript reading column above the composer. Use the same Web

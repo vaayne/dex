@@ -479,12 +479,11 @@ The catalog includes these platform tools when the native selection permits them
   checks an explicit `cwd` on the Dex host and does not accept an Outbound
   Runner as its own target. To run an Automation in an existing Machine Session,
   select that Session and do not set a separate `cwd` or Runner.
-- Processes and Monitors: `process_start`, `process_list`, `process_stop`,
-  `monitor_set`, `monitor_list`, `monitor_cancel`. `process_start` uses the
+- Monitors: `monitor_create`, `monitor_list`, `monitor_stop`. A process uses the
   turn's frozen project as its default. An absolute `cwd` sets the directory
   directly. A relative `cwd` resolves from the frozen project. A Monitor check
   command requires the Session's current Runner and project to match the turn.
-  Use the canonical project path without symbolic links. `process_start` and
+  Use the canonical project path without symbolic links. A process and
   `set_project` also require the same Runner. A Monitor without a command does
   not need to open the Session Runner.
 

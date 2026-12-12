@@ -2198,80 +2198,31 @@ export type FeishuPoll = {
     session: string;
 };
 
-export type BackgroundCommandDetail = {
+export type MonitorCommand = {
     /**
      * Original unexpanded command text. May contain sensitive parameters.
      */
     command: string;
 };
 
-export type SessionProcess = {
-    /**
-     * Full Process tool ID with the command- prefix.
-     */
-    id: string;
-    state: 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
-    /**
-     * Start time in milliseconds since epoch.
-     */
-    startedAt: number;
-    /**
-     * End time in milliseconds since epoch when known.
-     */
-    endedAt?: number;
-    /**
-     * Exit status when known
-     */
-    exitStatus?: number;
-};
-
-export type SessionProcessList = {
-    processes: Array<SessionProcess>;
-};
-
 export type Monitor = {
     id: string;
-    dueAt: number;
-    timeZone: string;
-    prompt: string;
-    state: 'scheduled' | 'fired' | 'cancelled' | 'expired';
-    chainDepth: number;
+    type: 'reminder' | 'check' | 'process';
+    state: 'scheduled' | 'fired' | 'cancelled' | 'expired' | 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
     createdAt: number;
-    updatedAt: number;
-    intervalSeconds: number;
-    mode: 'prompt' | 'script';
-    maxRuns: number;
-    runs: number;
-    /**
-     * Deadline in milliseconds since epoch. Zero means no explicit deadline. A one-shot Monitor without a deadline expires one hour after it is due.
-     */
-    expiresAt: number;
-    /**
-     * Last check or stop outcome (empty before the first check).
-     */
-    outcome: string;
+    endedAt?: number;
+    exitStatus?: number;
+    prompt?: string;
+    dueAt?: number;
+    intervalSeconds?: number;
+    maxRuns?: number;
+    runs?: number;
+    expiresAt?: number;
+    outcome?: string;
 };
 
 export type MonitorList = {
     monitors: Array<Monitor>;
-};
-
-export type OutboxMessage = {
-    id: string;
-    kind: 'reply' | 'proactive' | 'question' | 'automation' | 'file' | 'control' | 'feedback';
-    peer: string;
-    topicKey: string;
-    body: string;
-    reason: string;
-    status: 'pending' | 'sent' | 'superseded' | 'failed';
-    error: string;
-    retryAt: number;
-    createdAt: number;
-    deliveredAt: number;
-};
-
-export type OutboxMessageList = {
-    messages: Array<OutboxMessage>;
 };
 
 export type BotWritable = {
@@ -6053,14 +6004,14 @@ export type ListSessionMonitorsError = ListSessionMonitorsErrors[keyof ListSessi
 
 export type ListSessionMonitorsResponses = {
     /**
-     * Follow-up monitors ordered with scheduled monitors first.
+     * Active Monitors first, then unknown and completed Monitors.
      */
     200: MonitorList;
 };
 
 export type ListSessionMonitorsResponse = ListSessionMonitorsResponses[keyof ListSessionMonitorsResponses];
 
-export type CancelSessionMonitorData = {
+export type StopSessionMonitorData = {
     body?: never;
     path: {
         botId: string;
@@ -6071,76 +6022,7 @@ export type CancelSessionMonitorData = {
     url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}';
 };
 
-export type CancelSessionMonitorErrors = {
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type CancelSessionMonitorError = CancelSessionMonitorErrors[keyof CancelSessionMonitorErrors];
-
-export type CancelSessionMonitorResponses = {
-    /**
-     * The updated monitor record.
-     */
-    200: Monitor;
-};
-
-export type CancelSessionMonitorResponse = CancelSessionMonitorResponses[keyof CancelSessionMonitorResponses];
-
-export type ListSessionProcessesData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/processes';
-};
-
-export type ListSessionProcessesErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ListSessionProcessesError = ListSessionProcessesErrors[keyof ListSessionProcessesErrors];
-
-export type ListSessionProcessesResponses = {
-    /**
-     * Lists active and recent Processes without command details.
-     */
-    200: SessionProcessList;
-};
-
-export type ListSessionProcessesResponse = ListSessionProcessesResponses[keyof ListSessionProcessesResponses];
-
-export type StopSessionProcessData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-        processId: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/processes/{processId}';
-};
-
-export type StopSessionProcessErrors = {
+export type StopSessionMonitorErrors = {
     /**
      * The request failed.
      */
@@ -6159,53 +6041,16 @@ export type StopSessionProcessErrors = {
     default: Error;
 };
 
-export type StopSessionProcessError = StopSessionProcessErrors[keyof StopSessionProcessErrors];
+export type StopSessionMonitorError = StopSessionMonitorErrors[keyof StopSessionMonitorErrors];
 
-export type StopSessionProcessResponses = {
+export type StopSessionMonitorResponses = {
     /**
-     * Stops an active Process and returns the recorded result.
+     * The updated monitor record.
      */
-    200: SessionProcess;
+    200: Monitor;
 };
 
-export type StopSessionProcessResponse = StopSessionProcessResponses[keyof StopSessionProcessResponses];
-
-export type GetSessionProcessCommandData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-        processId: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command';
-};
-
-export type GetSessionProcessCommandErrors = {
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type GetSessionProcessCommandError = GetSessionProcessCommandErrors[keyof GetSessionProcessCommandErrors];
-
-export type GetSessionProcessCommandResponses = {
-    /**
-     * Returns the literal Process command for a writable Session.
-     */
-    200: BackgroundCommandDetail;
-};
-
-export type GetSessionProcessCommandResponse = GetSessionProcessCommandResponses[keyof GetSessionProcessCommandResponses];
+export type StopSessionMonitorResponse = StopSessionMonitorResponses[keyof StopSessionMonitorResponses];
 
 export type GetSessionMonitorCommandData = {
     body?: never;
@@ -6215,7 +6060,7 @@ export type GetSessionMonitorCommandData = {
         monitorId: string;
     };
     query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command';
+    url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}';
 };
 
 export type GetSessionMonitorCommandErrors = {
@@ -6237,44 +6082,12 @@ export type GetSessionMonitorCommandError = GetSessionMonitorCommandErrors[keyof
 
 export type GetSessionMonitorCommandResponses = {
     /**
-     * Returns the literal script check command for a writable Session.
+     * Returns the literal Monitor command for a writable Session.
      */
-    200: BackgroundCommandDetail;
+    200: MonitorCommand;
 };
 
 export type GetSessionMonitorCommandResponse = GetSessionMonitorCommandResponses[keyof GetSessionMonitorCommandResponses];
-
-export type ListSessionOutboxData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/outbox';
-};
-
-export type ListSessionOutboxErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ListSessionOutboxError = ListSessionOutboxErrors[keyof ListSessionOutboxErrors];
-
-export type ListSessionOutboxResponses = {
-    /**
-     * Recent outbox messages, newest first.
-     */
-    200: OutboxMessageList;
-};
-
-export type ListSessionOutboxResponse = ListSessionOutboxResponses[keyof ListSessionOutboxResponses];
 
 export type WatchSessionData = {
     body?: never;

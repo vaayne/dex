@@ -212,17 +212,17 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 					label, _ := wake["label"].(string)
 					if step, ok := strings.CutPrefix(label, "chain fixture "); ok {
 						if remaining, err := strconv.Atoi(step); err == nil && remaining > 1 {
-							if !afterSearch && !fakeExposed(t, "process_start") {
-								return fakeCall("tool_search", map[string]any{"query": "process_start"}), nil
+							if !afterSearch && !fakeExposed(t, "monitor_create") {
+								return fakeCall("tool_search", map[string]any{"query": "monitor_create"}), nil
 							}
-							return fakeCall("process_start", map[string]any{"command": "printf ready", "wake": "exit", "label": fmt.Sprintf("chain fixture %d", remaining-1)}), nil
+							return fakeCall("monitor_create", map[string]any{"type": "process", "command": "printf ready", "wake": "exit", "label": fmt.Sprintf("chain fixture %d", remaining-1)}), nil
 						}
 					}
 					if label == "check fixture" || label == "chain fixture 1" {
-						if !afterSearch && !fakeExposed(t, "monitor_set") {
-							return fakeCall("tool_search", map[string]any{"query": "monitor_set"}), nil
+						if !afterSearch && !fakeExposed(t, "monitor_create") {
+							return fakeCall("tool_search", map[string]any{"query": "monitor_create"}), nil
 						}
-						return fakeCall("monitor_set", map[string]any{"delaySeconds": 60, "maxRuns": 2, "intervalSeconds": 60, "prompt": "fixture ready", "checkCommand": "exit 10"}), nil
+						return fakeCall("monitor_create", map[string]any{"type": "check", "delaySeconds": 60, "maxRuns": 2, "intervalSeconds": 60, "prompt": "fixture ready", "command": "exit 10"}), nil
 					}
 				}
 				data, err := json.Marshal(result, json.Deterministic(true))

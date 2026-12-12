@@ -29,7 +29,7 @@ type DispatchResult struct {
 	ProcessID   string `json:"processId"`
 }
 
-func (s *Service) DispatchExternal(ctx context.Context, c engine.TaskContext, a DispatchArgs, rt engine.ExtensionRuntime, start func(context.Context, engine.TaskContext, session.ProcessStartArgs) (session.ProcessInfo, error)) (DispatchResult, error) {
+func (s *Service) DispatchExternal(ctx context.Context, c engine.TaskContext, a DispatchArgs, rt engine.ExtensionRuntime, start func(context.Context, engine.TaskContext, session.ProcessStartArgs) (session.MonitorInfo, error)) (DispatchResult, error) {
 	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
 		return DispatchResult{}, invalid("a durable tool key is required")
 	}

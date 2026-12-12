@@ -196,12 +196,9 @@ export function toolLocation(tool: ToolItem) {
 const nativeActions = new Map<string, Action>([
   ["notify_user", ["Notifying user", "Notified user", "notify user", "topicKey", "content", "path"]],
   ["session_report", ["Reporting to parent", "Reported to parent", "report to parent", "content"]],
-  ["process_start", ["Starting process", "Started process", "start process", "label", "command"]],
-  ["process_list", ["Listing processes", "Listed processes", "list processes"]],
-  ["process_stop", ["Stopping process", "Stopped process", "stop process", "id"]],
-  ["monitor_set", ["Scheduling monitor", "Scheduled monitor", "schedule monitor", "at", "prompt"]],
+  ["monitor_create", ["Starting monitor", "Started monitor", "start monitor", "label", "prompt"]],
   ["monitor_list", ["Listing monitors", "Listed monitors", "list monitors"]],
-  ["monitor_cancel", ["Canceling monitor", "Canceled monitor", "cancel monitor", "id"]],
+  ["monitor_stop", ["Stopping monitor", "Stopped monitor", "stop monitor", "id"]],
   ["task_read", ["Reading Task", "Read Task", "read Task", "id"]],
   ["task_post", ["Posting to Task", "Posted to Task", "post to Task", "id"]],
   ["task_review", ["Reviewing Task", "Reviewed Task", "review Task", "id"]],
@@ -334,7 +331,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
       target: file ? compactPath(path) : target,
       title: target,
       icon: tool.name,
-      mono: file || (tool.name === "process_start" && target === arg(tool, "command")),
+      mono: file,
       statusInVerb: true,
     };
   }
@@ -463,7 +460,7 @@ const summaryActions = new Map([
   ["fetch", ["fetched", "fetching", "result"]],
   ["web_search", ["searched web", "searching web", "time"]],
   ["plan", ["updated", "updating", "plan"]],
-  ["process_start", ["started", "starting", "process", "processes"]],
+  ["monitor_create", ["started", "starting", "monitor", "monitors"]],
 ]);
 
 export function toolCategory(tool: ToolItem) {
@@ -474,7 +471,7 @@ export function toolCategory(tool: ToolItem) {
 
   if (isParentReport(tool)) return "report";
 
-  return summaryActions.has(kind) && (kind !== "process_start" || tool.name === kind) ? kind : "tool";
+  return summaryActions.has(kind) && (kind !== "monitor_create" || tool.name === kind) ? kind : "tool";
 }
 
 export function toolBundleCategory(tool: ToolItem) {

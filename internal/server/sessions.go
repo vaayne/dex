@@ -304,44 +304,44 @@ func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMo
 	return api.ListSessionMonitors200JSONResponse{Monitors: out}, nil
 }
 
-func (h *handler) CancelSessionMonitor(ctx context.Context, req api.CancelSessionMonitorRequestObject) (api.CancelSessionMonitorResponseObject, error) {
+func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMonitorRequestObject) (api.StopSessionMonitorResponseObject, error) {
 	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
 		return nil, err
 	}
-	t, err := h.Sessions.CancelMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId)
+	row, err := h.Sessions.StopMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId)
 	if err != nil {
 		return nil, err
 	}
-	return api.CancelSessionMonitor200JSONResponse(monitorResponse(t)), nil
+	return api.StopSessionMonitor200JSONResponse(monitorResponse(row)), nil
 }
 
-func monitorResponse(t session.MonitorInfo) api.Monitor {
-	// This endpoint serves schedules only and keeps their existing IDs.
-	return api.Monitor{Id: strings.TrimPrefix(t.ID, "schedule-"), DueAt: t.DueAt, TimeZone: t.TimeZone, Prompt: t.Prompt, State: api.MonitorState(t.State), ChainDepth: t.ChainDepth, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, IntervalSeconds: t.IntervalSeconds, Mode: api.MonitorMode(t.Mode), MaxRuns: t.MaxRuns, Runs: t.Runs, ExpiresAt: t.ExpiresAt, Outcome: t.Outcome}
-}
-
-func (h *handler) ListSessionOutbox(ctx context.Context, req api.ListSessionOutboxRequestObject) (api.ListSessionOutboxResponseObject, error) {
-	rows, err := h.Sessions.ListOutbox(ctx, botID(ctx), req.SessionId)
+func (h *handler) GetSessionMonitorCommand(ctx context.Context, req api.GetSessionMonitorCommandRequestObject) (api.GetSessionMonitorCommandResponseObject, error) {
+	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
+		return nil, err
+	}
+	command, err := h.Sessions.MonitorCommand(ctx, botID(ctx), req.SessionId, req.MonitorId)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.OutboxMessage, len(rows))
-	for i, r := range rows {
-		out[i] = api.OutboxMessage{
-			Id:          r.ID,
-			Kind:        api.OutboxMessageKind(r.Kind),
-			Peer:        r.Peer,
-			TopicKey:    r.TopicKey,
-			Body:        r.Body,
-			Reason:      r.Reason,
-			Status:      api.OutboxMessageStatus(r.Status),
-			Error:       r.Error,
-			RetryAt:     r.RetryAt,
-			CreatedAt:   r.CreatedAt,
-			DeliveredAt: r.DeliveredAt,
-		}
+	return api.GetSessionMonitorCommand200JSONResponse{
+		Body:    api.MonitorCommand{Command: command},
+		Headers: api.GetSessionMonitorCommand200ResponseHeaders{CacheControl: "no-store"},
+	}, nil
+}
+
+// Project the public summary explicitly. Process labels may contain command text.
+func monitorResponse(m session.MonitorInfo) api.Monitor {
+	out := api.Monitor{Id: m.ID, Type: api.MonitorType(m.Type), State: api.MonitorState(m.State), CreatedAt: m.CreatedAt, EndedAt: m.EndedAt, ExitStatus: m.ExitStatus}
+	if m.Type != "process" {
+		out.DueAt = &m.DueAt
+		out.Prompt = &m.Prompt
+		out.IntervalSeconds = &m.IntervalSeconds
+		out.MaxRuns = &m.MaxRuns
+		out.Runs = &m.Runs
+		out.ExpiresAt = &m.ExpiresAt
+		out.Outcome = &m.Outcome
 	}
-	return api.ListSessionOutbox200JSONResponse{Messages: out}, nil
+	return out
 }
 
 func (h *handler) GetMainSession(ctx context.Context, _ api.GetMainSessionRequestObject) (api.GetMainSessionResponseObject, error) {

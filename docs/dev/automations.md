@@ -128,9 +128,8 @@ existing conversation of the same bot only as its owner. It does not start a
 turn in that conversation. If no target resolves, the run list shows
 `not delivered: no notification target`.
 
-The owner can inspect recent delivery records in the Outbox panel of a
-read-only Automation transcript. A pre-start skip has no transcript. Its record
-stays in the Outbox of the conversation that owns the row. Automation records do
+Read-only Automation transcripts show Monitors, not delivery records.
+A pre-start skip has no transcript. Delivery records stay in the Outbox and do
 not add notification entries to the Main timeline.
 
 ## Results

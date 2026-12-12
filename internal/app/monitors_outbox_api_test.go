@@ -14,39 +14,26 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-func TestUserInspectsMonitorsAndOutboxViaAPI(t *testing.T) {
+func TestUserInspectsMonitorsViaAPI(t *testing.T) {
 	t.Parallel()
 	// Given a session where the bot schedules a follow-up monitor via tool call.
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "tool")
 	sessionID := d.newSession(t).ID
-	d.send(t, sessionID, `monitor_set {"delaySeconds":300,"prompt":"check build status"}`)
+	d.send(t, sessionID, `monitor_create {"type":"reminder", "delaySeconds":300,"prompt":"check build status"}`)
 	d.waitSettled(t, sessionID)
 
-	// When the user queries monitors and outbox for the session.
+	// When the user queries Monitors for the session.
 	var monitorsResp struct {
 		Monitors []struct {
-			ID         string `json:"id"`
-			Prompt     string `json:"prompt"`
-			State      string `json:"state"`
-			ChainDepth int    `json:"chainDepth"`
+			ID     string `json:"id"`
+			Prompt string `json:"prompt"`
+			State  string `json:"state"`
 		} `json:"monitors"`
 	}
 	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d/monitors", sessionID), nil, &monitorsResp)
 	if len(monitorsResp.Monitors) != 1 || monitorsResp.Monitors[0].State != "scheduled" || monitorsResp.Monitors[0].Prompt != "check build status" {
 		t.Fatalf("unexpected monitors: %+v", monitorsResp.Monitors)
-	}
-
-	var outboxResp struct {
-		Messages []struct {
-			ID     string `json:"id"`
-			Kind   string `json:"kind"`
-			Status string `json:"status"`
-		} `json:"messages"`
-	}
-	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d/outbox", sessionID), nil, &outboxResp)
-	if len(outboxResp.Messages) != 0 {
-		t.Fatalf("unexpected outbox: %+v", outboxResp.Messages)
 	}
 
 	// When the user cancels the scheduled monitor via DELETE.
@@ -141,10 +128,10 @@ DETACH DATABASE fixture;`); err != nil {
 	}
 	for _, got := range list.Monitors {
 		wantState, wantRuns := "fired", 1
-		if got.Id == "legacy-cancelled" {
+		if got.Id == "schedule-legacy-cancelled" {
 			wantState, wantRuns = "cancelled", 0
 		}
-		if got.Mode != "prompt" || got.MaxRuns != 1 || string(got.State) != wantState || got.Runs != wantRuns || got.DueAt != now || got.ChainDepth != 2 {
+		if got.Type != "reminder" || got.MaxRuns == nil || *got.MaxRuns != 1 || string(got.State) != wantState || got.Runs == nil || *got.Runs != wantRuns || got.DueAt == nil || *got.DueAt != now {
 			t.Fatalf("legacy record changed: %+v", got)
 		}
 	}

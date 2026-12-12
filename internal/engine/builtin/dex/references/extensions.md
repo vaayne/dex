@@ -30,7 +30,7 @@ cannot be shadowed. It is not a disk path.
 ## Secrets and MCP
 
 - Store secrets in the vault, not skill files or transcripts. `secret_list`
-  shows names. In Dex `bash`, `process_start`, and `monitor_set` checks, prefer
+  shows names. In Dex `bash` and `monitor_create`, prefer
   named `env` entries with `vault:NAME`. `vault: true` passes every effective
   secret to the command, its children, and its Runner. Ask the Owner to add
   missing values in Settings. Never print secrets.

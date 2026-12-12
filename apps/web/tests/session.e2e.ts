@@ -179,21 +179,23 @@ describe("Sessions", () => {
     await screen
       .getByRole("textbox", "Message Dex")
       .fill(
-        `monitor_set ${JSON.stringify({ delaySeconds: 300, prompt, checkCommand: "printf ready", maxRuns: 3, intervalSeconds: 60 })}`,
+        `monitor_create ${JSON.stringify({ type: "check", delaySeconds: 300, prompt, command: "printf ready", maxRuns: 3, intervalSeconds: 60 })}`,
       );
     await screen.getByRole("button", "Send message").tap();
     await screen.getByText(new RegExp(`^tool:.*${prompt}`)).waitFor();
-    await screen.getByRole("button", /^Session background:/).tap();
+    await screen.getByRole("button", /^Monitors:/).tap();
 
-    const monitor = screen
-      .getByRole("list", "Active background work")
-      .getByRole("listitem")
-      .filter({ hasText: prompt });
+    const monitor = screen.getByRole("list", "Active").getByRole("listitem").filter({ hasText: prompt });
 
     await monitor.waitFor();
-    await expect(monitor).toContainText("script · 0/3 checks");
-    await monitor.getByRole("button", /Cancel monitor/).tap();
-    await screen.getByRole("list", "Recent completions").getByText("Cancelled", { exact: true }).waitFor();
+    await expect(monitor).toContainText("0/3 checks");
+    await monitor.getByRole("button", "Stop", { exact: true }).tap();
+    await screen
+      .getByRole("list", "Recently ended")
+      .getByRole("listitem")
+      .filter({ hasText: prompt })
+      .getByText("Cancelled", { exact: true })
+      .waitFor();
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {

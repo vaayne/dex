@@ -74,7 +74,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const runner = page.getByRole("combobox", { name: "Runner", exact: true });
       const project = button("Set project directory");
       const mode = button("Set ACP mode");
-      const activity = button("Session background: 0 active (0 processes, 0 monitors)");
+      const activity = button("Monitors: 0 active");
       const attach = button("Attach files");
       const send = button("Send message");
       const card = page.locator("form").filter({ has: textbox });

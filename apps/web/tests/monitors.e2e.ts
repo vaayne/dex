@@ -2,11 +2,10 @@ import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
-  cancelSessionMonitor,
+  stopSessionMonitor,
   createBot,
   getMainSession,
   listSessionMonitors,
-  listSessionProcesses,
   sendMessage,
 } from "../src/api/generated/sdk.gen";
 
@@ -24,24 +23,23 @@ async function fixture(origin: string) {
 
   return {
     path: `/b/${bot.id}`,
-    say: (tool: string, args: Record<string, string | number>) =>
+    create: (args: Record<string, string | number>) =>
       sendMessage({
         client,
         path,
         body: {
           id: crypto.randomUUID(),
-          text: `${tool} ${JSON.stringify(args)}`,
+          text: `monitor_create ${JSON.stringify(args)}`,
         },
         throwOnError: true,
       }),
     cancel: (monitorId: string) =>
-      cancelSessionMonitor({ client, path: { ...path, monitorId }, throwOnError: true }),
-    processes: async () => (await listSessionProcesses({ client, path, throwOnError: true })).data.processes,
+      stopSessionMonitor({ client, path: { ...path, monitorId }, throwOnError: true }),
     monitors: async () => (await listSessionMonitors({ client, path, throwOnError: true })).data.monitors,
   };
 }
 
-describe("Session Background", () => {
+describe("Monitors", () => {
   test("shows command text only on request, discards a late response, and stops a Process", async ({
     app,
     browser,
@@ -50,8 +48,8 @@ describe("Session Background", () => {
     await app.open("/");
     const work = await fixture(new URL(await browser.url()).origin);
     const command = `exec sleep 60\n# ${"background-test-marker".repeat(25)}`;
-    await work.say("process_start", { command, wake: "none" });
-    await expect.poll(async () => (await work.processes())[0]?.state, { timeout: 10000 }).toBe("running");
+    await work.create({ type: "process", command, wake: "none" });
+    await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("running");
     await browser.setViewport({ width: 390, height: 844 });
 
     let outboxRequests = 0;
@@ -68,7 +66,7 @@ describe("Session Background", () => {
         const source = args[0];
         const url = source instanceof Request ? source.url : String(source);
 
-        if (!url.endsWith("/command")) return fetch(...args);
+        if (!/\/monitors\/[^/]+$/.test(url)) return fetch(...args);
         document.documentElement.dataset.detailRequests = String(++count);
         const response = await fetch(...args);
 
@@ -88,9 +86,9 @@ describe("Session Background", () => {
     const requests = () => browser.evaluate(() => document.documentElement.dataset.detailRequests);
 
     await app.open(work.path);
-    const trigger = screen.getByRole("button", /^Session background: 1 active \(1 process, 0 monitors\)/);
+    const trigger = screen.getByRole("button", /^Monitors: 1 active/);
     await trigger.click();
-    const panel = screen.getByRole("dialog", "Session background");
+    const panel = screen.getByRole("dialog", "Monitors");
     const show = panel.getByRole("button", "Show command", { exact: true });
     await expect(show).toBeVisible();
     expect(await requests()).toBeUndefined();
@@ -120,21 +118,21 @@ describe("Session Background", () => {
     await expect(panel.getByText(/background-test-marker/)).toBeVisible();
     expect(
       await browser.evaluate(() => {
-        const pre = document.querySelector('[aria-label="Session background"] pre');
+        const pre = document.querySelector('[aria-label="Monitors"] pre');
 
         return pre?.scrollWidth === pre?.clientWidth;
       }),
     ).toBe(true);
     expect(await requests()).toBe("2");
-    await panel.getByRole("button", "Stop process", { exact: true }).click();
+    await panel.getByRole("button", "Stop", { exact: true }).click();
     await panel.getByRole("button", "Keep running", { exact: true }).click();
     await expect(panel.getByText("Running", { exact: true })).toBeVisible();
-    await panel.getByRole("button", "Stop process", { exact: true }).click();
+    await panel.getByRole("button", "Stop", { exact: true }).click();
     await panel.getByRole("button", "Confirm stop", { exact: true }).click();
     await expect(
-      panel.getByRole("list", "Recent completions").getByText("Stopped", { exact: true }),
+      panel.getByRole("list", "Recently ended").getByText("Stopped", { exact: true }),
     ).toBeVisible();
-    await expect(screen.getByRole("button", /^Session background: 0 active/)).toBeVisible();
+    await expect(screen.getByRole("button", /^Monitors: 0 active/)).toBeVisible();
     expect(outboxRequests).toBe(0);
   });
 
@@ -148,9 +146,9 @@ describe("Session Background", () => {
     const work = await fixture(origin);
 
     const finished = async (index: number) => {
-      await work.say("process_start", { command: `exit ${index}`, wake: "none" });
+      await work.create({ type: "process", command: `exit ${index}`, wake: "none" });
       await expect
-        .poll(async () => (await work.processes()).find((p) => p.exitStatus === index)?.state, {
+        .poll(async () => (await work.monitors()).find((p) => p.exitStatus === index)?.state, {
           timeout: 10000,
         })
         .toBe("exited");
@@ -158,12 +156,12 @@ describe("Session Background", () => {
 
     await finished(0);
     await finished(1);
-    await work.say("monitor_set", { delaySeconds: 300, prompt: "Recent monitored result" });
-    await expect.poll(async () => (await work.monitors()).length, { timeout: 10000 }).toBe(1);
+    await work.create({ type: "reminder", delaySeconds: 300, prompt: "Recent monitored result" });
+    await expect.poll(async () => (await work.monitors()).length, { timeout: 10000 }).toBe(3);
     const monitor = (await work.monitors())[0]!;
     await work.cancel(monitor.id);
     await finished(2);
-    await work.say("monitor_set", { delaySeconds: 300, prompt: "Active check" });
+    await work.create({ type: "reminder", delaySeconds: 300, prompt: "Active check" });
     await expect
       .poll(
         async () =>
@@ -171,14 +169,15 @@ describe("Session Background", () => {
         { timeout: 10000 },
       )
       .toBe(true);
-    await work.say("process_start", { command: "exec sleep 60", wake: "none" });
+    await work.create({ type: "process", command: "exec sleep 60", wake: "none" });
     await expect
-      .poll(async () => (await work.processes()).some((p) => p.state === "running"), { timeout: 10000 })
+      .poll(async () => (await work.monitors()).some((p) => p.state === "running"), { timeout: 10000 })
       .toBe(true);
+    expect(await work.monitors()).toHaveLength(5);
     await app.open(work.path);
-    await screen.getByRole("button", /^Session background: 2 active/).click();
-    const active = screen.getByRole("list", "Active background work");
-    const ended = screen.getByRole("list", "Recent completions");
+    await screen.getByRole("button", /^Monitors: 2 active/).click();
+    const active = screen.getByRole("list", "Active");
+    const ended = screen.getByRole("list", "Recently ended");
     await expect(active.getByRole("listitem")).toHaveCount(2);
     await expect(active.getByText("Active check")).toBeVisible();
     await expect(ended.getByRole("listitem")).toHaveCount(3);
@@ -191,16 +190,17 @@ describe("Session Background", () => {
   test("reports failed control requests and lets the owner retry", async ({ app, browser, screen }) => {
     await app.open("/");
     const work = await fixture(new URL(await browser.url()).origin);
-    await work.say("monitor_set", {
+    await work.create({
+      type: "check",
       delaySeconds: 300,
       prompt: "Watch this directory",
-      checkCommand: "printf ready",
+      command: "printf ready",
       intervalSeconds: 120,
       maxRuns: 3,
     });
     await expect.poll(async () => (await work.monitors()).length, { timeout: 10000 }).toBe(1);
-    await work.say("process_start", { command: "exec sleep 60", wake: "none" });
-    await expect.poll(async () => (await work.processes())[0]?.state, { timeout: 10000 }).toBe("running");
+    await work.create({ type: "process", command: "exec sleep 60", wake: "none" });
+    await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("running");
     const rejected = new Set<string>();
 
     await browser.route("**/api/bots/*/sessions/*/**", async (route) => {
@@ -219,8 +219,8 @@ describe("Session Background", () => {
       return route.continue();
     });
     await app.open(work.path);
-    await screen.getByRole("button", /^Session background: 2 active/).click();
-    const panel = screen.getByRole("dialog", "Session background");
+    await screen.getByRole("button", /^Monitors: 2 active/).click();
+    const panel = screen.getByRole("dialog", "Monitors");
     const monitor = panel.getByRole("listitem").filter({ hasText: "Watch this directory" });
     await expect(monitor).toContainText("Next check");
     await expect(monitor).toContainText("0/3 checks · every 2m");
@@ -229,15 +229,15 @@ describe("Session Background", () => {
     await expect(monitor.getByText("printf ready", { exact: true })).toBeVisible();
     await monitor.getByRole("button", "Hide command").click();
     await expect(monitor.getByText("printf ready", { exact: true })).toHaveCount(0);
-    const cancel = monitor.getByRole("button", /Cancel monitor/);
+    const cancel = monitor.getByRole("button", "Stop", { exact: true });
     await cancel.click();
-    await expect(panel.getByRole("alert")).toContainText("Could not cancel monitor: Retry fixture");
+    await expect(panel.getByRole("alert")).toContainText("Could not stop monitor: Retry fixture");
     await cancel.click();
     await expect(panel.getByText("Cancelled", { exact: true })).toBeVisible();
-    await panel.getByRole("button", "Stop process", { exact: true }).click();
+    await panel.getByRole("button", "Stop", { exact: true }).click();
     const confirm = panel.getByRole("button", "Confirm stop", { exact: true });
     await confirm.click();
-    await expect(panel.getByRole("alert")).toContainText("Could not stop process: Retry fixture");
+    await expect(panel.getByRole("alert")).toContainText("Could not stop monitor: Retry fixture");
     await confirm.click();
     await expect(panel.getByText("Stopped", { exact: true })).toBeVisible();
   });

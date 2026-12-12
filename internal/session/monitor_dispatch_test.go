@@ -203,7 +203,7 @@ func TestUserCancelsMonitorDuringSyntheticCheck(t *testing.T) {
 		}
 	})
 	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(cwd, "started")); return err == nil })
-	got, err := r.service.CancelMonitor(t.Context(), "bot", id, strings.TrimPrefix(info.ID, "schedule-"))
+	got, err := r.service.StopMonitor(t.Context(), "bot", id, info.ID)
 	if err != nil || got.State != "cancelled" {
 		t.Fatalf("cancel: %+v, %v", got, err)
 	}
@@ -307,7 +307,7 @@ func TestUserMonitorQueuesWithoutSteeringAndWithdrawsOnCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := "monitor:" + strings.TrimPrefix(info.ID, "schedule-") + ":2"
-	if _, err := r.service.CancelMonitor(t.Context(), "bot", id, strings.TrimPrefix(info.ID, "schedule-")); err != nil {
+	if _, err := r.service.StopMonitor(t.Context(), "bot", id, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{event, second} {

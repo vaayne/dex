@@ -7,10 +7,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -26,30 +28,31 @@ const (
 func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	info := MonitorInfo{
 		ID:              "schedule-" + row.ID,
-		Kind:            "schedule",
+		Type:            "reminder",
 		DueAt:           row.DueAt,
 		TimeZone:        row.TimeZone,
 		Prompt:          row.Prompt,
 		State:           row.State,
 		ChainDepth:      int(row.ChainDepth),
 		CreatedAt:       row.CreatedAt,
-		UpdatedAt:       row.UpdatedAt,
 		IntervalSeconds: int(row.IntervalSeconds),
-		Mode:            "prompt",
 		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt, Outcome: row.Outcome,
 	}
 	if row.CheckCommand != "" {
-		info.Mode = "script"
+		info.Type = "check"
+	}
+	if row.State != "scheduled" {
+		info.EndedAt = &row.UpdatedAt
 	}
 	return info
 }
 
 func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a MonitorSetArgs) (MonitorInfo, error) {
 	if strings.TrimSpace(a.Prompt) == "" {
-		return MonitorInfo{}, errors.New("monitor_set requires non-empty prompt")
+		return MonitorInfo{}, errors.New("monitor_create requires non-empty prompt")
 	}
 	if (a.At == "" && a.DelaySeconds <= 0) || (a.At != "" && a.DelaySeconds > 0) {
-		return MonitorInfo{}, errors.New("monitor_set requires exactly one of at or delaySeconds")
+		return MonitorInfo{}, errors.New("monitor_create requires exactly one of at or delaySeconds")
 	}
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
@@ -96,12 +99,12 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	}
 	script := strings.TrimSpace(a.CheckCommand)
 	if a.Env != nil && script == "" {
-		return MonitorInfo{}, errors.New("env requires checkCommand")
+		return MonitorInfo{}, errors.New("env requires a check command")
 	}
 	var checkVault int64
 	if a.Vault {
 		if script == "" {
-			return MonitorInfo{}, errors.New("vault requires checkCommand")
+			return MonitorInfo{}, errors.New("vault requires a check command")
 		}
 		checkVault = 1
 	}
@@ -224,15 +227,15 @@ func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]
 	return s.listMonitors(ctx, conv.ID)
 }
 
-func (s *Service) ToolMonitorCancel(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
+func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	return s.cancelMonitor(ctx, conv.BotID, conv.ID, strings.TrimPrefix(id, "schedule-"))
+	return s.StopMonitor(ctx, conv.BotID, conv.ID, id)
 }
 
-// ListMonitors returns active and recent follow-up monitors of a session.
+// ListMonitors returns active and recent Monitors of a session.
 func (s *Service) ListMonitors(ctx context.Context, botID string, sessionID int64) ([]MonitorInfo, error) {
 	if _, err := s.Get(ctx, botID, sessionID); err != nil {
 		return nil, err
@@ -245,16 +248,61 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 	if err != nil {
 		return nil, err
 	}
-	out := make([]MonitorInfo, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, monitorInfo(row))
+	commands, err := s.q.ListBackgroundCommands(ctx, sessionID)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	active := make([]MonitorInfo, 0, len(rows)+len(commands))
+	var unknown, ended []MonitorInfo
+	for _, row := range commands {
+		m := processInfo(row)
+		switch m.State {
+		case "starting", "running":
+			active = append(active, m)
+		case "unknown":
+			unknown = append(unknown, m)
+		default:
+			ended = append(ended, m)
+		}
+	}
+	for _, row := range rows {
+		m := monitorInfo(row)
+		if m.State == "scheduled" {
+			active = append(active, m)
+		} else {
+			ended = append(ended, m)
+		}
+	}
+	slices.SortStableFunc(ended, func(a, b MonitorInfo) int { return cmp.Compare(b.completionTime(), a.completionTime()) })
+	return append(append(active, unknown...), ended[:min(3, len(ended))]...), nil
 }
 
-// MonitorCommand returns the literal script of an owned Monitor.
-func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID int64, monitorID string) (string, error) {
-	row, err := s.q.GetMonitor(ctx, monitorID)
+func (m MonitorInfo) completionTime() int64 {
+	if m.EndedAt != nil {
+		return *m.EndedAt
+	}
+	return m.CreatedAt
+}
+
+var ErrProcessStateUnknown = errors.New("cannot verify the identity of this process after Dex crashed; check it manually before stopping it")
+
+// MonitorCommand returns only the literal command after the caller authorizes the Session.
+func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID int64, id string) (string, error) {
+	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
+		text, err := s.background.CommandText(ctx, sessionID, key)
+		if errors.Is(err, background.ErrNotFound) {
+			return "", ErrNotFound
+		}
+		return text, err
+	}
+	key, ok := strings.CutPrefix(id, "schedule-")
+	if !ok {
+		return "", ErrNotFound
+	}
+	row, err := s.q.GetMonitor(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
 	if err != nil {
 		return "", err
 	}
@@ -264,12 +312,25 @@ func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID in
 	return row.CheckCommand, nil
 }
 
-// CancelMonitor cancels one scheduled follow-up monitor of a session.
-func (s *Service) CancelMonitor(ctx context.Context, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
-	if _, err := s.Get(ctx, botID, sessionID); err != nil {
+// StopMonitor dispatches an authorized Session's opaque Monitor ID to its owner.
+func (s *Service) StopMonitor(ctx context.Context, botID string, sessionID int64, id string) (MonitorInfo, error) {
+	if key, ok := strings.CutPrefix(id, "schedule-"); ok {
+		return s.cancelMonitor(ctx, botID, sessionID, key)
+	}
+	key, ok := strings.CutPrefix(id, "command-")
+	if !ok || s.background == nil {
+		return MonitorInfo{}, ErrNotFound
+	}
+	row, err := s.background.Stop(ctx, sessionID, key)
+	switch {
+	case errors.Is(err, background.ErrNotFound):
+		return MonitorInfo{}, ErrNotFound
+	case errors.Is(err, background.ErrInvalid) && row.State == background.StateUnknown:
+		return MonitorInfo{}, ErrProcessStateUnknown
+	case err != nil:
 		return MonitorInfo{}, err
 	}
-	return s.cancelMonitor(ctx, botID, sessionID, monitorID)
+	return processInfo(row), nil
 }
 
 func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
@@ -409,7 +470,7 @@ func checkMonitorCapacity(ctx context.Context, q *sqlc.Queries, sessionID int64)
 		return err
 	}
 	if scheduled+int64(len(commands)) >= maxActiveMonitors {
-		return fmt.Errorf("session already has %d active Monitors and Processes combined", maxActiveMonitors)
+		return fmt.Errorf("session already has %d active Monitors", maxActiveMonitors)
 	}
 	return nil
 }
