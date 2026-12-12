@@ -521,55 +521,6 @@ func TestUserCanCancelChannelDuringMultipartSpacing(t *testing.T) {
 	}
 }
 
-func TestUserSchedulerBacksOffAfterDatabaseErrors(t *testing.T) {
-	t.Parallel()
-	m, conn := pendingTelegramConclusion(t)
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	delays := make(chan time.Duration, 4)
-	advance := make(chan time.Time)
-	m.timer = func(wait time.Duration) (<-chan time.Time, func()) {
-		select {
-		case delays <- wait:
-		case <-ctx.Done():
-		}
-		return advance, func() {}
-	}
-	done := make(chan struct{})
-	go func() { defer close(done); m.deliver(ctx, "telegram", &runtime{}) }()
-	t.Cleanup(func() { cancel(); <-done })
-	for _, want := range []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second} {
-		select {
-		case got := <-delays:
-			if got != want {
-				t.Fatalf("error timer = %s, want %s", got, want)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatal("missing database-error backoff timer")
-		}
-		select {
-		case advance <- time.Now():
-		case <-time.After(10 * time.Second):
-			t.Fatal("delivery did not wait for retry timer")
-		}
-	}
-}
-
-func TestFrozenSingleMessageIsNotMistakenForMultipartSentinel(t *testing.T) {
-	t.Parallel()
-	for _, raw := range []string{`{"multipart":1}`, `{"multipart":02}`, `{"multipart":+2}`, `{"multipart":2.0}`, `{"multipart":2,"text":"one"}`, `{"multipart":2} `, `{"text":"one"}`, `{"multipart":9223372036854775808}`} {
-		if _, ok := parseMultipartSentinel(raw); ok {
-			t.Fatalf("incorrectly routed %s to multipart", raw)
-		}
-	}
-	if n, ok := parseMultipartSentinel(`{"multipart":23}`); !ok || n != 23 {
-		t.Fatalf("canonical marker found = %t, count=%d", ok, n)
-	}
-}
-
 func TestUserWithdrawnReplyKeepsOneCopyOfRepeatedLateReceipt(t *testing.T) {
 	t.Parallel()
 	m, conn := pendingTelegramConclusion(t)

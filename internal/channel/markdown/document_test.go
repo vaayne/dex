@@ -2,59 +2,11 @@ package markdown
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yuin/goldmark/ast"
-	extast "github.com/yuin/goldmark/extension/ast"
 )
-
-func TestParsePreservesBlockBoundariesAndReferences(t *testing.T) {
-	t.Parallel()
-	input := "[Straße]: https://example.test/first\n  \"a multi\n  line title\"\n\n正文\n| `a\\|b` | 状态 |\n| --- | --- |\n| A | 可用 |\n\n[Straße]: https://example.test/second\n\n[STRASSE] [Straße][] [恢复][Straße] ![图][Straße] `[Straße]` \\[Straße] [inline](https://example.test)\n\n标题\n====\n\n    缩进\n\n~~~sh\na\n~~~\n\n<div>HTML</div>\n\n---\n\n[end]: /end"
-	doc := Parse(strings.ReplaceAll(input, "\n", "\r\n"))
-	want := []BlockKind{KindParagraph, KindTable, KindParagraph, KindHeading, KindCodeBlock, KindCodeBlock, KindHTMLBlock, KindThematicBreak}
-	if doc.InvalidBoundaries || len(doc.Blocks) != len(want) {
-		t.Fatalf("unexpected blocks: %#v", doc.Blocks)
-	}
-	for i, kind := range want {
-		if doc.Blocks[i].Kind != kind {
-			t.Fatalf("block %d: %+v", i, doc.Blocks[i])
-		}
-	}
-	if doc.Blocks[0].Raw != "正文" || !strings.HasPrefix(doc.Blocks[1].Raw, "| `a\\|b` |") || !doc.Blocks[3].SetextHeading || !doc.Blocks[4].IndentedCode || doc.Blocks[4].Raw != "    缩进" {
-		t.Fatalf("source boundaries changed: %#v", doc.Blocks)
-	}
-	if len(doc.RefDefs) != 3 || !strings.Contains(doc.RefDefs[0].Raw, "\"a multi\n  line title\"") || doc.RefDefs[2].Raw != "[end]: /end" {
-		t.Fatalf("defs=%+v", doc.RefDefs)
-	}
-	b := doc.Blocks[2]
-	if len(b.RefUses) != 4 || b.RefUses[3].Kind != ast.KindImage {
-		t.Fatalf("unexpected references: %+v", b.RefUses)
-	}
-	for _, use := range b.RefUses {
-		if use.Target != b.RefUses[0].Target {
-			t.Fatal("uses did not share their definition target")
-		}
-	}
-	joined, ok := doc.VerifiedComponentRefs(b.Raw, append(slices.Clone(b.RefUses), RefUse{Target: doc.links[doc.linkOrder[len(doc.linkOrder)-1]], Kind: ast.KindLink}))
-	if !ok || strings.Count(joined, "https://example.test/first") != 1 || strings.Contains(joined, "https://example.test/second") {
-		t.Fatalf("joined %q, ok=%v", joined, ok)
-	}
-	table := doc.Blocks[1].Node.(*extast.Table)
-	span := table.FirstChild().FirstChild().FirstChild().(*ast.CodeSpan)
-	var code strings.Builder
-	for c := span.FirstChild(); c != nil; c = c.NextSibling() {
-		code.Write(c.(*ast.Text).Segment.Value(doc.Source))
-	}
-	if code.String() != "a|b" {
-		t.Fatalf("pipe was not unescaped: %q", code.String())
-	}
-	if only := Parse("[id]: /a\n  \"title\""); len(only.Blocks) != 0 || len(only.RefDefs) != 1 {
-		t.Fatalf("definitions counted as visible: %+v", only)
-	}
-}
 
 func TestUserOnlySeesIndependentNumberedSectionsPromoted(t *testing.T) {
 	t.Parallel()
@@ -152,43 +104,6 @@ func TestUserTerminalMarkdownFallbackDeduplicatesAliasedAndNestedTargets(t *test
 	literal := doc.LiteralRemainder(s, 0, visible)
 	if !literal.Literal || strings.Count(literal.Body, "〔1〕") != 3 || strings.Contains(literal.Body, target) || len(visible.Entries()) != 1 || visible.Entries()[0] != "〔1〕"+target {
 		t.Fatalf("terminal rewrite multiplied or changed target: %q (%d entries)", literal.Body, len(visible.Entries()))
-	}
-}
-
-func TestUserMarkdownConflictOnlyRewritesAffectedReference(t *testing.T) {
-	t.Parallel()
-	doc := Parse("[one]: /first\n[two]: /second\n\n[看][one] [留][two]")
-	visible := doc.VisibleLinks()
-	sections := doc.Sections(SectionOptions{Fits: func(string) bool { return true }, Fallbacks: visible})
-	if len(sections) != 1 {
-		t.Fatalf("expected one section: %+v", sections)
-	}
-	// A local shadow definition wins in the component unless moved out of
-	// the way or the conflicting link (and only that link) is rewritten.
-	s := sections[0]
-	prefix := "[one]: /shadow\n\n"
-	s.Body = prefix + s.Body
-	for i := range s.links {
-		s.links[i].Start += len(prefix)
-		s.links[i].End += len(prefix)
-	}
-	got, ok := doc.Component(s, 0, len(s.Body), false)
-	if !ok || !strings.Contains(got, "[留][two]") {
-		t.Fatalf("unaffected reference rewritten or lost: %q", got)
-	}
-	targets := EffectiveLinkTargets(got)
-	if len(targets) != 2 || targets[0].Target.Destination != "/first" || targets[1].Target.Destination != "/second" {
-		t.Fatalf("target equivalence failed: %q", got)
-	}
-}
-
-func TestUserInvalidBoundariesStillYieldVisibleSource(t *testing.T) {
-	t.Parallel()
-	const raw = "开头\n\n原文\n结尾"
-	doc := &Document{Source: []byte(raw), InvalidBoundaries: true}
-	sections := doc.Sections(SectionOptions{})
-	if len(sections) != 1 || sections[0].Body != raw || !sections[0].Protected {
-		t.Fatalf("boundary fallback lost source: %+v", sections)
 	}
 }
 

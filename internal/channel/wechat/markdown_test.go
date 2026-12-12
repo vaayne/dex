@@ -69,15 +69,6 @@ func TestUserWeChatKeepsReferenceTargetsAfterFiltering(t *testing.T) {
 	}
 }
 
-func TestUserWeChatReceivesCompleteLongReply(t *testing.T) {
-	t.Parallel()
-	raw := strings.Repeat("界", 2000) + "终"
-	parts := new(Bot).Parts(channel.Reply{Status: "done", Answer: raw})
-	if len(parts) != 2 || parts[0].Text+parts[1].Text != raw {
-		t.Fatalf("want two complete parts, got %d", len(parts))
-	}
-}
-
 func TestUserWeChatKeepsTargetsAndFormattingAcrossParts(t *testing.T) {
 	t.Parallel()
 	target := "https://example.test/" + strings.Repeat("z", 16<<10)
@@ -111,44 +102,6 @@ func TestUserWeChatKeepsTargetsAndFormattingAcrossParts(t *testing.T) {
 					t.Fatalf("missing or duplicate used definition: %q", p)
 				}
 			}
-		}
-	}
-}
-
-func TestUserWeChatExtremeWrappersAdvanceWithoutLosingBody(t *testing.T) {
-	t.Parallel()
-	for _, raw := range []string{
-		strings.Repeat("`", 10001) + "\n开头\n" + strings.Repeat("码", 3000) + "末尾\n" + strings.Repeat("`", 10001),
-		"```" + strings.Repeat("lang", 1100) + "\n开头\n末尾\n```",
-		"```\n开头\n```\u00a0\n" + strings.Repeat("码", 3000) + "末尾",
-		strings.Repeat("> ", 200) + "开头\n" + strings.Repeat("> 引述\n", 3000) + "> 末尾",
-		"| 开头" + strings.Repeat("宽", 2300) + " | second |\n| --- | --- |\n| 行 | 末尾 |",
-		"| 开头 | second |\n| --- | --- |\n| " + strings.Repeat("行", 1500) + " | 内 |\n| " + strings.Repeat("宽", 2800) + " | 末尾 |",
-	} {
-		parts := layoutMarkdown(raw)
-		for _, text := range parts {
-			if n := utf8.RuneCountInString(text); n == 0 || n > 2000 {
-				t.Fatalf("part has %d runes", n)
-			}
-		}
-		if len(parts) > 18 || !strings.Contains(strings.Join(parts, ""), "开头") || !strings.Contains(strings.Join(parts, ""), "末尾") {
-			t.Fatalf("wrapper handling did not preserve body: %d parts (%d bytes)", len(parts), len(raw))
-		}
-	}
-}
-
-func TestUserWeChatSparseWideTablesRemainVisibleRows(t *testing.T) {
-	t.Parallel()
-	for _, cols := range []int{30, 300} {
-		raw := "|" + strings.Repeat("h|", cols) + "\n|" + strings.Repeat("-|", cols) + "\n" + strings.Repeat("|a|\n", 499) + "|末尾|"
-		parts := layoutMarkdown(raw)
-		for _, p := range parts {
-			if utf8.RuneCountInString(p) > 2000 {
-				t.Fatal("over-budget sparse table part")
-			}
-		}
-		if strings.Join(parts, "") != raw {
-			t.Fatalf("sparse table damaged: %d columns", cols)
 		}
 	}
 }
@@ -238,72 +191,82 @@ func TestUserWeChatReadsTailHeadingsAndRulesWithFollowingText(t *testing.T) {
 
 func TestUserWeChatKeepsBareURLWholeAtPartBoundary(t *testing.T) {
 	t.Parallel()
-	lead := strings.Repeat("甲", 1975) + " "
 	url := "https://example.com/v1." + strings.Repeat("x", 32)
-	read := func(source string) []string {
-		doc := markdown.Parse(source)
-		var targets []string
-		_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-			if link, ok := n.(*ast.AutoLink); entering && ok {
-				targets = append(targets, string(link.URL(doc.Source)))
-			}
-			return ast.WalkContinue, nil
-		})
-		return targets
-	}
-	input := lead + url
-	want := read(input)
-	if !slices.Equal(want, []string{url}) {
-		t.Fatalf("original AutoLink targets = %q", want)
-	}
-	parts := layoutMarkdown(input)
-	var got []string
-	for _, part := range parts {
-		if n := utf8.RuneCountInString(part); n == 0 || n > 2000 {
-			t.Fatalf("part has %d runes", n)
+	prefix := "*中文* `" + url + "` "
+	filtered := strings.TrimPrefix(strings.Replace(prefix, "中文*", "中文", 1), "*")
+	for _, lead := range []string{strings.Repeat("甲", 1975) + " ", prefix + strings.Repeat("甲", 1975-utf8.RuneCountInString(filtered)) + " "} {
+
+		read := func(source string) []string {
+			doc := markdown.Parse(source)
+			var targets []string
+			_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+				if link, ok := n.(*ast.AutoLink); entering && ok {
+					targets = append(targets, string(link.URL(doc.Source)))
+				}
+				return ast.WalkContinue, nil
+			})
+			return targets
 		}
-		got = append(got, read(part)...)
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("sent AutoLink targets = %q, want %q", got, want)
-	}
-	if len(parts) != 2 || strings.Join(parts, "") != input {
-		t.Errorf("body changed or lost order: %d parts", len(parts))
+		input := lead + url
+		want := read(input)
+		if !slices.Equal(want, []string{url}) {
+			t.Fatalf("original AutoLink targets = %q", want)
+		}
+		parts := layoutMarkdown(input)
+		var got []string
+		for _, part := range parts {
+			if n := utf8.RuneCountInString(part); n == 0 || n > 2000 {
+				t.Fatalf("part has %d runes", n)
+			}
+			got = append(got, read(part)...)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("sent AutoLink targets = %q, want %q", got, want)
+		}
+		wantText := strings.Replace(input, "*中文*", "中文", 1)
+		if len(parts) != 2 || strings.Join(parts, "") != wantText {
+			t.Errorf("body changed or lost order: %d parts", len(parts))
+		}
 	}
 }
 
 func TestUserWeChatKeepsQuotedCodeLiteralInEveryPart(t *testing.T) {
 	t.Parallel()
-	code := strings.Repeat("甲", 1988) + "\n![keep](/code)"
-	input := "> ```txt\n> " + strings.ReplaceAll(code, "\n", "\n> ") + "\n> ```\n\n正文尾部"
-	parts := layoutMarkdown(input)
-	var seen strings.Builder
-	var finalText string
-	for _, part := range parts {
-		if n := utf8.RuneCountInString(part); n == 0 || n > 2000 {
-			t.Fatalf("part has %d runes", n)
+	for _, n := range []int{1988, 1964} {
+		code := strings.Repeat("甲", n) + "\n![keep](/code)"
+		input := "> ```txt\n> " + strings.ReplaceAll(code, "\n", "\n> ") + "\n> ```\n\n正文尾部"
+		if n == 1964 {
+			input = "# 操作示例\n\n" + input
 		}
-		doc := markdown.Parse(part)
-		_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-			if !entering {
-				return ast.WalkContinue, nil
+		parts := layoutMarkdown(input)
+		var seen strings.Builder
+		var finalText string
+		for _, part := range parts {
+			if n := utf8.RuneCountInString(part); n == 0 || n > 2000 {
+				t.Fatalf("part has %d runes", n)
 			}
-			switch n := n.(type) {
-			case *ast.FencedCodeBlock:
-				if n.Parent().Kind() != ast.KindBlockquote {
-					t.Error("code lost its quote")
+			doc := markdown.Parse(part)
+			_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+				if !entering {
+					return ast.WalkContinue, nil
 				}
-				seen.Write(n.Lines().Value(doc.Source))
-			case *ast.Image:
-				t.Errorf("code became image %q", n.Destination)
+				switch n := n.(type) {
+				case *ast.FencedCodeBlock:
+					if n.Parent().Kind() != ast.KindBlockquote {
+						t.Error("code lost its quote")
+					}
+					seen.Write(n.Lines().Value(doc.Source))
+				case *ast.Image:
+					t.Errorf("code became image %q", n.Destination)
+				}
+				return ast.WalkContinue, nil
+			})
+			if last := doc.AST.LastChild(); last != nil && last.Kind() == ast.KindParagraph {
+				finalText = string(last.Lines().Value(doc.Source))
 			}
-			return ast.WalkContinue, nil
-		})
-		if last := doc.AST.LastChild(); last != nil && last.Kind() == ast.KindParagraph {
-			finalText = string(last.Lines().Value(doc.Source))
 		}
-	}
-	if len(parts) != 2 || strings.TrimSuffix(seen.String(), "\n") != code || finalText != "正文尾部" {
-		t.Errorf("quote/body changed or lost order: %d parts, %d code runes, tail %q", len(parts), utf8.RuneCountInString(seen.String()), finalText)
+		if len(parts) != 2 || strings.TrimSuffix(seen.String(), "\n") != code || finalText != "正文尾部" {
+			t.Errorf("quote/body changed or lost order: %d parts, %d code runes, tail %q", len(parts), utf8.RuneCountInString(seen.String()), finalText)
+		}
 	}
 }

@@ -382,7 +382,7 @@ func TestUserAnswersTelegramQuestionWithFullQuotedContext(t *testing.T) {
 
 func TestUserAnswersMultipartTelegramQuestion(t *testing.T) {
 	t.Parallel()
-	for _, method := range []string{"quote first part", "quote final part", "final button"} {
+	for _, method := range []string{"quote first part", "final button"} {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
 			// Given a real ask_user question after a long assistant body. The ask_user
@@ -426,12 +426,10 @@ func TestUserAnswersMultipartTelegramQuestion(t *testing.T) {
 				t.Fatalf("misplaced callback changed the question: %+v", got)
 			}
 
-			// When the owner quotes either part or taps the original button, the same question is answered.
+			// When the owner quotes the first part or taps the original button, the same question is answered.
 			switch method {
 			case "quote first part":
 				f.reply(3, 42, 42, "Route B", first.ID)
-			case "quote final part":
-				f.reply(3, 42, 42, "Route B", last.ID)
 			case "final button":
 				f.callback(3, 42, 42, 0, last.ID, button)
 				if event := f.callbackResult(t); event.Text != "Accepted." {

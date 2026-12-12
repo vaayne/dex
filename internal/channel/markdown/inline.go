@@ -54,6 +54,32 @@ func (doc *Document) autoLinkSpan(n *ast.AutoLink) (InlineRange, bool) {
 	return InlineRange{start, start + len(label)}, true
 }
 
+// A cut inside fitting inline code can turn a literal URL into a live link.
+func (doc *Document) codeSpan(n *ast.CodeSpan) (InlineRange, bool) {
+	start := n.Pos()
+	if start < 0 || start >= len(doc.Source) {
+		return InlineRange{}, false
+	}
+	raw := doc.Source[start:]
+	width := len(raw) - len(bytes.TrimLeft(raw, "`"))
+	if width == 0 {
+		return InlineRange{}, false
+	}
+	for at := width; at < len(raw); {
+		i := bytes.IndexByte(raw[at:], '`')
+		if i < 0 {
+			break
+		}
+		at += i
+		run := len(raw[at:]) - len(bytes.TrimLeft(raw[at:], "`"))
+		at += run
+		if run == width {
+			return InlineRange{start, start + at}, true
+		}
+	}
+	return InlineRange{}, false
+}
+
 func inlineLimit(n ast.Node, end int) int {
 	for at := n; at.Parent() != nil; at = at.Parent() {
 		if at.Parent().Type() == ast.TypeBlock {

@@ -103,26 +103,35 @@ type partBatch struct {
 	progressAt int64
 }
 
-func (m *Manager) sendPartBatch(ctx context.Context, name string, bot channel.Bot, r *sqlc.ListPendingOutboxMessagesRow, count int) (partBatch, error) {
-	parts, err := m.q.ListPendingOutboxParts(ctx, sqlc.ListPendingOutboxPartsParams{OutboxID: r.ID, Limit: maxPartsPerFlush + 1})
-	if err != nil {
-		return partBatch{}, err
-	}
-	if len(parts) == 0 {
-		active, err := m.q.CanSendOutbox(ctx, r.ID)
-		if err != nil || !active {
+// sendBatch shares authorization and platform acknowledgement checks; only
+// multipart delivery tracks per-part progress and preserves late receipts.
+func (m *Manager) sendBatch(ctx context.Context, name string, bot channel.Bot, r *sqlc.ListPendingOutboxMessagesRow, count int, part channel.Part) (partBatch, error) {
+	multipart := count > 1
+	parts := []sqlc.ListPendingOutboxPartsRow{{}}
+	if multipart {
+		var err error
+		parts, err = m.q.ListPendingOutboxParts(ctx, sqlc.ListPendingOutboxPartsParams{OutboxID: r.ID, Limit: maxPartsPerFlush + 1})
+		if err != nil {
 			return partBatch{}, err
 		}
-		return partBatch{}, fmt.Errorf("multipart delivery %q: pending row has no pending parts", r.ID)
+		if len(parts) == 0 {
+			active, err := m.q.CanSendOutbox(ctx, r.ID)
+			if err != nil || !active {
+				return partBatch{}, err
+			}
+			return partBatch{}, fmt.Errorf("multipart delivery %q: pending row has no pending parts", r.ID)
+		}
 	}
 	var progress sql.NullInt64
 	for i, frozen := range parts[:min(maxPartsPerFlush, len(parts))] {
-		if frozen.PartIndex < 0 || frozen.PartIndex >= int64(count) {
-			return partBatch{}, fmt.Errorf("multipart delivery %q: invalid part index %d", r.ID, frozen.PartIndex)
-		}
-		var part channel.Part
-		if err := json.Unmarshal([]byte(frozen.Payload), &part); err != nil {
-			return partBatch{}, err
+		if multipart {
+			if frozen.PartIndex < 0 || frozen.PartIndex >= int64(count) {
+				return partBatch{}, fmt.Errorf("multipart delivery %q: invalid part index %d", r.ID, frozen.PartIndex)
+			}
+			part = channel.Part{}
+			if err := json.Unmarshal([]byte(frozen.Payload), &part); err != nil {
+				return partBatch{}, err
+			}
 		}
 		if i > 0 && m.partPace > 0 {
 			timer, stop := m.timer(m.partPace)
@@ -142,7 +151,11 @@ func (m *Manager) sendPartBatch(ctx context.Context, name string, bot channel.Bo
 		if err := ctx.Err(); err != nil {
 			return partBatch{}, err
 		}
-		receipt, sendErr := bot.Send(ctx, r.Peer, partDeliveryID(r.ID, frozen.PartIndex), part)
+		id := r.ID
+		if multipart {
+			id = partDeliveryID(id, frozen.PartIndex)
+		}
+		receipt, sendErr := bot.Send(ctx, r.Peer, id, part)
 		if sendErr != nil || name != "wechat" && receipt.MessageID == "" {
 			if !progress.Valid && frozen.PartIndex > 0 {
 				progress, err = m.q.GetOutboxPartDeliveredAt(ctx, sqlc.GetOutboxPartDeliveredAtParams{OutboxID: r.ID, PartIndex: frozen.PartIndex - 1})
@@ -161,6 +174,9 @@ func (m *Manager) sendPartBatch(ctx context.Context, name string, bot channel.Bo
 				progressAt = progress.Int64
 			}
 			return partBatch{sendErr: unconfirmed(sendErr), progressAt: progressAt}, nil
+		}
+		if !multipart {
+			return partBatch{}, m.confirmDelivery(ctx, outboxMessage(*r), part, receipt)
 		}
 		at := sql.NullInt64{Int64: m.now().UnixMilli(), Valid: true}
 		confirmed, done, err := m.confirmPartDelivery(ctx, *r, frozen.PartIndex, part, receipt, at)

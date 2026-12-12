@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"errors"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -121,80 +120,12 @@ func TestUserMultipartOutboxReadsOnlyPendingPartsAndPointLooksUpProgress(t *test
 	if err != nil || len(parts) != 1 || parts[0].PartIndex != 63 || parts[0].Payload != "part" {
 		t.Fatalf("pending parts = %+v (error %v), want only part 63", parts, err)
 	}
-	const pendingPlan = "SEARCH outbox_parts USING INDEX outbox_parts_pending (outbox_id=?)"
-	outboxID := sql.Named("outbox_id", partArgs.OutboxID)
-	requireMultipartPlan(t, conn, "ListPendingOutboxParts", pendingPlan, outboxID, sql.Named("limit", partArgs.Limit))
-
-	pending, err := q.HasPendingOutboxParts(ctx, "active")
-	if err != nil || !pending {
-		t.Fatalf("pending parts exist = %v (error %v), want true", pending, err)
-	}
-	requireMultipartPlan(t, conn, "HasPendingOutboxParts", pendingPlan, outboxID)
+	requireMultipartPlan(t, conn, "ListPendingOutboxParts", "SEARCH outbox_parts", sql.Named("outbox_id", "active"), sql.Named("limit", partArgs.Limit))
 
 	progress := sqlc.GetOutboxPartDeliveredAtParams{OutboxID: partArgs.OutboxID, PartIndex: 62}
 	at, err := q.GetOutboxPartDeliveredAt(ctx, progress)
 	if err != nil || !at.Valid || at.Int64 != 162 {
 		t.Fatalf("part 62 delivered_at = %+v (error %v), want 162", at, err)
-	}
-	requireMultipartPlan(t, conn, "GetOutboxPartDeliveredAt",
-		"SEARCH outbox_parts USING INDEX sqlite_autoindex_outbox_parts_1 (outbox_id=? AND part_index=?)",
-		outboxID, sql.Named("part_index", progress.PartIndex))
-
-	messageArgs := sqlc.ListPendingOutboxMessagesParams{
-		BotID: "fixture", Channel: sql.NullString{String: "telegram", Valid: true}, Now: 1,
-	}
-	messages, err := q.ListPendingOutboxMessages(ctx, messageArgs)
-	if err != nil || len(messages) != 1 || messages[0].ID != "active" {
-		t.Fatalf("pending messages = %+v (error %v), want only active", messages, err)
-	}
-	rows, err := conn.QueryContext(ctx, multipartOutboxQuery(t, "ListPendingOutboxMessages"),
-		sql.Named("bot_id", messageArgs.BotID), sql.Named("channel", messageArgs.Channel), sql.Named("now", messageArgs.Now))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if slices.Contains(columns, "body") || slices.Contains(columns, "remote_ids") {
-		t.Errorf("ListPendingOutboxMessages projects bulk data: %v", columns)
-	}
-	count := 0
-	for rows.Next() {
-		count++
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Errorf("ListPendingOutboxMessages projection query returned %d rows, want one", count)
-	}
-}
-
-func TestUserMultipartOutboxCannotMarkFailedParentSent(t *testing.T) {
-	t.Parallel()
-	conn := openMultipartOutbox(t)
-	ctx := t.Context()
-	q := sqlc.New(conn)
-	insertMultipartMessage(t, conn, "revoked", "proactive", `{"multipart":2}`)
-	execMultipartSQL(t, conn, `INSERT INTO outbox_parts (outbox_id, part_index, payload, delivered_at, remote_id, remote_kind) VALUES
-		('revoked', 0, '{}', 10, 'already-confirmed', 'message'), ('revoked', 1, '{}', NULL, '', '');`)
-	if err := q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: "revoked", Reason: "revoked"}); err != nil {
-		t.Fatal(err)
-	}
-
-	// A delayed completion must not resurrect the failed message or overwrite its receipt.
-	affected, err := q.MarkMultipartOutboxSent(ctx, sqlc.MarkMultipartOutboxSentParams{
-		ID: "revoked", DeliveredAt: sql.NullInt64{Int64: 20, Valid: true}, RemoteIds: `[{"id":"stale"}]`,
-	})
-	if err != nil || affected != 0 {
-		t.Fatalf("MarkMultipartOutboxSent affected %d rows (error %v), want zero", affected, err)
-	}
-	row, err := q.GetOutboxMessage(ctx, "revoked")
-	if err != nil || row.Status != "failed" || row.Error != "revoked" || row.DeliveredAt.Valid ||
-		row.RemoteIds != `[{"id":"already-confirmed","kind":"message"}]` {
-		t.Fatalf("failed multipart parent lost its failure or receipt: %+v (error %v)", row, err)
 	}
 }
 

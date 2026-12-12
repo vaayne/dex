@@ -100,14 +100,14 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 					if len(parts) == 1 {
 						part = parts[0]
 					} else {
-						count, multipart = len(parts), true
+						count = len(parts)
 					}
 				}
 			}
 		}
 		progressAt := r.CreatedAt
-		if multipart {
-			batch, err := m.sendPartBatch(ctx, name, rt.bot, &r, count)
+		if sendErr == nil {
+			batch, err := m.sendBatch(ctx, name, rt.bot, &r, count, part)
 			if err != nil {
 				return 0, err
 			}
@@ -116,30 +116,10 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 				blocked[r.Peer] = true
 				rt.peerNextAt[r.Peer] = m.now().Add(m.batchPace)
 				schedule(m.batchPace)
-				continue
 			}
 			if sendErr == nil {
 				continue
 			}
-		} else if sendErr == nil {
-			if err := ctx.Err(); err != nil {
-				return 0, err
-			}
-			active, err := m.q.CanSendOutbox(ctx, r.ID)
-			if err != nil {
-				return 0, err
-			}
-			if !active {
-				continue
-			}
-			receipt, err := rt.bot.Send(ctx, r.Peer, r.ID, part)
-			if err == nil && (name == "wechat" || receipt.MessageID != "") {
-				if err := m.confirmDelivery(ctx, outboxMessage(r), part, receipt); err != nil {
-					return 0, err
-				}
-				continue
-			}
-			sendErr = unconfirmed(err)
 		}
 		wait, err := m.recordSendError(ctx, r, sendErr, progressAt)
 		if err != nil {

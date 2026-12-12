@@ -135,59 +135,40 @@ func renderRich(input string) []channel.Part {
 	}
 	for _, block := range doc.Blocks {
 		n := block.Node
-		b := format.builder()
-		trailing := block.Kind == markdown.KindHeading || block.Kind == markdown.KindThematicBreak
+		trailing := block.Kind == markdown.KindHeading || block.Kind == markdown.KindThematicBreak || block.Promoted
+		var chunks []richFragment
 		switch {
 		case block.Promoted:
-			b.paragraph("h3", n.FirstChild(), "", 0)
+			chunks = format.splitInline(n.FirstChild(), "h3", 0, richCharacters)
 		case block.OversizedTable:
-			b.literal(block.Raw, 0)
+			chunks = literalRich(block.Raw, richCharacters)
 		default:
-			b.block(n, "", 0)
+			chunks = format.splitBlock(n, 0, richCharacters, richBlocks)
 		}
-		if tail > 0 && !trailing && (b.exceeded || !b.fragment().fits(richCharacters-chars-2, richBlocks-blocks)) {
+		if len(chunks) > 0 && tail > 0 && !trailing {
 			tailChars, tailBlocks := tailSize()
-			if (b.exceeded || !b.fragment().fits(richCharacters-tailChars, richBlocks-tailBlocks)) && tailBlocks < richBlocks && tailChars < richCharacters {
-				// An inline paragraph or code can reopen after its first chunk.
-				// Keep the heading with that chunk when a unit can actually fit.
-				var tokens []richToken
-				open, endTag := "<p>", "</p>"
+			if !chunks[0].fits(richCharacters-tailChars, richBlocks-tailBlocks) && tailBlocks < richBlocks && tailChars < richCharacters {
+				// A continued paragraph or code block can start beside its heading.
 				switch n.Kind() {
-				case ast.KindParagraph:
-					if block.OversizedTable {
-						tokens = []richToken{{text: block.Raw}}
-					} else {
-						builder := format.builder()
-						builder.tokens = &tokens
-						builder.inlineChildren(n, 1)
-					}
-				case ast.KindCodeBlock, ast.KindFencedCodeBlock:
-					open, endTag = codeOpen(n, doc.Source), "</code></pre>"
-					tokens = []richToken{{text: string(n.Lines().Value(doc.Source))}}
-				}
-				if len(tokens) > 0 {
-					if len(pending) > tail && (chars+2 >= richCharacters || blocks == richBlocks) {
-						moveTail()
-					}
+				case ast.KindParagraph, ast.KindCodeBlock, ast.KindFencedCodeBlock:
+					moveTail()
 					lead := richCharacters - chars - 2
 					if lead > 0 && blocks < richBlocks {
-						for _, chunk := range splitRichTextLeading(tokens, open, endTag, richCharacters, lead) {
-							add(chunk, false)
+						open, closer := "<p>", "</p>"
+						var tokens []richToken
+						switch {
+						case block.OversizedTable:
+							tokens = []richToken{{text: block.Raw}}
+						case n.Kind() == ast.KindParagraph:
+							tokens = format.inline(n, 1)
+						default:
+							open, closer = codeOpen(n, doc.Source), "</code></pre>"
+							tokens = []richToken{{text: string(n.Lines().Value(doc.Source))}}
 						}
-						continue
+						chunks = splitRichTextLeading(tokens, open, closer, richCharacters, lead)
 					}
 				}
 			}
-		}
-		if !b.exceeded {
-			add(b.fragment(), trailing)
-			continue
-		}
-		var chunks []richFragment
-		if block.OversizedTable {
-			chunks = literalRich(block.Raw, richCharacters)
-		} else {
-			chunks = format.splitBlock(n, 0, richCharacters, richBlocks)
 		}
 		for _, chunk := range chunks {
 			add(chunk, trailing)
@@ -302,20 +283,19 @@ func splitRichTextLeading(tokens []richToken, start, end string, maxChars, lead 
 	return chunks
 }
 
-func (f *richFormat) splitInline(node ast.Node, tag string, depth, chars int) []richFragment {
+func (f *richFormat) inline(node ast.Node, depth int) []richToken {
 	var tokens []richToken
 	b := f.builder()
 	b.tokens = &tokens
-	b.inlineChildren(node, depth+1)
-	return splitRichText(tokens, "<"+tag+">", "</"+tag+">", chars)
+	b.inlineChildren(node, depth)
+	return tokens
+}
+
+func (f *richFormat) splitInline(node ast.Node, tag string, depth, chars int) []richFragment {
+	return splitRichText(f.inline(node, depth+1), "<"+tag+">", "</"+tag+">", chars)
 }
 
 func (f *richFormat) splitBlock(n ast.Node, depth, chars, blocks int) []richFragment {
-	b := f.builder()
-	b.block(n, "", depth)
-	if !b.exceeded && b.fragment().fits(chars, blocks) {
-		return []richFragment{b.fragment()}
-	}
 	switch n := n.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
 		return f.splitInline(n, "p", depth, chars)
@@ -341,6 +321,8 @@ func (f *richFormat) splitBlock(n ast.Node, depth, chars, blocks int) []richFrag
 		return f.splitList(n, depth, chars, blocks)
 	case *extast.Table:
 		return f.splitTable(n, depth, chars, blocks)
+	case *ast.ThematicBreak:
+		return []richFragment{{html: "<hr/>", blocks: 1}}
 	case *ast.HTMLBlock:
 		raw := string(n.Lines().Value(f.doc.Source))
 		if n.HasClosure() {
@@ -416,17 +398,7 @@ func (f *richFormat) splitList(list *ast.List, depth, chars, blocks int) []richF
 		case one == nil:
 			contents = []richFragment{{blocks: 1}}
 		case simple:
-			b := f.builder()
-			b.inlineChildren(one, depth+3)
-			if !b.exceeded && b.characters <= chars {
-				contents = []richFragment{{b.html.String(), b.characters, 1}}
-			} else {
-				var tokens []richToken
-				b = f.builder()
-				b.tokens = &tokens
-				b.inlineChildren(one, depth+3)
-				contents = splitRichText(tokens, "", "", chars)
-			}
+			contents = splitRichText(f.inline(one, depth+3), "", "", chars)
 		default:
 			var children []richFragment
 			for c := one; c != nil; c = c.NextSibling() {
@@ -455,6 +427,9 @@ func (f *richFormat) splitList(list *ast.List, depth, chars, blocks int) []richF
 }
 
 func (f *richFormat) splitTable(table *extast.Table, depth, chars, blocks int) []richFragment {
+	if len(table.Alignments) > 20 {
+		return f.labeledTable(table, depth, chars)
+	}
 	header := table.FirstChild()
 	render := func(row ast.Node) (richFragment, bool) {
 		b := f.builder()
@@ -462,7 +437,7 @@ func (f *richFormat) splitTable(table *extast.Table, depth, chars, blocks int) [
 		return b.fragment(), !b.exceeded
 	}
 	h, ok := render(header)
-	if !ok || len(table.Alignments) > 20 || !h.fits(chars, blocks-2) {
+	if !ok || !h.fits(chars, blocks-2) {
 		return f.labeledTable(table, depth, chars)
 	}
 	var rows []richFragment

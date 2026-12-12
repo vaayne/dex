@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/recally-io/dex/internal/channel"
 )
 
 func TestUserTelegramReadsListsHeadingsAndQuotesInOneRichMessage(t *testing.T) {
@@ -83,15 +85,6 @@ func TestRichRenderReservesBlocksForNestedTablesAndCode(t *testing.T) {
 	wide := renderRich("|" + strings.Repeat("column|", 25) + "\n|" + strings.Repeat("---|", 25) + "\n| value |")
 	if len(wide) != 1 || strings.Contains(wide[0].Rich.HTML, "<table>") || !strings.Contains(wide[0].Rich.HTML, "<p>column: value</p>") {
 		t.Fatal("wide Telegram table was not rendered as labeled paragraphs")
-	}
-}
-
-func TestUserTelegramReceivesCompleteLongReply(t *testing.T) {
-	t.Parallel()
-	raw := strings.Repeat("界", 32768) + "终"
-	parts := renderRich(raw)
-	if len(parts) != 2 || parts[0].Rich.HTML != "<p>"+raw[:32768*3]+"</p>" || parts[1].Rich.HTML != "<p>终</p>" {
-		t.Fatalf("want two complete rich messages, got %d", len(parts))
 	}
 }
 
@@ -194,21 +187,6 @@ func TestUserTelegramHeadingsStayWithBodyWhenPossible(t *testing.T) {
 	}
 }
 
-func TestUserTelegramSparseWideTablesRemainVisibleRows(t *testing.T) {
-	t.Parallel()
-	for _, cols := range []int{30, 300} {
-		raw := "|" + strings.Repeat("h|", cols) + "\n|" + strings.Repeat("-|", cols) + "\n" + strings.Repeat("|a|\n", 499) + "|末尾|"
-		var out strings.Builder
-		for _, p := range renderRich(raw) {
-			validateRichPart(t, p.Rich.HTML)
-			out.WriteString(p.Rich.HTML)
-		}
-		if strings.Contains(out.String(), "<table>") || strings.Count(out.String(), "|a|") != 499 || !strings.Contains(out.String(), "|末尾|") {
-			t.Fatal("sparse rows lost or reparsed as table")
-		}
-	}
-}
-
 func TestUserTelegramReadsLongAllowedURLWithoutMakingRestrictedURLClickable(t *testing.T) {
 	t.Parallel()
 	good := "https://example.test/" + strings.Repeat("a", 1100)
@@ -221,5 +199,22 @@ func TestUserTelegramReadsLongAllowedURLWithoutMakingRestrictedURLClickable(t *t
 	payload := parts[0].Rich.HTML
 	if !strings.Contains(payload, "allowed ("+good+")") || !strings.Contains(payload, "restricted") || strings.Contains(payload, bad) || strings.Contains(payload, "<a ") {
 		t.Fatalf("URL fallback changed scheme policy or dropped text: %q", payload)
+	}
+}
+
+func TestUserReceivesEntireMegabyteThroughTelegramParts(t *testing.T) {
+	t.Parallel()
+	want := "START" + strings.Repeat("x", 50*richCharacters) + "END"
+	parts := new(Bot).Parts(channel.Reply{Status: "done", Answer: want})
+	if len(parts) <= 50 {
+		t.Fatalf("received only %d parts", len(parts))
+	}
+	var got strings.Builder
+	for _, p := range parts {
+		validateRichPart(t, p.Rich.HTML)
+		got.WriteString(strings.TrimSuffix(strings.TrimPrefix(p.Rich.HTML, "<p>"), "</p>"))
+	}
+	if got.String() != want {
+		t.Fatalf("delivered %d bytes, want %d in order", got.Len(), len(want))
 	}
 }

@@ -90,7 +90,7 @@ type sectionLink struct {
 
 type SectionOptions struct {
 	// Filter is called on original bytes before any generated markup.
-	Filter    func(raw string, start int, refs, code []InlineRange) string
+	Filter    func(raw string, start int, refs, code []InlineRange) (string, []InlineRange)
 	WeChat    bool
 	Fits      func(string) bool
 	Fallbacks *VisibleLinks
@@ -180,11 +180,14 @@ func (doc *Document) Sections(opt SectionOptions) []Section {
 		for len(code) > 0 && code[0].End <= block.Start {
 			code = code[1:]
 		}
+		var removed []InlineRange
 		if opt.Filter != nil && !block.OversizedTable {
-			raw = opt.Filter(raw, block.Start, references, code)
+			raw, removed = opt.Filter(raw, block.Start, references, code)
 		}
+		shift := 0
 		if block.Promoted {
 			if v := strings.TrimSpace(raw); len(v) >= 4 && (strings.HasPrefix(v, "**") || strings.HasPrefix(v, "__")) {
+				shift = 2 - (len(raw) - len(strings.TrimLeftFunc(raw, unicode.IsSpace)))
 				raw = "### " + v[2:len(v)-2]
 			}
 		} else if block.SetextHeading && !opt.WeChat {
@@ -198,7 +201,7 @@ func (doc *Document) Sections(opt SectionOptions) []Section {
 		}
 		section := Section{Body: raw, Kind: block.Kind, OversizedTable: block.OversizedTable, Protected: block.OversizedTable || block.Kind == KindHTMLBlock}
 		if !block.OversizedTable {
-			doc.prepareLinks(block, &section, fallback, opt)
+			doc.prepareLinks(block, &section, fallback, opt, removed, shift)
 		}
 		if doc.HasNestedRefDef && !opt.WeChat {
 			section.hidden = doc.hiddenDefinitions(block, section.Body)
@@ -228,42 +231,56 @@ func (doc *Document) Sections(opt SectionOptions) []Section {
 	return out
 }
 
-func (doc *Document) prepareLinks(block Block, sec *Section, fallbacks map[ast.Node]string, opt SectionOptions) {
+func (doc *Document) prepareLinks(block Block, sec *Section, fallbacks map[ast.Node]string, opt SectionOptions, removed []InlineRange, shift int) {
+	cuts := make([]int, len(removed)+1)
+	for i, edit := range removed {
+		cuts[i+1] = cuts[i] + edit.End - edit.Start
+	}
+	locate := func(span InlineRange, at int) (int, bool) {
+		original := doc.Source[span.Start:span.End]
+		if !opt.WeChat && sec.Body != block.Raw {
+			pos := strings.Index(sec.Body[at:], string(original))
+			return at + pos, pos >= 0
+		}
+		i := sort.Search(len(removed), func(i int) bool { return removed[i].End > span.Start })
+		if i < len(removed) && removed[i].Start < span.End {
+			return 0, false
+		}
+		start := span.Start - block.Start - cuts[i] + shift
+		return start, start >= at && span.End-span.Start <= len(sec.Body)-start && strings.HasPrefix(sec.Body[start:], string(original))
+	}
 	var rewritten strings.Builder
 	at := 0
-	keepQuote := opt.WeChat && block.Kind == KindBlockquote && !opt.Fits(sec.Body)
+	keepQuote := opt.WeChat && block.Kind == KindBlockquote
 	_ = ast.Walk(block.Node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
-		// Windows around a bare URL must never make a prefix of it clickable.
-		// Keep these spans separate from references that need definitions.
+		// Do not cut a fitting URL or the inline code which makes a URL literal.
 		if opt.WeChat {
-			if link, ok := n.(*ast.AutoLink); ok {
-				if span, ok := doc.autoLinkSpan(link); ok {
-					raw := string(doc.Source[span.Start:span.End])
-					start := span.Start - block.Start
-					if sec.Body != block.Raw {
-						pos := strings.Index(sec.Body[at:], raw)
-						start = -1
-						if pos >= 0 {
-							start = at + pos
-						}
-					}
-					if start >= at && start+len(raw) <= len(sec.Body) {
-						end := start + len(raw)
-						rewritten.WriteString(sec.Body[at:end])
-						at = end
-						if opt.Fits(raw) {
-							sec.atomic = append(sec.atomic, InlineRange{rewritten.Len() - (end - start), rewritten.Len()})
-						}
+			var span InlineRange
+			var ok bool
+			switch node := n.(type) {
+			case *ast.AutoLink:
+				span, ok = doc.autoLinkSpan(node)
+			case *ast.CodeSpan:
+				span, ok = doc.codeSpan(node)
+			}
+			if ok {
+				if start, found := locate(span, at); found {
+					width := span.End - span.Start
+					end := start + width
+					rewritten.WriteString(sec.Body[at:end])
+					at = end
+					if opt.Fits(sec.Body[start:end]) {
+						sec.atomic = append(sec.atomic, InlineRange{rewritten.Len() - width, rewritten.Len()})
 					}
 				}
-				return ast.WalkContinue, nil
+				return ast.WalkSkipChildren, nil
 			}
 		}
 		if fence, ok := n.(*ast.FencedCodeBlock); ok && keepQuote {
-			at = doc.preserveQuotedFence(block, fence, sec, &rewritten, at, opt.Fits)
+			at = doc.preserveQuotedFence(block, fence, sec, &rewritten, at, opt.Fits, locate)
 			return ast.WalkSkipChildren, nil
 		}
 		i, ok := doc.links[n]
@@ -278,12 +295,11 @@ func (doc *Document) prepareLinks(block Block, sec *Section, fallbacks map[ast.N
 		if !ok {
 			return ast.WalkContinue, nil
 		}
-		original := doc.Source[span.Start:span.End]
-		found := strings.Index(sec.Body[at:], string(original))
-		if found < 0 {
+		start, ok := locate(span, at)
+		if !ok {
 			return ast.WalkContinue, nil
 		}
-		start, end := at+found, at+found+len(original)
+		end := start + span.End - span.Start
 		rewritten.WriteString(sec.Body[at:start])
 		at = end
 		label := doc.LinkLabel(n)
@@ -320,7 +336,7 @@ func (doc *Document) prepareLinks(block Block, sec *Section, fallbacks map[ast.N
 
 // Record the unchanged source range of a fence inside a quote. The closing
 // line is optional, but when present it must not be split into visible text.
-func (doc *Document) preserveQuotedFence(block Block, n *ast.FencedCodeBlock, sec *Section, out *strings.Builder, at int, fits func(string) bool) int {
+func (doc *Document) preserveQuotedFence(block Block, n *ast.FencedCodeBlock, sec *Section, out *strings.Builder, at int, fits func(string) bool, locate func(InlineRange, int) (int, bool)) int {
 	for p := n.Parent(); p != nil; p = p.Parent() {
 		if p.Kind() != ast.KindBlockquote {
 			return at
@@ -361,11 +377,11 @@ func (doc *Document) preserveQuotedFence(block Block, n *ast.FencedCodeBlock, se
 		}
 	}
 	literal := string(doc.Source[start:end])
-	pos := strings.Index(sec.Body[at:], literal)
-	if pos < 0 {
+	pos, ok := locate(InlineRange{start, end}, at)
+	if !ok {
 		return at
 	}
-	out.WriteString(sec.Body[at : at+pos])
+	out.WriteString(sec.Body[at:pos])
 	base := out.Len() - start
 	out.WriteString(literal)
 	sec.quotedFences = append(sec.quotedFences, quotedFence{base + bodyStart, base + end, opening, prefix})
@@ -373,7 +389,7 @@ func (doc *Document) preserveQuotedFence(block Block, n *ast.FencedCodeBlock, se
 	if end > bodyEnd {
 		sec.atomic = append(sec.atomic, InlineRange{base + bodyEnd, base + end})
 	}
-	return at + pos + len(literal)
+	return pos + len(literal)
 }
 
 func quoteLineContent(line string, depth int) (string, bool) {
@@ -403,42 +419,45 @@ func inlineLink(label string, kind ast.NodeKind, target RefTarget) string {
 	return prefix + label + "](<" + target.Destination + ">" + title + ")"
 }
 
-func (s Section) Wrap(raw string, start int) string {
+// wrap also gives the byte delta for links in the original body slice.
+func (s Section) wrap(raw string, start int) (string, int) {
 	if s.code {
 		marker := byte('`')
 		if strings.ContainsRune(s.fenceInfo, '`') || len(CodeFence(raw, '`', 3)) > 64 && len(CodeFence(raw, '~', 3)) < len(CodeFence(raw, '`', 3)) {
 			marker = '~'
 		}
 		fence := CodeFence(raw, marker, 3)
-		return fence + s.fenceInfo + "\n" + strings.TrimSuffix(raw, "\n") + "\n" + fence
+		return fence + s.fenceInfo + "\n" + strings.TrimSuffix(raw, "\n") + "\n" + fence, 0
 	}
 	if s.tableHeader != "" {
-		return s.tableHeader + strings.TrimSuffix(raw, "\n")
+		return s.tableHeader + strings.TrimSuffix(raw, "\n"), len(s.tableHeader)
 	}
 	if start > 0 && len(s.list) > 0 {
 		i := sort.Search(len(s.list), func(i int) bool { return s.list[i].start > start }) - 1
 		if i >= 0 {
 			item := s.list[i]
 			if item.start == start && item.end-start <= len(raw) {
-				return item.marker + raw[item.end-start:]
+				return item.marker + raw[item.end-start:], len(item.marker) - (item.end - start)
 			}
 			// The new first line is no longer nested inside the previous fragment.
-			return item.marker + " " + raw
+			return item.marker + " " + raw, len(item.marker) + 1
 		}
 	}
 	if i := sort.Search(len(s.quotedFences), func(i int) bool { return s.quotedFences[i].end > start }); i < len(s.quotedFences) {
 		fence := s.quotedFences[i]
 		if start >= fence.bodyStart {
+			shift := len(fence.opener) + 1
 			if s.Body[start-1] != '\n' {
 				raw = fence.prefix + raw
+				shift += len(fence.prefix)
 			}
-			return fence.opener + "\n" + raw
+			return fence.opener + "\n" + raw, shift
 		}
 	}
 	if s.Kind == KindBlockquote && start > 0 && !strings.HasPrefix(strings.TrimLeft(raw, " \t"), ">") {
-		return "> " + raw
+		return "> " + raw, 2
 	}
-	return raw
+	return raw, 0
 }
 
 func (s Section) linkRange(start, end int) []sectionLink {
@@ -496,7 +515,10 @@ func (doc *Document) SectionEnd(s Section, start, maxBytes int, fits func(int) b
 	if end == start {
 		return start
 	}
-	semantic := max(start, atomic(start+SplitText(s.Body[start:], end-start)))
+	semantic := start + SplitText(s.Body[start:], end-start)
+	if atomic(semantic) != semantic {
+		semantic = end
+	}
 	if s.tableHeader != "" && end != len(s.Body) && semantic > start && s.Body[semantic-1] != '\n' {
 		return start
 	}
@@ -527,11 +549,13 @@ func (doc *Document) JoinedComponent(frags []Fragment, wechat bool) (string, boo
 	}
 	var joined strings.Builder
 	var uses []RefUse
+	var links []sectionLink
 	for _, f := range frags {
 		if joined.Len() > 0 {
 			joined.WriteString("\n\n")
 		}
-		raw := f.Section.Wrap(f.Section.Body[f.Start:f.End], f.Start)
+		raw, shift := f.Section.wrap(f.Section.Body[f.Start:f.End], f.Start)
+		at := joined.Len() - f.Start + shift
 		if verify && f.Section.OversizedTable {
 			fence := CodeFence(raw, '~', 3)
 			if other := CodeFence(raw, '`', 3); len(other) < len(fence) {
@@ -545,33 +569,21 @@ func (doc *Document) JoinedComponent(frags []Fragment, wechat bool) (string, boo
 				return "", false
 			}
 			uses = append(uses, l.use)
+			l.Start += at
+			l.End += at
+			links = append(links, l)
 		}
 	}
 	if text, ok := doc.VerifiedComponentRefs(joined.String(), uses); ok {
 		return text, true
 	}
-	return doc.repairComponent(joined.String(), frags, uses, wechat)
+	return doc.repairComponent(joined.String(), links, uses, wechat)
 }
 
 // repairComponent only rewrites links which become unresolved or have a
 // different target in this component. Definitions are never verified in
 // isolation and subsequently concatenated into a potentially different parse.
-func (doc *Document) repairComponent(content string, frags []Fragment, uses []RefUse, wechat bool) (string, bool) {
-	var links []sectionLink
-	at := 0
-	for _, f := range frags {
-		for _, link := range f.Section.linkRange(f.Start, f.End) {
-			literal := f.Section.Body[link.Start:link.End]
-			found := strings.Index(content[at:], literal)
-			if found < 0 {
-				return "", false
-			}
-			link.Start = at + found
-			link.End = link.Start + len(literal)
-			at = link.End
-			links = append(links, link)
-		}
-	}
+func (doc *Document) repairComponent(content string, links []sectionLink, uses []RefUse, wechat bool) (string, bool) {
 	defs, _ := doc.componentDefinitions(uses)
 	var affected []bool
 	fewest := len(links) + 1
@@ -602,7 +614,7 @@ func (doc *Document) repairComponent(content string, frags []Fragment, uses []Re
 		return "", false
 	} // Unexpected extra links are not an equivalence match.
 	var local strings.Builder
-	at = 0
+	at := 0
 	expansion := 0
 	for i, l := range links {
 		if !affected[i] {

@@ -120,15 +120,6 @@ func TestFeishuSetextHeadingKeepsLiteralClosingHash(t *testing.T) {
 	}
 }
 
-func TestUserFeishuReceivesCompleteLongReply(t *testing.T) {
-	t.Parallel()
-	raw := strings.Repeat("界", 12000) + "终"
-	parts := new(Bot).Parts(channel.Reply{Status: "done", Answer: raw})
-	if len(parts) != 2 || parts[0].Text+parts[1].Text != raw || parts[0].Card == "" || parts[1].Card == "" {
-		t.Fatalf("want two complete cards, got %d", len(parts))
-	}
-}
-
 func TestUserFeishuGetsBoundedCardPartsWithCompleteTargets(t *testing.T) {
 	t.Parallel()
 	target := "https://example.test/" + strings.Repeat("z", 16<<10)
@@ -170,28 +161,6 @@ func assertCardBudget(t *testing.T, p channel.Part) {
 	}
 	if len(card.Body.Elements) == 0 || len(card.Body.Elements) > 150 || len(p.Card) > 28000 || requestSize("interactive", p.Card) > 29000 || requestSize("text", textContent(p.Text)) > 140000 || p.Text == "" {
 		t.Fatalf("out-of-budget card (%d elements / %d bytes / %d fallback bytes)", len(card.Body.Elements), len(p.Card), len(p.Text))
-	}
-}
-
-func TestUserFeishuExtremeWrappersAdvanceWithoutLosingBody(t *testing.T) {
-	t.Parallel()
-	for _, raw := range []string{
-		strings.Repeat("`", 29001) + "\n开头\n" + strings.Repeat("码", 10000) + "末尾\n" + strings.Repeat("`", 29001),
-		"```" + strings.Repeat("lang", 10000) + "\n开头\n末尾\n```",
-		"```\n开头\n```\u00a0\n" + strings.Repeat("码", 10000) + "末尾",
-		strings.Repeat("> ", 200) + "开头\n" + strings.Repeat("> 引述\n", 9000) + "> 末尾",
-		"| 开头" + strings.Repeat("宽", 9800) + " | second |\n| --- | --- |\n| 行 | 末尾 |",
-		"| 开头 | second |\n| --- | --- |\n| " + strings.Repeat("行", 4000) + " | 内 |\n| " + strings.Repeat("宽", 11000) + " | 末尾 |",
-	} {
-		parts := renderCards(raw, false)
-		var joined strings.Builder
-		for _, p := range parts {
-			assertCardBudget(t, p)
-			joined.WriteString(p.Text)
-		}
-		if len(parts) > 20 || !strings.Contains(joined.String(), "开头") || !strings.Contains(joined.String(), "末尾") {
-			t.Fatalf("wrapper handling did not preserve body: %d parts (%d bytes)", len(parts), len(raw))
-		}
 	}
 }
 

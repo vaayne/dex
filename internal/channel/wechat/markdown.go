@@ -14,104 +14,18 @@ func layoutMarkdown(answer string) []string {
 	fits := func(text string) bool { return utf8.RuneCountInString(text) <= wechatTextRunes }
 	visible := doc.VisibleLinks()
 	sections := doc.Sections(markdown.SectionOptions{Filter: filterMarkdown, WeChat: true, Fits: fits, Fallbacks: visible})
-	var out []string
-	var part []markdown.Fragment
-	current := ""
-	flush := func() {
-		if current != "" {
-			out = append(out, current)
-		}
-		part, current = part[:0], ""
-	}
-	consume := func(s markdown.Section) {
-		for at := 0; at < len(s.Body); {
-			try := func(base []markdown.Fragment, end int) (string, bool) {
-				if end-at > 4*wechatTextRunes {
-					return "", false
-				}
-				candidate := base
-				candidate = append(candidate, markdown.Fragment{Section: s, Start: at, End: end})
-				text, ok := doc.JoinedComponent(candidate, true)
-				return text, ok && fits(text)
-			}
-			split := func(base []markdown.Fragment) (int, string, bool) {
-				end := doc.SectionEnd(s, at, 4*wechatTextRunes, func(end int) bool { _, ok := try(base, end); return ok })
-				if end == at {
-					return at, "", false
-				}
-				text, ok := try(base, end)
-				return end, text, ok
-			}
-			end := len(s.Body)
-			next, ok := try(part, end)
-			if !ok && !s.KeepsWithNext() {
-				start := len(part)
-				for start > 0 && part[start-1].Section.KeepsWithNext() {
-					start--
-				}
-				if start > 0 && start < len(part) {
-					// Probe the carried tail before committing the preceding part.
-					base := part[start:]
-					end = len(s.Body)
-					next, ok = try(base, end)
-					if !ok {
-						end, next, ok = split(base)
-					}
-					if ok {
-						if prefix, valid := doc.JoinedComponent(part[:start], true); valid && fits(prefix) {
-							out = append(out, prefix)
-							part = base
-						} else {
-							ok = false
-						}
-					}
-				}
-			}
-			if !ok {
-				if len(part) > 0 && !part[len(part)-1].Section.KeepsWithNext() && len(s.Body)-at <= 4*wechatTextRunes {
-					if text, ok := doc.Component(s, at, len(s.Body), true); ok && fits(text) {
-						flush()
-						continue
-					}
-				}
-				end, next, ok = split(part)
-				if !ok {
-					if len(part) > 0 {
-						flush()
-						continue
-					}
-					if !s.Literal {
-						s, at = doc.LiteralRemainder(s, at, visible), 0
-						continue
-					}
-					// An unwrapped rune always fits an empty WeChat part.
-					_, width := utf8.DecodeRuneInString(s.Body[at:])
-					end = at + width
-					next = s.Body[at:end]
-				}
-			}
-			part = append(part, markdown.Fragment{Section: s, Start: at, End: end})
-			current, at = next, end
-			if at < len(s.Body) {
-				flush()
-			}
-		}
-	}
-	for _, sec := range sections {
-		consume(sec)
-	}
-	for _, entry := range visible.Entries() {
-		consume(markdown.Section{Body: entry, Kind: markdown.KindParagraph, Protected: true, Literal: true})
-	}
-	flush()
-	return out
+	return doc.Pack(sections, visible, 4*wechatTextRunes, func(part []markdown.Fragment) (string, bool) {
+		text, ok := doc.JoinedComponent(part, true)
+		return text, ok && fits(text)
+	})
 }
 
 // filterMarkdown applies the official openclaw-weixin 2.4.10 final-text rules.
 // Copy AST code lines before applying the text rules, including code inside
 // a quote or list and code in the original-order reference fallback.
-func filterMarkdown(text string, offset int, protected, code []markdown.InlineRange) string {
+func filterMarkdown(text string, offset int, protected, code []markdown.InlineRange) (string, []markdown.InlineRange) {
 	var out strings.Builder
+	var deleted []markdown.InlineRange
 	for line := range strings.SplitAfterSeq(text, "\n") {
 		startOffset := offset
 		offset += len(line)
@@ -126,9 +40,11 @@ func filterMarkdown(text string, offset int, protected, code []markdown.InlineRa
 			continue
 		}
 		if rest, ok := strings.CutPrefix(line, "###### "); ok {
+			deleted = append(deleted, markdown.InlineRange{Start: startOffset, End: startOffset + len(line) - len(rest)})
 			startOffset += len(line) - len(rest)
 			line = rest
 		} else if rest, ok := strings.CutPrefix(line, "##### "); ok {
+			deleted = append(deleted, markdown.InlineRange{Start: startOffset, End: startOffset + len(line) - len(rest)})
 			startOffset += len(line) - len(rest)
 			line = rest
 		}
@@ -161,15 +77,17 @@ func filterMarkdown(text string, offset int, protected, code []markdown.InlineRa
 		if mask != nil {
 			syntax = string(mask)
 		}
-		out.WriteString(filterInline(line, syntax))
+		filterInline(&out, line, syntax, func(start, end int) {
+			deleted = append(deleted, markdown.InlineRange{Start: startOffset + start, End: startOffset + end})
+		})
 	}
-	return out.String()
+	return out.String(), deleted
 }
 
-func filterInline(text, syntax string) string {
-	var out strings.Builder
+func filterInline(out *strings.Builder, text, syntax string, remove func(int, int)) {
 	for len(text) > 0 {
-		view := syntax[len(syntax)-len(text):]
+		offset := len(syntax) - len(text)
+		view := syntax[offset:]
 		if view[0] == '`' {
 			n := len(text) - len(strings.TrimLeft(view, "`"))
 			marker := text[:n]
@@ -183,7 +101,9 @@ func filterInline(text, syntax string) string {
 		if strings.HasPrefix(view, "![") {
 			if bracket := strings.Index(view, "]("); bracket >= 0 {
 				if end := strings.IndexByte(view[bracket+2:], ')'); end >= 0 {
-					text = text[bracket+3+end:]
+					width := bracket + 3 + end
+					remove(offset, offset+width)
+					text = text[width:]
 					continue
 				}
 			}
@@ -205,6 +125,9 @@ func filterInline(text, syntax string) string {
 			if end := closingMarker(view[len(marker):], marker); end >= 0 {
 				content := text[len(marker) : len(marker)+end]
 				if containsCJK(content) {
+					remove(offset, offset+len(marker))
+					closeAt := offset + len(marker) + end
+					remove(closeAt, closeAt+len(marker))
 					out.WriteString(content)
 				} else {
 					out.WriteString(marker)
@@ -218,7 +141,6 @@ func filterInline(text, syntax string) string {
 		out.WriteByte(text[0])
 		text = text[1:]
 	}
-	return out.String()
 }
 
 func closingMarker(text, marker string) int {
