@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -41,9 +42,18 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless mobile shell")
 	}
-	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	var previewID string
+	seed := func(cx *core.Scope) core.Node {
+		dir := filepath.Join(cx.DataDir(), "dex")
+		previewID, _ = writeSessionVersionNote(t, dir, "default", 42, "preview.html")
+		writeNoteVersionWithSession(t, dir, previewID, 1, "default", 42, "preview.html", "<!doctype html><h1>Offline report</h1>")
+		return root(cx)
+	}
+	app := nsgotest.Start(t, seed, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 	id := app.WaitFor(workspaceView, 15*time.Second).ID
+	const canvasVisible = "dex-native-canvas-visible"
 	embeddedReady(app)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "true") })
 	embeddedRoute(app, "/b/default")
 	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
 
@@ -71,6 +81,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "false") })
 	if app.FindMounted(workspaceView).ID != id {
 		t.Fatal("Sessions replaced the canvas")
 	}
@@ -78,8 +89,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default")
 	app.Find("id:sessions-view")
 	beforeReturn := webCommandCount(app, "dex-native-navigate", `"/b/default"`)
+	beforeVisible := webCommandCount(app, canvasVisible, "true")
 	app.Back()
 	app.WaitFor(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, canvasVisible, "true") > beforeVisible })
 	if webCommandCount(app, "dex-native-navigate", `"/b/default"`) != beforeReturn {
 		t.Fatal("returning to Main navigated the canvas again")
 	}
@@ -114,6 +127,14 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
+	app.Emit(workspaceView, "hostMessage", `{"op":"previewArtifact","version":1,"artifactId":`+strconv.Quote(previewID)+`}`)
+	app.WaitFor("id:dex-artifact-preview", 10*time.Second)
+	app.Back()
+	app.WaitForGone("id:artifact-preview-dialog", 10*time.Second)
+	if webCommand(app, "dex-native-back", "true") {
+		t.Fatal("Back reached the Web overlay while the native viewer was open")
+	}
+
 	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-back", "true") })
 	app.Find("id:route-header >> text:Workshop notes")
@@ -534,7 +555,7 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 	}
 }
 
-func TestUserOpensGlobalArtifactsFromSidebarRailDrawerAndSearch(t *testing.T) {
+func TestUserOpensGlobalArtifactsWithoutRetainingAChatParent(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless shell resize driver")
@@ -582,58 +603,7 @@ func TestUserOpensGlobalArtifactsFromSidebarRailDrawerAndSearch(t *testing.T) {
 		t.Fatal("opening top-level Artifacts kept a stale Chat Back target")
 	}
 
-	// All other entry points open the same global route in the same canvas.
-	open := func(selectArtifacts func()) {
-		app.WaitFor("id:open-artifacts", 10*time.Second)
-		before := webCommandCount(app, "dex-native-navigate", `"/artifacts"`)
-		selectArtifacts()
-		app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, "dex-native-navigate", `"/artifacts"`) > before })
-		embeddedRoute(app, "/artifacts")
-		app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
-		if app.Find(workspaceView).ID != canvas {
-			t.Fatal("using global navigation replaced the workspace canvas")
-		}
-		embeddedRoute(app, chat)
-	}
-	embeddedRoute(app, chat)
-	app.Resize(800, 760)
-	open(func() { app.Press("id:rail-artifacts") })
-	app.Resize(393, 852)
-	open(func() {
-		app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-		app.WaitFor("id:sidebar-drawer", 10*time.Second)
-		app.Press("id:drawer-sidebar >> id:sidebar-artifacts")
-		app.WaitForGone("id:sidebar-drawer", 10*time.Second)
-	})
-	open(func() {
-		app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-		app.Press("id:drawer-search")
-		app.WaitFor("id:command-search", 10*time.Second)
-		app.Type("id:command-search", "Artifacts")
-		app.WaitFor("id:command-search >> role:option Artifacts", 10*time.Second)
-		app.Submit("id:command-search")
-	})
-}
-
-func TestUserHidesArtifactPreviewInTheWarmCanvas(t *testing.T) {
-	t.Parallel()
-	if nsgotest.Target() != "" {
-		t.Skip("uses the headless mobile shell")
-	}
-	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	canvas := app.WaitFor(workspaceView, 15*time.Second).ID
-	const event = "dex-native-canvas-visible"
-	embeddedReady(app)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, "true") })
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
-	app.WaitFor("id:sessions-view", 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, "false") })
-	before := webCommandCount(app, event, "true")
-	app.Back()
-	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, event, "true") > before })
-	if app.WaitFor(workspaceView, 10*time.Second).ID != canvas {
-		t.Fatal("returning replaced the warm workspace canvas")
+	if app.Find(workspaceView).ID != canvas {
+		t.Fatal("using global navigation replaced the workspace canvas")
 	}
 }

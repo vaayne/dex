@@ -289,10 +289,7 @@ func (h *dexWorkspaceHost) mount(page *dexAppleWebView, err error, address strin
 		return
 	}
 	h.page = page
-	const flexibleWidthAndHeight = 2 | 16 // AppKit and UIKit
-	page.view.Send(dexSel("setAutoresizingMask:"), uint(flexibleWidthAndHeight))
-	page.view.Send(dexSel("setFrame:"), objc.Send[dexRect](h.container, dexSel("bounds")))
-	h.container.Send(dexSel("addSubview:"), page.view)
+	dexMountAppleWebView(h.container, page.view)
 	if runtime.GOOS == "darwin" {
 		if class, err := dexFocusContainerClass(); err == nil && h.container.Class() == class {
 			dexFocusContainers[h.container] = page
@@ -300,6 +297,14 @@ func (h *dexWorkspaceHost) mount(page *dexAppleWebView, err error, address strin
 		}
 	}
 	page.loadWorkspace(address, config)
+}
+
+// Shared native sizing only: each web surface retains its own configuration and delegates.
+func dexMountAppleWebView(container, view objc.ID) {
+	const flexibleWidthAndHeight = 2 | 16 // AppKit and UIKit
+	view.Send(dexSel("setAutoresizingMask:"), uint(flexibleWidthAndHeight))
+	view.Send(dexSel("setFrame:"), objc.Send[dexRect](container, dexSel("bounds")))
+	container.Send(dexSel("addSubview:"), view)
 }
 
 func (w *dexAppleWebView) loadWorkspace(address string, config Config) {

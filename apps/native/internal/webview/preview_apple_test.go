@@ -12,35 +12,18 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestUserRunsArtifactInAppleViewerWithoutWorkspaceAccess(t *testing.T) {
 	t.Parallel()
-	if nsgotest.Target() != "macos" {
-		t.Skip("requires real macOS WebKit")
-	}
+	startApplePreviewTest(t)
 	var arrivals atomic.Int32
 	outside := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { arrivals.Add(1) }))
 	t.Cleanup(outside.Close)
-	nsgotest.Start(t, func(*core.Scope) core.Node { return core.Text{Content: "Artifact viewer fixture"} })
-	main := func(fn func()) {
-		t.Helper()
-		done := make(chan struct{})
-		if err := dexOnAppleMain(func() { defer close(done); fn() }); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Fatal("Apple main queue did not complete")
-		}
-	}
 	var preview *dexAppleArtifactPreview
 	var err error
 	var persistent bool
-	main(func() {
+	runApplePreviewMain(t, func() {
 		preview, err = makeDexAppleArtifactPreview([]byte(fmt.Sprintf(`<!doctype html><meta http-equiv="refresh" content="0; url=%[1]s/refresh"><style>body { color: rgb(19, 20, 21); }</style><body><input id="f" type="file"><script>
  const base = %[1]q;
  let cookies = false; try { cookies = Boolean(document.cookie); } catch (_) {}
@@ -57,7 +40,7 @@ func TestUserRunsArtifactInAppleViewerWithoutWorkspaceAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { main(preview.close) })
+	t.Cleanup(func() { runApplePreviewMain(t, preview.close) })
 	if persistent {
 		t.Fatal("the standalone Artifact viewer uses a persistent site data store")
 	}
@@ -67,7 +50,7 @@ func TestUserRunsArtifactInAppleViewerWithoutWorkspaceAccess(t *testing.T) {
 	deadline := time.After(10 * time.Second)
 	for {
 		result := make(chan string, 1)
-		main(func() {
+		runApplePreviewMain(t, func() {
 			block := objc.NewBlock(func(_ objc.Block, value, err objc.ID) {
 				if err != 0 {
 					result <- dexGoString(err.Send(dexSel("localizedDescription")))

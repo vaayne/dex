@@ -40,25 +40,20 @@ public final class ArtifactPreviewView extends FrameLayout {
         HEADERS = Collections.unmodifiableMap(headers);
     }
 
-    private static final class PreviewSnapshot {
-        final byte[] bytes; // Owned by one snapshot and never modified or returned to JavaScript.
-        PreviewSnapshot(byte[] bytes) { this.bytes = bytes; }
-    }
-
     private static final class PreviewClient extends WebViewClient {
-        private final AtomicReference<PreviewSnapshot> snapshot;
+        private final AtomicReference<byte[]> snapshot;
         private final ArtifactPreviewView owner;
-        PreviewClient(AtomicReference<PreviewSnapshot> snapshot, ArtifactPreviewView owner) {
+        PreviewClient(AtomicReference<byte[]> snapshot, ArtifactPreviewView owner) {
             this.snapshot = snapshot;
             this.owner = owner;
         }
         @Override public WebResourceResponse shouldInterceptRequest(WebView unused, WebResourceRequest request) {
             // WebView calls this on an IO thread. Never touch the owner or the View here.
-            PreviewSnapshot current = snapshot.get();
+            byte[] current = snapshot.get();
             if (current != null && request.isForMainFrame() && "GET".equals(request.getMethod())
                 && URL.equals(request.getUrl().toString())) {
                 return new WebResourceResponse("text/html", "UTF-8", 200, "OK", HEADERS,
-                    new ByteArrayInputStream(current.bytes));
+                    new ByteArrayInputStream(current));
             }
             return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", Collections.emptyMap(),
                 new ByteArrayInputStream(new byte[0]));
@@ -86,7 +81,8 @@ public final class ArtifactPreviewView extends FrameLayout {
         }
     };
 
-    private AtomicReference<PreviewSnapshot> snapshot;
+    // Each WebView owns one immutable payload; clearing it stops future IO callbacks.
+    private AtomicReference<byte[]> snapshot;
     private WebView page;
     private Listener events;
 
@@ -101,7 +97,7 @@ public final class ArtifactPreviewView extends FrameLayout {
             if (encoded.length() > ((LIMIT + 2) / 3) * 4) throw new IllegalArgumentException();
             byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
             if (bytes.length > LIMIT) throw new IllegalArgumentException();
-            snapshot = new AtomicReference<>(new PreviewSnapshot(bytes));
+            snapshot = new AtomicReference<>(bytes);
             if (isAttachedToWindow()) mount();
         } catch (IllegalArgumentException e) {
             if (events != null) events.failure();

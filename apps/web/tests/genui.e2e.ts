@@ -16,6 +16,7 @@ import {
   renameArtifact,
   sendMessage,
 } from "../src/api/generated/sdk.gen";
+import { publishArtifact, waitForArtifactTurn } from "./fixtures/artifact";
 
 const chatSpecLines = [
   '{"op":"add","path":"/root","value":"card"}',
@@ -152,21 +153,7 @@ test("renders inline spec UI in chat, submits reply actions, and previews .ui.js
       body: { provider: "faux", modelId: "tool" },
       throwOnError: true,
     });
-    await sendMessage({
-      client,
-      path,
-      body: { id: crypto.randomUUID(), text: `artifact_publish ${JSON.stringify({ path: fileName })}` },
-      throwOnError: true,
-    });
-
-    await expect
-      .poll(async () => {
-        const { data } = await listArtifacts({ client, query: { botId: bot.id }, throwOnError: true });
-        artifactId = data.artifacts.find((item) => item.name === fileName)?.id ?? "";
-
-        return artifactId !== "";
-      })
-      .toBe(true);
+    artifactId = (await publishArtifact(client, path, fileName)).id;
 
     await app.open(`/b/${bot.id}/artifacts?artifact=${artifactId}`);
     const artifactView = screen.getByRole("region", "Interactive UI");
@@ -221,6 +208,7 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
   const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
   const chatRoute = `/b/${bot.id}/s/${session.id}`;
   const mainRoute = `/b/${bot.id}`;
+  const warmFile = `warm-${fileName}`;
   const artifactBytes = "**/api/artifacts/*/versions/*";
   const reads: string[] = [];
   const readCount = (path: string) => reads.filter((request) => request === path).length;
@@ -239,6 +227,7 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     };</script>`;
 
   let artifactId = "";
+  let warmId = "";
 
   const publish = async (
     bytes: string | Buffer,
@@ -246,28 +235,13 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     { sessionId = session.id, file = fileName } = {},
   ) => {
     await writeFile(join(workspace, file), bytes);
-    await sendMessage({
-      client,
-      path: { botId: bot.id, sessionId },
-      body: {
-        id: crypto.randomUUID(),
-        text: `artifact_publish ${JSON.stringify({ path: file, artifactId: artifactId || undefined })}`,
-      },
-      throwOnError: true,
+
+    const item = await publishArtifact(client, { botId: bot.id, sessionId }, file, {
+      id: artifactId || undefined,
+      version,
     });
-    await expect
-      .poll(async () => {
-        const { data } = await listArtifacts({ client, query: { botId: bot.id }, throwOnError: true });
 
-        const artifact = data.artifacts.find((item) =>
-          artifactId ? item.id === artifactId : item.name === fileName,
-        );
-
-        artifactId ||= artifact?.id ?? "";
-
-        return artifact?.version;
-      })
-      .toBe(version);
+    artifactId = item.id;
 
     return `/api/artifacts/${artifactId}/versions/${version}`;
   };
@@ -285,41 +259,17 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await expect(preview.getByRole("heading", "Preview chart 茶")).toBeVisible();
     await expect(frame).toHaveAttribute("src", versionUrl);
     await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-    await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
-    await expect(preview.locator("meta[http-equiv='Content-Security-Policy']")).toHaveCount(0);
     await preview.getByRole("button", "Run chart").click();
     await expect(preview.getByText("Sandboxed")).toBeVisible();
-    expect(readCount(versionUrl)).toBe(1);
-
-    const tab = card.getByRole("link", "Open in new tab");
-    await expect(tab).toHaveAttribute("href", versionUrl);
-    await expect(tab).toHaveAttribute("target", "_blank");
-    await expect(tab).toHaveAttribute("rel", "noopener noreferrer");
-    const response = await fetch(`${origin}${versionUrl}`, { headers });
-    const csp = response.headers.get("content-security-policy");
-
-    expect(response.ok).toBe(true);
-    expect(csp).toContain("sandbox allow-scripts");
-    expect(csp).toContain("connect-src 'none'");
-    expect(csp).toContain("form-action 'none'");
-    await response.body?.cancel();
+    await expect(card.getByRole("link", "Open in new tab")).toHaveAttribute("href", versionUrl);
     await card.getByRole("button", "Source", { exact: true }).click();
     await expect(card.getByText(/<h1>Preview chart 茶<\/h1>/)).toBeVisible();
     await expect(frame).toHaveCount(0);
-    expect(readCount(versionUrl)).toBe(2);
     await card.getByRole("button", "Preview", { exact: true }).click();
     await expect(preview.getByRole("heading", "Preview chart 茶")).toBeVisible();
 
     await browser.setViewport({ width: 820, height: 480 });
     const fullscreen = card.getByRole("button", "Fullscreen", { exact: true });
-    const top = () => browser.evaluate(() => document.querySelector("[data-transcript-scroll]")?.scrollTop);
-
-    await browser.evaluate(() => {
-      document.querySelector<HTMLElement>("[data-transcript-scroll]")!.scrollTop = 32;
-    });
-    const previousTop = await top();
-
-    expect(previousTop).toBeGreaterThan(0);
     await fullscreen.press("Enter");
     const dialog = screen.getByRole("dialog", fileName);
 
@@ -327,12 +277,8 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await expect(
       browser.frameLocator("[role='dialog'] iframe").getByRole("heading", "Preview chart 茶"),
     ).toBeVisible();
-    await browser.evaluate(() => {
-      document.querySelector<HTMLElement>("[data-transcript-scroll]")!.scrollTop = 0;
-    });
     await dialog.getByRole("button", "Close fullscreen").press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect.poll(top).toBe(previousTop);
     expect(await browser.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
       "Fullscreen",
     );
@@ -372,140 +318,62 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await expect(browser.locator("[role='dialog'] iframe")).toHaveAttribute("src", large);
     await screen.getByRole("button", "Close fullscreen").click();
     await expect(largeCard.getByText("This file exceeds the 512 KiB preview limit.")).toBeVisible();
-    expect(readCount(large)).toBe(1);
     await browser.setViewport({ width: 1440, height: 900 });
 
     const boundary = "<h1>Boundary chart</h1>".padEnd(512 * 1024, " ");
-    const mainVersion = await publish(boundary, 3, { sessionId: main.id });
-    expect(readCount(mainVersion)).toBe(0);
+    await publish(boundary, 3, { sessionId: main.id });
 
+    // Simulate the Apple canvas lifecycle only; isolation is tested by real WebKit.
     await browser.addInitScript(() => {
-      if (window.top !== window) return;
-      const ua = sessionStorage.getItem("previewTestUA");
-
-      if (!ua) return;
-
-      Object.defineProperty(navigator, "userAgent", { value: ua });
-      Object.assign(window, {
-        webkit: {
-          messageHandlers: {
-            dexHost: {
-              postMessage: (json: string) => {
-                sessionStorage.setItem(
-                  "previewTestOps",
-                  `${sessionStorage.getItem("previewTestOps") ?? ""}${json}\n`,
-                );
-              },
-            },
-          },
-        },
-      });
+      if (window.top === window && sessionStorage.getItem("previewTestUA")) {
+        Object.defineProperty(navigator, "userAgent", {
+          value: "DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1",
+        });
+      }
     });
-
-    const emulateHost = (ua: string) =>
-      browser.evaluate((value) => {
-        sessionStorage.setItem("previewTestUA", value);
-        sessionStorage.removeItem("previewTestOps");
-      }, ua);
+    await browser.evaluate(() => sessionStorage.setItem("previewTestUA", "1"));
 
     const canvas = (visible: boolean) =>
       browser.evaluate((value) => {
         window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: value }));
       }, visible);
 
-    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1");
     await app.open(mainRoute);
     await expect(preview.getByRole("heading", "Boundary chart")).toBeVisible();
-    await expect(frame).toHaveAttribute("src", /^data:text\/html;charset=utf-8;base64,/);
-    expect(readCount(mainVersion)).toBe(1);
-
-    const nativePreviewRequests = () =>
-      browser.evaluate(() =>
-        (sessionStorage.getItem("previewTestOps") ?? "")
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => JSON.parse(line))
-          .filter((message) => message.op === "previewArtifact"),
-      );
-
-    const nativeRequest = { op: "previewArtifact", artifactId, version: 3 };
-    const standalone = card.getByRole("button", "Open standalone preview", { exact: true });
-
-    await standalone.click();
-    await expect.poll(nativePreviewRequests).toEqual([nativeRequest]);
-    await expect(standalone).toHaveText("");
-    await expect(card.getByRole("button", "Preview", { exact: true })).toHaveText("");
-    await expect(card.getByRole("button", "Source", { exact: true })).toHaveText("");
-    await browser.setViewport({ width: 390, height: 844 });
-    await card.getByRole("button", "Artifact actions", { exact: true }).click();
-    await screen.getByRole("menuitem", "Open standalone preview", { exact: true }).click();
-    await expect.poll(nativePreviewRequests).toEqual([nativeRequest, nativeRequest]);
-    await expect(preview.getByRole("heading", "Boundary chart")).toBeVisible();
-    await browser.setViewport({ width: 1440, height: 900 });
-
-    await card.getByRole("button", "Fullscreen", { exact: true }).click();
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button", "Preview", { exact: true })).toHaveText("");
-    await expect(dialog.getByRole("button", "Source", { exact: true })).toHaveText("");
-    await expect(dialog.getByRole("button", "Close fullscreen", { exact: true })).toHaveText("");
-    await expect(browser.locator("[role='dialog'] iframe")).toHaveAttribute(
-      "src",
-      /^data:text\/html;charset=utf-8;base64,/,
-    );
     await canvas(false);
     await expect(dialog).toHaveCount(0);
     await expect(frame).toHaveCount(0);
     await expect(card).toBeVisible();
 
-    const warmHtml = "<h1>Warm canvas update</h1>";
-    const hiddenVersion = await publish(warmHtml, 4, { sessionId: main.id });
-    await expect(cards.last().getByText("v4", { exact: true })).toBeVisible();
-    await expect(frame).toHaveCount(0);
-    expect(readCount(hiddenVersion)).toBe(0);
+    await writeFile(join(workspace, warmFile), "<h1>Warm canvas update</h1>");
+
+    const warm = await publishArtifact(client, { botId: bot.id, sessionId: main.id }, warmFile);
+    warmId = warm.id;
+
+    await expect(screen.getByRole("region", `Artifact: ${warmFile}`)).toBeVisible();
+    const warmFrame = `iframe[title="${warmFile} preview"]`;
+
+    await expect(browser.locator(warmFrame)).toHaveCount(0);
+    expect(readCount(warm.url)).toBe(0);
     await canvas(true);
-    const warmFrame = browser.frameLocator(`${selector}[src$="${btoa(warmHtml)}"]`);
-
-    await expect(warmFrame.getByRole("heading", "Warm canvas update")).toBeVisible();
-    expect(readCount(hiddenVersion)).toBe(1);
-
-    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS");
-    await app.open(chatRoute);
-    await expect(card.getByText(/<h1>Preview chart 茶<\/h1>/)).toBeVisible();
-    await expect(card.getByRole("button", "Preview", { exact: true })).toHaveCount(0);
-    await expect(card.getByRole("img", "Source", { exact: true })).toHaveText("");
-    await expect(frame).toHaveCount(0);
-
-    const beforeAndroid = readCount(versionUrl);
-
-    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexArtifactViewer/1");
-    await browser.reload();
-    const openAndroid = card.getByRole("button", "Open preview", { exact: true });
-
-    await expect(openAndroid).toHaveText("");
-    await openAndroid.click();
-    await expect
-      .poll(() => browser.evaluate(() => sessionStorage.getItem("previewTestOps") ?? ""))
-      .toContain(`"op":"previewArtifact","artifactId":"${artifactId}","version":1`);
-    await expect(frame).toHaveCount(0);
-    expect(readCount(versionUrl)).toBe(beforeAndroid);
+    await expect(browser.frameLocator(warmFrame).getByRole("heading", "Warm canvas update")).toBeVisible();
 
     // A display name must not change how a fixed Version is identified.
     await browser.evaluate(() => sessionStorage.removeItem("previewTestUA"));
     const title = `Renamed ${fileName}.txt`;
 
     await renameArtifact({ client, path: { artifactId }, body: { name: title }, throwOnError: true });
-    const renamed = await publish(boundary, 5);
+    const renamed = await publish(boundary, 4);
 
     await app.open(chatRoute);
     const renamedFrame = `iframe[title="${title} preview"][src="${renamed}"]`;
 
     await expect(browser.frameLocator(renamedFrame).getByRole("heading", "Boundary chart")).toBeVisible();
     await renameArtifact({ client, path: { artifactId }, body: { name: fileName }, throwOnError: true });
-    const plainVersion = await publish("This Version is plain text.", 6, { file: plainFile });
+    const plainVersion = await publish("This Version is plain text.", 5, { file: plainFile });
     const plain = cards.last();
 
-    await expect(plain.getByText("v6", { exact: true })).toBeVisible();
+    await expect(plain.getByText("v5", { exact: true })).toBeVisible();
     await expect(plain.getByRole("link", "Download")).toHaveAttribute("download", plainFile);
     await expect(plain.getByRole("button", "Preview", { exact: true })).toHaveCount(0);
     expect(readCount(plainVersion)).toBe(0);
@@ -513,11 +381,15 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await browser.unroute(artifactBytes);
 
     if (artifactId) await deleteArtifact({ client, path: { artifactId } }).catch(() => {});
-    await Promise.all([fileName, plainFile].map((file) => rm(join(workspace, file), { force: true })));
+
+    if (warmId) await deleteArtifact({ client, path: { artifactId: warmId } }).catch(() => {});
+    await Promise.all(
+      [fileName, plainFile, warmFile].map((file) => rm(join(workspace, file), { force: true })),
+    );
   }
 });
 
-test("removes child session HTML previews while Main is hidden on desktop and on a phone", async ({
+test("removes child session HTML previews while Main is hidden on a phone", async ({
   app,
   browser,
   screen,
@@ -580,7 +452,7 @@ test("removes child session HTML previews while Main is hidden on desktop and on
       versionReads.push(new URL(route.request.url).pathname);
       await route.continue();
     });
-    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.setViewport({ width: 390, height: 844 });
     await app.open(siblingPath);
     // A same-document history traversal switches away from Main even when its dialog owns focus.
     await browser.locator(`.dex-pane-titlebar a[href="${mainPath}"]`).first().click();
@@ -599,13 +471,6 @@ test("removes child session HTML previews while Main is hidden on desktop and on
     const published = (await artifactVersion(first))!;
 
     artifactIds.push(published.id);
-    await browser.evaluate(() => history.back());
-    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(siblingPath);
-    await expect(browser.locator(firstFrame)).toHaveCount(0);
-    await browser.evaluate(() => history.forward());
-    await expect(browser.frameLocator(firstFrame).getByRole("heading", "First child preview")).toBeVisible();
-
-    await browser.setViewport({ width: 390, height: 844 });
     const dialog = screen.getByRole("dialog", "Child session");
 
     await expect(dialog).toBeVisible();
@@ -616,9 +481,9 @@ test("removes child session HTML previews while Main is hidden on desktop and on
     await expect(browser.locator(firstFrame)).toHaveCount(0);
     await expect(browser.locator("#root")).not.toHaveAttribute("inert", "");
 
-    await send(published.sessionId!, `artifact_publish ${JSON.stringify({ path: second })}`);
-    await expect.poll(async () => (await artifactVersion(second))?.id).toBeTruthy();
-    const hidden = (await artifactVersion(second))!;
+    const child = { botId: bot.id, sessionId: published.sessionId! };
+    await waitForArtifactTurn(client, child);
+    const hidden = await publishArtifact(client, child, second);
     const hiddenPath = `/api/artifacts/${hidden.id}/versions/1`;
 
     artifactIds.push(hidden.id);

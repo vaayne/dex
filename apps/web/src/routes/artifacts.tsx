@@ -1,12 +1,11 @@
 import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { linkOptions, Link, useNavigate } from "@tanstack/react-router";
 import {
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Ellipsis,
   ExternalLink,
   Eye,
   FolderSearch,
@@ -43,7 +42,12 @@ import {
   artifactTextPattern,
   artifactUiSpecPattern,
 } from "../components/artifact-icon";
-import { ArtifactDownload, HtmlArtifactFrame } from "../components/artifact-preview";
+import {
+  ArtifactButton,
+  ArtifactDownload,
+  ArtifactMenu,
+  HtmlArtifactFrame,
+} from "../components/artifact-preview";
 import { Confirm } from "../components/confirm";
 import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
@@ -53,13 +57,7 @@ import { GenUIView } from "../components/bot/genui-view";
 import { Markdown } from "../components/bot/transcript";
 import { getWorkspaceInfo } from "../components/workspace-settings";
 import { Button, buttonVariants } from "../components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
@@ -95,37 +93,34 @@ function subscribeWidth(change: () => void) {
   return () => media.removeEventListener("change", change);
 }
 
-function SourceLink({ bot, session, className }: { bot: string; session: number; className?: string }) {
-  const props = {
-    className: cn(
-      buttonVariants({ size: "icon-sm", variant: "ghost" }),
-      "size-11 shrink-0 sm:size-8",
-      className,
-    ),
-    "aria-label": "Go to source chat",
-    title: "Go to source chat",
-    children: <ExternalLink aria-hidden />,
-  };
+function sourceChat(botId: string, session: number) {
+  return session > 0
+    ? linkOptions({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session) } })
+    : linkOptions({ to: "/b/$botId", params: { botId } });
+}
 
-  return session > 0 ? (
-    <Link {...props} to="/b/$botId/s/$sessionId" params={{ botId: bot, sessionId: String(session) }} />
-  ) : (
-    <Link {...props} to="/b/$botId" params={{ botId: bot }} />
+function SourceLink({ bot, session, className }: { bot: string; session: number; className?: string }) {
+  return (
+    <Link
+      {...sourceChat(bot, session)}
+      className={cn(
+        buttonVariants({ size: "icon-sm", variant: "ghost" }),
+        "size-11 shrink-0 sm:size-8",
+        className,
+      )}
+      aria-label="Go to source chat"
+      title="Go to source chat"
+    >
+      <ExternalLink aria-hidden />
+    </Link>
   );
 }
 
 function ArtifactRetry({ onClick }: { onClick: () => void }) {
   return (
-    <Button
-      size="icon-sm"
-      variant="secondary"
-      className="size-11 sm:size-8"
-      aria-label="Try again"
-      title="Try again"
-      onClick={onClick}
-    >
+    <ArtifactButton variant="secondary" label="Try again" onClick={onClick}>
       <RotateCcw aria-hidden />
-    </Button>
+    </ArtifactButton>
   );
 }
 
@@ -264,8 +259,7 @@ export function ArtifactsPage({
         `Continue editing the artifact ${item.name} (ID ${item.id}, version ${entry.version}). Copy it into your working directory with artifact_get, edit the copy, and publish it with artifact_publish and artifactId ${item.id}.`,
       );
 
-      if (target.main) await navigate({ to: "/b/$botId", params: { botId } });
-      else await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(target.id) } });
+      await navigate(sourceChat(botId, target.main ? 0 : target.id));
     },
   });
 
@@ -276,26 +270,16 @@ export function ArtifactsPage({
   }
 
   const listControl = desktop ? (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      aria-label={listOpen ? "Hide artifact list" : "Show artifact list"}
-      title={listOpen ? "Hide artifact list" : "Show artifact list"}
+    <ArtifactButton
+      label={listOpen ? "Hide artifact list" : "Show artifact list"}
       onClick={() => setListOpen(!listOpen)}
     >
       <PanelLeft aria-hidden />
-    </Button>
+    </ArtifactButton>
   ) : (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      className="size-11"
-      aria-label="All artifacts"
-      title="All artifacts"
-      onClick={() => selectItem()}
-    >
+    <ArtifactButton label="All artifacts" onClick={() => selectItem()}>
       <ChevronLeft aria-hidden />
-    </Button>
+    </ArtifactButton>
   );
 
   const leading = active ? (
@@ -364,16 +348,7 @@ export function ArtifactsPage({
   const artifactMenu =
     active && current ? (
       <>
-        <DropdownMenuItem
-          onClick={() => {
-            if (current.sessionId > 0)
-              void navigate({
-                to: "/b/$botId/s/$sessionId",
-                params: { botId: current.botId, sessionId: String(current.sessionId) },
-              });
-            else void navigate({ to: "/b/$botId", params: { botId: current.botId } });
-          }}
-        >
+        <DropdownMenuItem onClick={() => void navigate(sourceChat(current.botId, current.sessionId))}>
           <ExternalLink aria-hidden />
           Go to source chat
         </DropdownMenuItem>
@@ -430,139 +405,109 @@ export function ArtifactsPage({
 
   const download = current ? <ArtifactDownload url={current.url} name={fileName} /> : null;
 
-  const actions = artifactMenu ? (
-    <>
-      {download}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              className="size-11 sm:size-8"
-              aria-label="More actions"
-              title="More actions"
-            />
-          }
-        >
-          <Ellipsis aria-hidden />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          {artifactMenu}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
-  ) : null;
-
   return (
     <MainPane headerTitle="Artifacts">
       <div className="flex h-full min-h-0">
-        {(desktop ? listOpen : !mobileDetailOpen) ? (
-          <aside
-            aria-label="Artifact files"
-            className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar/30 sm:w-64 sm:flex-none sm:border-r sm:border-border lg:w-72"
-          >
-            <div className="space-y-2 border-b border-border p-3">
-              <Input
-                type="search"
-                aria-label="Search artifacts"
-                placeholder="Search artifacts…"
-                className="h-11 sm:h-8"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <div className="flex gap-2">
-                {bots.length > 1 || botFilter ? (
-                  <Select
-                    aria-label="Filter by bot"
-                    className="h-11 min-w-0 flex-1 truncate text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
-                    value={botFilter ?? ""}
-                    onChange={(event) => onBotFilterChange(event.currentTarget.value || undefined)}
-                  >
-                    <option value="">All bots ({byType.length})</option>
-                    {bots.map((bot) => (
-                      <option key={bot.id} value={bot.id}>
-                        {bot.name} ({byType.filter((item) => item.botId === bot.id).length})
-                      </option>
-                    ))}
-                  </Select>
-                ) : null}
+        <aside
+          aria-label="Artifact files"
+          className={cn(
+            "min-h-0 min-w-0 flex-1 flex-col bg-sidebar/30 sm:w-64 sm:flex-none sm:border-r sm:border-border lg:w-72",
+            (desktop ? listOpen : !mobileDetailOpen) ? "flex" : "hidden",
+          )}
+        >
+          <div className="space-y-2 border-b border-border p-3">
+            <Input
+              type="search"
+              aria-label="Search artifacts"
+              placeholder="Search artifacts…"
+              className="h-11 sm:h-8"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <div className="flex gap-2">
+              {bots.length > 1 || botFilter ? (
                 <Select
-                  aria-label="Filter by type"
-                  className="h-11 min-w-0 flex-1 text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
-                  value={typeFilter}
-                  onChange={(event) => {
-                    const type = typeFilters.find((entry) => entry === event.currentTarget.value);
-
-                    if (type) setTypeFilter(type);
-                  }}
+                  aria-label="Filter by bot"
+                  className="h-11 min-w-0 flex-1 truncate text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+                  value={botFilter ?? ""}
+                  onChange={(event) => onBotFilterChange(event.currentTarget.value || undefined)}
                 >
-                  {typeFilters.map((type) => (
-                    <option key={type} value={type}>
-                      {type === "All" ? "All types" : type}
+                  <option value="">All bots ({byType.length})</option>
+                  {bots.map((bot) => (
+                    <option key={bot.id} value={bot.id}>
+                      {bot.name} ({byType.filter((item) => item.botId === bot.id).length})
                     </option>
                   ))}
                 </Select>
-              </div>
-              <div className="flex min-h-6 items-center justify-between text-xs text-muted-foreground">
-                <span className="font-mono tabular-nums">
-                  {artifacts.length} {artifacts.length === 1 ? "artifact" : "artifacts"}
-                </span>
-                {term || botFilter || typeFilter !== "All" ? (
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="size-11 sm:size-8"
-                    aria-label="Reset filters"
-                    title="Reset filters"
-                    onClick={reset}
-                  >
-                    <RotateCcw aria-hidden />
-                  </Button>
-                ) : null}
-              </div>
+              ) : null}
+              <Select
+                aria-label="Filter by type"
+                className="h-11 min-w-0 flex-1 text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+                value={typeFilter}
+                onChange={(event) => {
+                  const type = typeFilters.find((entry) => entry === event.currentTarget.value);
+
+                  if (type) setTypeFilter(type);
+                }}
+              >
+                {typeFilters.map((type) => (
+                  <option key={type} value={type}>
+                    {type === "All" ? "All types" : type}
+                  </option>
+                ))}
+              </Select>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-2">
-              {list.isPending ? (
-                <Loading />
-              ) : list.isError ? (
-                <Failure title="Could not load artifacts" error={list.error}>
-                  <ArtifactRetry onClick={() => void list.refetch()} />
-                </Failure>
-              ) : artifacts.length ? (
-                artifacts.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    aria-current={active?.id === item.id ? "true" : undefined}
-                    onClick={() => selectItem(item.id)}
-                    className={cn(
-                      "flex min-h-12 w-full shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors",
-                      active?.id === item.id ? "bg-secondary" : "hover:bg-accent/70 active:bg-accent",
-                    )}
-                  >
-                    <ArtifactIcon name={item.fileName} className="size-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium" title={item.name}>
-                        {item.name}
-                      </div>
-                      <div className="truncate font-mono text-xs text-muted-foreground tabular-nums">
-                        v{item.version} · {sessionTime(Date.parse(item.modifiedAt))} · {botName(item.botId)}
-                      </div>
+            <div className="flex min-h-6 items-center justify-between text-xs text-muted-foreground">
+              <span className="font-mono tabular-nums">
+                {artifacts.length} {artifacts.length === 1 ? "artifact" : "artifacts"}
+              </span>
+              {term || botFilter || typeFilter !== "All" ? (
+                <ArtifactButton label="Reset filters" onClick={reset}>
+                  <RotateCcw aria-hidden />
+                </ArtifactButton>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-2">
+            {list.isPending ? (
+              <Loading />
+            ) : list.isError ? (
+              <Failure title="Could not load artifacts" error={list.error}>
+                <ArtifactRetry onClick={() => void list.refetch()} />
+              </Failure>
+            ) : artifacts.length ? (
+              artifacts.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  aria-current={active?.id === item.id ? "true" : undefined}
+                  onClick={() => selectItem(item.id)}
+                  className={cn(
+                    "flex min-h-12 w-full shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors",
+                    active?.id === item.id ? "bg-secondary" : "hover:bg-accent/70 active:bg-accent",
+                  )}
+                >
+                  <ArtifactIcon name={item.fileName} className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium" title={item.name}>
+                      {item.name}
                     </div>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground sm:hidden" aria-hidden />
-                  </button>
-                ))
-              ) : (
-                <Empty title={all.length ? "No matching artifacts" : "No artifacts yet"}>
-                  {all.length
-                    ? "Change the filters to see more files."
-                    : "Files published by your Bots appear here."}
-                </Empty>
-              )}
-            </div>
-          </aside>
-        ) : null}
+                    <div className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+                      v{item.version} · {sessionTime(Date.parse(item.modifiedAt))} · {botName(item.botId)}
+                    </div>
+                  </div>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground sm:hidden" aria-hidden />
+                </button>
+              ))
+            ) : (
+              <Empty title={all.length ? "No matching artifacts" : "No artifacts yet"}>
+                {all.length
+                  ? "Change the filters to see more files."
+                  : "Files published by your Bots appear here."}
+              </Empty>
+            )}
+          </div>
+        </aside>
         {desktop || mobileDetailOpen ? (
           <section
             aria-label="Artifact detail"
@@ -587,7 +532,8 @@ export function ArtifactsPage({
               <>
                 <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border px-1.5">
                   {leading}
-                  {actions}
+                  {download}
+                  {artifactMenu ? <ArtifactMenu label="More actions">{artifactMenu}</ArtifactMenu> : null}
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
                   {active && current ? (
@@ -625,28 +571,23 @@ export function ArtifactsPage({
           onClose={() => setEditing(undefined)}
           footer={
             <>
-              <Button
-                size="icon-sm"
+              <ArtifactButton
+                label="Cancel"
                 variant="secondary"
-                className="size-11 sm:size-8"
-                aria-label="Cancel"
-                title="Cancel"
                 disabled={rename.isPending}
                 onClick={() => setEditing(undefined)}
               >
                 <X aria-hidden />
-              </Button>
-              <Button
-                size="icon-sm"
-                className="size-11 sm:size-8"
+              </ArtifactButton>
+              <ArtifactButton
+                label="Save"
+                variant="default"
                 type="submit"
                 form="rename-artifact"
-                aria-label="Save"
-                title="Save"
                 disabled={rename.isPending || !name.trim()}
               >
                 <Check aria-hidden />
-              </Button>
+              </ArtifactButton>
             </>
           }
         >
@@ -704,7 +645,7 @@ function FilePreview({ entry }: { entry: ArtifactVersion }) {
     },
   });
 
-  // The Local bridge deliberately delivers SVG as an attachment, not an inline image.
+  // The Local bridge rejects SVG static responses; Save uses the byte route.
   if (
     type === "Images" &&
     /\.svg$/i.test(entry.fileName) &&

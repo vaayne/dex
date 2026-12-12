@@ -1,7 +1,7 @@
 import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Lock, Send, Settings as SettingsIcon } from "lucide-react";
@@ -48,7 +48,7 @@ import {
   takeSessionDraft,
   takeMainSessionDraft,
 } from "../lib/session-draft";
-import { playHaptic } from "../lib/native-host";
+import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
@@ -292,6 +292,7 @@ function Session({
   visible?: boolean;
 }) {
   const botId = useBotId();
+  const previewVisible = useContext(ArtifactPreviewVisibility) && visible;
   const chatWidth = useChatWidth();
 
   const { session, state, setState, queued, setQueued, connection, streamError, reconnect } =
@@ -983,20 +984,21 @@ function Session({
             setState((previous) => mergeHistory(previous, page, beforeNotification))
           }
         />
-        <GenUIActionContext.Provider value={genUIActions}>
-          <Transcript
-            sessionId={sessionId}
-            visible={visible}
-            items={items}
-            notifications={state.notifications?.entries}
-            running={running}
-            retry={retryText}
-            canRetry={!isAcp && !readOnly && !reason && !pending}
-            memory={memory}
-            queuedActions={readOnly ? undefined : queuedActions}
-            messageActions={readOnly ? undefined : messageActions}
-          />
-        </GenUIActionContext.Provider>
+        <ArtifactPreviewVisibility.Provider value={previewVisible}>
+          <GenUIActionContext.Provider value={genUIActions}>
+            <Transcript
+              sessionId={sessionId}
+              items={items}
+              notifications={state.notifications?.entries}
+              running={running}
+              retry={retryText}
+              canRetry={!isAcp && !readOnly && !reason && !pending}
+              memory={memory}
+              queuedActions={readOnly ? undefined : queuedActions}
+              messageActions={readOnly ? undefined : messageActions}
+            />
+          </GenUIActionContext.Provider>
+        </ArtifactPreviewVisibility.Provider>
         {state.retry && !isAcp ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&

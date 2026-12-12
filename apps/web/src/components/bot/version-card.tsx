@@ -1,61 +1,36 @@
 import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, ChevronUp, Ellipsis, FolderOpen } from "lucide-react";
+import { ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
 import { listArtifactVersionsOptions } from "../../api/generated/@tanstack/react-query.gen";
-import type { ArtifactVersion } from "../../api/generated/types.gen";
 import { ArtifactPreviewVisibility } from "../../lib/native-host";
 import type { VersionRef } from "../../lib/tools";
-import { ArtifactDownload, HtmlArtifactFrame } from "../artifact-preview";
+import { ArtifactDownload, ArtifactMenu, HtmlArtifactFrame } from "../artifact-preview";
 import { ArtifactIcon, artifactHtmlPattern } from "../artifact-icon";
-import { Button } from "../ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu";
+import { DropdownMenuItem } from "../ui/dropdown-menu";
 
 /** A published Artifact Version. It stays visible when the step run is folded. */
 export function VersionCard({
   version,
   sessionId,
   allowHtmlPreview = false,
-  visible = true,
 }: {
   version: VersionRef;
   sessionId?: number;
   allowHtmlPreview?: boolean;
-  visible?: boolean;
 }) {
-  const previewVisible = useContext(ArtifactPreviewVisibility);
+  const previewVisible = useContext(ArtifactPreviewVisibility) && allowHtmlPreview;
 
-  return allowHtmlPreview && visible && previewVisible ? (
-    <VersionCardWithMetadata version={version} sessionId={sessionId} />
-  ) : (
-    <VersionCardBody version={version} sessionId={sessionId} />
-  );
-}
+  const metadata = useQuery({
+    ...listArtifactVersionsOptions({ path: { artifactId: version.id } }),
+    enabled: previewVisible,
+  });
 
-function VersionCardWithMetadata({ version, sessionId }: { version: VersionRef; sessionId?: number }) {
-  const metadata = useQuery(listArtifactVersionsOptions({ path: { artifactId: version.id } }));
+  const entry =
+    previewVisible && !metadata.isError
+      ? metadata.data?.versions.find((item) => item.version === version.version)
+      : undefined;
 
-  const entry = metadata.isError
-    ? undefined
-    : metadata.data?.versions.find((item) => item.version === version.version);
-
-  return <VersionCardBody version={version} sessionId={sessionId} entry={entry} />;
-}
-
-function VersionCardBody({
-  version,
-  sessionId,
-  entry,
-}: {
-  version: VersionRef;
-  sessionId?: number;
-  entry?: ArtifactVersion;
-}) {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const search = { artifact: version.id, version: version.version, session: sessionId };
@@ -101,30 +76,6 @@ function VersionCardBody({
 
   const download = <ArtifactDownload name={fileName} url={version.url} />;
 
-  const actions = (
-    <div className="flex shrink-0 items-center">
-      {download}
-      {menu ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="size-11 sm:size-8"
-                aria-label="Artifact actions"
-                title="Artifact actions"
-              />
-            }
-          >
-            <Ellipsis aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">{menu}</DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-    </div>
-  );
-
   return (
     <section
       aria-label={`Artifact: ${version.name}`}
@@ -141,12 +92,11 @@ function VersionCardBody({
           menu={menu}
         />
       ) : (
-        <>
-          <div className="flex min-h-11 items-center gap-1 px-2">
-            {title}
-            {actions}
-          </div>
-        </>
+        <div className="flex min-h-11 items-center gap-1 px-2">
+          {title}
+          {download}
+          {menu ? <ArtifactMenu label="Artifact actions">{menu}</ArtifactMenu> : null}
+        </div>
       )}
     </section>
   );

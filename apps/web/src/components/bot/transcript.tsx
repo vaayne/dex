@@ -423,11 +423,9 @@ export function Steps({
   silent,
   threads = childThreads(steps),
   folded = false,
-  visible = true,
 }: {
   steps: Step[];
   memory?: string;
-  visible?: boolean;
   active?: boolean;
   /** Show only the thread cards and deliverables. A folded turn hides the other steps. */
   folded?: boolean;
@@ -520,7 +518,6 @@ export function Steps({
           key={`artifact-${step.id}`}
           version={ref}
           allowHtmlPreview
-          visible={visible}
           sessionId={sessionId > 0 ? sessionId : undefined}
         />,
       );
@@ -1102,10 +1099,8 @@ export function Transcript({
   queuedActions,
   messageActions,
   notifications,
-  visible = true,
 }: {
   sessionId: number;
-  visible?: boolean;
   notifications?: TimelineNotification[];
   items: Item[];
   running: boolean;
@@ -1135,7 +1130,6 @@ export function Transcript({
         <Steps
           key={block.key}
           steps={block.steps}
-          visible={visible}
           threads={threads}
           memory={memory}
           silent={silent}
@@ -1190,14 +1184,7 @@ export function Transcript({
               ? block.blocks.map((inner) => content(inner))
               : block.blocks.map((inner) =>
                   inner.kind === "steps" ? (
-                    <Steps
-                      key={inner.key}
-                      steps={inner.steps}
-                      threads={threads}
-                      memory={memory}
-                      visible={visible}
-                      folded
-                    />
+                    <Steps key={inner.key} steps={inner.steps} threads={threads} memory={memory} folded />
                   ) : null,
                 )
           }

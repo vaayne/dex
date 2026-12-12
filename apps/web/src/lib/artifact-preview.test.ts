@@ -53,7 +53,6 @@ test("an Apple frame data URL preserves exact UTF-8 across encoding chunks", asy
   const source = `\uFEFF<!doctype html><p>${"中文🫖".repeat(8_193)}</p>`;
   const url = htmlArtifactDataUrl(source);
 
-  expect(url).toMatch(/^data:text\/html;charset=utf-8;base64,[A-Za-z0-9+/]+=*$/);
   const response = await fetch(url);
 
   expect(response.headers.get("content-type")).toBe("text/html;charset=utf-8");

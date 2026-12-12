@@ -254,7 +254,7 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await expect(browser).toHaveURL(`/b/${id}`);
 
     // Then the header keeps Artifacts visible and the Bot menu names the draft.
-    const artifacts = browser.locator("main").getByRole("link", "Artifacts", { exact: true });
+    const artifacts = browser.locator("main").getByRole("button", "Artifacts", { exact: true });
     await expect(artifacts).toBeVisible();
     await screen.getByRole("button", "Bot menu").tap();
     await expect(screen.getByRole("menuitem", /Bot settings.*Unsaved draft/)).toBeVisible();

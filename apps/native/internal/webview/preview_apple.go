@@ -61,7 +61,7 @@ func makeDexAppleArtifactPreview(body []byte) (*dexAppleArtifactPreview, error) 
 	if err := dexLoadWebKit(); err != nil {
 		return nil, err
 	}
-	if !SupportsArtifactViewer(runtime.GOOS, dexAppleSystemVersion()) || len(body) > artifactPreviewLimit {
+	if !SupportsArtifactViewer(runtime.GOOS, dexAppleSystemVersion()) || len(body) > ArtifactPreviewLimit {
 		return nil, errors.New("this device cannot display the Artifact preview")
 	}
 	class, err := dexArtifactViewerDelegate()
@@ -126,10 +126,7 @@ func (h *dexAppleArtifactHost) SetProp(name string, value any) {
 	if name != "html" {
 		return
 	}
-	if h.page != nil {
-		h.page.close()
-		h.page = nil
-	}
+	h.unmount()
 	body, ok := value.([]byte)
 	if !ok {
 		return
@@ -140,15 +137,17 @@ func (h *dexAppleArtifactHost) SetProp(name string, value any) {
 		return
 	}
 	h.page = p
-	p.view.Send(dexSel("setAutoresizingMask:"), uint(2|16))
-	p.view.Send(dexSel("setFrame:"), objc.Send[dexRect](h.container, dexSel("bounds")))
-	h.container.Send(dexSel("addSubview:"), p.view)
+	dexMountAppleWebView(h.container, p.view)
 }
 func (*dexAppleArtifactHost) Command(string, any) {}
-func (h *dexAppleArtifactHost) Close() {
+func (h *dexAppleArtifactHost) unmount() {
 	if h.page != nil {
 		h.page.close()
 		h.page = nil
 	}
+}
+
+func (h *dexAppleArtifactHost) Close() {
+	h.unmount()
 	h.container.Send(dexSel("release"))
 }

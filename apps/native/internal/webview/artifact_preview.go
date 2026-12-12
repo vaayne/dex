@@ -8,9 +8,11 @@ import (
 	"time"
 )
 
+// ArtifactPreviewLimit is the maximum HTML size for a Native preview.
+const ArtifactPreviewLimit = 5 << 20
+
 const (
 	artifactPreviewPrefix = "data:text/html;charset=utf-8;base64,"
-	artifactPreviewLimit  = 5 << 20
 	artifactPendingLimit  = 64
 	artifactPendingTTL    = 10 * time.Second
 )
@@ -69,7 +71,7 @@ func (p artifactPreviewPermits) allowAction(raw, method string, sourceIsWorkspac
 		return false
 	}
 	payload, ok := strings.CutPrefix(raw, artifactPreviewPrefix)
-	if !ok || len(payload) > base64.StdEncoding.EncodedLen(artifactPreviewLimit) {
+	if !ok || len(payload) > base64.StdEncoding.EncodedLen(ArtifactPreviewLimit) {
 		return false
 	}
 	now := time.Now()
@@ -83,7 +85,7 @@ func (p artifactPreviewPermits) allowAction(raw, method string, sourceIsWorkspac
 	}
 	// Accept the exact format produced by the browser's btoa, not general data URLs.
 	body, err := base64.StdEncoding.Strict().DecodeString(payload)
-	if err != nil || len(body) > artifactPreviewLimit || strings.ContainsAny(payload, "\r\n") {
+	if err != nil || len(body) > ArtifactPreviewLimit || strings.ContainsAny(payload, "\r\n") {
 		return false
 	}
 	digest := sha256.Sum256([]byte(raw))
@@ -92,7 +94,7 @@ func (p artifactPreviewPermits) allowAction(raw, method string, sourceIsWorkspac
 }
 
 func (p artifactPreviewPermits) allowResponse(raw, mime string, main, canShow bool) bool {
-	if main || !strings.HasPrefix(raw, artifactPreviewPrefix) || len(raw) > len(artifactPreviewPrefix)+base64.StdEncoding.EncodedLen(artifactPreviewLimit) {
+	if main || !strings.HasPrefix(raw, artifactPreviewPrefix) || len(raw) > len(artifactPreviewPrefix)+base64.StdEncoding.EncodedLen(ArtifactPreviewLimit) {
 		return false
 	}
 	digest := sha256.Sum256([]byte(raw))

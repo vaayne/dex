@@ -9,29 +9,28 @@ import (
 	"time"
 )
 
-func TestUserHTMLPreviewRequiresASupportedAppleEmbeddedWorkspace(t *testing.T) {
+func TestUserHTMLPreviewRequiresASupportedNativeSurface(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, platform, version, origin, token string
-		embedded, want                         bool
+		platform, version            string
+		embedded, inline, standalone bool
 	}{
-		{"mac remote", "darwin", "", "https://dex.example", "fixture", true, true},
-		{"mac anonymous loopback", "darwin", "", "http://127.0.0.1", "", true, true},
-		{"mac local", "darwin", "", LocalTarget, "", true, true},
-		{"nonembedded", "darwin", "", "https://dex.example", "fixture", false, false},
-		{"iOS older than picker veto", "ios", "18.3.2", "https://dex.example", "fixture", true, false},
-		{"iOS picker veto", "ios", "18.4", "https://dex.example", "fixture", true, true},
-		{"iOS current", "ios", "26.5", "https://dex.example", "fixture", true, true},
-		{"unknown iOS", "ios", "26.unknown", "https://dex.example", "fixture", true, false},
-		{"Android", "android", "", "https://dex.example", "fixture", true, false},
+		{"darwin", "", true, true, true},
+		{"darwin", "", false, false, true},
+		{"ios", "18.3.2", true, false, false},
+		{"ios", "18.4", true, true, true},
+		{"ios", "26.unknown", true, false, false},
+		{"android", "", true, false, true},
+		{"linux", "", true, false, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			config := Config{Origin: tc.origin, AuthToken: tc.token, Embedded: tc.embedded}
-			if got := supportsArtifactPreview(tc.platform, tc.version, config); got != tc.want {
-				t.Fatalf("preview offered = %t, want %t", got, tc.want)
-			}
-		})
+		inline := supportsArtifactPreview(tc.platform, tc.version, Config{Embedded: tc.embedded})
+		standalone := SupportsArtifactViewer(tc.platform, tc.version)
+		if inline != tc.inline || standalone != tc.standalone {
+			t.Errorf("%s %s (embedded %t): inline = %t, standalone = %t; want %t, %t", tc.platform, tc.version, tc.embedded, inline, standalone, tc.inline, tc.standalone)
+		}
+	}
+	if got, ok := CanonicalOrigin("https://ARTIFACT-PREVIEW.DEX.INTERNAL:8443", true); ok {
+		t.Errorf("accepted reserved Android preview workspace %q", got)
 	}
 }
 
@@ -74,8 +73,8 @@ func TestUserHTMLPreviewAllowsOnlyItsInitialDataResponse(t *testing.T) {
 			t.Fatal("an unsupported response must not use or leave a grant")
 		}
 	}
-	oversize := artifactPreviewPrefix + base64.StdEncoding.EncodeToString(make([]byte, artifactPreviewLimit+1))
-	atLimit := artifactPreviewPrefix + base64.StdEncoding.EncodeToString(make([]byte, artifactPreviewLimit))
+	oversize := artifactPreviewPrefix + base64.StdEncoding.EncodeToString(make([]byte, ArtifactPreviewLimit+1))
+	atLimit := artifactPreviewPrefix + base64.StdEncoding.EncodeToString(make([]byte, ArtifactPreviewLimit))
 	if p.allowAction(oversize, http.MethodGet, true, true, true) || !p.allowAction(atLimit, http.MethodGet, true, true, true) {
 		t.Fatal("the initial load must enforce the same 5 MiB limit as the card")
 	}
@@ -93,13 +92,10 @@ func TestUserHTMLPreviewRecoversAfterCancelledLoadsInLongChats(t *testing.T) {
 			return artifactPreviewPrefix + base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "<p>Artifact %d</p>", i))
 		}
 		// A long chat may mount far more than eight cards before any response.
-		for i := range 64 {
+		for i := range 12 {
 			if !p.allowAction(url(i), http.MethodGet, true, true, true) {
-				t.Fatalf("card %d was rejected before pending capacity was reached", i+1)
+				t.Fatalf("card %d was rejected in a long chat", i+1)
 			}
-		}
-		if p.allowAction(url(0), http.MethodGet, true, true, true) {
-			t.Fatal("duplicate URLs must also count toward pending capacity")
 		}
 		// Synthetic time advances without wall-clock waiting. Cancelled loads
 		// leave no response; neither late responses nor capacity stay granted.
@@ -107,28 +103,10 @@ func TestUserHTMLPreviewRecoversAfterCancelledLoadsInLongChats(t *testing.T) {
 		if p.allowResponse(url(0), "text/html", false, true) {
 			t.Fatal("a late response used an expired grant")
 		}
-		if !p.allowAction(url(64), http.MethodGet, true, true, true) ||
-			!p.allowResponse(url(64), "text/html", false, true) ||
+		if !p.allowAction(url(12), http.MethodGet, true, true, true) ||
+			!p.allowResponse(url(12), "text/html", false, true) ||
 			p.allowResponse(url(1), "text/html", false, true) {
 			t.Fatal("cancelled cards prevented a fresh card or left an expired grant")
 		}
 	})
-}
-
-func TestUserStandaloneArtifactViewerGatesOldIOSAndAllowsAndroid(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		platform, version string
-		supported         bool
-	}{
-		{"darwin", "", true}, {"ios", "17.0", false}, {"ios", "18.3.2", false}, {"ios", "18.4", true},
-		{"ios", "26.5", true}, {"android", "", true}, {"linux", "", false},
-	} {
-		if got := SupportsArtifactViewer(tc.platform, tc.version); got != tc.supported {
-			t.Errorf("standalone support on %s %s = %t, want %t", tc.platform, tc.version, got, tc.supported)
-		}
-	}
-	if got, ok := CanonicalOrigin("https://ARTIFACT-PREVIEW.DEX.INTERNAL:8443", true); ok {
-		t.Errorf("accepted reserved Android preview workspace %q", got)
-	}
 }

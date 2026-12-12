@@ -13,8 +13,6 @@ import (
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
-const nativeArtifactViewerLimit = 5 << 20
-
 // artifactViewer belongs to one mounted workspace, not the reusable Web host.
 // A request's context invalidates both a pending transfer and any late view event.
 type artifactViewer struct {
@@ -30,19 +28,19 @@ type artifactViewerContent struct {
 
 func newArtifactViewer(cx *core.Scope) *artifactViewer {
 	viewer := &artifactViewer{cx: cx, content: core.NewSignal[*artifactViewerContent](cx, nil)}
-	cx.Cleanup(func() {
-		if viewer.cancel != nil {
-			viewer.cancel()
-		}
-	})
+	cx.Cleanup(viewer.cancelRequest)
 	return viewer
 }
 
-func (v *artifactViewer) close() {
+func (v *artifactViewer) cancelRequest() {
 	if v.cancel != nil {
 		v.cancel()
 		v.cancel = nil
 	}
+}
+
+func (v *artifactViewer) close() {
+	v.cancelRequest()
 	v.content.Set(nil)
 }
 
@@ -68,14 +66,12 @@ func (s *workspaceShell) previewArtifact(artifactID string, version int) {
 		(s.switcherOpen != nil && s.switcherOpen.GetUntracked()) {
 		return
 	}
-	if v.cancel != nil {
-		v.cancel()
-	}
+	v.cancelRequest()
 	ctx, cancel := context.WithCancel(v.cx.Context())
 	v.cancel = cancel
 	v.content.Set(&artifactViewerContent{})
 	go func() {
-		html, contentType, name, err := s.client.DownloadArtifactLimited(ctx, "", artifactID, version, "", nativeArtifactViewerLimit)
+		html, contentType, name, err := s.client.DownloadArtifactLimited(ctx, "", artifactID, version, "", webview.ArtifactPreviewLimit)
 		postCurrent(ctx, v.cx, func() {
 			content := &artifactViewerContent{name: name}
 			switch {
