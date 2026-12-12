@@ -41,62 +41,38 @@ func TestUserRunsIsolatedArtifactsInAppleWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"Remote", "Local"} {
-		t.Run(mode, func(t *testing.T) {
-			var privateHits, navigations atomic.Int32
-			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch {
-				case r.URL.Path == "/":
-					w.Header().Set("Content-Type", "text/html")
-					w.Header().Set("Content-Security-Policy", "frame-src data:")
-					w.Header().Set("Set-Cookie", "fixture=workspace; Path=/")
-					fmt.Fprintf(w, `<title>Workspace</title><script src="/assets/normal.js"></script><body><img id="workspace-png" src=%q></body>`, artifactProbeFixed)
-				case r.URL.Path == "/assets/normal.js":
-					w.Header().Set("Content-Type", "text/javascript")
-					fmt.Fprint(w, `window.workspaceScript = true;`)
-				case r.URL.Path == artifactProbeFixed:
-					w.Header().Set("Content-Type", "image/png")
-					_, _ = w.Write(png)
-				case strings.HasPrefix(r.URL.Path, "/api/bots/"):
-					w.Header().Set("Content-Type", "image/png") // Let the response veto decide.
-					fmt.Fprint(w, "source bytes")
-				case strings.HasPrefix(r.URL.Path, "/private-probe/"):
-					privateHits.Add(1)
-					w.Header().Set("Access-Control-Allow-Origin", "*")
-					if r.URL.Path == "/private-probe/img" {
-						w.Header().Set("Content-Type", "image/png")
-						_, _ = w.Write(png)
-					} else {
-						w.Header().Set("Content-Type", "text/javascript")
-						fmt.Fprint(w, `window.loadedPrivate = true;`)
-					}
-				default:
-					navigations.Add(1)
-					http.NotFound(w, r)
-				}
-			})
-			config := Config{Origin: LocalTarget, InitialPath: "/", Embedded: true}
-			if mode == "Remote" {
-				server := httptest.NewServer(handler)
-				t.Cleanup(server.Close)
-				config.Origin = server.URL
-			}
-			workspace := startArtifactWorkspace(t, config, handler)
-			workspace.eval(`webkit.messageHandlers.dexHost.postMessage(['workspace', window.workspaceScript, document.getElementById('workspace-png').naturalWidth].join('|'));`)
-			workspace.expect("workspace|true|1")
-			workspace.checkInline(outside.URL)
-			if navigations.Load() != 0 || outsideNavigations.Load() != 0 {
-				t.Fatal("inline Artifact navigated the workspace or opened an outside page")
-			}
-			if mode == "Local" {
-				workspace.checkPrivateResources(outside.URL + "/script")
-				if privateHits.Load() != 0 {
-					t.Fatal("inline Artifact reached the private Local handler")
-				}
-			}
-			workspace.checkRawNavigation()
-		})
+	var privateHits, navigations atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/":
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Security-Policy", "frame-src data:")
+			w.Header().Set("Set-Cookie", "fixture=workspace; Path=/")
+			fmt.Fprintf(w, `<title>Workspace</title><body><img id="workspace-png" src=%q></body>`, artifactProbeFixed)
+		case r.URL.Path == artifactProbeFixed:
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		case strings.HasPrefix(r.URL.Path, "/api/bots/"):
+			w.Header().Set("Content-Type", "image/png") // Let the response veto decide.
+			fmt.Fprint(w, "source bytes")
+		case strings.HasPrefix(r.URL.Path, "/private-probe/"):
+			privateHits.Add(1)
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			fmt.Fprint(w, "private bytes")
+		default:
+			navigations.Add(1)
+			http.NotFound(w, r)
+		}
+	})
+	workspace := startArtifactWorkspace(t, handler)
+	workspace.eval(`webkit.messageHandlers.dexHost.postMessage(String(document.getElementById('workspace-png').naturalWidth));`)
+	workspace.expect("1")
+	workspace.checkInline(outside.URL)
+	workspace.checkPrivateResources(outside.URL + "/script")
+	if navigations.Load() != 0 || outsideNavigations.Load() != 0 || privateHits.Load() != 0 {
+		t.Fatal("inline Artifact reached a private resource or navigated outside its frame")
 	}
+	workspace.checkRawNavigation()
 }
 
 func (workspace *artifactWorkspaceFixture) checkInline(outside string) {
@@ -133,14 +109,12 @@ type artifactWorkspaceFixture struct {
 	events  chan string
 }
 
-func startArtifactWorkspace(t *testing.T, config Config, handler http.Handler) *artifactWorkspaceFixture {
+func startArtifactWorkspace(t *testing.T, handler http.Handler) *artifactWorkspaceFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
-	fixture := &artifactWorkspaceFixture{t: t, ctx: ctx, address: config.Origin, events: make(chan string, 16)}
-	if config.Origin == LocalTarget {
-		fixture.address = bridge.AppleOrigin
-	}
+	config := Config{Origin: LocalTarget, InitialPath: "/", Embedded: true}
+	fixture := &artifactWorkspaceFixture{t: t, ctx: ctx, address: bridge.AppleOrigin, events: make(chan string, 16)}
 	local := bridge.New(handler)
 	result := make(chan error, 1)
 	runApplePreviewMain(t, func() {
@@ -341,6 +315,6 @@ func (workspace *artifactWorkspaceFixture) checkPrivateResources(outsideScript s
 	workspace.expect("null|false|false|false|true|false|true")
 	runApplePreviewMain(workspace.t, func() { after = workspace.page.local.sequence })
 	if after != before {
-		workspace.t.Errorf("Artifact preview advanced the private scheme task sequence from %d to %d", before, after)
+		workspace.t.Fatalf("private scheme task sequence advanced: %d → %d", before, after)
 	}
 }

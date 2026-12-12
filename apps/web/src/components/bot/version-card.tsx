@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, FolderOpen } from "lucide-react";
 import { listArtifactVersionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { ArtifactPreviewVisibility } from "../../lib/native-host";
 import type { VersionRef } from "../../lib/tools";
-import { ArtifactDownload, ArtifactMenu, HtmlArtifactFrame } from "../artifact-preview";
+import { ArtifactDownload, ArtifactMenu, ArtifactToolbar, HtmlArtifactFrame } from "../artifact-preview";
 import { ArtifactIcon, artifactHtmlPattern } from "../artifact-icon";
 import { DropdownMenuItem } from "../ui/dropdown-menu";
 
@@ -92,11 +92,10 @@ export function VersionCard({
           menu={menu}
         />
       ) : (
-        <div className="flex min-h-11 items-center gap-1 px-2">
-          {title}
+        <ArtifactToolbar leading={title}>
           {download}
           {menu ? <ArtifactMenu label="Artifact actions">{menu}</ArtifactMenu> : null}
-        </div>
+        </ArtifactToolbar>
       )}
     </section>
   );

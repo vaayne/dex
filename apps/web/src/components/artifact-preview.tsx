@@ -85,6 +85,31 @@ export function ArtifactMenu({
   );
 }
 
+export function ArtifactToolbar({
+  leading,
+  children,
+  compact,
+  framed,
+}: {
+  leading: ReactNode;
+  children: ReactNode;
+  compact?: boolean;
+  framed?: boolean;
+}) {
+  return (
+    <header
+      className={cn(
+        "flex min-h-11 shrink-0 items-center gap-0.5 px-1.5 sm:gap-1",
+        framed && "border-b border-border",
+        compact && "sm:min-h-9.5 sm:gap-0.5",
+      )}
+    >
+      {leading}
+      <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">{children}</div>
+    </header>
+  );
+}
+
 export function ArtifactDownload({ url, name }: { url: string; name: string }) {
   return (
     <a
@@ -285,78 +310,70 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
 
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-col", !inline && "flex-1")}>
-      <div
-        className={cn(
-          "flex shrink-0 items-center gap-0.5 border-b border-border px-1.5",
-          inline ? "min-h-11 sm:min-h-9.5" : "min-h-11 sm:gap-1",
-        )}
-      >
-        {leading}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
-          {tabs}
-          {copy("hidden sm:inline-flex")}
-          <Popover>
-            <PopoverTrigger
-              render={<ArtifactButton label="HTML preview information" className="hidden sm:inline-flex" />}
-            >
-              <Info aria-hidden />
-            </PopoverTrigger>
-            <PopoverContent className="text-xs" align="end">
-              {info}
-            </PopoverContent>
-          </Popover>
-          {actions.map(({ label, icon: Icon, href, actionId }) =>
-            href ? (
-              <a
-                key={label}
-                className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "hidden sm:inline-flex")}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={label}
-                title={label}
-              >
-                <Icon aria-hidden />
-              </a>
-            ) : (
-              <ArtifactButton
-                key={label}
-                label={label}
-                className="hidden sm:inline-flex"
-                onClick={(event) => invoke(actionId, event.currentTarget)}
-              >
-                <Icon aria-hidden />
-              </ArtifactButton>
-            ),
-          )}
-          {trailing}
-          <ArtifactMenu
-            label={inline ? "Artifact actions" : "More actions"}
-            triggerRef={menuTrigger}
-            mobileOnly={!menu}
+      <ArtifactToolbar leading={leading} framed compact={inline}>
+        {tabs}
+        {copy("hidden sm:inline-flex")}
+        <Popover>
+          <PopoverTrigger
+            render={<ArtifactButton label="HTML preview information" className="hidden sm:inline-flex" />}
           >
-            {canCopy ? (
-              <DropdownMenuItem className="sm:hidden" onClick={copySource}>
-                <Copy aria-hidden />
-                Copy source
-              </DropdownMenuItem>
-            ) : null}
-            {actions.map(({ label, icon: Icon, href, actionId }) => (
-              <DropdownMenuItem
-                key={label}
-                className="sm:hidden"
-                render={href ? <a href={href} target="_blank" rel="noopener noreferrer" /> : undefined}
-                onClick={href ? undefined : () => invoke(actionId, menuTrigger.current)}
-              >
-                <Icon aria-hidden />
-                {label}
-              </DropdownMenuItem>
-            ))}
-            {menu}
-            <p className="w-56 px-3 py-2 text-xs text-muted-foreground sm:hidden">{info}</p>
-          </ArtifactMenu>
-        </div>
-      </div>
+            <Info aria-hidden />
+          </PopoverTrigger>
+          <PopoverContent className="text-xs" align="end">
+            {info}
+          </PopoverContent>
+        </Popover>
+        {actions.map(({ label, icon: Icon, href, actionId }) =>
+          href ? (
+            <a
+              key={label}
+              className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "hidden sm:inline-flex")}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={label}
+              title={label}
+            >
+              <Icon aria-hidden />
+            </a>
+          ) : (
+            <ArtifactButton
+              key={label}
+              label={label}
+              className="hidden sm:inline-flex"
+              onClick={(event) => invoke(actionId, event.currentTarget)}
+            >
+              <Icon aria-hidden />
+            </ArtifactButton>
+          ),
+        )}
+        {trailing}
+        <ArtifactMenu
+          label={inline ? "Artifact actions" : "More actions"}
+          triggerRef={menuTrigger}
+          mobileOnly={!menu}
+        >
+          {canCopy ? (
+            <DropdownMenuItem className="sm:hidden" onClick={copySource}>
+              <Copy aria-hidden />
+              Copy source
+            </DropdownMenuItem>
+          ) : null}
+          {actions.map(({ label, icon: Icon, href, actionId }) => (
+            <DropdownMenuItem
+              key={label}
+              className="sm:hidden"
+              render={href ? <a href={href} target="_blank" rel="noopener noreferrer" /> : undefined}
+              onClick={href ? undefined : () => invoke(actionId, menuTrigger.current)}
+            >
+              <Icon aria-hidden />
+              {label}
+            </DropdownMenuItem>
+          ))}
+          {menu}
+          <p className="w-56 px-3 py-2 text-xs text-muted-foreground sm:hidden">{info}</p>
+        </ArtifactMenu>
+      </ArtifactToolbar>
       <div
         className={cn(
           "min-h-0 overflow-hidden",

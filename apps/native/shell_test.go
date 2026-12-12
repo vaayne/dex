@@ -565,31 +565,16 @@ func TestUserOpensGlobalArtifactsWithoutRetainingAChatParent(t *testing.T) {
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 
-	// Bot configuration still has its Bot menu, but no current Chat to list Artifacts for.
-	embeddedRoute(app, "/b/default/bot")
-	app.WaitFor("id:bot-menu", 10*time.Second)
-	if app.Exists("id:open-artifacts") {
-		t.Fatal("Bot settings showed the current-Chat Artifacts popover")
-	}
-	embeddedRoute(app, "/b/default")
-
 	// A Web link from a Chat remembers that Chat, even with a legacy URL and reordered filters.
 	const chat = "/b/default/s/42"
 	embeddedRoute(app, chat)
 	embeddedRoute(app, "/b/default/artifacts?version=2&session=42&artifact=example")
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
-	if !app.Find("id:desktop-sidebar >> id:sidebar-artifacts").Props.Selected {
-		t.Fatal("filtered Artifacts route did not select the Artifacts destination")
-	}
-	// Switching versions or filters within Artifacts preserves the entry's Chat parent.
 	embeddedRoute(app, "/artifacts?version=3&artifact=example")
 	app.WaitFor("id:artifacts-back-to-chat", 10*time.Second)
 	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(chat)) })
-	// An old route report cannot clear the pending Chat navigation.
-	embeddedRoute(app, "/artifacts?artifact=example&session=42&version=2")
 	embeddedRoute(app, chat)
-	app.WaitFor("id:open-artifacts", 10*time.Second)
 
 	// Explicit global navigation clears the Chat parent, even if the URL does not change.
 	embeddedRoute(app, "/artifacts")

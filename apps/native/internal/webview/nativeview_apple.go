@@ -617,12 +617,17 @@ func (w *dexAppleWebView) close() {
 		w.controller.Send(dexSel("removeScriptMessageHandlerForName:"), dexNSString("dexLocal"))
 		clear(w.local.tasks)
 	}
-	w.view.Send(dexSel("stopLoading"))
-	w.view.Send(dexSel("setNavigationDelegate:"), objc.ID(0))
-	w.view.Send(dexSel("setUIDelegate:"), objc.ID(0))
-	w.view.Send(dexSel("removeFromSuperview"))
-	w.view.Send(dexSel("release"))
-	w.delegate.Send(dexSel("release"))
+	dexUnmountAppleWebView(w.view, w.delegate)
+}
+
+// Only share teardown; the workspace and the viewer never share WebKit state.
+func dexUnmountAppleWebView(view, delegate objc.ID) {
+	view.Send(dexSel("setNavigationDelegate:"), objc.ID(0))
+	view.Send(dexSel("setUIDelegate:"), objc.ID(0))
+	view.Send(dexSel("stopLoading"))
+	view.Send(dexSel("removeFromSuperview"))
+	view.Send(dexSel("release"))
+	delegate.Send(dexSel("release"))
 }
 
 func dexStartSchemeTask(self objc.ID, _ objc.SEL, view, task objc.ID) {

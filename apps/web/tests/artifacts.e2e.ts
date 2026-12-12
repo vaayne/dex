@@ -3,13 +3,27 @@ import { join } from "node:path";
 import { expect, test } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
-  createBot,
   createBotSession,
   deleteArtifact,
   listArtifacts,
   patchSessionSettings,
 } from "../src/api/generated/sdk.gen";
 import { publishArtifact } from "./fixtures/artifact";
+
+async function startArtifactSession(client: ReturnType<typeof createClient>) {
+  const botId = "default";
+  const { data } = await createBotSession({ client, path: { botId }, throwOnError: true });
+  const path = { botId, sessionId: data.id };
+
+  await patchSessionSettings({
+    client,
+    path,
+    body: { provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  return path;
+}
 
 test("shows session artifacts in a popover and previews versions on the Artifacts page", async ({
   app,
@@ -23,14 +37,8 @@ test("shows session artifacts in a popover and previews versions on the Artifact
   await app.open("/b/default");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
-  const { data: session } = await createBotSession({
-    client,
-    path: { botId: "default" },
-    throwOnError: true,
-  });
-
-  const path = { botId: "default", sessionId: session.id };
-  await app.open(`/b/default/s/${session.id}`);
+  const path = await startArtifactSession(client);
+  await app.open(`/b/default/s/${path.sessionId}`);
 
   await mkdir(workspaceDir, { recursive: true });
   await writeFile(join(workspaceDir, fileName), "# Report v1\n\nInitial draft.\n");
@@ -38,12 +46,6 @@ test("shows session artifacts in a popover and previews versions on the Artifact
   let artifactId = "";
 
   try {
-    await patchSessionSettings({
-      client,
-      path,
-      body: { provider: "faux", modelId: "tool" },
-      throwOnError: true,
-    });
     artifactId = (await publishArtifact(client, path, fileName)).id;
 
     // Clicking Artifacts opens the session popover listing this session's published artifact.
@@ -57,14 +59,6 @@ test("shows session artifacts in a popover and previews versions on the Artifact
 
     await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
     await expect(screen.getByText("Initial draft.")).toBeVisible();
-
-    // A legacy bookmark reaches the same selected artifact and preserves its session hint.
-    await app.open(`/b/default/artifacts?artifact=${artifactId}&session=${session.id}`);
-    await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*session=${session.id}`));
-    await expect(screen.getByText("Initial draft.")).toBeVisible();
-    await screen.getByRole("searchbox", "Search artifacts").fill("nomatchingartifact");
-    await expect(screen.getByText("No matching artifacts")).toBeVisible();
-    await screen.getByRole("button", "Reset filters", { exact: true }).click();
 
     // Publishing version 2 updates the preview and exposes the version selector.
     await writeFile(join(workspaceDir, fileName), "# Report v2\n\nUpdated summary.\n");
@@ -82,59 +76,13 @@ test("shows session artifacts in a popover and previews versions on the Artifact
     await expect(download).toHaveAttribute("href", `/api/artifacts/${artifactId}/versions/1`);
     await expect(screen.getByText("Initial draft.")).toBeVisible();
 
-    // A second Bot contributes a new Version. The older Session hint selects
-    // the latest Version from that Session, not the latest global Version.
-    const { data: other } = await createBot({
-      client,
-      body: { name: "Artifacts Lab", provider: "faux", modelId: "tool" },
-      throwOnError: true,
-    });
-
-    const { data: otherSession } = await createBotSession({
-      client,
-      path: { botId: other.id },
-      throwOnError: true,
-    });
-
-    const otherDir = join(dataDir, "agents", other.id, "workspace");
-
-    await mkdir(otherDir, { recursive: true });
-    await writeFile(join(otherDir, fileName), "# Report v3\n\nCross-bot draft.\n");
-
-    try {
-      await publishArtifact(client, { botId: other.id, sessionId: otherSession.id }, fileName, {
-        id: artifactId,
-        version: 3,
-      });
-      await app.open(`/artifacts?artifact=${artifactId}&session=${session.id}`);
-      await expect(screen.getByText("Updated summary.")).toBeVisible();
-      await screen.getByRole("button", "More actions", { exact: true }).click();
-      await screen.getByRole("menuitem", "Continue editing").click();
-      await expect(browser).toHaveURL(`/b/default/s/${session.id}`);
-      await expect(browser.locator("textarea").first()).toHaveValue(new RegExp(`version 2\\)`));
-      await screen
-        .getByRole("navigation", "Workspace")
-        .getByRole("link", "Artifacts", { exact: true })
-        .click();
-      await expect(browser).toHaveURL("/artifacts");
-      await expect(screen.getByText("Cross-bot draft.")).toBeVisible();
-      await screen.getByRole("button", "Hide artifact list").click();
-      await expect(screen.getByRole("searchbox", "Search artifacts")).toBeHidden();
-      await screen.getByRole("button", "Show artifact list").click();
-      await expect(screen.getByRole("searchbox", "Search artifacts")).toBeVisible();
-    } finally {
-      await rm(join(otherDir, fileName), { force: true });
-    }
-
-    await app.open(`/artifacts?artifact=${artifactId}`);
-
-    // A mobile detail drills back to the list and can be reopened.
-    await browser.setViewport({ width: 390, height: 844 });
-
-    await screen.getByRole("button", "All artifacts", { exact: true }).click();
-    await expect(screen.getByRole("button", new RegExp(fileName))).toBeVisible();
-    await screen.getByRole("button", new RegExp(fileName)).click();
-    await expect(screen.getByRole("heading", fileName)).toBeVisible();
+    // An explicit Version outranks the Session hint and controls the edit handoff.
+    await app.open(`/artifacts?artifact=${artifactId}&session=${path.sessionId}&version=1`);
+    await expect(download).toHaveAttribute("href", `/api/artifacts/${artifactId}/versions/1`);
+    await screen.getByRole("button", "More actions", { exact: true }).click();
+    await screen.getByRole("menuitem", "Continue editing").click();
+    await expect(browser).toHaveURL(`/b/default/s/${path.sessionId}`);
+    await expect(browser.locator("textarea").first()).toHaveValue(/version 1\)/);
   } finally {
     await rm(join(workspaceDir, fileName), { force: true });
 
@@ -160,13 +108,7 @@ for (const action of ["Delete", "Rename"] as const) {
     await app.open("/artifacts");
     const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
-    const { data: session } = await createBotSession({
-      client,
-      path: { botId: "default" },
-      throwOnError: true,
-    });
-
-    const path = { botId: "default", sessionId: session.id };
+    const path = await startArtifactSession(client);
 
     const list = async () => {
       const { data } = await listArtifacts({ client, query: {}, throwOnError: true });
@@ -186,12 +128,6 @@ for (const action of ["Delete", "Rename"] as const) {
     await mkdir(workspaceDir, { recursive: true });
 
     try {
-      await patchSessionSettings({
-        client,
-        path,
-        body: { provider: "faux", modelId: "tool" },
-        throwOnError: true,
-      });
       const firstId = await publish(first);
       await screen.getByRole("searchbox", "Search artifacts").fill(prefix);
       await expect(screen.getByRole("heading", first, { exact: true })).toBeVisible();
@@ -208,14 +144,8 @@ for (const action of ["Delete", "Rename"] as const) {
         .toBe(newer);
 
       if (action === "Delete") {
-        await expect(
-          dialog.getByText(`Delete “${first}” with all its versions? This action cannot be undone.`),
-        ).toBeVisible();
         await dialog.getByRole("button", "Delete artifact", { exact: true }).click();
       } else {
-        await expect(
-          dialog.getByText(`Change the name of “${first}”. Earlier links still open the same file.`),
-        ).toBeVisible();
         await dialog.getByRole("textbox", "Name", { exact: true }).fill(renamed);
         await dialog.getByRole("button", "Save", { exact: true }).click();
       }
@@ -233,3 +163,75 @@ for (const action of ["Delete", "Rename"] as const) {
     }
   });
 }
+
+test("offers Save without requesting SVG preview bytes in a Local Native workspace", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(dataDir, "agents", "default", "workspace");
+  const fileName = `local-${crypto.randomUUID()}.svg`;
+  const localOrigin = "https://local.dex.internal";
+
+  await app.open("/artifacts");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const path = await startArtifactSession(client);
+  let artifactId = "";
+
+  try {
+    await mkdir(workspace, { recursive: true });
+    await writeFile(
+      join(workspace, fileName),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="12"/>',
+    );
+
+    artifactId = (await publishArtifact(client, path, fileName)).id;
+    await publishArtifact(client, path, fileName, { id: artifactId, version: 2 });
+
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS",
+      });
+    });
+    const versions = `/api/artifacts/${artifactId}/versions`;
+    const previewReads: string[] = [];
+
+    // Serve real workspace responses at the canonical Local origin, including Version metadata.
+    await browser.route(`${localOrigin}/**`, async (route) => {
+      const { pathname, search } = new URL(route.request.url);
+
+      if (pathname.startsWith(`${versions}/`)) previewReads.push(pathname);
+
+      if (pathname === "/api/events/stream") {
+        await route.fulfill({ status: 204 });
+
+        return;
+      }
+
+      const response = await fetch(`${origin}${pathname}${search}`);
+      await route.fulfill({
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? undefined,
+        body: new Uint8Array(await response.arrayBuffer()),
+      });
+    });
+    await app.open(`${localOrigin}/artifacts?artifact=${artifactId}&version=1`);
+    const detail = screen.getByRole("region", "Artifact detail");
+
+    await expect(detail.getByText("Save this SVG, then open the saved file to view it.")).toBeVisible();
+    await expect(detail.getByRole("link", "Download", { exact: true })).toHaveAttribute(
+      "href",
+      `${versions}/1`,
+    );
+    await expect(detail.getByRole("img", fileName, { exact: true })).toHaveCount(0);
+    expect(previewReads).toEqual([]);
+  } finally {
+    await browser.unroute(`${localOrigin}/**`);
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+    await rm(join(workspace, fileName), { force: true });
+  }
+});

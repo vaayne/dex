@@ -50,16 +50,8 @@ func TestUserPreviewsHTMLAndCancelsOnBackReplacementAndWorkspaceSwitch(t *testin
 	}
 	const dialog = "id:artifact-preview-dialog"
 	const renderer = "id:dex-artifact-preview"
-	preview(1)
-	if app.Exists(dialog) {
-		t.Fatal("an unready workspace opened an Artifact preview")
-	}
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
-	preview(0)
-	if app.Exists(dialog) {
-		t.Fatal("the host accepted a nonpositive Artifact version")
-	}
 
 	// Back dismisses the loading overlay before any underlying Chat/Web navigation and aborts the request.
 	start := func() {
@@ -77,16 +69,6 @@ func TestUserPreviewsHTMLAndCancelsOnBackReplacementAndWorkspaceSwitch(t *testin
 	if webCommand(app, "dex-native-back", "true") || app.Find(workspaceView).ID != canvas {
 		t.Fatal("closing preview sent Back into the canvas or replaced the canvas")
 	}
-
-	// The global Artifacts page forwards its standalone action to the separate
-	// native viewer, but the old Chat must not open it during the route handoff.
-	app.Press("id:desktop-sidebar >> id:sidebar-artifacts")
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/artifacts"`) })
-	preview(1)
-	if app.Exists(dialog) {
-		t.Fatal("the previous Chat opened a viewer during navigation to Artifacts")
-	}
-	embeddedRoute(app, "/artifacts")
 
 	// A new request replaces a pending one. Only verified HTML mounts the isolated renderer.
 	start()

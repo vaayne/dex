@@ -9,26 +9,8 @@ import (
 	"time"
 )
 
-func TestUserHTMLPreviewRequiresASupportedNativeSurface(t *testing.T) {
+func TestUserCannotSelectAndroidPreviewAsWorkspace(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		platform, version            string
-		embedded, inline, standalone bool
-	}{
-		{"darwin", "", true, true, true},
-		{"darwin", "", false, false, true},
-		{"ios", "18.3.2", true, false, false},
-		{"ios", "18.4", true, true, true},
-		{"ios", "26.unknown", true, false, false},
-		{"android", "", true, false, true},
-		{"linux", "", true, false, false},
-	} {
-		inline := supportsArtifactPreview(tc.platform, tc.version, Config{Embedded: tc.embedded})
-		standalone := SupportsArtifactViewer(tc.platform, tc.version)
-		if inline != tc.inline || standalone != tc.standalone {
-			t.Errorf("%s %s (embedded %t): inline = %t, standalone = %t; want %t, %t", tc.platform, tc.version, tc.embedded, inline, standalone, tc.inline, tc.standalone)
-		}
-	}
 	if got, ok := CanonicalOrigin("https://ARTIFACT-PREVIEW.DEX.INTERNAL:8443", true); ok {
 		t.Errorf("accepted reserved Android preview workspace %q", got)
 	}

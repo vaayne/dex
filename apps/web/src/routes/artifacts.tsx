@@ -46,6 +46,7 @@ import {
   ArtifactButton,
   ArtifactDownload,
   ArtifactMenu,
+  ArtifactToolbar,
   HtmlArtifactFrame,
 } from "../components/artifact-preview";
 import { Confirm } from "../components/confirm";
@@ -530,11 +531,10 @@ export function ArtifactsPage({
               />
             ) : (
               <>
-                <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border px-1.5">
-                  {leading}
+                <ArtifactToolbar leading={leading} framed>
                   {download}
                   {artifactMenu ? <ArtifactMenu label="More actions">{artifactMenu}</ArtifactMenu> : null}
-                </header>
+                </ArtifactToolbar>
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
                   {active && current ? (
                     <FilePreview entry={current} />

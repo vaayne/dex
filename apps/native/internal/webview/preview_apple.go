@@ -97,12 +97,7 @@ func makeDexAppleArtifactPreview(body []byte) (*dexAppleArtifactPreview, error) 
 
 func (p *dexAppleArtifactPreview) close() {
 	delete(dexArtifactViewers, p.delegate)
-	p.view.Send(dexSel("setNavigationDelegate:"), objc.ID(0))
-	p.view.Send(dexSel("setUIDelegate:"), objc.ID(0))
-	p.view.Send(dexSel("stopLoading"))
-	p.view.Send(dexSel("removeFromSuperview"))
-	p.view.Send(dexSel("release"))
-	p.delegate.Send(dexSel("release"))
+	dexUnmountAppleWebView(p.view, p.delegate)
 }
 
 type dexAppleArtifactHost struct {
