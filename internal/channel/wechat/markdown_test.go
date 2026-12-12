@@ -235,3 +235,75 @@ func TestUserWeChatReadsTailHeadingsAndRulesWithFollowingText(t *testing.T) {
 		}
 	}
 }
+
+func TestUserWeChatKeepsBareURLWholeAtPartBoundary(t *testing.T) {
+	t.Parallel()
+	lead := strings.Repeat("甲", 1975) + " "
+	url := "https://example.com/v1." + strings.Repeat("x", 32)
+	read := func(source string) []string {
+		doc := markdown.Parse(source)
+		var targets []string
+		_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+			if link, ok := n.(*ast.AutoLink); entering && ok {
+				targets = append(targets, string(link.URL(doc.Source)))
+			}
+			return ast.WalkContinue, nil
+		})
+		return targets
+	}
+	input := lead + url
+	want := read(input)
+	if !slices.Equal(want, []string{url}) {
+		t.Fatalf("original AutoLink targets = %q", want)
+	}
+	parts := layoutMarkdown(input)
+	var got []string
+	for _, part := range parts {
+		if n := utf8.RuneCountInString(part); n == 0 || n > 2000 {
+			t.Fatalf("part has %d runes", n)
+		}
+		got = append(got, read(part)...)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("sent AutoLink targets = %q, want %q", got, want)
+	}
+	if len(parts) != 2 || strings.Join(parts, "") != input {
+		t.Errorf("body changed or lost order: %d parts", len(parts))
+	}
+}
+
+func TestUserWeChatKeepsQuotedCodeLiteralInEveryPart(t *testing.T) {
+	t.Parallel()
+	code := strings.Repeat("甲", 1988) + "\n![keep](/code)"
+	input := "> ```txt\n> " + strings.ReplaceAll(code, "\n", "\n> ") + "\n> ```\n\n正文尾部"
+	parts := layoutMarkdown(input)
+	var seen strings.Builder
+	var finalText string
+	for _, part := range parts {
+		if n := utf8.RuneCountInString(part); n == 0 || n > 2000 {
+			t.Fatalf("part has %d runes", n)
+		}
+		doc := markdown.Parse(part)
+		_ = ast.Walk(doc.AST, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+			if !entering {
+				return ast.WalkContinue, nil
+			}
+			switch n := n.(type) {
+			case *ast.FencedCodeBlock:
+				if n.Parent().Kind() != ast.KindBlockquote {
+					t.Error("code lost its quote")
+				}
+				seen.Write(n.Lines().Value(doc.Source))
+			case *ast.Image:
+				t.Errorf("code became image %q", n.Destination)
+			}
+			return ast.WalkContinue, nil
+		})
+		if last := doc.AST.LastChild(); last != nil && last.Kind() == ast.KindParagraph {
+			finalText = string(last.Lines().Value(doc.Source))
+		}
+	}
+	if len(parts) != 2 || strings.TrimSuffix(seen.String(), "\n") != code || finalText != "正文尾部" {
+		t.Errorf("quote/body changed or lost order: %d parts, %d code runes, tail %q", len(parts), utf8.RuneCountInString(seen.String()), finalText)
+	}
+}

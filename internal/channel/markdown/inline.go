@@ -17,6 +17,10 @@ func (doc *Document) ReferenceRanges() []InlineRange {
 		}
 		if def, ok := n.(*ast.LinkReferenceDefinition); ok && def.Lines().Len() > 0 {
 			ranges = append(ranges, InlineRange{def.Pos(), def.Lines().At(def.Lines().Len() - 1).Stop})
+		} else if link, ok := n.(*ast.AutoLink); ok {
+			if span, ok := doc.autoLinkSpan(link); ok {
+				ranges = append(ranges, span)
+			}
 		} else if n.Kind() == ast.KindLink || reference(n) != nil {
 			if span, ok := doc.span(n); ok {
 				ranges = append(ranges, span)
@@ -26,6 +30,28 @@ func (doc *Document) ReferenceRanges() []InlineRange {
 		return ast.WalkContinue, nil
 	})
 	return ranges
+}
+
+// Linkify can consume one preceding delimiter when it recognizes a bare URL.
+// Explicit angle-bracket autolinks include their delimiters in the span.
+func (doc *Document) autoLinkSpan(n *ast.AutoLink) (InlineRange, bool) {
+	start := n.Pos()
+	if start < 0 || start >= len(doc.Source) {
+		return InlineRange{}, false
+	}
+	label := n.Label(doc.Source)
+	source := doc.Source[start:]
+	if len(source) > len(label)+1 && source[0] == '<' && source[1+len(label)] == '>' && bytes.HasPrefix(source[1:], label) {
+		return InlineRange{start, start + len(label) + 2}, true
+	}
+	if !bytes.HasPrefix(source, label) {
+		start++
+		source = source[1:]
+	}
+	if !bytes.HasPrefix(source, label) {
+		return InlineRange{}, false
+	}
+	return InlineRange{start, start + len(label)}, true
 }
 
 func inlineLimit(n ast.Node, end int) int {

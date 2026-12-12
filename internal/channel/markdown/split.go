@@ -60,6 +60,8 @@ type Section struct {
 	fenceInfo, tableHeader string
 	code                   bool
 	links                  []sectionLink
+	atomic                 []InlineRange
+	quotedFences           []quotedFence
 	hidden                 []InlineRange
 	list                   []listStart
 }
@@ -73,6 +75,11 @@ func (s Section) KeepsWithNext() bool {
 type listStart struct {
 	start, end int
 	marker     string
+}
+
+type quotedFence struct {
+	bodyStart, end int
+	opener, prefix string
 }
 
 type sectionLink struct {
@@ -224,9 +231,40 @@ func (doc *Document) Sections(opt SectionOptions) []Section {
 func (doc *Document) prepareLinks(block Block, sec *Section, fallbacks map[ast.Node]string, opt SectionOptions) {
 	var rewritten strings.Builder
 	at := 0
+	keepQuote := opt.WeChat && block.Kind == KindBlockquote && !opt.Fits(sec.Body)
 	_ = ast.Walk(block.Node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
+		}
+		// Windows around a bare URL must never make a prefix of it clickable.
+		// Keep these spans separate from references that need definitions.
+		if opt.WeChat {
+			if link, ok := n.(*ast.AutoLink); ok {
+				if span, ok := doc.autoLinkSpan(link); ok {
+					raw := string(doc.Source[span.Start:span.End])
+					start := span.Start - block.Start
+					if sec.Body != block.Raw {
+						pos := strings.Index(sec.Body[at:], raw)
+						start = -1
+						if pos >= 0 {
+							start = at + pos
+						}
+					}
+					if start >= at && start+len(raw) <= len(sec.Body) {
+						end := start + len(raw)
+						rewritten.WriteString(sec.Body[at:end])
+						at = end
+						if opt.Fits(raw) {
+							sec.atomic = append(sec.atomic, InlineRange{rewritten.Len() - (end - start), rewritten.Len()})
+						}
+					}
+				}
+				return ast.WalkContinue, nil
+			}
+		}
+		if fence, ok := n.(*ast.FencedCodeBlock); ok && keepQuote {
+			at = doc.preserveQuotedFence(block, fence, sec, &rewritten, at, opt.Fits)
+			return ast.WalkSkipChildren, nil
 		}
 		i, ok := doc.links[n]
 		if !ok {
@@ -280,6 +318,78 @@ func (doc *Document) prepareLinks(block Block, sec *Section, fallbacks map[ast.N
 	}
 }
 
+// Record the unchanged source range of a fence inside a quote. The closing
+// line is optional, but when present it must not be split into visible text.
+func (doc *Document) preserveQuotedFence(block Block, n *ast.FencedCodeBlock, sec *Section, out *strings.Builder, at int, fits func(string) bool) int {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if p.Kind() != ast.KindBlockquote {
+			return at
+		}
+		if p == block.Node {
+			break
+		}
+	}
+	if n.Pos() < block.Start || n.Lines().Len() == 0 {
+		return at
+	}
+	stop := block.Start + len(block.Raw)
+	start := strings.LastIndexByte(string(doc.Source[block.Start:n.Pos()]), '\n') + 1 + block.Start
+	opening, _, ok := strings.Cut(string(doc.Source[start:stop]), "\n")
+	if !ok {
+		return at
+	}
+	prefix := string(doc.Source[start:n.Pos()])
+	bodyStart := start + len(opening) + 1
+	bodyEnd := min(stop, n.Lines().At(n.Lines().Len()-1).Stop)
+	fence := opening[len(prefix):]
+	if fence == "" || bodyEnd <= bodyStart || !fits(opening+"\n"+prefix+"x") {
+		return at
+	}
+	marker := fence[:1]
+	width := len(fence) - len(strings.TrimLeft(fence, marker))
+	if width < 3 || (marker != "`" && marker != "~") {
+		return at
+	}
+	end := bodyEnd
+	closing, _, _ := strings.Cut(string(doc.Source[bodyEnd:stop]), "\n")
+	// Closing quote prefixes may use different whitespace from the opener.
+	if tail, ok := quoteLineContent(closing, strings.Count(prefix, ">")); ok {
+		trimmed := strings.TrimLeft(tail, " ")
+		rest := strings.TrimLeft(trimmed, marker)
+		if len(tail)-len(trimmed) <= 3 && len(trimmed)-len(rest) >= width && strings.Trim(rest, " \t") == "" {
+			end += len(closing)
+		}
+	}
+	literal := string(doc.Source[start:end])
+	pos := strings.Index(sec.Body[at:], literal)
+	if pos < 0 {
+		return at
+	}
+	out.WriteString(sec.Body[at : at+pos])
+	base := out.Len() - start
+	out.WriteString(literal)
+	sec.quotedFences = append(sec.quotedFences, quotedFence{base + bodyStart, base + end, opening, prefix})
+	sec.atomic = append(sec.atomic, InlineRange{base + start, base + bodyStart})
+	if end > bodyEnd {
+		sec.atomic = append(sec.atomic, InlineRange{base + bodyEnd, base + end})
+	}
+	return at + pos + len(literal)
+}
+
+func quoteLineContent(line string, depth int) (string, bool) {
+	for range depth {
+		trimmed := strings.TrimLeft(line, " ")
+		if len(line)-len(trimmed) > 3 || !strings.HasPrefix(trimmed, ">") {
+			return "", false
+		}
+		line = trimmed[1:]
+		if len(line) > 0 && (line[0] == ' ' || line[0] == '\t') {
+			line = line[1:]
+		}
+	}
+	return line, true
+}
+
 func inlineLink(label string, kind ast.NodeKind, target RefTarget) string {
 	prefix := "["
 	if kind == ast.KindImage {
@@ -316,6 +426,15 @@ func (s Section) Wrap(raw string, start int) string {
 			return item.marker + " " + raw
 		}
 	}
+	if i := sort.Search(len(s.quotedFences), func(i int) bool { return s.quotedFences[i].end > start }); i < len(s.quotedFences) {
+		fence := s.quotedFences[i]
+		if start >= fence.bodyStart {
+			if s.Body[start-1] != '\n' {
+				raw = fence.prefix + raw
+			}
+			return fence.opener + "\n" + raw
+		}
+	}
 	if s.Kind == KindBlockquote && start > 0 && !strings.HasPrefix(strings.TrimLeft(raw, " \t"), ">") {
 		return "> " + raw
 	}
@@ -342,6 +461,9 @@ func (doc *Document) Component(s Section, start, end int, wechat bool) (string, 
 func (doc *Document) SectionEnd(s Section, start, maxBytes int, fits func(int) bool) int {
 	limit := RuneBoundary(s.Body, start+maxBytes)
 	atomic := func(i int) int {
+		if j := sort.Search(len(s.atomic), func(j int) bool { return s.atomic[j].End > i }); j < len(s.atomic) && s.atomic[j].Start < i {
+			return s.atomic[j].Start
+		}
 		links := s.linkRange(max(start, i-1), i+1)
 		for _, l := range links {
 			if l.Start < i && i < l.End {
