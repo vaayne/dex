@@ -300,7 +300,7 @@ test("marks only current done results after a bulk read fails", async ({ app, br
   const markDone = status.getByRole("button", "Mark done as read");
   const error = status.getByRole("alert").filter({ hasText: "Could not mark sessions as read" });
   await activity.click();
-  await expect(statusLink(stale.path)).toBeVisible();
+  await expect(statusLink(stale.path)).toHaveAccessibleName(/, Done · /, { timeout: 15_000 });
   await markDone.click();
   await expect(error).toBeVisible();
 
@@ -317,7 +317,7 @@ test("marks only current done results after a bulk read fails", async ({ app, br
   // Then a fresh bulk action clears a new success without clearing the failure.
   const live = await f.newSession(bot.id, 'bash {"command":"echo Completed later run"}');
   liveId = live.id;
-  await expect(statusLink(live.path)).toBeVisible();
+  await expect(statusLink(live.path)).toHaveAccessibleName(/, Done · /, { timeout: 15_000 });
   await markDone.click();
   await expect(statusLink(live.path)).toHaveCount(0);
   await expect(statusLink(stale.path)).toHaveAccessibleName(/Failed/);
