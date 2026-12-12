@@ -28,6 +28,10 @@ func TestUserEventConditionUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *te
 	if err := s.tasks.LinkObject(ctx, "assignee", row.ID, ns, object); err != nil {
 		t.Fatal(err)
 	}
+	other := tasksvc.Object{Type: "pull", Key: "43"}
+	if err := s.tasks.LinkObject(ctx, "assignee", row.ID, ns, other); err != nil {
+		t.Fatal(err)
+	}
 	producer := event.New(conn, s.tasks)
 	observe := func(receipt, head string, at int64, trusted bool) event.Receipt {
 		t.Helper()
@@ -72,6 +76,11 @@ func TestUserEventConditionUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *te
 	if got, err := tasksvc.ComputeBlockers(ctx, q, row); err != nil || len(got) != 0 {
 		t.Fatalf("the existing trusted observation must resolve the exact-head condition: %+v, %v", got, err)
 	}
+	if _, err := ledger.RegisterWait(ctx, tasksvc.BotForInput(conv, source), tasksvc.OriginTaskWake, row, tasksvc.Wait{
+		Namespace: ns, Type: condition, Object: other, Revision: "different-head", Deadline: now.Add(time.Hour).UnixMilli(),
+	}, now.UnixMilli()); !errors.Is(err, tasksvc.ErrConflict) {
+		t.Fatalf("incompatible acceptance target was accepted: %v", err)
+	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -81,14 +90,15 @@ func TestUserEventConditionUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	observe("new-head", "new-head", 200, true)
+	if first := observe("new-head", "new-head", 200, true); first.ResolvedWaits != 1 || !first.Alerted {
+		t.Fatalf("single trusted observation did not resolve the updated head: %+v", first)
+	}
 	if earlier := observe("older-arrival", "old-head", 110, true); earlier.ResolvedWaits != 0 || earlier.Alerted {
 		t.Fatalf("older arrival changed the current wait: %+v", earlier)
 	}
 	if duplicate := observe("new-head", "new-head", 200, true); !duplicate.Duplicate || duplicate.Alerted {
 		t.Fatalf("duplicate changed the current wait: %+v", duplicate)
 	}
-	observe("current-confirmed", "new-head", 201, true)
 	current, err := sqlc.New(conn).GetTask(ctx, row.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +107,11 @@ func TestUserEventConditionUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *te
 	c.Key += "/stale"
 	if _, err := s.Update(ctx, c, a); !errors.Is(err, tasksvc.ErrConflict) {
 		t.Fatalf("stale required checks established acceptance: %v", err)
+	}
+	c.Key += "/stale-evidence"
+	a.CheckedRevision = "new-head"
+	if _, err := s.Update(ctx, c, a); !errors.Is(err, tasksvc.ErrInvalid) {
+		t.Fatalf("evidence from the old head satisfied current acceptance: %v", err)
 	}
 	c.Key += "/fresh-evidence"
 	fresh, err := s.Post(ctx, c, TaskPostArgs{ID: key, Content: "Checks verified on new-head"})

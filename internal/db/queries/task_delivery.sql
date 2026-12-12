@@ -81,6 +81,10 @@ SELECT count(*) FROM task_external_runs WHERE task_id = @task_id AND generation 
 -- name: ListTaskScopeSessions :many
 SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation;
 
+-- name: ListCurrentReviewSessions :many
+SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation
+AND scope_role = 'review' AND scope_review_seq = @review_seq;
+
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = @stopped,
     next_check_at = NULL, attention_reason = @reason, acceptance_result = '', checked_revision = ''
@@ -133,6 +137,10 @@ SELECT DISTINCT revision FROM task_waits WHERE task_id = @task_id AND generation
 -- name: HasTaskEvidence :one
 SELECT EXISTS (SELECT 1 FROM task_entries e WHERE e.task_id = @task_id AND e.seq = @seq
     AND e.kind IN ('note', 'artifact', 'execution') AND e.trust <> 'external'
+    AND e.seq > coalesce((SELECT max(observation.seq) FROM task_waits w
+      JOIN tasks t ON t.id = w.task_id AND t.generation = w.generation
+      JOIN task_entries observation ON observation.event_id = w.resolved_by AND observation.task_id = w.task_id
+      WHERE w.task_id = e.task_id AND w.after_at = -w.generation AND w.closed_at IS NULL), 0)
     AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
         AND r.meta_json ->> '$.targetSeq' = e.seq));
 

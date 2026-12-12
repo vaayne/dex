@@ -161,9 +161,10 @@ type Service struct {
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
 	db            *sql.DB
-	monitorFireMu sync.Mutex // one active scheduler batch; SQLite claims survive restart
-	writeMu       sync.Mutex // writer-first control transactions; per bot if throughput matters
-	monitorMu     sync.Mutex // serialize creation to enforce the shared active limit
+	monitorFireMu sync.Mutex                   // one active scheduler batch; SQLite claims survive restart
+	writeMu       sync.Mutex                   // writer-first control transactions; per bot if throughput matters
+	runningCheck  atomic.Pointer[runningCheck] // at most one check under monitorFireMu
+	monitorMu     sync.Mutex                   // serialize creation to enforce the shared active limit
 	checkSettings func(context.Context, Settings) error
 	background    *background.Manager
 	tasks         *tasksvc.Service
@@ -1147,6 +1148,7 @@ func (s *Service) activityChanged() {
 }
 
 func (s *Service) signal(sessionID int64) {
+	s.cancelStoppedCheck(sessionID)
 	if s.changed != nil {
 		s.changed(sessionID)
 	}

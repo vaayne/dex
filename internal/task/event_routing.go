@@ -72,6 +72,30 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 			if latest.ID != event.ID {
 				continue // Older evidence never overwrites a more recent observation.
 			}
+			if event.Revision != "" {
+				n, err := l.q.AdvanceTaskWaitHead(ctx, sqlc.AdvanceTaskWaitHeadParams{TaskID: target.ID, Generation: target.Generation,
+					Namespace: event.Namespace, ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type,
+					Revision: event.Revision, AfterAt: event.OccurredAt})
+				if err != nil {
+					return EventRouteResult{}, err
+				}
+				if n > 0 {
+					target, err = l.q.ResetTaskVerification(ctx, target.ID)
+					if err != nil {
+						return EventRouteResult{}, err
+					}
+					if target.Status == StatusInReview {
+						if err := l.retireReview(ctx, target, now); err != nil {
+							return EventRouteResult{}, err
+						}
+						target, err = l.changeStatus(ctx, System, target, StatusInProgress, now)
+						if err != nil {
+							return EventRouteResult{}, err
+						}
+					}
+					alerts++
+				}
+			}
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,
 				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: event.OccurredAt, ReceivedAt: now, EventRevision: event.Revision,
@@ -82,28 +106,6 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 			result.ResolvedWaits += int64(len(waits))
 			for _, alert := range waits {
 				alerts += alert
-			}
-			if event.Revision == "" {
-				continue
-			}
-			n, err := l.q.AdvanceTaskWaitHead(ctx, sqlc.AdvanceTaskWaitHeadParams{TaskID: target.ID, Generation: target.Generation,
-				Namespace: event.Namespace, ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type,
-				Revision: event.Revision, AfterAt: event.OccurredAt})
-			if err != nil {
-				return EventRouteResult{}, err
-			}
-			if n > 0 {
-				target, err = l.q.ResetTaskVerification(ctx, target.ID)
-				if err != nil {
-					return EventRouteResult{}, err
-				}
-				if target.Status == StatusInReview {
-					target, err = l.changeStatus(ctx, System, target, StatusInProgress, now)
-					if err != nil {
-						return EventRouteResult{}, err
-					}
-				}
-				alerts++
 			}
 		}
 		if result.ResolvedWaits > 0 || alerts > 0 {

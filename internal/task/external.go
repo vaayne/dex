@@ -229,12 +229,8 @@ func (s *Service) ExternalReadTask(ctx context.Context, bearer string, after, li
 	if err != nil {
 		return ExternalTaskPage{}, err
 	}
-	e, err := q.GetExternalExecution(ctx, token.ExecutionID)
-	if err != nil {
+	if err := requireCurrentExternalLease(ctx, q, token, time.Now().UnixMilli()); err != nil {
 		return ExternalTaskPage{}, err
-	}
-	if e.TaskID != token.TaskID || e.LeaseEpoch != token.LeaseEpoch || e.State != "running" || e.LeaseExpiresAt.Int64 <= time.Now().UnixMilli() {
-		return ExternalTaskPage{}, ErrClaimLost
 	}
 	task, err := Lookup(ctx, q, token.TaskID)
 	if err != nil {
@@ -307,11 +303,24 @@ func (s *Service) ExternalFinish(ctx context.Context, bearer, outcome, summary s
 	})
 }
 
+func requireCurrentExternalLease(ctx context.Context, q *sqlc.Queries, token sqlc.TaskExecutionToken, now int64) error {
+	_, err := q.CurrentExternalLease(ctx, sqlc.CurrentExternalLeaseParams{
+		ID: token.ExecutionID, TaskID: token.TaskID, Epoch: token.LeaseEpoch, At: externalTime(now),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrClaimLost
+	}
+	return err
+}
+
 func (s *Service) writeExternal(ctx context.Context, bearer string, p sqlc.WriteExternalExecutionParams, record func(*Ledger, sqlc.Task, sqlc.TaskExternalRun, int64) error) (sqlc.TaskExternalRun, error) {
 	var e sqlc.TaskExternalRun
 	err := s.write(ctx, func(l *Ledger, now int64) error {
 		token, err := taskToken(ctx, l.q, bearer)
 		if err != nil {
+			return err
+		}
+		if err := requireCurrentExternalLease(ctx, l.q, token, now); err != nil {
 			return err
 		}
 		p.ID, p.TaskID, p.Epoch, p.At = token.ExecutionID, token.TaskID, token.LeaseEpoch, externalTime(now)

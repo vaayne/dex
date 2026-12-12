@@ -201,6 +201,9 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 	}
 	updated, _, err := l.append(ctx, actor, task, status, task.Title, reviewSeq,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
+	if err == nil && (status == StatusDone || status == StatusInReview) {
+		err = l.clearProgress(ctx, task)
+	}
 	if err == nil {
 		err = l.notifyDependents(ctx, task, updated, now)
 	}

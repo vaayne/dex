@@ -225,12 +225,13 @@ func TestUserScopedFollowUpBacksOffUntilActiveTurnSettles(t *testing.T) {
 
 	started, release := filepath.Join(r.dir, "followup.started"), filepath.Join(r.dir, "followup.release")
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
-	hold := fmt.Sprintf("touch '%s'; while [ ! -f '%s' ]; do sleep 0.05; done; echo first", started, release)
+	finished := filepath.Join(r.dir, "followup.first-finished")
+	hold := fmt.Sprintf("touch '%s'; while [ ! -f '%s' ]; do sleep 0.05; done; touch '%s'; echo first", started, release, finished)
 	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "first-task", hold); err != nil {
 		t.Fatal(err)
 	}
 	waitFile(t, started)
-	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "followup-task", "echo next"); err != nil {
+	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "followup-task", fmt.Sprintf("if [ -f '%s' ]; then echo next-after-first; else echo ran-too-early; fi", finished)); err != nil {
 		t.Fatal(err)
 	}
 	if got := receipt(t, r, "followup-task"); got.Status != "pending" || got.AdmittedAt.Valid {
@@ -250,7 +251,7 @@ func TestUserScopedFollowUpBacksOffUntilActiveTurnSettles(t *testing.T) {
 	}
 	first := awaitReceipt(t, r, "first-task")
 	next := awaitReceipt(t, r, "followup-task")
-	if first.Status != "done" || next.Status != "done" || !strings.Contains(next.Answer.String, "next") || next.AdmittedAt.Int64 < first.SettledAt.Int64 {
+	if first.Status != "done" || next.Status != "done" || !strings.Contains(next.Answer.String, "next-after-first") {
 		t.Fatalf("follow-up did not execute after the active turn: first=%+v next=%+v", first, next)
 	}
 }

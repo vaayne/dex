@@ -9,6 +9,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -141,6 +142,8 @@ type TaskToolScope struct {
 	RunnerRevision int64  `json:"runnerRevision"`
 	Enrollment     string `json:"enrollment"`
 	Project        string `json:"project"`
+	Selection      string `json:"selection"`
+	Workspace      string `json:"workspace"`
 	Arguments      string `json:"arguments"`
 	Effect         string `json:"effect"`
 }
@@ -163,8 +166,42 @@ func taskToolScope(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, a
 		err = nil
 	}
 	return TaskToolScope{TaskID: t.ID, TaskKey: tasksvc.FormatKey(t.Number), Generation: t.Generation,
-		SessionID: conv.ID, Runner: id, RunnerRevision: rev, Enrollment: enrollment, Project: conv.Cwd,
+		SessionID: conv.ID, Runner: id, RunnerRevision: rev, Enrollment: enrollment, Selection: conv.Cwd,
 		Arguments: arguments, Effect: effect}, err
+}
+
+// Resolve the effective target without a control write transaction. At claim
+// time the writer rechecks the selection and enrollment from this snapshot.
+func (s *Service) resolveTaskToolScope(ctx context.Context, r engine.TaskContext, args, effect string) (TaskToolScope, runner.Kind, error) {
+	scope, err := taskToolScope(ctx, s.q, r, args, effect)
+	if err != nil {
+		return scope, "", err
+	}
+	if scope.Enrollment != "" {
+		ctx = runner.RequireEnrollment(ctx, scope.Enrollment)
+	}
+	exec, workspace, kind, release, err := s.engine.ExecEnv(ctx, r.BotID, scope.Runner, scope.Selection, nil)
+	if err != nil {
+		return scope, kind, err
+	}
+	defer release()
+	scope.Project, scope.Workspace = exec.Cwd(), workspace
+	if !runner.IsAbsPath(scope.Project) || !runner.IsAbsPath(scope.Workspace) {
+		return scope, kind, errMonitorTarget
+	}
+	if project, ok := engine.AcpProjectForTool(ctx); ok && (project.RunnerID != scope.Runner || project.Cwd != scope.Project) {
+		return scope, kind, errors.New("task command target does not match this ACP turn; select the exact project and try in the next turn")
+	}
+	return scope, kind, nil
+}
+
+func checkTaskToolScope(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, bound TaskToolScope) error {
+	actual, err := taskToolScope(ctx, q, r, bound.Arguments, bound.Effect)
+	actual.Project, actual.Workspace = bound.Project, bound.Workspace
+	if err != nil || actual != bound {
+		return errors.Join(errMonitorTarget, err)
+	}
+	return nil
 }
 
 // taskEffect signs the typed arguments the tool consumes. The gate also binds
@@ -263,7 +300,7 @@ func (s *Service) CheckTaskTool(ctx context.Context, call engine.GateCall) (*Tas
 			if err != nil || effect == "" {
 				return nil, "", err
 			}
-			scope, err := taskToolScope(ctx, s.q, r, args, effect)
+			scope, _, err := s.resolveTaskToolScope(ctx, r, args, effect)
 			return &scope, "", err
 		}
 	}
@@ -272,9 +309,8 @@ func (s *Service) CheckTaskTool(ctx context.Context, call engine.GateCall) (*Tas
 
 // claimTaskEffect is called in the actual work registration transaction. A
 // gate receipt alone cannot launch work, and a claimed effect is not replayed.
-func claimTaskEffect(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, tool, args, effect string) error {
-	actual, err := taskToolScope(ctx, q, r, args, effect)
-	if err != nil {
+func claimTaskEffect(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, tool string, actual TaskToolScope) error {
+	if err := checkTaskToolScope(ctx, q, r, actual); err != nil {
 		return err
 	}
 	row, err := q.GetCurrentQuestion(ctx, actual.SessionID)
@@ -286,7 +322,7 @@ func claimTaskEffect(ctx context.Context, q *sqlc.Queries, r engine.TaskContext,
 		row.Outcome.String != toolOutcome(tool, true) {
 		return tasksvc.ErrForbidden
 	}
-	prior, err := q.PriorTaskEffect(ctx, sqlc.PriorTaskEffectParams{TaskID: actual.TaskID, Effect: effect, Key: r.Key})
+	prior, err := q.PriorTaskEffect(ctx, sqlc.PriorTaskEffectParams{TaskID: actual.TaskID, Effect: actual.Effect, Key: r.Key})
 	if err != nil || prior {
 		return errors.Join(tasksvc.ErrForbidden, err)
 	}

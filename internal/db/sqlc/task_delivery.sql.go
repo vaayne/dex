@@ -316,6 +316,10 @@ func (q *Queries) HasExternalDecisionFact(ctx context.Context, arg HasExternalDe
 const hasTaskEvidence = `-- name: HasTaskEvidence :one
 SELECT EXISTS (SELECT 1 FROM task_entries e WHERE e.task_id = ?1 AND e.seq = ?2
     AND e.kind IN ('note', 'artifact', 'execution') AND e.trust <> 'external'
+    AND e.seq > coalesce((SELECT max(observation.seq) FROM task_waits w
+      JOIN tasks t ON t.id = w.task_id AND t.generation = w.generation
+      JOIN task_entries observation ON observation.event_id = w.resolved_by AND observation.task_id = w.task_id
+      WHERE w.task_id = e.task_id AND w.after_at = -w.generation AND w.closed_at IS NULL), 0)
     AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
         AND r.meta_json ->> '$.targetSeq' = e.seq))
 `
@@ -330,6 +334,40 @@ func (q *Queries) HasTaskEvidence(ctx context.Context, arg HasTaskEvidenceParams
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listCurrentReviewSessions = `-- name: ListCurrentReviewSessions :many
+SELECT id FROM sessions WHERE scope_task_id = ?1 AND scope_generation = ?2
+AND scope_role = 'review' AND scope_review_seq = ?3
+`
+
+type ListCurrentReviewSessionsParams struct {
+	TaskID     sql.NullString `json:"task_id"`
+	Generation int64          `json:"generation"`
+	ReviewSeq  int64          `json:"review_seq"`
+}
+
+func (q *Queries) ListCurrentReviewSessions(ctx context.Context, arg ListCurrentReviewSessionsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listCurrentReviewSessions, arg.TaskID, arg.Generation, arg.ReviewSeq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDueTasks = `-- name: ListDueTasks :many

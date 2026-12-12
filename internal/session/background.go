@@ -84,23 +84,24 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		if err != nil {
 			return MonitorInfo{}, err
 		}
-		binding, err := taskToolScope(ctx, s.q, r, args, effect)
+		binding, kind, err := s.resolveTaskToolScope(ctx, r, args, effect)
 		if err != nil || effectiveRunnerForProcess(a.RunnerID) != binding.Runner {
 			return MonitorInfo{}, errors.Join(ErrTaskConflict, err)
 		}
 		scoped = &binding
 		params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-			return claimTaskEffect(ctx, q, r, "monitor_create", args, effect)
+			return claimTaskEffect(ctx, q, r, "monitor_create", binding)
 		}
 		params.Check = func(ctx context.Context) error {
-			current, err := taskToolScope(ctx, s.q, r, args, effect)
+			current, _, err := s.resolveTaskToolScope(ctx, r, args, effect)
 			if current != binding {
-				return errors.Join(ErrTaskConflict, err)
+				return errors.Join(errMonitorTarget, err)
 			}
 			return err
 		}
 		params.Env, params.InheritEnv = nil, false
-		params.RunnerID = binding.Runner
+		params.RunnerID, params.EnvKind = binding.Runner, kind
+		params.Cwd, params.DefaultCwd, params.Workspace = binding.Project, binding.Project, binding.Workspace
 		if binding.Enrollment != "" {
 			ctx = runner.RequireEnrollment(ctx, binding.Enrollment)
 		}
@@ -169,7 +170,18 @@ func FinishTaskProcess(ctx context.Context, q *sqlc.Queries, row sqlc.Background
 	if waiter || row.Reason == "stop" {
 		return true, 0, nil
 	}
-	target, err := tasksvc.NewLedger(q).QueueTerminal(ctx, row.SourceRequestID, tasksvc.WakeItem{
+	ledger := tasksvc.NewLedger(q)
+	if row.Wake == background.WakeNone {
+		t, err := q.TaskForScopedReceipt(ctx, row.SourceRequestID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return true, 0, nil
+		}
+		if err != nil {
+			return true, 0, err
+		}
+		return true, t.ResponsibleSessionID.Int64, ledger.ReconcileReceipt(ctx, row.SourceRequestID, now)
+	}
+	target, err := ledger.QueueTerminal(ctx, row.SourceRequestID, tasksvc.WakeItem{
 		Reason: tasksvc.WakeProcessEnded, CauseID: "background:" + row.ID + ":end", Output: fmt.Sprintf("Process %s; exit=%d (known=%t); reason=%s\n%s", row.State, row.ExitStatus.Int64, row.ExitStatus.Valid, row.Reason, output),
 	}, now)
 	return true, target, err

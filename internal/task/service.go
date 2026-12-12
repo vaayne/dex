@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -263,6 +264,22 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, origin Origin, task sq
 	status := StatusDone
 	switch decision {
 	case ReviewApprove:
+		if task.AcceptanceResult == "" {
+			manual, err := l.manualReview(ctx, task)
+			if err != nil {
+				return task, err
+			}
+			if !manual {
+				return task, ErrConflict
+			}
+		}
+		blockers, err := ComputeBlockers(ctx, l.q, task)
+		if err != nil {
+			return task, err
+		}
+		if len(blockers) != 0 {
+			return task, ErrConflict
+		}
 		if err := validateTarget(ctx, l.q, task, task.CheckedRevision); err != nil {
 			return task, err
 		}
@@ -300,11 +317,23 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, origin Origin, task sq
 		if decision == ReviewRequestChanges {
 			result, err = l.startDelivery(ctx, result, now)
 		} else {
-			err = l.notifyDependents(ctx, task, result, now)
+			err = l.clearProgress(ctx, task)
+			if err == nil {
+				err = l.notifyDependents(ctx, task, result, now)
+			}
 			if err == nil {
 				err = l.enqueueTaskNotice(ctx, result, entry.ID, "accepted", "Review approved. "+result.AcceptanceResult, now)
 			}
 		}
 	}
 	return result, err
+}
+
+// manualReview recognizes the Owner's explicit transition without manufacturing an acceptance.
+func (l *Ledger) manualReview(ctx context.Context, t sqlc.Task) (bool, error) {
+	entry, err := l.q.GetTaskEntry(ctx, sqlc.GetTaskEntryParams{TaskID: t.ID, Seq: t.ReviewSeq})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return entry.ActorKind == ActorOwner && entry.Kind == KindStatus && entry.MetaJson == statusMeta(StatusInReview), err
 }

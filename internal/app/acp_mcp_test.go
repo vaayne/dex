@@ -738,7 +738,15 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 		t.Fatalf("monitor_stop: %s", got)
 	}
 	out := filepath.Join(project, "dex-approved")
-	args := map[string]any{"type": "process", "command": "printf verified >> '" + out + "'", "wake": "none"}
+	args := map[string]any{"type": "process", "command": "printf verified >> '" + out + "'", "wake": "exit"}
+	otherProject := t.TempDir()
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": otherProject}, nil)
+	for _, candidate := range []map[string]any{args, {"type": "check", "command": "exit 10", "prompt": "proof", "delaySeconds": 600}} {
+		if result := callAcpTool(t, client, "monitor_create", candidate); !result.IsError || strings.Contains(acpMCPText(t, result), "asked the Owner") {
+			t.Fatalf("stale ACP pin offered or used approval: %s", acpMCPText(t, result))
+		}
+	}
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
 	result := callAcpTool(t, client, "monitor_create", args)
 	if !result.IsError || !strings.Contains(acpMCPText(t, result), "asked the Owner") {
 		t.Fatalf("expected exact approval, got %s", acpMCPText(t, result))

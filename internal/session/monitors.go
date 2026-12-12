@@ -133,6 +133,18 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		expiresAt = now.Add(maxMonitorHorizon).UnixMilli()
 	}
 
+	var bound TaskToolScope
+	if conv.ScopeRole != "" && script != "" {
+		args, effect, err := taskEffect(a.CheckCommand, a)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		bound, _, err = s.resolveTaskToolScope(ctx, r, args, effect)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+	}
+
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -162,11 +174,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 			return MonitorInfo{}, err
 		}
 		if script != "" {
-			args, effect, err := taskEffect(a.CheckCommand, a)
-			if err != nil {
-				return MonitorInfo{}, err
-			}
-			if err := claimTaskEffect(ctx, q, r, "monitor_create", args, effect); err != nil {
+			if err := claimTaskEffect(ctx, q, r, "monitor_create", bound); err != nil {
 				return MonitorInfo{}, err
 			}
 		}
@@ -180,7 +188,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if project, ok := engine.AcpProjectForTool(ctx); script != "" && ok {
+	if project, ok := engine.AcpProjectForTool(ctx); script != "" && ok && conv.ScopeRole == "" {
 		// Persist the session selection for the normal check at fire time.
 		// An alias is not an exact match for the pinned directory.
 		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
@@ -513,7 +521,7 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 				return c, enrErr
 			}
 			if err != nil || a.Scope == nil || a.Scope.Runner != id || a.Scope.RunnerRevision != rev || a.Scope.Enrollment != enrollment ||
-				a.Scope.Project != c.Cwd || a.Scope.TaskID != t.ID || a.Scope.Generation != t.Generation {
+				a.Scope.Selection != c.Cwd || a.Scope.Project == "" || a.Scope.Workspace == "" || a.Scope.TaskID != t.ID || a.Scope.Generation != t.Generation {
 				return c, errMonitorTarget
 			}
 		}

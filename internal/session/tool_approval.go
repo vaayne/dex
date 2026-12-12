@@ -99,8 +99,8 @@ func (s *Service) ToolApprove(ctx context.Context, r engine.TaskContext, call To
 	}
 	defer func() { _ = tx.Rollback() }()
 	if call.Scope != nil {
-		actual, err := taskToolScope(ctx, q, r, call.Scope.Arguments, call.Scope.Effect)
-		if err != nil || actual != *call.Scope {
+		actual := *call.Scope
+		if err := checkTaskToolScope(ctx, q, r, actual); err != nil {
 			return false, "The Task scope or execution target changed. Nothing ran.", err
 		}
 		prior, err := q.PriorTaskEffect(ctx, sqlc.PriorTaskEffectParams{TaskID: actual.TaskID, Effect: actual.Effect, Key: r.Key})

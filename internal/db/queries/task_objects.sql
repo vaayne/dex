@@ -74,3 +74,8 @@ WHERE task_waits.id = @id AND task_waits.after_at = -task_waits.generation AND r
   SELECT 1 FROM tasks t WHERE t.id = task_waits.task_id AND t.generation = task_waits.generation
     AND t.responsible_session_id = @session_id AND t.stopped = 0 AND t.status = 'in_progress'
 ) RETURNING *;
+
+-- name: ConflictingEventMonitorTarget :one
+SELECT EXISTS (SELECT 1 FROM task_waits WHERE task_id = @task_id AND generation = @generation
+AND revision <> '' AND (closed_at IS NULL OR after_at = -generation)
+AND (namespace <> @namespace OR object_type <> @object_type OR object_key <> @object_key OR revision <> @revision));

@@ -86,6 +86,35 @@ func (q *Queries) AdvanceTaskWaitHead(ctx context.Context, arg AdvanceTaskWaitHe
 	return result.RowsAffected()
 }
 
+const conflictingEventMonitorTarget = `-- name: ConflictingEventMonitorTarget :one
+SELECT EXISTS (SELECT 1 FROM task_waits WHERE task_id = ?1 AND generation = ?2
+AND revision <> '' AND (closed_at IS NULL OR after_at = -generation)
+AND (namespace <> ?3 OR object_type <> ?4 OR object_key <> ?5 OR revision <> ?6))
+`
+
+type ConflictingEventMonitorTargetParams struct {
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	Namespace  string `json:"namespace"`
+	ObjectType string `json:"object_type"`
+	ObjectKey  string `json:"object_key"`
+	Revision   string `json:"revision"`
+}
+
+func (q *Queries) ConflictingEventMonitorTarget(ctx context.Context, arg ConflictingEventMonitorTargetParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, conflictingEventMonitorTarget,
+		arg.TaskID,
+		arg.Generation,
+		arg.Namespace,
+		arg.ObjectType,
+		arg.ObjectKey,
+		arg.Revision,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const findEventMonitor = `-- name: FindEventMonitor :one
 SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at, generation, deadline_at FROM task_waits WHERE task_id = ?1 AND generation = ?2 AND namespace = ?3
 AND object_type = ?4 AND object_key = ?5 AND event_type = ?6 AND after_at = -generation

@@ -12,6 +12,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -316,7 +317,7 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 
 	submit := func(before sqlc.Task) sqlc.Task {
 		t.Helper()
-		after, err := transitionTaskWithLedger(t, conn, svc, before.ID, scopedActor(t.Context(), t, q, before.ResponsibleSessionID.Int64), tasksvc.OriginTaskWake, "in_review")
+		after, err := transitionTaskWithLedger(t, conn, svc, before.ID, tasksvc.Owner, tasksvc.OriginUser, "in_review")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -567,5 +568,108 @@ func assertBoardUnchanged(t *testing.T, q *sqlc.Queries, want sqlc.Task) {
 	}
 	if entry, err := q.GetTaskEntry(t.Context(), sqlc.GetTaskEntryParams{TaskID: want.ID, Seq: want.NextEntrySeq}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("next ledger sequence %d should be unused: got %+v, %v", want.NextEntrySeq, entry, err)
+	}
+}
+
+func TestUserChangesReviewerWithoutDiscardingVerifiedHead(t *testing.T) {
+	t.Parallel()
+	for _, next := range []string{"approve", "new head", "new assignee"} {
+		t.Run(next, func(t *testing.T) {
+			t.Parallel()
+			conn, q, svc := openBoardTest(t)
+			ctx := t.Context()
+			initial := createBoardTestTask(t, svc, "Keep verified evidence", tasksvc.StatusInProgress, "reviewer")
+			const ns, kind = "ci/review", "checks.passed"
+			object := tasksvc.Object{Type: "pull", Key: "1"}
+			if err := svc.LinkObject(ctx, "assignee", initial.ID, ns, object); err != nil {
+				t.Fatal(err)
+			}
+			source := event.New(conn, svc)
+			observe := func(head string, at int64) event.Receipt {
+				t.Helper()
+				r, err := source.Accept(ctx, event.Event{Namespace: ns, Type: kind, ReceiptKey: head, ChangeKey: head, OccurredAt: at,
+					Objects: []event.Object{event.Object(object)}, Revision: head, ResolveWait: true, Content: "checks passed"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			at := time.Now().UnixMilli()
+			observe("head-a", at)
+			delivery := scopedActor(ctx, t, q, initial.ResponsibleSessionID.Int64)
+			if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
+				row, err := q.GetTask(ctx, initial.ID)
+				if err != nil {
+					return err
+				}
+				_, err = l.RegisterWait(ctx, delivery, tasksvc.OriginTaskWake, row, tasksvc.Wait{Namespace: ns, Type: kind,
+					Object: object, Revision: "head-a", Deadline: at + time.Hour.Milliseconds()}, at)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			evidence, err := svc.PostEntry(ctx, tasksvc.Owner, tasksvc.OriginUser, initial.ID, tasksvc.PostEntryParams{Kind: "note", Content: "Verified head-a"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var first sqlc.Task
+			if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
+				row, err := q.GetTask(ctx, initial.ID)
+				if err != nil {
+					return err
+				}
+				first, err = l.VerifyAcceptance(ctx, delivery, tasksvc.OriginTaskWake, row, tasksvc.StatusInReview,
+					tasksvc.Acceptance{ExpectedRevision: row.Revision, CheckedRevision: "head-a", Result: "Verified", Evidence: []int64{evidence.Seq}}, at)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			reviewer := func(row sqlc.Task) tasksvc.Actor {
+				t.Helper()
+				var id int64
+				if err := conn.QueryRowContext(ctx, `SELECT id FROM sessions WHERE scope_task_id=? AND scope_role='review' AND scope_review_seq=?`, row.ID, row.ReviewSeq).Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				return scopedActor(ctx, t, q, id)
+			}
+			old := reviewer(first)
+			second, err := svc.UpdateTask(ctx, initial.ID, tasksvc.UpdateParams{ReviewerID: new("other")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if second.Task.Status != tasksvc.StatusInReview || second.Task.Generation != first.Generation || second.Task.ReviewSeq <= first.ReviewSeq ||
+				second.Task.ResponsibleSessionID != first.ResponsibleSessionID || second.Task.AcceptanceResult != "Verified" || second.Task.CheckedRevision != "head-a" {
+				t.Fatalf("reviewer change lost verified work: %+v", second.Task)
+			}
+			if _, err := svc.Review(ctx, old, tasksvc.OriginTaskWake, initial.ID, "approve", second.Task.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrForbidden) {
+				t.Fatalf("old reviewer retained authority: %v", err)
+			}
+			current := reviewer(second.Task)
+			if _, err := svc.Review(ctx, current, tasksvc.OriginTaskWake, initial.ID, "approve", first.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
+				t.Fatalf("new reviewer approved the old review sequence: %v", err)
+			}
+			switch next {
+			case "approve":
+				done, err := svc.Review(ctx, current, tasksvc.OriginTaskWake, initial.ID, "approve", second.Task.ReviewSeq, "")
+				if err != nil || done.Task.Status != tasksvc.StatusDone {
+					t.Fatalf("new reviewer could not approve verified work: %+v %v", done, err)
+				}
+			case "new head", "new assignee":
+				if next == "new head" {
+					if got := observe("head-b", at+1); got.ResolvedWaits != 1 {
+						t.Fatalf("reviewer change lost the tracked condition: %+v", got)
+					}
+				} else if _, err := svc.UpdateTask(ctx, initial.ID, tasksvc.UpdateParams{AssigneeBotID: new("linked")}); err != nil {
+					t.Fatal(err)
+				}
+				row := storedTask(t, q, initial.ID)
+				if row.Status != tasksvc.StatusInProgress || row.AcceptanceResult != "" || row.ReviewSeq != 0 || !row.ResponsibleSessionID.Valid {
+					t.Fatalf("invalid review did not return to delivery: %+v", row)
+				}
+				if _, err := svc.Review(ctx, current, tasksvc.OriginTaskWake, initial.ID, "approve", second.Task.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrForbidden) {
+					t.Fatalf("stale reviewer approved empty acceptance: %v", err)
+				}
+			}
+		})
 	}
 }

@@ -157,6 +157,9 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 	if p.ReviewerID != nil {
 		roles.ReviewerID = *p.ReviewerID
 	}
+	if task.Status == StatusInReview && roles.AssigneeBotID != task.AssigneeBotID && p.Status != nil && *p.Status == StatusInReview {
+		return task, ErrConflict
+	}
 	task, assigned, err := l.changeRoles(ctx, Owner, task, roles, "", now)
 	if err != nil {
 		return sqlc.Task{}, err
@@ -189,6 +192,7 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 	var err error
 	assigned := roles.AssigneeBotID != task.AssigneeBotID
 	changedReviewer := roles.ReviewerKind != task.ReviewerKind || roles.ReviewerID != task.ReviewerID
+	restartDelivery := assigned
 	if assigned || changedReviewer {
 		if assigned {
 			if _, err := l.q.GetActiveTaskAssignee(ctx, roles.AssigneeBotID); err != nil {
@@ -208,10 +212,31 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
-		if assigned || task.Status == StatusInReview {
+		manual := false
+		if task.Status == StatusInReview && !assigned && task.AcceptanceResult == "" {
+			manual, err = l.manualReview(ctx, task)
+			if err != nil {
+				return sqlc.Task{}, false, err
+			}
+		}
+		if assigned {
 			task, err = l.fenceDelivery(ctx, task, task.Stopped != 0, now)
 			if err != nil {
 				return sqlc.Task{}, false, err
+			}
+		}
+		if task.Status == StatusInReview {
+			if !assigned {
+				if err := l.retireReview(ctx, task, now); err != nil {
+					return sqlc.Task{}, false, err
+				}
+			}
+			if assigned || task.AcceptanceResult == "" && !manual {
+				task, err = l.changeStatus(ctx, actor, task, StatusInProgress, now)
+				if err != nil {
+					return sqlc.Task{}, false, err
+				}
+				restartDelivery = true
 			}
 		}
 
@@ -238,9 +263,14 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 	}
 
 	if (assigned || changedReviewer) && task.Status == StatusInReview && task.Stopped == 0 {
-		// The new reviewer must get a different review sequence.
-		task, _, err = l.append(ctx, actor, task, task.Status, task.Title, task.NextEntrySeq,
-			sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: "Review assignment changed", CreatedAt: now})
+		// The new reviewer must get a different review sequence. An explicit
+		// Owner handoff keeps its provenance when the reviewer changes.
+		reviewActor, meta := actor, "{}"
+		if task.AcceptanceResult == "" {
+			reviewActor, meta = Owner, statusMeta(StatusInReview)
+		}
+		task, _, err = l.append(ctx, reviewActor, task, task.Status, task.Title, task.NextEntrySeq,
+			sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: meta, Content: "Review assignment changed", CreatedAt: now})
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
@@ -248,7 +278,7 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 	if (assigned || changedReviewer) && task.Status == StatusInReview && task.ReviewerKind == ActorBot {
 		_, err = l.queueWake(ctx, task.ReviewerID, task, WakeReviewRequested, now)
 	}
-	return task, assigned, err
+	return task, restartDelivery, err
 }
 
 func (s *Service) Review(ctx context.Context, actor Actor, origin Origin, key, decision string, seq int64, note string) (out Summary, err error) {

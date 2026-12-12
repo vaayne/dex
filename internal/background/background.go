@@ -135,7 +135,9 @@ type StartParams struct {
 	// Cwd is empty or relative to DefaultCwd.
 	Cwd        string
 	DefaultCwd string
-	Label      string
+	// Workspace pins a scoped Process to the workspace shown at approval.
+	Workspace string
+	Label     string
 	// RunnerID is the explicit environment of the session, or empty for the environment of the bot.
 	RunnerID   string
 	Env        map[string]string
@@ -1052,9 +1054,15 @@ func (r *envExecutor) PrepareOutput(ctx context.Context, p StartParams, id strin
 
 func (r *envExecutor) Start(ctx context.Context, p StartParams, id, cwd, outputPath string, hooks outputHooks) (runningProcess, error) {
 	baseCtx := context.WithoutCancel(ctx)
-	execEnv, _, _, release, err := r.openEnv(baseCtx, p.BotID, p.RunnerID, cwd, p.Env)
+	execEnv, workspace, _, release, err := r.openEnv(baseCtx, p.BotID, p.RunnerID, cwd, p.Env)
 	if err != nil {
 		return nil, err
+	}
+	if p.Workspace != "" && (workspace != p.Workspace || execEnv.Cwd() != cwd) {
+		if release != nil {
+			release()
+		}
+		return nil, fmt.Errorf("%w: the approved process target changed", ErrInvalid)
 	}
 	execCtx, cancel := context.WithCancel(baseCtx) //nolint:gosec // cancel is stored on ep and invoked in Terminate/Abandon; execution intentionally outlives Start call
 	ep := &envProc{

@@ -242,7 +242,7 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", 0, err
 	}
-	if approval.Scope.Runner != id || approval.Scope.RunnerRevision != rev || approval.Scope.Project != conv.Cwd || approval.Scope.Enrollment != enrollment {
+	if approval.Scope.Runner != id || approval.Scope.RunnerRevision != rev || approval.Scope.Selection != conv.Cwd || approval.Scope.Project != command.Cwd || approval.Scope.Enrollment != enrollment {
 		return "", 0, errMonitorTarget
 	}
 	source, err := q.GetSubmission(ctx, command.SourceRequestID)

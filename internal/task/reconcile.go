@@ -213,7 +213,7 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 	if sub.ReplyChannel != "" && sub.ReplyPeer != "" {
 		peer = sub.ReplyChannel + ":" + sub.ReplyPeer
 	}
-	if kind == "delay" || kind == "progress" {
+	if kind == "delay" || kind == "progress" || kind == "attention" {
 		topic = "task-progress:" + t.ID
 	}
 

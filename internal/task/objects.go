@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -153,6 +154,16 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return t, err
+	}
+	conflict, err := l.q.ConflictingEventMonitorTarget(ctx, sqlc.ConflictingEventMonitorTargetParams{
+		TaskID: t.ID, Generation: t.Generation, Namespace: wait.Namespace, ObjectType: wait.Object.Type,
+		ObjectKey: wait.Object.Key, Revision: wait.Revision,
+	})
+	if err != nil {
+		return t, err
+	}
+	if conflict {
+		return t, fmt.Errorf("%w: required event monitors must use the same target and revision", ErrConflict)
 	}
 	if err := addWait(ctx, l.q, t.AssigneeBotID, t.ID, wait); err != nil {
 		return t, err

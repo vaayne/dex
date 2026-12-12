@@ -80,6 +80,51 @@ func (q *Queries) CreateExternalExecution(ctx context.Context, arg CreateExterna
 	return i, err
 }
 
+const currentExternalLease = `-- name: CurrentExternalLease :one
+SELECT e.id, e.task_id, e.bot_id, e.harness, e.runner_id, e.host_meta_json, e.workspace_path, e.git_branch, e.external_session_id, e.state, e.lease_epoch, e.lease_expires_at, e.lease_ttl_ms, e.last_heartbeat_at, e.dispatch_id, e.runner_enrollment, e.started_at, e.ended_at, e.generation FROM task_external_runs e JOIN tasks t ON t.id = e.task_id AND t.generation = e.generation
+WHERE e.id = ?1 AND e.task_id = ?2 AND e.lease_epoch = ?3 AND e.lease_expires_at > ?4
+AND e.state = 'running' AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled')
+`
+
+type CurrentExternalLeaseParams struct {
+	ID     string        `json:"id"`
+	TaskID string        `json:"task_id"`
+	Epoch  int64         `json:"epoch"`
+	At     sql.NullInt64 `json:"at"`
+}
+
+func (q *Queries) CurrentExternalLease(ctx context.Context, arg CurrentExternalLeaseParams) (TaskExternalRun, error) {
+	row := q.db.QueryRowContext(ctx, currentExternalLease,
+		arg.ID,
+		arg.TaskID,
+		arg.Epoch,
+		arg.At,
+	)
+	var i TaskExternalRun
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.BotID,
+		&i.Harness,
+		&i.RunnerID,
+		&i.HostMetaJson,
+		&i.WorkspacePath,
+		&i.GitBranch,
+		&i.ExternalSessionID,
+		&i.State,
+		&i.LeaseEpoch,
+		&i.LeaseExpiresAt,
+		&i.LeaseTtlMs,
+		&i.LastHeartbeatAt,
+		&i.DispatchID,
+		&i.RunnerEnrollment,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Generation,
+	)
+	return i, err
+}
+
 const expireExternalExecutions = `-- name: ExpireExternalExecutions :many
 UPDATE task_external_runs SET state = 'stale', ended_at = ?1
 WHERE id IN (SELECT id FROM task_external_runs WHERE state = 'running'
@@ -133,6 +178,10 @@ func (q *Queries) ExpireExternalExecutions(ctx context.Context, at sql.NullInt64
 const extendActiveExternalLeases = `-- name: ExtendActiveExternalLeases :exec
 UPDATE task_external_runs SET lease_expires_at = max(lease_expires_at, ?1)
 WHERE state = 'running' AND lease_expires_at IS NOT NULL
+AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+  AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
+AND EXISTS (SELECT 1 FROM task_execution_tokens tok WHERE tok.execution_id = task_external_runs.id
+  AND tok.task_id = task_external_runs.task_id AND tok.lease_epoch = task_external_runs.lease_epoch AND tok.revoked_at IS NULL)
 `
 
 func (q *Queries) ExtendActiveExternalLeases(ctx context.Context, expiresAt interface{}) error {
@@ -395,6 +444,17 @@ func (q *Queries) ResumeExternalExecution(ctx context.Context, arg ResumeExterna
 		&i.Generation,
 	)
 	return i, err
+}
+
+const retireObsoleteExternalLeases = `-- name: RetireObsoleteExternalLeases :exec
+UPDATE task_external_runs SET state = 'stale', ended_at = ?1
+WHERE state = 'running' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+  AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
+`
+
+func (q *Queries) RetireObsoleteExternalLeases(ctx context.Context, at sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, retireObsoleteExternalLeases, at)
+	return err
 }
 
 const revokeTaskTokens = `-- name: RevokeTaskTokens :exec

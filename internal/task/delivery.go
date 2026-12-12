@@ -167,19 +167,35 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, n
 	if err != nil {
 		return updated, err
 	}
+	return updated, l.retireSessions(ctx, ids, now)
+}
+
+func (l *Ledger) retireReview(ctx context.Context, t sqlc.Task, now int64) error {
+	ids, err := l.q.ListCurrentReviewSessions(ctx, sqlc.ListCurrentReviewSessionsParams{
+		TaskID: sql.NullString{String: t.ID, Valid: true}, Generation: t.Generation, ReviewSeq: t.ReviewSeq,
+	})
+	if err != nil {
+		return err
+	}
+	return l.retireSessions(ctx, ids, now)
+}
+
+func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) error {
+	q := l.q
+	at := sql.NullInt64{Int64: now, Valid: true}
 	for _, id := range ids {
 		if err := q.RequestExecutionAbort(ctx, id); err != nil {
-			return updated, err
+			return err
 		}
 		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: id, Now: at}); err != nil {
-			return updated, err
+			return err
 		}
 		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: id, UpdatedAt: now}); err != nil {
-			return updated, err
+			return err
 		}
 		l.wakeSessions = append(l.wakeSessions, id)
 	}
-	return updated, nil
+	return nil
 }
 
 func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, now int64) (sqlc.Task, error) {
