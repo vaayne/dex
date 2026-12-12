@@ -700,6 +700,7 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "echo")
+	putApprovalFixture(t, d)
 	registerAcpProvider(t, d)
 	var task, other api.TaskSummary
 	for _, dst := range []*api.TaskSummary{&task, &other} {
@@ -727,6 +728,9 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 	if result := callAcpTool(t, client, "memory_write", map[string]any{"path": "@outside.md", "content": "no"}); !result.IsError || !strings.Contains(acpMCPText(t, result), "not authorized") {
 		t.Fatal("call_tool bypassed the Dex Task gate")
 	}
+	assertNoSecretApproval(t, conn, func(args map[string]any) string {
+		return acpMCPText(t, callAcpTool(t, client, "monitor_create", args))
+	})
 	var reminder api.Monitor
 	if err := json.Unmarshal([]byte(requireAcpToolText(t, client, "monitor_create", map[string]any{"type": "reminder", "prompt": "Check status", "delaySeconds": 600})), &reminder); err != nil || reminder.Id == "" {
 		t.Fatalf("create scoped reminder: %+v %v", reminder, err)

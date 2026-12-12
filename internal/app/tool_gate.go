@@ -11,7 +11,10 @@ import (
 	"github.com/recally-io/dex/internal/session"
 )
 
-const toolGateFailed = "Dex could not check the tool policies for this call. Nothing ran."
+const (
+	toolGateFailed = "Dex could not check the tool policies for this call. Nothing ran."
+	toolGateSecret = "Tool arguments contain a known Vault value. Remove it before retrying. Nothing ran."
+)
 
 // toolGate applies the toolBefore policies to each tool call. It fails closed: a call runs only
 // after an allow, or after an ask and the Owner's approval of the same call in the same Session.
@@ -24,6 +27,11 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 		}
 		if reason != "" {
 			return reason, nil
+		}
+		// A scoped command requires approval regardless of the plugin decision.
+		// Keep its exact arguments out of policies as well as approval records.
+		if scope != nil && call.ArgumentsContainKnownSecret() {
+			return toolGateSecret, nil
 		}
 		if call.Tool == "notify_user" {
 			var err error
@@ -49,6 +57,9 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 		switch decision.Decision {
 		case pluginhost.Allow:
 		case pluginhost.Ask:
+			if scope == nil && call.ArgumentsContainKnownSecret() {
+				return toolGateSecret, nil
+			}
 			if call.Nested {
 				if _, acp := engine.AcpProjectForTool(ctx); acp {
 					return "A tool policy asks the Owner about this call, and a code mode script cannot ask. Use call_tool for " + call.Tool + ". Nothing ran.", nil

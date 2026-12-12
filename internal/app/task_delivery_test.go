@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -63,6 +64,7 @@ func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	d.setModel(t, "echo")
+	putApprovalFixture(t, d)
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
 		"title": "Verify delivery", "assigneeBotId": "default", "status": "in_progress",
@@ -71,6 +73,9 @@ func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {
 	conn := sessionDB(t, d)
 	waitQuiet(t, conn)
 	d.setModel(t, "tool-retry")
+	assertNoSecretApproval(t, conn, func(args map[string]any) string {
+		return taskTurn(t, d, sessionID, "monitor_create "+taskJSON(t, args))
+	})
 	out := filepath.Join(t.TempDir(), "proof")
 	command := `printf '%s\n' "$PWD" >> '` + out + `'`
 	call := "monitor_create " + taskJSON(t, map[string]any{"type": "process", "command": command, "wake": "exit"})
@@ -103,6 +108,36 @@ func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {
 	}
 	if body, err := os.ReadFile(out); err != nil || strings.TrimSuffix(string(body), "\n") != project {
 		t.Fatalf("exact command must run once: %q, %v", body, err)
+	}
+}
+
+const approvalFixture = "synthetic-approval-\"quoted\"-fixture\\tail"
+
+func putApprovalFixture(t *testing.T, d *dex) {
+	t.Helper()
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
+		"scope": "agent", "name": "APPROVAL_FIXTURE", "value": approvalFixture,
+	}, nil)
+}
+
+func assertNoSecretApproval(t *testing.T, conn *sql.DB, call func(map[string]any) string) {
+	t.Helper()
+	for _, args := range []map[string]any{
+		{"type": "process", "command": ": # " + approvalFixture, "wake": "none"},
+		{"type": "process", "command": ":", "label": approvalFixture, "wake": "none"},
+		{"type": "check", "command": ": # " + approvalFixture, "prompt": "fixture check", "delaySeconds": 60},
+		{"type": "check", "command": ":", "prompt": approvalFixture, "delaySeconds": 60},
+	} {
+		answer := call(args)
+		exposed := strings.Contains(answer, "asked the Owner") || strings.Contains(answer, approvalFixture)
+		if !strings.Contains(answer, "known Vault value") || exposed {
+			t.Fatal("the secret-bearing call did not receive a generic refusal")
+		}
+		for _, table := range []string{"questions", "outbox_messages", "background_commands", "monitors"} {
+			if n := count(t, conn, "SELECT count(*) FROM "+table); n != 0 {
+				t.Fatalf("a secret-bearing call created a record in %s", table)
+			}
+		}
 	}
 }
 

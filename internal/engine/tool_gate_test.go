@@ -7,6 +7,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/recally-io/dex/internal/vault"
 )
 
 func beforeToolExtension(name string) *Extension {
@@ -19,7 +20,7 @@ func beforeToolExtension(name string) *Extension {
 
 func TestOnlyTheToolGateDecidesToolCalls(t *testing.T) {
 	t.Parallel()
-	gate := toolGateExtension("bot", func(context.Context, GateCall) (string, error) { return "", nil })
+	gate := toolGateExtension("bot", func(context.Context, GateCall) (string, error) { return "", nil }, vault.Snapshot{})
 	builtins := []*Extension{{Name: "core"}, gate}
 
 	// Given the gate alone, the extensions install.

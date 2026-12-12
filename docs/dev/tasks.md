@@ -61,9 +61,11 @@ control CLI-native shell, files, or MCP tools. A command inside `monitor_create`
 requires the Owner's exact approval, including complete arguments and the
 Session's resolved directory, workspace, and Runner enrollment. An ACP turn
 pinned to another target cannot ask for approval or run the command. The work
-registration transaction checks the approval against the current scope and uses it once. Do not
-include secrets in arguments. Task commands do not accept vault or
-environment overrides. A claimed command cannot be replayed through a new
+registration transaction checks the approval against the current scope and
+uses it once. Do not include secrets in arguments. Dex rejects Task command
+arguments that match the Bot's existing Vault mask before passing them to
+policies. It also checks that mask before creating any tool approval question.
+Task commands do not accept vault or environment overrides. A claimed command cannot be replayed through a new
 call key. An unknown outcome is an inspection obligation. A successful
 Process exit is not proof of delivery or authorization for another command.
 
