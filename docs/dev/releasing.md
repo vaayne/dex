@@ -3,7 +3,7 @@
 ## CI checks
 
 [PR policy](../../.github/workflows/pr-policy.yml) checks the title, template,
-issue reference, and Web screenshot evidence of each PR. It also checks the
+and Web screenshot evidence of each PR. It also checks the
 checklist when the PR is ready for review. Run `mise run check:pr <number>`
 locally. For file input, give the task a JSON file with `title`, `body`, `draft`,
 and a `files` array of paths. The task reads standard input with `-`.

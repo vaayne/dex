@@ -44,14 +44,12 @@ Creating or editing an issue, a PR, a comment, a release, or a label publishes
 content. Do it only when the user asks for it in the current task. Use `gh`
 with `--body-file`. Use the templates in `.github/`.
 
-- Open an issue before work that changes external behavior, spans several
-  areas, or needs a decision. Write acceptance criteria as user scenarios.
-- One PR has one purpose. Link the issue in `## Refs` (`Closes #123`,
-  `Fixes #123`, or `Refs #123`). Use `No issue: <reason>` only when the PR
-  changes at most five files in fewer than three top-level areas and does not
-  touch `api/openapi.yaml` or `internal/db/migrations/`. Count `apps/web` and
-  `apps/native` as separate areas.
-- Use the commit subject format for the PR title. Fill all six sections in the
+- Use issues to track work that is not yet scheduled for implementation.
+  Write acceptance criteria as user scenarios.
+- One PR has one purpose. No PR requires an issue or an explanation for its
+  absence. You can link an existing issue in `## Refs` (`Closes #123`,
+  `Fixes #123`, or `Refs #123`).
+- Use the commit subject format for the PR title. Fill all required sections in the
   [PR template](../../.github/pull_request_template.md). List the checks you
   ran and their results, and the checks you did not run. For non-test files
   under `apps/web/src/components/` or `apps/web/src/routes/`, attach GitHub
