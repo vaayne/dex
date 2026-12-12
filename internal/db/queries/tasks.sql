@@ -48,7 +48,8 @@ SELECT task_id FROM task_inputs WHERE submission_id = ?;
 SELECT q.* FROM questions q
 JOIN task_inputs i ON i.submission_id = q.source_submission_id
 JOIN submissions s ON s.id = q.source_submission_id
-WHERE i.task_id = @task_id AND q.status = 'open' AND s.status = 'done'
+WHERE i.task_id = @task_id AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
+    AND q.status = 'open' AND s.status = 'done'
 ORDER BY q.rowid;
 
 -- name: TaskForQuestion :one
@@ -63,5 +64,12 @@ SELECT q.id, q.text, CAST(CASE WHEN c.channel_key = 'main' THEN 1 + (
 ) ELSE 0 END AS INTEGER) AS queue_position
 FROM questions q JOIN task_inputs i ON i.submission_id = q.source_submission_id
 JOIN submissions s ON s.id = q.source_submission_id JOIN sessions c ON c.id = q.session_id
-WHERE i.task_id = @task_id AND q.status = 'open' AND s.status = 'done'
+WHERE i.task_id = @task_id AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
+    AND q.status = 'open' AND s.status = 'done'
 ORDER BY q.queued, q.rowid;
+
+-- name: GetTaskGoal :one
+SELECT CAST(coalesce((SELECT e.content FROM task_entries e
+  WHERE e.task_id = @task_id AND e.seq = 1 AND e.kind = 'note' AND e.meta_json = '{"brief":true}'
+    AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
+      AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = 1)), '') AS TEXT);

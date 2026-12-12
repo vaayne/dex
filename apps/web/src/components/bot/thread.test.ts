@@ -192,13 +192,14 @@ test("user sees an existing child as a card at its first send", async () => {
   expect(inPanel).toMatch(/<button type="button"[^>]*>View session<\/button>/);
 });
 
-test("user sees a failed dispatch with its reason and no thread", async () => {
+test("user sees a failed dispatch label with its diagnostic closed and no thread", async () => {
   const failed = { ...created("s1", 7, "Check logs"), status: "error" as const, output: "no model" };
 
   const html = await render(createElement(Steps, { steps: [failed] }));
 
   expect(html).toContain("not started");
-  expect(html).toContain("no model");
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).not.toContain("no model");
   expect(html).not.toContain("<a ");
 });
 
@@ -228,7 +229,8 @@ test("user sees a failed result as one line and no line for a completed child", 
   );
 
   expect(html).not.toContain("Check logs</span> completed");
-  expect(html).toContain("Build</span> failed: model down");
+  expect(html).toContain("Build</span> failed");
+  expect(html).not.toContain("model down");
   expect(html.match(/View session/g)).toHaveLength(2);
   expect(html).toContain('href="/b/coder/s/7"');
   expect(html).toContain('href="/b/default/s/8"');
@@ -352,11 +354,12 @@ test("user sees terminal Monitor output and notifications without the redundant 
   expect(html).toContain("Monitor notification");
   expect(html).toContain("Monitor · internal trace</summary>");
   expect(html).toContain("Monitor</span> · check changed");
-  expect(html).toContain("Monitor</span> · terminal check: Check failed");
+  expect(html).toContain("Monitor</span> · terminal check");
+  expect(html).not.toContain("Check failed");
   expect(html).toContain("Build</span> · terminal check");
   expect(html.indexOf("The check finished.")).toBeLessThan(html.indexOf("Monitor notification"));
   expect(html.indexOf("Monitor notification")).toBeLessThan(html.indexOf("Monitor · internal trace"));
-  expect(html).not.toContain("Monitor</span> · terminal check</h3>");
+  expect(html.match(/Monitor<\/span> · terminal check<\/h3>/g)).toHaveLength(1);
 });
 
 const exitedProcessWake = {
@@ -430,7 +433,8 @@ test("user sees exited Process output without the exited wake heading, while abn
   expect(html).toContain('aria-label="Notification"');
   expect(html).toContain("Process notification");
   expect(html).toContain("Trace build · internal trace</summary>");
-  expect(html).toContain("Timed out build</span> · timed out: Time limit");
+  expect(html).toContain("Timed out build</span> · timed out");
+  expect(html).not.toContain("Time limit");
   expect(html).toContain("Stopped build</span> · stopped: Output limit");
   expect(html).toContain("Noticed exit</span> · exited: Extra notice");
   expect(html).not.toContain("Browser visual baseline</span> · exited");
@@ -454,7 +458,8 @@ test("user sees a silent Process trace folded under its wake", async () => {
     createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
   );
 
-  expect(html).toContain("Build</span> · timed out: Time limit");
+  expect(html).toContain("Build</span> · timed out");
+  expect(html).not.toContain("Time limit");
   expect(html).toContain("<details");
   expect(html).toContain("Internal trace (silent)");
   expect(html).not.toContain("View session");
@@ -516,7 +521,8 @@ test("user sees the source of a completed result on its silent trace and above i
   expect(silent).toContain("Check logs · internal trace</summary>");
   expect(silent).not.toContain("Check logs</span> completed");
   expect(failed).toContain("Check logs</span> completed");
-  expect(failed).toContain("The provider failed");
+  expect(failed).toContain("The bot could not finish");
+  expect(failed).not.toContain("The provider failed");
 });
 
 test("user can open the Board from a Task wake", async () => {
@@ -585,7 +591,7 @@ test("user sees a child report to its parent as a step, never as a thread line",
   });
 
   expect(rejected).toContain(">Failed to report to parent</span>");
-  expect(rejected).toContain(">Report rejected</pre>");
+  expect(rejected).not.toContain("Report rejected");
 
   // A streaming call without arguments yet is still the report of a child.
   expect(await transcript(report("pending", {}, "running"))).not.toContain("Sent to");
@@ -614,7 +620,9 @@ test("user sees a child report to its parent as a step, never as a thread line",
   expect(malformedHtml).not.toContain("Reported to parent");
   // The first successful send is itself the entry point, even in a silent turn.
   expect(dispatchHtml).not.toContain("Internal trace (silent)");
-  expect(malformedHtml).toContain("Internal trace (silent)");
+  expect(malformedHtml).toContain("Could not send to");
+  expect(malformedHtml).toContain('aria-expanded="false"');
+  expect(malformedHtml).not.toContain("Internal trace (silent)");
 });
 
 test("user sees a Task alert on Main with the Task title", async () => {
@@ -680,8 +688,9 @@ test("user keeps one child card in the original position while reports accumulat
   expect(html.indexOf("Parent answer remains here.")).toBeLessThan(
     html.indexOf("Owner message remains here."),
   );
-  expect(html.indexOf("Task alert · Review required")).toBeLessThan(html.indexOf("failed: build failed"));
-  expect(html.match(/failed: build failed/g)).toHaveLength(1);
+  expect(html.indexOf("Task alert · Review required")).toBeLessThan(html.indexOf(" failed</h3>"));
+  expect(html.match(/ failed<\/h3>/g)).toHaveLength(1);
+  expect(html).not.toContain("build failed");
 });
 
 test("user can open a child introduced by an older report and still sees a later failure", async () => {
@@ -719,7 +728,9 @@ test("user can open a child introduced by an older report and still sees a later
   expect(html).not.toContain("Publish preview</span> completed");
   expect(html.match(/Preview ready/g)).toHaveLength(1);
   expect(html.indexOf("Preview ready")).toBeLessThan(html.indexOf("Please confirm"));
-  expect(html.indexOf("Please confirm")).toBeLessThan(html.indexOf("failed: Publish failed"));
+  expect(html.indexOf("Please confirm")).toBeLessThan(html.indexOf("Publish preview</span> failed"));
+  expect(html).toContain("Show error details");
+  expect(html).not.toContain("Publish failed");
 });
 
 test("user keeps a historical child card without a link after its Bot is deleted", async () => {

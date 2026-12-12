@@ -396,21 +396,32 @@ test("the transcript shows compact command summaries and keeps full output in th
   await completed.press("Enter");
   await expect(completed).toHaveAttribute("aria-expanded", "false");
 
+  const failGate = await mkdtemp(join(tmpdir(), "dex-trace-fail-"));
   const reason = `synthetic tool failure reason ${"diagnostic".repeat(18)}`;
-  await messages.fill(`printf '\\n  \\n%s\\n%s' '${reason}' 'end-of-failure-output' >&2; exit 23`);
-  await screen.getByRole("button", "Send message").tap();
-  const failed = screen.getByRole("button", /^Failed to run .*synthetic tool failure reason/);
-  await expect(failed).toHaveAttribute("aria-expanded", "true");
+
+  try {
+    await messages.fill(
+      `deadline=$((SECONDS+30)); while test -d '${failGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done; printf '%s\\n%s' '${reason}' 'end-of-failure-output' >&2; exit 23`,
+    );
+    await screen.getByRole("button", "Send message").tap();
+    const runningFailure = screen.getByRole("button", /^Running .*dex-trace-fail/);
+    await expect(runningFailure).toHaveAttribute("aria-expanded", "false");
+    await runningFailure.press("Enter");
+    await runningFailure.press("Enter");
+  } finally {
+    await rm(failGate, { recursive: true, force: true });
+  }
+
+  const failed = screen.getByRole("button", /^Failed to run .*dex-trace-fail/);
+  await expect(failed).toHaveAttribute("aria-expanded", "false");
   const diagnostic = browser.locator("[data-tool] pre").filter({ hasText: "end-of-failure-output" });
 
-  await expect(diagnostic).toBeVisible();
-  await failed.press("Enter");
-  await expect(failed).toHaveAttribute("aria-expanded", "false");
-  await expect(failed).toContainText("synthetic tool failure reason");
   await expect(diagnostic).toHaveCount(0);
   await failed.press("Enter");
   await expect(diagnostic).toBeVisible();
   await failed.press("Enter");
+  await expect(failed).toHaveAttribute("aria-expanded", "false");
+  await expect(diagnostic).toHaveCount(0);
 
   const stopGate = await mkdtemp(join(tmpdir(), "dex-trace-abort-"));
 

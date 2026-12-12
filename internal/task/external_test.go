@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,9 +60,9 @@ func TestUserExternalLeaseAndResume(t *testing.T) {
 	if _, err := svc.ExternalFinish(ctx, resumed.TaskToken, "failed", "could not build"); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := q.GetUnadmittedTaskWake(ctx, 1)
-	if err != nil || pending.Content != `{"highWaterEntryId":5,"items":[{"taskKey":"T-1","reason":"execution_stale"},{"taskKey":"T-1","reason":"execution_failed"}]}` {
-		t.Fatalf("coalesced Main wake: %s %v", pending.Content, err)
+	pending, err := q.GetUnadmittedTaskWake(ctx, task.ResponsibleSessionID.Int64)
+	if err != nil || !strings.Contains(pending.Content, `"reason":"execution_stale","causeId":"external:`) || !strings.Contains(pending.Content, `"reason":"execution_failed","causeId":"external:`) {
+		t.Fatalf("coalesced external terminal decisions: %s %v", pending.Content, err)
 	}
 }
 
@@ -87,7 +88,7 @@ func TestUserResumesManagedExternalRunOnlyOnItsOriginalEnrollment(t *testing.T) 
 	enroll()
 	p := tasksvc.ExternalParams{Harness: "custom", RunnerID: "runner", WorkspacePath: "/project", ExternalSessionID: "harness-session", DispatchID: "dispatch-first"}
 	call := func(taskID, executionID string, p tasksvc.ExternalParams) (tasksvc.ExternalIssue, error) {
-		return svc.DispatchExternalExecution(ctx, tasksvc.Bot("assignee"), tasksvc.OriginUser, taskID, executionID, p)
+		return svc.DispatchExternalExecution(ctx, tasksvc.Owner, tasksvc.OriginUser, taskID, executionID, p)
 	}
 	first, err := call(task.ID, "", p)
 	if err != nil {

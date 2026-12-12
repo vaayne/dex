@@ -15,8 +15,6 @@ export type ThreadCall = {
   bot?: { id: string; name: string };
   thread?: ThreadRef;
   status: ToolItem["status"];
-  /** What the failed call returned. */
-  error?: string;
 };
 
 const creates = ["session_new", "session_fork"];
@@ -51,7 +49,6 @@ export function threadCall(tool: ToolItem): ThreadCall | undefined {
     bot: botId ? { id: botId, name: done.bot || botId } : undefined,
     thread: sessionId ? { sessionId, botId: botId || undefined } : undefined,
     status: tool.status,
-    error: tool.status === "error" ? tool.output : undefined,
   };
 }
 

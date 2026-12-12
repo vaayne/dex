@@ -30,7 +30,8 @@ SELECT EXISTS (SELECT 1 FROM task_entries
 -- name: ListTaskSessions :many
 SELECT c.id AS session_id, s.bot_id AS bot_id, a.name AS bot_name, c.title, s.is_primary, s.started_at AS linked_at, s.state, s.ended_at
 FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = s.bot_id
-WHERE s.task_id = ? ORDER BY s.is_primary DESC, s.started_at, c.id;
+WHERE s.task_id = @task_id AND (NOT CAST(@primary_only AS BOOLEAN) OR s.is_primary = 1)
+ORDER BY s.is_primary DESC, s.started_at, c.id;
 
 -- name: LinkTaskSession :one
 -- Keep the original timestamp and child turn on replay. The first link becomes primary.

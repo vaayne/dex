@@ -28,6 +28,12 @@ func (s *Service) cancelSession(ctx context.Context, botID string, id int64, com
 	if _, err := s.Get(ctx, botID, id); err != nil {
 		return err
 	}
+	if command == nil && s.tasks != nil {
+		if handled, err := s.tasks.StopDeliverySession(ctx, botID, id); handled || err != nil {
+			return err
+		}
+	}
+
 	unlock, err := s.lockSession(ctx, id)
 	if err != nil {
 		return err

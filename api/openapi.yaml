@@ -3324,6 +3324,7 @@ components:
         }
         revision: { type: string }
         afterAt: { type: integer, format: int64 }
+        deadlineAt: { type: integer, format: int64 }
         resolved: { type: boolean }
         closed: {
           type: boolean,
@@ -3331,7 +3332,7 @@ components:
         }
         alert:
           type: boolean
-          description: Main gets a Task alert when the wait resolves.
+          description: The responsible Session receives a decision when the wait resolves.
     TaskStatus: {
       type: string,
       enum: [backlog, ready, in_progress, in_review, done, cancelled],
@@ -3345,9 +3346,28 @@ components:
           type: array,
           items: { $ref: "#/components/schemas/TaskSummary" },
         }
-    TaskHandoff:
+    TaskWorkState:
       type: string
-      enum: [active, queued, unattended]
+      enum: [
+        stopped,
+        needs_attention,
+        review,
+        needs_input,
+        waiting,
+        deciding,
+        working,
+        queued,
+      ]
+    TaskWork:
+      type: object
+      required: [decisions, workers, queued, processes, monitors, external]
+      properties:
+        decisions: { type: integer, format: int64 }
+        workers: { type: integer, format: int64 }
+        queued: { type: integer, format: int64 }
+        processes: { type: integer, format: int64 }
+        monitors: { type: integer, format: int64 }
+        external: { type: integer, format: int64 }
     TaskSummary:
       type: object
       required: [
@@ -3381,9 +3401,18 @@ components:
         blockerCount: { type: integer, format: int64 }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
-        handoff:
-          description: Live work state for an in-progress Task. Omitted for other statuses.
-          $ref: "#/components/schemas/TaskHandoff"
+        responsibleSessionId: { type: integer, format: int64 }
+        goal: { type: string }
+        acceptanceCriteria: { type: string }
+        stopped: { type: boolean }
+        lastMilestoneAt: { type: integer, format: int64 }
+        nextCheckAt: { type: integer, format: int64 }
+        attentionReason: { type: string }
+        checkedRevision: { type: string }
+        acceptanceResult: { type: string }
+        noticeState: { type: string }
+        workState: { $ref: "#/components/schemas/TaskWorkState" }
+        work: { $ref: "#/components/schemas/TaskWork" }
         primarySession: { $ref: "#/components/schemas/TaskSession" }
     TaskSession:
       type: object
@@ -3423,10 +3452,12 @@ components:
         assigneeBotId: { type: string }
         reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
         reviewerId: { type: string }
+        acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
     TaskUpdate:
       type: object
       properties:
+        deliveryAction: { type: string, enum: [stop, resume] }
         title: { type: string, minLength: 1, maxLength: 160 }
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
@@ -5963,7 +5994,7 @@ components:
       required: [id, type, state, createdAt]
       properties:
         id: { type: string }
-        type: { type: string, enum: [reminder, check, process] }
+        type: { type: string, enum: [reminder, check, process, event] }
         state:
           type: string
           enum: [

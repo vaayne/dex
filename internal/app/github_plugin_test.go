@@ -204,3 +204,69 @@ func githubPluginDelivery(t *testing.T, d *dex, path, secret, delivery, kind, bo
 		t.Fatalf("%s delivery %s: status %d, want %d", kind, delivery, res.StatusCode, want)
 	}
 }
+
+func TestUserOnlyChangesGitHubTargetFromASignedPullRequestSnapshot(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "echo")
+	source := installGitHubTools(t, d, "synthetic-head-source-token")
+	const secret = "synthetic-head-webhook-signing-fixture"
+	const repo = `"repository":{"id":10,"full_name":"acme/widgets"}`
+	path := pluginSettings + "/github/sources/" + source.Id
+	d.must(t, http.MethodPut, path+"/secrets/webhookSecret", map[string]string{"value": secret}, nil, http.StatusNoContent)
+	d.must(t, http.MethodPut, path, api.PluginSourceSettings{Name: "Widgets", Enabled: true, HoldUnmatched: true,
+		Config: api.PluginConfig{"repository": "acme/widgets"}}, nil, http.StatusOK)
+	const at = "2026-11-21T03:00:0"
+	headA, headB := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	snapshot := func(id, sha, stamp string) {
+		t.Helper()
+		payload := `{"action":"synchronize",` + repo + `,"pull_request":{"number":7,"head":{"sha":"` + sha + `"},"updated_at":"` + stamp + `"}}`
+		githubPluginDelivery(t, d, source.HookPath, secret, id, "pull_request", payload, http.StatusNoContent)
+	}
+	review := func(id, sha, stamp string) {
+		t.Helper()
+		payload := `{"action":"submitted",` + repo + `,"pull_request":{"number":7},"review":{"id":` + id +
+			`,"user":{"login":"octo"},"author_association":"MEMBER","state":"APPROVED","commit_id":"` + sha + `","submitted_at":"` + stamp + `"}}`
+		githubPluginDelivery(t, d, source.HookPath, secret, "review-"+id, "pull_request_review", payload, http.StatusNoContent)
+	}
+	snapshot("head-a", headA, at+"1Z")
+	var held api.ListHeldEvents200JSONResponse
+	d.must(t, http.MethodGet, "/api/events/held", nil, &held)
+	if len(held.Events) != 1 || held.Events[0].EventType != "pull_request.head" {
+		t.Fatal("the signed pull request snapshot was not accepted")
+	}
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Follow the true GitHub head", "status": "in_progress"}, &task, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/events/held/"+held.Events[0].Id+"/attach", map[string]string{"botId": "default", "taskId": task.Id}, nil, http.StatusNoContent)
+	review("502", headA, at+"2Z")
+	conn := controlWriteDB(t, dir)
+	waitQuiet(t, conn)
+	var monitor api.Monitor
+	namespace := "github/" + source.Id
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "monitor_create", map[string]any{
+		"type": "event", "namespace": namespace, "objectType": "pull_request", "objectKey": "7", "eventType": "review.submitted",
+		"revision": headA, "deadlineAt": time.Now().Add(time.Hour).UnixMilli(),
+	}, &monitor)
+	if monitor.State != "fired" {
+		t.Fatalf("prior exact A review did not satisfy its condition: %s", monitor.State)
+	}
+	assertCurrent := func(revision, changeKey string) {
+		t.Helper()
+		if n := count(t, conn, `SELECT count(*) FROM task_waits w JOIN events e ON e.id=w.resolved_by
+			WHERE w.task_id=? AND w.revision=? AND e.change_key=?`, task.Id, revision, changeKey); n != 1 {
+			t.Fatal("the current condition did not retain the expected exact-revision proof")
+		}
+	}
+	// Even B's authorized review is merely evidence until the PR state confirms B.
+	review("503", headB, at+"3Z")
+	assertCurrent(headA, "review:502")
+	snapshot("head-b", headB, at+"4Z")
+	assertCurrent(headB, "review:503")
+	review("504", headA, at+"8Z")
+	snapshot("delayed-head-a", headA, at+"1Z")
+	assertCurrent(headB, "review:503")
+	if n := count(t, conn, `SELECT count(*) FROM events WHERE namespace=? AND head_observed_at>0 AND event_type<>'pull_request.head'`, namespace); n != 0 {
+		t.Fatal("GitHub attached head authority to a completion event")
+	}
+}

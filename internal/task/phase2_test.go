@@ -37,6 +37,12 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 	build := split("Build")
 	verify := split("Verify")
 	publish := split("Publish", build.Task.ID, verify.Task.ID)
+	target := publish.Task.ResponsibleSessionID.Int64
+	start := pendingWake(t, q, target)
+	if _, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: start.ID, Status: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	wakes = nil
 	if publish.BlockerCount != 2 {
 		t.Fatalf("Publish blockers = %d, want 2", publish.BlockerCount)
 	}
@@ -58,7 +64,7 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 			t.Fatalf("Publish has no notice ending in %q: %+v", text, detail.Entries)
 		}
 		if len(reasons) > 0 {
-			wake, err := q.GetUnadmittedTaskWake(ctx, 1)
+			wake, err := q.GetUnadmittedTaskWake(ctx, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +82,7 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 	// When only Build is done, Publish stays blocked; cancellation wakes but does not unblock it.
 	change(build.Task, tasksvc.StatusDone)
 	check(1, "completed")
-	if _, err := q.GetUnadmittedTaskWake(ctx, 1); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := q.GetUnadmittedTaskWake(ctx, target); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("woke Publish with unfinished dependencies: %v", err)
 	}
 	change(verify.Task, tasksvc.StatusCancelled)
@@ -88,8 +94,17 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 	// Then reopening Build wakes Publish again without changing its status.
 	change(build.Task, tasksvc.StatusInProgress)
 	check(1, "reopened", tasksvc.WakeDependencyChanged, tasksvc.WakeGateUnblocked)
-	if !slices.Equal(wakes, []int64{1, 1, 1}) {
-		t.Fatalf("post-commit wake targets = %v, want [1 1 1]", wakes)
+	var downstreamSignals int
+	for _, id := range wakes {
+		if id == 1 {
+			t.Fatal("a dependency change woke Main")
+		}
+		if id == target {
+			downstreamSignals++
+		}
+	}
+	if downstreamSignals != 3 {
+		t.Fatalf("post-commit signals for Publish = %d, want 3: %v", downstreamSignals, wakes)
 	}
 }
 

@@ -246,8 +246,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 		return s.ref(ctx, q, c)
 	}
-	source, err := liveSource(ctx, q, r)
-	if err != nil {
+	if _, err := liveSource(ctx, q, r); err != nil {
 		return Ref{}, err
 	}
 	now := s.now().UnixMilli()
@@ -263,7 +262,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		return Ref{}, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	if err := linkTaskChild(ctx, q, ledger, source.ID, child.ID, now); err != nil {
+	if err := bindTaskChild(ctx, q, ledger, parent, child, r.SourceRequestID, turn, now); err != nil {
 		return Ref{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -293,6 +292,9 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	default:
 		return Ref{}, fmt.Errorf("%w: mode is queue or steer", errSessionInvalid)
 	}
+	if parent.ScopeRole != "" && whenBusy == "steer" {
+		return Ref{}, ErrTaskConflict
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -317,6 +319,10 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	if _, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: a.Message, WhenBusy: whenBusy, ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: s.now().UnixMilli()}); err != nil {
 		return Ref{}, err
 	}
+	ledger := tasksvc.NewLedger(q)
+	if err := bindTaskChild(ctx, q, ledger, parent, child, r.SourceRequestID, turn, s.now().UnixMilli()); err != nil {
+		return Ref{}, err
+	}
 	bot, err := q.GetBot(ctx, child.BotID)
 	if err != nil {
 		return Ref{}, err
@@ -324,6 +330,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	if err := tx.Commit(); err != nil {
 		return Ref{}, err
 	}
+	s.tasks.Notify(ledger)
 	s.activityChanged()
 	s.signal(child.ID)
 	s.signal(parent.ID)
@@ -350,6 +357,9 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 		}
 		return s.ref(ctx, s.q, c)
 	}
+	if child.ScopeRole != "" && (parent.ScopeRole == "" || child.ScopeTaskID != parent.ScopeTaskID || child.ScopeGeneration != parent.ScopeGeneration) {
+		return Ref{}, ErrTaskConflict
+	}
 	if a.RunnerID != "" {
 		if err := checkRunner(ctx, s.q, a.RunnerID); err != nil {
 			return Ref{}, err
@@ -370,7 +380,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 			return errRepeatedTurn
 		}
 		ledger = tasksvc.NewLedger(q)
-		return linkTaskChild(ctx, q, ledger, r.SourceRequestID, fork.ID, now)
+		return bindTaskChild(ctx, q, ledger, parent, fork, r.SourceRequestID, turn, now)
 	})
 	if errors.Is(err, errRepeatedTurn) {
 		c, ok, err := repeatedTurn(ctx, s.q, turn, parent)

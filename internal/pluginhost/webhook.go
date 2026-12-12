@@ -46,15 +46,16 @@ type webhookEffect struct {
 }
 
 type triggerEvent struct {
-	ID         string         `json:"id"`
-	Type       string         `json:"type"`
-	ChangeKey  string         `json:"changeKey"`
-	Objects    []event.Object `json:"objects"`
-	Revision   string         `json:"revision"`
-	Title      string         `json:"title"`
-	Content    string         `json:"content"`
-	SourceURL  string         `json:"sourceUrl"`
-	OccurredAt string         `json:"occurredAt"`
+	ID             string         `json:"id"`
+	Type           string         `json:"type"`
+	ChangeKey      string         `json:"changeKey"`
+	Objects        []event.Object `json:"objects"`
+	Revision       string         `json:"revision"`
+	Title          string         `json:"title"`
+	Content        string         `json:"content"`
+	SourceURL      string         `json:"sourceUrl"`
+	OccurredAt     string         `json:"occurredAt"`
+	HeadObservedAt string         `json:"headObservedAt"`
 	// Author is upstream data for the Timeline. It grants no right.
 	Author *struct {
 		Login       string `json:"login"`
@@ -308,10 +309,18 @@ func (e triggerEvent) normalize(source sqlc.PluginSource, manifest api.PluginMan
 		login, association = e.Author.Login, e.Author.Association
 	}
 	create, resolve := slices.Contains(may, api.CreateTask), slices.Contains(may, api.ResolveWait)
+	var headAt int64
+	if e.HeadObservedAt != "" {
+		observed, err := time.Parse(time.RFC3339, e.HeadObservedAt)
+		if err != nil || observed.UnixMilli() <= 0 || !resolve || len(e.Objects) != 1 || !validKey(e.Revision) {
+			return event.Event{}, errors.New("a current head needs resolveWait, one object, a revision, and an upstream observation time")
+		}
+		headAt = observed.UnixMilli()
+	}
 	return event.Event{
 		Namespace: source.PluginName + "/" + source.ID, ReceiptKey: e.ID, ChangeKey: e.ChangeKey, Type: e.Type, Objects: e.Objects,
 		Revision: e.Revision, Title: cmp.Or(strings.TrimSpace(e.Title), e.Type), Content: e.Content, SourceURL: e.SourceURL,
-		OccurredAt: at.UnixMilli(), AuthorLogin: login, AuthorAssociation: association, TaskBotID: source.TaskBotID,
+		OccurredAt: at.UnixMilli(), HeadObservedAt: headAt, AuthorLogin: login, AuthorAssociation: association, TaskBotID: source.TaskBotID,
 		CreateTask: create && source.TaskBotID != "", ResolveWait: resolve,
 		// A record-only Event never goes to Board.
 		HoldUnmatched: (create || resolve) && source.HoldUnmatched != 0, HoldConflicts: create || resolve,

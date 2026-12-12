@@ -51,10 +51,13 @@ each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
 The shared transcript shows native and CLI actions, thoughts, and child cards
-in order. In the running tail, consecutive actions of the same type share a
-bundle. Reads and searches share one type. After a run ends, two or more
-steps fold into one summary. Empty thoughts show only at the running tail.
-Open a step to load its full data. A failed run opens to its first diagnostic.
+in order. A contiguous trace uses a compact summary for multiple steps even
+while running. The summary keeps activity and failure status visible. Groups
+and individual steps start closed, including failures; open a step to load
+its full data. The active thought may show a Thinking label without text.
+Keep manual disclosure choices through streamed updates and completion.
+Historical turn folds keep the final answer and any Owner interaction outside
+step disclosures.
 Main can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. All writable Sessions share the composer settings popover.
 The Runner row uses `runnerEditable`, not transcript content. The project
@@ -72,7 +75,9 @@ Shell opens one control stream with `src/lib/change-stream.ts`. Topics
 invalidate Bot, Session, Board, Automation, and Artifact queries. Each
 connection refreshes all covered queries. Task edits keep
 the revision from edit start; a conflict asks the Owner to load current
-values. Approval uses the current review sequence.
+values. Approval uses the current review sequence. Board sends Task messages
+to `responsibleSessionId`, never to Main. Stop and resume are explicit Task
+actions. Notes do not start work.
 
 Settings → Plugins manages JS packages and their Sources through
 `/api/settings/plugins`. The old `/settings/integrations` link opens it. Automation history and

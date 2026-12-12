@@ -20,7 +20,7 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +31,7 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 	object := tasksvc.Object{Type: "proposal", Key: "1"}
 	unrelated := tasksvc.Object{Type: "proposal", Key: "2"}
 	const namespace = "test/account"
+	*woken = nil // Ignore the initial delivery decision.
 	if err := tasks.LinkObject(ctx, "default", task.ID, namespace, object); err != nil {
 		t.Fatal(err)
 	}
@@ -68,12 +69,12 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 		}
 	}
 	if len(*woken) != 0 {
-		t.Fatalf("a replay woke Main: %v", *woken)
+		t.Fatalf("a replay woke delivery: %v", *woken)
 	}
 	var alertID, content string
 	err = conn.QueryRowContext(ctx, `SELECT id, content FROM submissions WHERE kind = 'task_wake' AND status = 'pending'`).Scan(&alertID, &content)
 	if err != nil || strings.Contains(content, "New review") || !strings.Contains(content, `"reason":"gate_unblocked"`) {
-		t.Fatalf("Main must have a pointer-only wake: %q, %v", content, err)
+		t.Fatalf("the responsible Session must have a pointer-only decision: %q, %v", content, err)
 	}
 	if linked, err := sqlc.New(conn).TaskForInput(ctx, alertID); err != nil || linked != task.ID {
 		t.Fatalf("the wake must belong to the Task: %q, %v", linked, err)
@@ -104,7 +105,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	waits := map[tasksvc.Object]bool{quiet: false, loud: true, closed: true}
 	taskIDs := map[tasksvc.Object]string{}
 	for object, alert := range waits {
-		task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: object.Key})
+		task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: object.Key, Status: tasksvc.StatusInProgress})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,6 +117,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	if _, err := tasks.UpdateTask(ctx, taskIDs[closed], tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)}); err != nil {
 		t.Fatal(err)
 	}
+	*woken = nil // Ignore initial delivery and cancellation signals.
 	review := func(key string, object tasksvc.Object, recordOnly bool) event.Receipt {
 		t.Helper()
 		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Content: "Approve", OccurredAt: 10, ResolveWait: !recordOnly})
@@ -143,7 +145,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 		t.Fatalf("Main was woken: %v", *woken)
 	}
 	var alerts int
-	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM submissions").Scan(&alerts); err != nil || alerts != 0 {
+	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM submissions WHERE instr(content, 'gate_unblocked') > 0").Scan(&alerts); err != nil || alerts != 0 {
 		t.Fatalf("expected no alerts, got %d, %v", alerts, err)
 	}
 	// The alert wait still alerts once a trusted review arrives.

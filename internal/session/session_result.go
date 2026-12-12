@@ -10,6 +10,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // sessionResult is the body of a result that a child session sends to its parent.
@@ -51,6 +52,10 @@ func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, turn string, 
 	if err != nil {
 		return 0, err
 	}
+	parent, scoped, err := scopedResultTarget(ctx, q, link.ChildID, link.ParentID.Int64, turn)
+	if err != nil || parent == 0 {
+		return 0, err
+	}
 	outcome, send := resultOutcome(event)
 	if !send {
 		return 0, nil
@@ -75,5 +80,41 @@ func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, turn string, 
 	if err != nil || created == 0 {
 		return 0, err
 	}
-	return link.ParentID.Int64, nil
+	if scoped {
+		if err := tasksvc.BindInput(ctx, q, "result:"+turn); err != nil {
+			return 0, err
+		}
+	}
+	return parent, nil
+}
+
+// scopedResultTarget checks both ends of the direct-parent link. The old turn
+// may have settled, but it must still belong to the current generation.
+func scopedResultTarget(ctx context.Context, q *sqlc.Queries, childID, parentID int64, turn string) (int64, bool, error) {
+	parent, err := q.GetSession(ctx, parentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	child, err := q.GetSession(ctx, childID)
+	if err != nil {
+		return 0, false, err
+	}
+	if child.ScopeRole == "" && parent.ScopeRole == "" {
+		return parent.ID, false, nil
+	}
+	t, err := q.TaskForScopedReceipt(ctx, turn)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if parent.ScopeTaskID.String != t.ID || parent.ScopeGeneration != t.Generation ||
+		(parent.ScopeRole != tasksvc.RoleWorker && (parent.ScopeRole != tasksvc.RoleDelivery || parent.ID != t.ResponsibleSessionID.Int64)) {
+		return 0, false, nil
+	}
+	return parent.ID, true, nil
 }

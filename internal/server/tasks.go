@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -34,11 +35,16 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		ReviewerKind: stringValue(b.ReviewerKind), ReviewerID: deref(b.ReviewerId),
+		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {
 		return nil, taskError(err)
 	}
-	return api.CreateTask201JSONResponse(taskSummary(tasksvc.Summary{Task: row, Handoff: tasksvc.Attention{}.Handoff(row.Status)})), nil
+	summary := tasksvc.Summary{Task: row, Goal: strings.TrimSpace(deref(b.Note))}
+	if row.ResponsibleSessionID.Valid {
+		summary.Work.Queued = 1
+	}
+	return api.CreateTask201JSONResponse(taskSummary(summary)), nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {
@@ -47,7 +53,9 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		return nil, err
 	}
 	summary := tasksvc.NewSummary(detail.Task, len(detail.Blockers), detail.Sessions)
-	summary.Handoff = detail.Handoff
+	summary.Goal = detail.Goal
+	summary.Work = detail.Work
+	summary.NoticeState = detail.NoticeState
 	out := api.GetTask200JSONResponse{
 		Task:      taskSummary(summary),
 		Entries:   make([]api.TaskEntry, len(detail.Entries)),
@@ -101,6 +109,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
 		ReviewerKind: (*string)(b.ReviewerKind), ReviewerID: b.ReviewerId, Revision: rev,
+		DeliveryAction: stringValue(b.DeliveryAction),
 	})
 	if err != nil {
 		return nil, taskError(err)
@@ -200,8 +209,21 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		ReviewSeq: t.ReviewSeq, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blocked: row.BlockerCount > 0, BlockerCount: int64(row.BlockerCount),
 	}
-	if row.Handoff != "" {
-		out.Handoff = new(api.TaskHandoff(row.Handoff))
+	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)
+	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
+	out.LastMilestoneAt = nonzero(t.LastMilestoneAt)
+	out.Goal, out.AcceptanceCriteria = new(row.Goal), new(t.AcceptanceCriteria)
+	out.Stopped, out.AttentionReason = new(t.Stopped != 0), new(t.AttentionReason)
+	out.CheckedRevision, out.AcceptanceResult = new(t.CheckedRevision), new(t.AcceptanceResult)
+
+	if row.NoticeState != "" {
+		out.NoticeState = new(row.NoticeState)
+	}
+
+	if state := row.Work.State(t); state != "" {
+		out.WorkState = new(api.TaskWorkState(state))
+		out.Work = &api.TaskWork{Decisions: row.Work.Decisions, Workers: row.Work.Workers, Queued: row.Work.Queued,
+			Processes: row.Work.Processes, Monitors: row.Work.Monitors, External: row.Work.External}
 	}
 	if row.PrimarySession != nil {
 		out.PrimarySession = new(taskSession(*row.PrimarySession))
@@ -268,7 +290,11 @@ func taskLinks(detail tasksvc.Detail) []api.TaskLink {
 	waits := make(map[key][]api.TaskWait)
 	for _, w := range detail.Waits {
 		k := key{w.Namespace, w.ObjectType, w.ObjectKey}
-		waits[k] = append(waits[k], api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: w.AfterAt, Resolved: w.ResolvedBy.Valid, Closed: new(w.ClosedAt.Valid), Alert: w.Alert == 1})
+		wait := api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: max(0, w.AfterAt), Resolved: w.ResolvedBy.Valid, Closed: new(w.ClosedAt.Valid), Alert: w.Alert == 1}
+		if w.DeadlineAt.Valid {
+			wait.DeadlineAt = new(w.DeadlineAt.Int64)
+		}
+		waits[k] = append(waits[k], wait)
 	}
 	links := make([]api.TaskLink, 0, len(detail.Objects))
 	for _, o := range detail.Objects {

@@ -193,13 +193,14 @@ export type TaskWait = {
     event: string;
     revision: string;
     afterAt: number;
+    deadlineAt?: number;
     resolved: boolean;
     /**
      * Dex closed the wait without an Event.
      */
     closed?: boolean;
     /**
-     * Main gets a Task alert when the wait resolves.
+     * The responsible Session receives a decision when the wait resolves.
      */
     alert: boolean;
 };
@@ -212,7 +213,16 @@ export type TaskList = {
     tasks: Array<TaskSummary>;
 };
 
-export type TaskHandoff = 'active' | 'queued' | 'unattended';
+export type TaskWorkState = 'stopped' | 'needs_attention' | 'review' | 'needs_input' | 'waiting' | 'deciding' | 'working' | 'queued';
+
+export type TaskWork = {
+    decisions: number;
+    workers: number;
+    queued: number;
+    processes: number;
+    monitors: number;
+    external: number;
+};
 
 export type TaskSummary = {
     id: string;
@@ -229,7 +239,18 @@ export type TaskSummary = {
     blockerCount: number;
     createdAt: number;
     updatedAt: number;
-    handoff?: TaskHandoff;
+    responsibleSessionId?: number;
+    goal?: string;
+    acceptanceCriteria?: string;
+    stopped?: boolean;
+    lastMilestoneAt?: number;
+    nextCheckAt?: number;
+    attentionReason?: string;
+    checkedRevision?: string;
+    acceptanceResult?: string;
+    noticeState?: string;
+    workState?: TaskWorkState;
+    work?: TaskWork;
     primarySession?: TaskSession;
 };
 
@@ -250,10 +271,12 @@ export type TaskCreate = {
     assigneeBotId: string;
     reviewerKind?: TaskReviewerKind;
     reviewerId?: string;
+    acceptanceCriteria?: string;
     note?: string;
 };
 
 export type TaskUpdate = {
+    deliveryAction?: 'stop' | 'resume';
     title?: string;
     status?: TaskStatus;
     assigneeBotId?: string;
@@ -2207,7 +2230,7 @@ export type MonitorCommand = {
 
 export type Monitor = {
     id: string;
-    type: 'reminder' | 'check' | 'process';
+    type: 'reminder' | 'check' | 'process' | 'event';
     state: 'scheduled' | 'fired' | 'cancelled' | 'expired' | 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
     createdAt: number;
     endedAt?: number;

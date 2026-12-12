@@ -157,6 +157,12 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}
+	if conv.ScopeRole != "" {
+		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
+			return QuestionInfo{}, 0, errors.Join(ErrTaskConflict, err)
+		}
+	}
+
 	if action != nil {
 		if err := action.allowed(ctx, q, r, source.Kind == "message" && s.ownerOrigin(source.Origin)); err != nil {
 			return QuestionInfo{}, 0, err

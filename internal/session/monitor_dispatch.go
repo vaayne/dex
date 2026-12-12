@@ -46,6 +46,19 @@ type monitorResult struct {
 	err      error
 }
 
+type runningCheck struct {
+	sessionID       int64
+	cancelIfStopped func()
+}
+
+// A post-commit signal cancels only the exact check on the old Session. If
+// Stop commits before registration, the launch verifier observes the fence.
+func (s *Service) cancelStoppedCheck(sessionID int64) {
+	if check := s.runningCheck.Load(); check != nil && check.sessionID == sessionID {
+		check.cancelIfStopped()
+	}
+}
+
 func (s *Service) fireMonitor(ctx context.Context, id string) error {
 	scheduled, err := s.q.GetMonitor(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -100,7 +113,31 @@ func (s *Service) fireMonitor(ctx context.Context, id string) error {
 		_, err = monitorTarget(ctx, s.q, current)
 		return err
 	}
-	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, target.Cwd, row.CheckCommand, env, row.CheckVault == 1, verify)
+	cwd := target.Cwd
+	var binding engine.MonitorBinding
+	if target.ScopeRole != "" {
+		claim, err := s.q.TaskApprovalForCall(ctx, row.OperationKey)
+		if err != nil {
+			return s.finishMonitor(ctx, row, monitorResult{err: errMonitorTarget})
+		}
+		approval, err := approvalOf(claim)
+		if err != nil || approval.Scope == nil {
+			return s.finishMonitor(ctx, row, monitorResult{err: errMonitorTarget})
+		}
+		cwd = approval.Scope.Project
+		binding = engine.MonitorBinding{RunnerID: approval.Scope.Runner, Workspace: approval.Scope.Workspace}
+		if approval.Scope.Enrollment != "" {
+			checkCtx = runner.RequireEnrollment(checkCtx, approval.Scope.Enrollment)
+		}
+	}
+	s.runningCheck.Store(&runningCheck{sessionID: row.SessionID, cancelIfStopped: func() {
+		current, err := s.q.GetMonitor(checkCtx, row.ID)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && current.State == "cancelled" {
+			cancel()
+		}
+	}})
+	defer s.runningCheck.Store(nil)
+	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.CheckCommand, env, row.CheckVault == 1, binding, verify)
 
 	if ctx.Err() != nil {
 		// Leave the durable claim for startup to settle as interrupted. Never replay an
@@ -236,16 +273,36 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			}
 		}
 	}
-	if content != "" {
-		params.FireSubmissionID = sql.NullString{String: fmt.Sprintf("monitor:%s:%d", row.ID, params.NewRuns), Valid: true}
-		if _, err := q.CreateMonitorSubmission(ctx, sqlc.CreateMonitorSubmissionParams{ID: params.FireSubmissionID.String, MonitorID: row.ID, Content: content, CreatedAt: now.UnixMilli()}); err != nil {
-			return err
-		}
-	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, params, recheck && content == "" && params.State != "scheduled")
+	conv, err := q.GetSession(ctx, row.SessionID)
 	if err != nil {
 		return err
 	}
+	scoped := conv.ScopeRole != ""
+	if content != "" || scoped && recheck && params.State != "scheduled" {
+		params.FireSubmissionID = sql.NullString{String: fmt.Sprintf("monitor:%s:%d", row.ID, params.NewRuns), Valid: true}
+		if !scoped {
+			if _, err := q.CreateMonitorSubmission(ctx, sqlc.CreateMonitorSubmissionParams{ID: params.FireSubmissionID.String, MonitorID: row.ID, Content: content, CreatedAt: now.UnixMilli()}); err != nil {
+				return err
+			}
+		}
+	}
+	ledger, err := s.finishMonitorIn(ctx, q, row, params, recheck && content == "" && params.State != "scheduled" && !scoped)
+	if err != nil {
+		return err
+	}
+	if scoped && params.FireSubmissionID.Valid {
+		ledger = tasksvc.NewLedger(q)
+		if content == "" {
+			content = params.Outcome + "\nOriginal prompt: " + row.Prompt
+		}
+		data := []rune(content)
+		if _, err := ledger.QueueTerminal(ctx, row.SourceSubmissionID, tasksvc.WakeItem{
+			Reason: tasksvc.WakeMonitorEnded, CauseID: params.FireSubmissionID.String, Output: string(data[:min(len(data), 4096)]),
+		}, now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -254,7 +311,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 		s.activityChanged()
 	}
 	s.signal(row.SessionID)
-	if content != "" {
+	if params.FireSubmissionID.Valid {
 		s.Wake()
 	}
 	return nil
@@ -268,7 +325,7 @@ func (s *Service) finishMonitorIn(ctx context.Context, q *sqlc.Queries, row sqlc
 		return nil, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	if err := ledger.NudgeUnattended(ctx, params.UpdatedAt, s.ownerOrigin, row.SessionID, row.SourceSubmissionID, row.RootRequestID); err != nil {
+	if err := ledger.ReconcileReceipt(ctx, row.SourceSubmissionID, params.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return ledger, nil

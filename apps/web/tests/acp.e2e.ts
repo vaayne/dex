@@ -340,15 +340,21 @@ test("the owner changes CLI models and switches to an API model in one session",
     await send.tap();
     const running = screen.getByRole("button", /^Reading notes\.txt$/);
     await expect(running).toHaveAttribute("aria-expanded", "false");
+    await running.press("Enter");
     await expect(
       screen.getByText("ACP created the session: model-a, low, auto", { exact: true }),
     ).toBeVisible();
-    const liveCommands = screen.getByRole("button", "Running 2 commands", { exact: true });
+    const liveCommands = screen.getByRole("button", "Running 4 commands", { exact: true });
     const secondCommand = screen.getByRole("button", /^Running printf second-live$/);
     await expect(liveCommands).toHaveAttribute("aria-expanded", "false");
     await expect(secondCommand).toHaveCount(0);
     await liveCommands.press("Enter");
-    await expect(secondCommand).toBeVisible();
+    await expect(secondCommand).toHaveAttribute("aria-expanded", "false");
+    const thirdCommand = screen.getByRole("button", /^Running printf third-live$/);
+    await thirdCommand.press("Enter");
+    await screen.getByRole("button", /^Running printf fourth-live$/).press("Enter");
+    await secondCommand.press("Enter");
+    await secondCommand.press("Enter");
 
     const steer = screen.getByRole("textbox", "Add to this run…");
     await steer.fill("steered follow-up");
@@ -356,14 +362,25 @@ test("the owner changes CLI models and switches to an API model in one session",
     await steer.press("Enter");
     await expect(screen.getByText("Received: steered follow-up", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    await expect(screen.getByRole("button", "Ran 2 commands", { exact: true })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    await expect(screen.getByRole("button", /^Ran printf second-live$/)).toHaveCount(0);
+    const finishedCommands = screen.getByRole("button", "Ran 4 commands · 3 failed", { exact: true });
+    await expect(finishedCommands).toHaveAttribute("aria-expanded", "true");
+    const firstFailed = screen.getByRole("button", /^Failed to run printf first-live$/);
+    const secondFailed = screen.getByRole("button", /^Failed to run printf second-live$/);
+    await expect(firstFailed).toHaveAttribute("aria-expanded", "false");
+    await expect(secondFailed).toHaveAttribute("aria-expanded", "false");
+    await expect(screen.getByText(/private diagnostic/)).toHaveCount(0);
+    await expect(screen.getByText("Third command output", { exact: true })).toBeVisible();
+    await expect(screen.getByText("Manually opened diagnostic", { exact: true })).toBeVisible();
+    await secondFailed.press("Enter");
+    await expect(screen.getByText("Live failure: private diagnostic", { exact: true })).toBeVisible();
+    await finishedCommands.press("Enter");
+    await expect(secondFailed).toHaveCount(0);
+    await finishedCommands.press("Enter");
+    await expect(secondFailed).toHaveAttribute("aria-expanded", "true");
+    await secondFailed.press("Enter");
+    await finishedCommands.press("Enter");
     const notes = screen.getByRole("button", /^Read notes\.txt$/);
-    await expect(notes).toHaveAttribute("aria-expanded", "false");
-    await notes.press("Enter");
+    await expect(notes).toHaveAttribute("aria-expanded", "true");
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
     await notes.press("Enter");
 
@@ -427,11 +444,20 @@ test("the owner changes CLI models and switches to an API model in one session",
 
     await composer.fill("reject this input");
     await send.tap();
-    await expect(
-      screen.getByText("The CLI rejected the ACP prompt. The prompt was not inserted. (Not inserted)", {
-        exact: true,
-      }),
-    ).toBeVisible();
+    const failure = screen.getByRole("alert").filter({ hasText: "The bot could not finish" });
+    const details = failure.getByRole("button", "Show error details");
+
+    const rejectionReason = failure.getByText(
+      "The CLI rejected the ACP prompt. The prompt was not inserted. (Not inserted)",
+      { exact: true },
+    );
+
+    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(rejectionReason).toHaveCount(0);
+    await details.press("Enter");
+    await expect(rejectionReason).toBeVisible();
+    await failure.getByRole("button", "Hide error details").press("Enter");
+    await expect(rejectionReason).toHaveCount(0);
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
     await expect(screen.getByRole("button", "Retry", { exact: true })).toHaveCount(0);
     const sends: MessageInput[] = [];
@@ -508,7 +534,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("combobox", "Search models").press("Escape");
     await expect(browser).toHaveURL(url);
 
-    // The completed run folds to one summary and opens to its first failure.
+    // Opening a finished summary does not open the failing step.
     await browser.setViewport({ width: 390, height: 844 });
 
     const summary = screen.getByRole(
@@ -518,17 +544,20 @@ test("the owner changes CLI models and switches to an API model in one session",
     );
 
     const fetch = screen.getByRole("button", /^Failed to fetch 0+/);
-    await expect(summary).toHaveAttribute("aria-expanded", "true");
-    await expect(fetch).toHaveAttribute("aria-expanded", "true");
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+    await expect(fetch).toHaveCount(0);
 
     const diagnostic = screen.getByText("cat: synthetic-notes.txt: No such file or directory", {
       exact: true,
     });
 
+    await expect(diagnostic).toHaveCount(0);
+    await summary.press("Space");
+    await expect(fetch).toHaveAttribute("aria-expanded", "false");
+    await expect(diagnostic).toHaveCount(0);
+    await fetch.press("Enter");
     await expect(diagnostic).toBeVisible();
     await summary.press("Space");
-    await expect(summary).toHaveAttribute("aria-expanded", "false");
-    await expect(fetch).toHaveCount(0);
     await expect(diagnostic).toHaveCount(0);
     await summary.press("Enter");
     await expect(diagnostic).toBeVisible();

@@ -190,6 +190,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		bots         *channelRegistry
 	)
 	bg := background.New(conn, time.Now, cfg.Background, func(id int64) { sessions.WakeSession(id) })
+	bg.ConfigureScopedCompletion(session.FinishTaskProcess)
 	// A previous run owned the processes of running commands. This must precede any new command.
 	if err := bg.Recover(ctx); err != nil {
 		cancel()
@@ -198,6 +199,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	changes := new(change.Broker)
 	tasks := tasksvc.New(conn, func(id int64) { sessions.WakeSession(id) })
+	tasks.SetOnPeer(func(peer string) {
+		if bots != nil {
+			bots.Notify(peer)
+		}
+	})
 	events := event.New(conn, tasks)
 	events.Changes = changes
 	if err := tasks.ExtendActiveLeasesOnStartup(ctx, time.Now(), tasksvc.ExternalLeaseTTL); err != nil {
@@ -315,7 +321,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 						session.Extension(id, rt.AcpTools, sessionHandlers), session.ReadExtension(id, rt.AcpTools, sessionHandlers),
 						session.MonitorExtension(rt, session.MonitorTools{
 							StartProcess: sessions.ToolProcessStart,
-							Set:          sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
+							Set:          sessions.ToolMonitorSet, Event: sessions.ToolMonitorEvent, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
 						}),
 					},
 					"memory": {session.WorkLoopExtension(rt.AcpTools)},
@@ -436,6 +442,17 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := sessions.RecoverSessions(ctx); err != nil {
 		return nil, err
 	}
+	if err := tasks.ReconcileDue(ctx, time.Now()); err != nil {
+		return nil, err
+	}
+	if err := jobs.Every("task-due-checks", time.Minute, func(ctx context.Context) {
+		if err := tasks.ReconcileDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Warn("check Task delivery", "err", err)
+		}
+	}); err != nil {
+		return nil, err
+	}
+
 	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
 		return nil, err

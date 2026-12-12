@@ -1,9 +1,11 @@
 package event_test
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
+	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/task"
 )
 
@@ -39,4 +41,23 @@ func TestUserGetsOnlyTheGrantedEventEffects(t *testing.T) {
 		t.Fatalf("resolve-only event on a linked object: %+v, %v", got, err)
 	}
 	assertRowCount(ctx, t, conn, "tasks", 1)
+}
+
+func TestUserCannotApplyHeadEvidenceWithoutOneAuthorizedObject(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, _, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+	entry := batchEvent("snapshot")
+	entry.Revision, entry.HeadObservedAt = "head", entry.OccurredAt
+	entry.ResolveWait = false
+	if _, err := store.Accept(ctx, entry); !errors.Is(err, event.ErrInvalid) {
+		t.Fatalf("record-only input supplied authority for the head: %v", err)
+	}
+	entry.ResolveWait = true
+	entry.Objects = append(entry.Objects, event.Object{Type: "issue", Key: "another"})
+	if _, err := store.Accept(ctx, entry); !errors.Is(err, event.ErrInvalid) {
+		t.Fatalf("multi-object input supplied authority for the head: %v", err)
+	}
+	assertRowCount(ctx, t, conn, "events", 0)
+	assertRowCount(ctx, t, conn, "event_receipts", 0)
 }

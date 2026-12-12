@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -17,6 +18,7 @@ type Ledger struct {
 	q            *sqlc.Queries
 	entryIDs     []int64
 	wakeSessions []int64
+	noticePeers  []string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -37,7 +39,7 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 	entry.ActorBotID = actor.botID
 	entry.ActorExecutionID = actor.executionID
 	switch actor.kind {
-	case ActorBot, ActorExternalAgent:
+	case ActorBot, ActorExternalAgent, ActorSystem:
 		entry.Trust = TrustAgent
 	case ActorExternal:
 		entry.Trust = TrustExternal
@@ -61,12 +63,13 @@ func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry 
 }
 
 type CreateTaskParams struct {
-	AssigneeBotID string
-	Title         string
-	Note          string
-	Status        string
-	ReviewerKind  string
-	ReviewerID    string
+	AssigneeBotID      string
+	Title              string
+	AcceptanceCriteria string
+	Note               string
+	Status             string
+	ReviewerKind       string
+	ReviewerID         string
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, origin Origin, p CreateTaskParams, now int64) (sqlc.Task, error) {
@@ -115,10 +118,32 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	entry := sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), CreatedAt: now}
 	if p.Note != "" {
-		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, "{}"
+		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, `{"brief":true}`
 	}
-	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
-	return updated, err
+	updated, initial, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
+	if err != nil {
+		return updated, err
+	}
+	criteria := p.AcceptanceCriteria
+	if criteria != "" {
+		criteria, err = Content(criteria)
+		if err != nil {
+			return updated, err
+		}
+	}
+	grant := ""
+	if actor == Owner {
+		grant = "entry:" + strconv.FormatInt(initial.ID, 10)
+	} else if parent.ID == "" && actor.sourceID != "" {
+		grant = "submission:" + actor.sourceID
+	}
+	updated, err = l.q.SetTaskBrief(ctx, sqlc.SetTaskBriefParams{
+		ID: task.ID, AcceptanceCriteria: criteria, OwnerGrantRef: grant, At: now,
+	})
+	if err != nil {
+		return updated, err
+	}
+	return l.startDelivery(ctx, updated, now)
 }
 
 func validReviewer(kind, id string) bool {
@@ -176,6 +201,9 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 	}
 	updated, _, err := l.append(ctx, actor, task, status, task.Title, reviewSeq,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
+	if err == nil && (status == StatusDone || status == StatusInReview) {
+		err = l.clearProgress(ctx, task)
+	}
 	if err == nil {
 		err = l.notifyDependents(ctx, task, updated, now)
 	}
@@ -200,7 +228,7 @@ func (l *Ledger) RecordAssociation(ctx context.Context, actor Actor, task sqlc.T
 	return err
 }
 
-// RecordOwnerMessage retains the exact text of a Main submission in the timeline.
+// RecordOwnerMessage retains the exact text of an Owner submission in the timeline.
 func (l *Ledger) RecordOwnerMessage(ctx context.Context, task sqlc.Task, content string, now int64) error {
 	if content == "" {
 		return l.RecordAssociation(ctx, Owner, task, "Input linked to Task", now)
@@ -227,7 +255,7 @@ func (l *Ledger) LinkSession(ctx context.Context, actor Actor, task sqlc.Task, s
 	if err != nil {
 		return err
 	}
-	// A Task can link to a child after its first turn has already settled.
+	// A scoped follow-up replaces the linked Session’s live execution projection.
 	if err := l.q.ProjectTaskChildSession(ctx, sessionID); err != nil {
 		return err
 	}

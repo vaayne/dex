@@ -161,9 +161,10 @@ type Service struct {
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
 	db            *sql.DB
-	monitorFireMu sync.Mutex // one active scheduler batch; SQLite claims survive restart
-	writeMu       sync.Mutex // writer-first control transactions; per bot if throughput matters
-	monitorMu     sync.Mutex // serialize creation to enforce the shared active limit
+	monitorFireMu sync.Mutex                   // one active scheduler batch; SQLite claims survive restart
+	writeMu       sync.Mutex                   // writer-first control transactions; per bot if throughput matters
+	runningCheck  atomic.Pointer[runningCheck] // at most one check under monitorFireMu
+	monitorMu     sync.Mutex                   // serialize creation to enforce the shared active limit
 	checkSettings func(context.Context, Settings) error
 	background    *background.Manager
 	tasks         *tasksvc.Service
@@ -464,6 +465,23 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err != nil {
 			return 0, err
 		}
+		if taskID != "" && conv.ScopeRole == "" && m.AnswersQuestion == "" {
+			t, err := q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{ID: taskID, BotID: botID})
+			if err != nil {
+				return 0, err
+			}
+			if conv.ChannelKey != MainKey || channelInput || t.Stopped != 0 || t.Status != tasksvc.StatusInProgress || !t.ResponsibleSessionID.Valid {
+				return 0, ErrTaskConflict
+			}
+			conv, err = q.GetSession(ctx, t.ResponsibleSessionID.Int64)
+			if err != nil {
+				return 0, err
+			}
+		}
+		if conv.ScopeRole != "" && (m.WhenBusy == "steer" || channelInput) {
+			return 0, ErrTaskConflict
+		}
+
 		content, answers := m.Content, false
 		var decision answerDecision
 
@@ -557,7 +575,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		}
 		if created > 0 && taskID != "" {
 			ledger = tasksvc.NewLedger(q)
-			if err := recordTaskMessage(ctx, q, ledger, botID, taskID, m, submittedAt); err != nil {
+			if err := recordTaskMessage(ctx, q, ledger, conv, taskID, m, submittedAt); err != nil {
 				return 0, err
 			}
 		}
@@ -857,13 +875,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err = json.Unmarshal([]byte(p.Attachments), &attachments); err != nil {
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
-	input, err := s.inputForSession(ctx, conv, options)
-	if err != nil {
-		return err
-	}
+	input := inputForSession(conv, options)
 	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
 	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
-	steerAcp := input.ACP && input.WhenBusy == "steer" && p.Origin == "web" && p.Kind == "message" &&
+	steerAcp := input.ACP && !input.Restricted && input.WhenBusy == "steer" && p.Origin == "web" && p.Kind == "message" &&
 		len(attachments) == 0 && !strings.HasPrefix(p.Content, "/")
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
@@ -874,7 +889,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		// Keep the mutable wake in control storage while Main is busy.
 		input.WhenBusy = "reject"
 		input.Content = current.Content
-		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID, conv.BotID) }
+		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
 	}
 	switch {
 	case taskWake && !input.ACP:
@@ -896,27 +911,20 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return nil
 		}
 	}
-	// A Task wake carries only its own Task pointers, even when it links one Task.
-	if input.Main && !taskWake {
-		taskID, err := taskForInput(ctx, s.q, p.ID)
-		if err != nil {
+	if conv.ScopeRole != "" {
+		input.Restricted = true
+		input.ChildHasTask = input.Child
+		input.WhenBusy = "reject"
+		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
+			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t, conv.ScopeRole)
+			if err != nil {
+				return err
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if taskID != "" {
-			task, err := s.q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{BotID: p.BotID, ID: taskID})
-			if err != nil {
-				return err
-			}
-			title, err := tasksvc.ModelTitle(ctx, s.q, task)
-			if err != nil {
-				return err
-			}
-			input.TaskContext = fmt.Sprintf("%q (ID %s)", title, task.ID)
-			if input.Kind == "session_result" || input.Kind == "wake" {
-				input.Title = title
-			}
-		}
 	}
+
 	if input.Child {
 		input.Changed = func() { s.signal(conv.ID) }
 	}
@@ -935,10 +943,11 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			// Keep the pending wake slot so pointers survive until a model is configured.
 			return err
 		}
-		if taskWake && errors.Is(err, engine.ErrBusy) {
-			// Main is busy; leave the wake pending until settlement signals Main,
-			// without putting the session into retry backoff.
-			return nil
+		if errors.Is(err, engine.ErrBusy) && (taskWake || input.Restricted && p.WhenBusy != "reject") {
+			// Keep the receipt unadmitted, stop at the head of the queue, and let
+			// the delivery backoff or active settlement wake us. Gate release
+			// alone does not mean the native turn has finished.
+			return err
 		}
 		if !taskWake && p.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
@@ -1004,6 +1013,20 @@ func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id stri
 	if source.StopRequested != 0 {
 		return errStopPending
 	}
+	conv, err := q.GetSession(ctx, source.SessionID)
+	if err != nil {
+		return err
+	}
+	if conv.ScopeRole != "" {
+		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: Task scope is no longer current", engine.ErrInvalidInput)
+		} else if err != nil {
+			return err
+		}
+	} else if source.Kind == "task_wake" {
+		return fmt.Errorf("%w: legacy Task decision has no valid scope", engine.ErrInvalidInput)
+	}
+
 	return nil
 }
 
@@ -1032,7 +1055,7 @@ func (s *Service) admissionError(ctx context.Context, id string, err error) erro
 }
 
 // inputForSession supplies the session kind and scope used to select API extensions.
-func (s *Service) inputForSession(ctx context.Context, conv sqlc.Session, options engine.Options) (engine.Input, error) {
+func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
 	input := engine.Input{
 		Options: options, Child: conv.IsChild != 0, Main: conv.ChannelKey == MainKey,
 		Automation: strings.HasPrefix(conv.ChannelKey, "automation:"),
@@ -1043,12 +1066,9 @@ func (s *Service) inputForSession(ctx context.Context, conv sqlc.Session, option
 	} else {
 		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	}
-	if input.Child && !input.ACP && Writable(conv.ChannelKey) {
-		var err error
-		input.ChildHasTask, err = s.q.HasBoundTaskSession(ctx, sqlc.HasBoundTaskSessionParams{SessionID: conv.ID, BotID: conv.BotID})
-		return input, err
-	}
-	return input, nil
+	input.Restricted = conv.ScopeRole != ""
+	input.ChildHasTask = input.Child && input.Restricted
+	return input
 }
 
 // settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt
@@ -1128,6 +1148,7 @@ func (s *Service) activityChanged() {
 }
 
 func (s *Service) signal(sessionID int64) {
+	s.cancelStoppedCheck(sessionID)
 	if s.changed != nil {
 		s.changed(sessionID)
 	}

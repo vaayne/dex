@@ -19,8 +19,8 @@ func (q *Queries) ClearTaskWakeAssociation(ctx context.Context, submissionID str
 }
 
 const copyTaskWakeAssociation = `-- name: CopyTaskWakeAssociation :exec
-INSERT INTO task_inputs (submission_id, task_id)
-SELECT ?1, i.task_id FROM task_inputs i WHERE i.submission_id = ?2
+INSERT INTO task_inputs (submission_id, task_id, generation)
+SELECT ?1, i.task_id, i.generation FROM task_inputs i WHERE i.submission_id = ?2
 `
 
 type CopyTaskWakeAssociationParams struct {
@@ -55,25 +55,8 @@ func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) 
 	return err
 }
 
-const ensureTaskMain = `-- name: EnsureTaskMain :exec
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
-SELECT (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), a.id, 'main', a.name, ?1 FROM bots a WHERE a.id = ?2
-ON CONFLICT (bot_id, channel_key) DO NOTHING
-`
-
-type EnsureTaskMainParams struct {
-	CreatedAt int64  `json:"created_at"`
-	BotID     string `json:"bot_id"`
-}
-
-func (q *Queries) EnsureTaskMain(ctx context.Context, arg EnsureTaskMainParams) error {
-	_, err := q.db.ExecContext(ctx, ensureTaskMain, arg.CreatedAt, arg.BotID)
-	return err
-}
-
 const getTaskMain = `-- name: GetTaskMain :one
-SELECT c.id FROM sessions c JOIN bots a ON a.id = c.bot_id
-WHERE c.bot_id = ? AND c.channel_key = 'main'
+SELECT id FROM sessions WHERE bot_id = ? AND channel_key = 'main'
 `
 
 func (q *Queries) GetTaskMain(ctx context.Context, botID string) (int64, error) {

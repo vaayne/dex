@@ -90,6 +90,11 @@ entry to an existing matching Task. It creates no Task, resolves no wait,
 and creates no hold. This is also true for an Event that narrows its rights
 to `may: []`. See [Task routing](tasks.md#sources-and-held-events).
 
+A Source event with `resolveWait` can give `headObservedAt` for exactly one
+object. Use the upstream time at which the Source independently observed
+`revision` as current, not a completion timestamp or the receipt time. An
+ordinary revisioned event needs no `headObservedAt` and cannot move the target.
+
 ## Runtime and delivery
 
 `internal/pluginhost` owns the JS runtime, package settings, and Source
@@ -364,8 +369,8 @@ body above the new 1 MiB limit before sending it.
 
 ## GitHub plugin
 
-The built-in JS `github` plugin tracks pull request reviews and completed
-check suites for one repository per Source. Set `repository` to
+The built-in JS `github` plugin tracks pull request heads, reviews, and
+completed check suites for one repository per Source. Set `repository` to
 `owner/name` and `pulls` to the PR numbers to poll. Set the write-only
 `webhookSecret` and `token` secrets. The plugin can fetch only
 `https://api.github.com`.
@@ -375,10 +380,15 @@ check suites for one repository per Source. Set `repository` to
   types, such as `ping`, get `204` and write nothing.
 - Poll: the plugin reads the review list of each PR, 100 reviews per page,
   with the Source token. It skips pending reviews.
+- Subscribe to the Pull requests webhook for `pull_request.head`. Only
+  signed `opened`, `reopened`, and `synchronize` events supply a head
+  snapshot from `pull_request.head.sha` and `pull_request.updated_at`.
+  A snapshot is for one PR and uses the existing `resolveWait` right.
 - `review.submitted` uses the change key `review:<id>`, so a review from
   the webhook and from the poll makes one Event. Only a review from an
   `OWNER`, `MEMBER`, or `COLLABORATOR` with a login keeps `resolveWait`.
-  Other reviews are record-only, so they never go to Board.
+  Other reviews are record-only, so they never go to Board. A review's
+  `commit_id` identifies its evidence, never the current PR head.
 - Tool `github_comment`: the plugin posts a comment on a PR of the Source
   repository with the Source token. The token needs the rights to comment.
   With a `taskId`, Dex links the PR to that Task. The tool is not repeated

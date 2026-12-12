@@ -457,6 +457,7 @@ func (e MonitorState) Valid() bool {
 // Defines values for MonitorType.
 const (
 	Check    MonitorType = "check"
+	Event    MonitorType = "event"
 	Process  MonitorType = "process"
 	Reminder MonitorType = "reminder"
 )
@@ -465,6 +466,8 @@ const (
 func (e MonitorType) Valid() bool {
 	switch e {
 	case Check:
+		return true
+	case Event:
 		return true
 	case Process:
 		return true
@@ -1075,27 +1078,6 @@ func (e TaskExecutionFinishOutcome) Valid() bool {
 	}
 }
 
-// Defines values for TaskHandoff.
-const (
-	TaskHandoffActive     TaskHandoff = "active"
-	TaskHandoffQueued     TaskHandoff = "queued"
-	TaskHandoffUnattended TaskHandoff = "unattended"
-)
-
-// Valid indicates whether the value is a known member of the TaskHandoff enum.
-func (e TaskHandoff) Valid() bool {
-	switch e {
-	case TaskHandoffActive:
-		return true
-	case TaskHandoffQueued:
-		return true
-	case TaskHandoffUnattended:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for TaskReviewDecision.
 const (
 	TaskReviewDecisionApprove        TaskReviewDecision = "approve"
@@ -1234,6 +1216,24 @@ func (e TaskStatus) Valid() bool {
 	}
 }
 
+// Defines values for TaskUpdateDeliveryAction.
+const (
+	Resume TaskUpdateDeliveryAction = "resume"
+	Stop   TaskUpdateDeliveryAction = "stop"
+)
+
+// Valid indicates whether the value is a known member of the TaskUpdateDeliveryAction enum.
+func (e TaskUpdateDeliveryAction) Valid() bool {
+	switch e {
+	case Resume:
+		return true
+	case Stop:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskWakeItemKind.
 const (
 	TaskWakeItemKindTaskWake TaskWakeItemKind = "task_wake"
@@ -1258,6 +1258,42 @@ const (
 func (e TaskWakeItemTitle) Valid() bool {
 	switch e {
 	case TaskWakeItemTitleTaskWake:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskWorkState.
+const (
+	TaskWorkStateDeciding       TaskWorkState = "deciding"
+	TaskWorkStateNeedsAttention TaskWorkState = "needs_attention"
+	TaskWorkStateNeedsInput     TaskWorkState = "needs_input"
+	TaskWorkStateQueued         TaskWorkState = "queued"
+	TaskWorkStateReview         TaskWorkState = "review"
+	TaskWorkStateStopped        TaskWorkState = "stopped"
+	TaskWorkStateWaiting        TaskWorkState = "waiting"
+	TaskWorkStateWorking        TaskWorkState = "working"
+)
+
+// Valid indicates whether the value is a known member of the TaskWorkState enum.
+func (e TaskWorkState) Valid() bool {
+	switch e {
+	case TaskWorkStateDeciding:
+		return true
+	case TaskWorkStateNeedsAttention:
+		return true
+	case TaskWorkStateNeedsInput:
+		return true
+	case TaskWorkStateQueued:
+		return true
+	case TaskWorkStateReview:
+		return true
+	case TaskWorkStateStopped:
+		return true
+	case TaskWorkStateWaiting:
+		return true
+	case TaskWorkStateWorking:
 		return true
 	default:
 		return false
@@ -2861,12 +2897,13 @@ type TaskBlockerKind string
 
 // TaskCreate defines model for TaskCreate.
 type TaskCreate struct {
-	AssigneeBotId string            `json:"assigneeBotId"`
-	Note          *string           `json:"note,omitempty"`
-	ReviewerId    *string           `json:"reviewerId,omitempty"`
-	ReviewerKind  *TaskReviewerKind `json:"reviewerKind,omitempty"`
-	Status        *TaskCreateStatus `json:"status,omitempty"`
-	Title         string            `json:"title"`
+	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
+	AssigneeBotId      string            `json:"assigneeBotId"`
+	Note               *string           `json:"note,omitempty"`
+	ReviewerId         *string           `json:"reviewerId,omitempty"`
+	ReviewerKind       *TaskReviewerKind `json:"reviewerKind,omitempty"`
+	Status             *TaskCreateStatus `json:"status,omitempty"`
+	Title              string            `json:"title"`
 }
 
 // TaskCreateStatus defines model for TaskCreate.Status.
@@ -3008,9 +3045,6 @@ type TaskExternalTask struct {
 	Task       TaskRef     `json:"task"`
 }
 
-// TaskHandoff defines model for TaskHandoff.
-type TaskHandoff string
-
 // TaskLink An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
 type TaskLink struct {
 	Key       string     `json:"key"`
@@ -3091,22 +3125,33 @@ type TaskStatus string
 
 // TaskSummary defines model for TaskSummary.
 type TaskSummary struct {
-	AssigneeBotId  string           `json:"assigneeBotId"`
-	Blocked        bool             `json:"blocked"`
-	BlockerCount   int64            `json:"blockerCount"`
-	CreatedAt      int64            `json:"createdAt"`
-	Handoff        *TaskHandoff     `json:"handoff,omitempty"`
-	Id             string           `json:"id"`
-	Key            string           `json:"key"`
-	Number         int64            `json:"number"`
-	PrimarySession *TaskSession     `json:"primarySession,omitempty"`
-	ReviewSeq      int64            `json:"reviewSeq"`
-	ReviewerId     string           `json:"reviewerId"`
-	ReviewerKind   TaskReviewerKind `json:"reviewerKind"`
-	Revision       int64            `json:"revision"`
-	Status         TaskStatus       `json:"status"`
-	Title          string           `json:"title"`
-	UpdatedAt      int64            `json:"updatedAt"`
+	AcceptanceCriteria   *string          `json:"acceptanceCriteria,omitempty"`
+	AcceptanceResult     *string          `json:"acceptanceResult,omitempty"`
+	AssigneeBotId        string           `json:"assigneeBotId"`
+	AttentionReason      *string          `json:"attentionReason,omitempty"`
+	Blocked              bool             `json:"blocked"`
+	BlockerCount         int64            `json:"blockerCount"`
+	CheckedRevision      *string          `json:"checkedRevision,omitempty"`
+	CreatedAt            int64            `json:"createdAt"`
+	Goal                 *string          `json:"goal,omitempty"`
+	Id                   string           `json:"id"`
+	Key                  string           `json:"key"`
+	LastMilestoneAt      *int64           `json:"lastMilestoneAt,omitempty"`
+	NextCheckAt          *int64           `json:"nextCheckAt,omitempty"`
+	NoticeState          *string          `json:"noticeState,omitempty"`
+	Number               int64            `json:"number"`
+	PrimarySession       *TaskSession     `json:"primarySession,omitempty"`
+	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`
+	ReviewSeq            int64            `json:"reviewSeq"`
+	ReviewerId           string           `json:"reviewerId"`
+	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`
+	Revision             int64            `json:"revision"`
+	Status               TaskStatus       `json:"status"`
+	Stopped              *bool            `json:"stopped,omitempty"`
+	Title                string           `json:"title"`
+	UpdatedAt            int64            `json:"updatedAt"`
+	Work                 *TaskWork        `json:"work,omitempty"`
+	WorkState            *TaskWorkState   `json:"workState,omitempty"`
 }
 
 // TaskTokenIssue defines model for TaskTokenIssue.
@@ -3117,22 +3162,27 @@ type TaskTokenIssue struct {
 
 // TaskUpdate defines model for TaskUpdate.
 type TaskUpdate struct {
-	AssigneeBotId *string           `json:"assigneeBotId,omitempty"`
-	ReviewerId    *string           `json:"reviewerId,omitempty"`
-	ReviewerKind  *TaskReviewerKind `json:"reviewerKind,omitempty"`
-	Status        *TaskStatus       `json:"status,omitempty"`
-	Title         *string           `json:"title,omitempty"`
+	AssigneeBotId  *string                   `json:"assigneeBotId,omitempty"`
+	DeliveryAction *TaskUpdateDeliveryAction `json:"deliveryAction,omitempty"`
+	ReviewerId     *string                   `json:"reviewerId,omitempty"`
+	ReviewerKind   *TaskReviewerKind         `json:"reviewerKind,omitempty"`
+	Status         *TaskStatus               `json:"status,omitempty"`
+	Title          *string                   `json:"title,omitempty"`
 }
+
+// TaskUpdateDeliveryAction defines model for TaskUpdate.DeliveryAction.
+type TaskUpdateDeliveryAction string
 
 // TaskWait defines model for TaskWait.
 type TaskWait struct {
 	AfterAt int64 `json:"afterAt"`
 
-	// Alert Main gets a Task alert when the wait resolves.
+	// Alert The responsible Session receives a decision when the wait resolves.
 	Alert bool `json:"alert"`
 
 	// Closed Dex closed the wait without an Event.
-	Closed *bool `json:"closed,omitempty"`
+	Closed     *bool  `json:"closed,omitempty"`
+	DeadlineAt *int64 `json:"deadlineAt,omitempty"`
 
 	// Event The event type that resolves the wait.
 	Event    string `json:"event"`
@@ -3158,6 +3208,19 @@ type TaskWakeItemKind string
 
 // TaskWakeItemTitle defines model for TaskWakeItem.Title.
 type TaskWakeItemTitle string
+
+// TaskWork defines model for TaskWork.
+type TaskWork struct {
+	Decisions int64 `json:"decisions"`
+	External  int64 `json:"external"`
+	Monitors  int64 `json:"monitors"`
+	Processes int64 `json:"processes"`
+	Queued    int64 `json:"queued"`
+	Workers   int64 `json:"workers"`
+}
+
+// TaskWorkState defines model for TaskWorkState.
+type TaskWorkState string
 
 // Telegram defines model for Telegram.
 type Telegram = telegram.Telegram

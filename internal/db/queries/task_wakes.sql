@@ -1,12 +1,3 @@
--- name: EnsureTaskMain :exec
-INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
-SELECT (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), a.id, 'main', a.name, @created_at FROM bots a WHERE a.id = @bot_id
-ON CONFLICT (bot_id, channel_key) DO NOTHING;
-
--- name: GetTaskMain :one
-SELECT c.id FROM sessions c JOIN bots a ON a.id = c.bot_id
-WHERE c.bot_id = ? AND c.channel_key = 'main';
-
 -- name: GetUnadmittedTaskWake :one
 SELECT * FROM submissions WHERE session_id = ? AND kind = 'task_wake' AND status = 'pending' AND admitted_at IS NULL;
 
@@ -21,5 +12,8 @@ UPDATE submissions SET content = ? WHERE id = ? AND kind = 'task_wake' AND statu
 DELETE FROM task_inputs WHERE submission_id = ?;
 
 -- name: CopyTaskWakeAssociation :exec
-INSERT INTO task_inputs (submission_id, task_id)
-SELECT @new_submission_id, i.task_id FROM task_inputs i WHERE i.submission_id = @source_submission_id;
+INSERT INTO task_inputs (submission_id, task_id, generation)
+SELECT @new_submission_id, i.task_id, i.generation FROM task_inputs i WHERE i.submission_id = @source_submission_id;
+
+-- name: GetTaskMain :one
+SELECT id FROM sessions WHERE bot_id = ? AND channel_key = 'main';

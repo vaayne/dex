@@ -167,7 +167,11 @@ func (l *Ledger) WakeIfUnblocked(ctx context.Context, task sqlc.Task, now int64)
 		return nil
 	}
 	blockers, err := ComputeBlockers(ctx, l.q, task)
-	if err == nil && len(blockers) == 0 {
+	if err == nil && len(blockers) == 0 && task.Status == StatusInProgress && task.Stopped == 0 && task.ResponsibleSessionID.Valid {
+		task, err = l.verifiedMilestone(ctx, task, now)
+		if err != nil {
+			return err
+		}
 		_, err = l.queueWake(ctx, task.AssigneeBotID, task, WakeGateUnblocked, now)
 	}
 	return err

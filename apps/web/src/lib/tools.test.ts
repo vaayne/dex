@@ -1,7 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { TaskEntry, ToolItem } from "../api/generated/types.gen";
 import {
-  bundleTitle,
   describeTool,
   isParentReport,
   stepSummary,
@@ -139,7 +138,7 @@ test("shell exploration changes the presentation, not the true kind or the failu
   expect(describeTool(list)).toMatchObject({ verb: "Listed", target: "matching *.ts in web", icon: "list" });
   expect(describeTool(failed)).toMatchObject({ verb: "Failed to run", target: read.args.command });
   expect(stepSummary([read, search, list, failed, web]).text).toBe(
-    "Explored 1 file, 1 search, 1 list, ran 1 command, searched web 1 time · 1 failed",
+    "Exploring 1 file, 1 search, 1 list, ran 1 command, searched web 1 time · 1 failed",
   );
 });
 
@@ -182,15 +181,15 @@ test("exploration counts unique files, pathless reads, and searches without show
   const search = { ...base, name: "memory_search", args: { query: "private query" } };
   const steps: ToolItem[] = [read, { ...read, args: { ...read.args, line: 4 } }, base, search];
 
-  expect(bundleTitle("exploration", steps)).toEqual({
+  expect(stepSummary(steps)).toMatchObject({
     active: false,
     text: "Explored 1 file, 1 read, 1 search",
   });
-  expect(bundleTitle("exploration", [base, { ...base, status: "running" }])).toEqual({
+  expect(stepSummary([base, { ...base, status: "running" }])).toMatchObject({
     active: true,
     text: "Exploring 2 reads",
   });
-  expect(bundleTitle("exploration", [search, search])).toEqual({
+  expect(stepSummary([search, search])).toMatchObject({
     active: false,
     text: "Explored 2 searches",
   });
@@ -199,11 +198,11 @@ test("exploration counts unique files, pathless reads, and searches without show
 test("a homogeneous command bundle shows progress while one of its tools runs", () => {
   const bash = { ...base, name: "bash", args: { command: "private command" } };
 
-  expect(bundleTitle("execute", [bash, { ...bash, status: "running" }, bash])).toEqual({
+  expect(stepSummary([bash, { ...bash, status: "running" }, bash])).toMatchObject({
     active: true,
     text: "Running 3 commands",
   });
-  expect(bundleTitle("execute", [bash, bash])).toEqual({ active: false, text: "Ran 2 commands" });
+  expect(stepSummary([bash, bash])).toMatchObject({ active: false, text: "Ran 2 commands" });
 });
 
 test("a closed summary counts fixed categories in first-use order and counts failed changes neutrally", () => {
@@ -236,6 +235,7 @@ test("a closed summary counts fixed categories in first-use order and counts fai
   ).toEqual({
     text: "Explored 1 file, 1 search, edited 2 files, ran 2 commands, started 2 monitors, ran 4 tools · 4 failed",
     failedId: "failed-0",
+    active: false,
   });
 });
 

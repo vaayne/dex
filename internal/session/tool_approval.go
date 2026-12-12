@@ -32,16 +32,19 @@ type ToolApproval struct {
 	Digest string
 	// Plugin is set for a plugin tool.
 	Plugin *ToolPlugin
+	Scope  *TaskToolScope
 	// Reason and Arguments tell the Owner what the call does. Arguments is JSON.
 	Reason, Arguments string
 }
 
 // storedApproval is questions.approval. UsedBy is the operation key of the call that used it.
 type storedApproval struct {
-	Tool   string      `json:"tool"`
-	Digest string      `json:"argsDigest"`
-	Plugin *ToolPlugin `json:"plugin"`
-	UsedBy string      `json:"usedBy"`
+	Tool    string         `json:"tool"`
+	Digest  string         `json:"argsDigest"`
+	Plugin  *ToolPlugin    `json:"plugin"`
+	UsedBy  string         `json:"usedBy"`
+	Scope   *TaskToolScope `json:"scope,omitempty"`
+	Claimed int64          `json:"claimed,omitzero"`
 }
 
 func approvalOf(row sqlc.Question) (storedApproval, error) {
@@ -54,7 +57,8 @@ func approvalOf(row sqlc.Question) (storedApproval, error) {
 
 func (a storedApproval) matches(call ToolApproval) bool {
 	return a.Tool == call.Tool && a.Digest == call.Digest && (a.Plugin == nil) == (call.Plugin == nil) &&
-		(a.Plugin == nil || *a.Plugin == *call.Plugin)
+		(a.Plugin == nil || *a.Plugin == *call.Plugin) && (a.Scope == nil) == (call.Scope == nil) &&
+		(a.Scope == nil || *a.Scope == *call.Scope)
 }
 
 func toolOutcome(tool string, approved bool) string {
@@ -72,11 +76,18 @@ func approveOption(tool string) string { return "Allow " + tool + " once" }
 // this call, so one approval allows one call. Otherwise it asks the Owner with a Question and
 // returns why the call does not run. A Session that cannot hold the Question denies the call.
 func (s *Service) ToolApprove(ctx context.Context, r engine.TaskContext, call ToolApproval) (bool, string, error) {
-	approval, err := json.Marshal(storedApproval{Tool: call.Tool, Digest: call.Digest, Plugin: call.Plugin})
+	approval, err := json.Marshal(storedApproval{Tool: call.Tool, Digest: call.Digest, Plugin: call.Plugin, Scope: call.Scope})
 	if err != nil {
 		return false, "", err
 	}
-	text, options, encoded, err := questionText(AskUserArgs{Question: approvalQuestion(call), Options: []string{approveOption(call.Tool), "Deny"}})
+	question := approvalQuestion(call)
+	if call.Scope != nil {
+		question = fmt.Sprintf("Allow one %s call for %s in %s on Runner %s? This command has the permissions of that environment. Arguments: %s", call.Tool, call.Scope.TaskKey, call.Scope.Project, call.Scope.Runner, call.Arguments)
+		if call.Arguments == "" || utf8.RuneCountInString(question) > maxQuestion {
+			return false, "The complete arguments and target cannot be shown for approval. Nothing ran.", nil
+		}
+	}
+	text, options, encoded, err := questionText(AskUserArgs{Question: question, Options: []string{approveOption(call.Tool), "Deny"}})
 	if err != nil {
 		return false, "", err
 	}
@@ -87,6 +98,20 @@ func (s *Service) ToolApprove(ctx context.Context, r engine.TaskContext, call To
 		return false, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if call.Scope != nil {
+		actual := *call.Scope
+		if err := checkTaskToolScope(ctx, q, r, actual); err != nil {
+			return false, "The Task scope or execution target changed. Nothing ran.", err
+		}
+		prior, err := q.PriorTaskEffect(ctx, sqlc.PriorTaskEffectParams{TaskID: actual.TaskID, Effect: actual.Effect, Key: r.Key})
+		if err != nil {
+			return false, "", err
+		}
+		if prior {
+			return false, "This exact command was already claimed for the Task. Inspect the actual outcome; do not replay it. Nothing ran.", nil
+		}
+	}
+
 	used, err := useApproval(ctx, q, r, call)
 	if err != nil {
 		return false, "", err

@@ -1,6 +1,6 @@
 import type { PollRequest, PollResult, ToolRequest, ToolResult, TriggerEvent, WebhookRequest, WebhookResult } from "../../sdk";
 
-// Reviews and check suites of one repository. The webhook and the poll give a review the same
+// Pull request heads, reviews, and check suites of one repository. The webhook and the poll give a review the same
 // change key, so Dex records it once. The comment tool writes to the same repository.
 
 type Config = { repository: string; pulls?: number[] };
@@ -63,10 +63,30 @@ async function webhook(request: WebhookRequest): Promise<WebhookResult> {
   } catch {
     return reply(400, "invalid delivery");
   }
-  if (kind !== "pull_request_review" && kind !== "check_suite") return reply(204);
+  if (kind !== "pull_request" && kind !== "pull_request_review" && kind !== "check_suite") return reply(204);
   if (!same(payload?.repository?.full_name, config.repository)) return reply(400, "wrong repository");
   const id = `webhook:${delivery}`;
 
+  if (kind === "pull_request" && ["opened", "reopened", "synchronize"].includes(payload.action)) {
+    const pull = payload.pull_request;
+    const number = pull?.number;
+    const head = pull?.head?.sha;
+    const at = pull?.updated_at;
+    if (!Number.isSafeInteger(number) || number <= 0 || typeof head !== "string" || !/^[a-f0-9]{40}$/i.test(head) ||
+        typeof at !== "string" || !Number.isFinite(Date.parse(at))) return reply(400, "invalid pull request snapshot");
+    // Only this signed pull request state event can attest the current head. A review's
+    // commit_id and a suite's head_sha identify where work happened, not the current head.
+    return { response: { status: 204 }, events: [{
+      id,
+      type: "pull_request.head",
+      objects: [{ type: "pull_request", key: String(number) }],
+      revision: head,
+      occurredAt: at,
+      headObservedAt: at,
+      content: `GitHub pull request head: ${head}`,
+      sourceUrl: https(pull.html_url),
+    }] };
+  }
   if (kind === "pull_request_review" && payload.action === "submitted") {
     const pull = payload.pull_request?.number;
     const event = Number.isSafeInteger(pull) && pull > 0 ? review(pull, payload.review ?? {}, id) : undefined;

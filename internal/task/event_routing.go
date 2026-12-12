@@ -19,7 +19,7 @@ type EventEntry struct {
 type EventRoute struct {
 	EventEntry
 	Type, Revision, BotID, Title string
-	OccurredAt                   int64
+	OccurredAt, HeadObservedAt   int64
 	CreateTask, ResolveWait      bool
 }
 
@@ -36,6 +36,11 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	if err != nil || conflict {
 		return EventRouteResult{Conflict: conflict}, err
 	}
+	if event.ResolveWait {
+		if err := l.q.MarkTaskGateEvent(ctx, event.ID); err != nil {
+			return EventRouteResult{}, err
+		}
+	}
 	created := false
 	if target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask {
 		target, err = l.createEventTask(ctx, event, now)
@@ -51,22 +56,60 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{}, err
 	}
 	result := EventRouteResult{TaskID: target.ID}
+
+	target, err = l.q.GetTask(ctx, target.ID)
+	if err != nil {
+		return EventRouteResult{}, err
+	}
 	var alerts int64
-	if IsOpenStatus(target.Status) && event.ResolveWait {
+	if IsOpenStatus(target.Status) && target.Stopped == 0 && event.ResolveWait {
 		for _, object := range event.Objects {
+			head, err := latestTaskHead(ctx, l.q, event.Namespace, object)
+			if err != nil {
+				return EventRouteResult{}, err
+			}
+			currentSnapshot := head.ID == event.ID && head.Ambiguous == 0
+			if currentSnapshot || head.Ambiguous != 0 && event.HeadObservedAt == head.HeadObservedAt {
+				var moved bool
+				target, moved, err = l.observeHead(ctx, target, event.Namespace, object, head, now)
+				if err != nil {
+					return EventRouteResult{}, err
+				}
+				if moved {
+					alerts++ // A changed target matters even before new evidence arrives.
+				}
+			}
+			if head.Ambiguous != 0 {
+				continue // A later authoritative observation must break the tie.
+			}
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,
-				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: event.OccurredAt, EventRevision: event.Revision,
+				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type,
+				OccurredAt: event.OccurredAt, ReceivedAt: now, EventRevision: event.Revision,
 			})
 			if err != nil {
 				return EventRouteResult{}, err
+			}
+			if currentSnapshot {
+				prior, err := resolveObservedWaits(ctx, l.q, target, event.Namespace, object, event.Revision, now)
+				if err != nil {
+					return EventRouteResult{}, err
+				}
+				waits = append(waits, prior...)
 			}
 			result.ResolvedWaits += int64(len(waits))
 			for _, alert := range waits {
 				alerts += alert
 			}
 		}
+		if result.ResolvedWaits > 0 || alerts > 0 {
+			target, err = l.verifiedMilestone(ctx, target, now)
+			if err != nil {
+				return EventRouteResult{}, err
+			}
+		}
 	}
+
 	var reason string
 	switch {
 	case created:
@@ -75,12 +118,31 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		reason = WakeGateUnblocked
 	}
 	if reason != "" {
-		result.Alerted, err = l.queueWake(ctx, target.AssigneeBotID, target, reason, now)
+		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: reason, CauseID: "source:" + event.ID}, now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}
 	}
 	return result, nil
+}
+
+// observeHead invalidates all conditions on the old revision of this object together.
+// When the Source cannot order two heads, clear their evidence but do not choose a revision.
+func (l *Ledger) observeHead(ctx context.Context, t sqlc.Task, namespace string, object Object, head sqlc.LatestTaskHeadRow, now int64) (sqlc.Task, bool, error) {
+	n, err := l.q.AdvanceTaskWaitHead(ctx, sqlc.AdvanceTaskWaitHeadParams{TaskID: t.ID, Generation: t.Generation,
+		Namespace: namespace, ObjectType: object.Type, ObjectKey: object.Key, Revision: head.Revision, Ambiguous: head.Ambiguous})
+	if err != nil || n == 0 {
+		return t, false, err
+	}
+	t, err = l.q.ResetTaskVerification(ctx, t.ID)
+	if err != nil || t.Status != StatusInReview {
+		return t, true, err
+	}
+	if err := l.retireReview(ctx, t, now); err != nil {
+		return t, false, err
+	}
+	t, err = l.changeStatus(ctx, System, t, StatusInProgress, now)
+	return t, true, err
 }
 
 func (l *Ledger) createEventTask(ctx context.Context, event EventRoute, now int64) (sqlc.Task, error) {

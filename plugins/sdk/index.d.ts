@@ -55,6 +55,8 @@ export interface TriggerEvent {
   changeKey?: string;
   objects: { type: string; key: string }[];
   revision?: string;
+  /** RFC 3339 upstream snapshot time proving revision is this single object's current head. Requires resolveWait. Never use completion or delivery time. */
+  headObservedAt?: string;
   title?: string;
   content?: string;
   sourceUrl?: string;

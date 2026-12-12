@@ -41,7 +41,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			text, names, _ := dexSkillRequest(t, requests)
 			finish()
 			// Then only applicable introductions, paths, and essential context are sent up front.
-			assertDexSkillIntroductions(t, text, kind == "Main" || kind == "Web" || kind == "Child with Task", kind != "Automation", kind != "Automation", true, kind == "Main")
+			assertDexSkillIntroductions(t, text, kind == "Main" || kind == "Web" || kind == "Child with Task", kind != "Automation" && kind != "Child with Task", kind != "Automation", true, kind == "Main")
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",

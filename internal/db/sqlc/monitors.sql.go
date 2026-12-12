@@ -12,7 +12,8 @@ import (
 
 const cancelMonitor = `-- name: CancelMonitor :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'cancelled', running = 0, updated_at = ?1
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'cancelled' END,
+    running = 0, updated_at = ?1
 WHERE id = ?2 AND session_id = ?3 AND state = 'scheduled'
 `
 
@@ -32,7 +33,8 @@ func (q *Queries) CancelMonitor(ctx context.Context, arg CancelMonitorParams) (i
 
 const cancelMonitorsBySession = `-- name: CancelMonitorsBySession :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'session stopped or cleared', running = 0, updated_at = ?1
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'session stopped or cleared' END,
+    running = 0, updated_at = ?1
 WHERE session_id = ?2 AND state = 'scheduled'
 `
 

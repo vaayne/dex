@@ -45,12 +45,14 @@ WHERE id = @id AND state = 'scheduled' AND runs = @runs;
 
 -- name: CancelMonitor :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'cancelled', running = 0, updated_at = @updated_at
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'cancelled' END,
+    running = 0, updated_at = @updated_at
 WHERE id = @id AND session_id = @session_id AND state = 'scheduled';
 
 -- name: CancelMonitorsBySession :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'session stopped or cleared', running = 0, updated_at = @updated_at
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'session stopped or cleared' END,
+    running = 0, updated_at = @updated_at
 WHERE session_id = @session_id AND state = 'scheduled';
 
 -- name: CreateMonitorSubmission :execrows
