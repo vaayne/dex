@@ -91,14 +91,6 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.WaitFor("id:sessions-view >> text:Main Chat >> nth=0", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:"+extra.Title, 15*time.Second)
 	actions := "id:session-actions-" + strconv.FormatInt(extra.Id, 10)
-	app.Press(actions)
-	app.Press("text:Archive session")
-	app.WaitFor("id:sessions-view >> text:Show archived", 15*time.Second)
-	app.Press("text:Show archived")
-	app.WaitFor("id:sessions-view >> text:Archived", 15*time.Second)
-	app.Press(actions)
-	app.Press("text:Unarchive session")
-	app.WaitForGone("id:sessions-view >> text:Archived", 15*time.Second)
 	// When the Owner opens older work from history, All sessions still lists it.
 	app.Press("id:sessions-view >> text:" + extra.Title)
 	app.WaitForGone("id:sessions-view", 10*time.Second)
@@ -126,6 +118,34 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 		}
 		return false
 	})
+	// When the Owner approves deletion from the default Bot, the open native pane
+	// no longer points to a Bot that has disappeared from the list.
+	setNativeTestModel(t, client, "tool")
+	main, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), "default", main.Id, api.MessageInput{
+		Id: uuid.NewV7().String(), Text: `bot_delete {"bot":"Native Workshop","reason":"Finished the workshop"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var question *api.SessionQuestion
+	app.WaitUntil(15*time.Second, func() bool {
+		main, err := client.GetSession(t.Context(), "default", main.Id)
+		if err != nil || main.Busy || main.Question == nil || main.Question.Status != "open" {
+			return false
+		}
+		question = main.Question
+		return true
+	})
+	if err := client.SendMessage(t.Context(), "default", main.Id, api.MessageInput{
+		Id: uuid.NewV7().String(), Text: "Delete Native Workshop", AnswersQuestionId: &question.Id,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:route-header >> text:Dex", 15*time.Second)
+	app.WaitForGone("id:desktop-sidebar >> text:Native Workshop", 15*time.Second)
 }
 
 func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {

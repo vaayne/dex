@@ -85,20 +85,25 @@ func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T
 
 	// Clicking an artifact row navigates the warm canvas directly to that artifact.
 	app.AccessibilityAction("id:artifacts-popover >> role:button main-report.md", core.ActionActivate)
-	wantItemRoute := `"/b/default/artifacts?artifact=` + mainID + `&session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
+	wantItemRoute := `"/artifacts?artifact=` + mainID + `&session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantItemRoute) })
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 
 	// Returning to Main Chat and clicking All artifacts opens the full list without a pre-selected item.
-	app.AccessibilityAction("id:route-header >> role:button Dex", core.ActionActivate)
+	// A matching legacy report with reordered parameters acknowledges the pending native route.
+	embeddedRoute(app, "/b/default/artifacts?session="+strconv.FormatInt(mainSess.Id, 10)+"&artifact="+mainID)
+	embeddedRoute(app, "/b/default")
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
 	app.WaitFor("id:artifacts-popover >> text:main-report.md", 10*time.Second)
 	app.WaitFor("id:all-artifacts", 10*time.Second)
 	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
-	wantAllRoute := `"/b/default/artifacts?session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
+	wantAllRoute := `"/artifacts?session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantAllRoute) })
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	embeddedRoute(app, "/artifacts?session="+strconv.FormatInt(mainSess.Id, 10))
+	app.AccessibilityAction("id:artifacts-back-to-chat", core.ActionActivate)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
 }
 
 // The project of the current session is not copied: its path can be invalid on the Runner of the new session.

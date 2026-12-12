@@ -663,7 +663,6 @@ func (e SessionChannel) Valid() bool {
 
 // Defines values for SessionActivityState.
 const (
-	SessionActivityStateArchived  SessionActivityState = "archived"
 	SessionActivityStateAttention SessionActivityState = "attention"
 	SessionActivityStateDone      SessionActivityState = "done"
 	SessionActivityStateFailed    SessionActivityState = "failed"
@@ -676,8 +675,6 @@ const (
 // Valid indicates whether the value is a known member of the SessionActivityState enum.
 func (e SessionActivityState) Valid() bool {
 	switch e {
-	case SessionActivityStateArchived:
-		return true
 	case SessionActivityStateAttention:
 		return true
 	case SessionActivityStateDone:
@@ -729,14 +726,14 @@ func (e SessionProcessState) Valid() bool {
 
 // Defines values for SessionQuestionAction.
 const (
-	SessionQuestionActionArchive SessionQuestionAction = "archive"
-	SessionQuestionActionTool    SessionQuestionAction = "tool"
+	SessionQuestionActionDelete SessionQuestionAction = "delete"
+	SessionQuestionActionTool   SessionQuestionAction = "tool"
 )
 
 // Valid indicates whether the value is a known member of the SessionQuestionAction enum.
 func (e SessionQuestionAction) Valid() bool {
 	switch e {
-	case SessionQuestionActionArchive:
+	case SessionQuestionActionDelete:
 		return true
 	case SessionQuestionActionTool:
 		return true
@@ -1614,7 +1611,7 @@ type BackgroundCommandDetail struct {
 type BoardAttention struct {
 	Automations []BoardAttentionAutomation `json:"automations"`
 
-	// Recent Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
+	// Recent Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
 	Recent []BoardRecentSession `json:"recent"`
 
 	// Results Unhandled failed and changed Automation results.
@@ -2618,9 +2615,6 @@ type Session struct {
 
 	// Activity Navigation state. Idle does not indicate a successful turn.
 	Activity *SessionActivity `json:"activity,omitempty"`
-
-	// ArchivedAt When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
-	ArchivedAt *int64 `json:"archivedAt,omitempty"`
 
 	// AutomationId The automation that created the session.
 	AutomationId *string `json:"automationId,omitempty"`
@@ -4533,9 +4527,6 @@ func (t *SessionEvent) UnmarshalJSON(b []byte) error {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (GET /api/archived-bots)
-	ListArchivedBots(w http.ResponseWriter, r *http.Request)
-
 	// (GET /api/artifacts)
 	ListArtifacts(w http.ResponseWriter, r *http.Request, params ListArtifactsParams)
 
@@ -4577,9 +4568,6 @@ type ServerInterface interface {
 
 	// (PUT /api/bots/{botId})
 	UpdateBot(w http.ResponseWriter, r *http.Request, botId string)
-
-	// (DELETE /api/bots/{botId}/archive)
-	RestoreBot(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(w http.ResponseWriter, r *http.Request, botId string, artifactName string)
@@ -4703,12 +4691,6 @@ type ServerInterface interface {
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/acp-interaction)
 	ResolveAcpInteraction(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
-
-	// (DELETE /api/bots/{botId}/sessions/{sessionId}/archive)
-	UnarchiveSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
-
-	// (PUT /api/bots/{botId}/sessions/{sessionId}/archive)
-	ArchiveSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/clear)
 	ClearContext(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -5007,20 +4989,6 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
-
-// ListArchivedBots operation middleware
-func (siw *ServerInterfaceWrapper) ListArchivedBots(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListArchivedBots(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
 
 // ListArtifacts operation middleware
 func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.Request) {
@@ -5365,32 +5333,6 @@ func (siw *ServerInterfaceWrapper) UpdateBot(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateBot(w, r, botId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RestoreBot operation middleware
-func (siw *ServerInterfaceWrapper) RestoreBot(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RestoreBot(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6606,76 +6548,6 @@ func (siw *ServerInterfaceWrapper) ResolveAcpInteraction(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResolveAcpInteraction(w, r, botId, sessionId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UnarchiveSession operation middleware
-func (siw *ServerInterfaceWrapper) UnarchiveSession(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "sessionId" -------------
-	var sessionId SessionId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UnarchiveSession(w, r, botId, sessionId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ArchiveSession operation middleware
-func (siw *ServerInterfaceWrapper) ArchiveSession(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "sessionId" -------------
-	var sessionId SessionId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ArchiveSession(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9714,16 +9586,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots", wrapper.CreateBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}", wrapper.GetBot)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}", wrapper.UpdateBot)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/archived-bots", wrapper.ListArchivedBots)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/archive", wrapper.RestoreBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.ListSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions", wrapper.CreateBotSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}", wrapper.GetSession)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/archive", wrapper.UnarchiveSession)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/archive", wrapper.ArchiveSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/directories", wrapper.ListDirectories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/projects", wrapper.ListRecentProjects)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/runner", wrapper.SetSessionRunner)
@@ -9797,46 +9665,6 @@ type ArtifactBytesAsteriskResponse struct {
 }
 
 type ErrorJSONResponse Error
-
-type ListArchivedBotsRequestObject struct {
-}
-
-type ListArchivedBotsResponseObject interface {
-	VisitListArchivedBotsResponse(w http.ResponseWriter) error
-}
-
-type ListArchivedBots200JSONResponse struct {
-	Bots []Bot `json:"bots"`
-}
-
-func (response ListArchivedBots200JSONResponse) VisitListArchivedBotsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListArchivedBotsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ListArchivedBotsdefaultJSONResponse) VisitListArchivedBotsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
 
 type ListArtifactsRequestObject struct {
 	Params ListArtifactsParams
@@ -10562,59 +10390,6 @@ type UpdateBotdefaultJSONResponse struct {
 }
 
 func (response UpdateBotdefaultJSONResponse) VisitUpdateBotResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RestoreBotRequestObject struct {
-	BotId string `json:"botId"`
-}
-
-type RestoreBotResponseObject interface {
-	VisitRestoreBotResponse(w http.ResponseWriter) error
-}
-
-type RestoreBot200JSONResponse Bot
-
-func (response RestoreBot200JSONResponse) VisitRestoreBotResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RestoreBot404JSONResponse struct{ ErrorJSONResponse }
-
-func (response RestoreBot404JSONResponse) VisitRestoreBotResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RestoreBotdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response RestoreBotdefaultJSONResponse) VisitRestoreBotResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -12800,142 +12575,6 @@ type ResolveAcpInteractiondefaultJSONResponse struct {
 }
 
 func (response ResolveAcpInteractiondefaultJSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UnarchiveSessionRequestObject struct {
-	BotId     string    `json:"botId"`
-	SessionId SessionId `json:"sessionId"`
-}
-
-type UnarchiveSessionResponseObject interface {
-	VisitUnarchiveSessionResponse(w http.ResponseWriter) error
-}
-
-type UnarchiveSession200JSONResponse Session
-
-func (response UnarchiveSession200JSONResponse) VisitUnarchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UnarchiveSession403JSONResponse struct{ ErrorJSONResponse }
-
-func (response UnarchiveSession403JSONResponse) VisitUnarchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UnarchiveSession404JSONResponse Error
-
-func (response UnarchiveSession404JSONResponse) VisitUnarchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UnarchiveSessiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response UnarchiveSessiondefaultJSONResponse) VisitUnarchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ArchiveSessionRequestObject struct {
-	BotId     string    `json:"botId"`
-	SessionId SessionId `json:"sessionId"`
-}
-
-type ArchiveSessionResponseObject interface {
-	VisitArchiveSessionResponse(w http.ResponseWriter) error
-}
-
-type ArchiveSession200JSONResponse Session
-
-func (response ArchiveSession200JSONResponse) VisitArchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ArchiveSession403JSONResponse struct{ ErrorJSONResponse }
-
-func (response ArchiveSession403JSONResponse) VisitArchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ArchiveSession404JSONResponse Error
-
-func (response ArchiveSession404JSONResponse) VisitArchiveSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ArchiveSessiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ArchiveSessiondefaultJSONResponse) VisitArchiveSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -18407,9 +18046,6 @@ func (response SetTelegramManagerdefaultJSONResponse) VisitSetTelegramManagerRes
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (GET /api/archived-bots)
-	ListArchivedBots(ctx context.Context, request ListArchivedBotsRequestObject) (ListArchivedBotsResponseObject, error)
-
 	// (GET /api/artifacts)
 	ListArtifacts(ctx context.Context, request ListArtifactsRequestObject) (ListArtifactsResponseObject, error)
 
@@ -18451,9 +18087,6 @@ type StrictServerInterface interface {
 
 	// (PUT /api/bots/{botId})
 	UpdateBot(ctx context.Context, request UpdateBotRequestObject) (UpdateBotResponseObject, error)
-
-	// (DELETE /api/bots/{botId}/archive)
-	RestoreBot(ctx context.Context, request RestoreBotRequestObject) (RestoreBotResponseObject, error)
 
 	// (GET /api/bots/{botId}/artifacts/{artifactName})
 	GetLegacyArtifact(ctx context.Context, request GetLegacyArtifactRequestObject) (GetLegacyArtifactResponseObject, error)
@@ -18577,12 +18210,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/acp-interaction)
 	ResolveAcpInteraction(ctx context.Context, request ResolveAcpInteractionRequestObject) (ResolveAcpInteractionResponseObject, error)
-
-	// (DELETE /api/bots/{botId}/sessions/{sessionId}/archive)
-	UnarchiveSession(ctx context.Context, request UnarchiveSessionRequestObject) (UnarchiveSessionResponseObject, error)
-
-	// (PUT /api/bots/{botId}/sessions/{sessionId}/archive)
-	ArchiveSession(ctx context.Context, request ArchiveSessionRequestObject) (ArchiveSessionResponseObject, error)
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/clear)
 	ClearContext(ctx context.Context, request ClearContextRequestObject) (ClearContextResponseObject, error)
@@ -18910,30 +18537,6 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
-}
-
-// ListArchivedBots operation middleware
-func (sh *strictHandler) ListArchivedBots(w http.ResponseWriter, r *http.Request) {
-	var request ListArchivedBotsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListArchivedBots(ctx, request.(ListArchivedBotsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListArchivedBots")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListArchivedBotsResponseObject); ok {
-		if err := validResponse.VisitListArchivedBotsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
 }
 
 // ListArtifacts operation middleware
@@ -19314,32 +18917,6 @@ func (sh *strictHandler) UpdateBot(w http.ResponseWriter, r *http.Request, botId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateBotResponseObject); ok {
 		if err := validResponse.VisitUpdateBotResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RestoreBot operation middleware
-func (sh *strictHandler) RestoreBot(w http.ResponseWriter, r *http.Request, botId string) {
-	var request RestoreBotRequestObject
-
-	request.BotId = botId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RestoreBot(ctx, request.(RestoreBotRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RestoreBot")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RestoreBotResponseObject); ok {
-		if err := validResponse.VisitRestoreBotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -20508,60 +20085,6 @@ func (sh *strictHandler) ResolveAcpInteraction(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ResolveAcpInteractionResponseObject); ok {
 		if err := validResponse.VisitResolveAcpInteractionResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UnarchiveSession operation middleware
-func (sh *strictHandler) UnarchiveSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
-	var request UnarchiveSessionRequestObject
-
-	request.BotId = botId
-	request.SessionId = sessionId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UnarchiveSession(ctx, request.(UnarchiveSessionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UnarchiveSession")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UnarchiveSessionResponseObject); ok {
-		if err := validResponse.VisitUnarchiveSessionResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ArchiveSession operation middleware
-func (sh *strictHandler) ArchiveSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
-	var request ArchiveSessionRequestObject
-
-	request.BotId = botId
-	request.SessionId = sessionId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ArchiveSession(ctx, request.(ArchiveSessionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ArchiveSession")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ArchiveSessionResponseObject); ok {
-		if err := validResponse.VisitArchiveSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

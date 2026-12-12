@@ -171,7 +171,7 @@ func (s *SetupService) Set(ctx context.Context, botID string, token string, allo
 }
 
 func (s *SetupService) setLocked(ctx context.Context, botID, token string, allowedUsers []int64, options *Options, transport string, webhook *WebhookConfig) error {
-	if err := db.RequireActive(ctx, s.q, botID); err != nil {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
 		return err
 	}
 	// Pairing uses TryLock, so this snapshot cannot change before the old bot joins.
@@ -322,7 +322,7 @@ func (s *SetupService) StopLocked(botID string) {
 }
 
 // PrepareStartLocked loads settings before the coordinator starts any channel.
-// The returned function requires the same lock and rechecks archive state before starting.
+// The returned function requires the same lock and rechecks Bot existence before starting.
 func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
 	cfg, err := s.Config(ctx, botID)
 	if err != nil {

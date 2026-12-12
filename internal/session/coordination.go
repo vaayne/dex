@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -216,5 +217,28 @@ func admissionRetryReason(err error) string {
 		return "runner_change"
 	default:
 		return "unknown"
+	}
+}
+
+// WithBotIO serializes private file writes with Bot deletion. Delayed callers recheck existence.
+func (s *Service) WithBotIO(ctx context.Context, botID string, fn func() error) error {
+	fence := s.botFence(botID)
+	fence.RLock()
+	defer fence.RUnlock()
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
+		return err
+	}
+	return fn()
+}
+
+// ReconcileBotDeletion retries cleanup under the same fence as the receipt path.
+func (s *Service) ReconcileBotDeletion(ctx context.Context, deleted db.DeletedBot) {
+	fence := s.botFence(deleted.BotID)
+	if !fence.TryLock() {
+		return
+	}
+	defer fence.Unlock()
+	if s.ReclaimBotDeletion != nil {
+		s.ReclaimBotDeletion(ctx, deleted)
 	}
 }

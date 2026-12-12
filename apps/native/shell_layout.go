@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/recally-io/dex/internal/api"
 )
 
 type layoutTier uint8
@@ -95,13 +97,14 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 	case routeWeb:
 		path := r.path()
 		switch {
+		case r.isArtifacts():
+			if artifactsParent.kind == routeChat {
+				return &artifactsParent
+			}
 		case strings.HasPrefix(path, "/board/"):
 			return new(nativeRoute{kind: routeBoard})
 		case strings.HasPrefix(path, "/b/"):
 			if bot, section, detail, ok := botSubpage(path); ok {
-				if section == "artifacts" && artifactsParent.kind == routeChat && artifactsParent.botID == bot {
-					return &artifactsParent
-				}
 				if section == "integrations" || section == "secrets" || (section == "channels" && detail != "") {
 					return new(workspaceWebRoute("/b/" + bot + "/bot"))
 				}
@@ -119,6 +122,12 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 }
 
 func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bindBack func(func() bool)) core.Node {
+	s.artifactViewer = newArtifactViewer(cx)
+	cx.Effect(func() {
+		if s.switcherOpen != nil && s.switcherOpen.Get() {
+			s.artifactViewer.close()
+		}
+	})
 	storage := cx.Storage()
 	// Read the saved sidebar state once. A tracked Storage read subscribes
 	// the whole workspace render, so each drag step or toggle would rebuild
@@ -163,11 +172,29 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		return r
 	}).Get
-	var sessionParent, artifactsParent nativeRoute
+	var sessionParent nativeRoute
 	openActivity := core.NewSignal(cx, false)
 	s.recents = newRecentVisits(cx, cmp.Or(s.client.origin, localWorkspaceTarget))
+	artifactsParent := core.NewSignal(cx, nativeRoute{})
+	s.artifactsParent = artifactsParent.Get
 	s.activeRoute = active
-	s.syncWebRoute = func(next nativeRoute) { openActivity.Set(false); route.Set(next) }
+	setRoute := func(next nativeRoute, globalArtifactsEntry bool) {
+		previous := active()
+		openActivity.Set(false)
+		artifactsParent.Set(updateArtifactsParent(artifactsParent.GetUntracked(), previous, next, globalArtifactsEntry))
+		if next == previous {
+			return
+		}
+		s.artifactViewer.close()
+		if next.kind == routeSessions && previous.kind != routeSessions {
+			sessionParent = previous
+		}
+		route.Set(next)
+	}
+	s.syncWebRoute = func(next nativeRoute) { setRoute(next, false) }
+	s.openChatArtifacts = func(artifactID string, sessionID int64) {
+		setRoute(workspaceWebRoute(artifactsRoutePath(artifactID, sessionID)), false)
+	}
 	s.open = func(next nativeRoute) {
 		drawerOpen.Set(false)
 		switch next.kind {
@@ -177,23 +204,34 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			next = nativeRoute{kind: routeChat, botID: s.defaultBot()}
 		case routeChat, routeSessions, routeBoard, routeTask, routeWeb:
 		}
-		previous := active()
-		openActivity.Set(false)
-		if next == previous {
-			return
-		}
-		if next.kind == routeSessions && previous.kind != routeSessions {
-			sessionParent = previous
-		}
-		if next.kind == routeWeb {
-			if _, section, _, ok := botSubpage(next.path()); ok && section == "artifacts" && previous.kind == routeChat {
-				artifactsParent = previous
-			}
-		}
-		route.Set(next)
+		setRoute(next, next.path() == artifactsPath)
 	}
 
+	// Only a removal from the Bot list invalidates an open pane. Opening a newly
+	// created Bot can precede the list refresh, so an unknown ID alone is not enough.
+	var previousBots []api.Bot
+	cx.Effect(func() {
+		bots := s.store.bots.Get()
+		if bots == nil {
+			return
+		}
+		before := previousBots
+		previousBots = bots
+		r := route.GetUntracked()
+		id := r.botID
+		if r.kind == routeWeb {
+			id, _, _, _ = botSubpage(r.path())
+		}
+		matches := func(b api.Bot) bool { return b.ID == id }
+		if id == "" || id == "default" || !slices.ContainsFunc(before, matches) || slices.ContainsFunc(bots, matches) {
+			return
+		}
+		s.webOverlayOpen.Set(false)
+		s.open(nativeRoute{kind: routeChat, botID: "default"})
+	})
+
 	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
+	// NSGo dismisses the native preview dialog before dispatching to the shell Back handler.
 	back := func() bool {
 		switch {
 		case s.switcherOpen != nil && s.switcherOpen.Get():
@@ -209,7 +247,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case activeOverlay():
 			s.host.send("dex-native-back", true)
 		default:
-			if r := parentRoute(active(), sessionParent, artifactsParent); r != nil {
+			if r := parentRoute(active(), sessionParent, artifactsParent.GetUntracked()); r != nil {
 				s.open(*r)
 			} else {
 				return false
@@ -228,6 +266,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		r := active()
 		if r.kind == routeChat || r.kind == routeSessions {
 			return "/b/" + r.botID
+		}
+		if r.isArtifacts() {
+			return artifactsPath
 		}
 		if r.kind == routeWeb {
 			if botID, _, _, ok := botSubpage(r.path()); ok {
@@ -254,7 +295,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			destinations := []routeLabel{
 				{locales.MainChat, nativeRoute{kind: routeChat, botID: bot.ID}},
 				{locales.Sessions, nativeRoute{kind: routeSessions, botID: bot.ID}},
-				{locales.Artifacts, workspaceWebRoute(path + "/artifacts")},
 				{locales.Automations, workspaceWebRoute(path + "/automations")},
 				{locales.BotSettings, workspaceWebRoute(path + "/bot")},
 			}
@@ -290,12 +330,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				ui.Icon(lucide.ListTodo, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabBoard(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, badgeNode,
 			},
 		}}
+		artifactsItem := ui.SidebarItem{ID: artifactsPath, TestID: "sidebar-artifacts", Text: locales.Artifacts(cx), Icon: lucide.FolderOpen}
 		integrationsItem := ui.SidebarItem{ID: "/integrations", Text: locales.TabIntegrations(cx), Content: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.Icon(lucide.Cable, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabIntegrations(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 			},
 		}}
-		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, integrationsItem}}, bots}
+		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, artifactsItem, integrationsItem}}, bots}
 	}
 
 	colors := ui.ColorsOf(cx)
@@ -469,6 +510,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					}
 				}},
 			),
+			railButton("rail-artifacts", locales.Artifacts(cx), func() bool { return active().isArtifacts() }, func() { s.open(workspaceWebRoute(artifactsPath)) }, ui.Icon(lucide.FolderOpen, 16, colors.Muted)),
 			railButton("rail-integrations", locales.TabIntegrations(cx), func() bool { return routeTab(active()) == 2 }, func() { s.open(workspaceWebRoute("/integrations")) }, ui.Icon(lucide.Cable, 16, colors.Muted)),
 			railDivider(),
 			core.Scroll{
@@ -608,7 +650,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if r.kind == routeChat {
 				controls = s.chatActions(cx, r, tier(), tier() == tierDesktop)
 			} else if botID, _, _, ok := botSubpage(r.path()); r.kind == routeWeb && ok {
-				controls = s.chatActions(cx, nativeRoute{kind: routeChat, botID: botID}, tier(), false)
+				r.botID = botID
+				controls = s.chatActions(cx, r, tier(), false)
 			}
 			if len(controls) > 0 {
 				controls = append(controls, core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(20)}, StyleFunc: ui.Filled(colors.Line)})
@@ -624,6 +667,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			drawer,
 			s.commandDialog(cx),
 			s.createBotDialog(cx),
+			s.artifactViewer.dialog(cx),
 		},
 	}
 }

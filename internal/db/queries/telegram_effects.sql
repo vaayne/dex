@@ -5,7 +5,7 @@ SELECT * FROM telegram_effects WHERE operation_key=?;
 INSERT INTO telegram_effects(operation_key,bot_id,account_id,sender_id,peer,source_key,kind,input_json,state,created_at)
 SELECT @operation_key,a.id,@account_id,@sender_id,@peer,@source_key,@kind,@input_json,'ready',@created_at
 FROM bots a JOIN telegram_settings t ON t.bot_id=a.id
-WHERE a.id=@bot_id AND a.archived_at IS NULL
+WHERE a.id=@bot_id
 AND substr(t.token,1,instr(t.token,':')-1)=@account_id
 AND instr(','||replace(t.allowed_users,' ','')||',',','||@sender_id||',')>0
 ON CONFLICT DO NOTHING;

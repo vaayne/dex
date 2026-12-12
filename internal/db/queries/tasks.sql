@@ -2,7 +2,7 @@
 INSERT INTO task_numbers DEFAULT VALUES RETURNING number;
 
 -- name: GetActiveTaskAssignee :one
-SELECT id FROM bots WHERE id = ? AND archived_at IS NULL;
+SELECT id FROM bots WHERE id = ?;
 
 -- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
@@ -13,11 +13,11 @@ RETURNING *;
 
 -- name: GetAssignedTask :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = @id AND t.assignee_bot_id = @bot_id AND a.archived_at IS NULL;
+WHERE t.id = @id AND t.assignee_bot_id = @bot_id;
 
 -- name: GetTask :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ? AND a.archived_at IS NULL;
+WHERE t.id = ?;
 
 -- name: LockTaskWriter :exec
 -- Take the SQLite writer before reading state to avoid promoting a stale read snapshot.

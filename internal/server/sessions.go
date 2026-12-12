@@ -42,9 +42,6 @@ func sessionView(c session.Session) api.Session {
 	if id, ok := automation.SessionAutomation(c.ChannelKey); ok {
 		out.Channel, out.AutomationId = api.SessionChannelAutomation, &id
 	}
-	if c.ArchivedAt != 0 {
-		out.ArchivedAt = &c.ArchivedAt
-	}
 	if c.ParentID != 0 {
 		out.ParentId = &c.ParentID
 	}
@@ -71,22 +68,6 @@ func sessionView(c session.Session) api.Session {
 		}
 	}
 	return out
-}
-
-func (h *handler) ArchiveSession(ctx context.Context, req api.ArchiveSessionRequestObject) (api.ArchiveSessionResponseObject, error) {
-	c, err := h.Sessions.SetArchived(ctx, botID(ctx), req.SessionId, true)
-	if err != nil {
-		return nil, err
-	}
-	return api.ArchiveSession200JSONResponse(sessionView(c)), nil
-}
-
-func (h *handler) UnarchiveSession(ctx context.Context, req api.UnarchiveSessionRequestObject) (api.UnarchiveSessionResponseObject, error) {
-	c, err := h.Sessions.SetArchived(ctx, botID(ctx), req.SessionId, false)
-	if err != nil {
-		return nil, err
-	}
-	return api.UnarchiveSession200JSONResponse(sessionView(c)), nil
 }
 
 func (h *handler) ListSessions(ctx context.Context, _ api.ListSessionsRequestObject) (api.ListSessionsResponseObject, error) {

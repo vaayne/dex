@@ -11,7 +11,7 @@ case "$target" in android_arm64|android_x64) ;; *) echo 'Unsupported Android tar
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" .nsgo/android
-javac --release 8 -classpath "$platform" -d "$work/classes" android/WorkspaceView.java
+javac --release 8 -classpath "$platform" -d "$work/classes" android/WorkspaceView.java android/ArtifactPreviewView.java
 "$tools/d8" --min-api 28 --lib "$platform" --output "$work/WorkspaceView.jar" "$work/classes/io/recally/dex/"*.class
 mv "$work/WorkspaceView.jar" .nsgo/android/
 args=(-channel none -target "$target" -output "$work/build")

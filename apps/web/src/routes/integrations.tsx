@@ -199,9 +199,7 @@ function useTarget(initialTarget?: string) {
   const [selected, setSelected] = useState(initialTarget);
   const list = useQuery({ ...listBotsOptions(), refetchOnMount: "always" });
 
-  const bots = (list.data?.bots ?? []).flatMap((bot) =>
-    bot.id && !bot.archivedAt ? [{ id: bot.id, name: bot.name }] : [],
-  );
+  const bots = (list.data?.bots ?? []).flatMap((bot) => (bot.id ? [{ id: bot.id, name: bot.name }] : []));
 
   const bot = bots.find((item) => item.id === selected);
   const checking = !list.isFetchedAfterMount && list.isFetching;

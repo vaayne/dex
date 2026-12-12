@@ -355,12 +355,12 @@ func parseMonitorTimestamp(raw string, loc *time.Location) (time.Time, error) {
 var errMonitorTarget = errors.New("monitor target is no longer valid")
 
 func activeMonitorTarget(c sqlc.Session) bool {
-	return c.ExecutionID.Valid && !c.ArchivedAt.Valid && c.AbortPending == 0
+	return c.ExecutionID.Valid && c.AbortPending == 0
 }
 
 func monitorRunner(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (string, int64, error) {
 	bot, err := q.GetBot(ctx, c.BotID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && bot.ArchivedAt.Valid) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", 0, errMonitorTarget
 	}
 	if err != nil {

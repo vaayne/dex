@@ -181,7 +181,7 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 	return nil
 }
 
-// Parts renders a final reply that fits in one message.
+// Parts renders the complete reply into independent native cards.
 func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	text := reply.Answer
 	if reply.Status != "done" {
@@ -190,10 +190,7 @@ func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	if strings.TrimSpace(text) == "" {
 		text = "(empty answer)"
 	}
-	if len(text) > 4000 {
-		return nil
-	}
-	return []channel.Part{{Text: text}}
+	return renderCards(text, reply.Status != "done")
 }
 
 // Send uses a stable platform message ID for retries.
@@ -201,18 +198,20 @@ func (b *Bot) Send(ctx context.Context, peer, id string, part channel.Part) (cha
 	if part.File != nil {
 		return channel.Receipt{}, fmt.Errorf("%w: Feishu file delivery is unavailable", channel.ErrPermanent)
 	}
-	remote, err := b.sendText(ctx, peer, id, part.Text)
+	remote, err := b.sendText(ctx, peer, id, part.Text, part.Card)
 	return channel.Receipt{MessageID: remote}, err
 }
 
-func (b *Bot) sendText(ctx context.Context, peer, id, text string) (string, error) {
+func (b *Bot) sendText(ctx context.Context, peer, id, text, card string) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	owner, ok := strings.CutPrefix(peer, "feishu:")
 	if !ok || owner == "" || owner != b.cfg.OwnerID {
 		return "", fmt.Errorf("%w: feishu destination is not the paired owner", channel.ErrPermanent)
 	}
-	card := cardContent(text, strings.HasPrefix(text, "No answer: "))
+	if card == "" {
+		card = legacyCardContent(text, strings.HasPrefix(text, "No answer: "))
+	}
 	uuid := deliveryUUID(id)
 	remote, err := b.client.Send(ctx, owner, "interactive", card, uuid)
 	if e, ok := errors.AsType[*apiError](err); ok && e.Code == 230001 && (e.Status == http.StatusBadRequest || e.Status >= 200 && e.Status < 300) {

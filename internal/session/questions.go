@@ -38,7 +38,7 @@ type Question struct {
 	Status string
 	// Answer is the text of an answered question.
 	Answer string
-	// Action is what control does when the owner approves ("archive"), or empty for a plain question.
+	// Action is what control does when the owner approves ("delete" or "tool"), or empty for a plain question.
 	Action string
 	// Outcome is the decision of control on an answered action question.
 	Outcome string
@@ -79,8 +79,7 @@ func (s *Service) questionView(ctx context.Context, row sqlc.Question) (*Questio
 }
 
 // ToolAskUser saves a question for the user. A replay of the same tool call returns the same
-// question. The source input must still run, the session must not be archived, and the session must
-// have no other question that waits.
+// question. The source input must still run and the session must have no other question that waits.
 func (s *Service) ToolAskUser(ctx context.Context, r engine.TaskContext, a AskUserArgs) (QuestionInfo, error) {
 	return s.askQuestion(ctx, r, a, nil)
 }
@@ -97,7 +96,7 @@ func (s *Service) askQuestion(ctx context.Context, r engine.TaskContext, a AskUs
 	if err != nil {
 		return QuestionInfo{}, err
 	}
-	// Stop, Clear and archive take the same writer before they read.
+	// Stop and Clear take the same writer before they read.
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -154,9 +153,6 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	if !Writable(conv.ChannelKey) {
 		return QuestionInfo{}, 0, fmt.Errorf("%w: only writable Web sessions ask the user", ErrQuestionInvalid)
 	}
-	if conv.ArchivedAt.Valid {
-		return QuestionInfo{}, 0, fmt.Errorf("%w: the session is archived", ErrQuestionClosed)
-	}
 	source, err := liveSource(ctx, q, r)
 	if err != nil {
 		return QuestionInfo{}, 0, err
@@ -210,7 +206,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 // answerContent loads the open question for an answer inside the receipt transaction and returns
 // the content that the model reads. For an action question it also decides the action; see
 // decideAnswer.
-func (s *Service) answerContent(ctx context.Context, q *sqlc.Queries, botID string, sessionID int64, questionID, answer, origin string) (answerDecision, error) {
+func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, botID string, sessionID int64, questionID, answer, origin string, reservation deleteReservation) (answerDecision, error) {
 	row, err := q.GetQuestion(ctx, questionID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.BotID != botID || row.SessionID != sessionID)) {
 		return answerDecision{}, ErrQuestionClosed
@@ -223,7 +219,7 @@ func (s *Service) answerContent(ctx context.Context, q *sqlc.Queries, botID stri
 	}
 	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer}
 	if row.Action.Valid {
-		return d, d.decide(ctx, q, row, answer, s.ownerOrigin(origin))
+		return d, d.decide(ctx, tx, q, row, answer, s.ownerOrigin(origin), reservation, s.now())
 	}
 	return d, nil
 }

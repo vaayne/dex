@@ -107,7 +107,7 @@ func (l *Ledger) AssignTask(ctx context.Context, actor Actor, origin Origin, key
 // changeDependency runs under the writer lock. The reachability read and the
 // insertion must see the same graph, including edges added during a split.
 func (l *Ledger) changeDependency(ctx context.Context, actor Actor, task sqlc.Task, upstreamKey string, add bool, now int64) (sqlc.Task, error) {
-	// Archived Tasks still participate in the dependency graph.
+	// Closed Tasks still participate in the dependency graph.
 	upstream, err := relatedTask(ctx, l.q, upstreamKey)
 	if err != nil {
 		return sqlc.Task{}, err
@@ -136,7 +136,7 @@ func (l *Ledger) changeDependency(ctx context.Context, actor Actor, task sqlc.Ta
 	}
 	updated, err := l.recordDependency(ctx, actor, task, upstream, verb+FormatKey(upstream.Number), now)
 	if err == nil && !add && upstream.Status != StatusDone {
-		err = l.wakeIfUnblocked(ctx, updated, now)
+		err = l.WakeIfUnblocked(ctx, updated, now)
 	}
 	return updated, err
 }
@@ -161,7 +161,8 @@ func (l *Ledger) recordDependency(ctx context.Context, actor Actor, task, upstre
 	return updated, err
 }
 
-func (l *Ledger) wakeIfUnblocked(ctx context.Context, task sqlc.Task, now int64) error {
+// WakeIfUnblocked records a wake if the open Task has no remaining gates.
+func (l *Ledger) WakeIfUnblocked(ctx context.Context, task sqlc.Task, now int64) error {
 	if !IsOpenStatus(task.Status) {
 		return nil
 	}
@@ -198,7 +199,7 @@ func (l *Ledger) notifyDependents(ctx context.Context, before, after sqlc.Task, 
 			return err
 		}
 		if reason == "" {
-			err = l.wakeIfUnblocked(ctx, updated, now)
+			err = l.WakeIfUnblocked(ctx, updated, now)
 		} else {
 			_, err = l.queueWake(ctx, updated.AssigneeBotID, updated, reason, now)
 		}

@@ -16,7 +16,7 @@ import (
 func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {
 	t.Parallel()
 	// Given an active manager and a replacement that the provider accepts.
-	q, conn, _ := archiveRaceDB(t)
+	q, conn, _ := deleteRaceDB(t)
 	ctx := t.Context()
 	store := vaulttest.Open(t, conn, t.TempDir())
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -12,18 +12,18 @@ SELECT EXISTS (SELECT 1 FROM submissions s JOIN sessions c ON c.id = s.session_i
 -- name: ListTaskHolderInputs :many
 SELECT s.* FROM submissions s
 JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
-WHERE s.status = 'pending' AND c.archived_at IS NULL AND b.archived_at IS NULL;
+WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: ListTaskHolderProcesses :many
 SELECT p.session_id, p.source_request_id FROM background_commands p
 JOIN sessions c ON c.id = p.session_id JOIN bots b ON b.id = c.bot_id
 WHERE p.state IN ('starting', 'running') AND p.wake <> 'none'
-  AND c.archived_at IS NULL AND b.archived_at IS NULL;
+  AND c.channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: ListTaskHolderMonitors :many
 SELECT m.session_id, m.source_submission_id, m.root_request_id FROM monitors m
 JOIN sessions c ON c.id = m.session_id JOIN bots b ON b.id = c.bot_id
-WHERE m.state = 'scheduled' AND c.archived_at IS NULL AND b.archived_at IS NULL;
+WHERE m.state = 'scheduled' AND c.channel_key NOT LIKE 'retired-telegram:%';
 
 -- name: CountTaskHolderExternalRuns :one
 SELECT count(*) FROM task_external_runs WHERE task_id = ? AND state = 'running';

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { Cable, FolderOpen, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext } from "../lib/bot-scope";
@@ -307,7 +307,7 @@ export function Sidebar({
   );
 }
 
-/** Board and Integrations sit at the top of the sidebar as workspace-level views above Bots. */
+/** Board, Artifacts, and Integrations sit at the top of the sidebar as workspace-level views above Bots. */
 function WorkspaceNav({
   area,
   attentionCount,
@@ -358,6 +358,16 @@ function WorkspaceNav({
             </span>
           )
         ) : null}
+      </Link>
+      <Link
+        to="/artifacts"
+        aria-current={area === "artifacts" ? "page" : undefined}
+        aria-label="Artifacts"
+        title={compact ? "Artifacts" : undefined}
+        className={link}
+      >
+        <FolderOpen size={15} aria-hidden />
+        {compact ? null : "Artifacts"}
       </Link>
       <Link
         to="/integrations"

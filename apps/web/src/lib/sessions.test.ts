@@ -76,7 +76,7 @@ test("user sees factual durations", () => {
   expect(formatDuration(3_840_000)).toBe("1 h 4 min");
 });
 
-test("a child row names its parent by ID: Main only for the ID of Main, and an archived parent keeps its title", () => {
+test("a child row names its parent by ID: Main only for the ID of Main, and a parent keeps its title", () => {
   const all = [
     { id: 2, title: "Review" },
     { id: 4, title: "" },

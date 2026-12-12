@@ -409,7 +409,7 @@ func (s *SetupService) connectManagedBot(ctx context.Context, manager *telegramM
 		}
 		return vault.DeleteCredentials(ctx, q, saved.Token)
 	})
-	if errors.Is(err, db.ErrBotArchived) {
+	if errors.Is(err, db.ErrBotMissing) {
 		return nil
 	}
 	if err != nil || changed == 0 {

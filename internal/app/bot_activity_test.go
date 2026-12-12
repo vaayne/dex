@@ -35,7 +35,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 		if strings.HasPrefix(key, "task:") {
 			parent = 100
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (?,'default',?,?,1)", id, key, parent); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at,is_child) VALUES (?1,'default',?2,?3,1,?3 IS NOT NULL)", id, key, parent); err != nil {
 			t.Fatal(err)
 		}
 		kind := "message"
@@ -59,7 +59,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	}
 	// A finished child session that holds a pending user message is active again.
 	for _, stmt := range []string{
-		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (300,'default','chat:continued',100,1)",
+		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at,is_child) VALUES (300,'default','chat:continued',100,1,1)",
 		"INSERT INTO submissions (id,session_id,content,status,created_at,kind) VALUES ('300',300,'goal','done',1,'message')",
 		"INSERT INTO submissions (id,session_id,content,status,created_at,kind) VALUES ('continuation',300,'reply','pending',2,'message')",
 	} {
@@ -67,10 +67,10 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (200,?,'chat:B',1)", b.ID); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (301,?,'chat:B',1)", b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at) VALUES ('B-input',200,'B','pending',1)"); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at) VALUES ('B-input',301,'B','pending',1)"); err != nil {
 		t.Fatal(err)
 	}
 	for i, bot := range []string{"default", "default", "default", b.ID} {

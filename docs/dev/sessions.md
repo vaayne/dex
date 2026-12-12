@@ -62,14 +62,13 @@ The session service computes the state in this order:
 | `queued`         | Pending input waits. `offline` means it waits for a disconnected Runner. |
 | `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`. |
 
-The Session list can also show `idle` and `archived`. Neither adds to Board attention. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
+The Session list can also show `idle`, which does not add to Board attention. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent.
 
 Activity shows Session state across all Bots. It includes every Owner wait,
 including Main and background-only children. Other rows must appear in both
-`GET /api/board/attention` fields `sessions` and `recent`. Main, archived
-Sessions, and dedicated Automation runs are not `recent` candidates. A child
+`GET /api/board/attention` fields `sessions` and `recent`. Main and dedicated Automation runs are not `recent` candidates. A child
 qualifies only after the Owner sends it a message. An idle candidate must
 have a finished turn and `updatedAt` no more than 168 hours ago. It does not
 show in Status while idle.
@@ -116,8 +115,10 @@ parent fields.
 
 Channel input enters Main. Separate Web Sessions and dedicated Automation
 transcripts have their own contexts. The composer is available in Main and
-writable Sessions, including children. Archiving a Session keeps its history
-and files and excludes it from empty-session reuse. Main cannot be archived.
+writable Sessions, including children. A Session ID is never reused after its
+Bot is deleted. Cross-Bot children keep their child scope even if they lose the
+parent link. The upgrade keeps previously hidden Session history without
+re-enabling its dormant work.
 See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
 [Channel setup](channels.md).
 
@@ -572,7 +573,7 @@ error and no question. The answer is a normal message with `answersQuestionId`.
 The receipt, the new `answered` status and the content wrapper `Answer to:
 <question>` commit in one transaction. A message without that field never closes
 a question. Withdrawing the answer reopens the question. The answered input's
-settlement consumes it. Session cancellation, Clear and archive dismiss open and answered
+settlement consumes it. Session cancellation and Clear dismiss open and answered
 questions in their writer transaction. A direct channel input can receive its
 question through the Outbox. Other questions stay in Web except when the
 [Task question route](tasks.md#sessions-and-questions) applies. When the
@@ -596,15 +597,14 @@ In the same writer transaction, `ToolApprove` saves a Question with the
 action `tool` in the Session of the call, under the rules of `ask_user`: an
 active source input in a writable Web Session, and no other active
 Question. The tool key of the call is the Question key, so a rerun of the call
-after a restart gets the same Question. An archived Session or a Session
-with another Question gets a tool error and no
+after a restart gets the same Question. A Session with another Question gets a tool error and no
 Question. **Nothing runs until the Owner approves.**
 
 `questions.approval` stores the tool name, the SHA-256 of the deterministic
 JSON of the effective arguments, and for a plugin tool the plugin name,
 package digest, plugin generation, Source ID, and Source generation. The
 options are `Allow <tool> once` and `Deny`. The answer is a normal Inbox
-answer. Its receipt transaction stores the outcome, as for an archive
+answer. Its receipt transaction stores the outcome, as for a Bot deletion
 Question: only an answer from an Owner origin with the exact approve text
 approves. A Task, Automation, or other non-Owner origin does not approve.
 The model reads `dex: Approved once. Retry the same <tool> call with the same

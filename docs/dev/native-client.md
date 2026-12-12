@@ -137,23 +137,37 @@ not UI state. Quick Ask and the native store use the same workspace client.
   workspaces drops pending shares. Dex opens Main for the active Bot or the
   default Bot. The host sends `dex-native-share` with that Bot ID after Web
   reports readiness. Web adds the text and files to the matching Main draft.
-- **Artifacts:** The Chat header **Artifacts** popover lists Artifacts published
-  in the active Session and includes an **All artifacts** action that opens
-  `/b/<botId>/artifacts` in the warm canvas. Clicking an item opens that Artifact
-  directly in the full preview page. Web `saveArtifact` requests download a fixed
-  Version through the authenticated workspace API and open the system save dialog.
-  Legacy links download Version 1 by its old name. Only a local macOS workspace
-  can use **Quick Look** or **Reveal in Finder**, for the latest Version or for a
-  listed Version. The shared resolver opens `<data dir>/artifacts` as one
-  `os.Root` and accepts only a regular file. The bridge accepts the Artifact ID
-  and Version. It does not accept a host path. Authenticated remote workspaces
-  on embedded macOS and iOS 18.4 or later can open the HTML preview in chat.
-  The card reads the fixed Version and uses the same sandboxed `data:` frame
-  as Web. WebKit accepts only the trusted main frame's initial preview load;
-  the child frame cannot call workspace services. iOS 18.4 is the first version
-  with the public file picker delegate that lets Dex reject child frame requests.
-  Android, Apple local workspaces, and anonymous connections keep Open and
-  Download only. The full Artifacts viewer does not use the chat preview.
+- **Artifacts:** The workspace entry opens `/artifacts` in the canvas. The Chat
+  header popover lists Artifacts from the current Session and links to the same
+  workspace directory. Back from a Chat link returns to that Chat; a top-level
+  Artifacts action clears that parent. `saveArtifact` downloads a fixed Version
+  through the workspace API and opens the system save dialog. Legacy links
+  download Version 1 by its old name. Local macOS also offers Quick Look and
+  Reveal in Finder. The shared resolver accepts an Artifact ID and Version, not
+  a host path, and opens only regular files below `<data dir>/artifacts`.
+- **Apple HTML preview:** macOS and iOS 18.4 or later use an opaque sandboxed
+  data frame for inline HTML. It runs scripts on open, but it cannot use the
+  main-frame workspace bridge, read its cookies, open popups, or use the
+  native file picker. In a Local workspace, WebKit blocks `dex-local:` requests
+  from child frames before they reach the scheme handler. If the rule does not
+  load, the workspace does not offer inline HTML. External resources can load
+  within WebKit's rules. **Open standalone preview** uses a separate WKWebView
+  with a nonpersistent data store and no workspace bridge. It denies workspace
+  and file navigation and the file picker. iOS 17.0–18.3 has no public file picker
+  veto and offers Source and Save.
+- **Android HTML preview:** The workspace WebView cannot frame Artifact HTML.
+  **Open preview** uses a separate WebView without a workspace bridge or file
+  access. It denies third-party cookies, navigation, and requests other than
+  its in-memory preview. Java compilation and APK validation do not prove
+  isolation on a device.
+- **Raw Artifact links:** Apple and Android workspace WebViews deny main-frame
+  navigation to fixed Version and legacy Artifact byte URLs. The Local bridge
+  refuses direct HTML and SVG documents from these routes but preserves raster
+  images and byte reads. Local Artifacts shows Save guidance for SVG instead of
+  requesting an inline image. Save uses the workspace client rather than navigation.
+- **Network limit:** These platform controls do not promise offline HTML.
+  In a browser the original response sandbox and CSP are unchanged; see
+  [Artifacts](files.md#artifacts-and-file-delivery).
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Development builds use `-channel none` and do not check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).
@@ -189,8 +203,9 @@ for the server contract.
 - **All sessions:** Open `/sessions` from Activity. The Bot context menu or a
   legacy `/b/{botId}/sessions` link opens the list with that Bot selected.
   The list loads on demand, refreshes on the session topic, and searches by
-  title or Bot name. Its row menu forks, compacts, clears Main, archives, or
-  restores a Session for its executing Bot.
+  title or Bot name. Its row menu forks or compacts a Session or clears Main
+  for its executing Bot. If the open Bot is deleted, the native view opens
+  the default Bot.
 - **Bot header:** Main, Sessions, and Bot sub-pages keep New isolated session,
   Artifacts, and the Bot menu before Activity. Automations and Bot settings
   are in the menu. Click the Bot breadcrumb to open Main.

@@ -232,11 +232,9 @@ func TestUserCanNotifyWithFileWhileBoundAutomationQueues(t *testing.T) {
 
 func TestUserCannotBindAAutomationToAnotherBotOrRestrictedSession(t *testing.T) {
 	t.Parallel()
-	// Given same-bot Main, an empty Session, and cross-bot, read-only, and archived sessions.
+	// Given same-bot Main, an empty Session, and cross-Bot and read-only Sessions.
 	d := startDex(t, t.TempDir(), "")
 	main := d.mainSession(t)
-	archived := d.newSession(t).ID
-	d.archive(t, http.MethodPut, archived, http.StatusOK)
 	eligible := d.newSession(t).ID
 	readOnly := sessionFixture(t, d, "automation:readonly", 1)
 	var other apiBot
@@ -261,7 +259,7 @@ func TestUserCannotBindAAutomationToAnotherBotOrRestrictedSession(t *testing.T) 
 	if !slices.Equal(ids, []int64{main, eligible}) {
 		t.Fatalf("eligible sessions = %v, want Main %d and Session %d", ids, main, eligible)
 	}
-	for _, id := range []int64{foreign.ID, archived, readOnly} {
+	for _, id := range []int64{foreign.ID, readOnly} {
 		d.must(t, http.MethodPost, routinesPath, boundRoutine(id, "check"), nil, http.StatusBadRequest)
 		d.must(t, http.MethodPut, routinesPath+"/"+routine.ID, boundRoutine(id, "check"), nil, http.StatusBadRequest)
 	}

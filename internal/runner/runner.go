@@ -100,7 +100,7 @@ type backend interface {
 	open(ctx context.Context, botID string, spec Spec) (lease, error)
 	// changed runs after the row changed. cur is nil when the row was deleted.
 	changed(ctx context.Context, old Spec, cur *Spec) error
-	// release drops the bot's state in the environment: an environment switch, an archive, or a reset.
+	// release drops the bot's state in the environment: an environment switch, a deletion, or a reset.
 	// sandboxID is the bot's stored sandbox reference, or empty.
 	release(ctx context.Context, botID string, spec Spec, sandboxID string) error
 	// disposable reports that release discards the bot's files, so the user can reset the environment.

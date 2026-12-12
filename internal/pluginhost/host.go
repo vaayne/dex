@@ -203,32 +203,45 @@ func (s *Service) saveSource(ctx context.Context, name, id string, settings api.
 	if err := checkConfig(plugin.Manifest, mergeConfig(plugin.Config, settings.Config)); err != nil {
 		return api.PluginSource{}, invalid(err.Error())
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return api.PluginSource{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
 	if settings.TaskBotId != "" {
-		bot, err := s.q.GetBot(ctx, settings.TaskBotId)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := q.LockBotWriter(ctx); err != nil {
 			return api.PluginSource{}, err
 		}
-		if errors.Is(err, sql.ErrNoRows) || bot.ArchivedAt.Valid {
-			return api.PluginSource{}, invalid("select an active Bot for new Tasks")
+		exists, err := q.BotExists(ctx, settings.TaskBotId)
+		if err != nil {
+			return api.PluginSource{}, err
+		}
+		if !exists {
+			return api.PluginSource{}, invalid("select an existing Bot for new Tasks")
 		}
 	}
+
 	config, err := json.Marshal(settings.Config)
 	if err != nil {
 		return api.PluginSource{}, err
 	}
 	var source sqlc.PluginSource
 	if id == "" {
-		source, err = s.q.CreatePluginSource(ctx, sqlc.CreatePluginSourceParams{
+		source, err = q.CreatePluginSource(ctx, sqlc.CreatePluginSourceParams{
 			ID: uuid.NewV4().String(), PluginName: name, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
 			TaskBotID: settings.TaskBotId, HoldUnmatched: flag(settings.HoldUnmatched),
 		})
 	} else {
-		source, err = s.q.UpdatePluginSource(ctx, sqlc.UpdatePluginSourceParams{
+		source, err = q.UpdatePluginSource(ctx, sqlc.UpdatePluginSourceParams{
 			ID: id, PluginName: name, Name: settings.Name, Enabled: flag(settings.Enabled), Config: string(config),
 			TaskBotID: settings.TaskBotId, HoldUnmatched: flag(settings.HoldUnmatched),
 		})
 	}
 	if err != nil {
+		return api.PluginSource{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return api.PluginSource{}, err
 	}
 	// The tool arguments list the enabled Sources.

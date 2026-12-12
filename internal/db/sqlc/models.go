@@ -116,12 +116,20 @@ type Bot struct {
 	CreatedAt                   int64          `json:"created_at"`
 	ThinkingLevel               string         `json:"thinking_level"`
 	PrimaryNotificationTargetID sql.NullString `json:"primary_notification_target_id"`
-	ArchivedAt                  sql.NullInt64  `json:"archived_at"`
 	RunnerID                    string         `json:"runner_id"`
 	RunnerSandboxID             string         `json:"runner_sandbox_id"`
 	FallbackProvider            string         `json:"fallback_provider"`
 	FallbackModelID             string         `json:"fallback_model_id"`
 	ContextWindow               sql.NullInt64  `json:"context_window"`
+}
+
+type BotDeletion struct {
+	BotID            string `json:"bot_id"`
+	RunnerID         string `json:"runner_id"`
+	RunnerSandboxID  string `json:"runner_sandbox_id"`
+	LegacyVaultFiles string `json:"legacy_vault_files"`
+	CreatedAt        int64  `json:"created_at"`
+	LastError        string `json:"last_error"`
 }
 
 type BotPlugin struct {
@@ -430,13 +438,18 @@ type Session struct {
 	ModelID       string        `json:"model_id"`
 	ThinkingLevel string        `json:"thinking_level"`
 	AbortPending  int64         `json:"abort_pending"`
-	ArchivedAt    sql.NullInt64 `json:"archived_at"`
 	Cwd           string        `json:"cwd"`
 	ForkedFrom    sql.NullInt64 `json:"forked_from"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
 	AcpMode       string        `json:"acp_mode"`
 	SeenAt        int64         `json:"seen_at"`
+	IsChild       int64         `json:"is_child"`
+}
+
+type SessionIDWatermark struct {
+	ID     int64 `json:"id"`
+	LastID int64 `json:"last_id"`
 }
 
 type Submission struct {

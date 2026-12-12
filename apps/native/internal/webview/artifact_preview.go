@@ -5,18 +5,24 @@ import (
 	"encoding/base64"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// ArtifactPreviewLimit is the maximum HTML size for a Native preview.
+const ArtifactPreviewLimit = 5 << 20
 
 const (
-	artifactPreviewUA     = "DexHtmlPreview/1"
 	artifactPreviewPrefix = "data:text/html;charset=utf-8;base64,"
-	artifactPreviewLimit  = 512 << 10
+	artifactPendingLimit  = 64
+	artifactPendingTTL    = 10 * time.Second
 )
 
-func supportsArtifactPreview(platform, version string, config Config) bool {
-	if !config.Embedded || config.Origin == LocalTarget || config.AuthToken == "" {
-		return false
-	}
+// SupportsArtifactViewer reports whether this OS offers the standalone viewer.
+func SupportsArtifactViewer(platform, version string) bool {
+	return platform == "android" || supportsAppleArtifactViewer(platform, version)
+}
+
+func supportsAppleArtifactViewer(platform, version string) bool {
 	if platform == "darwin" {
 		return true
 	}
@@ -39,38 +45,63 @@ func supportsArtifactPreview(platform, version string, config Config) bool {
 }
 
 // artifactPreviewPermits pairs action and response callbacks for initial loads.
-// The digest is not a frame identity. Never grant two pending loads of the same URL.
-type artifactPreviewPermits map[[sha256.Size]byte]struct{}
+// Each trusted action grants one response, even when cards use identical URLs.
+// WebKit does not expose a shared frame ID across the two callbacks.
+type artifactPreviewPermits map[[sha256.Size]byte][]time.Time
+
+func (p artifactPreviewPermits) pending(digest [sha256.Size]byte, cutoff time.Time) []time.Time {
+	pending := p[digest]
+	for len(pending) != 0 && !pending[0].After(cutoff) {
+		pending = pending[1:]
+	}
+	if len(pending) == 0 {
+		delete(p, digest)
+		return nil
+	}
+	p[digest] = pending
+	return pending
+}
 
 func (p artifactPreviewPermits) allowAction(raw, method string, sourceIsWorkspaceMain, targetIsChild, normalLoad bool) bool {
-	if p == nil || !sourceIsWorkspaceMain || !targetIsChild || !normalLoad || method != "GET" || len(p) >= 8 {
+	if p == nil || !sourceIsWorkspaceMain || !targetIsChild || !normalLoad || method != "GET" {
 		return false
 	}
 	payload, ok := strings.CutPrefix(raw, artifactPreviewPrefix)
-	if !ok || len(payload) > base64.StdEncoding.EncodedLen(artifactPreviewLimit) {
+	if !ok || len(payload) > base64.StdEncoding.EncodedLen(ArtifactPreviewLimit) {
+		return false
+	}
+	now := time.Now()
+	cutoff := now.Add(-artifactPendingTTL)
+	count := 0
+	for digest := range p {
+		count += len(p.pending(digest, cutoff))
+	}
+	if count >= artifactPendingLimit {
 		return false
 	}
 	// Accept the exact format produced by the browser's btoa, not general data URLs.
 	body, err := base64.StdEncoding.Strict().DecodeString(payload)
-	if err != nil || len(body) > artifactPreviewLimit || strings.ContainsAny(payload, "\r\n") {
+	if err != nil || len(body) > ArtifactPreviewLimit || strings.ContainsAny(payload, "\r\n") {
 		return false
 	}
 	digest := sha256.Sum256([]byte(raw))
-	if _, exists := p[digest]; exists {
-		return false
-	}
-	p[digest] = struct{}{}
+	p[digest] = append(p[digest], now)
 	return true
 }
 
 func (p artifactPreviewPermits) allowResponse(raw, mime string, main, canShow bool) bool {
-	if main || !strings.HasPrefix(raw, artifactPreviewPrefix) || len(raw) > len(artifactPreviewPrefix)+base64.StdEncoding.EncodedLen(artifactPreviewLimit) {
+	if main || !strings.HasPrefix(raw, artifactPreviewPrefix) || len(raw) > len(artifactPreviewPrefix)+base64.StdEncoding.EncodedLen(ArtifactPreviewLimit) {
 		return false
 	}
 	digest := sha256.Sum256([]byte(raw))
-	if _, exists := p[digest]; !exists {
+	pending := p.pending(digest, time.Now().Add(-artifactPendingTTL))
+	switch len(pending) {
+	case 0:
 		return false
+	case 1:
+		delete(p, digest)
+	default:
+		p[digest] = pending[1:]
 	}
-	delete(p, digest)
 	return mime == "text/html" && canShow
 }

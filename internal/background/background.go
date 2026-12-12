@@ -1301,7 +1301,7 @@ func endBody(row sqlc.BackgroundCommand, state string, status int, reason string
 }
 
 // wakeParams encodes a wake-up as a pending input of the owning session. The insert stores
-// nothing for an archived bot, which takes no input.
+// nothing for a deleted Bot.
 func (m *Manager) wakeParams(p *proc, suffix string, body result) (sqlc.CreateBackgroundWakeParams, error) {
 	content, err := json.Marshal(struct {
 		Result result `json:"background-result"`

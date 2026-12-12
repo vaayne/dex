@@ -5,7 +5,7 @@ SELECT * FROM telegram_album_members WHERE source_key = ?;
 INSERT INTO telegram_album_members (source_key, bot_id, account_id, sender_id, peer, group_key, input_json, received_at)
 SELECT @source_key, a.id, @account_id, @sender_id, @peer, @group_key, @input_json, @received_at
 FROM bots a JOIN telegram_settings t ON t.bot_id = a.id
-WHERE a.id = @bot_id AND a.archived_at IS NULL
+WHERE a.id = @bot_id
   AND substr(t.token, 1, instr(t.token, ':') - 1) = @account_id
   AND instr(',' || replace(t.allowed_users, ' ', '') || ',', ',' || @sender_id || ',') > 0
 ON CONFLICT DO NOTHING;
@@ -67,6 +67,6 @@ WHERE bot_id = ? AND peer NOT LIKE 'telegram:-%' AND state IN ('collecting', 'se
 UPDATE telegram_album_members SET state = 'discarded'
 WHERE telegram_album_members.bot_id = @bot_id AND state IN ('collecting', 'sealed')
  AND NOT EXISTS(SELECT 1 FROM bots a JOIN telegram_settings t ON t.bot_id = a.id
-   WHERE a.id = @bot_id AND a.archived_at IS NULL
+   WHERE a.id = @bot_id
     AND substr(t.token, 1, instr(t.token, ':') - 1) = telegram_album_members.account_id
     AND instr(',' || replace(t.allowed_users, ' ', '') || ',', ',' || telegram_album_members.sender_id || ',') > 0);

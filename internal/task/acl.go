@@ -41,7 +41,7 @@ func SessionBot(botID string, sessionID int64) Actor {
 
 // BotInConversation identifies a Bot in an authenticated, writable conversation.
 func BotInConversation(conv sqlc.Session) Actor {
-	if conv.ParentID.Valid {
+	if conv.IsChild != 0 {
 		return SessionBot(conv.BotID, conv.ID)
 	}
 	if conv.ChannelKey == "main" {

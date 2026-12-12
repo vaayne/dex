@@ -139,7 +139,7 @@ Monitors use the same kind. Its ID is `background:<id>:<n>` or
 `background:<id>:end`, so a replay stores it once. It keeps the origin of the
 input that started the command. A child command wakes only that child. Tools
 that need a person's input reject command wake-ups. An input that arrives
-while a turn runs queues like other input. An archived bot gets no wake-up.
+while a turn runs queues like other input. A deleted Bot cannot receive a wake-up.
 
 Stop, restart and limits:
 
@@ -199,7 +199,7 @@ instead of running again. Dex saves a result, next due time, and any `wake`
 intent in one transaction. The normal Session dispatcher admits wakes as
 follow-ups. Dex checks current Session authority before admission.
 
-Session cancellation, Clear, archive, and Monitor cancellation prevent stale
+Session cancellation, Clear, Bot deletion, and Monitor cancellation prevent stale
 results from queueing. Cancel an active Monitor from Session Background or
 with `monitor_cancel`. Cancellation withdraws the Monitor's queued inputs. A running check can finish within its deadline.
 Cancellation does not stop a prompt already running. Main foreground Stop leaves Monitors active. Dex does not move a

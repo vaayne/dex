@@ -7,48 +7,48 @@ Read this before you change code, dependencies, native execution, or stored data
 The server and native app share the root `go.mod`. The root
 `internal/` tree is the shared core. It does not depend on `apps/`.
 
-| Path                         | Owns                                                                                |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| `cmd/dex`                    | Server host, service commands, and CLI                                              |
-| `cmd/dex-agent`              | Outbound Machine host, enrollment, and version alignment                            |
-| `internal/app`               | Wiring: business storage, engine, session service, HTTP, channels                   |
-| `internal/session`           | Input intents, business receipts, child session turns and results, source state     |
-| `internal/engine`            | PiG Harnesses, execution storage, model access, tool runtime, transcript projection |
-| `internal/db`                | `control.sqlite`, goose migrations, sqlc queries                                    |
-| `internal/server`            | HTTP API handlers of `api/openapi.yaml`, optional web handler at `/`                |
-| `internal/api`               | Generated from `api/openapi.yaml` (`mise run generate:api`)                         |
-| `internal/live`              | SSE transport over typed engine watches and history                                 |
-| `internal/dream`             | Hidden sessions that consolidate the memory repo                                    |
-| `internal/scheduler`         | Job schedules; jobs check durable state                                             |
-| `internal/automation`        | Automation prompts, schedules, runs, and sessions                                   |
-| `internal/runner`            | Runner leases, workspaces, backend selection, and Outbound Machine enrollment       |
-| `internal/runner/outbound`   | Outbound Machine protocol and sessions                                              |
-| `internal/background`        | Session Processes, output, wake-ups, and process supervision                        |
-| `internal/channel`           | Channel transport contract, optional capabilities, and frozen delivery values       |
-| `internal/channel/delivery`  | Channel runtimes, commands, feedback previews, and durable reply outbox             |
-| `internal/channel/pairing`   | Channel views, approvals, notification targets, binding checks, and archive hooks   |
-| `internal/channel/telegram`  | Telegram settings, managed setup, pairing, polling, protocol, and media adaptation  |
-| `internal/channel/feishu`    | Feishu/Lark settings, registration, pairing, events, cards, and media adaptation    |
-| `internal/channel/wechat`    | WeChat settings, QR login, polling, protocol, and media adaptation                  |
-| `internal/upload`            | Upload validation, file storage, and bot-scoped paths                               |
-| `internal/artifact`          | Global Artifact store: Versions, publish, upgrade                                   |
-| `internal/host/loginenv`     | Login shell environment for host commands                                           |
-| `internal/host/service`      | Per-user launchd/systemd definitions, commands, and readiness checks                |
-| `internal/host/sysops`       | In-process server operations: update coordination, restart, SQLite backups, logs    |
-| `internal/host/update`       | Release verification, maintenance coordination, and executable replacement          |
-| `internal/mcptest`           | Local MCP test servers; no production execution                                     |
-| `internal/settings`          | Global providers, model checks, 1Password credentials, access token                 |
-| `internal/bot`               | Bot settings, activity, paths, and archive storage                                  |
-| `internal/event`             | Event intake, deduplication, storage, and holds                                     |
-| `internal/task`              | Task state, routing, links, waits, Timeline, wakes, and the `task_*` tools          |
-| `internal/pluginhost`        | JS install, settings, Sources, webhook, poll, and Hook runtime, and `dex.fetch`     |
-| `internal/publichttp`        | Dialer that connects only to public addresses, for MCP OAuth and `dex.fetch`        |
-| `internal/vmbudget`          | Process-wide PiG compiler VM budget for plugins and model code mode                 |
-| `plugins/<name>`             | A built-in JS package. `internal/app` does not import it                            |
-| `plugins/builtin`            | Embedded JS packages for the server and local workspace                             |
-| `apps/web`                   | React UI, built into `apps/web/dist` and embedded                                   |
-| `apps/native`                | Native app entry, theme, and workspace selection                                    |
-| `apps/native/internal/inapp` | Local workspace runtime and loopback listeners for desktop ACP and local OAuth      |
+| Path                         | Owns                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| `cmd/dex`                    | Server host, service commands, and CLI                                               |
+| `cmd/dex-agent`              | Outbound Machine host, enrollment, and version alignment                             |
+| `internal/app`               | Wiring: business storage, engine, session service, HTTP, channels                    |
+| `internal/session`           | Input intents, business receipts, child session turns and results, source state      |
+| `internal/engine`            | PiG Harnesses, execution storage, model access, tool runtime, transcript projection  |
+| `internal/db`                | `control.sqlite`, goose migrations, sqlc queries                                     |
+| `internal/server`            | HTTP API handlers of `api/openapi.yaml`, optional web handler at `/`                 |
+| `internal/api`               | Generated from `api/openapi.yaml` (`mise run generate:api`)                          |
+| `internal/live`              | SSE transport over typed engine watches and history                                  |
+| `internal/dream`             | Hidden sessions that consolidate the memory repo                                     |
+| `internal/scheduler`         | Job schedules; jobs check durable state                                              |
+| `internal/automation`        | Automation prompts, schedules, runs, and sessions                                    |
+| `internal/runner`            | Runner leases, workspaces, backend selection, and Outbound Machine enrollment        |
+| `internal/runner/outbound`   | Outbound Machine protocol and sessions                                               |
+| `internal/background`        | Session Processes, output, wake-ups, and process supervision                         |
+| `internal/channel`           | Channel transport contract, optional capabilities, and frozen delivery values        |
+| `internal/channel/delivery`  | Channel runtimes, commands, feedback previews, and durable reply outbox              |
+| `internal/channel/pairing`   | Channel views, approvals, notification targets, binding checks, and channel shutdown |
+| `internal/channel/telegram`  | Telegram settings, managed setup, pairing, polling, protocol, and media adaptation   |
+| `internal/channel/feishu`    | Feishu/Lark settings, registration, pairing, events, cards, and media adaptation     |
+| `internal/channel/wechat`    | WeChat settings, QR login, polling, protocol, and media adaptation                   |
+| `internal/upload`            | Upload validation, file storage, and bot-scoped paths                                |
+| `internal/artifact`          | Global Artifact store: Versions, publish, upgrade                                    |
+| `internal/host/loginenv`     | Login shell environment for host commands                                            |
+| `internal/host/service`      | Per-user launchd/systemd definitions, commands, and readiness checks                 |
+| `internal/host/sysops`       | In-process server operations: update coordination, restart, SQLite backups, logs     |
+| `internal/host/update`       | Release verification, maintenance coordination, and executable replacement           |
+| `internal/mcptest`           | Local MCP test servers; no production execution                                      |
+| `internal/settings`          | Global providers, model checks, 1Password credentials, access token                  |
+| `internal/bot`               | Bot settings, activity, paths, and private data cleanup                              |
+| `internal/event`             | Event intake, deduplication, storage, and holds                                      |
+| `internal/task`              | Task state, routing, links, waits, Timeline, wakes, and the `task_*` tools           |
+| `internal/pluginhost`        | JS install, settings, Sources, webhook, poll, and Hook runtime, and `dex.fetch`      |
+| `internal/publichttp`        | Dialer that connects only to public addresses, for MCP OAuth and `dex.fetch`         |
+| `internal/vmbudget`          | Process-wide PiG compiler VM budget for plugins and model code mode                  |
+| `plugins/<name>`             | A built-in JS package. `internal/app` does not import it                             |
+| `plugins/builtin`            | Embedded JS packages for the server and local workspace                              |
+| `apps/web`                   | React UI, built into `apps/web/dist` and embedded                                    |
+| `apps/native`                | Native app entry, theme, and workspace selection                                     |
+| `apps/native/internal/inapp` | Local workspace runtime and loopback listeners for desktop ACP and local OAuth       |
 
 In `apps/native`, `internal/webview` owns platform WebViews and navigation.
 `internal/bridge` serves local requests and streams SSE.

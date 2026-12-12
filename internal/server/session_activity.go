@@ -29,10 +29,6 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 	var refs []engine.Ref
 	for i, s := range sources {
 		view := &views[i]
-		if s.ArchivedAt != 0 {
-			view.State = api.SessionActivityStateArchived
-			continue
-		}
 		status := h.Sessions.Status(s.owner, s.Session)
 		view.State = api.SessionActivityState(status.State)
 		if view.State == "" {

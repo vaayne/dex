@@ -49,7 +49,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 		defer s.mu.Unlock()
 		var getErr error
 		oldRow, getErr = s.q.GetBot(ctx, id)
-		if errors.Is(getErr, sql.ErrNoRows) || (getErr == nil && oldRow.ArchivedAt.Valid) {
+		if errors.Is(getErr, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if getErr != nil {
@@ -70,7 +70,6 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 		}); err != nil {
 			return err
 		}
-		a.ArchivedAt = 0
 		out = a
 		return nil
 	}()
@@ -128,7 +127,7 @@ func botInfo(a Bot) Info {
 
 // Handlers returns the engine callbacks.
 func (t *Tools) Handlers() Handlers {
-	return Handlers{List: t.list, Get: t.get, Create: t.create, Update: t.update, Archive: t.archive}
+	return Handlers{List: t.list, Get: t.get, Create: t.create, Update: t.update, Delete: t.askDelete}
 }
 
 func (t *Tools) list(ctx context.Context, c engine.TaskContext) ([]Info, error) {
@@ -209,7 +208,7 @@ func (t *Tools) update(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	return botInfo(updated), err
 }
 
-func (t *Tools) archive(ctx context.Context, c engine.TaskContext, a DeleteArgs) (session.QuestionInfo, error) {
+func (t *Tools) askDelete(ctx context.Context, c engine.TaskContext, a DeleteArgs) (session.QuestionInfo, error) {
 	if err := t.Sessions.ToolBotCaller(ctx, c, true); err != nil {
 		return session.QuestionInfo{}, err
 	}
@@ -217,5 +216,5 @@ func (t *Tools) archive(ctx context.Context, c engine.TaskContext, a DeleteArgs)
 	if err != nil {
 		return session.QuestionInfo{}, err
 	}
-	return t.Sessions.ToolAskArchive(ctx, c, target.ID, target.Name, a.Reason)
+	return t.Sessions.ToolAskDelete(ctx, c, target.ID, target.Name, a.Reason)
 }

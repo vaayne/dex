@@ -399,7 +399,7 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
             </Field>
           </div>
           {bound ? (
-            <Field label="Target session" hint="Only writable, unarchived sessions of this bot are listed.">
+            <Field label="Target session" hint="Only writable sessions of this Bot are listed.">
               {({ id, describedBy }) => (
                 <Select
                   id={id}

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/recally-io/dex/internal/artifact"
 )
 
 const (
@@ -73,10 +75,24 @@ func (b *Bridge) serveStatic(ctx context.Context, method, rawURL string, headers
 		return Response{}, err
 	}
 	response := b.serve(req)
-	if strings.HasPrefix(response.Headers.Get("Content-Type"), "text/html") {
+	mediaType, _, _ := strings.Cut(response.Headers.Get("Content-Type"), ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if artifact.IsRawVersionPath(req.URL.EscapedPath()) && (mediaType == "text/html" || mediaType == "image/svg+xml") {
+		response.Status, response.Body = http.StatusForbidden, nil
+		response.Headers.Del("Content-Length")
+		response.Headers.Del("Content-Disposition")
+		return response, nil
+	}
+	if mediaType == "text/html" {
 		// Android exposes its Java interface to all frames. Allow only the
 		// workspace scripts, and prevent other documents from using that interface.
 		policy := "frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'"
+		if strings.HasPrefix(rawURL, AppleOrigin+"/") {
+			// WebKit checks main-frame origin on every bridge call and gates data
+			// subframes at navigation. A script-src here would also apply inside
+			// those opaque frames and prevent the Artifact from running.
+			policy = "frame-src data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+		}
 		if strings.HasPrefix(rawURL, localAndroidOrigin) && method == http.MethodGet {
 			if before, after, found := bytes.Cut(response.Body, []byte("<head>")); found {
 				response.Body = bytes.Join([][]byte{before, []byte("<head><script>"), []byte(localBridgeJS), []byte("</script>"), after}, nil)

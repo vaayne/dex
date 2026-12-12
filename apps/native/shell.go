@@ -16,10 +16,13 @@ import (
 )
 
 type workspaceShell struct {
+	openChatArtifacts                                  func(artifactID string, sessionID int64)
+	artifactsParent                                    func() nativeRoute
 	syncWebRoute                                       func(nativeRoute)
 	webOverlayOpen                                     *core.Signal[bool]
 	activeRoute                                        func() nativeRoute
 	createBot                                          *core.Signal[bool]
+	artifactViewer                                     *artifactViewer
 	artifactAction                                     viewAction
 	chatSessionName                                    *core.Signal[string]
 	chatSessionMain                                    *core.Signal[*bool]
@@ -75,6 +78,9 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		}
 		return cmp.Or(r.botID, locales.MainChat(cx))
 	case routeWeb:
+		if r.isArtifacts() {
+			return locales.Artifacts(cx)
+		}
 		path, _, _ := strings.Cut(r.path(), "?")
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
@@ -109,8 +115,6 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 				}
 			case "automations":
 				return locales.Automations(cx)
-			case "artifacts":
-				return locales.Artifacts(cx)
 			case "secrets":
 				return locales.Secrets(cx)
 			}
@@ -205,6 +209,14 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	if r.kind == routeTask {
 		return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
 	}
+	if r.isArtifacts() && s.artifactsParent != nil {
+		if parent := s.artifactsParent(); parent.kind == routeChat {
+			return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
+				ui.IconButton{TestID: "artifacts-back-to-chat", Icon: lucide.ArrowLeft, Label: locales.Back(cx), Size: 44, IconSize: 16, OnPress: func() { s.open(parent) }},
+				core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
+			}}
+		}
+	}
 	if r.kind == routeWeb {
 		path, _, _ := strings.Cut(r.path(), "?")
 		if strings.HasPrefix(path, "/board/results/") {
@@ -269,14 +281,16 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 		}})
 	}
 	dims := core.Style{Width: core.Pt(size), Height: core.Pt(size)}
-	return []core.Node{
+	actions := []core.Node{
 		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: size, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, r) }},
-		s.artifactsPopover(cx, r, size),
-		ui.Menu{TestID: "bot-menu", Label: "Bot menu", Align: core.AlignEnd, Trigger: ui.Button{Variant: ui.ButtonGhost, Style: dims}, Face: core.View{
-			Style:    dims.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
-			Children: []core.Node{ui.Icon(lucide.Ellipsis, 16, colors.Text), core.Show{When: failed, Then: func(*core.Scope) core.Node { return activityDot(colors.Danger) }}},
-		}, Children: items},
 	}
+	if r.kind == routeChat {
+		actions = append(actions, s.artifactsPopover(cx, r, size))
+	}
+	return append(actions, ui.Menu{TestID: "bot-menu", Label: "Bot menu", Align: core.AlignEnd, Trigger: ui.Button{Variant: ui.ButtonGhost, Style: dims}, Face: core.View{
+		Style:    dims.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+		Children: []core.Node{ui.Icon(lucide.Ellipsis, 16, colors.Text), core.Show{When: failed, Then: func(*core.Scope) core.Node { return activityDot(colors.Danger) }}},
+	}, Children: items})
 }
 
 type sessionArtifactsSnapshot struct {
@@ -284,7 +298,7 @@ type sessionArtifactsSnapshot struct {
 	artifacts []api.Artifact
 }
 
-func artifactsRoutePath(botID, artifactID string, sessionID int64) string {
+func artifactsRoutePath(artifactID string, sessionID int64) string {
 	q := url.Values{}
 	if artifactID != "" {
 		q.Set("artifact", artifactID)
@@ -292,11 +306,7 @@ func artifactsRoutePath(botID, artifactID string, sessionID int64) string {
 	if sessionID > 0 {
 		q.Set("session", strconv.FormatInt(sessionID, 10))
 	}
-	path := "/b/" + botID + "/artifacts"
-	if encoded := q.Encode(); encoded != "" {
-		return path + "?" + encoded
-	}
-	return path
+	return artifactsURL(q)
 }
 
 func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size core.Points) core.Node {
@@ -379,7 +389,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 									Label: item.Name,
 									OnPress: func(core.PressEvent) {
 										open.Set(false)
-										s.open(workspaceWebRoute(artifactsRoutePath(botID, artifactID, sid)))
+										s.openChatArtifacts(artifactID, sid)
 									},
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 									StyleFunc: func() core.Style {
@@ -429,7 +439,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 									Label:  locales.AllArtifacts(popCx),
 									OnPress: func(core.PressEvent) {
 										open.Set(false)
-										s.open(workspaceWebRoute(artifactsRoutePath(botID, "", currentSessionID())))
+										s.openChatArtifacts("", currentSessionID())
 									},
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 									StyleFunc: func() core.Style {

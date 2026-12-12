@@ -85,7 +85,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 
 func (l *Ledger) createEventTask(ctx context.Context, event EventRoute, now int64) (sqlc.Task, error) {
 	object := event.Objects[0]
-	// A link to an archived Task still owns the reference. Do not take it over.
+	// A link to a closed Task still owns the reference. Do not take it over.
 	bound, err := l.q.HasTaskObject(ctx, sqlc.HasTaskObjectParams{Namespace: event.Namespace, ObjectType: object.Type, ObjectKey: object.Key})
 	if err != nil || bound != 0 {
 		return sqlc.Task{}, err

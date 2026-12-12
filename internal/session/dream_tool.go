@@ -30,7 +30,7 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 		return DreamMessagePage{}, denied
 	}
 	owner, err := s.q.GetSession(ctx, message.SessionID)
-	if err != nil || owner.BotID != caller.BotID || strings.HasPrefix(owner.ChannelKey, dream.Channel) || owner.ParentID.Valid {
+	if err != nil || owner.BotID != caller.BotID || strings.HasPrefix(owner.ChannelKey, dream.Channel) || owner.IsChild != 0 {
 		return DreamMessagePage{}, denied
 	}
 	text := message.Content

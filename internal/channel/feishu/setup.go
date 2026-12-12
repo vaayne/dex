@@ -303,7 +303,7 @@ func (s *SetupService) StopLocked(botID string) {
 }
 
 // PrepareStartLocked loads settings before the coordinator starts any channel.
-// The returned function requires the same lock and rechecks archive state before starting.
+// The returned function requires the same lock and rechecks Bot existence before starting.
 func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
 	cfg, err := s.Config(ctx, botID)
 	if err != nil {
@@ -334,7 +334,7 @@ func (s *SetupService) Begin(ctx context.Context, botID, brand string) (Setup, e
 	if s.sessions[botID] != session {
 		return Setup{}, fmt.Errorf("%w: registration was replaced or canceled", ErrInvalid)
 	}
-	if err := db.RequireActive(ctx, s.q, botID); err != nil {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
 		return Setup{}, err
 	}
 	now := time.Now()
@@ -369,7 +369,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id string) (Setup, error
 	if err != nil {
 		return Setup{}, err
 	}
-	if err := db.RequireActive(ctx, s.q, botID); err != nil {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
 		return Setup{}, err
 	}
 	if data.Error != "" {

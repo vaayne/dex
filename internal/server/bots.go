@@ -84,25 +84,6 @@ func (h *handler) GetChannels(ctx context.Context, _ api.GetChannelsRequestObjec
 	return api.GetChannels200JSONResponse(channels), nil
 }
 
-func (h *handler) ListArchivedBots(ctx context.Context, _ api.ListArchivedBotsRequestObject) (api.ListArchivedBotsResponseObject, error) {
-	bots, err := h.Bots.ListArchivedBots(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return api.ListArchivedBots200JSONResponse{Bots: bots}, nil
-}
-
-func (h *handler) RestoreBot(ctx context.Context, req api.RestoreBotRequestObject) (api.RestoreBotResponseObject, error) {
-	if err := h.Config.RestoreBot(ctx, req.BotId); err != nil {
-		return nil, err
-	}
-	bot, err := h.Bots.Bot(ctx, req.BotId)
-	if err != nil {
-		return nil, err
-	}
-	return api.RestoreBot200JSONResponse(bot), nil
-}
-
 func (h *handler) GetNotificationTargets(ctx context.Context, _ api.GetNotificationTargetsRequestObject) (api.GetNotificationTargetsResponseObject, error) {
 	targets, err := h.Pairing.NotificationTargets(ctx, botID(ctx))
 	if err != nil {

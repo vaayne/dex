@@ -92,7 +92,7 @@ FROM background_commands b
 JOIN submissions s ON s.id = b.source_request_id
 JOIN sessions c ON c.id = b.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE b.id = ?4 AND a.archived_at IS NULL
+WHERE b.id = ?4
 ON CONFLICT DO NOTHING
 `
 
@@ -106,8 +106,7 @@ type CreateBackgroundWakeParams struct {
 // A wake-up is a durable input of the owning session, like the result of a child session. It keeps
 // the origin of the input that started the command, without copying parent_request_id so a child's
 // background wake only wakes the child itself and never auto-escalates to its parent. The ID
-// follows the event, so a replay does not store a second input. An archived bot takes no input: the
-// condition is part of the insert, so an archive cannot slip between a check and the write.
+// follows the event, so a replay does not store a second input.
 func (q *Queries) CreateBackgroundWake(ctx context.Context, arg CreateBackgroundWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createBackgroundWake,
 		arg.ID,

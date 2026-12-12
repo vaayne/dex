@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/dbtest"
 )
 
 const managedSetupPath = "/api/bots/default/channels/telegram/managed"
@@ -408,41 +409,7 @@ func TestUserKeepsExistingTelegramWhenManagedSetupDoesNotComplete(t *testing.T) 
 	}
 }
 
-func TestUserCannotConnectPreArchiveManagedTelegramAfterRestore(t *testing.T) {
-	t.Parallel()
-	// Given a managed setup waiting for the new account's token.
-	f := fakeManagedTelegram(t, false)
-	release := make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	defer unblock()
-	f.tokenGate = release
-	d := startDex(t, t.TempDir(), f.server.URL)
-	botView := d.createCoder(t)
-	prefix := "/api/bots/" + botView.ID
-	configureManagedTelegram(t, d)
-	path, username := beginAndVerifyManagedTelegram(t, d, f, prefix+"/channels/telegram/managed", 1)
-	f.managed(2, 42, username)
-	waitManaged(t, func() bool { return f.fetched.Load() == 1 })
-
-	// When archive commits and restore completes before the archive callback runs.
-	if _, err := sessionDB(t, d).ExecContext(t.Context(), "UPDATE bots SET archived_at = 1 WHERE id = ?", botView.ID); err != nil {
-		t.Fatal(err)
-	}
-	d.must(t, http.MethodDelete, prefix+"/archive", nil, nil)
-	unblock()
-	waitManaged(t, func() bool { return f.offset.Load() >= 3 })
-
-	// Then the old setup is canceled and the late token does not connect a channel.
-	var setup api.TelegramManagedSetup
-	d.must(t, http.MethodGet, path, nil, &setup)
-	var channels api.Channels
-	d.must(t, http.MethodGet, prefix+"/channels", nil, &channels)
-	if setup.State != "canceled" || channels.Telegram.Enabled {
-		t.Fatalf("after restore: setup=%s channel enabled=%t", setup.State, channels.Telegram.Enabled)
-	}
-}
-
-func TestUserCannotVerifyOrClaimManagedTelegramAfterArchive(t *testing.T) {
+func TestUserCannotVerifyOrClaimManagedTelegramAfterDeletion(t *testing.T) {
 	t.Parallel()
 	// Given one setup waiting for its owner and another waiting for the new account.
 	f := fakeManagedTelegram(t, false)
@@ -453,10 +420,12 @@ func TestUserCannotVerifyOrClaimManagedTelegramAfterArchive(t *testing.T) {
 	d.must(t, http.MethodPost, "/api/bots/"+pendingBot.ID+"/channels/telegram/managed", nil, &pending)
 	_, username := beginAndVerifyManagedTelegram(t, d, f, "/api/bots/"+verifiedBot.ID+"/channels/telegram/managed", 1)
 
-	// When both bots are archived before Telegram delivers the verification and creation updates.
+	// When both Bots are deleted before Telegram delivers the verification and creation updates.
 	conn := sessionDB(t, d)
-	if _, err := conn.ExecContext(t.Context(), "UPDATE bots SET archived_at = 1 WHERE id IN (?, ?)", pendingBot.ID, verifiedBot.ID); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{pendingBot.ID, verifiedBot.ID} {
+		if err := dbtest.DeleteBot(t.Context(), conn, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.push(2, "message", map[string]any{
 		"from": map[string]any{"id": 42}, "chat": map[string]any{"type": "private"},
@@ -465,13 +434,10 @@ func TestUserCannotVerifyOrClaimManagedTelegramAfterArchive(t *testing.T) {
 	f.managed(3, 42, username)
 	waitManaged(t, func() bool { return f.offset.Load() >= 4 })
 
-	// Then neither update grants authority or fetches a token for an archived bot.
-	var owner int64
-	if err := conn.QueryRowContext(t.Context(), "SELECT owner_id FROM telegram_managed_setups WHERE id = ?", pending.ID).Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
-	if fetches := f.fetched.Load(); owner != 0 || fetches != 0 {
-		t.Fatalf("after archive: verified=%t token requests=%d", owner != 0, fetches)
+	// Then neither update grants authority or fetches a token for a deleted Bot.
+	pendingRows := count(t, conn, "SELECT count(*) FROM telegram_managed_setups WHERE id = ?", pending.ID)
+	if fetches := f.fetched.Load(); pendingRows != 0 || fetches != 0 {
+		t.Fatalf("after deletion: setup rows=%d token requests=%d", pendingRows, fetches)
 	}
 }
 

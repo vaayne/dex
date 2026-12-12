@@ -325,36 +325,36 @@ func TestUserChannelMainFeishuReplyDoesNotIncludeQueuedWebInput(t *testing.T) {
 	pairFeishu(t, d, f)
 	d.setModel(t, "bash")
 	main := d.mainSession(t)
-	gate := taskGate(t, dir, "feishu-preview")
+	gate := taskGate(t, dir, "feishu-final")
 	text := strings.TrimSpace(strings.Repeat("channel-answer ", 400))
-	f.text(t, "channel-preview", "owner", "p2p", gate+"; printf '%s' '"+text+"'")
-	waitTaskFile(t, filepath.Join(dir, "feishu-preview.pid"))
+	f.text(t, "channel-final", "owner", "p2p", gate+"; printf '%s' '"+text+"'")
+	waitTaskFile(t, filepath.Join(dir, "feishu-final.pid"))
 	web := d.send(t, main, "printf web-private")
 	d.watch(t, main).until(t, "queued web input", func(tr *transcript) bool {
 		return slices.ContainsFunc(tr.items, func(it item) bool { return it.ID == web && it.Queued })
 	})
-	// When the channel answer streams, queued web input must not hide its preview.
-	releaseResultGate(t, dir, "feishu-preview")
-	eventually(t, "partial channel preview at the send boundary", func() (bool, any) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		for _, sent := range f.deliveries {
-			if sent.Peer == "feishu:owner" && strings.Contains(sent.Text, "channel-answer") && len(sent.Text) < 1000 {
-				return true, f.deliveries
-			}
-		}
-		return false, f.deliveries
-	})
+	// When the channel answer settles, it fits in a single Feishu card.
+	releaseResultGate(t, dir, "feishu-final")
+	f.waitReply(t, text)
 	waitResultSubmission(t, taskResultDB(t, dir), web, "done")
-	// Then neither the preview nor the final channel answer contains the web answer.
+	// Then the owner receives the full channel reply, but not the queued Web answer.
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	replies := 0
 	for _, sent := range f.deliveries {
 		if strings.Contains(sent.Text, "web-private") {
-			t.Fatalf("web answer in channel preview: %+v", sent)
+			t.Fatalf("Web answer leaked to Feishu: %+v", sent)
+		}
+		if strings.Contains(sent.Text, "channel-answer") {
+			if sent.Peer != "feishu:owner" || !strings.Contains(sent.Text, text) || strings.Contains(sent.Text, "Full answer in Web.") {
+				t.Fatalf("not a full channel reply to the owner: %+v", sent)
+			}
+			replies++
 		}
 	}
-	t.Logf("artifact: channel preview parts=%d; queued web answer stayed in main", len(f.deliveries))
+	if replies != 1 {
+		t.Fatalf("expected one channel reply; got %d", replies)
+	}
 }
 
 func TestUserChannelMainClearRefusesBusyAndDeduplicates(t *testing.T) {

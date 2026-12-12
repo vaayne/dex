@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -134,7 +133,7 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 		t.Fatalf("expected expired monitor, got %+v", row)
 	}
 
-	// Monitor cancels on Stop, Clear, and Archive.
+	// Monitor cancels on Stop and Clear.
 	call.Key = "bot/t-stop"
 	stopMonitor, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "stop me"})
 	if err != nil {
@@ -159,20 +158,6 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 		t.Fatalf("expected cancelled after Clear, got %+v, err=%v", row, err)
 	}
 
-	// Wait for Clear's context_reset to settle before ArchiveBot.
-	awaitReceipt(t, r, "reset-monitors")
-
-	call.Key = "bot/t-archive"
-	archMonitor, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "archive me"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.ArchiveBot(t.Context(), r.q, "bot", r.service.now()); err != nil {
-		t.Fatal(err)
-	}
-	if row, err := r.q.GetMonitor(t.Context(), strings.TrimPrefix(archMonitor.ID, "schedule-")); err != nil || row.State != "cancelled" {
-		t.Fatalf("expected cancelled after ArchiveBot, got %+v, err=%v", row, err)
-	}
 }
 
 func TestUserAutomationOutboxSkipsUnchanged(t *testing.T) {

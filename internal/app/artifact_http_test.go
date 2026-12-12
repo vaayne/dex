@@ -11,7 +11,7 @@ import (
 	"github.com/recally-io/dex/internal/app"
 )
 
-func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
+func TestUserKeepsAnOldArtifactLinkAfterTheBotIsDeleted(t *testing.T) {
 	t.Parallel()
 	// Given a flat artifact of the Coder bot from before the upgrade.
 	s := startBots(t)
@@ -45,9 +45,9 @@ func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
 	}
 	d.must(t, http.MethodGet, idPath+"/versions/0", nil, nil, http.StatusNotFound)
 
-	// Then the old URL returns the original bytes, without a redirect, also after the Bot is archived.
+	// Then the old URL returns the original bytes, without a redirect, also after the Bot is deleted.
 	legacy := legacyArtifactPath(s.b.ID, name)
-	archiveCoder(t, d)
+	deleteCoder(t, d)
 	d.must(t, http.MethodGet, "/api/bots/"+s.b.ID+"/sessions", nil, nil, http.StatusNotFound)
 	headers, body := readArtifactURL(t, d, legacy)
 	if string(body) != original || headers.Get("Content-Type") != "text/html; charset=utf-8" || headers.Get("Content-Disposition") != `inline; filename="report #1.html"` || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" {
@@ -61,9 +61,9 @@ func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
 	if headers.Get("Content-Type") != "image/svg+xml" || headers.Get("Content-Disposition") != `inline; filename=pic.svg` || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" || headers.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("svg headers: %v", headers)
 	}
-	// And the Artifacts of the archived Bot stay in the list.
+	// And the Artifacts of the deleted Bot stay in the list.
 	if rows := listArtifacts(t, d, s.b.ID); len(rows) != 1 {
-		t.Fatalf("archived Bot Artifacts: %+v", rows)
+		t.Fatalf("deleted Bot Artifacts: %+v", rows)
 	}
 }
 

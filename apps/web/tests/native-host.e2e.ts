@@ -10,11 +10,11 @@ import {
   createBotSession,
   deleteArtifact,
   getMainSession,
-  listArtifacts,
   patchSessionSettings,
   sendMessage,
   setSessionRunner,
 } from "../src/api/generated/sdk.gen";
+import { publishArtifact, waitForArtifactTurn } from "./fixtures/artifact";
 
 const hostOpsKey = "dex-test-host-ops";
 
@@ -542,6 +542,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   });
 
   const path = { botId: "default", sessionId: publisher.id };
+
   let artifactId = "";
 
   await mkdir(workspaceDir, { recursive: true });
@@ -556,83 +557,27 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       body: { provider: "faux", modelId: "tool" },
       throwOnError: true,
     });
-    await sendMessage({
-      client,
-      path,
-      body: { id: crypto.randomUUID(), text: `artifact_publish ${JSON.stringify({ path: fileName })}` },
-      throwOnError: true,
-    });
-    await expect
-      .poll(async () => {
-        const { data } = await listArtifacts({ client, query: { botId: path.botId }, throwOnError: true });
-        artifactId = data.artifacts.find((item) => item.name === fileName)?.id ?? "";
-
-        return artifactId !== "";
-      })
-      .toBe(true);
+    artifactId = (await publishArtifact(client, path, fileName)).id;
     await screen.getByRole("button", "Artifacts", { exact: true }).click();
     await expect(screen.getByText("Session artifacts")).toBeVisible();
-    await screen.getByRole("link", new RegExp(`^${fileName}`)).click();
-    await expect(browser).toHaveURL(new RegExp(`/b/default/artifacts\\?.*artifact=${artifactId}`));
+    await browser
+      .locator('[data-slot="popover-content"]')
+      .getByRole("link", new RegExp(`^${fileName}`))
+      .click();
+    await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
     await expectNav("none", true, true);
-
-    // Publishing a second Version adds a history selector, and selecting Version 1 updates Download.
-    await sendMessage({
-      client,
-      path,
-      body: {
-        id: crypto.randomUUID(),
-        text: `artifact_publish ${JSON.stringify({ path: fileName, artifactId })}`,
-      },
-      throwOnError: true,
-    });
-    await expect
-      .poll(async () => {
-        const { data } = await listArtifacts({ client, query: { botId: path.botId }, throwOnError: true });
-
-        return data.artifacts.find((item) => item.id === artifactId)?.version;
-      })
-      .toBe(2);
-
-    const downloadHref = () =>
-      browser.evaluate(() =>
-        [...document.querySelectorAll("a")]
-          .find((a) => a.textContent?.trim() === "Download")
-          ?.getAttribute("href"),
-      );
-
-    await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/2`);
-    await screen.getByRole("button", "Version 2 of 2", { exact: true }).click();
-    await screen.getByRole("button", "Version 1", { exact: true }).click();
-    await expect.poll(downloadHref).toBe(`/api/artifacts/${artifactId}/versions/1`);
 
     await screen.getByRole("button", "More actions", { exact: true }).click();
     await screen.getByRole("menuitem", "Rename").click();
     const rename = screen.getByRole("dialog", "Rename artifact");
     await expect(rename).toBeVisible();
-    await expect
-      .poll(() =>
-        browser.evaluate(() => {
-          const sheet = document.querySelector('[role="dialog"]')!;
-          const bounds = sheet.getBoundingClientRect();
-
-          return {
-            left: Math.round(bounds.left),
-            bottom: Math.round(bounds.bottom),
-            width: Math.round(bounds.width),
-          };
-        }),
-      )
-      .toEqual({ left: 0, bottom: 844, width: 390 });
     await back();
     await expect(rename).toBeHidden();
     await expectNav("none", true, true);
     await screen.getByRole("button", "More actions", { exact: true }).click();
     await screen.getByRole("menuitem", "Rename").click();
+
     const input = rename.getByRole("textbox", "Name");
-    expect(
-      await browser.evaluate(() => getComputedStyle(document.getElementById("artifact-name")!).fontSize),
-    ).toBe("16px");
     await input.fill(renamedFile);
     const respond = Promise.withResolvers<void>();
     await browser.route(`**/api/artifacts/${artifactId}`, async (route) => {
@@ -663,9 +608,10 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   }
 
   // Given a running session and a draft in the composer.
+  const composerPath = { botId: "default", sessionId: Number(sessionPath.split("/").at(-1)) };
   await patchSessionSettings({
-    client: createClient({ baseUrl: new URL(await browser.url()).origin }),
-    path: { botId: "default", sessionId: Number(sessionPath.split("/").at(-1)) },
+    client,
+    path: composerPath,
     body: { provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
@@ -705,6 +651,9 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
+
+  // Don't leak a working session into the next test's native status counts.
+  await waitForArtifactTurn(client, composerPath);
 });
 
 test("publishes native status after Board loads and again for the Android page token", async ({

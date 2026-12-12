@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -214,4 +215,67 @@ func TestUserChildCanPublishFilesAndNotify(t *testing.T) {
 		rows := resultRows(t, conn, parent)
 		return len(rows) == 3 && strings.Contains(rows[2].content, "uploads/"), rows
 	})
+}
+
+func TestUserNotificationFileFollowsCompleteMultipartText(t *testing.T) {
+	t.Parallel()
+	for _, reject := range []bool{false, true} {
+		name := "complete"
+		if reject {
+			name = "permanent failure"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given a native file and a notice with two Rich Message parts.
+			dir := t.TempDir()
+			f := newFakeTelegram(t)
+			f.holdRich = func(_ context.Context, text string) {
+				if strings.Contains(text, "末片标记") && len(f.mediaAttempts) != 0 {
+					t.Error("file request arrived before the final text part")
+				}
+			}
+			d := startTelegram(t, f, dir, 42)
+			d.setModel(t, "tool")
+			telegramSource(t, dir, "report.txt", []byte("attachment"))
+			if reject {
+				f.mu.Lock()
+				f.failures["sendRichMessage"] = []platformFailure{{}, {Code: 400}}
+				f.mu.Unlock()
+			}
+
+			// When the owner requests text and an attachment in one tool call.
+			body := "- 首片标记\n" + strings.Repeat("- 甲\n", 255) + "- 末片标记"
+			f.message(1, 42, 42, "notify_user "+taskJSON(t, map[string]string{"content": body, "path": "report.txt"}))
+			if first := f.next(t); !strings.Contains(first.Text, "首片标记") {
+				t.Fatalf("first delivery missing its marker: %d bytes", len(first.Text))
+			}
+
+			// Then the file follows the final confirmed text, or is canceled with it.
+			conn := controlWriteDB(t, dir)
+			state, receipts := "sent", 2
+			if reject {
+				state, receipts = "failed", 1
+			} else {
+				if last := f.next(t); !strings.Contains(last.Text, "末片标记") {
+					t.Fatalf("last delivery missing its marker: %d bytes", len(last.Text))
+				}
+				if media := nextTelegramMedia(t, f.mediaSent); media.Name != "report.txt" || media.Body != "attachment" {
+					t.Fatalf("unexpected notification attachment: %+v", media)
+				}
+			}
+			eventually(t, "notification and its attachment reach the expected terminal state", func() (bool, any) {
+				matched := count(t, conn, `SELECT count(*) FROM outbox_messages n JOIN outbox_messages f ON f.id='file:'||n.id
+					WHERE n.kind='proactive' AND f.kind='file' AND n.status=? AND f.status=? AND json_array_length(n.remote_ids)=?`, state, state, receipts)
+				remaining := count(t, conn, "SELECT count(*) FROM outbox_files")
+				return matched == 1 && remaining == 0, []int{matched, remaining}
+			})
+			wantFiles := 1
+			if reject {
+				wantFiles = 0
+			}
+			if got := len(f.mediaAttempts); got != wantFiles {
+				t.Fatalf("attachment requests=%d, want %d", got, wantFiles)
+			}
+		})
+	}
 }

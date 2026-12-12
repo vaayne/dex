@@ -20,6 +20,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/apps/native/internal/bridge"
+	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/artifact"
 )
@@ -192,6 +193,14 @@ func validArtifactVersion(id string, version int) bool {
 // DownloadArtifact downloads the bytes of one fixed Version, or, with an empty artifactID, of the
 // old link of an upgraded file name. It returns the bytes, the type, and the file name.
 func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, artifactID string, version int, legacyName string) ([]byte, string, string, error) {
+	return a.DownloadArtifactLimited(ctx, botID, artifactID, version, legacyName, artifact.MaxSize)
+}
+
+// DownloadArtifactLimited rejects redirects, partial responses, and any bytes beyond maxBytes.
+func (a *workspaceClient) DownloadArtifactLimited(ctx context.Context, botID, artifactID string, version int, legacyName string, maxBytes int64) ([]byte, string, string, error) {
+	if maxBytes <= 0 || maxBytes > artifact.MaxSize {
+		return nil, "", "", errors.New("invalid Artifact download limit")
+	}
 	var path string
 	switch {
 	case artifactID != "" && validArtifactVersion(artifactID, version):
@@ -220,12 +229,20 @@ func (a *workspaceClient) DownloadArtifact(ctx context.Context, botID, artifactI
 	if err := workspaceStatusError(resp); err != nil {
 		return nil, "", "", err
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, artifact.MaxSize+1))
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", "", fmt.Errorf("unexpected HTTP %d for Artifact download", resp.StatusCode)
+	}
+	// The in-process stream supplies headers directly rather than through net/http's parser.
+	length, _ := strconv.ParseInt(resp.Header.Get("Content-Length"), 10, 64)
+	if max(resp.ContentLength, length) > maxBytes {
+		return nil, "", "", webview.ErrArtifactTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, "", "", err
 	}
-	if len(data) > artifact.MaxSize {
-		return nil, "", "", errors.New("artifact exceeds the 20 MiB limit")
+	if int64(len(data)) > maxBytes {
+		return nil, "", "", webview.ErrArtifactTooLarge
 	}
 	contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	_, params, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))

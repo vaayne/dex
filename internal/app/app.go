@@ -112,22 +112,27 @@ type Config struct {
 	SystemWaitInterval time.Duration
 	SystemWaitTimeout  time.Duration
 	SystemRestartDelay time.Duration
+
+	afterBotDeleteCommit func(context.Context)
+	botDeletionRetry     time.Duration
 }
 
 // App is a running control process.
 type App struct {
-	dataLock   *os.File
-	db         *sql.DB
-	engine     *engine.Bots
-	pluginHost *pluginhost.Service
-	envs       *runner.Manager
-	sysops     *sysops.Manager
-	handler    http.Handler
-	bots       *channelRegistry
-	jobs       *scheduler.Scheduler
-	background *background.Manager
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
+	dataLock       *os.File
+	db             *sql.DB
+	engine         *engine.Bots
+	pluginHost     *pluginhost.Service
+	envs           *runner.Manager
+	sysops         *sysops.Manager
+	handler        http.Handler
+	bots           *channelRegistry
+	jobs           *scheduler.Scheduler
+	background     *background.Manager
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
+	deletionMu     sync.Mutex
+	deletionClosed bool
 }
 
 // Start restores task cancellation, applies settings, and starts business services.
@@ -241,6 +246,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	native, err := engine.New(engine.Config{
 		MCPServers: engine.NewMCPStore(conn),
+		BotExists:  q.BotExists,
 		Vault:      secrets,
 		DataDir:    cfg.DataDir,
 		Home:       cfg.Home,
@@ -420,6 +426,13 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := prefs.ApplyOnePassword(ctx); err != nil {
 		return nil, err
 	}
+	pendingDeletes, err := q.ListBotDeletions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range pendingDeletes {
+		native.MarkDeleted(row.BotID)
+	}
 	if err := sessions.RecoverSessions(ctx); err != nil {
 		return nil, err
 	}
@@ -482,21 +495,20 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	pairings := pairing.New(q, channelMu, telegramSetup, feishuSetup, wechatSetup)
 	channelTools = pairings.ChannelToolHandlers(sessions)
-	// An approved archive commits in a session receipt; the channels stop after it.
-	sessions.OnBotArchived = func(id string) {
-		if err := bg.StopBot(runCtx, id); err != nil {
-			slog.Error("stop background commands of an archived bot", "agent", id, "err", err)
-		}
-		if err := native.CloseBot(runCtx, id); err != nil && !errors.Is(err, engine.ErrBusy) {
-			slog.Warn("close runtime resources of an archived bot", "agent", id, "err", err)
-		}
-		if err := envs.ResetBot(runCtx, id); err != nil {
-			slog.Warn("cleanup sandbox of an archived bot", "agent", id, "err", err)
-		}
-		if err := pairings.StopChannels(runCtx, id); err != nil {
-			slog.Error("stop channels of an archived bot", "agent", id, "err", err)
-		}
+	var cancelMCPFlows func(string)
+	reclaim := func(ctx context.Context, deleted db.DeletedBot, lease *engine.DeleteLease) {
+		reconcileBotDeletion(ctx, cfg.DataDir, q, native, envs, pairings, cancelMCPFlows, deleted, lease)
 	}
+	sessions.StartBotDeletion = func(ctx context.Context, deleted db.DeletedBot, lease *engine.DeleteLease, release func()) bool {
+		if cfg.afterBotDeleteCommit != nil {
+			cfg.afterBotDeleteCommit(ctx)
+		}
+		return a.startBotDeletion(func() {
+			defer release()
+			reclaim(runCtx, deleted, lease)
+		})
+	}
+	sessions.ReclaimBotDeletion = func(ctx context.Context, deleted db.DeletedBot) { reclaim(ctx, deleted, nil) }
 	activeBots, err := q.ListBots(ctx)
 	if err != nil {
 		return nil, err
@@ -554,32 +566,22 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
 	sessions.ConfigureAcpMCP(acpMCP)
 	a.handler = server.New(server.Config{
-		AcpMCP:          acpMCP,
-		WebHandler:      cfg.WebHandler,
-		ChannelWebhooks: http.HandlerFunc(bots.webhook),
-		Pairing:         pairings,
-		RestoreBot: func(ctx context.Context, id string) error {
-			channelMu.Lock()
-			defer channelMu.Unlock()
-			if err := botsService.RestoreBotLocked(ctx, id, func(ctx context.Context, tx *sqlc.Queries) error {
-				// The manager can replay a pre-archive setup if cancellation commits later.
-				return telegramSetup.CancelManagedSetupsInLocked(ctx, tx, id)
-			}); err != nil {
-				return err
-			}
-			return pairings.RestoreChannelsLocked(ctx, id)
-		},
-		Telegram:        telegramSetup,
-		Feishu:          feishuSetup,
-		Wechat:          wechatSetup,
-		SkillCatalogURL: cfg.SkillCatalogURL,
-		McpRegistryURL:  cfg.McpRegistryURL,
-		Tasks:           tasks,
-		Events:          events,
-		Changes:         changes,
-		PluginHost:      a.pluginHost,
-		Engine:          native,
-		Envs:            envs,
+		AcpMCP:                  acpMCP,
+		WebHandler:              cfg.WebHandler,
+		ChannelWebhooks:         http.HandlerFunc(bots.webhook),
+		Pairing:                 pairings,
+		BindMCPFlowCancellation: func(cancel func(string)) { cancelMCPFlows = cancel },
+		Telegram:                telegramSetup,
+		Feishu:                  feishuSetup,
+		Wechat:                  wechatSetup,
+		SkillCatalogURL:         cfg.SkillCatalogURL,
+		McpRegistryURL:          cfg.McpRegistryURL,
+		Tasks:                   tasks,
+		Events:                  events,
+		Changes:                 changes,
+		PluginHost:              a.pluginHost,
+		Engine:                  native,
+		Envs:                    envs,
 		RunnerChanged: func(ctx context.Context, id string) {
 			forRunnerBots(context.WithoutCancel(ctx), id, func(botID string) {
 				native.MarkStale(botID, "Runner settings")
@@ -591,6 +593,26 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		ReleaseBase: cfg.ReleaseBase,
 		Sessions:    sessions, Automations: automations, Settings: prefs, Bots: botsService, Artifacts: artifacts, Live: hub, DataDir: cfg.DataDir, Version: cfg.Version, Token: token,
 	})
+	reconcileDeletes := func(ctx context.Context) {
+		rows, err := q.ListBotDeletions(ctx)
+		if err != nil {
+			slog.Warn("list Bot deletions", "err", err)
+			return
+		}
+		for _, row := range rows {
+			deleted, err := pendingBotDeletion(row)
+			if err != nil {
+				slog.Warn("invalid Bot deletion receipt", "bot", row.BotID)
+				continue
+			}
+			sessions.ReconcileBotDeletion(ctx, deleted)
+		}
+	}
+	reconcileDeletes(ctx)
+	if err := jobs.Every("bot-deletions", cmp.Or(cfg.botDeletionRetry, time.Minute), reconcileDeletes); err != nil {
+		return nil, err
+	}
+
 	a.wg.Go(func() { sessions.Run(runCtx) })
 	a.wg.Go(func() { tasks.RunLeaseWatchdog(runCtx) })
 	a.wg.Go(func() { runReloads(runCtx, native, sessions) })
@@ -664,6 +686,9 @@ func (a *App) Cancel() { a.cancel() }
 
 // Close stops business services, closes native execution, and closes business storage.
 func (a *App) Close() error {
+	a.deletionMu.Lock()
+	a.deletionClosed = true
+	a.deletionMu.Unlock()
 	a.sysops.Close()
 	a.jobs.Close()
 	a.bots.Close()

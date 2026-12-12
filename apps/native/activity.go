@@ -224,7 +224,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 				return activityDot(colors.Up)
 			case api.SessionActivityStateRunning, api.SessionActivityStateQueued:
 				return activityDot(colors.Accent)
-			case api.SessionActivityStateArchived, api.SessionActivityStateAttention, api.SessionActivityStateIdle:
+			case api.SessionActivityStateAttention, api.SessionActivityStateIdle:
 				return nil
 			}
 			return nil

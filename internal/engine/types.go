@@ -123,6 +123,8 @@ func (o Outcome) Equal(other Outcome) bool {
 
 type Config struct {
 	MCPServers *MCPStore
+	// BotExists prevents a stale native reference from reopening deleted Bot state.
+	BotExists func(context.Context, string) (bool, error)
 	// Vault is the shared secret store on control.sqlite.
 	Vault         *vault.Store
 	DataDir, Home string

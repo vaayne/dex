@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -125,6 +126,25 @@ func New(dataDir string, readWorkspace WorkspaceReader) *Service {
 // VersionURL is the locator of one Version. It is not a credential.
 func VersionURL(id string, version int) string {
 	return "/api/artifacts/" + id + "/versions/" + strconv.Itoa(version)
+}
+
+// IsRawVersionPath identifies the fixed and legacy byte routes, not metadata or
+// trusted preview pages. Pass URL.EscapedPath: ServeMux matches escaped paths
+// one decoded segment at a time, including encoded literals.
+func IsRawVersionPath(escapedPath string) bool {
+	parts := strings.Split(escapedPath, "/")
+	if len(parts) != 6 || parts[0] != "" || parts[3] == "" || parts[5] == "" {
+		return false
+	}
+	for _, i := range [...]int{1, 2, 4} {
+		decoded, err := url.PathUnescape(parts[i])
+		if err != nil {
+			return false
+		}
+		parts[i] = decoded
+	}
+	return parts[1] == "api" && (parts[2] == "artifacts" && parts[4] == "versions" ||
+		parts[2] == "bots" && parts[4] == "artifacts")
 }
 
 // Only a UUID in its normal form names an Artifact.
@@ -292,7 +312,7 @@ func (s *Service) Open(id string, number int) (Version, *os.File, error) {
 }
 
 // OpenLegacy opens version 1 of the Artifact that came from the old flat file of the Bot with this
-// name. It never follows a later Version. The Bot only keys the lookup, so an archived Bot works.
+// name. It never follows a later Version. The Bot only keys the lookup, so it still works after deletion.
 func (s *Service) OpenLegacy(botID, name string) (Version, *os.File, error) {
 	index, err := s.legacyIndex()
 	if err != nil {

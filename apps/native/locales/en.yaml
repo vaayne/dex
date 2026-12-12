@@ -102,7 +102,7 @@ channels: Channels
 automations: Automations
 vault: Vault
 general: General
-generalSummary: Appearance, defaults, and archived Bots
+generalSummary: Appearance and Bot defaults
 providers: Providers
 providersSummary: Model APIs and local CLIs
 runners: Runners
@@ -135,9 +135,6 @@ forkSession: Fork session
 compactSession: Compact session
 clearMain: Clear Main
 clearMainConfirm: Start a new context for Main? Old messages stay in the Timeline.
-archiveSession: Archive session
-unarchiveSession: Unarchive session
-archived: Archived
 idle: Idle
 stalled: Stalled
 sessionNeedsYou: Needs you

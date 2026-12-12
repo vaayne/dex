@@ -117,7 +117,9 @@ export function ThreadView({
   onClose: () => void;
 }) {
   const bots = useQuery(listBotsOptions());
-  const bot = bots.data?.bots.find((item) => item.id === botId)?.name ?? botId;
+  const foundBot = bots.data?.bots.find((item) => item.id === botId);
+  const unavailable = (bots.isSuccess && !foundBot) || session.isError;
+  const bot = foundBot?.name ?? (bots.isSuccess ? "Deleted Bot" : botId);
   const pinned = useRef(true);
   const close = useRef<HTMLButtonElement>(null);
 
@@ -175,28 +177,30 @@ export function ThreadView({
           <p className="truncate text-xs text-muted-foreground">{bot}</p>
         </div>
         <StateBadge state={statusState} />
-        <Link
-          to="/b/$botId/s/$sessionId"
-          params={{ botId, sessionId: String(sessionId) }}
-          aria-label="Open as a session page"
-          title="Open as a session page"
-          onClick={(event) => {
-            // Main stays mounted on same-tab navigation, including this panel's portal.
-            if (
-              !event.defaultPrevented &&
-              event.button === 0 &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.shiftKey &&
-              !event.altKey
-            ) {
-              onClose();
-            }
-          }}
-          className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ExternalLink aria-hidden className="size-4" />
-        </Link>
+        {!unavailable ? (
+          <Link
+            to="/b/$botId/s/$sessionId"
+            params={{ botId, sessionId: String(sessionId) }}
+            aria-label="Open as a session page"
+            title="Open as a session page"
+            onClick={(event) => {
+              // Main stays mounted on same-tab navigation, including this panel's portal.
+              if (
+                !event.defaultPrevented &&
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                onClose();
+              }
+            }}
+            className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <ExternalLink aria-hidden className="size-4" />
+          </Link>
+        ) : null}
         <IconButton ref={close} label="Close child session" onClick={onClose}>
           <X aria-hidden className="size-4" />
         </IconButton>
@@ -211,7 +215,11 @@ export function ThreadView({
         }}
       >
         <div className="flex flex-col gap-3 px-4 py-5">
-          {session.isError ? (
+          {bots.isSuccess && !foundBot ? (
+            <p className="text-sm text-muted-foreground">
+              This Bot was deleted. Its child Session is no longer available.
+            </p>
+          ) : session.isError ? (
             <Failure
               title="Could not load this child session"
               error={session.error}

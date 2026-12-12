@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -37,51 +36,6 @@ func (s *Service) Create(ctx context.Context, botID string) (Session, error) {
 		s.Changes.Publish(change.TopicSessions)
 	}
 	return s.Get(ctx, botID, c.ID)
-}
-
-// ErrNotArchivable is an archive request for Main or a read-only kind.
-var ErrNotArchivable = errors.New("only separate Web sessions and child sessions can be archived; Main always stays")
-
-// SetArchived archives or restores a session. It changes only the list state: messages,
-// records, files and running work stay, and a child session result still returns to the session.
-func (s *Service) SetArchived(ctx context.Context, botID string, id int64, archived bool) (Session, error) {
-	c, err := s.Get(ctx, botID, id)
-	if err != nil {
-		return Session{}, err
-	}
-	if !strings.HasPrefix(c.ChannelKey, sessionPrefix) && c.ParentID == 0 {
-		return Session{}, ErrNotArchivable
-	}
-	if archived {
-		err = s.archive(ctx, botID, id)
-	} else {
-		err = s.q.UnarchiveSession(ctx, sqlc.UnarchiveSessionParams{ID: id, BotID: botID})
-	}
-	if err != nil {
-		return Session{}, err
-	}
-	s.Changes.Publish(change.TopicSessions, change.TopicBoard, change.TopicAutomations)
-	return s.Get(ctx, botID, id)
-}
-
-// archive also dismisses the session's question: nobody sees it any more. It takes the same writer
-// as ask_user, so a question cannot open after the archive commits.
-func (s *Service) archive(ctx context.Context, botID string, id int64) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	now := s.now().UnixMilli()
-	if err := q.ArchiveSession(ctx, sqlc.ArchiveSessionParams{ArchivedAt: sql.NullInt64{Int64: now, Valid: true}, ID: id, BotID: botID}); err != nil {
-		return err
-	}
-	if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: id, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 var ErrSessionBusy = errors.New("the timeline is busy; wait for its replies before clearing context")
@@ -183,8 +137,8 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 				return err
 			}
 		}
-		if archived, err := q.SessionBotArchived(ctx, sessionID); err != nil || archived != 0 {
-			return cmp.Or(err, db.ErrBotArchived)
+		if err := db.SessionBotExists(ctx, q, sessionID); err != nil {
+			return err
 		}
 		pending, err := q.CountPendingSession(ctx, sessionID)
 		if err != nil {

@@ -38,7 +38,7 @@ func TestUserQuestionReplayReturnsTheStoredQuestion(t *testing.T) {
 func TestUserQuestionIsRefusedWhenItCannotBeAnswered(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	sessionID, source := taskParent(t, r)
+	_, source := taskParent(t, r)
 
 	// Given a second tool call of the same turn, when a question is open, then it is refused.
 	if _, err := r.service.ToolAskUser(t.Context(), source, askArgs); err != nil {
@@ -53,19 +53,6 @@ func TestUserQuestionIsRefusedWhenItCannotBeAnswered(t *testing.T) {
 	source.Key = "bot/spawn-3"
 	if _, err := r.service.ToolAskUser(t.Context(), source, AskUserArgs{Question: "One option?", Options: []string{"only"}}); !errors.Is(err, ErrQuestionInvalid) {
 		t.Fatalf("one option: %v", err)
-	}
-
-	// Given an archived session, then the tool is refused too.
-	if _, err := r.conn.ExecContext(t.Context(), "UPDATE sessions SET archived_at=1 WHERE id=?", sessionID); err != nil {
-		t.Fatal(err)
-	}
-	source.Key = "bot/spawn-5"
-	if _, err := r.service.ToolAskUser(t.Context(), source, askArgs); !errors.Is(err, ErrQuestionClosed) {
-		t.Fatalf("archived session: %v", err)
-	}
-
-	if _, err := r.conn.ExecContext(t.Context(), "UPDATE sessions SET archived_at=NULL WHERE id=?", sessionID); err != nil {
-		t.Fatal(err)
 	}
 
 	// Given a source input that ended, then the tool is refused.

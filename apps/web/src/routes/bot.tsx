@@ -290,22 +290,20 @@ function Bot({ settings }: { settings: Settings }) {
       </div>
       <BotChannelsSection />
       <CapabilitiesSection />
-      <Section title="Archive" caption="Archived bots keep their sessions and settings.">
+      <Section
+        title="Delete"
+        caption="Deletion permanently removes this Bot and its private data. Shared Artifacts stay."
+      >
         <p className="text-sm text-muted-foreground">
           {botId === "default"
-            ? "The default bot cannot be archived."
-            : "To archive this bot, ask in Main and approve its confirmation question."}
+            ? "The default Bot cannot be deleted."
+            : "Ask the default Bot in Main to delete this Bot, then approve the confirmation question."}
         </p>
-        <div className="mt-2 flex flex-wrap gap-4 text-sm">
-          {botId !== "default" ? (
-            <Link className="underline" to="/b/$botId" params={{ botId }}>
-              Open Main
-            </Link>
-          ) : null}
-          <Link className="underline" to="/settings/general" hash="archived">
-            Archived bots
+        {botId !== "default" ? (
+          <Link className="mt-2 inline-block text-sm underline" to="/b/$botId" params={{ botId: "default" }}>
+            Open default Bot Main
           </Link>
-        </div>
+        ) : null}
       </Section>
     </>
   );

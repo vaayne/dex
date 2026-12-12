@@ -25,6 +25,10 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   of the Bot.
 - `/board`, `/board/$taskKey`, and `/board/results/$runId` show the
   [Board and Task views](../../docs/dev/tasks.md#board).
+- `/artifacts` lists published files across Bots. `artifact`, `version`, `bot`, and
+  `session` link to a selection; a source Session selects its latest matching
+  Version when no Version is explicit. `/b/$botId/artifacts` redirects here
+  with its query string. Open in new tab links to the pinned Version URL.
 - `/integrations` opens the MCP servers directory by default. `section`
   selects `skills` or `mcp`. `add=skill` selects Skills and focuses search.
   `add=mcp` selects MCP servers and opens the Add MCP server dialog. A change
@@ -32,7 +36,7 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   An invalid target blocks submission.
 - On hosts with `DexMobileTabs/1`, `/settings` shows the Settings index.
   On other hosts, it opens `/settings/general`. Settings pages use
-  `/providers`, `/runners`, `/secrets`, `/plugins`, `/archived`, and `/about`
+  `/providers`, `/runners`, `/secrets`, `/plugins`, and `/about`
   under `/settings`. Web shows Settings navigation beside the page at `md`
   and above, and above the page in narrower windows.
 
@@ -159,6 +163,23 @@ This contract applies when the host adds `DexEmbedded/1` alongside
   embedded Markdown, and the Bot ID and file name for legacy
   `/api/bots/{botId}/artifacts/{name}` links. See the
   [native route boundaries](../../docs/dev/native-client.md#native-first-boundaries).
+
+### Artifact preview
+
+Chat uses fixed Version metadata before previewing HTML, with a 512 KiB cap.
+Do not mount previews in hidden Main, its ThreadPanel, or Board cards. The
+Chat folder popover lists only files from the current Session.
+
+Web renders the fixed Version URL in an opaque `sandbox="allow-scripts"`
+iframe. The response keeps the baseline CSP and `nosniff` headers. The Web
+new-tab action opens that URL. Neither action promises offline operation.
+Native uses only the advertised capability: a sandboxed Apple data frame,
+a separate native viewer, or Source and Save on iOS 17.0–18.3. Keep the
+information popover accurate for the current host.
+
+Source and Apple data frames use bounded reads (512 KiB in Chat, 5 MiB in
+larger previews). Source shows the original text, not parsed HTML.
+See the [Artifact contract](../../docs/dev/files.md#artifacts-and-file-delivery).
 
 ## Components and theme
 

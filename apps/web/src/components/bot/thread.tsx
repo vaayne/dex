@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, CornerDownRight, MessagesSquare } from "lucide-react";
 import type { SessionResultItem } from "../../api/generated/types.gen";
-import { listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
+import { listBotsOptions, listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../../lib/bot-scope";
 import { sessionBotId } from "../../lib/sessions";
 import {
@@ -40,7 +40,12 @@ function ThreadOpen({
   const context = useContext(ThreadContext);
   const botId = useBotId();
 
-  if (!thread) return <span className={className}>{children}</span>;
+  const bots = useQuery(listBotsOptions());
+  const owner = thread?.botId ?? botId;
+
+  if (!thread || !bots.data?.bots.some((bot) => bot.id === owner)) {
+    return <span className="ml-auto text-xs text-muted-foreground">Session unavailable</span>;
+  }
 
   if (context?.open)
     return (

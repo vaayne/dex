@@ -58,9 +58,9 @@ SELECT a.id, a.name FROM bots a JOIN feishu_settings s ON s.bot_id = a.id WHERE 
 WITH active AS (
     SELECT c.bot_id, count(*) AS sessions
     FROM sessions c
-    WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL OR c.channel_key LIKE 'automation:%')
+    WHERE (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
       AND c.channel_key NOT LIKE 'retired-telegram:%'
-      AND (c.channel_key NOT LIKE 'chat:%' OR c.parent_id IS NOT NULL OR EXISTS (
+      AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR EXISTS (
           SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
       ))
       AND EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending')
@@ -75,5 +75,4 @@ SELECT sqlc.embed(a), CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_se
             WHERE latest.automation_id = automation.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
         WHERE automation.bot_id = a.id AND automation.enabled = 1 AND r.outcome = 'failed' AND r.status = 'failed') AS INTEGER) AS automation_failed
 FROM bots a LEFT JOIN active ON active.bot_id = a.id LEFT JOIN enabled ON enabled.bot_id = a.id
-WHERE a.archived_at IS NULL
 ORDER BY a.created_at, a.id;

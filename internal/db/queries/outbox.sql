@@ -89,7 +89,7 @@ JOIN bots a ON a.id = c.bot_id
 WHERE s.id = @submission_id AND s.status = 'pending' AND s.channel_revoked = 0
   AND s.origin LIKE 'telegram:%'
   AND c.bot_id = @bot_id AND c.channel_key NOT LIKE 'retired-telegram:%' AND c.execution_id = @execution_id
-  AND c.parent_id IS NULL AND a.archived_at IS NULL
+  AND c.is_child = 0
   AND (SELECT count(*) FROM outbox_files f WHERE f.submission_id = s.id AND f.outbox_id IS NULL) < 10
 ON CONFLICT DO NOTHING;
 
@@ -100,7 +100,8 @@ SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_fi
 -- Deferred messages do not hold the queue. Keep rows with retry_at so the sender
 -- can hold later rows for the same peer. An earlier input without a terminal reply
 -- can also hold the queue before it has an Outbox row.
-SELECT o.*
+SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
+       o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
@@ -123,7 +124,7 @@ WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
   )
 ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid), o.rowid;
 
--- name: FreezeOutboxMessage :exec
+-- name: FreezeOutboxMessage :execrows
 UPDATE outbox_messages SET rendered_message = @rendered_message
 WHERE id = @id AND status = 'pending' AND rendered_message = '';
 
@@ -133,7 +134,7 @@ WHERE id = @id AND status = 'pending';
 
 -- name: FailOutboxMessage :exec
 UPDATE outbox_messages SET status = 'failed', retry_at = 0, error = @reason
-WHERE id = @id AND status = 'pending';
+WHERE status = 'pending' AND (id = @id OR (kind = 'file' AND id = 'file:' || @id));
 
 -- name: MarkOutboxSent :exec
 UPDATE outbox_messages SET status = 'sent', delivered_at = @delivered_at, remote_ids = @remote_ids, retry_at = 0, error = ''
@@ -183,7 +184,7 @@ JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.session_id = @session_id AND o.bot_id = @bot_id
-  AND a.archived_at IS NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
+ AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (s.origin = 'web' OR s.producer <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)
@@ -202,3 +203,22 @@ SELECT s.status, s.stop_requested, s.reason, s.exit_action, s.required_reply_id,
        coalesce(o.status, '') AS reply_status
 FROM submissions s LEFT JOIN outbox_messages o ON o.id = s.required_reply_id
 WHERE s.id = ?;
+
+-- name: GetOutboxMessageBody :one
+SELECT body FROM outbox_messages WHERE id = ?;
+
+-- name: AdvanceOutboxMessage :execrows
+-- Replace the frozen remainder and commit its receipt in one write.
+UPDATE outbox_messages
+SET rendered_message = @remaining,
+    remote_ids = CASE WHEN CAST(@remote_id AS TEXT) = '' THEN remote_ids
+        ELSE json_insert(remote_ids, '$[#]', json_object('id', @remote_id, 'kind', CAST(@remote_kind AS TEXT))) END,
+    status = CASE WHEN sqlc.narg(finished_at) IS NULL THEN 'pending' ELSE 'sent' END,
+    delivered_at = sqlc.narg(finished_at), retry_at = 0, error = '', attempts = 0
+WHERE id = @id AND status = 'pending' AND rendered_message = @previous;
+
+-- name: RecordLateOutboxReceipt :execrows
+UPDATE outbox_messages
+SET remote_ids = json_insert(remote_ids, '$[#]', json_object('id', CAST(@remote_id AS TEXT), 'kind', CAST(@remote_kind AS TEXT)))
+WHERE id = @id AND status = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM json_each(remote_ids) r WHERE r.value ->> 'id' = @remote_id);

@@ -73,7 +73,6 @@ export function sidebarStatus(session: BoardAttentionSession, now: number) {
     done: since === "now" ? "Just now" : `${since} ago`,
     failed: "Failed",
     idle: "Idle",
-    archived: "Archived",
   }[state];
 
   return { state, text, unread };

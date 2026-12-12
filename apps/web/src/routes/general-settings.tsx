@@ -26,7 +26,6 @@ import { AppearanceSegments } from "../components/theme";
 import { ThinkingPicker } from "../components/thinking-picker";
 import { WorkspaceSettings } from "../components/workspace-settings";
 import { Button } from "../components/ui/button";
-import { ArchivedBotsSection } from "./archived";
 
 function Chevron() {
   return (
@@ -314,7 +313,6 @@ export function GeneralSettingsPage() {
           </Panel>
         </Section>
       ) : null}
-      <ArchivedBotsSection />
     </SettingsPage>
   );
 }

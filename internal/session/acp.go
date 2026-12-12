@@ -414,7 +414,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if err := s.checkAdmissionIn(ctx, q, id); err != nil {
 		return turn, err
 	}
-	if err := db.RequireActive(ctx, q, ref.BotID); err != nil {
+	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {
 		return turn, err
 	}
 	if failure == "" && replace {

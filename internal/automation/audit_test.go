@@ -241,7 +241,6 @@ func TestUserRoutineEditDuringRunNowCheckStartsNoRun(t *testing.T) {
 
 func TestUserRoutineSkipsATargetInvalidatedDuringPreflight(t *testing.T) {
 	for _, change := range []struct{ name, query string }{
-		{"archive", "UPDATE sessions SET archived_at = 1 WHERE id = ?"},
 		{"delete", "DELETE FROM sessions WHERE id = ?"},
 	} {
 		t.Run(change.name, func(t *testing.T) {

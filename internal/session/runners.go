@@ -83,7 +83,7 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if err != nil {
 		return Session{}, err
 	}
-	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
+	if !acceptsInput(conv.ChannelKey, conv.IsChild) {
 		return Session{}, ErrProjectForbidden
 	}
 	if runnerID != "" {

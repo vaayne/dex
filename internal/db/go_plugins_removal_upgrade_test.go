@@ -98,12 +98,20 @@ func TestUserKeepsTaskHistoryWhenLegacyGoPluginsAreRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When Dex opens the workspace.
-	conn, err := db.Open(ctx, path)
+	// This rollback scenario stays below the later irreversible workspace migration.
+	conn, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	upgradeFiles := migrationFS(t, func(name string) bool { return !strings.HasSuffix(name, "_remove_archive.sql") })
+	provider, err = goose.NewProvider(goose.DialectSQLite3, conn, upgradeFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	// Then the plugin tables, their settings and credentials, and the seam tables are gone.
 	assertTaskBoardRows(t, conn, goPluginTables)
@@ -143,7 +151,7 @@ func TestUserKeepsTaskHistoryWhenLegacyGoPluginsAreRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err = goose.NewProvider(goose.DialectSQLite3, old, migrationFS(t, func(string) bool { return true }))
+	provider, err = goose.NewProvider(goose.DialectSQLite3, old, upgradeFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
