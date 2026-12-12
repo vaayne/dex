@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -132,7 +131,7 @@ func (c *client) call(ctx context.Context, base, token, method, endpoint string,
 	if resp.StatusCode != http.StatusOK {
 		failure := &apiError{HTTPStatus: resp.StatusCode}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-			if after := retryAfter(resp.Header.Get("Retry-After")); after > 0 {
+			if after := channel.RetryAfter(resp.Header.Get("Retry-After")); after > 0 {
 				return &channel.RetryError{After: after, Err: failure}
 			}
 		}
@@ -176,14 +175,4 @@ func networkError(err error) error {
 		return fmt.Errorf("WeChat request: %w", uerr.Err)
 	}
 	return err
-}
-
-func retryAfter(header string) time.Duration {
-	if seconds, err := strconv.ParseUint(header, 10, 64); err == nil {
-		return time.Duration(min(seconds, math.MaxInt64/uint64(time.Second))) * time.Second
-	}
-	if at, err := http.ParseTime(header); err == nil {
-		return max(0, time.Until(at))
-	}
-	return 0
 }

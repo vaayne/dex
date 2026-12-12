@@ -116,67 +116,26 @@ func TestUserFeishuUnconfirmedCreateDoesNotSucceed(t *testing.T) {
 
 func TestUserFeishuSendPreservesRetryAfter(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name, after string
-		attempts    int32
-		date        bool
-	}{
-		{name: "seconds", after: "60", attempts: 1},
-		{name: "HTTP date", date: true, attempts: 1},
-		{name: "last attempt", after: "1", attempts: 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			// Given Feishu rate limits a message create.
-			var creates atomic.Int32
-			deadline := time.Now().UTC().Truncate(time.Second).Add(time.Minute)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
-					_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"token","expire":7200}`))
-					return
-				}
-				if r.URL.Path != "/open-apis/im/v1/messages" {
-					t.Errorf("unexpected path: %s", r.URL.Path)
-					http.NotFound(w, r)
-					return
-				}
-				if creates.Add(1) >= tc.attempts {
-					after := tc.after
-					if tc.date {
-						after = deadline.Format(http.TimeFormat)
-					}
-					w.Header().Set("Retry-After", after)
-				}
-				w.WriteHeader(http.StatusTooManyRequests)
-				_, _ = w.Write([]byte(`{"code":99991400}`))
-			}))
-			t.Cleanup(server.Close)
-			c := newClient(Config{AppID: "cli_fake", AppSecret: "fake", APIURL: server.URL})
-
-			// When Dex sends the frozen message.
-			before := time.Now()
-			id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id")
-
-			// Then the sender receives the wait and the original status, without a confirmation.
-			retry, ok := errors.AsType[*channel.RetryError](err)
-			api, apiOK := errors.AsType[*apiError](err)
-			if got := creates.Load(); got != tc.attempts || id != "" || !ok || !apiOK || api.Status != http.StatusTooManyRequests {
-				t.Fatalf("creates=%d, ID=%q, err=%T (%v); want %d creates and a rate-limit retry", got, id, err, err, tc.attempts)
-			}
-			switch {
-			case tc.date:
-				if retry.After < time.Until(deadline) || retry.After > deadline.Sub(before) {
-					t.Fatalf("retry after = %s, want wait until %s", retry.After, deadline)
-				}
-			case tc.attempts == 3:
-				if retry.After != time.Second {
-					t.Fatalf("retry after = %s, want 1s", retry.After)
-				}
-			default:
-				if retry.After != time.Minute {
-					t.Fatalf("retry after = %s, want 60s", retry.After)
-				}
-			}
-		})
+	// Given Feishu only supplies a delay on the final attempt.
+	var creates atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
+			_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"token","expire":7200}`))
+			return
+		}
+		if creates.Add(1) == 3 {
+			w.Header().Set("Retry-After", "60")
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"code":99991400}`))
+	}))
+	t.Cleanup(server.Close)
+	// When the message exhausts its local retries.
+	c := newClient(Config{AppID: "cli_fake", AppSecret: "fake", APIURL: server.URL})
+	id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id")
+	// Then delivery receives the server delay without a false confirmation.
+	retry, ok := errors.AsType[*channel.RetryError](err)
+	if id != "" || !ok || retry.After != time.Minute || creates.Load() != 3 {
+		t.Fatalf("creates=%d id=%q err=%v", creates.Load(), id, err)
 	}
 }

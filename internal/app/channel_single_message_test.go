@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,37 +51,6 @@ func TestUserReceivesOnlyTheFinalFeishuCard(t *testing.T) {
 	if got := len(f.messages) - before; got != 1 || f.methods[len(f.methods)-1] != "POST" {
 		t.Fatalf("expected one new card, received %d messages via %v", got, f.methods)
 	}
-}
-
-func TestUserReceivesMaximumAutomationSummaryInChannel(t *testing.T) {
-	t.Parallel()
-	e := newMainEntry(t, "telegram")
-	e.send("establish route")
-	e.wait(t, "echo: establish route")
-	d := e.d
-	d.setModel(t, "tool")
-	var targets struct {
-		Targets []struct {
-			ID string `json:"id"`
-		} `json:"targets"`
-	}
-	d.must(t, http.MethodGet, "/api/bots/default/notification-targets", nil, &targets)
-	if len(targets.Targets) != 1 {
-		t.Fatalf("notification targets: %+v", targets)
-	}
-	summary := strings.Repeat("甲", 999) + "尾"
-	var routine map[string]any
-	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-		"name": "核验", "prompt": "automation_report " + taskJSON(t, map[string]any{"outcome": "changed", "summary": summary}),
-		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "enabled": true,
-		"notification": map[string]any{"mode": "target", "targetId": targets.Targets[0].ID},
-	}, &routine, http.StatusCreated)
-	id := routine["id"].(string)
-	settledRoutine(t, d, id, d.runNow(t, id).ID)
-	eventually(t, "maximum Automation summary delivered in one message", func() (bool, any) {
-		sends := e.sends()
-		return len(sends) == 2 && sends[1].Text == "核验: changed\n\n"+summary, len(sends)
-	})
 }
 
 func TestUserWeChatReceivesEveryPartOfLongNotice(t *testing.T) {

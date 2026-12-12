@@ -3,6 +3,7 @@ package app_test
 import (
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +33,12 @@ func TestUserFeishuMultipartRetryResumesAfterRestart(t *testing.T) {
 	}
 
 	// When the second part hits a one-minute rate limit, the first stays confirmed.
-	conn := controlWriteDB(t, dir)
+	// Reserve the writer before EnqueueInTx reads receipts: the route reply may still be committing.
+	conn, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "control.sqlite")+"?_pragma=busy_timeout(5000)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
 	body := first + strings.Repeat("甲", 5500) + "\n\n" + second + strings.Repeat("乙", 5500)
 
 	started := time.Now()

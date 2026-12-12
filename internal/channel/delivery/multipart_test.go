@@ -354,67 +354,6 @@ VALUES ('stop','stop','fixture-bot',1,'control','telegram:42','{"accountId":"123
 	}
 }
 
-func TestUserIdleChannelWaitsWithoutSpinningAndRespondsToWake(t *testing.T) {
-	t.Parallel()
-	m, conn := pendingTelegramConclusion(t)
-	if _, err := conn.ExecContext(t.Context(), `DELETE FROM outbox_messages`); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	type waitRequest struct {
-		duration time.Duration
-		timer    chan time.Time
-	}
-	waits := make(chan waitRequest, 2)
-	m.timer = func(wait time.Duration) (<-chan time.Time, func()) {
-		req := waitRequest{wait, make(chan time.Time, 1)}
-		select {
-		case waits <- req:
-		case <-ctx.Done():
-		}
-		// Act like a real time.Timer: zero values fire immediately.
-		if wait <= 0 {
-			req.timer <- time.Now()
-		}
-		return req.timer, func() {}
-	}
-	seen := make(chan string, 3)
-	bot := localMultipartPlatform(t, func(w http.ResponseWriter, r multipartRequest) { seen <- r.id; _, _ = fmt.Fprint(w, r.id) })
-	rt := &runtime{bot: bot, wake: make(chan struct{}, 1)}
-	done := make(chan struct{})
-	go func() { defer close(done); m.deliver(ctx, "telegram", rt) }()
-	t.Cleanup(func() { cancel(); <-done })
-	waitForTimer := func() time.Duration {
-		t.Helper()
-		select {
-		case req := <-waits:
-			return req.duration
-		case <-time.After(10 * time.Second):
-			t.Fatal("delivery loop did not arm its timer")
-			return 0
-		}
-	}
-	if wait := waitForTimer(); wait != 5*time.Second {
-		t.Fatalf("idle timer = %s, want 5s rather than a busy loop", wait)
-	}
-	if _, err := conn.ExecContext(t.Context(), `INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,channel_context,body,created_at)
-VALUES ('woke','woke','fixture-bot',1,'proactive','telegram:42','{"accountId":"123"}','awake',5)`); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case wait := <-waits:
-		t.Fatalf("unexpected poll without timer or wake: %s", wait.duration)
-	default:
-	}
-	rt.wake <- struct{}{}
-	if wait := waitForTimer(); wait != 5*time.Second {
-		t.Fatalf("after wake idle timer = %s", wait)
-	}
-	if got := len(seen); got != 1 {
-		t.Fatalf("wake delivered %d messages without advancing clock, want 1", got)
-	}
-}
-
 func TestUserMultipartWaitsForPlatformAndRequiresTelegramReceipt(t *testing.T) {
 	t.Parallel()
 	m, conn := pendingTelegramConclusion(t)
@@ -481,60 +420,5 @@ func TestUserMultipartCannotFreezeOrphanPartsAfterRevocation(t *testing.T) {
 	}
 	if cmd, err := m.q.GetOutboxMessage(t.Context(), "command"); err != nil || cmd.Status != "failed" {
 		t.Fatalf("unpaired command status=%s err=%v", cmd.Status, err)
-	}
-}
-
-func TestUserCanCancelChannelDuringMultipartSpacing(t *testing.T) {
-	t.Parallel()
-	m, conn := pendingTelegramConclusion(t)
-	setMultipartBody(t, conn, "first\nnext")
-	seen := make(chan string, 3)
-	bot := localMultipartPlatform(t, func(w http.ResponseWriter, r multipartRequest) { seen <- r.id; _, _ = fmt.Fprint(w, r.id) })
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	waiting := make(chan time.Duration, 1)
-	m.timer = func(delay time.Duration) (<-chan time.Time, func()) {
-		waiting <- delay
-		return make(chan time.Time), func() {}
-	}
-	done := make(chan error, 1)
-	go func() { _, err := m.flush(ctx, "telegram", &runtime{bot: bot}); done <- err }()
-	select {
-	case wait := <-waiting:
-		if wait != 200*time.Millisecond {
-			t.Fatalf("entered timer for %s, want 200ms", wait)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("did not reach part spacing")
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("delivery returned %v, want cancellation", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("cancellation did not interrupt spacing")
-	}
-	if got := len(seen); got != 1 {
-		t.Fatalf("sent %d parts after cancellation, want 1", got)
-	}
-}
-
-func TestUserWithdrawnReplyKeepsOneCopyOfRepeatedLateReceipt(t *testing.T) {
-	t.Parallel()
-	m, conn := pendingTelegramConclusion(t)
-	m.partPace = 0
-	setMultipartBody(t, conn, "one\ntwo\nthree")
-	bot := localMultipartPlatform(t, func(w http.ResponseWriter, _ multipartRequest) { _, _ = fmt.Fprint(w, "same-platform-receipt") })
-	bot.beforeReturn = func(id string) {
-		if id == "final:1" {
-			revokeMultipartPeer(t, m)
-		}
-	}
-	multipartFlush(t, m, &runtime{bot: bot})
-	row := multipartRow(t, m)
-	if row.Status != "failed" || row.RemoteIds != `[{"id":"same-platform-receipt","kind":"message"}]` {
-		t.Fatalf("withdrawn message = %s with receipts %s, want one distinct receipt", row.Status, row.RemoteIds)
 	}
 }

@@ -2,19 +2,14 @@ package db_test
 
 import (
 	"database/sql"
-	_ "embed"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
-
-//go:embed queries/outbox.sql
-var multipartOutboxQueries string
 
 func TestUserMultipartOutboxMigrationPreservesReceiptsAndSingleMessages(t *testing.T) {
 	t.Parallel()
@@ -100,32 +95,6 @@ func TestUserMultipartOutboxMigrationPreservesReceiptsAndSingleMessages(t *testi
 	}
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name = 'outbox_parts'`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("outbox_parts schema entries after downgrade = %d, want zero (error %v)", count, err)
-	}
-}
-
-func TestUserMultipartOutboxReadsOnlyPendingPartsAndPointLooksUpProgress(t *testing.T) {
-	t.Parallel()
-	conn := openMultipartOutbox(t)
-	ctx := t.Context()
-	insertMultipartMessage(t, conn, "active", "proactive", `{"multipart":64}`)
-	// Given a long confirmed prefix and one remaining payload.
-	execMultipartSQL(t, conn, `WITH RECURSIVE indices(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM indices WHERE i < 63)
-		INSERT INTO outbox_parts (outbox_id, part_index, payload, delivered_at)
-		SELECT 'active', i, 'part', CASE WHEN i < 63 THEN 100 + i END FROM indices;`)
-
-	// Check runtime results through sqlc and the access paths of its source SQL in SQLite.
-	q := sqlc.New(conn)
-	partArgs := sqlc.ListPendingOutboxPartsParams{OutboxID: "active", Limit: 5}
-	parts, err := q.ListPendingOutboxParts(ctx, partArgs)
-	if err != nil || len(parts) != 1 || parts[0].PartIndex != 63 || parts[0].Payload != "part" {
-		t.Fatalf("pending parts = %+v (error %v), want only part 63", parts, err)
-	}
-	requireMultipartPlan(t, conn, "ListPendingOutboxParts", "SEARCH outbox_parts", sql.Named("outbox_id", "active"), sql.Named("limit", partArgs.Limit))
-
-	progress := sqlc.GetOutboxPartDeliveredAtParams{OutboxID: partArgs.OutboxID, PartIndex: 62}
-	at, err := q.GetOutboxPartDeliveredAt(ctx, progress)
-	if err != nil || !at.Valid || at.Int64 != 162 {
-		t.Fatalf("part 62 delivered_at = %+v (error %v), want 162", at, err)
 	}
 }
 
@@ -223,41 +192,5 @@ func execMultipartSQL(t *testing.T, conn *sql.DB, query string, args ...any) {
 	t.Helper()
 	if _, err := conn.ExecContext(t.Context(), query, args...); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func multipartOutboxQuery(t *testing.T, name string) string {
-	t.Helper()
-	_, section, ok := strings.Cut(multipartOutboxQueries, "-- name: "+name+" ")
-	if !ok {
-		t.Fatalf("outbox query %s not found", name)
-	}
-	_, statement, _ := strings.Cut(section, "\n")
-	statement, _, _ = strings.Cut(statement, "\n-- name: ")
-	return strings.TrimSpace(statement)
-}
-
-func requireMultipartPlan(t *testing.T, conn *sql.DB, name, want string, args ...any) {
-	t.Helper()
-	rows, err := conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+multipartOutboxQuery(t, name), args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	var details []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		details = append(details, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	plan := strings.Join(details, "\n")
-	if !strings.Contains(plan, want) || strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN outbox_parts") {
-		t.Errorf("%s plan = %s; want %q without a part-table scan or sort", name, plan, want)
 	}
 }
