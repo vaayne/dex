@@ -1,52 +1,33 @@
-import type { AddressInfo } from "node:net";
-import { createServer } from "node:http";
-import { once } from "node:events";
 import { expect, test } from "vite-plus/test";
 import { htmlArtifactDataUrl, readHtmlArtifact } from "./artifact-preview";
 
-test("a viewer can open exact UTF-8 source but cannot preview partial, mislabeled, or oversized bytes", async () => {
-  // Given a server that returns several types of artifact responses.
-  const html = "\uFEFF<!doctype html><p>茶</p>";
+test("preview preserves exact UTF-8 and rejects partial or mislabeled HTML", async () => {
+  const source = "\uFEFF<!doctype html><p>茶</p>";
 
-  const cancelled = Promise.withResolvers<void>();
+  const open = (status: number, type = "Text/HTML; charset=utf-8") =>
+    readHtmlArtifact(new Response(source, { status, headers: { "Content-Type": type } }), 64);
 
-  const server = createServer((req, res) => {
-    const type = req.url === "/png" ? "image/png" : "Text/HTML; charset=utf-8";
-    res.writeHead(req.url === "/partial" ? 206 : 200, {
-      "Content-Type": type,
-    });
+  await expect(open(200)).resolves.toEqual({ source });
+  await expect(open(206)).resolves.toEqual({ code: "unavailable" });
+  await expect(open(200, "image/png")).resolves.toEqual({ code: "not_html" });
+});
 
-    if (req.url === "/large") {
-      res.once("close", () => cancelled.resolve());
-      // Do not finish this response. The preview must stop without EOF.
-      res.write("茶".repeat(64));
-    } else {
-      res.end(html);
-    }
+test("an oversized preview cancels the stream without waiting for EOF", async () => {
+  let cancelled = false;
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(65));
+    },
+    cancel() {
+      cancelled = true;
+    },
   });
 
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  const response = new Response(body, { headers: { "Content-Type": "text/html" } });
 
-  try {
-    // SAFETY: A listening server bound with a numeric TCP port returns AddressInfo.
-    const address = server.address() as AddressInfo;
-
-    const open = async (path: string) =>
-      readHtmlArtifact(await fetch(`http://127.0.0.1:${address.port}${path}`), 64);
-
-    // When a complete HTML response fits the limit, then its raw Source is preserved.
-    await expect(open("/html")).resolves.toEqual({ source: html });
-
-    // Other responses cannot be handed to an iframe.
-    await expect(open("/partial")).resolves.toEqual({ code: "unavailable" });
-    await expect(open("/png")).resolves.toEqual({ code: "not_html" });
-    await expect(open("/large")).resolves.toEqual({ code: "too_large" });
-    await cancelled.promise;
-  } finally {
-    server.close();
-    server.closeAllConnections();
-  }
+  await expect(readHtmlArtifact(response, 64)).resolves.toEqual({ code: "too_large" });
+  expect(cancelled).toBe(true);
 });
 
 test("an Apple frame data URL preserves exact UTF-8 across encoding chunks", async () => {

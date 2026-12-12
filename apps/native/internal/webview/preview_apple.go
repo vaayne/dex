@@ -14,6 +14,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+func supportsArtifactPreview(platform, version string, config Config) bool {
+	return config.Embedded && supportsAppleArtifactViewer(platform, version)
+}
+
 const appleArtifactViewerURL = "about:blank"
 
 type dexAppleArtifactPreview struct {

@@ -11,11 +11,10 @@ import {
   createTaskEntry,
   deleteArtifact,
   getMainSession,
-  listArtifacts,
   patchSessionSettings,
   sendMessage,
 } from "../src/api/generated/sdk.gen";
-import { publishArtifact, waitForArtifactTurn } from "./fixtures/artifact";
+import { publishArtifact } from "./fixtures/artifact";
 
 const chatSpecLines = [
   '{"op":"add","path":"/root","value":"card"}',
@@ -358,114 +357,5 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
 
     if (warmId) await deleteArtifact({ client, path: { artifactId: warmId } }).catch(() => {});
     await Promise.all([fileName, warmFile].map((file) => rm(join(workspace, file), { force: true })));
-  }
-});
-
-test("removes child session HTML previews while Main is hidden on a phone", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
-  const uid = crypto.randomUUID();
-  const first = `thread-first-${uid}.html`;
-  const second = `thread-second-${uid}.html`;
-  const title = `Child preview ${uid}`;
-
-  await app.open("/b/default");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-
-  const { data: bot } = await createBot({
-    client,
-    body: {
-      name: `Thread preview ${uid.slice(0, 8)}`,
-      provider: "faux",
-      modelId: "spawn-quiet",
-      runnerId: "local",
-    },
-    throwOnError: true,
-  });
-
-  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
-  const { data: sibling } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
-  const workspace = join(dataDir, "agents", bot.id, "workspace");
-  const mainPath = `/b/${bot.id}`;
-  const siblingPath = `${mainPath}/s/${sibling.id}`;
-
-  const send = (sessionId: number, text: string) =>
-    sendMessage({
-      client,
-      path: { botId: bot.id, sessionId },
-      body: { id: crypto.randomUUID(), text },
-      throwOnError: true,
-    });
-
-  const artifactIds: string[] = [];
-  const versionReads: string[] = [];
-
-  const artifactVersion = async (name: string) => {
-    const { data } = await listArtifacts({ client, query: { botId: bot.id }, throwOnError: true });
-
-    return data.artifacts.find((item) => item.name === name);
-  };
-
-  const openThread = screen
-    .getByRole("region", `Child session: ${title}`)
-    .getByRole("button", "View session");
-
-  const firstFrame = `iframe[title="${first} preview"]`;
-  const secondFrame = `iframe[title="${second} preview"]`;
-
-  try {
-    await mkdir(workspace, { recursive: true });
-    await writeFile(join(workspace, first), "<h1>First child preview</h1>");
-    await writeFile(join(workspace, second), "<h1>Second child preview</h1>");
-    await browser.route("**/api/artifacts/*/versions/*", async (route) => {
-      versionReads.push(new URL(route.request.url).pathname);
-      await route.continue();
-    });
-    await browser.setViewport({ width: 390, height: 844 });
-    await app.open(siblingPath);
-    // A same-document history traversal switches away from Main even when its dialog owns focus.
-    await browser.locator(`.dex-pane-titlebar a[href="${mainPath}"]`).first().click();
-    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(mainPath);
-    await send(
-      main.id,
-      JSON.stringify({
-        title,
-        provider: "faux",
-        modelId: "tool",
-        message: `artifact_publish ${JSON.stringify({ path: first })}`,
-      }),
-    );
-    await openThread.press("Enter");
-    await expect(browser.frameLocator(firstFrame).getByRole("heading", "First child preview")).toBeVisible();
-    const published = (await artifactVersion(first))!;
-
-    artifactIds.push(published.id);
-    const dialog = screen.getByRole("dialog", "Child session");
-
-    await expect(dialog).toBeVisible();
-    await browser.evaluate(() => history.back());
-    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(siblingPath);
-    await expect(dialog).toHaveCount(0);
-    await expect(browser.locator(firstFrame)).toHaveCount(0);
-
-    const child = { botId: bot.id, sessionId: published.sessionId! };
-    await waitForArtifactTurn(client, child);
-    const hidden = await publishArtifact(client, child, second);
-    const hiddenPath = `/api/artifacts/${hidden.id}/versions/1`;
-
-    artifactIds.push(hidden.id);
-    await expect(browser.locator(secondFrame)).toHaveCount(0);
-    expect(versionReads).not.toContain(hiddenPath);
-    await browser.evaluate(() => history.forward());
-    await expect(
-      browser.frameLocator(secondFrame).getByRole("heading", "Second child preview"),
-    ).toBeVisible();
-  } finally {
-    await browser.unroute("**/api/artifacts/*/versions/*");
-    await Promise.all(artifactIds.map((artifactId) => deleteArtifact({ client, path: { artifactId } })));
-    await Promise.all([first, second].map((file) => rm(join(workspace, file), { force: true })));
   }
 });

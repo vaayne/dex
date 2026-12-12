@@ -17,10 +17,6 @@ const (
 	artifactPendingTTL    = 10 * time.Second
 )
 
-func supportsArtifactPreview(platform, version string, config Config) bool {
-	return config.Embedded && supportsAppleArtifactViewer(platform, version)
-}
-
 // SupportsArtifactViewer reports whether this OS offers the standalone viewer.
 func SupportsArtifactViewer(platform, version string) bool {
 	return platform == "android" || supportsAppleArtifactViewer(platform, version)
