@@ -169,6 +169,53 @@ func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/"+id)
 }
 
+func TestUserKeepsActivityKeyboardFocusAcrossClockTicks(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless clock")
+	}
+	// Given a completed Session and an open Activity popover.
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "echo")
+	var session api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
+		Id: uuid.NewV7().String(), Text: "Clock tick notes",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	app.WaitFor(`label:"Activity: 1 unread"`, 15*time.Second)
+	app.Press("id:open-activity")
+	const row = `label:"Clock tick notes · Dex · Done"`
+	app.WaitFor(row, 10*time.Second)
+	if !app.Find(row).Focused {
+		t.Fatal("Activity did not initially focus the first row")
+	}
+
+	// When the Owner moves focus to the footer and back, then the clock ticks.
+	app.Key("up")
+	if !app.Find("id:all-sessions").Focused {
+		t.Fatal("Up did not move focus to View all sessions")
+	}
+	app.Key("down")
+	if !app.Find(row).Focused {
+		t.Fatal("Down did not move focus back to the row")
+	}
+	app.FastForward(15 * time.Second)
+	app.Key("Return")
+
+	// Then Enter opens the same Session without moving focus again.
+	want := strconv.Quote("/b/default/s/" + strconv.FormatInt(session.Id, 10))
+	if !webCommand(app, "dex-native-navigate", want) {
+		t.Fatalf("Enter after the Activity clock tick did not open %s", want)
+	}
+}
+
 func TestUserReadsWorkInActivityAndFindsItInAllSessions(t *testing.T) {
 	t.Parallel()
 	// Given a Desktop workspace where a spawned Session is actively running.

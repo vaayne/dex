@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -266,112 +267,160 @@ func (s *workspaceShell) activityContent(cx *core.Scope, model func() sessionAct
 			return problem
 		}, nil)
 	}
-	var links []*core.Ref
+	footer := new(core.Ref)
+	links := map[*core.Ref]struct{}{footer: {}}
 	move := func(delta int) {
-		for i, ref := range links {
+		rows := slices.SortedFunc(maps.Keys(links), func(a, b *core.Ref) int {
+			if a.Before(b) {
+				return -1
+			}
+			if b.Before(a) {
+				return 1
+			}
+			return 0
+		})
+		for i, ref := range rows {
 			if ref.HoldsFocus() {
-				links[(i+delta+len(links))%len(links)].Focus()
+				rows[(i+delta+len(rows))%len(rows)].Focus()
 				return
 			}
 		}
-		if len(links) > 0 {
-			links[0].Focus()
-		}
+		rows[0].Focus()
 	}
 	cx.OnKey("down", func() { move(1) })
 	cx.OnKey("up", func() { move(-1) })
-	var focused bool
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		view := model()
-		links = nil
-		row := func(key sessionKey, title, status, stateText string, icon core.Node, unread bool, trailing core.Node) core.Node {
-			ref := new(core.Ref)
-			first := !focused && len(links) == 0
-			if first {
-				focused = true
-			}
-			links = append(links, ref)
-			name := s.botName(cx, key.BotID)
-			label := title + " · " + name
-			if status != "" {
-				label += " · " + status
-			}
-			titleStyle := ui.TypeBody
-			if unread {
-				titleStyle = titleStyle.Merge(core.Style{FontWeight: ui.Semibold})
-			}
-			button := base.Button{Ref: ref, AutoFocus: first, Label: label, OnPress: func(core.PressEvent) { dismiss(); s.open(key.route()) },
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 8), MinHeight: core.Pt(44), CornerRadius: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
-				StyleFunc: func() core.Style {
-					return core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
-				},
-				Children: []core.Node{icon, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-					core.Text{Content: title, MaxLines: 1, Style: titleStyle.Merge(core.Style{TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{botAvatar(key.BotID, name, 14), core.Text{Content: name, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}}},
-				}}, core.Text{Content: stateText, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}},
-			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{button, trailing}}
-		}
-		heading := func(title string, button core.Node) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, MinHeight: core.Pt(32)}, Children: []core.Node{
-				core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeBody.Merge(core.Style{FontWeight: ui.Semibold})}, button,
-			}}
-		}
-		note := func(text string) core.Node {
-			return core.Text{Content: text, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
-		}
-		var done []sessionKey
-		var rows []core.Node
-		for _, item := range view.status {
-			_, _, status := sessionStatus(cx, item.state)
-			unread := item.state == api.SessionActivityStateDone || item.state == api.SessionActivityStateFailed
-			if item.state == api.SessionActivityStateDone {
-				done = append(done, item.sessionKey)
-			}
-			var seen core.Node
-			if unread {
-				seen = ui.IconButton{Icon: lucide.Check, Label: "Mark " + item.title + " as read", Tooltip: func() string { return "Mark as read" }, Size: 32, IconSize: 14, Disabled: action.busy.Get, OnPress: func() { mark([]sessionKey{item.sessionKey}) }}
-			}
-			rows = append(rows, row(item.sessionKey, item.title, status, cmp.Or(item.text, status), sessionStatusIcon(cx, item.state, 14), unread, seen))
-		}
-		var markDone core.Node
-		if len(done) > 0 {
-			markDone = ui.Button{Text: "Mark done as read", Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { mark(done) }}
-		}
-		body := []core.Node{heading("Status", markDone), action.feedback()}
-		if problem := s.store.attentionProblem.Get(); problem != "" {
-			body = append(body, note("Could not load activity: "+problem), ui.Button{Text: locales.Retry(cx), OnPress: s.store.refreshAttention})
-		} else if s.store.attention.Get() == nil {
-			body = append(body, note(locales.Loading(cx)))
-		} else if len(rows) == 0 {
-			body = append(body, note("Nothing is running or waiting."))
-		}
-		body = append(body, rows...)
-		var clearList core.Node
-		if len(s.recents.rows.Get()) > 0 {
-			clearList = ui.Button{Text: "Clear", Variant: ui.ButtonGhost, OnPress: func() { s.recents.put(nil) }}
-		}
-		body = append(body, heading("Recently opened", clearList))
-		if len(view.recent) == 0 {
-			body = append(body, note("Sessions you open on this device appear here."))
-		}
-		for _, visit := range view.recent {
-			body = append(body, row(visit.sessionKey, visit.Title, "", "", nil, false, ui.IconButton{Icon: lucide.X, Label: "Remove " + visit.Title + " from Recently opened", Tooltip: func() string { return "Remove" }, Size: 32, IconSize: 14, OnPress: func() { s.recents.remove(visit.sessionKey) }}))
-		}
-		footer := new(core.Ref)
-		focusFooter := !focused
+	initial := core.Untracked(cx, model)
+	focusFooter := len(initial.status) == 0 && len(initial.recent) == 0
+	focused := focusFooter
+	row := func(cx *core.Scope, key sessionKey, item func() activityRow, trailing core.Node) core.Node {
+		ref := new(core.Ref)
+		links[ref] = struct{}{}
+		cx.Cleanup(func() { delete(links, ref) })
+		first := !focused
 		focused = true
-		links = append(links, footer)
-		return core.View{Children: []core.Node{
-			core.Scroll{StyleFunc: func() core.Style {
-				return core.Style{MaxHeight: core.Pt(min(424, cx.Env().Window().Height*0.65)), FlexShrink: core.Shrink(1)}
-			}, Children: []core.Node{core.View{Style: core.Style{Padding: core.Symmetric(4, 12), Gap: 2}, Children: body}}},
-			base.Button{Ref: footer, AutoFocus: focusFooter, TestID: "all-sessions", Label: "View all sessions", OnPress: func(core.PressEvent) { dismiss(); s.open(nativeRoute{kind: routeSessions}) },
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, MinHeight: core.Pt(44), Padding: core.Symmetric(4, 12), Borders: core.Edges{Top: 1}},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
-				},
-				Children: []core.Node{core.Text{Content: "View all sessions", Style: ui.TypeBody}, ui.Icon(lucide.ChevronRight, 16, colors.Muted)}},
+		name := core.NewMemo(cx, func() string { return s.botName(cx, key.BotID) }).Get
+		state := core.NewMemo(cx, func() api.SessionActivityState { return item().state }).Get
+		status := func() string {
+			if state() == "" {
+				return ""
+			}
+			_, _, label := sessionStatus(cx, state())
+			return label
+		}
+		button := base.Button{Ref: ref, AutoFocus: first, LabelFunc: func() string {
+			label := item().title + " · " + name()
+			if text := status(); text != "" {
+				label += " · " + text
+			}
+			return label
+		}, OnPress: func(core.PressEvent) { dismiss(); s.open(key.route()) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 8), MinHeight: core.Pt(44), CornerRadius: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
+			StyleFunc: func() core.Style {
+				return core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
+			},
+			Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					if state() == "" {
+						return nil
+					}
+					return sessionStatusIcon(cx, state(), 14)
+				}),
+				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.Text{ContentFunc: func() string { return item().title }, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{TextOverflow: core.EllipsizeTail}), StyleFunc: func() core.Style {
+						style := core.Style{Color: colors.Text()}
+						if activityUnread(state()) {
+							style.FontWeight = ui.Semibold
+						}
+						return style
+					}},
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+						core.Dynamic(func(*core.Scope) core.Node { return botAvatar(key.BotID, name(), 14) }),
+						core.Text{ContentFunc: name, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+					}},
+				}},
+				core.Text{ContentFunc: func() string { return cmp.Or(item().text, status()) }, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+			},
+		}
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{button, trailing}}
+	}
+	heading := func(title string, button core.Node) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, MinHeight: core.Pt(32)}, Children: []core.Node{
+			core.Text{Content: title, Role: core.RoleHeader, Style: ui.TypeBody.Merge(core.Style{FontWeight: ui.Semibold})}, button,
 		}}
-	})
+	}
+	note := func(text string) core.Node {
+		return core.Text{Content: text, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)}
+	}
+	done := func() []sessionKey {
+		var keys []sessionKey
+		for _, item := range model().status {
+			if item.state == api.SessionActivityStateDone {
+				keys = append(keys, item.sessionKey)
+			}
+		}
+		return keys
+	}
+	body := []core.Node{
+		heading("Status", core.Show{
+			When: func() bool { return len(done()) > 0 },
+			Then: func(*core.Scope) core.Node {
+				return ui.Button{Text: "Mark done as read", Variant: ui.ButtonGhost, Disabled: action.busy.Get, OnPress: func() { mark(done()) }}
+			},
+		}),
+		action.feedback(),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if problem := s.store.attentionProblem.Get(); problem != "" {
+				return core.Group{note("Could not load activity: " + problem), ui.Button{Text: locales.Retry(cx), OnPress: s.store.refreshAttention}}
+			}
+			if s.store.attention.Get() == nil {
+				return note(locales.Loading(cx))
+			}
+			if len(model().status) == 0 {
+				return note("Nothing is running or waiting.")
+			}
+			return nil
+		}),
+		core.Each(func() []activityRow { return model().status }, func(item activityRow) sessionKey { return item.sessionKey },
+			func(cx *core.Scope, item func() activityRow, _ func() int) core.Node {
+				key := item().sessionKey
+				seen := core.Show{
+					When: func() bool { return activityUnread(item().state) },
+					Then: func(*core.Scope) core.Node {
+						return ui.IconButton{Icon: lucide.Check, LabelFunc: func() string { return "Mark " + item().title + " as read" }, Tooltip: func() string { return "Mark as read" }, Size: 32, IconSize: 14, Disabled: action.busy.Get, OnPress: func() { mark([]sessionKey{key}) }}
+					},
+				}
+				return row(cx, key, item, seen)
+			}),
+		heading("Recently opened", core.Show{
+			When: func() bool { return len(s.recents.rows.Get()) > 0 },
+			Then: func(*core.Scope) core.Node {
+				return ui.Button{Text: "Clear", Variant: ui.ButtonGhost, OnPress: func() { s.recents.put(nil) }}
+			},
+		}),
+		core.Show{
+			When: func() bool { return len(model().recent) == 0 },
+			Then: func(*core.Scope) core.Node { return note("Sessions you open on this device appear here.") },
+		},
+		core.Each(func() []recentVisit { return model().recent }, func(item recentVisit) sessionKey { return item.sessionKey },
+			func(cx *core.Scope, visit func() recentVisit, _ func() int) core.Node {
+				key := visit().sessionKey
+				remove := ui.IconButton{Icon: lucide.X, LabelFunc: func() string { return "Remove " + visit().Title + " from Recently opened" }, Tooltip: func() string { return "Remove" }, Size: 32, IconSize: 14, OnPress: func() { s.recents.remove(key) }}
+				return row(cx, key, func() activityRow { return activityRow{sessionKey: key, title: visit().Title} }, remove)
+			}),
+	}
+	return core.View{Children: []core.Node{
+		core.Scroll{StyleFunc: func() core.Style {
+			return core.Style{MaxHeight: core.Pt(min(424, cx.Env().Window().Height*0.65)), FlexShrink: core.Shrink(1)}
+		}, Children: []core.Node{core.View{Style: core.Style{Padding: core.Symmetric(4, 12), Gap: 2}, Children: body}}},
+		base.Button{Ref: footer, AutoFocus: focusFooter, TestID: "all-sessions", Label: "View all sessions", OnPress: func(core.PressEvent) { dismiss(); s.open(nativeRoute{kind: routeSessions}) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, MinHeight: core.Pt(44), Padding: core.Symmetric(4, 12), Borders: core.Edges{Top: 1}},
+			StyleFunc: func() core.Style {
+				return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
+			},
+			Children: []core.Node{core.Text{Content: "View all sessions", Style: ui.TypeBody}, ui.Icon(lucide.ChevronRight, 16, colors.Muted)}},
+	}}
+}
+
+func activityUnread(state api.SessionActivityState) bool {
+	return state == api.SessionActivityStateDone || state == api.SessionActivityStateFailed
 }
