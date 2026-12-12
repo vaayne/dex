@@ -237,8 +237,16 @@ test("marks done and failed independently and never marks a local visit read whe
   const failed = await f.newSession(operator.id, "bash {invalid JSON", "failed");
   const urls: string[] = [];
   await browser.route("**/api/bots/*/sessions/*/seen", async (route) => {
-    urls.push(new URL(route.request.url).pathname);
-    await route.continue();
+    const path = new URL(route.request.url).pathname;
+    urls.push(path);
+
+    // The global action can include fixtures owned by other browser tests.
+    if (
+      path === `/api/bots/${writer.id}/sessions/${done.id}/seen` ||
+      path === `/api/bots/${operator.id}/sessions/${failed.id}/seen`
+    )
+      await route.continue();
+    else await route.fulfill({ status: 204 });
   });
   const activity = screen.getByRole("button", /^Activity/);
   await expect(activity).toHaveAccessibleName(/unread/);
@@ -263,6 +271,65 @@ test("marks done and failed independently and never marks a local visit read whe
   await expect(browser.locator(`main a[href="${visitB.path}"]`)).toBeVisible();
   expect(urls).toHaveLength(marked);
 });
+
+test("marks only current done results after a bulk read fails", async ({ app, browser, screen }) => {
+  // Given an unread success whose mark-as-read request fails once.
+  await browser.setViewport({ width: 1440, height: 880 });
+  await app.open("/board");
+  const f = fixture(await browser.url());
+  const bot = await f.bot("Read failure", "tool");
+  const stale = await f.newSession(bot.id, 'bash {"command":"echo Completed first run"}');
+  const seenPath = (id: number) => `/api/bots/${bot.id}/sessions/${id}/seen`;
+  let staleRequests = 0;
+  let liveId: number | undefined;
+
+  await browser.route("**/api/bots/*/sessions/*/seen", async (route) => {
+    const path = new URL(route.request.url).pathname;
+
+    if (path === seenPath(stale.id) && ++staleRequests === 1) {
+      await route.fulfill({ status: 500, json: { error: "Could not save read state" } });
+    } else if (path === seenPath(stale.id) || (liveId !== undefined && path === seenPath(liveId))) {
+      await route.continue();
+    } else {
+      await route.fulfill({ status: 204 });
+    }
+  });
+  const activity = screen.getByRole("button", /^Activity/);
+  const status = screen.getByRole("region", "Status");
+  const statusLink = (path: string) => browser.locator(`[aria-label="Status"] a[href="${path}"]`);
+  const markDone = status.getByRole("button", "Mark done as read");
+  const error = status.getByRole("alert").filter({ hasText: "Could not mark sessions as read" });
+  await activity.click();
+  await expect(statusLink(stale.path)).toBeVisible();
+  await markDone.click();
+  await expect(error).toBeVisible();
+
+  // When the same Session's next run fails, the error offers no stale retry.
+  await f.send(bot.id, stale.id, "bash {invalid JSON");
+  await expect(statusLink(stale.path)).toHaveAccessibleName(/Failed/, { timeout: 15_000 });
+  await expect(error.getByRole("button", "Try again")).toHaveCount(0);
+  await browser.keyboard.press("Escape");
+  await expect(status).toBeHidden();
+  await activity.click();
+  await expect(statusLink(stale.path)).toBeVisible();
+  await expect(error).toHaveCount(0);
+
+  // Then a fresh bulk action clears a new success without clearing the failure.
+  const live = await f.newSession(bot.id, 'bash {"command":"echo Completed later run"}');
+  liveId = live.id;
+  await expect(statusLink(live.path)).toBeVisible();
+  await markDone.click();
+  await expect(statusLink(live.path)).toHaveCount(0);
+  await expect(statusLink(stale.path)).toHaveAccessibleName(/Failed/);
+  expect(staleRequests).toBe(1);
+});
+
+for (const q of ["123", "true"]) {
+  test(`preserves the literal session search ${q}`, async ({ app, screen }) => {
+    await app.open(`/sessions?q=${q}`);
+    await expect(screen.getByRole("searchbox", "Search sessions")).toHaveValue(q);
+  });
+}
 
 test("reopens visits in order and navigates Activity without a pointer", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1440, height: 880 });

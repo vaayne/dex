@@ -290,7 +290,7 @@ const sessions = createRoute({
   path: "/sessions",
   validateSearch: z.object({
     bot: z.string().optional().catch(undefined),
-    q: z.string().optional().catch(undefined),
+    q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
   }),
   component: SessionsRoute,
 });

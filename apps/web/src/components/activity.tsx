@@ -50,8 +50,6 @@ export function Activity() {
   const trigger = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const firstRow = () => content.current?.querySelector<HTMLElement>("[data-activity-row]") ?? true;
-  const close = () => setOverlay(null);
-  useNativeBackOverlay(overlay !== null, close);
 
   const seen = useMutation({
     mutationFn: async (rows: { botId: string; id: number }[]) => {
@@ -65,6 +63,13 @@ export function Activity() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: boardAttentionOptions().queryKey }),
   });
+
+  const close = () => {
+    setOverlay(null);
+    seen.reset();
+  };
+
+  useNativeBackOverlay(overlay !== null, close);
 
   const done = status.filter((row) => row.state === "done");
 
@@ -106,13 +111,7 @@ export function Activity() {
           ) : board.isPending ? (
             <Loading label="Loading activity" />
           ) : null}
-          {seen.isError ? (
-            <Failure
-              title="Could not mark sessions as read"
-              error={seen.error}
-              retry={() => seen.mutate(seen.variables ?? [])}
-            />
-          ) : null}
+          {seen.isError ? <Failure title="Could not mark sessions as read" error={seen.error} /> : null}
           {!status.length && board.isSuccess ? (
             <p className="py-2 text-xs text-muted-foreground">Nothing is running or waiting.</p>
           ) : null}
@@ -215,9 +214,10 @@ export function Activity() {
     <>
       <Popover
         open={overlay === "popover"}
-        onOpenChange={(open) =>
-          setOverlay(open ? (matchMedia("(width < 40rem)").matches ? "sheet" : "popover") : null)
-        }
+        onOpenChange={(open) => {
+          if (open) setOverlay(matchMedia("(width < 40rem)").matches ? "sheet" : "popover");
+          else close();
+        }}
       >
         <PopoverTrigger
           render={
