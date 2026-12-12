@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
@@ -14,6 +14,7 @@ import { BotNavigation } from "./bot-navigation";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
+import { sessionKey, updateRecents } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
 import {
   isEmbeddedNativeWeb,
@@ -50,8 +51,6 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
         : [{ label: "Automations" }];
     case "artifacts":
       return [{ label: "Artifacts" }];
-    case "sessions":
-      return [{ label: "Sessions" }];
     default:
       return [];
   }
@@ -109,7 +108,7 @@ function BotView() {
 }
 
 function BotPane({ settings }: { settings: Settings }) {
-  const { mobileParent } = useContext(ShellContext);
+  const { mobileParent, activity } = useContext(ShellContext);
   const botId = useBotId();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
@@ -130,6 +129,23 @@ function BotPane({ settings }: { settings: Settings }) {
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
   const embedded = isEmbeddedNativeWeb();
   const mountMain = onMain || visitedMain || isNativeWorkspace();
+
+  const visitedSession = useRef<string | undefined>(undefined);
+  const loadedTitle = session.data?.title ?? "";
+  const recordVisit = !embedded && !!openSession && session.isSuccess && !session.data.main;
+
+  useEffect(() => {
+    if (!recordVisit) {
+      visitedSession.current = undefined;
+
+      return;
+    }
+
+    const visit = { botId, id: openSession, title: loadedTitle, at: Date.now() };
+    const key = sessionKey(visit);
+    updateRecents(visitedSession.current === key ? { key, title: visit.title } : { visit });
+    visitedSession.current = key;
+  }, [recordVisit, botId, openSession, loadedTitle]);
 
   useEffect(() => {
     if (!embedded || !openSession || !session.data) return;
@@ -156,14 +172,31 @@ function BotPane({ settings }: { settings: Settings }) {
             className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
             {...titleBarDragProps()}
           >
-            {mobileParent ? <MobileBackLink parent={mobileParent} /> : <MenuButton />}
+            {mobileParent ? !openSession ? <MobileBackLink parent={mobileParent} /> : null : <MenuButton />}
             <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
               {shown ? (
                 <>
-                  <span title={settings.bot.name} className="shrink-0">
+                  <Link
+                    to="/b/$botId"
+                    params={{ botId }}
+                    className="flex min-w-0 items-center gap-1 rounded-md hover:bg-accent"
+                    aria-label={settings.bot.name}
+                  >
                     <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
-                  </span>
-                  <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+                    {shown.main ? (
+                      <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+                    ) : (
+                      <span className="max-w-20 truncate text-sm sm:max-w-28">{settings.bot.name}</span>
+                    )}
+                  </Link>
+                  {shown.main ? null : (
+                    <>
+                      <span className="text-muted-foreground" aria-hidden>
+                        /
+                      </span>
+                      <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+                    </>
+                  )}
                 </>
               ) : (
                 <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
@@ -202,6 +235,8 @@ function BotPane({ settings }: { settings: Settings }) {
                 sessionId={shown?.id}
                 showWidthToggle={onMain || openSession > 0}
               />
+              <span aria-hidden className="h-5 w-px bg-border" />
+              {activity}
             </div>
           </header>
         ) : null}

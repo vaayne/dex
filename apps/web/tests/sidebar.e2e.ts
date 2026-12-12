@@ -168,11 +168,7 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expectWidth(52);
 });
 
-test("lists a running Session under its Bot in the sidebar and drawer with an icon-only header trigger", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("shows running work in Activity instead of the sidebar and drawer", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
@@ -193,7 +189,6 @@ test("lists a running Session under its Bot in the sidebar and drawer with an ic
   const gate = await mkdtemp(join(tmpdir(), "dex-sidebar-e2e-"));
   const path = `/b/${bot.id}/s/${session.id}`;
   const row = browser.locator(`#desktop-sidebar a[href="${path}"]`);
-  let label = "";
 
   try {
     await sendMessage({
@@ -206,39 +201,22 @@ test("lists a running Session under its Bot in the sidebar and drawer with an ic
       throwOnError: true,
     });
 
-    // The title can be blank, so read the label from the same data the sidebar uses.
-    await expect
-      .poll(
-        async () => {
-          const { data: board } = await getBoardAttention({ client, throwOnError: true });
-          const running = board.sessions.find((item) => item.id === session.id && item.busy);
-
-          label = running ? `${running.title.trim() || `Session #${running.id}`}, Running` : "";
-
-          return label;
-        },
-        { timeout: 15_000 },
-      )
-      .not.toBe("");
-
-    // Given the open wide sidebar, both the row under the Bot and the header status icon show.
-    await app.open(`/b/${bot.id}`);
-    await expect(row).toHaveAccessibleName(label, { timeout: 15_000 });
-    const header = screen.getByRole("button", "Sessions: 1 running", { exact: true });
-    await expect(header).toBeVisible();
-    await expect(header).toHaveText("");
-    await row.click();
+    // Given work on another Bot, its status is in the global header but not either sidebar.
+    await app.open("/b/default");
+    await expect(row).toHaveCount(0);
+    const header = screen.getByRole("button", /^Activity:.*running/);
+    await expect(header).toBeVisible({ timeout: 15_000 });
+    await expect(header).toHaveAttribute("title", "Activity");
+    await header.click();
+    await browser.locator(`[aria-label="Status"] a[href="${path}"]`).click();
     await expect(browser).toHaveURL(path);
-    await expect(row).toHaveAttribute("aria-current", "page");
-
-    // A narrow window keeps the running icon and also lists the active Session in the drawer.
+    await expect(row).toHaveCount(0);
     await browser.setViewport({ width: 390, height: 844 });
-    await expect(screen.getByRole("button", "Sessions: 1 running", { exact: true })).toBeVisible();
+    await expect(header).toBeVisible();
     await screen.getByRole("button", /^Open navigation/).click();
     const drawer = screen.getByRole("dialog", "Navigation");
     await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
-    const drawerRow = browser.locator(`[role="dialog"] ${sidebarLink(path)}`);
-    await expect(drawerRow).toHaveAccessibleName(label);
+    await expect(browser.locator(`[role="dialog"] ${sidebarLink(path)}`)).toHaveCount(0);
 
     // A coarse-pointer phone still fits all actions when a draft shows the split run button.
     const phoneBrowser = await chromium.launch();
@@ -271,16 +249,11 @@ test("lists a running Session under its Bot in the sidebar and drawer with an ic
   }
 
   await browser.setViewport({ width: 1280, height: 800 });
-  const idleLabel = label.replace(/Running$/, "Idle");
-
-  await expect(row).toHaveAccessibleName(idleLabel, { timeout: 15_000 });
-  await app.open(`/b/${bot.id}`);
-  await expect(row).toHaveAccessibleName(idleLabel);
-  await row.click();
-  await expect(browser).toHaveURL(path);
+  await app.open("/sessions");
+  await expect(browser.locator(`main a[href="${path}"]`)).toBeVisible();
 });
 
-test("keeps sidebar order while work finishes, is read, and the page reloads", async ({
+test("keeps visit order while work finishes in the background and the page reloads", async ({
   app,
   browser,
   screen,
@@ -309,21 +282,21 @@ test("keeps sidebar order while work finishes, is read, and the page reloads", a
   const { data: a } = await createBotSession({ client, path, throwOnError: true });
   const pathA = `/b/${bot.id}/s/${a.id}`;
   const pathB = `/b/${bot.id}/s/${b.id}`;
-  const rowA = browser.locator(sidebarLink(pathA));
-  const rowB = browser.locator(sidebarLink(pathB));
+  const rowA = browser.locator(`[aria-label="Status"] a[href="${pathA}"]`);
+  const activity = screen.getByRole("button", /^Activity/);
 
   const order = () =>
     expect
       .poll(() =>
         browser.evaluate(
-          ({ sidebar, prefix }) =>
-            Array.from(document.querySelectorAll(`${sidebar} a[href^="${prefix}"]`), (row) =>
-              row.getAttribute("href"),
-            ),
-          { sidebar: sidebarSelector, prefix: `/b/${bot.id}/s/` },
+          ({ first, second }) =>
+            Array.from(document.querySelectorAll('[aria-label="Recently opened"] a'))
+              .map((row) => row.getAttribute("href"))
+              .filter((href) => href === first || href === second),
+          { first: pathA, second: pathB },
         ),
       )
-      .toEqual([pathA, pathB]);
+      .toEqual([pathB, pathA]);
 
   const send = async (text: string) => {
     await screen.getByRole("textbox", `Message ${bot.name}`).fill(text);
@@ -355,14 +328,12 @@ test("keeps sidebar order while work finishes, is read, and the page reloads", a
     );
     await expect.poll(async () => (await sessions()).child?.busy, { timeout: 15_000 }).toBe(true);
     await send(gatedMessage(parentMarker));
-    await expect(rowA).toHaveAccessibleName(/, Running$/, { timeout: 15_000 });
-    await rowB.click();
-    await expect(browser).toHaveURL(pathB);
-    await expect(rowB).toHaveAccessibleName(/, Idle$/, { timeout: 15_000 });
+    await activity.click();
+    await expect(rowA).toHaveAccessibleName(/Running/, { timeout: 15_000 });
+    await browser.keyboard.press("Escape");
+    await app.open(pathB);
     await send('bash {"command":"echo newer work"}');
     await expect(screen.getByText("tool: newer work", { exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(rowB).toHaveAccessibleName(/, Idle$/, { timeout: 15_000 });
-    await order();
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
@@ -394,22 +365,19 @@ test("keeps sidebar order while work finishes, is read, and the page reloads", a
     )
     .toEqual({ replied: true, delivered: true, parentBusy: false, childBusy: false });
 
-  // Either unread outcome is valid: the internal turn for the child result may fail in faux/tool.
-  await expect(rowA).toHaveAccessibleName(/, (Done|Failed)$/, { timeout: 15_000 });
-  await order();
-  await rowA.hover();
-  await browser.locator(`${sidebarLink(pathA)} + button`).click();
-  await expect(rowA).toHaveAccessibleName(/, Idle$/, { timeout: 15_000 });
-  await order();
-  await rowA.click();
-  await expect(browser).toHaveURL(pathA);
+  // When A's unread result is dismissed, B remains above A in visit order.
+  await app.open(`/b/${bot.id}`);
+  await activity.click();
+  await expect(rowA).toHaveAccessibleName(/Done|Failed/, { timeout: 15_000 });
+  await browser.locator(`[aria-label="Status"] a[href="${pathA}"] + button`).click();
+  await expect(rowA).toHaveCount(0);
   await order();
   await browser.reload();
-  await expect(browser).toHaveURL(pathA);
+  await activity.click();
   await order();
 });
 
-test("keeps a finished Session in the sidebar when the Owner opens it or marks it as read", async ({
+test("reads finished work on open or by dismissal and keeps the history", async ({
   app,
   browser,
   screen,
@@ -463,59 +431,37 @@ test("keeps a finished Session in the sidebar when the Owner opens it or marks i
   const opened = await finished("first result");
   const read = await finished("second result");
 
-  // Then both stay under the Bot as unread results.
+  // Both are unread in Activity. Opening one marks it read automatically.
   await app.open(`/b/${bot.id}`);
   const openedPath = `/b/${bot.id}/s/${opened.id}`;
   const readPath = `/b/${bot.id}/s/${read.id}`;
-  const openedRow = browser.locator(sidebarLink(openedPath));
-  const readRow = browser.locator(sidebarLink(readPath));
-
-  await expect(openedRow).toHaveAccessibleName(`${opened.title}, Done`, { timeout: 15_000 });
-  await expect(readRow).toHaveAccessibleName(`${read.title}, Done`);
-
-  // When the Owner opens one, then the same row becomes idle.
-  await openedRow.click();
+  const statusRow = (path: string) => browser.locator(`[aria-label="Status"] a[href="${path}"]`);
+  const activity = screen.getByRole("button", /^Activity/);
+  await activity.click();
+  await expect(statusRow(openedPath)).toBeVisible();
+  await expect(statusRow(readPath)).toBeVisible();
+  await statusRow(openedPath).click();
   await expect(browser).toHaveURL(openedPath);
-  await expect(openedRow).toHaveAccessibleName(`${opened.title}, Idle`, { timeout: 15_000 });
+  await activity.click();
+  await expect(statusRow(openedPath)).toHaveCount(0, { timeout: 15_000 });
 
-  // When the Owner marks the other as read, then it becomes idle without opening it.
-  await readRow.hover();
-  const markRead = browser.locator(`${sidebarLink(readPath)} + button`);
-
-  await expect(markRead).toHaveAccessibleName(`Mark ${read.title} as read`);
-  await markRead.click();
-  await expect(readRow).toHaveAccessibleName(`${read.title}, Idle`, { timeout: 15_000 });
+  // Mark the other unread row without navigating and reopen its archived history.
+  await screen.getByRole("button", `Mark ${read.title} as read`, { exact: true }).click();
+  await expect(statusRow(readPath)).toHaveCount(0);
   await expect(browser).toHaveURL(openedPath);
-
-  // An archived Session is outside both lists. Opening it from All sessions still selects it.
   await archiveSession({ client, path: { botId: bot.id, sessionId: read.id }, throwOnError: true });
-  await screen.getByRole("button", "Sessions", { exact: true }).click();
-  await screen.getByRole("link", "All sessions", { exact: true }).click();
+  await screen.getByRole("link", "View all sessions", { exact: true }).click();
   await screen.getByRole("button", "Show archived", { exact: true }).click();
   await browser.locator(`main a[href="${readPath}"]`).click();
-  await expect(readRow).toHaveAccessibleName(read.title);
-  await expect(readRow).toHaveAttribute("aria-current", "page");
-
-  // The existing clock expires the idle row even when Board has not updated its cached candidates.
-  await browser.clock.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
-  await browser.clock.runFor(15_000);
-  await expect(openedRow).toHaveCount(0);
-
-  await screen.getByRole("button", "Sessions", { exact: true }).click();
-  await screen.getByRole("link", "All sessions", { exact: true }).click();
-  await screen
-    .getByRole("region", "All sessions")
-    .getByRole("link", /^first result/)
-    .click();
+  await expect(browser).toHaveURL(readPath);
+  await expect(browser.locator(sidebarLink(readPath))).toHaveCount(0);
+  await activity.click();
+  await screen.getByRole("link", "View all sessions", { exact: true }).click();
+  await browser.locator(`main a[href="${openedPath}"]`).click();
   await expect(browser).toHaveURL(openedPath);
-  await expect(openedRow).toHaveAttribute("aria-current", "page");
-  await browser.reload();
-  await expect(openedRow).toHaveAttribute("aria-current", "page");
-  await app.open(`/b/${bot.id}`);
-  await expect(openedRow).toHaveCount(0);
 });
 
-test("shows a background child only while open until the Owner sends it a message", async ({
+test("finds a cross-Bot child once in history and manages it on its executing Bot", async ({
   app,
   browser,
   screen,
@@ -565,31 +511,36 @@ test("shows a background child only while open until the Owner sends it a messag
     .toBeGreaterThan(0);
 
   const path = `/b/${owner.id}/s/${childId}`;
-  const row = browser.locator(sidebarLink(path));
-
-  // Direct links and history can reopen the child without keeping it in the sidebar.
-  await app.open(path);
-  await expect(row).toHaveAttribute("aria-current", "page");
+  // Given a child that runs for another Bot, the parent filter still finds one row.
+  await app.open("/sessions");
+  const link = browser.locator(`main a[href="${path}"]`);
+  await expect(link).toHaveCount(1);
   await app.open(`/b/${parent.id}/sessions`);
-  await expect(row).toHaveCount(0);
-  await browser.locator(`main a[href="${path}"]`).click();
+  await expect(browser).toHaveURL(`/sessions?bot=${parent.id}`);
+  await expect(link).toHaveCount(1);
+  await link.click();
   await expect(browser).toHaveURL(path);
-  await expect(row).toHaveAttribute("aria-current", "page");
+  await expect(browser.locator(sidebarLink(path))).toHaveCount(0);
   await browser.reload();
-  await expect(row).toHaveAttribute("aria-current", "page");
-  await app.open(`/b/${parent.id}/sessions`);
-  await expect(row).toHaveCount(0);
-  await browser.locator(`main a[href="${path}"]`).click();
-  await expect(browser).toHaveURL(path);
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
   await screen.getByRole("button", "Send message", { exact: true }).click();
   await expect(screen.getByText("echo: Owner follow-up", { exact: true })).toBeVisible();
-  await app.open(`/b/${parent.id}`);
-  await expect(row).toHaveCount(1);
-  await expect(
-    browser.locator(`${sidebarSelector} div:has(> a[href="/b/${owner.id}"]) a[href="${path}"]`),
-  ).toHaveCount(1);
-  await expect(browser.locator(sidebarLink(`/b/${parent.id}/s/${childId}`))).toHaveCount(0);
+  await app.open(`/b/${parent.id}/sessions`);
+
+  const archive = browser
+    .locator(`main li:has(a[href="${path}"])`)
+    .getByRole("button", "Archive", { exact: true });
+
+  let recordedPath = "";
+  await browser.route("**/api/bots/*/sessions/*/archive", async (route) => {
+    if (route.request.method === "PUT") recordedPath = new URL(route.request.url).pathname;
+    await route.continue();
+  });
+  await archive.click();
+  await expect.poll(() => recordedPath).toBe(`/api/bots/${owner.id}/sessions/${childId}/archive`);
+  await expect(link).toHaveCount(0);
+  await screen.getByRole("button", "Show archived").click();
+  await expect(link).toHaveCount(1);
 });
 
 test("returns keyboard focus to search after Escape", async ({ app, browser, screen }) => {

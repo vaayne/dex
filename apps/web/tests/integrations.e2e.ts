@@ -253,11 +253,10 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("dialog", "Navigation").getByRole("link", `${name}, instructions draft`).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // Then the flat header keeps Artifacts visible and marks Bot settings with the draft indicator.
+    // Then the header keeps Artifacts visible and the Bot menu names the draft.
     await expect(screen.getByRole("button", "Artifacts", { exact: true })).toBeVisible();
-    await expect(
-      screen.getByRole("link", "Bot settings, unsaved instructions draft", { exact: true }),
-    ).toBeVisible();
+    await screen.getByRole("button", "Bot menu").tap();
+    await expect(screen.getByRole("menuitem", /Bot settings.*Unsaved draft/)).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
   }

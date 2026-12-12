@@ -27,7 +27,8 @@ test("creates, renames, archives, and restores a Bot from navigation", async ({ 
   await bots.getByRole("link", /^Dex(?:,|$)/).tap();
   await expect(browser).toHaveURL("/b/default");
   await bots.getByRole("link", "Main path Bot", { exact: true }).tap();
-  await screen.getByRole("link", "Bot settings", { exact: true }).tap();
+  await screen.getByRole("button", "Bot menu", { exact: true }).tap();
+  await screen.getByRole("menuitem", "Bot settings", { exact: true }).tap();
   await expect(browser).toHaveURL(`${created}/bot`);
   const name = screen.getByRole("textbox", "Name", { exact: true });
   await name.fill("Renamed path Bot");

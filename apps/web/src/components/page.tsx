@@ -10,6 +10,7 @@ export const ShellContext = createContext<{
   nativeMobileTabs: boolean;
   mobileParent: MobileParent | null;
   attention: boolean;
+  activity?: ReactNode;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
   sidebar?: {
     open: boolean;
@@ -69,7 +70,7 @@ export function HeaderBreadcrumb({
 }
 
 function PageHeader({ title }: { title: ReactNode }) {
-  const { nativeMobileTabs, mobileParent } = useContext(ShellContext);
+  const { nativeMobileTabs, mobileParent, activity } = useContext(ShellContext);
 
   if (nativeMobileTabs && !mobileParent?.label) return null;
 
@@ -79,7 +80,9 @@ function PageHeader({ title }: { title: ReactNode }) {
       {...titleBarDragProps()}
     >
       {mobileParent ? (
-        <MobileBackLink parent={mobileParent} />
+        <div className="min-w-0 flex-1">
+          <MobileBackLink parent={mobileParent} />
+        </div>
       ) : (
         <>
           <MenuButton />
@@ -91,6 +94,7 @@ function PageHeader({ title }: { title: ReactNode }) {
           </div>
         </>
       )}
+      {activity}
     </header>
   );
 }

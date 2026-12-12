@@ -1,6 +1,6 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { ago } from "./automations";
-import { sessionState, sessionStateName } from "./sessions";
+import { sessionState } from "./sessions";
 import type {
   BotActivity,
   BoardAttention,
@@ -55,56 +55,8 @@ export function attentionItems(
   };
 }
 
-type SessionLink = Pick<BoardAttentionSession, "id" | "botId" | "title">;
-
-export type SidebarSession =
-  | BoardAttentionSession
-  | (SessionLink & { state: "idle" })
-  | (SessionLink & { state: undefined });
-
-const IDLE_SIDEBAR_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** Main has its own row; Board already attributes a cross-Bot Session to its owner. */
-export function sidebarSessions(
-  attention: BoardAttention | undefined,
-  botId: string,
-  now: number,
-  current?: SessionLink,
-) {
-  const states = new Map<number, BoardAttentionSession>();
-
-  for (const session of attention?.sessions ?? []) {
-    if (session.botId === botId && !session.main) states.set(session.id, session);
-  }
-
-  const rows: SidebarSession[] = [];
-  const cutoff = now - IDLE_SIDEBAR_AGE_MS;
-
-  for (const session of attention?.recent ?? []) {
-    if (session.botId !== botId) continue;
-
-    const state = states.get(session.id);
-
-    if (state) rows.push(state);
-    else if (session.updatedAt >= cutoff) rows.push({ ...session, state: "idle" });
-  }
-
-  rows.sort((a, b) => Number(b.state === "attention") - Number(a.state === "attention") || b.id - a.id);
-
-  if (current?.botId === botId && !rows.some((session) => session.id === current.id))
-    rows.push(states.get(current.id) ?? { ...current, state: undefined });
-
-  return rows;
-}
-
-export const sidebarStateName = { ...sessionStateName, offline: "Runner offline" };
-
-/** The state and the short text of a sidebar Session row at time now. */
-export function sidebarStatus(session: SidebarSession, now: number) {
-  if (session.state === undefined) return { state: undefined, text: "", unread: false };
-
-  if (session.state === "idle") return { state: "idle" as const, text: "Idle", unread: false };
-
+/** The state and short text of a Session in Activity. */
+export function sidebarStatus(session: BoardAttentionSession, now: number) {
   const state = sessionState(session, now);
 
   const unread = state === "done" || state === "failed";

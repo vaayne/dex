@@ -1,7 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { Session } from "../api/generated/types.gen";
 import {
-  activeSessionCount,
   formatDuration,
   isStalled,
   parentName,
@@ -11,7 +10,7 @@ import {
   sessionState,
 } from "./sessions";
 
-test("Users find Owner waits before other work and count only distinct active sessions", () => {
+test("Users find Owner waits before other work", () => {
   const now = 10_000_000;
 
   const row = (
@@ -42,13 +41,6 @@ test("Users find Owner waits before other work and count only distinct active se
       .slice(0, 5)
       .map((s) => s.id),
   ).toEqual([1, 3, 2, 4, 5]);
-  expect(
-    activeSessionCount(
-      [...rows, wait, row(8, "running", { main: true }), row(9, "running", { channel: "automation" })],
-      "default",
-      now,
-    ),
-  ).toBe(5);
   expect(sessionState({ busy: false }, now)).toBe("idle");
   expect(sessionState({ busy: true, lastActivityAt: now - 6 * 60_000 }, now)).toBe("stalled");
   expect(sessionState(offline, now)).toBe("offline");

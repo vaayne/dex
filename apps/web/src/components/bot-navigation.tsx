@@ -4,43 +4,31 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   CalendarClock,
   ChevronRight,
-  FoldHorizontal,
+  Ellipsis,
   FolderOpen,
-  ListTree,
-  MessageCircle,
   MessageCircleDashed,
   Settings,
-  UnfoldHorizontal,
 } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { createBotSession } from "../api/generated/sdk.gen";
-import {
-  listArtifactsOptions,
-  listBotsOptions,
-  listSessionsOptions,
-} from "../api/generated/@tanstack/react-query.gen";
+import { listArtifactsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { useApp } from "../lib/app-state";
-import { useNow } from "../lib/clock";
 import { instructionsDirty } from "../lib/instructions";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
-import { boardAttentionOptions } from "../lib/board-attention";
-import {
-  sessionActivitySummary,
-  refreshRunningSessions,
-  sessionBotId,
-  sessionState,
-  sessionStateName,
-  sortSessions,
-  uniqueSessions,
-} from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { ArtifactIcon } from "./artifact-icon";
 import { Button, buttonVariants } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { SessionStatusIcon } from "./session-status";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
 /**
  * Opens a session without a project. The server reuses the newest empty session, which keeps its
@@ -61,14 +49,6 @@ function useNewSession() {
   });
 }
 
-/**
- * Unified top-right controls for a Bot chat (all 5 actions flat, no overflow menu):
- * 1. New isolated session (MessageCircleDashed temporary chat icon)
- * 2. Sessions (quiet ListTree icon when idle; morphs into a live running/stalled pill when background sessions run)
- * 3. Artifacts toggle when viewing a session
- * 4. Automations
- * 5. Bot settings
- */
 export function BotNavigation({
   bot,
   sessionId,
@@ -81,21 +61,12 @@ export function BotNavigation({
   const botId = bot.id!;
   const chatWidth = useChatWidth();
   const wide = chatWidth === "wide";
-  const widthLabel = wide ? "Use centered reading width" : "Use wide reading width";
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
-  const [activityOpen, setActivityOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [artifactsSession, setArtifactsSession] = useState(sessionId);
   const newSession = useNewSession();
   const bots = useQuery(listBotsOptions());
-
-  const sessions = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    refetchInterval: refreshRunningSessions,
-  });
-
-  const board = useQuery(boardAttentionOptions());
 
   const sessionArtifacts = useQuery({
     ...listArtifactsOptions({ query: { botId, sessionId: sessionId! } }),
@@ -103,9 +74,7 @@ export function BotNavigation({
     staleTime: 0,
   });
 
-  const now = useNow();
   const activity = bots.data?.bots.find((item) => item.id === botId)?.activity;
-  const automations = activity?.enabledAutomations ?? 0;
   const failed = activity?.automationFailed ?? false;
 
   if (artifactsSession !== sessionId) {
@@ -113,43 +82,8 @@ export function BotNavigation({
     setArtifactsOpen(false);
   }
 
-  useNativeBackOverlay(activityOpen, () => setActivityOpen(false));
   useNativeBackOverlay(artifactsOpen, () => setArtifactsOpen(false));
-
-  const spawned = uniqueSessions(
-    (sessions.data?.sessions ?? []).filter((s) => !s.archivedAt && !s.main),
-    botId,
-  );
-
-  const recentActivity = sortSessions(spawned, now).slice(0, 5);
-
-  const summary = sessionActivitySummary(
-    board.data?.sessions.filter((s) => s.botId === botId) ??
-      spawned.filter((s) => sessionBotId(s, botId) === botId),
-    botId,
-    now,
-  );
-
-  const activityText = summary.state
-    ? `${summary.count} ${sessionStateName[summary.state].toLowerCase()}`
-    : "";
-
-  const activityLabel = activityText ? `Sessions: ${activityText}` : "Sessions";
-
-  const automationLabel = [
-    "Automations",
-    automations ? `${automations} on` : "",
-    failed ? "latest run failed" : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-
   const selectTab = () => playHaptic("selection");
-  const settingsLabel = dirty ? "Bot settings, unsaved instructions draft" : "Bot settings";
-
-  const onChildSession = Boolean(
-    sessionId && sessions.data?.sessions.some((s) => s.id === sessionId && !s.main),
-  );
 
   return (
     <>
@@ -160,95 +94,10 @@ export function BotNavigation({
         title="New isolated session"
         disabled={newSession.isPending}
         onClick={() => newSession.mutate()}
-        className="shrink-0 text-muted-foreground"
+        className="size-11 shrink-0 text-muted-foreground sm:size-8"
       >
         <MessageCircleDashed size={15} aria-hidden />
       </Button>
-
-      <Popover open={activityOpen} onOpenChange={setActivityOpen}>
-        <PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={activityLabel}
-              title={activityLabel}
-              className="shrink-0 text-muted-foreground"
-            />
-          }
-        >
-          {summary.state ? <SessionStatusIcon state={summary.state} /> : <ListTree size={15} aria-hidden />}
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] p-0">
-          <div className="flex items-center justify-between border-b border-border px-3 py-2">
-            <span className="text-xs font-semibold text-foreground">{bot.name} sessions</span>
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              {spawned.length} {spawned.length === 1 ? "session" : "sessions"}
-            </span>
-          </div>
-          {!onChildSession && recentActivity.length === 0 ? (
-            <p className="px-3 py-5 text-center text-xs text-muted-foreground">
-              No background sessions yet. Ask {bot.name} in Main to start work.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-0.5 p-1.5">
-              {onChildSession ? (
-                <Link
-                  to="/b/$botId"
-                  params={{ botId }}
-                  onClick={() => {
-                    selectTab();
-                    setActivityOpen(false);
-                  }}
-                  className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
-                >
-                  <MessageCircle aria-hidden size={14} className="shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">Main Chat</span>
-                  <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
-                </Link>
-              ) : null}
-              {recentActivity.map((item) => {
-                const targetBotId = sessionBotId(item, botId);
-                const sid = String(item.id);
-                const state = sessionState(item, now);
-                const title = item.title?.trim() || `Session #${sid}`;
-
-                return (
-                  <Link
-                    key={`${targetBotId}:${sid}`}
-                    to="/b/$botId/s/$sessionId"
-                    params={{ botId: targetBotId, sessionId: sid }}
-                    onClick={() => {
-                      selectTab();
-                      setActivityOpen(false);
-                    }}
-                    className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
-                  >
-                    <SessionStatusIcon state={state} />
-                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
-                    <span className="shrink-0 text-muted-foreground">{sessionStateName[state]}</span>
-                    <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-          <div className="border-t border-border bg-sidebar px-3 py-2">
-            <Link
-              to="/b/$botId/sessions"
-              params={{ botId }}
-              onClick={() => {
-                selectTab();
-                setActivityOpen(false);
-              }}
-              className="flex items-center justify-between text-xs font-medium text-primary hover:underline"
-            >
-              <span>All sessions</span>
-              <ChevronRight size={13} aria-hidden />
-            </Link>
-          </div>
-        </PopoverContent>
-      </Popover>
 
       {sessionId ? (
         <Popover open={artifactsOpen} onOpenChange={setArtifactsOpen}>
@@ -259,7 +108,10 @@ export function BotNavigation({
                 size="icon-sm"
                 aria-label="Artifacts"
                 title="Artifacts"
-                className={cn("shrink-0 text-muted-foreground", artifactsOpen && "bg-accent text-foreground")}
+                className={cn(
+                  "size-11 shrink-0 text-muted-foreground sm:size-8",
+                  artifactsOpen && "bg-accent text-foreground",
+                )}
               />
             }
           >
@@ -306,7 +158,11 @@ export function BotNavigation({
                     <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                       v{item.version}
                     </span>
-                    <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
+                    <ChevronRight
+                      size={13}
+                      className="size-11 shrink-0 text-muted-foreground sm:size-8"
+                      aria-hidden
+                    />
                   </Link>
                 ))}
               </div>
@@ -337,62 +193,55 @@ export function BotNavigation({
           title="Artifacts"
           className={cn(
             buttonVariants({ variant: "ghost", size: "icon-sm" }),
-            "shrink-0 text-muted-foreground",
+            "size-11 shrink-0 text-muted-foreground sm:size-8",
           )}
         >
           <FolderOpen size={15} aria-hidden />
         </Link>
       )}
 
-      {showWidthToggle ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={widthLabel}
-          title={widthLabel}
-          aria-pressed={wide}
-          onClick={toggleChatWidth}
-          className={cn(
-            "hidden shrink-0 lg:inline-flex",
-            wide ? "bg-accent text-foreground" : "text-muted-foreground",
-          )}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Bot menu"
+              title="Bot menu"
+              className="relative size-11 text-muted-foreground sm:size-8"
+            />
+          }
         >
-          {wide ? <FoldHorizontal size={15} aria-hidden /> : <UnfoldHorizontal size={15} aria-hidden />}
-        </Button>
-      ) : null}
-
-      <Link
-        to="/b/$botId/automations"
-        params={{ botId }}
-        onClick={selectTab}
-        aria-label={automationLabel}
-        title={automationLabel}
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "icon-sm" }),
-          "relative shrink-0 text-muted-foreground",
-        )}
-      >
-        <CalendarClock size={15} aria-hidden />
-        {failed ? <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-red" /> : null}
-      </Link>
-
-      <Link
-        to="/b/$botId/bot"
-        params={{ botId }}
-        onClick={selectTab}
-        aria-label={settingsLabel}
-        title={settingsLabel}
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "icon-sm" }),
-          "relative shrink-0 text-muted-foreground",
-        )}
-      >
-        <Settings size={15} aria-hidden />
-        {dirty ? (
-          <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />
-        ) : null}
-      </Link>
+          <Ellipsis aria-hidden />
+          {failed || dirty ? (
+            <span
+              aria-hidden
+              className={cn("absolute top-1 right-1 size-1.5 rounded-full", failed ? "bg-red" : "bg-orange")}
+            />
+          ) : null}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            render={<Link to="/b/$botId/automations" params={{ botId }} onClick={selectTab} />}
+          >
+            <CalendarClock aria-hidden /> Automations
+            {failed ? <span className="ml-auto text-xs text-red">Latest run failed</span> : null}
+          </DropdownMenuItem>
+          <DropdownMenuItem render={<Link to="/b/$botId/bot" params={{ botId }} onClick={selectTab} />}>
+            <Settings aria-hidden /> Bot settings
+            {dirty ? <span className="ml-auto text-xs text-orange">Unsaved draft</span> : null}
+          </DropdownMenuItem>
+          {showWidthToggle ? (
+            <DropdownMenuCheckboxItem
+              className="hidden lg:flex"
+              checked={wide}
+              onCheckedChange={toggleChatWidth}
+            >
+              Wide reading width
+            </DropdownMenuCheckboxItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
 }
