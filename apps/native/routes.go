@@ -27,7 +27,7 @@ type nativeRoute struct {
 	webPath   string
 }
 
-var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "archived", "about"}
+var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "about"}
 var botWebPages = []string{"bot", "integrations", "channels", "automations", "artifacts", "secrets"}
 
 func parseNativeRoute(raw string) (nativeRoute, bool) {

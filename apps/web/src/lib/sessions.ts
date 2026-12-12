@@ -41,7 +41,7 @@ function startedBy(
 
 /**
  * The name that a child row shows after "Started by". Main is not in the session list, so only its
- * ID says Main. The list must hold archived sessions too: an archived parent keeps its title.
+ * ID says Main. A parent keeps its title.
  */
 export function parentName(
   session: Pick<Session, "parentId" | "parentBotName" | "botName">,
@@ -60,10 +60,7 @@ export function parentName(
 
 export type SessionState = SessionActivity["state"] | "stalled";
 
-type NavigationState = Pick<
-  Session,
-  "busy" | "activity" | "archivedAt" | "lastActivityAt" | "toolStartedAt"
-> &
+type NavigationState = Pick<Session, "busy" | "activity" | "lastActivityAt" | "toolStartedAt"> &
   Partial<Pick<BoardAttentionSession, "state" | "stalledAt">> & {
     question?: { id: string; status?: string };
   };
@@ -77,7 +74,6 @@ export const sessionStateName: Record<SessionState, string> = {
   done: "Done",
   failed: "Failed",
   idle: "Idle",
-  archived: "Archived",
 };
 
 const priority: Record<SessionState, number> = {
@@ -89,7 +85,6 @@ const priority: Record<SessionState, number> = {
   done: 5,
   failed: 5,
   idle: 6,
-  archived: 7,
 };
 
 export function sessionState(session: NavigationState, now: number): SessionState {
@@ -105,7 +100,6 @@ export function sessionState(session: NavigationState, now: number): SessionStat
   if (state) return state;
 
   // An older list has no admission or unread state. Do not call a quiet row Done.
-  if (session.archivedAt !== undefined) return "archived";
 
   if (session.question?.status === "open") return "attention";
 

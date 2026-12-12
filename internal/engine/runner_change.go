@@ -42,6 +42,10 @@ func (a *Bots) RunnerChangeIdle(ctx context.Context, botID string, pinned map[in
 	a.mu.Unlock()
 	defer a.end(botID)
 
+	return checkRunnerResourcesIdle(ctx, res, pinned, pending)
+}
+
+func checkRunnerResourcesIdle(ctx context.Context, res *botResources, pinned map[int64]bool, pending map[int64][]string) error {
 	h := res.harness
 	state, err := h.Inspect(ctx)
 	if err != nil {

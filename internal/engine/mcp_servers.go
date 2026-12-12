@@ -110,6 +110,18 @@ func (s *MCPStore) write(ctx context.Context, botID, name string, c serverConfig
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlc.New(tx)
+	if botID != "" {
+		if err := q.LockBotWriter(ctx); err != nil {
+			return err
+		}
+		exists, err := q.BotExists(ctx, botID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return sql.ErrNoRows
+		}
+	}
 	previous, err := getMCPConfig(ctx, q, botID, name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

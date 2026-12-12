@@ -1,5 +1,4 @@
 import {
-  Archive,
   Circle,
   CircleCheck,
   CircleDashed,
@@ -23,7 +22,6 @@ const icons: Record<SessionState, { icon: LucideIcon; className: string }> = {
   done: { icon: CircleCheck, className: "text-green" },
   failed: { icon: CircleX, className: "text-red" },
   idle: { icon: Circle, className: "text-muted-foreground" },
-  archived: { icon: Archive, className: "text-muted-foreground" },
 };
 
 export function SessionStatusIcon({ state, className }: { state: SessionState; className?: string }) {

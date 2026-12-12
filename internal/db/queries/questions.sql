@@ -67,7 +67,7 @@ UPDATE questions SET
 WHERE answer_submission_id = @submission_id AND status = 'answered';
 
 -- name: DismissQuestions :exec
--- Stop, Clear and archive close the question and an answer that never ran.
+-- Stop and Clear close the question and an answer that never ran.
 UPDATE questions SET status = 'dismissed', settled_at = @now
 WHERE session_id = @session_id AND status IN ('open', 'answered');
 

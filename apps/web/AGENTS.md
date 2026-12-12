@@ -32,7 +32,7 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   An invalid target blocks submission.
 - On hosts with `DexMobileTabs/1`, `/settings` shows the Settings index.
   On other hosts, it opens `/settings/general`. Settings pages use
-  `/providers`, `/runners`, `/secrets`, `/plugins`, `/archived`, and `/about`
+  `/providers`, `/runners`, `/secrets`, `/plugins`, and `/about`
   under `/settings`. Web shows Settings navigation beside the page at `md`
   and above, and above the page in narrower windows.
 

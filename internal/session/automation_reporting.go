@@ -145,9 +145,9 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		return 0, 0, "", err
 	}
 	if parent == 0 && conv.ParentID.Valid && !sub.ParentRequestID.Valid && sub.Origin != "automation" && !s.UserOrigin(sub.Origin) && event.Status == "unanswered" && event.Reason != "stopped" && event.Reason != "withdrawn" && event.Reason != "aborted" {
-		if archived, aerr := q.SessionBotArchived(ctx, conv.ParentID.Int64); aerr != nil {
-			return 0, 0, "", aerr
-		} else if archived == 0 {
+		if exists, err := q.SessionBotExists(ctx, conv.ParentID.Int64); err != nil {
+			return 0, 0, "", err
+		} else if exists {
 			body := sessionResult{
 				Session:   strconv.FormatInt(conv.ID, 10),
 				Title:     conv.Title,

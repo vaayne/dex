@@ -189,8 +189,9 @@ for the server contract.
 - **All sessions:** Open `/sessions` from Activity. The Bot context menu or a
   legacy `/b/{botId}/sessions` link opens the list with that Bot selected.
   The list loads on demand, refreshes on the session topic, and searches by
-  title or Bot name. Its row menu forks, compacts, clears Main, archives, or
-  restores a Session for its executing Bot.
+  title or Bot name. Its row menu forks or compacts a Session or clears Main
+  for its executing Bot. If the open Bot is deleted, the native view opens
+  the default Bot.
 - **Bot header:** Main, Sessions, and Bot sub-pages keep New isolated session,
   Artifacts, and the Bot menu before Activity. Automations and Bot settings
   are in the menu. Click the Bot breadcrumb to open Main.

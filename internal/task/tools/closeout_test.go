@@ -21,8 +21,8 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 
 	// Given child Sessions of the assignee Main, the reviewer Main, and an assignee top-level Session,
 	// each with a settled turn whose native result goes to its parent.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id) VALUES
-		(7, 'assignee', 'chat:worker', 7, 1, 1), (8, 'reviewer', 'chat:worker', 8, 1, 2), (9, 'assignee', 'chat:worker-2', 9, 1, 5)`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id, is_child) VALUES
+		(7, 'assignee', 'chat:worker', 7, 1, 1, 1), (8, 'reviewer', 'chat:worker', 8, 1, 2, 1), (9, 'assignee', 'chat:worker-2', 9, 1, 5, 1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer, parent_request_id) VALUES

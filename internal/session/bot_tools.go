@@ -2,17 +2,21 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // outcomeSeparator joins the answer and the decision that control writes for an action question.
@@ -21,16 +25,14 @@ const outcomeSeparator = "\n\n"
 // errBotCaller means that the conversation or the input of a bot tool call may not use the tool.
 var errBotCaller = errors.New("bot tool not allowed here")
 
-const maxArchiveReason = 500
+const maxDeleteReason = 350
 
-// The actions that a question can carry: archive a bot, or allow one tool call.
 const (
-	archiveAction = "archive"
-	toolAction    = "tool"
+	deleteAction = "delete"
+	toolAction   = "tool"
 )
 
-// questionAction is the action that control runs when the owner approves a question. approval is
-// the JSON of the tool call that a tool action allows.
+// approval stores tool authorization or the fingerprint of the process warning.
 type questionAction struct{ kind, botID, approve, approval string }
 
 func (a *questionAction) store(p *sqlc.CreateQuestionParams) {
@@ -43,9 +45,6 @@ func (a *questionAction) store(p *sqlc.CreateQuestionParams) {
 	p.Approval = sql.NullString{String: a.approval, Valid: a.approval != ""}
 }
 
-// allowed refuses an action question that must not be asked. For an archive, the source must be a
-// person's input, and the bot must be archivable now. A tool approval can come from any live run
-// of the Session, because only the Owner's answer approves. The answer is checked again when it arrives.
 func (a *questionAction) allowed(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, userInput bool) error {
 	if a.kind == toolAction {
 		return nil
@@ -54,41 +53,125 @@ func (a *questionAction) allowed(ctx context.Context, q *sqlc.Queries, r engine.
 		return fmt.Errorf("%w: this action needs a user input in this conversation", ErrQuestionInvalid)
 	}
 	if a.botID == r.BotID {
-		return fmt.Errorf("%w: a bot cannot archive itself", ErrQuestionInvalid)
+		return fmt.Errorf("%w: a Bot cannot delete itself", ErrQuestionInvalid)
 	}
-	return db.CheckArchive(ctx, q, a.botID)
+	if err := db.CheckDeleteBot(ctx, q, a.botID); err != nil {
+		return err
+	}
+	_, fingerprint, err := unknownProcessWarning(ctx, q, a.botID)
+	if err == nil && fingerprint != a.approval {
+		return errUnknownProcessesChanged
+	}
+	return err
 }
 
-// ToolAskArchive asks the owner to archive a bot. It saves the question with the action and does
-// not archive. The caller resolves the bot. The model cannot archive a bot: control runs the action
-// when the owner approves the question.
-func (s *Service) ToolAskArchive(ctx context.Context, r engine.TaskContext, botID, botName, reason string) (QuestionInfo, error) {
+var errUnknownProcessesChanged = errors.New("unknown process records changed; request a new confirmation")
+
+func unknownProcessWarning(ctx context.Context, q *sqlc.Queries, botID string) (string, string, error) {
+	processes, err := q.ListUnknownBotProcesses(ctx, botID)
+	if err != nil {
+		return "", "", err
+	}
+	data, err := json.Marshal(processes)
+	if err != nil {
+		return "", "", err
+	}
+	key := sha256.Sum256(data)
+	fingerprint := strconv.Quote(hex.EncodeToString(key[:]))
+	if len(processes) == 0 {
+		return "", fingerprint, nil
+	}
+	var summary strings.Builder
+	fmt.Fprintf(&summary, " Unknown processes: %d. Dex will not signal them. Check them manually before approving. Use the Bot's Sessions and process_list to inspect the full list and working directories.", len(processes))
+	for _, process := range processes[:min(len(processes), 3)] {
+		label, _ := cutRunes(strings.Join(strings.Fields(process.Label), " "), 24)
+		fmt.Fprintf(&summary, " %s (PID %d; directory hidden).", strconv.QuoteToGraphic(label), process.Pid)
+	}
+	if len(processes) > 3 {
+		summary.WriteString(" Other process details omitted.")
+	}
+	return summary.String(), fingerprint, nil
+}
+
+// ToolAskDelete saves a question. Only a subsequent Owner receipt can delete the Bot.
+func (s *Service) ToolAskDelete(ctx context.Context, r engine.TaskContext, botID, botName, reason string) (QuestionInfo, error) {
 	reason = strings.Join(strings.Fields(reason), " ")
-	if reason == "" || utf8.RuneCountInString(reason) > maxArchiveReason {
-		return QuestionInfo{}, fmt.Errorf("%w: a reason of 1 to %d characters", ErrQuestionInvalid, maxArchiveReason)
+	if reason == "" || utf8.RuneCountInString(reason) > maxDeleteReason {
+		return QuestionInfo{}, fmt.Errorf("%w: a reason of 1 to %d characters", ErrQuestionInvalid, maxDeleteReason)
 	}
 	name := strings.Join(strings.Fields(botName), " ")
-	approve := "Archive " + name
-	text := fmt.Sprintf("Archive bot %q? It leaves the sidebar, its channels stop, and its automations pause. You can restore it. Reason: %s", name, reason)
-	return s.askQuestion(ctx, r, AskUserArgs{Question: text, Options: []string{approve, "Cancel"}}, &questionAction{kind: archiveAction, botID: botID, approve: approve})
+	warning, fingerprint, err := unknownProcessWarning(ctx, s.q, botID)
+	if err != nil {
+		return QuestionInfo{}, err
+	}
+	approve := "Delete " + name
+	text := fmt.Sprintf("Permanently delete Bot %q (%s)? This removes its Sessions, Tasks, private files and secrets. Shared Artifacts stay.%s Reason: %s", name, botID, warning, reason)
+	if utf8.RuneCountInString(text) > maxQuestion {
+		base := strings.TrimSuffix(text, reason)
+		reason, _ = cutRunes(reason, max(0, maxQuestion-utf8.RuneCountInString(base)))
+		text = base + reason
+	}
+	return s.askQuestion(ctx, r, AskUserArgs{Question: text, Options: []string{approve, "Cancel"}}, &questionAction{kind: deleteAction, botID: botID, approve: approve, approval: fingerprint})
 }
 
-// answerDecision is the content of an answer and what control decided for it.
 type answerDecision struct {
-	Content string
-	// Outcome is set for an action question, approved or not.
-	Outcome sql.NullString
-	// archive is the bot to archive when the answer is stored.
-	archive string
+	Content  string
+	Outcome  sql.NullString
+	deletion *db.DeletedBot
 }
 
-// decide settles an action question inside the receipt transaction, before the model sees the
-// answer. Only a person's answer that equals the stored approve text, after NormalizeText, approves. The rules for the bot
-// run again now, because the bot can be busy after the owner was asked.
-func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Question, answer string, owner bool) error {
+type deleteReservation struct {
+	botID   string
+	release func()
+	lease   *engine.DeleteLease
+	err     error
+}
+
+func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, origin string, m Message) deleteReservation {
+	if m.AnswersQuestion == "" || !s.ownerOrigin(origin) {
+		return deleteReservation{}
+	}
+	if _, err := s.q.GetSubmission(ctx, m.ID); err == nil {
+		return deleteReservation{}
+	}
+	if sourceKey != "" {
+		if _, err := s.q.GetSubmissionBySource(ctx, sql.NullString{String: sourceKey, Valid: true}); err == nil {
+			return deleteReservation{}
+		}
+	}
+	row, err := s.q.GetQuestion(ctx, m.AnswersQuestion)
+	if err != nil || row.BotID != botID || row.Status != "open" || row.Action.String != deleteAction || NormalizeText(m.Content) != NormalizeText(row.ApproveText.String) || !row.ActionBotID.Valid {
+		return deleteReservation{}
+	}
+	r := deleteReservation{botID: row.ActionBotID.String}
+	fence := s.botFence(r.botID)
+	if !fence.TryLock() {
+		r.err = db.ErrBotBusy
+		return r
+	}
+	r.lease, r.err = s.engine.ReserveDelete(ctx, r.botID)
+	if r.err != nil {
+		fence.Unlock()
+		return r
+	}
+	r.release = fence.Unlock
+	return r
+}
+
+func (r deleteReservation) finish() {
+	if r.lease != nil {
+		r.lease.Abort()
+	}
+	if r.release != nil {
+		r.release()
+	}
+}
+
+// decide uses the question read by the receipt writer, never a target name returned by a model.
+func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, row sqlc.Question, answer string, owner bool, r deleteReservation, now time.Time) error {
 	approved := owner && NormalizeText(answer) == NormalizeText(row.ApproveText.String)
 	switch row.Action.String {
-	case archiveAction:
+	case deleteAction:
 	case toolAction:
 		a, err := approvalOf(row)
 		if err != nil {
@@ -99,46 +182,64 @@ func (d *answerDecision) decide(ctx context.Context, q *sqlc.Queries, row sqlc.Q
 	default:
 		return fmt.Errorf("unknown question action %q", row.Action.String)
 	}
-	bot, err := q.GetBot(ctx, row.ActionBotID.String)
+	id := row.ActionBotID.String
+	if !approved {
+		d.setOutcome(fmt.Sprintf("dex: Not approved. Bot (%s) is not deleted.", id))
+		return nil
+	}
+	refused := func(err error) {
+		d.setOutcome(fmt.Sprintf("dex: Approved, but Bot (%s) is not deleted: %s.", id, err))
+	}
+	if err := db.CheckDeleteBot(ctx, q, id); err != nil {
+		if errors.Is(err, db.ErrBotBusy) || errors.Is(err, db.ErrBotMissing) || errors.Is(err, db.ErrDefaultBot) {
+			refused(err)
+			return nil
+		}
+		return err
+	}
+	if r.botID != id || r.lease == nil {
+		refused(db.ErrBotBusy)
+		return nil
+	}
+	_, fingerprint, err := unknownProcessWarning(ctx, q, id)
 	if err != nil {
 		return err
 	}
-	var outcome string
-	if !approved {
-		outcome = fmt.Sprintf("dex: Not approved. Bot %q is not archived.", bot.Name)
-	} else if err := db.CheckArchive(ctx, q, bot.ID); err == nil {
-		d.archive = bot.ID
-		outcome = fmt.Sprintf("dex: Approved. Bot %q is archived.", bot.Name)
-	} else if errors.Is(err, db.ErrBotBusy) || errors.Is(err, db.ErrDefaultBot) || errors.Is(err, db.ErrBotArchived) || errors.Is(err, db.ErrBotMissing) {
-		outcome = fmt.Sprintf("dex: Approved, but bot %q is not archived: %s.", bot.Name, err)
-	} else {
+	if row.Approval.String != fingerprint {
+		refused(errUnknownProcessesChanged)
+		return nil
+	}
+	deleted, err := db.DeleteBotData(ctx, tx, db.DeleteBotOptions{BotID: id, Now: now, RecordPendingCleanup: true, ExcludeQuestionID: row.ID})
+	if err != nil {
 		return err
 	}
-	d.setOutcome(outcome)
+	for _, mainID := range deleted.DismissedMainSessionIDs {
+		main, err := q.GetSession(ctx, mainID)
+		if err != nil {
+			return err
+		}
+		if err := promoteTaskQuestion(ctx, q, main, now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+	ledger := tasksvc.NewLedger(q)
+	for _, taskID := range deleted.UnblockedTaskIDs {
+		task, err := q.GetTask(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if err := ledger.WakeIfUnblocked(ctx, task, now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+	d.deletion = &deleted
+	d.setOutcome(fmt.Sprintf("dex: Approved. Bot %q (%s) is permanently deleted; private resource cleanup is running.", deleted.Name, deleted.BotID))
 	return nil
 }
 
 func (d *answerDecision) setOutcome(outcome string) {
 	d.Outcome = sql.NullString{String: outcome, Valid: true}
 	d.Content += outcomeSeparator + outcome
-}
-
-// apply archives the bot in the transaction that stores the answer.
-func (d *answerDecision) apply(ctx context.Context, q *sqlc.Queries, now time.Time) error {
-	if d.archive == "" {
-		return nil
-	}
-	return db.ArchiveBot(ctx, q, d.archive, now)
-}
-
-// botArchived tells the runtime that a bot is archived. Call it after the commit.
-func (s *Service) botArchived(botID string) {
-	if botID != "" {
-		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
-	}
-	if botID != "" && s.OnBotArchived != nil {
-		s.OnBotArchived(botID)
-	}
 }
 
 // ToolBotCaller checks the source of a bot tool call. Reading needs Main, a Web Session,

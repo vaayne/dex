@@ -26,8 +26,6 @@ func sessionState(c api.Session, now int64) api.SessionActivityState {
 	}
 	// Older servers do not distinguish queued from running, or idle from a read result.
 	switch {
-	case c.ArchivedAt != nil:
-		return api.SessionActivityStateArchived
 	case c.Question != nil && c.Question.Status == api.Open:
 		return api.SessionActivityStateAttention
 	case c.Busy:
@@ -73,8 +71,6 @@ func sessionPriority(state api.SessionActivityState) int {
 		return 4
 	case api.SessionActivityStateDone, api.SessionActivityStateFailed:
 		return 5
-	case api.SessionActivityStateArchived:
-		return 7
 	case api.SessionActivityStateIdle:
 		return 6
 	}
@@ -99,8 +95,6 @@ func sessionStatus(cx *core.Scope, state api.SessionActivityState) (func() *core
 		return lucide.CircleX, colors.Danger, locales.SessionFailed(cx)
 	case api.SessionActivityStateQueued:
 		return lucide.CircleDashed, colors.Muted, locales.SessionQueued(cx)
-	case api.SessionActivityStateArchived:
-		return lucide.Archive, colors.Muted, locales.Archived(cx)
 	case api.SessionActivityStateIdle:
 		return lucide.Circle, colors.Muted, locales.Idle(cx)
 	}

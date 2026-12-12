@@ -90,6 +90,7 @@ type Bots struct {
 	acpRuns             sync.Map // steered request ID -> *acpRun that waits for its response
 	mu                  sync.Mutex
 	resources           map[string]*botResources
+	deleted             map[string]struct{}
 	activity            map[Ref]*activityRecord
 	activityWatches     map[Ref]*childActivityWatch // one watch shared by live submissions
 	opening             map[string]*botOpening
@@ -136,7 +137,7 @@ func New(config Config) (*Bots, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
+	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
 	bots.Catalog.acpRunners = config.AcpRunners
 	bots.Catalog.onDiscoveryDone = func() {
@@ -157,6 +158,9 @@ func (a *Bots) begin(key string) error {
 	}
 	if a.paused {
 		return ErrMaintenance
+	}
+	if _, deleted := a.deleted[key]; deleted {
+		return ErrItemNotFound
 	}
 	if slot := a.opening[key]; slot != nil && slot.resetting {
 		return ErrRunnerResetting
@@ -273,6 +277,10 @@ func (a *Bots) harness(ctx context.Context, botID string) (harness.Harness, erro
 			a.mu.Unlock()
 			return nil, ErrClosed
 		}
+		if _, deleted := a.deleted[botID]; deleted {
+			a.mu.Unlock()
+			return nil, ErrItemNotFound
+		}
 		if slot := a.opening[botID]; slot != nil && slot.resetting {
 			a.mu.Unlock()
 			return nil, ErrRunnerResetting
@@ -385,6 +393,15 @@ func (a *Bots) openAndPublish(ctx context.Context, botID string, opening *botOpe
 func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResources, resultErr error) {
 	if err := a.Catalog.discoveryReady(); err != nil {
 		return nil, err
+	}
+	if a.config.BotExists != nil {
+		exists, err := a.config.BotExists(ctx, botID)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, ErrItemNotFound
+		}
 	}
 	dir := filepath.Join(a.config.DataDir, "agents", botID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -1501,6 +1518,10 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 		a.mu.Unlock()
 		return ErrMaintenance
 	}
+	if _, deleted := a.deleted[botID]; deleted {
+		a.mu.Unlock()
+		return ErrItemNotFound
+	}
 	reason := a.dirty[botID]
 	if automatic && reason == "" {
 		a.mu.Unlock()
@@ -1592,6 +1613,10 @@ func (a *Bots) ResetBot(ctx context.Context, botID string, reset func(context.Co
 	if a.closed {
 		a.mu.Unlock()
 		return ErrClosed
+	}
+	if _, deleted := a.deleted[botID]; deleted {
+		a.mu.Unlock()
+		return ErrItemNotFound
 	}
 	if a.opening[botID] != nil || a.busy[botID] != 0 {
 		a.mu.Unlock()

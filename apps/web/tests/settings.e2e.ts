@@ -91,7 +91,6 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(pages.getByRole("link", "Integrations", { exact: true })).toHaveCount(0);
   await pages.getByRole("link", "General", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Bot defaults", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "Archived bots", { exact: true })).toBeVisible();
   await expect(screen.getByRole("link", /^Switch workspace/)).toHaveCount(0);
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
   // Legacy settings URLs redirect to their unified destinations.

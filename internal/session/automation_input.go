@@ -54,7 +54,7 @@ type AutomationInput struct {
 
 // AutomationTargetEligible applies the same rule to saves, admission, and the session picker.
 func AutomationTargetEligible(conv sqlc.Session, botID string) bool {
-	return conv.BotID == botID && !conv.ArchivedAt.Valid && acceptsInput(conv.ChannelKey, conv.ParentID)
+	return conv.BotID == botID && acceptsInput(conv.ChannelKey, conv.IsChild)
 }
 
 // ErrAutomationTarget identifies a binding that cannot accept an Automation input.
@@ -145,11 +145,11 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Sessi
 // The caller must wake native delivery after commit only when the run has an input.
 // A skipped run has no input and its session ID is 0.
 func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInput) (AutomationInputResult, error) {
-	// Take the SQLite writer before reading, so an edit or an archive cannot pass a check before the insert.
+	// Take the SQLite writer before reading, so an edit or a deletion cannot pass a check before the insert.
 	if err := q.LockAutomationTools(ctx); err != nil {
 		return AutomationInputResult{}, err
 	}
-	if err := db.RequireActive(ctx, q, in.BotID); err != nil {
+	if err := db.RequireBotExists(ctx, q, in.BotID); err != nil {
 		return AutomationInputResult{}, err
 	}
 	var current sqlc.Automation

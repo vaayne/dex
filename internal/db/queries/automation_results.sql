@@ -7,7 +7,7 @@ SELECT r.id AS run_id, a.bot_id, b.name AS bot_name,
     r.read_at, r.dismissed_at, r.runner_id, r.cwd
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
-JOIN bots b ON b.id = a.bot_id AND b.archived_at IS NULL
+JOIN bots b ON b.id = a.bot_id
 LEFT JOIN submissions s ON s.id = r.id
 WHERE (r.outcome = 'failed' OR r.status = 'failed' OR s.status = 'unanswered' OR (r.outcome = 'changed' AND r.duplicate = 0))
     AND (s.status <> 'pending' OR (s.id IS NULL AND r.status = 'failed'))

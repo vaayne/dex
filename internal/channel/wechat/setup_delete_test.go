@@ -15,12 +15,13 @@ import (
 	"github.com/recally-io/dex/internal/channel/wechat"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/dbtest"
 )
 
-func TestUserCannotReplaceWechatAccountAfterArchiveCommit(t *testing.T) {
+func TestUserCannotReplaceWechatAccountAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
 	// Given a connected account and a QR login that would replace it.
-	q, writer, id := archiveRaceDB(t)
+	q, writer, id := deleteRaceDB(t)
 	server := confirmingWechat(t)
 	if err := q.SetWechatSettings(t.Context(), sqlc.SetWechatSettingsParams{BotID: id, Token: "old-token", BaseUrl: server.URL, WechatBotID: "old-bot", Owner: "old-owner"}); err != nil {
 		t.Fatal(err)
@@ -32,17 +33,17 @@ func TestUserCannotReplaceWechatAccountAfterArchiveCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When the archive commits while the login waits for its writer.
+	// When the deletion commits while the login waits for its writer.
 	var status string
-	saveErr := commitBeforeChannelWrite(t, writer, func(ctx context.Context, q *sqlc.Queries) error {
-		return db.ArchiveBot(ctx, q, id, time.Now())
+	saveErr := commitBeforeChannelWrite(t, writer, func(ctx context.Context, tx *sql.Tx) error {
+		return dbtest.DeleteBotIn(ctx, tx, id)
 	}, func(ctx context.Context) error {
 		view, err := s.Poll(ctx, id, login.ID, "")
 		status = view.Status
 		return err
 	})
 
-	// Then the previous credentials remain, and neither account starts.
+	// Then no credentials remain, and neither account starts.
 	cfg, err := s.Config(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -52,44 +53,44 @@ func TestUserCannotReplaceWechatAccountAfterArchiveCommit(t *testing.T) {
 	if cfg != nil {
 		account = cfg.BotID
 	}
-	if !errors.Is(saveErr, db.ErrBotArchived) || status == "confirmed" || account != "old-bot" || started || !errors.Is(runtimeErr, sql.ErrNoRows) {
-		t.Fatalf("after archive: status=%q err=%v account=%q start requested=%t replacement runtime err=%v", status, saveErr, account, started, runtimeErr)
+	if !errors.Is(saveErr, db.ErrBotMissing) || status == "confirmed" || account != "" || started || !errors.Is(runtimeErr, sql.ErrNoRows) {
+		t.Fatalf("after deletion: status=%q err=%v account=%q start requested=%t replacement runtime err=%v", status, saveErr, account, started, runtimeErr)
 	}
 }
 
-func TestUserCannotDisconnectWechatAfterArchiveCommit(t *testing.T) {
+func TestUserCannotDisconnectWechatAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
-	// Given a connected account, archive the bot as the runtime stops.
-	q, writer, id := archiveRaceDB(t)
+	// Given a connected account, deletion the bot as the runtime stops.
+	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
 	if err := q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: id, Token: "old-token", BaseUrl: "https://example.com", WechatBotID: "old-bot", Owner: "old-owner"}); err != nil {
 		t.Fatal(err)
 	}
-	var archiveErr error
+	var deletionErr error
 	var started bool
 	s := wechat.NewSetup(q, writer, new(sync.Mutex), wechat.Options{}, func(_ string, cfg *wechat.Config) {
 		if cfg == nil {
-			archiveErr = db.ArchiveBot(ctx, q, id, time.Now())
+			deletionErr = dbtest.DeleteBot(ctx, writer, id)
 		} else {
 			started = true
 		}
 	}, nil)
 
-	// When disconnect continues after the archive, then credentials stay saved and the runtime stays stopped.
+	// When disconnect continues after the deletion, then credentials stay removed and the runtime stays stopped.
 	disconnectErr := s.Delete(ctx, id)
-	if archiveErr != nil {
-		t.Fatal(archiveErr)
+	if deletionErr != nil {
+		t.Fatal(deletionErr)
 	}
 	cfg, err := s.Config(ctx, id)
-	if !errors.Is(disconnectErr, db.ErrBotArchived) || err != nil || cfg == nil || cfg.BotID != "old-bot" || started {
-		t.Fatalf("after archive: disconnect err=%v saved credentials=%t read err=%v start requested=%t", disconnectErr, cfg != nil, err, started)
+	if !errors.Is(disconnectErr, db.ErrBotMissing) || err != nil || cfg != nil || started {
+		t.Fatalf("after deletion: disconnect err=%v saved credentials=%t read err=%v start requested=%t", disconnectErr, cfg != nil, err, started)
 	}
 }
 
 func TestUserCannotActivateWechatAccountClaimedDuringSave(t *testing.T) {
 	t.Parallel()
 	// Given a QR login that would link an unclaimed account.
-	q, writer, id := archiveRaceDB(t)
+	q, writer, id := deleteRaceDB(t)
 	const other = "other"
 	if err := q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: other, Name: "Other"}); err != nil {
 		t.Fatal(err)
@@ -104,8 +105,8 @@ func TestUserCannotActivateWechatAccountClaimedDuringSave(t *testing.T) {
 
 	// When another writer claims the account before activation gets the writer.
 	claim := sqlc.SetWechatSettingsParams{BotID: other, Token: "new-token", BaseUrl: server.URL, WechatBotID: "new-bot", Owner: "new-owner"}
-	saveErr := commitBeforeChannelWrite(t, writer, func(ctx context.Context, q *sqlc.Queries) error {
-		return q.SetWechatSettings(ctx, claim)
+	saveErr := commitBeforeChannelWrite(t, writer, func(ctx context.Context, tx *sql.Tx) error {
+		return sqlc.New(tx).SetWechatSettings(ctx, claim)
 	}, func(ctx context.Context) error {
 		_, err := s.Poll(ctx, id, login.ID, "")
 		return err
@@ -135,7 +136,7 @@ func confirmingWechat(t *testing.T) *httptest.Server {
 	return server
 }
 
-func archiveRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
+func deleteRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "control.sqlite")
 	open := func() *sql.DB {
@@ -156,7 +157,7 @@ func archiveRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
 	return q, writer, id
 }
 
-func commitBeforeChannelWrite(t *testing.T, writer *sql.DB, write func(context.Context, *sqlc.Queries) error, save func(context.Context) error) error {
+func commitBeforeChannelWrite(t *testing.T, writer *sql.DB, write func(context.Context, *sql.Tx) error, save func(context.Context) error) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -165,7 +166,7 @@ func commitBeforeChannelWrite(t *testing.T, writer *sql.DB, write func(context.C
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := write(ctx, sqlc.New(tx)); err != nil {
+	if err := write(ctx, tx); err != nil {
 		t.Fatal(err)
 	}
 	// The only writer connection is reserved. WAL readers still see the old state.

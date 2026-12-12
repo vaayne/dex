@@ -34,7 +34,7 @@ one hour old, the job records it as skipped.
 session, and moves `next_due_at` past now. The message uses normal durable
 delivery.
 
-In `session` mode, the Automation stores the ID of a writable, unarchived session
+In `session` mode, the Automation stores the ID of a writable Session
 of its own Bot, including a child Session. Deleting the Session clears the reference. Both a save and the input writer
 validate the target. A missing or ineligible target skips the run with a reason.
 An Automation does not create or fall back to another session. Its prompt queues as

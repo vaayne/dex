@@ -20,8 +20,8 @@ var (
 
 // acceptsInput is the one rule for user input, project and model changes. Main and top-level Web sessions
 // always accept it, and so does a child session: a person may write to it while it runs.
-func acceptsInput(key string, parent sql.NullInt64) bool {
-	return parent.Valid || Writable(key)
+func acceptsInput(key string, child int64) bool {
+	return child != 0 || Writable(key)
 }
 
 // Acquire SQLite's writer before reading, so that the checks and the writes of one operation
@@ -66,7 +66,7 @@ func liveSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sql
 }
 
 func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	if err := db.RequireActive(ctx, q, r.BotID); err != nil {
+	if err := db.RequireBotExists(ctx, q, r.BotID); err != nil {
 		return sqlc.Session{}, sqlc.Submission{}, err
 	}
 	conv, source, err := toolSource(ctx, q, r)

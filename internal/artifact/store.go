@@ -292,7 +292,7 @@ func (s *Service) Open(id string, number int) (Version, *os.File, error) {
 }
 
 // OpenLegacy opens version 1 of the Artifact that came from the old flat file of the Bot with this
-// name. It never follows a later Version. The Bot only keys the lookup, so an archived Bot works.
+// name. It never follows a later Version. The Bot only keys the lookup, so it still works after deletion.
 func (s *Service) OpenLegacy(botID, name string) (Version, *os.File, error) {
 	index, err := s.legacyIndex()
 	if err != nil {

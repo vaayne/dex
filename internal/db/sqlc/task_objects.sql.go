@@ -14,7 +14,7 @@ const addTaskWait = `-- name: AddTaskWait :execrows
 INSERT INTO task_waits (task_id, namespace, object_type, object_key, event_type, revision, after_at, alert)
 SELECT t.id, o.namespace, o.object_type, o.object_key, ?1, ?2, ?3, ?4
 FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ?5 AND t.assignee_bot_id = ?6 AND t.status NOT IN ('done', 'cancelled') AND a.archived_at IS NULL
+WHERE t.id = ?5 AND t.assignee_bot_id = ?6 AND t.status NOT IN ('done', 'cancelled')
 AND o.namespace = ?7 AND o.object_type = ?8 AND o.object_key = ?9
 ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, after_at) DO UPDATE SET after_at = excluded.after_at, alert = excluded.alert
 `
@@ -51,7 +51,7 @@ func (q *Queries) AddTaskWait(ctx context.Context, arg AddTaskWaitParams) (int64
 
 const findTaskByObject = `-- name: FindTaskByObject :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
-WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ? AND a.archived_at IS NULL
+WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ?
 `
 
 type FindTaskByObjectParams struct {
@@ -104,7 +104,7 @@ func (q *Queries) HasTaskObject(ctx context.Context, arg HasTaskObjectParams) (i
 const linkTaskObject = `-- name: LinkTaskObject :execrows
 INSERT INTO task_objects (namespace, object_type, object_key, task_id)
 SELECT ?1, ?2, ?3, t.id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ?4 AND t.assignee_bot_id = ?5 AND a.archived_at IS NULL
+WHERE t.id = ?4 AND t.assignee_bot_id = ?5
 ON CONFLICT (namespace, object_type, object_key) DO UPDATE SET task_id = excluded.task_id
 WHERE task_objects.task_id = excluded.task_id
 `

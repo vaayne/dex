@@ -53,7 +53,7 @@ const createTelegramEffect = `-- name: CreateTelegramEffect :execrows
 INSERT INTO telegram_effects(operation_key,bot_id,account_id,sender_id,peer,source_key,kind,input_json,state,created_at)
 SELECT ?1,a.id,?2,?3,?4,?5,?6,?7,'ready',?8
 FROM bots a JOIN telegram_settings t ON t.bot_id=a.id
-WHERE a.id=?9 AND a.archived_at IS NULL
+WHERE a.id=?9
 AND substr(t.token,1,instr(t.token,':')-1)=?2
 AND instr(','||replace(t.allowed_users,' ','')||',',','||?3||',')>0
 ON CONFLICT DO NOTHING

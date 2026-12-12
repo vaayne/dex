@@ -1545,45 +1545,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/archived-bots:
-    get:
-      operationId: listArchivedBots
-      description: List the archived bots, newest archive first. GET /api/bots omits them.
-      responses:
-        "200":
-          description: The archived bots.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [bots]
-                properties:
-                  bots:
-                    type: array
-                    items: { $ref: "#/components/schemas/Bot" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/archive:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-    delete:
-      operationId: restoreBot
-      description: >
-        Restores an archived bot and starts its saved channels. A bot that is not archived
-        answers 404. There is no archive route: a bot is archived only when the owner approves
-        a bot_delete question. Every other bot route answers 404 for an archived bot.
-      responses:
-        "200":
-          description: The restored bot.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Bot" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/bots/{botId}/runners:
     parameters:
       - in: path
@@ -1669,7 +1630,7 @@ paths:
       operationId: createBotSession
       description: >
         Opens a separate writable session. Reuses the newest session
-        with no message that is not archived, or creates one. No request body or model is needed.
+        with no message, or creates one. No request body or model is needed.
         The first message sets its title. The session uses the bot's settings.
       responses:
         "201":
@@ -1695,42 +1656,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Session" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/archive:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-    put:
-      operationId: archiveSession
-      description: >
-        Archives a session. The session keeps its messages, records and
-        files, and stays in the session list with archivedAt. Archiving an
-        archived session keeps the first time. Main and the read-only kinds
-        cannot be archived.
-      responses:
-        "200":
-          description: The archived session.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Session" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-    delete:
-      operationId: unarchiveSession
-      description: Restores an archived session. A session that is not archived stays as it is.
-      responses:
-        "200":
-          description: The restored session.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Session" }
-        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -2592,7 +2517,7 @@ paths:
       - in: path
         name: botId
         required: true
-        description: Only a lookup key. The link works after this Bot is archived.
+        description: Only a lookup key. The link works after this Bot is deleted.
         schema: { type: string }
       - in: path
         name: artifactName
@@ -3926,7 +3851,6 @@ components:
           type: string
           enum: [
             idle,
-            archived,
             attention,
             running,
             queued,
@@ -3996,12 +3920,6 @@ components:
           type: boolean
           description: The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
         acpUsage: { $ref: "#/components/schemas/ACPUsage" }
-        archivedAt:
-          type: integer
-          format: int64
-          description: >-
-            When the user archived this session, in Unix milliseconds.
-            Absent when the session is not archived.
         settings: { $ref: "#/components/schemas/SessionSettings" }
         question: { $ref: "#/components/schemas/SessionQuestion" }
         forkedFrom: { $ref: "#/components/schemas/SessionOrigin" }
@@ -4153,7 +4071,7 @@ components:
           description: The text of the answer. Present when the status is answered.
         action:
           type: string
-          enum: [archive, tool]
+          enum: [delete, tool]
           description: >
             Present when control acts on the answer. The question asks the owner
             to approve this action, and only the first option approves. tool
@@ -4399,7 +4317,7 @@ components:
           type: array
           description: >
             Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message.
-            Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn
+            Excludes Main and dedicated Automation runs. Idle Sessions must have an ended turn
             and activity within the last seven days, inclusive. Separate from Board attention counts.
           items: { $ref: "#/components/schemas/BoardRecentSession" }
         automations:
@@ -5265,11 +5183,6 @@ components:
           minimum: 1
           maximum: 2147483647
           description: Bot override in tokens for API models. Absent to follow the global setting.
-        archivedAt:
-          type: integer
-          format: int64
-          readOnly: true
-          description: Archive time in Unix milliseconds. Absent for an active bot.
 
     BotInput:
       type: object

@@ -480,10 +480,13 @@ func (o *e2bOverride) close(ctx context.Context) error {
 	if o.closed || o.gone.Load() {
 		return nil
 	}
-	o.closed = true
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return o.ctrl.killSandbox(ctx, o.id)
+	if err := o.ctrl.killSandbox(ctx, o.id); err != nil {
+		return err
+	}
+	o.closed = true
+	return nil
 }
 
 // changed keeps no per-environment state: acquire compares the spec of each cached session.
@@ -574,4 +577,24 @@ func (h *e2bHandle) Env(ctx context.Context, cwd string, extraEnv map[string]str
 		shellEnv:   maps.Clone(extraEnv),
 		handle:     h,
 	}, nil
+}
+
+func (r *e2bRuntime) releaseDeleted(ctx context.Context, botID string, spec Spec, sandboxID string) error {
+	unlock := r.lockBot(botID)
+	defer unlock()
+	cfg, err := r.validate(spec)
+	if err != nil {
+		return err
+	}
+	killCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := r.control(cfg, spec.Secret).killSandbox(killCtx, sandboxID); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	if s, ok := r.sessions[botID]; ok && s.envID == spec.ID && s.sandboxID == sandboxID {
+		delete(r.sessions, botID)
+	}
+	r.mu.Unlock()
+	return nil
 }

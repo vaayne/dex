@@ -45,7 +45,7 @@ func ownerAnswer(t *testing.T, r *nativeTest, sessionID int64, r0 engine.TaskCon
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.q.WithTx(tx)
-	d, err := r.service.answerContent(t.Context(), q, "bot", sessionID, questionID, text, origin)
+	d, err := r.service.answerContent(t.Context(), tx, q, "bot", sessionID, questionID, text, origin, deleteReservation{})
 	if err != nil {
 		t.Fatal(err)
 	}

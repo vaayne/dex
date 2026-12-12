@@ -19,6 +19,7 @@ import (
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
 	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/MichaelKinsy/PiG/durable/tools"
+	"github.com/recally-io/dex/internal/privatepath"
 	"github.com/recally-io/dex/internal/runner"
 )
 
@@ -423,4 +424,91 @@ func loadMemory(path string) (*string, error) {
 		text = string(utf16.Decode(units[:16000])) + fmt.Sprintf("\n\n[MEMORY.md has %d characters. Only the first 16000 are shown. Move entries to topic files.]", len(units))
 	}
 	return new(text), nil
+}
+
+// RemoveBotMemory reclaims the current private memory without rewriting shared Git history.
+func (a *Bots) RemoveBotMemory(ctx context.Context, id string) error {
+	return a.memory.removeBot(ctx, a.config.DataDir, id)
+}
+
+// RemoveBotMemory operates under an already-held offline workspace lock.
+func RemoveBotMemory(ctx context.Context, dataDir, id string) error {
+	env := map[string]string{}
+	for _, v := range os.Environ() {
+		key, val, _ := strings.Cut(v, "=")
+		env[key] = val
+	}
+	return newMemoryRepo(filepath.Join(dataDir, "memory"), env).removeBot(ctx, dataDir, id)
+}
+
+func (m *memoryRepo) removeBot(ctx context.Context, dataDir, id string) error {
+	if !botIDPattern.MatchString(id) || id == "default" {
+		return ErrInvalidInput
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := privatepath.CheckDir(root, "memory"); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	hasGit := true
+	if err := privatepath.CheckDir(root, "memory", ".git"); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		hasGit = false
+	} else if _, err := exec.LookPath("git"); err != nil {
+		return err
+	}
+	path := filepath.Join("agents", id)
+	full := filepath.Join("memory", path)
+	if err := privatepath.CheckDir(root, "memory", "agents", id); err == nil {
+		if err := root.RemoveAll(full); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := root.Lstat(full); !errors.Is(err, os.ErrNotExist) {
+		return errors.Join(errors.New("private memory not removed"), err)
+	}
+	if !hasGit {
+		return nil
+	}
+	git := func(args ...string) (string, error) {
+		return m.git(ctx, append([]string{"--no-optional-locks", "--literal-pathspecs", "-c", "commit.gpgsign=false"}, args...)...)
+	}
+	dirty, err := git("diff", "--name-only", "--", path)
+	if err != nil {
+		return err
+	}
+	if dirty != "" {
+		if _, err := git("add", "-A", "--", path); err != nil {
+			return err
+		}
+	}
+	staged, err := git("diff", "--cached", "--name-only", "--", path)
+	if err != nil {
+		return err
+	}
+	if staged != "" {
+		if _, err := git("-c", "user.name=dex", "-c", "user.email=dex@localhost", "commit", "--quiet", "-m", "Remove memory for deleted bot "+id, "--", path); err != nil {
+			return err
+		}
+	}
+	status, err := git("status", "--porcelain", "--", path)
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		return errors.New("private memory deletion still pending in Git")
+	}
+	return nil
 }

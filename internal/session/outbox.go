@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
@@ -227,10 +228,8 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	if !conv.ParentID.Valid {
 		return "", errors.New("only child sessions can report to a parent")
 	}
-	if archived, err := q.SessionBotArchived(ctx, conv.ParentID.Int64); err != nil {
+	if err := db.SessionBotExists(ctx, q, conv.ParentID.Int64); err != nil {
 		return "", err
-	} else if archived != 0 {
-		return "", errors.New("parent session bot is archived")
 	}
 	report := "progress"
 	if boolDefaultTrue(a.Final) {

@@ -197,9 +197,6 @@ const (
 	textCompactSession
 	textClearMain
 	textClearMainConfirm
-	textArchiveSession
-	textUnarchiveSession
-	textArchived
 	textIdle
 	textStalled
 	textSessionNeedsYou
@@ -356,9 +353,6 @@ var keyOfText = [numTexts]string{
 	"compactSession",
 	"clearMain",
 	"clearMainConfirm",
-	"archiveSession",
-	"unarchiveSession",
-	"archived",
 	"idle",
 	"stalled",
 	"sessionNeedsYou",
@@ -480,7 +474,7 @@ var textsEn = i18n.NewTexts(""+
 	"Automations"+
 	"Vault"+
 	"General"+
-	"Appearance, defaults, and archived Bots"+
+	"Appearance and Bot defaults"+
 	"Providers"+
 	"Model APIs and local CLIs"+
 	"Runners"+
@@ -513,9 +507,6 @@ var textsEn = i18n.NewTexts(""+
 	"Compact session"+
 	"Clear Main"+
 	"Start a new context for Main? Old messages stay in the Timeline."+
-	"Archive session"+
-	"Unarchive session"+
-	"Archived"+
 	"Idle"+
 	"Stalled"+
 	"Needs you"+
@@ -634,7 +625,7 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		5,
 		7,
-		39,
+		27,
 		9,
 		25,
 		7,
@@ -667,9 +658,6 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		10,
 		64,
-		15,
-		17,
-		8,
 		4,
 		7,
 		9,
@@ -1529,7 +1517,7 @@ func General(cx *core.Scope) string { return For(cx).General() }
 // General is the package's General in the language of msgs.
 func (msgs Messages) General() string { return msgs.text(textGeneral) }
 
-// GeneralSummary says "Appearance, defaults, and archived Bots"
+// GeneralSummary says "Appearance and Bot defaults"
 // in the language the app shows under cx.
 func GeneralSummary(cx *core.Scope) string { return For(cx).GeneralSummary() }
 
@@ -1759,27 +1747,6 @@ func ClearMainConfirm(cx *core.Scope) string { return For(cx).ClearMainConfirm()
 
 // ClearMainConfirm is the package's ClearMainConfirm in the language of msgs.
 func (msgs Messages) ClearMainConfirm() string { return msgs.text(textClearMainConfirm) }
-
-// ArchiveSession says "Archive session"
-// in the language the app shows under cx.
-func ArchiveSession(cx *core.Scope) string { return For(cx).ArchiveSession() }
-
-// ArchiveSession is the package's ArchiveSession in the language of msgs.
-func (msgs Messages) ArchiveSession() string { return msgs.text(textArchiveSession) }
-
-// UnarchiveSession says "Unarchive session"
-// in the language the app shows under cx.
-func UnarchiveSession(cx *core.Scope) string { return For(cx).UnarchiveSession() }
-
-// UnarchiveSession is the package's UnarchiveSession in the language of msgs.
-func (msgs Messages) UnarchiveSession() string { return msgs.text(textUnarchiveSession) }
-
-// Archived says "Archived"
-// in the language the app shows under cx.
-func Archived(cx *core.Scope) string { return For(cx).Archived() }
-
-// Archived is the package's Archived in the language of msgs.
-func (msgs Messages) Archived() string { return msgs.text(textArchived) }
 
 // Idle says "Idle"
 // in the language the app shows under cx.

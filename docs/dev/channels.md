@@ -304,16 +304,12 @@ WeChat runtime state is keyed by bot ID and owner.
 The app shares one channel settings lock across all bots and platforms.
 [`pairing.Service`](../../internal/channel/pairing/channels.go) combines the
 platform settings views and owns approvals, notification targets, and channel
-stop and restore. Each platform owns its credentials and setup state.
+stop after Bot deletion. Each platform owns its credentials and setup state.
 
-Session commits the archive before the app stops the channels. The app holds
-the settings lock across the restore transaction and channel restart. Bot
-updates the archive state in that transaction, and Telegram cancels pending
-managed setups before it commits. After commit, the coordinator cancels Feishu
-registrations and WeChat logins. It loads the saved configurations before it
-starts any channel. It starts Telegram, Feishu, and WeChat in that order for
-an active bot. An archive callback that gets the lock after restore leaves the
-channels running. If the archive check fails, the callback stops the channels.
+The question receipt commits the Bot deletion before the app stops its
+channels. The app holds the settings lock while it stops the runtimes, cancels
+Feishu registration, and invalidates WeChat login. An in-flight save or pairing
+must still find the Bot under the SQLite writer before it can change state.
 
 [`delivery.Manager`](../../internal/channel/delivery/manager.go) owns bot lifetime,
 commands, and reply delivery. Settings changes stop the old bot
@@ -607,7 +603,7 @@ and clears the runtime pause in one transaction. A scan for the same bot and
 owner keeps the same destination. If the write fails, the service restarts the
 previous account only if the bot is still active. A successful save ends the
 live login. A repeated poll can read its confirmation without saving again.
-A new login, disconnect, archive, or restore invalidates older requests.
+A new login, disconnect, or Bot deletion invalidates older requests.
 
 The bot ignores other senders, group messages, bot echoes, and unfinished
 messages. It stores the owner's latest context token before it admits a

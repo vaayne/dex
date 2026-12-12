@@ -114,7 +114,8 @@ export function ArtifactsPage({
   const botsQuery = useQuery(listBotsOptions());
   const bots = botsQuery.data?.bots ?? [];
   const multiBot = bots.length > 1;
-  const botName = (id: string) => bots.find((bot) => bot.id === id)?.name ?? id;
+  const isActiveBot = (id: string) => bots.some((bot) => bot.id === id);
+  const botName = (id: string) => bots.find((bot) => bot.id === id)?.name ?? "Deleted Bot";
 
   const artifacts = list.data?.artifacts ?? [];
   const explicitlySelected = artifactId ? artifacts.find((item) => item.id === artifactId) : undefined;
@@ -426,7 +427,7 @@ export function ArtifactsPage({
                                       {sessionTime(Date.parse(entry.createdAt))} · {botName(entry.botId)}
                                     </span>
                                   </button>
-                                  {entry.sessionId ? (
+                                  {entry.sessionId && isActiveBot(entry.botId) ? (
                                     <Link
                                       className="shrink-0 text-primary hover:underline"
                                       to="/b/$botId/s/$sessionId"
@@ -451,7 +452,7 @@ export function ArtifactsPage({
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
                       <span>{sessionTime(Date.parse(current.createdAt))}</span>
                       {multiBot ? <span>· {botName(current.botId)}</span> : null}
-                      {current.sessionId ? (
+                      {current.sessionId && isActiveBot(current.botId) ? (
                         <>
                           <span aria-hidden>·</span>
                           <Link

@@ -143,7 +143,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 }
 
 const getActiveTaskAssignee = `-- name: GetActiveTaskAssignee :one
-SELECT id FROM bots WHERE id = ? AND archived_at IS NULL
+SELECT id FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string, error) {
@@ -155,7 +155,7 @@ func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string,
 
 const getAssignedTask = `-- name: GetAssignedTask :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ?1 AND t.assignee_bot_id = ?2 AND a.archived_at IS NULL
+WHERE t.id = ?1 AND t.assignee_bot_id = ?2
 `
 
 type GetAssignedTaskParams struct {
@@ -189,7 +189,7 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 
 const getTask = `-- name: GetTask :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ? AND a.archived_at IS NULL
+WHERE t.id = ?
 `
 
 func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {

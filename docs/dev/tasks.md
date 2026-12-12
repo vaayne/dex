@@ -9,6 +9,11 @@ It does not transfer control of Sessions or existing questions.
 
 Source: [task-board.html](../assets/src/task-board.html).
 
+Bot deletion removes Tasks assigned to that Bot. A surviving Task moves a
+missing reviewer to the Owner. The same transaction clears invalid parent,
+root authorization, and dependency links and records the changes in the Task
+Timeline. A recorded native admission snapshot remains available for recovery.
+
 ## Board
 
 Board (`/board`) is the global workspace across Bots. Use `/board?bot=<id>`

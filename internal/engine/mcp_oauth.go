@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/mcp"
 	"github.com/MichaelKinsy/PiG/mcp/oauth"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/vault"
 )
 
@@ -67,7 +67,7 @@ type mcpGrant struct {
 
 func (e serverEntry) grantKey() [32]byte {
 	// Dex has one owner per data directory. The vault and its key belong to that owner.
-	return sha256.Sum256([]byte(e.scopeID + "\x00" + e.info.Name))
+	return db.MCPGrantKey(e.scopeID, e.info.Name)
 }
 
 func (e serverEntry) grantBinding() string { return e.config.OAuthID + "\x00" + e.config.URL }
@@ -92,7 +92,7 @@ func (e serverEntry) saveGrant(ctx context.Context, v *vault.Store, g *mcpGrant)
 	if err != nil {
 		return errors.New("cannot encode MCP grant")
 	}
-	if err := v.SaveMCPGrant(ctx, e.grantKey(), string(raw)); err != nil {
+	if err := v.SaveScopedMCPGrant(ctx, e.scopeID, e.info.Name, e.grantKey(), string(raw)); err != nil {
 		return &privateError{message: "cannot save encrypted MCP grant", cause: err}
 	}
 	return nil

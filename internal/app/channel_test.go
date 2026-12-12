@@ -131,7 +131,7 @@ func TestUserCannotWriteToAnyExternalChannelOnWeb(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	for _, platform := range []string{"telegram", "wechat", "feishu"} {
-		res, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (bot_id,channel_key,created_at) VALUES ('default',?,1)", platform+":owner/old")
+		res, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES ((SELECT last_id + 1 FROM session_id_watermark),'default',?,1)", platform+":owner/old")
 		if err != nil {
 			t.Fatal(err)
 		}

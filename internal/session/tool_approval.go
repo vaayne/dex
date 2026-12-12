@@ -142,9 +142,6 @@ func useApproval(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, cal
 	if err != nil {
 		return false, err
 	}
-	if conv.ArchivedAt.Valid {
-		return false, nil
-	}
 	row, err := q.GetCurrentQuestion(ctx, conv.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

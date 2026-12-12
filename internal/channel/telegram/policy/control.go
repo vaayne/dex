@@ -93,8 +93,8 @@ func authorizeTelegramActor(ctx context.Context, q *sqlc.Queries, botID, account
 	if !positiveTelegramID(accountID) || !positiveTelegramID(senderID) {
 		return ErrTelegramUnauthorized
 	}
-	if err := db.RequireActive(ctx, q, botID); err != nil {
-		if errors.Is(err, db.ErrBotArchived) {
+	if err := db.RequireBotExists(ctx, q, botID); err != nil {
+		if errors.Is(err, db.ErrBotMissing) {
 			return errors.Join(ErrTelegramUnauthorized, err)
 		}
 		return err

@@ -46,7 +46,7 @@ storage, and execution boundaries.
   effective Skills and MCP connections for that Bot, and the Owner selects
   the plugin tools of the Bot there. Settings lists Sources.
 - **Settings**: Global General, Providers, Runners, Secrets, Plugins,
-  Archived, and About pages.
+  and About pages.
 
 ## Session features
 

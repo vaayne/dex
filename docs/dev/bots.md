@@ -30,26 +30,46 @@ Bot or a resource owned by another Bot returns `404`. See the
 [HTTP contract](../../api/openapi.yaml) for routes. Execution IDs can match
 across Bots, so live streams use `engine.Ref{BotID, ID}`.
 
-A bot can be archived. `bots.archived_at` holds the time. The
-filter is in SQL, not in the `enabled` flags: `ListBots`, startup channel
-start, dreams, `ListDueAutomations`, the activity query and Board attention all skip an
-archived bot, so a restore needs no state to rebuild. `GET /api/archived-bots`
-lists archived bots. `DELETE /api/bots/{botId}/archive` restores. There is
-no archive route: only an approved `bot_delete` question archives (see
-[Bot tools](#bot-tools)). Every other bot route returns `404` for an archived
-bot. The archive guard is one `UPDATE ... WHERE` in `internal/db`: the bot
-exists, is not `default`, is not archived, and has no pending input in any
-conversation, which covers queued inputs, Automation runs, and Dreams. Every input
-writer (user and channel input, a context reset, an automation run, a child session
-turn and a child result) calls `db.RequireActive` after it takes the SQLite
-writer, in the transaction that stores the input. Input first makes the archive
-fail as busy. Archive first makes the input fail with `ErrBotArchived`, so an
-archived bot never has a runnable input. After the commit,
-`bot.Service.StopChannels` stops the Telegram, Feishu and WeChat clients under
-its lock, and drops the unfinished WeChat login and Feishu registration. Every
-channel activation (WeChat login, Feishu save, Telegram save) calls
-`db.RequireActive` under the same lock before it saves credentials or starts a
-client, so a poll that was already running cannot restart a channel.
+Only the Owner can permanently delete a Bot. The default Bot and the Bot
+asking the question cannot be deleted. A pending input, running process,
+Monitor check, external Task run, stop receipt, or unsettled cross-Bot work can
+block deletion. A Bot with native work but no control receipt also blocks
+deletion. Stop work before asking again.
+
+A Bot fence and a native reservation order deletion against execution and
+private file writes. The SQLite writer checks that the Bot still exists before
+it accepts input or saves configuration. A committed deletion removes the Bot
+from all live views. Its Bot routes return `404`. Shared Artifact links are an
+exception: they use the former Bot ID as a lookup key.
+
+A pending `bot_deletions` receipt retains only the information necessary to
+finish reclaiming resources. The app stops channels, invalidates MCP OAuth
+attempts, closes native execution, and releases any recorded sandbox before
+removing private files, memory, and attributable legacy Vault files. On any
+failure, startup and a periodic job retry. The Bot never opens again while
+cleanup is pending. Memory removal commits the current change and does not
+rewrite shared Git history.
+
+### Offline upgrade from a workspace with archived Bots
+
+Stop Dex and make a backup. The new version applies prior migrations but
+cannot start while old archived Bot rows remain. Run the one-time tool with
+`--data-dir` set to the stopped workspace:
+
+1. `dex purge-archived-bots --data-dir <path>` reports what it will remove,
+   detach, or preserve. It does not change the workspace. Add `--json` for a
+   machine-readable inventory.
+2. `dex purge-archived-bots --data-dir <path> --execute` checks the complete
+   pre-upgrade schema and rehearses the transaction. It preserves legacy
+   Artifacts and imports the legacy Vault before it removes private data.
+   It does not contact remote sandboxes, signal processes, or modify external
+   directories. If the command fails, resolve the error and run it again.
+3. `dex purge-archived-bots --data-dir <path> --verify` checks the result
+   without writing. Start Dex to finish the schema upgrade.
+
+The command never removes an unowned directory automatically. It reports the
+path for the operator to inspect. The upgrade is not reversible without a backup.
+
 Session, health, maintenance, models, provider settings, and
 `/api/automations/preview` stay global. Separate services own global settings
 and bot state. The settings lock orders provider saves and local engine
@@ -171,36 +191,30 @@ share it.
 ## Bot tools
 
 `bot_list` reports `runningSessions` from `BotRunningSessions`: the sessions
-of the bot with a pending input, Main included. It is the busy rule of the archive
-guard, so a count above zero means `bot_delete` refuses the bot. The sidebar's
+of the Bot with a pending input, Main included. A count above zero blocks
+`bot_delete`. Other active work can also block deletion. The sidebar's
 `activeSessions` is a different count and leaves Main out.
 
-Main and top-level Web sessions have `bot_list` and `bot_get`, and the three change
-tools `bot_create`, `bot_update` and `bot_delete`. An Automation conversation
-has only the read tools. The app selects the `bots` and `bot-manage` extensions at admission.
-A child Session or Dream does not get the change tools. Tool
-visibility does not grant authorization. `internal/bot.Tools` maps each call to the same service methods as the
-web (`CreateBot`, `PatchBot`). `session.Service.ToolBotCaller` checks the caller
-again in control: the conversation is Main or a Session, and the source input is a
-`message` with a user origin in that conversation. A user origin is an allow-list:
+The app selects the `bots` and `bot-manage` extensions at admission. Main and
+writable Web Sessions, including children, can use `bot_list` and `bot_get`.
+A dedicated Automation conversation has only the read tools. Dreams do not
+get Bot management tools. Tool visibility does not grant authorization.
+`session.Service.ToolBotCaller` rechecks the caller in control: `bot_create`,
+`bot_update`, and `bot_delete` require a direct user `message` in that same
+Main or writable Web Session. A delegated input cannot change a Bot, even
+in a Session that also accepts direct Owner messages. A user origin is an allow-list:
 `web`, `telegram:`, `feishu:` and `wechat:`. `bot_create` and `bot_update` replay
 as unsafe, because they have no receipt. A tool that PiG interrupted returns an
 interruption error, and the model reads the list again.
 
-`bot_delete` does not archive. It saves a question that carries an action
-(`questions.action`, `action_bot_id`, `approve_text`) and ends the turn, as
-`ask_user` does. It must be the only call in its round. Control archives inside
-the receipt transaction of the answer, before the model sees the answer. The
-transaction takes the answer text and origin, and archives only when the origin
-is a user origin and the text equals `approve_text` after `session.NormalizeText`
-(trim surrounding whitespace). The HTTP handler and this check use the same
-function, so a channel that does not trim gets the same result as the web. It runs the archive guard
-again, because the bot can become busy after the question. It stores the
-decision in `questions.outcome` and appends it to the answer content, so the
-model reads `dex: Approved. Bot "X" is archived.`, `dex: Not approved. ...` or
-`dex: Approved, but bot "X" is not archived: <reason>.`. The channel stop runs
-after the commit through `Service.OnBotArchived`, so a slow channel cannot hold
-the admission gate. A decided action question cannot be withdrawn or reopened.
-The archived bot's workspace, `state.sqlite`, memory and sessions stay on
-disk. [Cross-bot sessions](sessions.md#cross-bot-sessions) describes cross-bot child
-sessions, read, and search.
+`bot_delete` saves a question and ends the turn. It must be the only call in
+its round. The question names the target Bot and warns about unknown processes
+that Dex cannot safely signal. The Owner checks such processes before
+approving. If the records change, the Owner must answer a new question.
+
+The shared receipt path reserves the target before it starts the SQLite
+transaction. It checks the stable Bot ID, exact approval text (except surrounding
+whitespace), and Owner origin in that transaction. An approved answer commits
+the deletion, its cleanup receipt, and the answer outcome together. Replaying
+that message does not run deletion again. A decided action answer cannot be
+withdrawn or reopened.

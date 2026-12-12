@@ -534,7 +534,7 @@ export type BotRunners = {
  * Navigation state. Idle does not indicate a successful turn.
  */
 export type SessionActivity = {
-    state: 'idle' | 'archived' | 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
+    state: 'idle' | 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
     /**
      * When input started running or an unread result ended, in Unix milliseconds.
      */
@@ -587,10 +587,6 @@ export type Session = {
      */
     acpHandoff?: boolean;
     acpUsage?: AcpUsage;
-    /**
-     * When the user archived this session, in Unix milliseconds. Absent when the session is not archived.
-     */
-    archivedAt?: number;
     settings: SessionSettings;
     question?: SessionQuestion;
     forkedFrom?: SessionOrigin;
@@ -716,7 +712,7 @@ export type SessionQuestion = {
      * Present when control acts on the answer. The question asks the owner to approve this action, and only the first option approves. tool approves one tool call that a toolBefore policy asked about.
      *
      */
-    action?: 'archive' | 'tool';
+    action?: 'delete' | 'tool';
     /**
      * What control decided for the answer. Present for an answered action question.
      */
@@ -889,7 +885,7 @@ export type Automation = AutomationInput & {
 export type BoardAttention = {
     sessions: Array<BoardAttentionSession>;
     /**
-     * Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main, archived Sessions, and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
+     * Sidebar candidates per Bot. Includes regular Sessions and children with an Owner Web message. Excludes Main and dedicated Automation runs. Idle Sessions must have an ended turn and activity within the last seven days, inclusive. Separate from Board attention counts.
      *
      */
     recent: Array<BoardRecentSession>;
@@ -1612,10 +1608,6 @@ export type Bot = {
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
     contextWindow?: number;
-    /**
-     * Archive time in Unix milliseconds. Absent for an active bot.
-     */
-    readonly archivedAt?: number;
 };
 
 export type BotInput = {
@@ -5054,64 +5046,6 @@ export type UpdateBotResponses = {
 
 export type UpdateBotResponse = UpdateBotResponses[keyof UpdateBotResponses];
 
-export type ListArchivedBotsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/archived-bots';
-};
-
-export type ListArchivedBotsErrors = {
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ListArchivedBotsError = ListArchivedBotsErrors[keyof ListArchivedBotsErrors];
-
-export type ListArchivedBotsResponses = {
-    /**
-     * The archived bots.
-     */
-    200: {
-        bots: Array<Bot>;
-    };
-};
-
-export type ListArchivedBotsResponse = ListArchivedBotsResponses[keyof ListArchivedBotsResponses];
-
-export type RestoreBotData = {
-    body?: never;
-    path: {
-        botId: string;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/archive';
-};
-
-export type RestoreBotErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type RestoreBotError = RestoreBotErrors[keyof RestoreBotErrors];
-
-export type RestoreBotResponses = {
-    /**
-     * The restored bot.
-     */
-    200: Bot;
-};
-
-export type RestoreBotResponse = RestoreBotResponses[keyof RestoreBotResponses];
-
 export type ListBotRunnersData = {
     body?: never;
     path: {
@@ -5306,78 +5240,6 @@ export type GetSessionResponses = {
 };
 
 export type GetSessionResponse = GetSessionResponses[keyof GetSessionResponses];
-
-export type UnarchiveSessionData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/archive';
-};
-
-export type UnarchiveSessionErrors = {
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type UnarchiveSessionError = UnarchiveSessionErrors[keyof UnarchiveSessionErrors];
-
-export type UnarchiveSessionResponses = {
-    /**
-     * The restored session.
-     */
-    200: Session;
-};
-
-export type UnarchiveSessionResponse = UnarchiveSessionResponses[keyof UnarchiveSessionResponses];
-
-export type ArchiveSessionData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/archive';
-};
-
-export type ArchiveSessionErrors = {
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ArchiveSessionError = ArchiveSessionErrors[keyof ArchiveSessionErrors];
-
-export type ArchiveSessionResponses = {
-    /**
-     * The archived session.
-     */
-    200: Session;
-};
-
-export type ArchiveSessionResponse = ArchiveSessionResponses[keyof ArchiveSessionResponses];
 
 export type ListDirectoriesData = {
     body?: never;
@@ -6506,7 +6368,7 @@ export type GetLegacyArtifactData = {
     body?: never;
     path: {
         /**
-         * Only a lookup key. The link works after this Bot is archived.
+         * Only a lookup key. The link works after this Bot is deleted.
          */
         botId: string;
         artifactName: string;

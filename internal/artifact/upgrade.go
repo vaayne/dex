@@ -8,6 +8,8 @@ import (
 	"path"
 	"path/filepath"
 	"uuid"
+
+	"github.com/recally-io/dex/internal/privatepath"
 )
 
 // legacyKey names an old flat file: the Bot whose directory held it, and its file name.
@@ -76,6 +78,61 @@ func (s *Service) Start() error {
 	return nil
 }
 
+// UpgradeBot preserves the flat Artifacts of one Bot before offline purge. It does not sweep
+// staging files or look at any other Bot.
+func (s *Service) UpgradeBot(botID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	workspace, err := os.OpenRoot(s.dataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = workspace.Close() }()
+	if err := privatepath.CheckDir(workspace, "agents", botID, "artifacts"); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := privatepath.CheckDir(workspace, dirName); errors.Is(err, fs.ErrNotExist) {
+		if err := workspace.Mkdir(dirName, 0700); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	root, err := workspace.OpenRoot(dirName)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if s.root != nil {
+		return errors.New("offline Artifact upgrade requires a closed store")
+	}
+	s.root = root
+	defer func() { s.root = nil }()
+	index, err := s.legacyIndex()
+	if err != nil {
+		return err
+	}
+	old, err := workspace.OpenRoot(filepath.Join("agents", botID, "artifacts"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = old.Close() }()
+	if err := s.upgradeFrom(old, botID, index); err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(old.FS(), ".")
+	if err != nil {
+		return err
+	}
+	if len(entries) != 0 {
+		return errors.New("legacy Artifact directory still contains unrecognized entries")
+	}
+	return nil
+}
+
 func (s *Service) upgradeBot(botID string, index map[legacyKey]string) error {
 	old, err := os.OpenRoot(filepath.Join(s.dataDir, "agents", botID, "artifacts"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -85,6 +142,10 @@ func (s *Service) upgradeBot(botID string, index map[legacyKey]string) error {
 		return err
 	}
 	defer func() { _ = old.Close() }()
+	return s.upgradeFrom(old, botID, index)
+}
+
+func (s *Service) upgradeFrom(old *os.Root, botID string, index map[legacyKey]string) error {
 	entries, err := fs.ReadDir(old.FS(), ".")
 	if err != nil {
 		return err

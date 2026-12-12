@@ -23,8 +23,18 @@ func testControlDB(t *testing.T, data string) *sql.DB {
 
 func testMCPStore(t *testing.T, data string) *MCPStore { return NewMCPStore(testControlDB(t, data)) }
 
+func seedEngineBot(t *testing.T, conn *sql.DB, id string) {
+	t.Helper()
+	if _, err := conn.ExecContext(t.Context(), `INSERT OR IGNORE INTO bots (id, name, model_provider, model_id, created_at) VALUES (?1, ?1, '', '', 1)`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func testSetMCP(t *testing.T, store *MCPStore, botID, name string, config serverConfig) {
 	t.Helper()
+	if botID != "" {
+		seedEngineBot(t, store.db, botID)
+	}
 	if err := store.set(t.Context(), botID, name, config); err != nil {
 		t.Fatal(err)
 	}

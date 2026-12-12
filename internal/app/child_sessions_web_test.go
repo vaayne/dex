@@ -10,12 +10,12 @@ import (
 // The tests in this file read child sessions through the HTTP API that the web UI uses.
 
 type webSession struct {
-	ID         int64  `json:"id"`
-	Channel    string `json:"channel"`
-	Busy       bool   `json:"busy"`
-	ReadOnly   bool   `json:"readOnly"`
-	ParentID   *int64 `json:"parentId"`
-	ArchivedAt *int64 `json:"archivedAt"`
+	ID       int64  `json:"id"`
+	Channel  string `json:"channel"`
+	Busy     bool   `json:"busy"`
+	ReadOnly bool   `json:"readOnly"`
+	ParentID *int64 `json:"parentId"`
+
 	// The list sets the activity fields while a session is busy.
 	LastActivityAt *int64 `json:"lastActivityAt"`
 	ToolStartedAt  *int64 `json:"toolStartedAt"`

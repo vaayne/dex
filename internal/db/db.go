@@ -219,3 +219,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	_, err = provider.Up(ctx)
 	return err
 }
+
+// ControlMigrationVersions returns the published schema versions and the offline purge boundary.
+func ControlMigrationVersions() (versions []int64, removeArchive int64, err error) {
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, e := range entries {
+		version, err := goose.NumericComponent(e.Name())
+		if err != nil {
+			return nil, 0, err
+		}
+		versions = append(versions, version)
+		if strings.HasSuffix(e.Name(), "_remove_archive.sql") {
+			removeArchive = version
+		}
+	}
+	return versions, removeArchive, nil
+}

@@ -3,6 +3,7 @@ package app_test
 import (
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/dbtest"
 )
 
 type botQuestion struct {
@@ -31,12 +33,12 @@ func (d *dex) createCoder(t *testing.T) apiBot {
 	return a
 }
 
-func (d *dex) botNames(t *testing.T, path string) []string {
+func (d *dex) botNames(t *testing.T) []string {
 	t.Helper()
 	var list struct {
 		Bots []apiBot `json:"bots"`
 	}
-	d.must(t, http.MethodGet, path, nil, &list)
+	d.must(t, http.MethodGet, "/api/bots", nil, &list)
 	names := make([]string, len(list.Bots))
 	for i, a := range list.Bots {
 		names[i] = a.Name
@@ -44,13 +46,13 @@ func (d *dex) botNames(t *testing.T, path string) []string {
 	return names
 }
 
-// askArchive makes the default bot call bot_delete in a new Session, and returns the open question.
-func askArchive(t *testing.T, d *dex, bot string) (int64, botQuestion) {
+// askDelete makes the default bot call bot_delete in a new Session, and returns the open question.
+func askDelete(t *testing.T, d *dex, bot string) (int64, botQuestion) {
 	t.Helper()
 	d.setModel(t, "tool")
 	sessionID := d.newSessionWithMessage(t, "bot_delete "+taskJSON(t, map[string]string{"bot": bot, "reason": "Not used any more"}))
 	var q botQuestion
-	eventually(t, "archive question", func() (bool, any) {
+	eventually(t, "delete question", func() (bool, any) {
 		var c struct {
 			Question *botQuestion `json:"question"`
 		}
@@ -73,14 +75,14 @@ func waitSignal(t *testing.T, c <-chan struct{}, what string) {
 	}
 }
 
-// archiveCoder archives the bot "Coder" the way the owner does: the default bot asks with
+// deleteCoder deletes the Bot "Coder" the way the owner does: the default bot asks with
 // bot_delete, and the owner approves in the web card.
-func archiveCoder(t *testing.T, d *dex) {
+func deleteCoder(t *testing.T, d *dex) {
 	t.Helper()
-	sessionID, q := askArchive(t, d, "Coder")
+	sessionID, q := askDelete(t, d, "Coder")
 	d.setModel(t, "echo")
-	d.answer(t, sessionID, q.ID, "Archive Coder", http.StatusAccepted)
-	d.watch(t, sessionID).until(t, "approval reaches the model", answeredWith(`Approved. Bot "Coder" is archived.`))
+	d.answer(t, sessionID, q.ID, "Delete Coder", http.StatusAccepted)
+	d.watch(t, sessionID).until(t, "approval reaches the model", answeredWith(`is permanently deleted; private resource cleanup is running.`))
 }
 
 func questionOutcome(t *testing.T, conn *sql.DB, id string) string {
@@ -101,7 +103,7 @@ func count(t *testing.T, conn *sql.DB, query string, args ...any) int {
 	return n
 }
 
-func TestOwnerArchivesAndRestoresBotWithApproval(t *testing.T) {
+func TestUserPermanentlyDeletesBotAndStopsChannelWithApproval(t *testing.T) {
 	t.Parallel()
 	// Given a bot with a Telegram channel, a session history, and an automation that is due later.
 	f := newFakeTelegram(t)
@@ -128,74 +130,42 @@ func TestOwnerArchivesAndRestoresBotWithApproval(t *testing.T) {
 		t.Fatal("the bot has no conversation")
 	}
 
-	// When the default bot asks to archive it, the card shows the action and nothing is archived.
-	sessionID, q := askArchive(t, d, "coder")
-	if q.Action != "archive" || len(q.Options) != 2 || q.Options[0] != "Archive Coder" || !strings.Contains(q.Text, "Not used any more") {
+	// When the default bot asks to delete it, the card shows the action and nothing is deleted.
+	sessionID, q := askDelete(t, d, "coder")
+	if q.Action != "delete" || len(q.Options) != 2 || q.Options[0] != "Delete Coder" || !strings.Contains(q.Text, "Not used any more") {
 		t.Fatalf("question: %+v", q)
 	}
-	if !slices.Equal(d.botNames(t, "/api/bots"), []string{"Dex", "Coder"}) {
-		t.Fatalf("bots before approval: %v", d.botNames(t, "/api/bots"))
+	if !slices.Equal(d.botNames(t), []string{"Dex", "Coder"}) {
+		t.Fatalf("bots before approval: %v", d.botNames(t))
 	}
 
 	// And the owner approves in the web card.
 	d.setModel(t, "echo")
-	d.answer(t, sessionID, q.ID, "Archive Coder", http.StatusAccepted)
-	d.watch(t, sessionID).until(t, "approval reaches the model", answeredWith(`Approved. Bot "Coder" is archived.`))
+	d.answer(t, sessionID, q.ID, "Delete Coder", http.StatusAccepted)
+	d.watch(t, sessionID).until(t, "approval reaches the model", answeredWith(`is permanently deleted; private resource cleanup is running.`))
 
-	// Then the bot leaves the list, appears in the archived list, and its channel stops.
-	if got := d.botNames(t, "/api/bots"); !slices.Equal(got, []string{"Dex"}) {
+	// Then the Bot leaves the list, its channel stops, and its private rows are reclaimed.
+	if got := d.botNames(t); !slices.Equal(got, []string{"Dex"}) {
 		t.Fatalf("bots after approval: %v", got)
 	}
-	if got := d.botNames(t, "/api/archived-bots"); !slices.Equal(got, []string{"Coder"}) {
-		t.Fatalf("archived bots: %v", got)
-	}
 	waitSignal(t, f.pollCanceled, "Telegram polling stops")
-	if got := questionOutcome(t, conn, q.ID); got != `dex: Approved. Bot "Coder" is archived.` {
+	if got := questionOutcome(t, conn, q.ID); !strings.Contains(got, "permanently deleted") {
 		t.Fatalf("outcome: %q", got)
 	}
 	status, _ := d.call(t, http.MethodGet, "/api/bots/"+bot.ID, nil)
 	if status != http.StatusNotFound {
-		t.Fatalf("archived bot GET = %d", status)
+		t.Fatalf("deleted Bot GET = %d", status)
 	}
-
-	// And its automation does not run when it is due, though the setting stays on.
-	var tickAuto automationInfo
-	d.must(t, http.MethodPost, "/api/bots/default/automations", map[string]any{
-		"name": "Tick check", "prompt": "ok", "timeZone": "UTC", "session": "new", "enabled": true,
-		"schedule": map[string]any{"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli()},
-	}, &tickAuto, http.StatusCreated)
-	dueAt := time.Now().Add(-time.Second).UnixMilli()
-	if _, err := conn.ExecContext(t.Context(), "UPDATE automations SET next_due_at = ? WHERE id IN (?, ?)", dueAt, auto.ID, tickAuto.ID); err != nil {
-		t.Fatal(err)
+	if n := count(t, conn, "SELECT count(*) FROM sessions WHERE bot_id = ?", bot.ID); n != 0 {
+		t.Fatalf("deleted Bot Sessions: %d", n)
 	}
-	eventually(t, "automation scheduler tick runs", func() (bool, any) {
-		n := count(t, conn, "SELECT count(*) FROM automation_runs WHERE automation_id = ?", tickAuto.ID)
-		return n == 1, n
+	if n := count(t, conn, "SELECT count(*) FROM automations WHERE id = ?", auto.ID); n != 0 {
+		t.Fatalf("deleted Bot Automations: %d", n)
+	}
+	eventually(t, "cleanup receipt is cleared", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM bot_deletions WHERE bot_id = ?", bot.ID)
+		return n == 0, n
 	})
-	if n := count(t, conn, "SELECT count(*) FROM automation_runs WHERE automation_id = ?", auto.ID); n != 0 {
-		t.Fatalf("archived bot ran its automation %d times", n)
-	}
-	if n := count(t, conn, "SELECT count(*) FROM automations WHERE id = ? AND enabled = 1", auto.ID); n != 1 {
-		t.Fatal("archive changed the enabled flag of the automation")
-	}
-
-	// When the owner restores the bot, then it is listed again, the channel polls again, the
-	// automation runs, and the history is kept.
-	d.must(t, http.MethodDelete, "/api/bots/"+bot.ID+"/archive", nil, nil)
-	if got := d.botNames(t, "/api/bots"); !slices.Equal(got, []string{"Dex", "Coder"}) {
-		t.Fatalf("bots after restore: %v", got)
-	}
-	if got := d.botNames(t, "/api/archived-bots"); len(got) != 0 {
-		t.Fatalf("archived bots after restore: %v", got)
-	}
-	waitSignal(t, f.pollStarted, "Telegram polling restarts")
-	eventually(t, "restored automation run", func() (bool, any) {
-		n := count(t, conn, "SELECT count(*) FROM automation_runs WHERE automation_id = ?", auto.ID)
-		return n == 1, n
-	})
-	if n := count(t, conn, "SELECT count(*) FROM sessions WHERE bot_id = ?", bot.ID); n < historyBefore {
-		t.Fatalf("history: %d before, %d after", historyBefore, n)
-	}
 }
 
 func TestOwnerManagesBotsThroughSession(t *testing.T) {
@@ -258,7 +228,7 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	if counts[created.ID] != 1 {
 		t.Fatalf("bot_list reports %d running sessions for writer (%s): %s", counts[created.ID], created.ID, got)
 	}
-	if names := d.botNames(t, "/api/bots"); !slices.Equal(names, []string{"Dex", "Writer"}) {
+	if names := d.botNames(t); !slices.Equal(names, []string{"Dex", "Writer"}) {
 		t.Fatalf("bots: %v", names)
 	}
 	// The tools accept a registered Runner and report its ID on the saved bot.
@@ -270,5 +240,38 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "tool: ")), &remote); err != nil || remote.RunnerID != runner.ID {
 		t.Fatalf("bot_create runner: %s: %v", got, err)
+	}
+}
+
+func TestUserStartupFinishesInterruptedBotDeletion(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with private files and a durable deletion that has not run its cleanup.
+	dir := t.TempDir()
+	old := startDex(t, dir, "")
+	bot := old.createCoder(t)
+	home := filepath.Join(dir, "agents", bot.ID)
+	if err := os.MkdirAll(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "private.txt"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dbConn := sessionDB(t, old)
+	if err := dbtest.DeleteBot(t.Context(), dbConn, bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, dbConn, `SELECT count(*) FROM bot_deletions WHERE bot_id = ?`, bot.ID); n != 1 {
+		t.Fatalf("pending deletions before restart: %d", n)
+	}
+	old.stop()
+
+	// When Dex starts again, it completes the pending cleanup without reopening the Bot.
+	d := startDex(t, dir, "")
+	d.must(t, http.MethodGet, "/api/bots/"+bot.ID, nil, nil, http.StatusNotFound)
+	if _, err := os.Lstat(home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private home after startup: %v", err)
+	}
+	if n := count(t, sessionDB(t, d), `SELECT count(*) FROM bot_deletions WHERE bot_id = ?`, bot.ID); n != 0 {
+		t.Fatalf("pending deletions after restart: %d", n)
 	}
 }

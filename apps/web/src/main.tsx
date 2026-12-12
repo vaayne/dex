@@ -224,14 +224,6 @@ const plugins = createRoute({
   },
 });
 
-const archived = createRoute({
-  getParentRoute: () => root,
-  path: "/settings/archived",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/general", hash: "archived", replace: true });
-  },
-});
-
 const about = page("/settings/about", AboutPage);
 
 const channel = createRoute({
@@ -422,7 +414,6 @@ const router = createRouter({
     sharedSecrets,
     globalIntegrations,
     plugins,
-    archived,
     about,
     defaultSettings,
   ]),

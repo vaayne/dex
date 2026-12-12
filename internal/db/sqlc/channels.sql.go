@@ -154,9 +154,9 @@ const listBotActivity = `-- name: ListBotActivity :many
 WITH active AS (
     SELECT c.bot_id, count(*) AS sessions
     FROM sessions c
-    WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL OR c.channel_key LIKE 'automation:%')
+    WHERE (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
       AND c.channel_key NOT LIKE 'retired-telegram:%'
-      AND (c.channel_key NOT LIKE 'chat:%' OR c.parent_id IS NOT NULL OR EXISTS (
+      AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR EXISTS (
           SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
       ))
       AND EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending')
@@ -164,14 +164,13 @@ WITH active AS (
 ), enabled AS (
     SELECT bot_id, count(*) AS automations FROM automations WHERE enabled = 1 GROUP BY bot_id
 )
-SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.thinking_level, a.primary_notification_target_id, a.archived_at, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_sessions,
+SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.thinking_level, a.primary_notification_target_id, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_sessions,
     CAST(coalesce(enabled.automations, 0) AS INTEGER) AS enabled_automations,
     CAST(EXISTS (SELECT 1 FROM automations automation
         JOIN automation_runs r ON r.id = (SELECT latest.id FROM automation_runs latest
             WHERE latest.automation_id = automation.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
         WHERE automation.bot_id = a.id AND automation.enabled = 1 AND r.outcome = 'failed' AND r.status = 'failed') AS INTEGER) AS automation_failed
 FROM bots a LEFT JOIN active ON active.bot_id = a.id LEFT JOIN enabled ON enabled.bot_id = a.id
-WHERE a.archived_at IS NULL
 ORDER BY a.created_at, a.id
 `
 
@@ -200,7 +199,6 @@ func (q *Queries) ListBotActivity(ctx context.Context) ([]ListBotActivityRow, er
 			&i.Bot.CreatedAt,
 			&i.Bot.ThinkingLevel,
 			&i.Bot.PrimaryNotificationTargetID,
-			&i.Bot.ArchivedAt,
 			&i.Bot.RunnerID,
 			&i.Bot.RunnerSandboxID,
 			&i.Bot.FallbackProvider,

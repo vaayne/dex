@@ -28,8 +28,8 @@ export function QuestionCard({
       <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-orange">
         <CircleAlert className="size-3" aria-hidden />
         <span className="grow">
-          {action === "archive"
-            ? "NEEDS YOU · ARCHIVE BOT"
+          {action === "delete"
+            ? "NEEDS YOU · DELETE BOT"
             : action === "tool"
               ? "NEEDS YOU · APPROVE TOOL CALL"
               : "NEEDS YOU · QUESTION"}

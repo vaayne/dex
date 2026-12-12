@@ -119,7 +119,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   const botOf = (id: string) => {
     const found = botById.get(id);
 
-    return { id, name: found?.name ?? id };
+    return { id, name: found?.name ?? "Deleted bot" };
   };
 
   const assignee = botOf(task.assigneeBotId);

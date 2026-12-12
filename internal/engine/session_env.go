@@ -50,6 +50,7 @@ type environments struct {
 	restoreDefault bool
 
 	mu         sync.Mutex
+	closeMu    sync.Mutex
 	own        runner.Handle
 	ownFiles   *botExtensions
 	ownErr     error
@@ -278,17 +279,30 @@ func (e *environments) stale(ctx context.Context) bool {
 }
 
 func (e *environments) close(ctx context.Context) error {
+	e.closeMu.Lock()
+	defer e.closeMu.Unlock()
 	e.mu.Lock()
 	e.closed = true
-	own, leases := e.own, e.leases
-	e.own, e.leases = nil, nil
+	own, leases := e.own, maps.Clone(e.leases)
 	e.mu.Unlock()
 	var errs []error
 	if own != nil {
-		errs = append(errs, own.Close(ctx))
+		if err := own.Close(ctx); err != nil {
+			errs = append(errs, err)
+		} else {
+			e.mu.Lock()
+			e.own, e.ownFiles = nil, nil
+			e.mu.Unlock()
+		}
 	}
-	for _, h := range leases {
-		errs = append(errs, h.Handle.Close(ctx))
+	for id, h := range leases {
+		if err := h.Handle.Close(ctx); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.mu.Lock()
+		delete(e.leases, id)
+		e.mu.Unlock()
 	}
 	return errors.Join(errs...)
 }

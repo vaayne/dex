@@ -15,9 +15,10 @@ import (
 	"github.com/recally-io/dex/internal/channel/feishu"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/dbtest"
 )
 
-func TestUserCannotFinishFeishuRegistrationAfterArchiveCommit(t *testing.T) {
+func TestUserCannotFinishFeishuRegistrationAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
 	// Given a pending registration and a local accounts endpoint that approves it.
 	path := filepath.Join(t.TempDir(), "control.sqlite")
@@ -43,7 +44,7 @@ func TestUserCannotFinishFeishuRegistrationAfterArchiveCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When the archive commits while the approved registration waits for its writer.
+	// When the deletion commits while the approved registration waits for its writer.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	tx, err := writer.BeginTx(ctx, nil)
@@ -51,7 +52,7 @@ func TestUserCannotFinishFeishuRegistrationAfterArchiveCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := db.ArchiveBot(ctx, sqlc.New(tx), id, time.Now()); err != nil {
+	if err := dbtest.DeleteBotIn(ctx, tx, id); err != nil {
 		t.Fatal(err)
 	}
 	// The only writer connection is reserved. WAL readers still see the active bot.
@@ -97,61 +98,58 @@ func TestUserCannotFinishFeishuRegistrationAfterArchiveCommit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !errors.Is(got.err, db.ErrBotArchived) || got.status == "created" || cfg != nil || started {
-			t.Fatalf("after archive: status=%q err=%v credentials saved=%t start requested=%t", got.status, got.err, cfg != nil, started)
+		if !errors.Is(got.err, db.ErrBotMissing) || got.status == "created" || cfg != nil || started {
+			t.Fatalf("after deletion: status=%q err=%v credentials saved=%t start requested=%t", got.status, got.err, cfg != nil, started)
 		}
 	case <-ctx.Done():
-		t.Fatal("request did not finish after the archive")
+		t.Fatal("request did not finish after the deletion")
 	}
 }
 
-func TestUserCannotDisconnectFeishuAfterArchiveCommit(t *testing.T) {
+func TestUserCannotDisconnectFeishuAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
-	// Given saved credentials, archive the bot as the old runtime stops.
+	// Given saved credentials, deletion the bot as the old runtime stops.
 	conn, q, id := setupDB(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	ctx := t.Context()
 	if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{BotID: id, AppID: "saved-app", AppSecret: "test-secret", Brand: "feishu"}); err != nil {
 		t.Fatal(err)
 	}
-	var archiveErr error
+	var deletionErr error
 	s := feishu.NewSetup(q, conn, new(sync.Mutex), "", "", func(_ string, cfg *feishu.Config) {
 		if cfg == nil {
-			archiveErr = db.ArchiveBot(ctx, q, id, time.Now())
+			deletionErr = dbtest.DeleteBot(ctx, conn, id)
 		}
 	}, nil)
 
-	// When disconnect continues after the archive commits, then the archived bot keeps its credentials.
+	// When disconnect continues after the deletion commits, then no credentials return.
 	disconnectErr := s.Delete(ctx, id)
-	if archiveErr != nil {
-		t.Fatal(archiveErr)
+	if deletionErr != nil {
+		t.Fatal(deletionErr)
 	}
 	cfg, err := s.Config(ctx, id)
-	if !errors.Is(disconnectErr, db.ErrBotArchived) || err != nil || cfg == nil || cfg.AppID != "saved-app" {
-		t.Fatalf("after archive: disconnect err=%v saved credentials=%t read err=%v", disconnectErr, cfg != nil, err)
+	if !errors.Is(disconnectErr, db.ErrBotMissing) || err != nil || cfg != nil {
+		t.Fatalf("after deletion: disconnect err=%v saved credentials=%t read err=%v", disconnectErr, cfg != nil, err)
 	}
 }
 
-func TestUserCannotPairFeishuAfterArchiveCommit(t *testing.T) {
+func TestUserCannotPairFeishuAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
-	// Given an archived bot with a still-valid Feishu code and a runtime that has not stopped yet.
+	// Given an deleted Bot with a still-valid Feishu code and a runtime that has not stopped yet.
 	conn, q, id := setupDB(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	ctx := t.Context()
 	if err := q.SetFeishuSettings(ctx, sqlc.SetFeishuSettingsParams{BotID: id, AppID: "app", AppSecret: "secret", Brand: "feishu", PairingCode: "code", PairingExpiresAt: time.Now().Add(time.Minute).UnixMilli()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ArchiveBot(ctx, q, id, time.Now()); err != nil {
+	if err := dbtest.DeleteBot(ctx, conn, id); err != nil {
 		t.Fatal(err)
 	}
 	s := feishu.NewSetup(q, conn, new(sync.Mutex), "", "", nil, nil)
 
-	// When the runtime delivers the code, then the archived bot must not gain an owner.
+	// When the runtime delivers the code, then the deleted Bot must not gain an owner.
 	paired, pairErr := s.Pair(ctx, id, "owner", "code")
 	row, err := q.GetFeishuSettings(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if paired || !errors.Is(pairErr, db.ErrBotArchived) || row.OwnerID != "" {
-		t.Fatalf("after archive: Feishu paired=%t owner=%q err=%v", paired, row.OwnerID, pairErr)
+	if paired || !errors.Is(pairErr, db.ErrBotMissing) || !errors.Is(err, sql.ErrNoRows) || row.OwnerID != "" {
+		t.Fatalf("after deletion: Feishu paired=%t owner=%q err=%v", paired, row.OwnerID, pairErr)
 	}
 }
 

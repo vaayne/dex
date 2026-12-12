@@ -164,6 +164,10 @@ func TestUserVaultStampChangesOnlyForToolSecrets(t *testing.T) {
 		stamp = store.Stamp(ctx)
 	}
 
+	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "bot", Name: "Bot", ThinkingLevel: "off"}); err != nil {
+		t.Fatal(err)
+	}
+
 	// When a tool secret is added, updated, and deleted, then the stamp changes each time.
 	if err := store.Edit(ctx, "bot", "agent", "TOKEN", new("first-value")); err != nil {
 		t.Fatal(err)

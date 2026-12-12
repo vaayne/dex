@@ -265,7 +265,7 @@ later Sessions; Git history records the edits.
 
 ## Subsystems
 
-- [Bots](bots.md): settings, memory, and archive.
+- [Bots](bots.md): settings, memory, and permanent deletion.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
 - [Tasks](tasks.md): Board, Task access, and external runs.
 - [Plugins](plugins.md): optional Event sources and plugin Tools.

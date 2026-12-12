@@ -47,7 +47,7 @@ func (q *Queries) CreateTaskToolOperation(ctx context.Context, arg CreateTaskToo
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.number = ? AND a.archived_at IS NULL
+WHERE t.number = ?
 `
 
 func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, error) {
@@ -205,7 +205,7 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 
 const listBotTasks = `-- name: ListBotTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE a.archived_at IS NULL AND (
+WHERE (
   (CAST(?1 AS INTEGER) = 0 AND
     (t.assignee_bot_id = ?2 OR (t.reviewer_kind = 'bot' AND t.reviewer_id = ?2)))
   OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = ?2
@@ -266,7 +266,7 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 const listBotWorkload = `-- name: ListBotWorkload :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS id) AS caller
-WHERE a.archived_at IS NULL AND t.status NOT IN ('done', 'cancelled')
+WHERE t.status NOT IN ('done', 'cancelled')
 AND (t.assignee_bot_id = caller.id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id))
 ORDER BY (t.status = 'in_review' AND t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id) DESC,
   t.updated_at DESC, t.number DESC

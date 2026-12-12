@@ -1,14 +1,12 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQueries, useQuery, useMutation } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import type { Bot, Session } from "../api/generated/types.gen";
 import {
   getMainSessionOptions,
   listBotsOptions,
   listSessionsOptions,
-  archiveSessionMutation,
-  unarchiveSessionMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useNow } from "../lib/clock";
 import {
@@ -20,7 +18,6 @@ import {
   sessionStateName,
   sessionTime,
 } from "../lib/sessions";
-import { queryClient } from "../lib/queries";
 import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
 import { Empty, FramedPage, Panel, Section } from "../components/page";
 import { Failure, Loading } from "../components/feedback";
@@ -57,7 +54,6 @@ export function SessionsPage({
   });
 
   const [kind, setKind] = useState("All kinds");
-  const [archivedOpen, setArchivedOpen] = useState(false);
   const now = useNow();
   const visited = new Set(useRecentSessions().map(sessionKey));
   const botNames = new Map(allBots.map((bot) => [bot.id, bot.name]));
@@ -95,8 +91,6 @@ export function SessionsPage({
       (kind === "All kinds" || sessionKind(row.session) === kind),
   );
 
-  const active = filtered.filter(({ session }) => !session.archivedAt);
-  const archived = filtered.filter(({ session }) => session.archivedAt);
   const mainIDs = new Set(mains.flatMap((main) => (main.data ? [main.data.id] : [])));
   const byId = new Map(all.map(({ session }) => [session.id, session]));
 
@@ -144,7 +138,7 @@ export function SessionsPage({
               >
                 {name}{" "}
                 <span className="text-muted-foreground tabular-nums">
-                  {all.filter((row) => !row.session.archivedAt && forBot(row, id)).length}
+                  {all.filter((row) => forBot(row, id)).length}
                 </span>
               </Button>
             ))}
@@ -180,15 +174,15 @@ export function SessionsPage({
             />
           ) : null,
         )}
-        {active.length ? (
+        {filtered.length ? (
           <Panel>
-            <ul>{active.map(render)}</ul>
+            <ul>{filtered.map(render)}</ul>
           </Panel>
         ) : null}
         {bots.isPending || lists.some((list) => list.isPending) ? (
           <Loading />
         ) : (
-          !active.length &&
+          !filtered.length &&
           bots.isSuccess && (
             <Empty title="No matching sessions">
               Open a session for work that needs a clean context, or change the filters.
@@ -196,27 +190,6 @@ export function SessionsPage({
           )
         )}
       </Section>
-      {archived.length ? (
-        <Section
-          title="Archived"
-          action={
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={archivedOpen}
-              onClick={() => setArchivedOpen(!archivedOpen)}
-            >
-              {archivedOpen ? "Hide archived" : "Show archived"}
-            </Button>
-          }
-        >
-          {archivedOpen ? (
-            <Panel>
-              <ul>{archived.map(render)}</ul>
-            </Panel>
-          ) : null}
-        </Section>
-      ) : null}
     </FramedPage>
   );
 }
@@ -238,11 +211,6 @@ function SessionRow({
   const kind = sessionKind(session);
   const state = sessionState(session, now);
 
-  const changeArchive = useMutation({
-    ...(session.archivedAt ? unarchiveSessionMutation() : archiveSessionMutation()),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [{ _id: "listSessions" }] }),
-  });
-
   return (
     <li className="flex items-center gap-3 border-t border-border px-4 py-3.5 first:border-t-0">
       <SessionStatusIcon state={state} className="mt-0.5 self-start" />
@@ -261,25 +229,6 @@ function SessionRow({
           {recent ? <Badge variant="secondary">Recently opened</Badge> : null}
         </span>
       </Link>
-      {kind === "Session" || session.parentId !== undefined ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={changeArchive.isPending}
-          onClick={() =>
-            changeArchive.mutate({
-              path: { botId: botId, sessionId: session.id },
-            })
-          }
-        >
-          {session.archivedAt ? "Restore" : "Archive"}
-        </Button>
-      ) : null}
-      {changeArchive.isError ? (
-        <span role="alert" className="text-xs text-red">
-          Could not change session.
-        </span>
-      ) : null}
       <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
     </li>
   );
