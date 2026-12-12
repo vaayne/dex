@@ -986,6 +986,7 @@ function Session({
         <GenUIActionContext.Provider value={genUIActions}>
           <Transcript
             sessionId={sessionId}
+            visible={visible}
             items={items}
             notifications={state.notifications?.entries}
             running={running}
@@ -1039,6 +1040,7 @@ function Session({
             <div className={cn("relative flex min-h-0 flex-1", blank && "hidden")}>
               <div
                 ref={scroller}
+                data-transcript-scroll
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8"
                 onScroll={() => {
                   const el = scroller.current;

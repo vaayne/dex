@@ -121,7 +121,7 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
         prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android" +
-            (embedded ? " DexEmbedded/1" : " DexMobileTabs/1"));
+            (embedded ? " DexEmbedded/1 DexArtifactViewer/1 DexArtifactPreviewRoute/1" : " DexMobileTabs/1"));
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());

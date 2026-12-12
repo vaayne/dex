@@ -35,7 +35,7 @@ func Options() []nsgo.Option {
 			}
 		}
 		return &dexWorkspaceHost{container: class.Send(dexSel("new")), emit: cx.Emit}
-	})}
+	}), appleArtifactViewerOption()}
 }
 
 // ClearSiteData removes the previous workspace's sign-in data.
@@ -229,20 +229,27 @@ func dexParseOrigin(raw string) (dexOrigin, *url.URL) {
 }
 
 type dexWorkspaceHost struct {
-	container objc.ID
-	page      *dexAppleWebView
-	emit      func(string, any)
+	container     objc.ID
+	page          *dexAppleWebView
+	emit          func(string, any)
+	artifactRoute *artifactPreviewRoute
 }
 
 func (h *dexWorkspaceHost) View() any { return h.container }
 
 func (h *dexWorkspaceHost) SetProp(name string, value any) {
+	if name == "artifactPreviewRoute" {
+		h.artifactRoute, _ = value.(*artifactPreviewRoute)
+		if h.page != nil {
+			h.page.setArtifactPreviewRoute(h.artifactRoute)
+		}
+		return
+	}
 	if name != "config" || h.page != nil {
 		return
 	}
-	encoded, _ := value.(string)
-	var config Config
-	if json.Unmarshal([]byte(encoded), &config) != nil || !config.valid() {
+	config, ok := value.(*Config)
+	if !ok || config == nil || !config.valid() {
 		h.emit("failure", nil)
 		return
 	}
@@ -257,12 +264,13 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	page, err := makeDexAppleWebView(origin, storeID, h.emit, config)
+	page, err := makeDexAppleWebView(origin, storeID, h.emit, *config)
 	if err != nil {
 		h.emit("failure", nil)
 		return
 	}
 	h.page = page
+	page.setArtifactPreviewRoute(h.artifactRoute)
 	const flexibleWidthAndHeight = 2 | 16 // AppKit and UIKit
 	page.view.Send(dexSel("setAutoresizingMask:"), uint(flexibleWidthAndHeight))
 	page.view.Send(dexSel("setFrame:"), objc.Send[dexRect](h.container, dexSel("bounds")))
@@ -273,7 +281,7 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 			page.observeWindow(h.container.Send(dexSel("window")))
 		}
 	}
-	page.loadWorkspace(address, config)
+	page.loadWorkspace(address, *config)
 }
 
 func (w *dexAppleWebView) loadWorkspace(address string, config Config) {
@@ -306,7 +314,10 @@ func (w *dexAppleWebView) loadWorkspace(address string, config Config) {
 }
 
 func (h *dexWorkspaceHost) Command(name string, value any) {
-	if raw, ok := value.(string); ok && h.page != nil {
+	if h.page == nil {
+		return
+	}
+	if raw, ok := value.(string); ok {
 		h.page.command(name, raw)
 	}
 }
@@ -328,7 +339,7 @@ type dexAppleWebView struct {
 	emit       func(string, any)
 	local      *dexAppleLocal
 	embedded   bool
-	previews   artifactPreviewPermits
+	previews   *appleInlinePreviews
 
 	openPanel    objc.ID
 	pickingFiles bool
@@ -359,7 +370,10 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 			Fn: func(_ objc.ID, _ objc.SEL, _, _, _, _ objc.ID) objc.ID { return 0 }},
 		{Cmd: dexSel("webView:didStartProvisionalNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
-				clear(w.previews)
+				if w.previews != nil {
+					w.previews.grant = nil
+					w.previews.clear()
+				}
 				w.finishOpenPanel(nil)
 				w.emit("hostReset", nil)
 			}
@@ -373,7 +387,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		{Cmd: dexSel("webView:didFailProvisionalNavigation:withError:"), Fn: dexNavigationFailure},
 		{Cmd: dexSel("webViewWebContentProcessDidTerminate:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
-				clear(w.previews)
+				w.previews.clear()
 				w.emit("failure", nil)
 			}
 		}},
@@ -404,10 +418,7 @@ func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), 
 
 func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), workspace Config) (*dexAppleWebView, error) {
 	embedded := workspace.Embedded
-	version := ""
-	if runtime.GOOS == "ios" {
-		version = dexGoString(dexClass("UIDevice").Send(dexSel("currentDevice")).Send(dexSel("systemVersion")))
-	}
+	version := dexAppleSystemVersion()
 	preview := supportsArtifactPreview(runtime.GOOS, version, workspace)
 	if err := dexLoadWebKit(); err != nil {
 		return nil, err
@@ -431,17 +442,21 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 		agent = "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1"
 	}
 	if embedded {
-		agent = strings.ReplaceAll(agent, " DexMobileTabs/1", "") + " DexEmbedded/1"
+		agent = strings.ReplaceAll(agent, " DexMobileTabs/1", "") + " DexEmbedded/1 " + artifactPreviewRouteUA
 	}
 	if preview {
 		agent += " " + artifactPreviewUA
+	}
+	if embedded && SupportsArtifactViewer(runtime.GOOS, version) {
+		agent += " " + artifactViewerUA
 	}
 	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString(agent))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	controller := config.Send(dexSel("userContentController"))
 	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit, embedded: embedded}
 	if preview {
-		w.previews = make(artifactPreviewPermits)
+		w.previews = &appleInlinePreviews{download: workspace.DownloadArtifact, permits: make(map[string]*applePreviewPermit), route: workspace.artifactRoute}
+		config.Send(dexSel("setURLSchemeHandler:forURLScheme:"), w.delegate, dexNSString(artifactPreviewScheme))
 	}
 	controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexHost"))
 	if origin.scheme == "dex-local" {
@@ -531,7 +546,7 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
-	clear(w.previews)
+	w.previews.clear()
 	w.stopObservingWindow()
 	w.finishOpenPanel(nil)
 	if w.eventMonitor != 0 {
@@ -557,13 +572,21 @@ func (w *dexAppleWebView) close() {
 	w.delegate.Send(dexSel("release"))
 }
 
-func dexStartSchemeTask(self objc.ID, _ objc.SEL, _, task objc.ID) {
+func dexStartSchemeTask(self objc.ID, _ objc.SEL, view, task objc.ID) {
 	w := dexWebViews[self]
-	if w == nil || w.local == nil {
+	if w == nil || w.view != view {
+		dexFailSchemeTask(task)
 		return
 	}
 	request := task.Send(dexSel("request"))
-	raw := dexGoString(request.Send(dexSel("URL")).Send(dexSel("absoluteString")))
+	raw := dexRequestURL(request)
+	if w.startArtifactPreview(task, raw, dexRequestMethod(request)) {
+		return
+	}
+	if w.local == nil {
+		dexFailSchemeTask(task)
+		return
+	}
 	if origin, _ := dexParseOrigin(raw); origin != w.origin {
 		dexFailSchemeTask(task)
 		return
@@ -586,7 +609,7 @@ func dexStartSchemeTask(self objc.ID, _ objc.SEL, _, task objc.ID) {
 }
 
 func dexStopSchemeTask(self objc.ID, _ objc.SEL, _, task objc.ID) {
-	if w := dexWebViews[self]; w != nil && w.local != nil {
+	if w := dexWebViews[self]; w != nil && !w.previews.stop(task) && w.local != nil {
 		for id, pending := range w.local.tasks {
 			if pending == task {
 				delete(w.local.tasks, id)
@@ -622,6 +645,9 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		}
 	case "dexHost":
 		raw := dexGoString(body)
+		if w.handleArtifactPreviewMessage(raw) {
+			return
+		}
 		if w.embedded || runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
 			w.emit("hostMessage", raw)
 		}
@@ -807,14 +833,37 @@ func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.I
 	target := action.Send(dexSel("targetFrame"))
 	main := target == 0 || objc.Send[bool](target, dexSel("isMainFrame"))
 	request := action.Send(dexSel("request"))
-	raw := dexGoString(request.Send(dexSel("URL")).Send(dexSel("absoluteString")))
-	if w.previews != nil && view == w.view && !main && strings.HasPrefix(raw, artifactPreviewPrefix) {
+	raw := dexRequestURL(request)
+	if w.embedded && main {
 		source := action.Send(dexSel("sourceFrame"))
-		from, _ := dexParseOrigin(dexGoString(source.Send(dexSel("request")).Send(dexSel("URL")).Send(dexSel("absoluteString"))))
+		if !objc.Send[bool](source, dexSel("isMainFrame")) && dexRequestURL(source.Send(dexSel("request"))) != "" {
+			dexDecide(decision, false)
+			return
+		}
+	}
+	if w.embedded && !main {
+		source := action.Send(dexSel("sourceFrame"))
+		from, _ := dexParseOrigin(dexRequestURL(source.Send(dexSel("request"))))
 		trusted := objc.Send[bool](source, dexSel("isMainFrame")) && from == w.origin
 		normal := objc.Send[int](action, dexSel("navigationType")) == -1 && // WKNavigationTypeOther
 			!objc.Send[bool](action, dexSel("shouldPerformDownload"))
-		dexDecide(decision, w.previews.allowAction(raw, dexGoString(request.Send(dexSel("HTTPMethod"))), trusted, true, normal))
+		if view != w.view || !trusted || !normal || dexRequestMethod(request) != http.MethodGet {
+			dexDecide(decision, false)
+			return
+		}
+		if w.previews != nil && raw == "about:blank" {
+			// The trusted main document may revoke a child to a local empty
+			// page. This admits no Artifact, subresource, or HTTP navigation.
+			dexDecide(decision, true)
+			return
+		}
+		permit := w.previews.find(raw, previewReady)
+		_, canonical := parseArtifactPreviewURL(raw)
+		allow := permit != nil && canonical && w.artifactRouteMatches()
+		if allow {
+			permit.stage = previewNavigating
+		}
+		dexDecide(decision, allow)
 		return
 	}
 	origin, u := dexParseOrigin(raw)
@@ -850,9 +899,19 @@ func dexNavigationResponse(self objc.ID, _ objc.SEL, view, response, decision ob
 	w := dexWebViews[self]
 	res := response.Send(dexSel("response"))
 	raw := dexGoString(res.Send(dexSel("URL")).Send(dexSel("absoluteString")))
-	if w != nil && w.previews != nil && view == w.view && strings.HasPrefix(raw, artifactPreviewPrefix) {
-		dexDecide(decision, w.previews.allowResponse(raw, dexGoString(res.Send(dexSel("MIMEType"))),
-			objc.Send[bool](response, dexSel("isForMainFrame")), objc.Send[bool](response, dexSel("canShowMIMEType"))))
+	if w != nil && w.embedded && !objc.Send[bool](response, dexSel("isForMainFrame")) {
+		if w.previews != nil && view == w.view && raw == "about:blank" {
+			dexDecide(decision, true)
+			return
+		}
+		permit := w.previews.find(raw, previewResponded)
+		_, canonical := parseArtifactPreviewURL(raw)
+		allow := permit != nil && view == w.view && canonical && w.artifactRouteMatches() && dexGoString(res.Send(dexSel("MIMEType"))) == "text/html" &&
+			objc.Send[bool](response, dexSel("canShowMIMEType"))
+		if permit != nil {
+			w.previews.remove(permit)
+		}
+		dexDecide(decision, allow)
 		return
 	}
 	origin, _ := dexParseOrigin(raw)

@@ -163,7 +163,7 @@ func (s *Service) notifyFile(ctx context.Context, r engine.TaskContext, sessionI
 // ArtifactExtension exposes the Artifact tools to a Session that can hand over files.
 func ArtifactExtension(botID string, acp engine.AcpTools, tools ArtifactTools) *engine.Extension {
 	return &engine.Extension{Name: "artifact-tools", Tools: []*durable.ToolRegistration{
-		engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Share the url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
+		engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Share the url. Supported HTML previews run inline scripts automatically. Use self-contained HTML, CSS, and JavaScript. The preview blocks ordinary network resources but does not guarantee offline operation.",
 			engine.ObjectSchema([]string{"path"}, map[string]any{
 				"path":       map[string]any{"type": "string", "minLength": 1},
 				"artifactId": map[string]any{"type": "string"},

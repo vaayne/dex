@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -93,5 +94,26 @@ func assertCacheResponse(t *testing.T, h http.Handler, method, path, byteRange s
 	defer res.Body.Close()
 	if got := res.Header.Get("Cache-Control"); res.StatusCode != status || got != cache {
 		t.Errorf("%s %s (Range %q) = %d, Cache-Control %q; want %d, %q", method, path, byteRange, res.StatusCode, got, status, cache)
+	}
+}
+
+func TestUserReceivesFramePolicyForEmbeddedIndex(t *testing.T) {
+	t.Parallel()
+	h := Handler()
+	for _, tc := range []struct{ agent, frame string }{
+		{"Chromium", "'none'"},
+		{"DexPlatform/android DexArtifactViewer/1", "'none'"},
+		{"DexPlatform/ios DexHtmlPreview/1", "'none'"},
+		{"DexPlatform/macos DexHtmlPreview/2 DexArtifactViewer/1", "dex-artifact:"},
+		{"DexPlatform/macos DexHtmlPreview/20", "'none'"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/artifacts", nil)
+		req.Header.Set("User-Agent", tc.agent)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		want := "frame-src " + tc.frame + "; object-src 'none'; frame-ancestors 'none'"
+		if res.Code != http.StatusOK || res.Header().Get("Content-Security-Policy") != want || !slices.Contains(res.Header().Values("Vary"), "User-Agent") || res.Header().Get("X-Dex-Spa-Index") != "1" {
+			t.Errorf("%s: index status %d, headers %v; want CSP %q, Vary: User-Agent and index marker", tc.agent, res.Code, res.Header(), want)
+		}
 	}
 }

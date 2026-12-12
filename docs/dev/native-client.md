@@ -137,23 +137,35 @@ not UI state. Quick Ask and the native store use the same workspace client.
   workspaces drops pending shares. Dex opens Main for the active Bot or the
   default Bot. The host sends `dex-native-share` with that Bot ID after Web
   reports readiness. Web adds the text and files to the matching Main draft.
-- **Artifacts:** The Chat header **Artifacts** popover lists Artifacts published
-  in the active Session and includes an **All artifacts** action that opens
-  `/b/<botId>/artifacts` in the warm canvas. Clicking an item opens that Artifact
-  directly in the full preview page. Web `saveArtifact` requests download a fixed
-  Version through the authenticated workspace API and open the system save dialog.
-  Legacy links download Version 1 by its old name. Only a local macOS workspace
-  can use **Quick Look** or **Reveal in Finder**, for the latest Version or for a
-  listed Version. The shared resolver opens `<data dir>/artifacts` as one
-  `os.Root` and accepts only a regular file. The bridge accepts the Artifact ID
-  and Version. It does not accept a host path. Authenticated remote workspaces
-  on embedded macOS and iOS 18.4 or later can open the HTML preview in chat.
-  The card reads the fixed Version and uses the same sandboxed `data:` frame
-  as Web. WebKit accepts only the trusted main frame's initial preview load;
-  the child frame cannot call workspace services. iOS 18.4 is the first version
-  with the public file picker delegate that lets Dex reject child frame requests.
-  Android, Apple local workspaces, and anonymous connections keep Open and
-  Download only. The full Artifacts viewer does not use the chat preview.
+- **Artifacts:** The workspace entry opens `/artifacts` in the canvas. The Chat
+  header popover lists Artifacts from the current Session and links to the same
+  workspace directory. Back from a Chat link returns to that Chat; a top-level
+  Artifacts action clears that parent. `saveArtifact` downloads a fixed Version
+  through the workspace API and opens the system save dialog. Legacy links
+  download Version 1 by its old name. Local macOS also offers Quick Look and
+  Reveal in Finder. The shared resolver accepts an Artifact ID and Version, not
+  a host path, and opens only regular files below `<data dir>/artifacts`.
+- **Apple HTML preview:** Embedded macOS and iOS 18.4 or later run inline
+  scripts automatically in a sandboxed `dex-artifact:` frame. The trusted
+  main frame arms a fixed Version with a bounded transfer. The host consumes
+  a permit before it serves bytes and reports errors for the matching load.
+  The host authorizes only the visible, acknowledged workspace route. Hiding
+  the warm canvas or changing the route revokes its permits and unmounts the
+  preview without discarding the workspace WebView.
+  The child cannot use the workspace bridge, navigate, open windows, or open
+  the file picker. The separate viewer has no workspace bridge and denies
+  the same actions. iOS 17.0–18.3 has no public WebKit file picker delegate
+  to deny the picker and offers Source and Save instead.
+- **Android HTML preview:** The workspace WebView cannot frame Artifact HTML.
+  **Open preview** runs the file in a separate WebView with no workspace bridge,
+  file access, or persistent web storage. The viewer serves only the selected
+  Version from memory under a reserved synthetic hostname. It denies other
+  HTTP requests, navigation, popups, file selection, and permission prompts.
+  Closing or switching workspaces cancels the transfer and discards the view.
+- **Network limit:** Preview policies block ordinary HTTP resources, fetch,
+  XHR, and WebSockets. They do not guarantee offline operation. Real macOS
+  WebKit and Chromium tests observed WebRTC UDP traffic to loopback. Android
+  Java compilation and APK validation do not prove device runtime isolation.
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Development builds use `-channel none` and do not check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).

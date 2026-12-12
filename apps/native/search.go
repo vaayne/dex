@@ -32,6 +32,7 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 		}
 		navigation := locales.Navigation(cx)
 		add(navigation, locales.TabBoard(cx), "/board")
+		add(navigation, locales.Artifacts(cx), artifactsPath)
 		add(navigation, locales.TabIntegrations(cx), "/integrations")
 		add(navigation, locales.Plugins(cx), "/integrations?section=plugins")
 		add(navigation, locales.TabSettings(cx), "/settings")

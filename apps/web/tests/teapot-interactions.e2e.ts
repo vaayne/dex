@@ -186,7 +186,11 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
     const cdp = await context.newCDPSession(page);
 
     const swipeDown = async () => {
-      const handle = await sheet.locator('[data-slot="drawer-handle"]').boundingBox();
+      const dragHandle = sheet.locator('[data-slot="drawer-handle"]');
+      // Raw CDP touches have no actionability wait. During entry, the handle
+      // can still be moving when the drawer first becomes visible.
+      await dragHandle.tap({ trial: true, timeout: 5000 });
+      const handle = await dragHandle.boundingBox();
 
       if (!handle) throw new Error("The drawer must show a swipe handle");
       const x = handle.x + handle.width / 2;

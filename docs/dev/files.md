@@ -64,58 +64,52 @@ Artifact routes need the authenticated Owner:
   200 and no redirect. The Bot ID is only a lookup key, so the link works after
   that Bot is archived.
 
-Every byte response sets `X-Content-Type-Options: nosniff` and
-`Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'`.
-The sandbox gives the page an opaque origin, and `connect-src 'none'` blocks
-fetch, XHR, and WebSocket calls from the page to the Dex API. It does not block
-scripts, styles, or images from other origins.
-Detected PNG, JPEG, GIF, and WebP bytes are inline. Files with the stored
-extension `.html`, `.htm`, or `.svg` are also inline, as `text/html` and
-`image/svg+xml`. Other files download. The sandbox header above is the
-protection for HTML and SVG. Markdown is rendered as text by the client.
-Limit: an HTML Artifact in a new tab shows under the Dex URL. Its script
-cannot read Dex data, but it can draw a fake form and send typed text out
-through an image request. To remove this risk, serve Artifact bytes from a
-separate origin.
+Every byte response sets `X-Content-Type-Options: nosniff` and the
+[Artifact preview policy](../../internal/artifact/preview.go). The policy uses
+`sandbox allow-scripts` to give the document an opaque origin. The CSP resource
+directives allow self-contained inline CSS, JavaScript, and SVG, `data:` fonts,
+and `data:` or `blob:` images and media. They forbid HTTP resources, forms,
+nested frames, `<base>`, dynamic code evaluation, and workers. These directives
+are not a complete network boundary.
 
-Task Detail lists the Version URLs of `artifact` entries as Deliverables. See
-[Tasks](tasks.md).
+Dex displays PNG, JPEG, GIF, and WebP inline when it detects their bytes.
+Detection takes precedence over the file extension. Otherwise Dex displays
+stored `.html`, `.htm`, and `.svg` inline with the policy above. Other files
+download.
+A raw HTML document opened in a browser tab can still navigate itself: its
+resource policy cannot stop top-level navigation. The trusted
+`/artifacts/preview/{id}/{version}` page adds the iframe isolation used in Chat
+and Artifacts. Do not use the raw response as a preview link.
 
-The Chat header includes an Artifacts popover that lists Artifacts published in
-the active Session, with an **All artifacts** link that opens `/b/$botId/artifacts`.
-The Artifacts page lists all workspace Artifacts (with an optional Bot filter
-when multiple Bots exist) in a master-detail layout on desktop and a drill-down
-list on mobile. A selected Artifact shows its Version selector, newest first,
-with time, Bot, and a link to the Session. The selected Version drives the
-preview, Download, Quick Look, Reveal in Finder, and Continue editing. The
-preview shows Markdown, `*.ui.json` Generative UI specs (rendered safely in-app
-across Web and native clients with the Teapot Precision catalog), images
-(including SVG, in `<img>`), and the first 256 KiB of plain-text and source
-files. Web shows HTML in
-`<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` with a `Source`
-toggle and an `Open in new tab` link. Native hosts never frame Artifact HTML;
-they offer `Source` inspection alongside Quick Look or Save. The
-reason: a native host injects its bridge into frames (Android `dexLocal` needs
-no token), and the CSP sandbox does not remove an injected object. The page uses
-the Artifact ID (and optional `version` search param) for selection. The control
-stream invalidates the list after changes.
+**Artifacts** in workspace navigation opens `/artifacts`. The old Bot route
+redirects there and keeps the selection and filters. The Chat header popover
+lists only Artifacts from the current Session. Its **All artifacts** action opens
+the global directory. Use its search, Bot filters, and type filters to find a
+file. The selected Version controls the preview, download, source Chat, and
+Continue editing. A Session link with no explicit Version selects the latest
+Version from that Session when one exists. The control stream refreshes the
+list after changes.
 
-The transcript shows one compact card for each Version that an
-`artifact_publish` or native `notify_user` call returned. The card has the
-file-type icon, file name, `v{n}`, an in-app `Open` link to
-`/b/$botId/artifacts?artifact={id}&version={n}`, and a direct Download action.
-It stays visible when the step run is folded and in a silent System Turn.
+The transcript shows a compact card for each Version returned by
+`artifact_publish` or `notify_user`. It keeps the fixed Version in its Open in
+Artifacts and Download actions, including when the tool steps are folded. A
+visible Chat card previews HTML up to 512 KiB. Hidden Chat and Board cards do
+not load HTML automatically. Global, fullscreen, and standalone previews use
+a 5 MiB limit. The client requires HTTP 200 and `text/html` and enforces the
+limit on response bytes. The Local workspace bridge enforces the same limits
+before it copies preview bytes to the WebView. Source shows the original HTML
+text without a wrapper.
+Download preserves the original bytes.
 
-In Web chat, an HTML card offers a collapsed preview of that fixed Version.
-Opening the preview reads up to 512 KiB and runs the page in a sandboxed frame
-separate from the Dex page. It can run scripts and make network requests under
-the browser's normal cross-origin rules. Use absolute URLs for external
-resources, or set an external base URL in the HTML; relative URLs do not
-resolve against Dex. The sandbox does not add authentication to a Dex server
-that runs without an access token. The preview does not change the original
-file or the Artifacts page preview. The same card is available in authenticated
-remote chat on supported Apple clients. Apple local workspaces, anonymous
-connections, Android, and older clients keep Open and Download only.
+Opening a Web or supported Apple preview automatically runs the file's inline
+scripts. Android runs them when the Owner opens the separate native viewer.
+The opaque sandbox isolates the document from Dex credentials and blocks
+popups and frame navigation. Native hosts also deny workspace bridge calls and
+the native file picker. The resource policy blocks ordinary HTTP loads,
+fetch, XHR, and WebSocket traffic. It does not guarantee offline operation:
+real Chromium and macOS WebKit tests observed WebRTC UDP traffic to loopback.
+Source displays the original text without running it. See the
+[Native client](native-client.md#native-first-boundaries) for platform limits.
 
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.
 For each flat file it stages a full Artifact with the file as Version 1, the Bot

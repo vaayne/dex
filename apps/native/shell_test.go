@@ -99,6 +99,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
 	app.WaitFor("id:all-artifacts", 10*time.Second)
 	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-navigate", `"/artifacts?session=42"`)
+	})
+	embeddedRoute(app, "/b/default/artifacts?session=42")
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 	if app.Find(workspaceView).ID != id {
 		t.Fatal("opening Artifacts replaced the canvas")
@@ -437,10 +441,17 @@ func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
 
 func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 	t.Parallel()
-	for _, raw := range []string{"/bots", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/board/results/run-123"} {
+	for _, raw := range []string{"/bots", "/sessions", "/sessions?bot=default", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/board/results/run-123", "/artifacts", "/artifacts?artifact=id&bot=default&session=42&version=2"} {
 		r, ok := parseNativeRoute(raw)
 		if !ok || r.path() != raw {
 			t.Errorf("parse %q = %q, %t", raw, r.path(), ok)
+		}
+	}
+	for _, raw := range []string{"/b/default/artifacts?version=2&session=42&bot=default&artifact=id", "/artifacts?session=42&version=2&artifact=id&bot=default"} {
+		const want = "/artifacts?artifact=id&bot=default&session=42&version=2"
+		r, ok := parseNativeRoute(raw)
+		if !ok || r.path() != want {
+			t.Errorf("parse %q = %q, %t; want %s", raw, r.path(), ok, want)
 		}
 	}
 	for _, raw := range []string{"//outside.test/settings", "https://outside.test/bots", "/b/default/s/-1", "/b/default/s/9223372036854775808", "/settings/%67eneral", "/board/results", "/b/../bot", "/settings/unknown"} {
@@ -464,7 +475,8 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		{"/b/default/channels/telegram", "/b/default/bot"},
 		{"/b/default/automations", "/b/default"},
 		{"/b/default/automations/daily", "/b/default/automations"},
-		{"/b/default/artifacts", "/b/default"},
+		{"/b/default/artifacts", ""},
+		{"/artifacts", ""},
 		{"/board", ""},
 		{"/board/DEX-1", "/board"},
 		{"/integrations", ""},
@@ -519,5 +531,141 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		app.Press("text:Dex · 1")
 		app.Back()
 		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
+	}
+}
+
+func TestUserOpensGlobalArtifactsFromSidebarRailDrawerAndSearch(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless shell resize driver")
+	}
+	app := nsgotest.Start(t, root, nsgotest.Size(1120, 760), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	canvas := app.WaitFor(workspaceView, 15*time.Second).ID
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+
+	// Bot configuration still has its Bot menu, but no current Chat to list Artifacts for.
+	embeddedRoute(app, "/b/default/bot")
+	app.WaitFor("id:bot-menu", 10*time.Second)
+	if app.Exists("id:open-artifacts") {
+		t.Fatal("Bot settings showed the current-Chat Artifacts popover")
+	}
+	embeddedRoute(app, "/b/default")
+
+	// A Web link from a Chat remembers that Chat, even with a legacy URL and reordered filters.
+	const chat = "/b/default/s/42"
+	embeddedRoute(app, chat)
+	embeddedRoute(app, "/b/default/artifacts?version=2&session=42&artifact=example")
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	if !app.Find("id:desktop-sidebar >> id:sidebar-artifacts").Props.Selected {
+		t.Fatal("filtered Artifacts route did not select the Artifacts destination")
+	}
+	// Switching versions or filters within Artifacts preserves the entry's Chat parent.
+	embeddedRoute(app, "/artifacts?version=3&artifact=example")
+	app.WaitFor("id:artifacts-back-to-chat", 10*time.Second)
+	app.Back()
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(chat)) })
+	// An old route report cannot clear the pending Chat navigation.
+	embeddedRoute(app, "/artifacts?artifact=example&session=42&version=2")
+	embeddedRoute(app, chat)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+
+	// Explicit global navigation clears the Chat parent, even if the URL does not change.
+	embeddedRoute(app, "/artifacts")
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	before := webCommandCount(app, "dex-native-navigate", strconv.Quote(chat))
+	app.Press("id:desktop-sidebar >> id:sidebar-artifacts")
+	app.WaitForGone("id:artifacts-back-to-chat", 10*time.Second)
+	app.Back()
+	app.Find("id:route-header >> text:Artifacts")
+	if webCommandCount(app, "dex-native-navigate", strconv.Quote(chat)) != before {
+		t.Fatal("opening top-level Artifacts kept a stale Chat Back target")
+	}
+
+	// All other entry points open the same global route in the same canvas.
+	open := func(selectArtifacts func()) {
+		app.WaitFor("id:open-artifacts", 10*time.Second)
+		before := webCommandCount(app, "dex-native-navigate", `"/artifacts"`)
+		selectArtifacts()
+		app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, "dex-native-navigate", `"/artifacts"`) > before })
+		embeddedRoute(app, "/artifacts")
+		app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+		if app.Find(workspaceView).ID != canvas {
+			t.Fatal("using global navigation replaced the workspace canvas")
+		}
+		embeddedRoute(app, chat)
+	}
+	embeddedRoute(app, chat)
+	app.Resize(800, 760)
+	open(func() { app.Press("id:rail-artifacts") })
+	app.Resize(393, 852)
+	open(func() {
+		app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+		app.WaitFor("id:sidebar-drawer", 10*time.Second)
+		app.Press("id:drawer-sidebar >> id:sidebar-artifacts")
+		app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	})
+	open(func() {
+		app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+		app.Press("id:drawer-search")
+		app.WaitFor("id:command-search", 10*time.Second)
+		app.Type("id:command-search", "Artifacts")
+		app.WaitFor("id:command-search >> role:option Artifacts", 10*time.Second)
+		app.Submit("id:command-search")
+	})
+}
+
+func TestUserOnlyEnablesArtifactPreviewOnTheVisibleConfirmedCanvasRoute(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless mobile shell")
+	}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	canvas := app.WaitFor(workspaceView, 15*time.Second).ID
+	const event = "dex-native-artifact-preview-route"
+	const main = `"/b/default"`
+	const oldHref = "/b/default/s/42"
+	allSessions := func() {
+		t.Helper()
+		app.AccessibilityAction("id:open-activity", core.ActionActivate)
+		app.WaitFor("id:all-sessions", 10*time.Second)
+		app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+		app.WaitFor("id:sessions-view", 10*time.Second)
+		app.WaitForGone(workspaceView, 10*time.Second)
+	}
+
+	// The initial ready and route reports may arrive while All sessions hides the warm canvas.
+	allSessions()
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	if webCommand(app, event, main) {
+		t.Fatal("the initial hidden canvas briefly enabled preview")
+	}
+
+	// Returning to the same warm route enables it, and hiding it withdraws that permission.
+	app.Back()
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, main) })
+	embeddedRoute(app, oldHref)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, strconv.Quote(oldHref)) })
+	before := webCommandCount(app, event, "null")
+	allSessions()
+	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, event, "null") > before })
+
+	// Selecting a different route from the drawer reveals the canvas, but must not wake its old Chat.
+	beforeMain := webCommandCount(app, event, main)
+	beforeOld := webCommandCount(app, event, strconv.Quote(oldHref))
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar", 10*time.Second)
+	app.Press("id:drawer-sidebar >> text:Dex")
+	app.WaitFor(workspaceView, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", main) })
+	embeddedRoute(app, oldHref)
+	if webCommandCount(app, event, main) != beforeMain || webCommandCount(app, event, strconv.Quote(oldHref)) != beforeOld {
+		t.Fatal("preview re-enabled before the visible destination was acknowledged")
+	}
+	embeddedRoute(app, "/b/default")
+	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, event, main) > beforeMain })
+	if app.Find(workspaceView).ID != canvas {
+		t.Fatal("preview visibility coordination replaced the warm workspace canvas")
 	}
 }

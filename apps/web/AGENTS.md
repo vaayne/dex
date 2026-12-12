@@ -25,6 +25,11 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   of the Bot.
 - `/board`, `/board/$taskKey`, and `/board/results/$runId` show the
   [Board and Task views](../../docs/dev/tasks.md#board).
+- `/artifacts` lists published files across Bots. `artifact`, `version`, `bot`, and
+  `session` link to a selection; a source Session selects its latest matching
+  Version when no Version is explicit. `/b/$botId/artifacts` redirects here
+  with its query string. `/artifacts/preview/$artifactId/$version` is the
+  standalone Web viewer, not a link to the raw bytes.
 - `/integrations` opens the MCP servers directory by default. `section`
   selects `skills` or `mcp`. `add=skill` selects Skills and focuses search.
   `add=mcp` selects MCP servers and opens the Add MCP server dialog. A change
@@ -154,6 +159,27 @@ This contract applies when the host adds `DexEmbedded/1` alongside
   embedded Markdown, and the Bot ID and file name for legacy
   `/api/bots/{botId}/artifacts/{name}` links. See the
   [native route boundaries](../../docs/dev/native-client.md#native-first-boundaries).
+
+### Artifact preview
+
+Chat uses the fixed Version metadata, not the Artifact display name, before
+it requests HTML. The inline cap is 512 KiB. Fullscreen, the directory, and the
+standalone viewer use 5 MiB. Hidden Main, Board cards, and a hidden Native
+canvas do not load HTML. The Chat folder popover lists only files from the
+current Session.
+
+Visible Web previews run inline scripts immediately in an opaque sandbox.
+The parent frame policy and the resource CSP block navigation and ordinary HTTP
+resources, fetch, XHR, and WebSocket requests. They are not a complete network
+boundary: WebRTC can still send UDP. State this in the information popover.
+Never link to the raw HTML response as a preview action. On Native, use only
+the advertised preview capabilities. When the host advertises route visibility,
+mount the preview only for its currently acknowledged route. iOS 17.0–18.3
+offers Source and Save.
+
+Source requires `200 OK` and `text/html`. It enforces the cap while it reads
+and renders the UTF-8 text without parsing it as HTML. Download or Save
+preserves the original bytes. See the [Artifact contract](../../docs/dev/files.md).
 
 ## Components and theme
 

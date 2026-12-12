@@ -572,8 +572,11 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       .toBe(true);
     await screen.getByRole("button", "Artifacts", { exact: true }).click();
     await expect(screen.getByText("Session artifacts")).toBeVisible();
-    await screen.getByRole("link", new RegExp(`^${fileName}`)).click();
-    await expect(browser).toHaveURL(new RegExp(`/b/default/artifacts\\?.*artifact=${artifactId}`));
+    await browser
+      .locator('[data-slot="popover-content"]')
+      .getByRole("link", new RegExp(`^${fileName}`))
+      .click();
+    await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
     await expectNav("none", true, true);
 
     // Publishing a second Version adds a history selector, and selecting Version 1 updates Download.
@@ -597,7 +600,12 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     const downloadHref = () =>
       browser.evaluate(() =>
         [...document.querySelectorAll("a")]
-          .find((a) => a.textContent?.trim() === "Download")
+          .find(
+            (a) =>
+              a.getAttribute("aria-label") === "Download" &&
+              !a.closest("[inert]") &&
+              a.closest('[aria-label="Artifact detail"]'),
+          )
           ?.getAttribute("href"),
       );
 

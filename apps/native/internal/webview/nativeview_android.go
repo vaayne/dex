@@ -11,7 +11,21 @@ import (
 func Options() []nsgo.Option {
 	return []nsgo.Option{nsgo.Component(dexWebComponent, func(cx *core.NativeContext) core.NativeComponent {
 		return androidWorkspace{emit: cx.Emit}
+	}), nsgo.Component(dexArtifactPreviewComponent, func(cx *core.NativeContext) core.NativeComponent {
+		return androidArtifactPreview{emit: cx.Emit}
 	})}
+}
+
+type androidArtifactPreview struct{ emit func(string, any) }
+
+func (androidArtifactPreview) View() any           { return "io.recally.dex.ArtifactPreviewView" }
+func (androidArtifactPreview) SetProp(string, any) {}
+func (androidArtifactPreview) Command(string, any) {}
+func (androidArtifactPreview) Close()              {}
+func (w androidArtifactPreview) ViewEvent(name string, _ []any) {
+	if name == "failure" {
+		w.emit(name, nil)
+	}
 }
 
 type androidWorkspace struct{ emit func(string, any) }

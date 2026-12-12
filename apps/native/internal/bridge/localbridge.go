@@ -13,9 +13,13 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+
+	"github.com/recally-io/dex/apps/web"
 )
 
 const (
@@ -25,6 +29,10 @@ const (
 	LocalHost          = "local.dex.internal"
 	localAndroidOrigin = "https://" + LocalHost
 )
+
+// The Web preview sets this only on local requests. The bridge consumes it
+// before calling the workspace API; ordinary downloads do not have this cap.
+const artifactPreviewLimitHeader = "X-Dex-Artifact-Preview-Limit"
 
 //go:embed localbridge.js
 var localBridgeJS string
@@ -72,21 +80,57 @@ func (b *Bridge) serveStatic(ctx context.Context, method, rawURL string, headers
 	if err != nil {
 		return Response{}, err
 	}
-	response := b.serve(req)
-	if strings.HasPrefix(response.Headers.Get("Content-Type"), "text/html") {
-		// Android exposes its Java interface to all frames. Allow only the
-		// workspace scripts, and prevent other documents from using that interface.
-		policy := "frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'"
-		if strings.HasPrefix(rawURL, localAndroidOrigin) && method == http.MethodGet {
+	apiPath := req.URL.Path == "/api" || strings.HasPrefix(req.URL.Path, "/api/")
+	response := b.serve(req, localWriter{blockHTML: apiPath})
+	spa := response.Headers.Get(web.SPAIndexHeader) == "1"
+	response.Headers.Del(web.SPAIndexHeader)
+	if !isHTML(response.Headers) {
+		return response, nil
+	}
+	if !spa || response.Status != http.StatusOK || sandboxed(response.Headers) {
+		return response, nil
+	}
+	for _, prefix := range []string{"/assets", "/hooks", "/machine", "/mcp"} {
+		if req.URL.Path == prefix || strings.HasPrefix(req.URL.Path, prefix+"/") {
+			return response, nil
+		}
+	}
+	// Android's Java interface is visible to frames. Its workspace must not load any.
+	const directives = "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'"
+	policy := "frame-src 'none'" + directives
+	address, _, _ := strings.Cut(rawURL, "?")
+	switch {
+	case address == AppleOrigin || strings.HasPrefix(address, AppleOrigin+"/"):
+		policy = "frame-src dex-artifact:" + directives
+	case address == localAndroidOrigin || strings.HasPrefix(address, localAndroidOrigin+"/"):
+		policy += " " + localScriptHash()
+		if method == http.MethodGet {
 			if before, after, found := bytes.Cut(response.Body, []byte("<head>")); found {
 				response.Body = bytes.Join([][]byte{before, []byte("<head><script>"), []byte(localBridgeJS), []byte("</script>"), after}, nil)
 				response.Headers.Del("Content-Length")
-				policy += " " + localScriptHash()
 			}
 		}
-		response.Headers.Add("Content-Security-Policy", policy)
 	}
+	response.Headers.Set("Content-Security-Policy", policy)
 	return response, nil
+}
+
+// A sandbox may be in any directive of any policy. Never replace such policies.
+func sandboxed(headers http.Header) bool {
+	for _, header := range headers.Values("Content-Security-Policy") {
+		for policy := range strings.SplitSeq(header, ",") {
+			for directive := range strings.SplitSeq(policy, ";") {
+				name := strings.TrimLeftFunc(directive, unicode.IsSpace)
+				if split := strings.IndexFunc(name, unicode.IsSpace); split >= 0 {
+					name = name[:split]
+				}
+				if strings.EqualFold(name, "sandbox") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (b *Bridge) fetch(ctx context.Context, input localRequest) (Response, error) {
@@ -99,7 +143,21 @@ func (b *Bridge) fetch(ctx context.Context, input localRequest) (Response, error
 	if err != nil {
 		return Response{}, err
 	}
-	return b.serve(req), nil
+	var w localWriter
+	if raw := req.Header.Get(artifactPreviewLimitHeader); raw != "" {
+		req.Header.Del(artifactPreviewLimitHeader)
+		limit, ok := parseArtifactPreviewLimit(raw)
+		if !ok || req.Method != http.MethodGet {
+			return Response{Status: http.StatusBadRequest}, nil
+		}
+		w.previewLimit = limit
+	}
+	return b.serve(req, w), nil
+}
+
+func parseArtifactPreviewLimit(raw string) (int, bool) {
+	limit, err := strconv.Atoi(raw)
+	return limit, err == nil && (limit == 512<<10 || limit == 5<<20)
 }
 
 func localHTTP(ctx context.Context, input localRequest, apiOnly bool) (*http.Request, error) {
@@ -144,8 +202,8 @@ func localHTTP(ctx context.Context, input localRequest, apiOnly bool) (*http.Req
 	return req, nil
 }
 
-func (b *Bridge) serve(req *http.Request) Response {
-	w := localWriter{header: make(http.Header)}
+func (b *Bridge) serve(req *http.Request, w localWriter) Response {
+	w.header = make(http.Header)
 	b.handler.ServeHTTP(&w, req)
 	w.WriteHeader(http.StatusOK)
 	var body []byte
@@ -201,18 +259,49 @@ func (b *Bridge) closeSSE(id string) {
 	}
 }
 
+func isHTML(headers http.Header) bool {
+	mediaType, _, _ := strings.Cut(headers.Get("Content-Type"), ";")
+	return strings.EqualFold(strings.TrimSpace(mediaType), "text/html")
+}
+
+var errLocalResponseBodyRejected = errors.New("local response body rejected")
+
 type localWriter struct {
 	header, sent http.Header
 	status       int
 	body         bytes.Buffer
+	blockHTML    bool
+	previewLimit int
+	rejectBody   bool
 }
 
 func (w *localWriter) Header() http.Header { return w.header }
 
 func (w *localWriter) WriteHeader(status int) {
-	if w.status == 0 && status >= 200 {
-		w.status, w.sent = status, w.header.Clone()
+	if w.status != 0 || status < 200 {
+		return
 	}
+	w.status, w.sent = status, w.header.Clone()
+	switch {
+	case w.blockHTML && isHTML(w.sent):
+		// API HTML must never become a local workspace document.
+		w.reject(http.StatusForbidden)
+	case w.previewLimit != 0:
+		length, _ := strconv.ParseInt(w.sent.Get("Content-Length"), 10, 64)
+		switch {
+		case status != http.StatusOK || !isHTML(w.sent):
+			w.reject(status)
+		case length > int64(w.previewLimit):
+			w.reject(http.StatusRequestEntityTooLarge)
+		}
+	}
+}
+
+func (w *localWriter) reject(status int) {
+	w.status, w.rejectBody = status, true
+	w.sent.Del("Content-Length")
+	w.sent.Del("Content-Disposition")
+	w.body = bytes.Buffer{}
 }
 
 func (w *localWriter) Write(p []byte) (int, error) {
@@ -221,6 +310,12 @@ func (w *localWriter) Write(p []byte) (int, error) {
 			w.header.Set("Content-Type", http.DetectContentType(p))
 		}
 		w.WriteHeader(http.StatusOK)
+	}
+	if !w.rejectBody && w.previewLimit != 0 && len(p) > w.previewLimit-w.body.Len() {
+		w.reject(http.StatusRequestEntityTooLarge)
+	}
+	if w.rejectBody {
+		return 0, errLocalResponseBodyRejected
 	}
 	return w.body.Write(p)
 }

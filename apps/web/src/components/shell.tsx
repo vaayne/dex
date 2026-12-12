@@ -2,6 +2,7 @@ import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
@@ -9,6 +10,8 @@ import { PanelLeft, X } from "lucide-react";
 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
+  ArtifactPreviewVisibility,
+  needsNativeArtifactPreviewRoute,
   type MobileTab,
   type NativeCommand,
   type NativeShare,
@@ -76,6 +79,19 @@ function useSidebarLayout() {
 }
 
 export function Shell() {
+  const standalone = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/artifacts/preview/"),
+  });
+
+  if (standalone && !isEmbeddedNativeWeb())
+    return (
+      <main id="main" className="flex h-dvh min-w-0">
+        <InPaneContext.Provider value={true}>
+          <Outlet />
+        </InPaneContext.Provider>
+      </main>
+    );
+
   return isEmbeddedNativeWeb() ? <EmbeddedShell /> : <FullShell />;
 }
 
@@ -86,6 +102,8 @@ function EmbeddedShell() {
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const overlayOpen = useNativeOverlayCount() > 0;
+  const [previewRoute, setPreviewRoute] = useState<string | null>(null);
+  const previewVisible = !needsNativeArtifactPreviewRoute() || location.href === previewRoute;
 
   const reportReadyState = useEffectEvent(() => {
     postNativeHost({ op: "embeddedRoute", route: location.href });
@@ -107,6 +125,12 @@ function EmbeddedShell() {
       onShare: receiveShare,
       onBack: closeTopNativeOverlay,
       onReady: reportReadyState,
+      onArtifactPreviewRoute: (route) => {
+        // WebKit can detach orphan frames as soon as the hide event returns.
+        // React removes its own frames, modal, and reads first.
+        if (route === null) flushSync(() => setPreviewRoute(null));
+        else setPreviewRoute(route);
+      },
     });
 
     return () => {
@@ -125,7 +149,9 @@ function EmbeddedShell() {
     <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">
       <InPaneContext.Provider value={true}>
         <BotContext.Provider value="default">
-          <Outlet />
+          <ArtifactPreviewVisibility.Provider value={previewVisible}>
+            <Outlet />
+          </ArtifactPreviewVisibility.Provider>
         </BotContext.Provider>
       </InPaneContext.Provider>
     </main>

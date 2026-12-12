@@ -5,6 +5,8 @@ import {
   mobileParentRoute,
   mobileTabRoutes,
   supportsNativeMobileTabs,
+  supportsNativeArtifactViewer,
+  supportsNativeHtmlPreview,
   decodeNativeShare,
   documentInBackground,
   nativeStatus,
@@ -44,6 +46,29 @@ test("the embedded agent requires both capability tokens", () => {
   expect(isEmbeddedNativeWeb("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1")).toBe(true);
   expect(isEmbeddedNativeWeb("DexEmbedded/1")).toBe(false);
   expect(isEmbeddedNativeWeb("DexWorkspace/1 DexEmbedded/10")).toBe(false);
+});
+
+test.each([
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1", false, false],
+  [
+    "DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
+    true,
+    true,
+  ],
+  [
+    "DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
+    false,
+    true,
+  ],
+  [
+    "DexWorkspace/1 DexPlatform/macOS DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
+    false,
+    false,
+  ],
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/2 DexArtifactViewer/1", false, false],
+])("only supported embedded hosts get interactive HTML surfaces: %s", (agent, inline, viewer) => {
+  expect(supportsNativeHtmlPreview(agent)).toBe(inline);
+  expect(supportsNativeArtifactViewer(agent)).toBe(viewer);
 });
 
 test.each([

@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { createContext, type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { BoardAttention } from "../api/generated/types.gen";
 
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
@@ -28,7 +28,8 @@ type HostMessage =
       body: string;
     }
   | { op: "haptic"; name: Haptic }
-  | { op: "revealArtifact" | "quickLookArtifact"; artifactId: string; version: number }
+  | { op: "revealArtifact" | "quickLookArtifact" | "previewArtifact"; artifactId: string; version: number }
+  | { op: "armArtifactPreview" | "disarmArtifactPreview"; url: string; instance: string }
   | { op: "saveArtifact"; artifactId: string; version: number }
   | { op: "saveArtifact"; botId: string; name: string };
 
@@ -59,6 +60,8 @@ export function mobileParentRoute(path: string, botName?: string, lastBot?: stri
 
   if (area === "sessions")
     return lastBot ? { to: `/b/${lastBot}`, label: "Chat" } : { to: "/bots", label: "Bots" };
+
+  if (area === "artifacts") return { to: "/bots", label: null };
 
   if (!id) return null;
 
@@ -149,10 +152,21 @@ export function supportsNativeHtmlPreview(userAgent?: string): boolean {
 
   return (
     (platform === "macos" || platform === "ios") &&
-    isEmbeddedNativeWeb(userAgent) &&
-    agentTokens(userAgent).includes("DexHtmlPreview/1")
+    needsNativeArtifactPreviewRoute(userAgent) &&
+    agentTokens(userAgent).includes("DexHtmlPreview/2")
   );
 }
+
+export function supportsNativeArtifactViewer(userAgent?: string): boolean {
+  return needsNativeArtifactPreviewRoute(userAgent) && agentTokens(userAgent).includes("DexArtifactViewer/1");
+}
+
+/** New embedded hosts authorize the exact foreground canvas route before any HTML reads. */
+export function needsNativeArtifactPreviewRoute(userAgent?: string): boolean {
+  return isEmbeddedNativeWeb(userAgent) && agentTokens(userAgent).includes("DexArtifactPreviewRoute/1");
+}
+
+export const ArtifactPreviewVisibility = createContext(true);
 
 export function isNativeOwnedRoute(path: string): boolean {
   return /^\/(?:bots|sessions|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
@@ -423,7 +437,12 @@ function clearNativeOAuth() {
 
 export function listenToEmbeddedShell(
   navigate: (href: string) => void,
-  handlers: { onShare?: (share: NativeShare) => void; onBack?: () => void; onReady?: () => void } = {},
+  handlers: {
+    onShare?: (share: NativeShare) => void;
+    onBack?: () => void;
+    onReady?: () => void;
+    onArtifactPreviewRoute?: (route: string | null) => void;
+  } = {},
 ) {
   function share(event: Event) {
     if (!(event instanceof CustomEvent)) return;
@@ -443,6 +462,17 @@ export function listenToEmbeddedShell(
     if (isText(href) && /^\/(?!\/)[^\\#]+$/.test(href)) navigate(href);
   }
 
+  function artifactPreviewRoute(event: Event) {
+    if (!(event instanceof CustomEvent)) return;
+    const href: unknown = event.detail;
+
+    if (href === null || (isText(href) && /^\/(?!\/)/.test(href))) handlers.onArtifactPreviewRoute?.(href);
+  }
+
+  function artifactPreviewVisibility(event: Event) {
+    if (event instanceof CustomEvent && event.detail === false) handlers.onArtifactPreviewRoute?.(null);
+  }
+
   function ready() {
     postNativeHost({ op: "ready", embedded: true });
     handlers.onReady?.();
@@ -458,6 +488,8 @@ export function listenToEmbeddedShell(
   window.addEventListener("dex-native-oauth", oauth);
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
   window.addEventListener("dex-host-ready", ready);
+  window.addEventListener("dex-native-artifact-preview-route", artifactPreviewRoute);
+  window.addEventListener("dex-native-artifact-visibility", artifactPreviewVisibility);
   ready();
 
   return () => {
@@ -467,6 +499,8 @@ export function listenToEmbeddedShell(
     window.removeEventListener("dex-native-oauth", oauth);
     window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
     window.removeEventListener("dex-host-ready", ready);
+    window.removeEventListener("dex-native-artifact-preview-route", artifactPreviewRoute);
+    window.removeEventListener("dex-native-artifact-visibility", artifactPreviewVisibility);
     clearNativeOAuth();
     postNativeHost({ op: "unready" });
   };
