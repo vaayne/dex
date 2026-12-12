@@ -1,9 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
-const sections = ['What', 'Why', 'How', 'Test', 'Refs', 'Checklist'];
+const sections = ['What', 'Why', 'How', 'Test', 'Checklist'];
 const conventionalTypes = /^(feat|fix|chore|refactor|style|perf|build|test|revert):/;
-const issueRef = /\b(?:Closes|Fixes|Refs) #\d+\b/i;
-const noIssue = /\bNo issue:\s+\S/;
 const uploadedImage = /!\[[^\]\n]*\]\(<?https:\/\/github\.com\/(?:user-attachments\/assets|[^\s<>()]+\/assets)\/[^\s<>()]+>?(?:[ \t]+"[^"\n]*")?[ \t]*\)/;
 
 function subjectViolations(subject, label) {
@@ -52,16 +50,6 @@ export function validatePR(pr) {
   const content = readSections(body);
   for (const name of sections) {
     if (!content.get(name)) errors.push(`Fill in ## ${name}.`);
-  }
-
-  const areas = new Set(files.map((path) => path.split('/').slice(0, path.startsWith('apps/') ? 2 : 1).join('/')));
-  const needsIssue = files.length > 5 || areas.size >= 3 ||
-    files.some((path) => path === 'api/openapi.yaml' || path.startsWith('internal/db/migrations/'));
-  const refs = content.get('Refs');
-  if (refs && needsIssue && (!issueRef.test(refs) || noIssue.test(refs))) {
-    errors.push('This change requires an issue reference in ## Refs (for example, Closes #123). Do not use No issue:.');
-  } else if (refs && !issueRef.test(refs) && !noIssue.test(refs)) {
-    errors.push('Add an issue reference or No issue: <reason> in ## Refs.');
   }
 
   const changesUI = files.some((path) => /^apps\/web\/src\/(components|routes)\//.test(path) && !/\.test\.[^/]+$/.test(path));

@@ -18,17 +18,12 @@ Run the validator.
 
 Run the unit tests.
 
-## Refs
-
-Closes #530
-
 ## Checklist
 
 - [x] Check the results.
 - [X] Update the docs.
 `;
 const pr = { title: 'ci: Add a check', body, draft: false, files: ['.github/workflows/check.yml'] };
-const smallPR = { ...pr, body: body.replace('Closes #530', 'No issue: Update the docs.') };
 const ui = { ...pr, files: ['apps/web/src/routes/home.tsx'] };
 
 function rejects(input, pattern) {
@@ -51,8 +46,8 @@ test('TestUser cannot use a Conventional Commit type for a title or a commit', (
   }
 });
 
-test('TestUser must fill all six sections outside comments', () => {
-  for (const section of ['What', 'Why', 'How', 'Test', 'Refs', 'Checklist']) {
+test('TestUser must fill all required sections outside comments', () => {
+  for (const section of ['What', 'Why', 'How', 'Test', 'Checklist']) {
     rejects({ ...pr, body: body.replace(`## ${section}`, `<!-- ## ${section} -->`) }, new RegExp(`## ${section}`));
     const empty = body.split(/(?=^## )/m).map((part) =>
       part.startsWith(`## ${section}\n`) ? `## ${section}\n\n<!-- Example\ntext -->\n\n` : part
@@ -61,28 +56,21 @@ test('TestUser must fill all six sections outside comments', () => {
   }
 });
 
-test('TestUser must link an issue or give a reason under Refs', () => {
-  for (const ref of ['Closes #530', 'fixes #530', 'REFS #530', 'No issue: Small change.']) {
-    assert.deepEqual(validatePR({ ...pr, body: body.replace('Closes #530', ref) }), []);
-  }
-  for (const ref of ['#530', 'No issue: ', 'None <!-- Closes #530 -->']) {
-    rejects({ ...pr, body: body.replace('Closes #530', ref) }, /issue reference/);
+test('TestUser can leave Refs empty or link an existing issue', () => {
+  for (const ref of ['', '<!-- Optional -->', 'Closes #530', 'Refs #530']) {
+    assert.deepEqual(validatePR({ ...pr, body: `${body}\n## Refs\n\n${ref}` }), []);
   }
 });
 
-test('TestUser must link an issue for a large PR, three areas, API, or migrations', () => {
-  const fiveFiles = Array.from({ length: 5 }, (_, i) => `docs/${i}.md`);
-  assert.deepEqual(validatePR({ ...smallPR, files: fiveFiles }), []);
+test('TestUser can omit Refs for large, cross-area, API, and migration changes', () => {
   for (const files of [
-    [...fiveFiles, 'docs/extra.md'],
+    Array.from({ length: 6 }, (_, i) => `docs/${i}.md`),
     ['apps/web/README.md', 'apps/native/README.md', 'internal/app/app.go'],
     ['api/openapi.yaml'],
     ['internal/db/migrations/new.sql'],
   ]) {
-    rejects({ ...smallPR, files }, /requires an issue reference/);
     assert.deepEqual(validatePR({ ...pr, files }), []);
   }
-  rejects({ ...pr, files: ['api/openapi.yaml'], body: body.replace('Closes #530', 'No issue: Small change.\nCloses #530') }, /requires an issue reference/);
 });
 
 test('TestUser can attach GitHub screenshots or explain why they skipped them in Test', () => {

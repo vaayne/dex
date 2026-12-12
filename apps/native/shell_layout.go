@@ -120,8 +120,14 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 
 func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bindBack func(func() bool)) core.Node {
 	storage := cx.Storage()
-	savedOpen, _ := storage.GetItem(sidebarOpenKey)
-	savedWidth, _ := storage.GetItem(sidebarWidthKey)
+	// Read the saved sidebar state once. A tracked Storage read subscribes
+	// the whole workspace render, so each drag step or toggle would rebuild
+	// the shell, drop the active resize drag, and reload the Web canvas.
+	var savedOpen, savedWidth string
+	cx.Untrack(func() {
+		savedOpen, _ = storage.GetItem(sidebarOpenKey)
+		savedWidth, _ = storage.GetItem(sidebarWidthKey)
+	})
 	value, err := strconv.ParseFloat(savedWidth, 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 		value = 240

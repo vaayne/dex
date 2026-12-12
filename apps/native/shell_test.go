@@ -224,6 +224,49 @@ func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
 	}
 }
 
+func TestUserResizesAndTogglesTheMacSidebar(t *testing.T) {
+	t.Setenv("DEX_DATA_DIR", t.TempDir())
+	var storage core.Storage
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		storage = cx.Storage()
+		if err := storage.SetItem(savedOriginKey, localWorkspaceTarget); err != nil {
+			t.Fatal(err)
+		}
+		return root(cx)
+	})
+	// Given the Mac desktop shell with the docked sidebar and the warm Web canvas.
+	app.WaitFor("id:desktop-sidebar", 15*time.Second)
+	shell := app.Find("id:workspace-shell").ID
+	canvas := app.WaitFor(workspaceView, 15*time.Second).ID
+	sidebarWidth := func(want core.Points, saved string) {
+		t.Helper()
+		app.Advance(time.Second)
+		if got := app.FindMounted("id:sidebar-slot").Frame.Size.Width; got != want {
+			t.Fatalf("sidebar width = %v, want %v", got, want)
+		}
+		if got, _ := storage.GetItem(sidebarWidthKey); got != saved {
+			t.Fatalf("saved sidebar width = %q, want %q", got, saved)
+		}
+		if app.Find("id:workspace-shell").ID != shell || app.FindMounted(workspaceView).ID != canvas {
+			t.Fatal("changing the sidebar rebuilt the workspace shell or reloaded the Web canvas")
+		}
+	}
+
+	// When the user drags the sidebar edge, then the sidebar follows the whole drag.
+	app.Drag("id:sidebar-resize", core.Point{X: 60})
+	sidebarWidth(300, "300")
+
+	// When the user drags past the maximum, then the width stops there and the content keeps its room.
+	app.Drag("id:sidebar-resize", core.Point{X: 200})
+	sidebarWidth(360, "360")
+
+	// When the user collapses and expands the sidebar, then it keeps the chosen width.
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	sidebarWidth(0, "360")
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	sidebarWidth(360, "360")
+}
+
 func TestUserSharesToTheChosenBotAfterTheCanvasIsReady(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
