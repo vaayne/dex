@@ -1,6 +1,18 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, CodeXml, Copy, Download, Ellipsis, ExternalLink, Eye, Info, Maximize, X } from "lucide-react";
+import {
+  Check,
+  CodeXml,
+  Copy,
+  Download,
+  Ellipsis,
+  ExternalLink,
+  Eye,
+  Info,
+  Maximize,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import {
   fetchHtmlArtifact,
   inlineHtmlLimit,
@@ -70,7 +82,7 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
   const id = match?.[1] ?? "";
   const version = match?.[2] ?? "";
   const native = isNativeWorkspace();
-  const nativeViewer = Boolean(match && supportsNativeArtifactViewer());
+  const nativeViewer = Boolean(id && version && supportsNativeArtifactViewer());
   const apple = Boolean(match && supportsNativeHtmlPreview());
   const canPreview = Boolean(match && (!native || apple || nativeViewer));
   const [showSource, setSourceMode] = useState(false);
@@ -122,36 +134,38 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
     <div role="group" aria-label="HTML view" className="flex shrink-0 items-center rounded-md bg-muted">
       <Button
         aria-label="Preview"
+        title="Preview"
         aria-pressed={!sourceMode}
         variant={!sourceMode ? "secondary" : "ghost"}
-        size="sm"
-        className="size-11 sm:h-7 sm:w-auto sm:px-2"
+        size="icon-sm"
+        className="size-11 sm:size-8"
         onClick={() => {
           setSourceMode(false);
           setCopied(false);
         }}
       >
         <Eye aria-hidden />
-        <span className={cn("hidden", !inline && "lg:inline")}>Preview</span>
       </Button>
       <Button
         aria-label="Source"
+        title="Source"
         aria-pressed={sourceMode}
         variant={sourceMode ? "secondary" : "ghost"}
-        size="sm"
-        className="size-11 sm:h-7 sm:w-auto sm:px-2"
+        size="icon-sm"
+        className="size-11 sm:size-8"
         onClick={() => setSourceMode(true)}
       >
         <CodeXml aria-hidden />
-        <span className={cn("hidden", !inline && "lg:inline")}>Source</span>
       </Button>
     </div>
   ) : (
     <span
-      title="Interactive HTML preview is not available"
-      className="inline-flex h-11 items-center gap-1 px-1 text-xs text-muted-foreground sm:h-7"
+      role="img"
+      aria-label="Source"
+      title="Source (interactive preview unavailable)"
+      className="inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground sm:size-8"
     >
-      <CodeXml className="size-4" aria-hidden /> Source
+      <CodeXml className="size-4" aria-hidden />
     </span>
   );
 
@@ -206,9 +220,14 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
       />
     ) : nativeViewer && !apple && !sourceMode ? (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-8 text-center text-sm text-muted-foreground">
-        <Button onClick={openNative} className="min-h-11">
+        <Button
+          size="icon-sm"
+          className="size-11 sm:size-8"
+          aria-label="Open preview"
+          title="Open preview"
+          onClick={openNative}
+        >
           <Eye aria-hidden />
-          Open preview
         </Button>
       </div>
     ) : (
@@ -260,6 +279,18 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
               <Maximize aria-hidden />
             </Button>
           ) : null}
+          {nativeViewer ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className="hidden sm:inline-flex"
+              aria-label="Open standalone preview"
+              title="Open standalone preview"
+              onClick={openNative}
+            >
+              <ExternalLink aria-hidden />
+            </Button>
+          ) : null}
           {browserTab ? (
             <a
               className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "hidden sm:inline-flex")}
@@ -282,7 +313,7 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
                   variant="ghost"
                   className={cn("size-11 sm:size-8", !menu && "sm:hidden")}
                   aria-label={inline ? "Artifact actions" : "More actions"}
-                  title="More actions"
+                  title={inline ? "Artifact actions" : "More actions"}
                 />
               }
             >
@@ -299,6 +330,12 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
                 <DropdownMenuItem className="sm:hidden" onClick={() => openFullscreen(menuTrigger.current)}>
                   <Maximize aria-hidden />
                   Fullscreen
+                </DropdownMenuItem>
+              ) : null}
+              {nativeViewer ? (
+                <DropdownMenuItem className="sm:hidden" onClick={openNative}>
+                  <ExternalLink aria-hidden />
+                  Open standalone preview
                 </DropdownMenuItem>
               ) : null}
               {browserTab ? (
@@ -349,7 +386,9 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
                 autoFocus
                 size="icon-sm"
                 variant="ghost"
+                className="size-11 sm:size-8"
                 aria-label="Close fullscreen"
+                title="Close fullscreen"
                 onClick={closeFullscreen}
               >
                 <X aria-hidden />
@@ -395,8 +434,15 @@ function HtmlPreviewFallback({
             : "HTML preview unavailable."}
       </p>
       {code === "unavailable" ? (
-        <Button variant="secondary" size="sm" onClick={retry}>
-          Retry
+        <Button
+          variant="secondary"
+          size="icon-sm"
+          className="size-11 sm:size-8"
+          aria-label="Retry"
+          title="Retry"
+          onClick={retry}
+        >
+          <RotateCcw aria-hidden />
         </Button>
       ) : null}
     </div>

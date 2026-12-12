@@ -1,17 +1,21 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  ExternalLink,
   Eye,
   FolderSearch,
   MessageSquarePlus,
   PanelLeft,
   Pencil,
+  RotateCcw,
   Trash2,
+  X,
 } from "lucide-react";
 import type { Artifact, ArtifactVersion } from "../api/generated/types.gen";
 import {
@@ -27,7 +31,7 @@ import {
   listArtifactVersionsOptions,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { isNativeMac, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
+import { isNativeMac, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
 import { putSessionDraft } from "../lib/session-draft";
 import { sessionTime } from "../lib/sessions";
 import { cn } from "../lib/utils";
@@ -48,7 +52,7 @@ import { Empty, MainPane } from "../components/page";
 import { GenUIView } from "../components/bot/genui-view";
 import { Markdown } from "../components/bot/transcript";
 import { getWorkspaceInfo } from "../components/workspace-settings";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -91,29 +95,37 @@ function subscribeWidth(change: () => void) {
   return () => media.removeEventListener("change", change);
 }
 
-function SourceLink({
-  bot,
-  session,
-  children,
-  className,
-}: {
-  bot: string;
-  session: number;
-  children: ReactNode;
-  className?: string;
-}) {
+function SourceLink({ bot, session, className }: { bot: string; session: number; className?: string }) {
+  const props = {
+    className: cn(
+      buttonVariants({ size: "icon-sm", variant: "ghost" }),
+      "size-11 shrink-0 sm:size-8",
+      className,
+    ),
+    "aria-label": "Go to source chat",
+    title: "Go to source chat",
+    children: <ExternalLink aria-hidden />,
+  };
+
   return session > 0 ? (
-    <Link
-      className={className}
-      to="/b/$botId/s/$sessionId"
-      params={{ botId: bot, sessionId: String(session) }}
-    >
-      {children}
-    </Link>
+    <Link {...props} to="/b/$botId/s/$sessionId" params={{ botId: bot, sessionId: String(session) }} />
   ) : (
-    <Link className={className} to="/b/$botId" params={{ botId: bot }}>
-      {children}
-    </Link>
+    <Link {...props} to="/b/$botId" params={{ botId: bot }} />
+  );
+}
+
+function ArtifactRetry({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      size="icon-sm"
+      variant="secondary"
+      className="size-11 sm:size-8"
+      aria-label="Try again"
+      title="Try again"
+      onClick={onClick}
+    >
+      <RotateCcw aria-hidden />
+    </Button>
   );
 }
 
@@ -279,6 +291,7 @@ export function ArtifactsPage({
       variant="ghost"
       className="size-11"
       aria-label="All artifacts"
+      title="All artifacts"
       onClick={() => selectItem()}
     >
       <ChevronLeft aria-hidden />
@@ -333,13 +346,7 @@ export function ArtifactsPage({
                       {botName(entry.botId)}
                     </span>
                   </button>
-                  <SourceLink
-                    bot={entry.botId}
-                    session={entry.sessionId}
-                    className="shrink-0 text-muted-foreground hover:underline"
-                  >
-                    {entry.sessionId ? `#${entry.sessionId} ↗` : "Main ↗"}
-                  </SourceLink>
+                  <SourceLink bot={entry.botId} session={entry.sessionId} />
                 </li>
               ))}
             </ul>
@@ -347,13 +354,7 @@ export function ArtifactsPage({
         </Popover>
       ) : null}
       {current ? (
-        <SourceLink
-          bot={current.botId}
-          session={current.sessionId}
-          className="hidden shrink-0 text-xs text-muted-foreground hover:underline xl:block"
-        >
-          {current.sessionId ? `#${current.sessionId} ↗` : "Main ↗"}
-        </SourceLink>
+        <SourceLink bot={current.botId} session={current.sessionId} className="hidden xl:inline-flex" />
       ) : null}
     </div>
   ) : (
@@ -373,6 +374,7 @@ export function ArtifactsPage({
             else void navigate({ to: "/b/$botId", params: { botId: current.botId } });
           }}
         >
+          <ExternalLink aria-hidden />
           Go to source chat
         </DropdownMenuItem>
         <DropdownMenuItem
@@ -508,12 +510,14 @@ export function ArtifactsPage({
                 </span>
                 {term || botFilter || typeFilter !== "All" ? (
                   <Button
-                    size="xs"
+                    size="icon-sm"
                     variant="ghost"
-                    className="h-11 min-w-11 sm:h-6 sm:min-w-0"
+                    className="size-11 sm:size-8"
+                    aria-label="Reset filters"
+                    title="Reset filters"
                     onClick={reset}
                   >
-                    Reset
+                    <RotateCcw aria-hidden />
                   </Button>
                 ) : null}
               </div>
@@ -522,11 +526,9 @@ export function ArtifactsPage({
               {list.isPending ? (
                 <Loading />
               ) : list.isError ? (
-                <Failure
-                  title="Could not load artifacts"
-                  error={list.error}
-                  retry={() => void list.refetch()}
-                />
+                <Failure title="Could not load artifacts" error={list.error}>
+                  <ArtifactRetry onClick={() => void list.refetch()} />
+                </Failure>
               ) : artifacts.length ? (
                 artifacts.map((item) => (
                   <button
@@ -593,11 +595,9 @@ export function ArtifactsPage({
                   ) : active && history.isPending ? (
                     <Loading />
                   ) : active && history.isError ? (
-                    <Failure
-                      title="Could not load version history"
-                      error={history.error}
-                      retry={() => void history.refetch()}
-                    />
+                    <Failure title="Could not load version history" error={history.error}>
+                      <ArtifactRetry onClick={() => void history.refetch()} />
+                    </Failure>
                   ) : (
                     <Empty
                       title={
@@ -625,11 +625,27 @@ export function ArtifactsPage({
           onClose={() => setEditing(undefined)}
           footer={
             <>
-              <Button variant="secondary" disabled={rename.isPending} onClick={() => setEditing(undefined)}>
-                Cancel
+              <Button
+                size="icon-sm"
+                variant="secondary"
+                className="size-11 sm:size-8"
+                aria-label="Cancel"
+                title="Cancel"
+                disabled={rename.isPending}
+                onClick={() => setEditing(undefined)}
+              >
+                <X aria-hidden />
               </Button>
-              <Button type="submit" form="rename-artifact" disabled={rename.isPending || !name.trim()}>
-                Save
+              <Button
+                size="icon-sm"
+                className="size-11 sm:size-8"
+                type="submit"
+                form="rename-artifact"
+                aria-label="Save"
+                title="Save"
+                disabled={rename.isPending || !name.trim()}
+              >
+                <Check aria-hidden />
               </Button>
             </>
           }
@@ -688,6 +704,15 @@ function FilePreview({ entry }: { entry: ArtifactVersion }) {
     },
   });
 
+  // The Local bridge deliberately delivers SVG as an attachment, not an inline image.
+  if (
+    type === "Images" &&
+    /\.svg$/i.test(entry.fileName) &&
+    isNativeWorkspace() &&
+    getWorkspaceInfo()?.isLocal
+  )
+    return <Empty title="SVG preview unavailable">Save this SVG, then open the saved file to view it.</Empty>;
+
   if (type === "Images")
     return (
       <img className="mx-auto max-h-[72vh] max-w-full object-contain" src={entry.url} alt={entry.fileName} />
@@ -698,7 +723,11 @@ function FilePreview({ entry }: { entry: ArtifactVersion }) {
   if (content.isPending) return <Loading />;
 
   if (content.isError)
-    return <Failure title="Could not load file" error={content.error} retry={() => void content.refetch()} />;
+    return (
+      <Failure title="Could not load file" error={content.error}>
+        <ArtifactRetry onClick={() => void content.refetch()} />
+      </Failure>
+    );
 
   if (uiSpec)
     return (

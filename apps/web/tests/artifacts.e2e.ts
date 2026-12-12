@@ -78,7 +78,10 @@ test("shows session artifacts in a popover and previews versions on the Artifact
     await expect(screen.getByText("Initial draft.")).toBeVisible();
     await screen.getByRole("searchbox", "Search artifacts").fill("nomatchingartifact");
     await expect(screen.getByText("No matching artifacts")).toBeVisible();
-    await screen.getByRole("button", "Reset").click();
+    const reset = screen.getByRole("button", "Reset filters", { exact: true });
+
+    await expect(reset).toHaveText("");
+    await reset.click();
 
     // Publishing version 2 updates the preview and exposes the version selector.
     await writeFile(join(workspaceDir, fileName), "# Report v2\n\nUpdated summary.\n");
@@ -179,7 +182,7 @@ test("shows session artifacts in a popover and previews versions on the Artifact
       await expect(screen.getByText("Cross-bot draft.")).toBeVisible();
       await screen.getByRole("combobox", "Filter by type").selectOption({ value: "HTML" });
       await expect(screen.getByText("No matching artifacts")).toBeVisible();
-      await screen.getByRole("button", "Reset").click();
+      await screen.getByRole("button", "Reset filters", { exact: true }).click();
       await expect(screen.getByRole("combobox", "Filter by type")).toHaveValue("All");
       await screen.getByRole("combobox", "Filter by bot").selectOption({ label: "Artifacts Lab (1)" });
       await expect(screen.getByRole("combobox", "Filter by bot")).toHaveValue(other.id);
@@ -345,3 +348,116 @@ for (const action of ["Delete", "Rename"] as const) {
     }
   });
 }
+
+test("offers Save instead of requesting SVG bytes in a Local Native workspace", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(dataDir, "agents", "default", "workspace");
+  const fileName = `artifact-${crypto.randomUUID()}.svg`;
+  const localOrigin = "https://local.dex.internal";
+
+  await app.open("/artifacts");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: session } = await createBotSession({
+    client,
+    path: { botId: "default" },
+    throwOnError: true,
+  });
+
+  const path = { botId: "default", sessionId: session.id };
+  let artifactId = "";
+
+  try {
+    await mkdir(workspace, { recursive: true });
+    await writeFile(
+      join(workspace, fileName),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="12"><rect width="20" height="12"/></svg>',
+    );
+    await patchSessionSettings({
+      client,
+      path,
+      body: { provider: "faux", modelId: "tool" },
+      throwOnError: true,
+    });
+    await sendMessage({
+      client,
+      path,
+      body: { id: crypto.randomUUID(), text: `artifact_publish ${JSON.stringify({ path: fileName })}` },
+      throwOnError: true,
+    });
+    await expect
+      .poll(async () => {
+        const { data } = await listArtifacts({ client, query: {}, throwOnError: true });
+
+        artifactId = data.artifacts.find((item) => item.name === fileName)?.id ?? "";
+
+        return Boolean(artifactId);
+      })
+      .toBe(true);
+    const href = `/artifacts?artifact=${artifactId}`;
+    const bytes = `/api/artifacts/${artifactId}/versions/1`;
+    const image = screen.getByRole("img", fileName, { exact: true });
+
+    const imageWidth = () =>
+      browser.evaluate(
+        (target) => [...document.images].find((entry) => entry.alt === target)?.naturalWidth,
+        fileName,
+      );
+
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open(href);
+    await expect(image).toBeVisible();
+    await expect.poll(imageWidth).toBe(20);
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS",
+      });
+    });
+    await browser.reload();
+    await expect(image).toBeVisible();
+    await expect.poll(imageWidth).toBe(20);
+
+    // Forward real server responses through the canonical Apple Local origin so the
+    // workspace check uses Chromium's location instead of a patched application value.
+    const localRequests: string[] = [];
+
+    await browser.route(`${localOrigin}/**`, async (route) => {
+      const { pathname, search } = new URL(route.request.url);
+
+      localRequests.push(pathname);
+
+      if (pathname === "/api/events/stream") {
+        await route.fulfill({ status: 204 });
+
+        return;
+      }
+
+      const response = await fetch(`${origin}${pathname}${search}`);
+      const contentType = response.headers.get("content-type") ?? undefined;
+
+      await route.fulfill({
+        status: response.status,
+        contentType,
+        body: new Uint8Array(await response.arrayBuffer()),
+      });
+    });
+    await app.open(`${localOrigin}${href}`);
+    const detail = screen.getByRole("region", "Artifact detail");
+
+    await expect(detail.getByText("Save this SVG, then open the saved file to view it.")).toBeVisible();
+    await expect(image).toHaveCount(0);
+    await expect(detail.getByRole("link", "Download", { exact: true })).toHaveAttribute("href", bytes);
+    expect(localRequests).toContain(`/api/artifacts/${artifactId}/versions`);
+    expect(localRequests).not.toContain(bytes);
+  } finally {
+    await browser.unroute(`${localOrigin}/**`);
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId } }).catch(() => {});
+    await rm(join(workspace, fileName), { force: true });
+  }
+});

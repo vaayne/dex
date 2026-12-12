@@ -413,13 +413,42 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
         window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: value }));
       }, visible);
 
-    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1");
+    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1");
     await app.open(mainRoute);
     await expect(preview.getByRole("heading", "Boundary chart")).toBeVisible();
     await expect(frame).toHaveAttribute("src", /^data:text\/html;charset=utf-8;base64,/);
     expect(readCount(mainVersion)).toBe(1);
+
+    const nativePreviewRequests = () =>
+      browser.evaluate(() =>
+        (sessionStorage.getItem("previewTestOps") ?? "")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .filter((message) => message.op === "previewArtifact"),
+      );
+
+    const nativeRequest = { op: "previewArtifact", artifactId, version: 3 };
+    const standalone = card.getByRole("button", "Open standalone preview", { exact: true });
+
+    await standalone.click();
+    await expect.poll(nativePreviewRequests).toEqual([nativeRequest]);
+    await expect(standalone).toHaveText("");
+    await expect(card.getByRole("button", "Preview", { exact: true })).toHaveText("");
+    await expect(card.getByRole("button", "Source", { exact: true })).toHaveText("");
+    await browser.setViewport({ width: 390, height: 844 });
+    await card.getByRole("button", "Artifact actions", { exact: true }).click();
+    await screen.getByRole("menuitem", "Open standalone preview", { exact: true }).click();
+    await expect.poll(nativePreviewRequests).toEqual([nativeRequest, nativeRequest]);
+    await expect(preview.getByRole("heading", "Boundary chart")).toBeVisible();
+    await browser.setViewport({ width: 1440, height: 900 });
+
     await card.getByRole("button", "Fullscreen", { exact: true }).click();
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", "Preview", { exact: true })).toHaveText("");
+    await expect(dialog.getByRole("button", "Source", { exact: true })).toHaveText("");
+    await expect(dialog.getByRole("button", "Close fullscreen", { exact: true })).toHaveText("");
     await expect(browser.locator("[role='dialog'] iframe")).toHaveAttribute(
       "src",
       /^data:text\/html;charset=utf-8;base64,/,
@@ -444,13 +473,17 @@ test("opens pinned HTML in a sandboxed frame and reads bytes separately for Sour
     await app.open(chatRoute);
     await expect(card.getByText(/<h1>Preview chart 茶<\/h1>/)).toBeVisible();
     await expect(card.getByRole("button", "Preview", { exact: true })).toHaveCount(0);
+    await expect(card.getByRole("img", "Source", { exact: true })).toHaveText("");
     await expect(frame).toHaveCount(0);
 
     const beforeAndroid = readCount(versionUrl);
 
     await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexArtifactViewer/1");
     await browser.reload();
-    await card.getByRole("button", "Open preview", { exact: true }).click();
+    const openAndroid = card.getByRole("button", "Open preview", { exact: true });
+
+    await expect(openAndroid).toHaveText("");
+    await openAndroid.click();
     await expect
       .poll(() => browser.evaluate(() => sessionStorage.getItem("previewTestOps") ?? ""))
       .toContain(`"op":"previewArtifact","artifactId":"${artifactId}","version":1`);

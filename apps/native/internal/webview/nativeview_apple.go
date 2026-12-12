@@ -241,17 +241,20 @@ func dexParseOrigin(raw string) (dexOrigin, *url.URL) {
 }
 
 type dexWorkspaceHost struct {
-	container objc.ID
-	page      *dexAppleWebView
-	emit      func(string, any)
+	container  objc.ID
+	page       *dexAppleWebView
+	emit       func(string, any)
+	configured bool
+	closed     bool
 }
 
 func (h *dexWorkspaceHost) View() any { return h.container }
 
 func (h *dexWorkspaceHost) SetProp(name string, value any) {
-	if name != "config" || h.page != nil {
+	if name != "config" || h.configured || h.closed {
 		return
 	}
+	h.configured = true
 	encoded, _ := value.(string)
 	var config Config
 	if json.Unmarshal([]byte(encoded), &config) != nil || !config.valid() {
@@ -269,7 +272,18 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	page, err := makeDexAppleWebView(origin, storeID, h.emit, config)
+	openDexAppleWebView(origin, storeID, h.emit, config, func(page *dexAppleWebView, err error) {
+		if h.closed {
+			if page != nil {
+				page.close()
+			}
+			return
+		}
+		h.mount(page, err, address, config)
+	})
+}
+
+func (h *dexWorkspaceHost) mount(page *dexAppleWebView, err error, address string, config Config) {
 	if err != nil {
 		h.emit("failure", nil)
 		return
@@ -327,6 +341,7 @@ func (h *dexWorkspaceHost) Command(name string, value any) {
 }
 
 func (h *dexWorkspaceHost) Close() {
+	h.closed = true
 	delete(dexFocusContainers, h.container)
 	if h.page != nil {
 		h.page.close()
@@ -413,14 +428,44 @@ var dexIOSPreviewDelegate = sync.OnceValues(func() (objc.Class, error) {
 	})
 })
 
-func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), options ...bool) (*dexAppleWebView, error) {
-	return makeDexAppleWebView(origin, id, emit, Config{Embedded: len(options) > 0 && options[0]})
+// WKURLSchemeTask's mainDocumentURL is the same for both the workspace
+// and its data iframe. Filter by WebKit's actual child-frame load context
+// before that task can reach the Local handler, without restricting HTTP(S).
+const dexLocalArtifactRule = `[{"trigger":{"url-filter":"^dex-local:","load-context":["child-frame"]},"action":{"type":"block"}}]`
+
+func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), config Config, done func(*dexAppleWebView, error)) {
+	if origin.scheme != "dex-local" || !supportsArtifactPreview(runtime.GOOS, dexAppleSystemVersion(), config) {
+		done(makeDexAppleWebView(origin, id, emit, config, 0))
+		return
+	}
+	if err := dexLoadWebKit(); err != nil {
+		done(nil, err)
+		return
+	}
+	store := dexClass("WKContentRuleListStore").Send(dexSel("defaultStore"))
+	if store == 0 {
+		done(makeDexAppleWebView(origin, id, emit, config, 0))
+		return
+	}
+	complete := objc.NewBlock(func(_ objc.Block, rule, err objc.ID) {
+		if err != 0 {
+			rule = 0
+		}
+		// On failure, keep the workspace but suppress the preview capability.
+		done(makeDexAppleWebView(origin, id, emit, config, rule))
+	})
+	defer complete.Release()
+	store.Send(dexSel("compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:"), dexNSString("DexLocalArtifactIsolation-v1"), dexNSString(dexLocalArtifactRule), complete)
 }
 
-func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), workspace Config) (*dexAppleWebView, error) {
+func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), options ...bool) (*dexAppleWebView, error) {
+	return makeDexAppleWebView(origin, id, emit, Config{Embedded: len(options) > 0 && options[0]}, 0)
+}
+
+func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), workspace Config, localPreviewRule objc.ID) (*dexAppleWebView, error) {
 	embedded := workspace.Embedded
 	version := dexAppleSystemVersion()
-	preview := supportsArtifactPreview(runtime.GOOS, version, workspace)
+	preview := supportsArtifactPreview(runtime.GOOS, version, workspace) && (origin.scheme != "dex-local" || localPreviewRule != 0)
 	if err := dexLoadWebKit(); err != nil {
 		return nil, err
 	}
@@ -460,6 +505,9 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	}
 	controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexHost"))
 	if origin.scheme == "dex-local" {
+		if preview {
+			controller.Send(dexSel("addContentRuleList:"), localPreviewRule)
+		}
 		w.local = &dexAppleLocal{tasks: make(map[string]objc.ID)}
 		config.Send(dexSel("setURLSchemeHandler:forURLScheme:"), w.delegate, dexNSString(origin.scheme))
 		controller.Send(dexSel("addScriptMessageHandler:name:"), w.delegate, dexNSString("dexLocal"))

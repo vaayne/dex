@@ -418,11 +418,9 @@ public final class WorkspaceView extends FrameLayout {
         private final AtomicBoolean flushAfterLogin = new AtomicBoolean();
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-            Uri url = req.getUrl();
-            if (inside(url)) {
-                return req.isForMainFrame() ? rawArtifactPath(url.getEncodedPath()) : local;
-            }
             if (view != page || !req.isForMainFrame()) return true;
+            Uri url = req.getUrl();
+            if (inside(url)) return rawArtifactPath(url.getEncodedPath());
             boolean gesture = req.hasGesture() && !req.isRedirect() && "GET".equals(req.getMethod());
             if (gesture && "dex-workspace://settings".equals(url.toString())) events.settings();
             else if (gesture && "https".equals(url.getScheme()) && url.getHost() != null &&

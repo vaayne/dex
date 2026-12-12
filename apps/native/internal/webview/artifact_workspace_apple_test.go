@@ -73,12 +73,37 @@ func TestUserRunsInlineArtifactsInAppleWorkspace(t *testing.T) {
 			parent.postMessage(['ran', self.origin, hasCookies].join('|'), '*');
 			location.href = workspace+'/navigate';</script>`, outside.URL, workspace.address)
 			const ready = `const post = value => webkit.messageHandlers.dexHost.postMessage(value);
-				window.addEventListener('message', event => { if (event.origin === 'null') post(event.data); });
+				window.addEventListener('message', event => { if (event.origin === 'null' && String(event.data).startsWith('ran|')) post(event.data); });
 				const f = document.createElement('iframe'); f.sandbox = 'allow-scripts'; f.referrerPolicy = 'no-referrer';`
 			workspace.eval(ready + fmt.Sprintf(`f.src = %q; document.body.append(f);`, artifactPreviewPrefix+base64.StdEncoding.EncodeToString([]byte(body))))
 			workspace.expect("ran|null|false")
 			workspace.eval(`post('still-in-workspace:'+document.title)`)
 			workspace.expect("still-in-workspace:Workspace")
+			const same = `<script>parent.postMessage('identical HTML ran', '*')</script>`
+			data := artifactPreviewPrefix + base64.StdEncoding.EncodeToString([]byte(same))
+			workspace.eval(fmt.Sprintf(`const sourceFrames = new Map();
+				window.addEventListener('message', event => {
+					if (event.origin === 'null' && event.data === 'identical HTML ran' && sourceFrames.has(event.source)) {
+						post('identical frame:' + sourceFrames.get(event.source));
+					}
+				}, true);
+				for (const name of ['one','two']) {
+					const frame = document.createElement('iframe');
+					frame.sandbox = 'allow-scripts'; frame.src = %q;
+					document.body.append(frame); sourceFrames.set(frame.contentWindow, name);
+				}`, data))
+			both := map[string]bool{"identical frame:one": true, "identical frame:two": true}
+			for range 2 {
+				select {
+				case got := <-workspace.events:
+					if !both[got] {
+						t.Fatalf("expected both separate frames to execute identical HTML: %q", got)
+					}
+					delete(both, got)
+				case <-workspace.ctx.Done():
+					t.Fatalf("identical simultaneous frames not executed: %v", both)
+				}
+			}
 			if n := arrivals.Load(); n != 0 {
 				t.Fatalf("artifact made %d navigation requests to workspace or outside HTTP fixtures", n)
 			}
@@ -104,10 +129,10 @@ func startArtifactWorkspace(t *testing.T, config Config, handler http.Handler) *
 	}
 	local := bridge.New(handler)
 	nsgotest.Start(t, func(*core.Scope) core.Node { return core.Text{Content: "Apple workspace fixture"} })
-	var err error
+	result := make(chan error, 1)
 	fixture.main(func() {
 		origin, _ := dexParseOrigin(fixture.address)
-		fixture.page, err = makeDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
+		openDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
 			switch name {
 			case "localMessage", "localStatic":
 				local.HandleMessage(ctx, data.(string), name == "localStatic", func(command string, value any) {
@@ -122,13 +147,21 @@ func startArtifactWorkspace(t *testing.T, config Config, handler http.Handler) *
 			case "finished", "openPanel", "failure", "blocked":
 				fixture.events <- name
 			}
-		}, config)
-		if err == nil {
-			fixture.page.loadWorkspace(fixture.address, config)
-		}
+		}, config, func(page *dexAppleWebView, err error) {
+			fixture.page = page
+			if err == nil {
+				page.loadWorkspace(fixture.address, config)
+			}
+			result <- err
+		})
 	})
-	if err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("could not open WebKit fixture")
 	}
 	t.Cleanup(func() { fixture.main(fixture.page.close) })
 	fixture.expect("finished")
@@ -290,5 +323,93 @@ func TestUserCannotNavigateAppleWorkspaceToRawArtifactBytes(t *testing.T) {
 			workspace.eval(fmt.Sprintf(`fetch(%q).then(r=>r.text()).then(body=>webkit.messageHandlers.dexHost.postMessage(document.title+'|'+body));`, fixed))
 			workspace.expect("Workspace|source bytes")
 		})
+	}
+}
+
+func TestUserLocalPreviewCannotLoadPrivateSchemeResources(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "macos" {
+		t.Skip("requires real macOS WebKit")
+	}
+	var privateHits, mainImageHits, workspaceImageHits, workspaceScriptHits, externalScriptHits atomic.Int32
+	const artifactImagePath = "/api/artifacts/49b8a932-8c61-403e-bed5-ed911758f919/versions/1"
+	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		externalScriptHits.Add(1)
+		w.Header().Set("Content-Type", "text/javascript")
+		fmt.Fprint(w, `window.loadedExternal = true;`)
+	}))
+	t.Cleanup(outside.Close)
+	const tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO3+HeQAAAAASUVORK5CYII="
+	png, err := base64.StdEncoding.DecodeString(tinyPNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<title>Workspace</title><script src="/assets/normal.js"></script><body><img id="workspace-png" src=%q onload="window.workspacePNGLoaded = true"></body>`, artifactImagePath)
+		case r.URL.Path == "/assets/normal.js":
+			workspaceScriptHits.Add(1)
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `window.workspaceScript = true;`)
+		case r.URL.Path == "/ordinary.png" || r.URL.Path == artifactImagePath:
+			if r.URL.Path == artifactImagePath {
+				workspaceImageHits.Add(1)
+			} else {
+				mainImageHits.Add(1)
+			}
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		case strings.HasPrefix(r.URL.Path, "/private-probe/"):
+			privateHits.Add(1)
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			if r.URL.Path == "/private-probe/img" {
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(png)
+			} else {
+				w.Header().Set("Content-Type", "text/javascript")
+				fmt.Fprint(w, `window.loadedPrivate = true;`)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	workspace := startArtifactWorkspace(t, Config{Origin: LocalTarget, InitialPath: "/", Embedded: true}, local)
+	workspace.eval(`webkit.messageHandlers.dexHost.postMessage(['workspace', window.workspaceScript,
+		window.workspacePNGLoaded, document.getElementById('workspace-png').naturalWidth].join('|'));`)
+	workspace.expect("workspace|true|true|1")
+	var before, after uint64
+	workspace.main(func() { before = workspace.page.local.sequence })
+	artifact := fmt.Sprintf(`<body><script>
+ const origin = %[1]q;
+ function add(tag, url) {
+   const el = document.createElement(tag);
+   const done = new Promise(resolve => { el.onload = () => resolve(true); el.onerror = () => resolve(false); });
+   el.src = url;
+   document.body.append(el);
+   return done;
+ }
+ Promise.all([add('img', origin+'/private-probe/img'), add('script', origin+'/private-probe/script'), fetch(origin+'/private-probe/fetch').then(r=>r.ok,()=>false), add('script', %[2]q)])
+   .then(outcomes => parent.postMessage([self.origin, ...outcomes, Boolean(window.loadedPrivate), Boolean(window.loadedExternal)].join('|'), '*'));
+ </script>`, bridge.AppleOrigin, outside.URL)
+	url := artifactPreviewPrefix + base64.StdEncoding.EncodeToString([]byte(artifact))
+	workspace.eval(fmt.Sprintf(`window.addEventListener('message', e => { if (e.origin === 'null') webkit.messageHandlers.dexHost.postMessage(e.data); });
+		const frame = document.createElement('iframe'); frame.sandbox = 'allow-scripts'; frame.src = %q; document.body.append(frame);`, url))
+	workspace.expect("null|false|false|false|true|false|true")
+	workspace.main(func() { after = workspace.page.local.sequence })
+	if after != before {
+		t.Errorf("Artifact preview advanced the private scheme task sequence from %d to %d", before, after)
+	}
+	if got := privateHits.Load(); got != 0 {
+		t.Fatalf("Artifact preview reached the private handler %d times", got)
+	}
+	if workspaceScriptHits.Load() != 1 || workspaceImageHits.Load() != 1 || externalScriptHits.Load() != 1 {
+		t.Fatalf("workspace script, workspace Artifact PNG, external script hits: %d, %d, %d", workspaceScriptHits.Load(), workspaceImageHits.Load(), externalScriptHits.Load())
+	}
+	workspace.main(func() { workspace.page.load(bridge.AppleOrigin+"/ordinary.png", http.MethodGet) })
+	workspace.expect("finished")
+	if mainImageHits.Load() != 1 {
+		t.Fatalf("ordinary top-level PNG requested %d times", mainImageHits.Load())
 	}
 }

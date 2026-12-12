@@ -10,6 +10,7 @@ import {
   createBotSession,
   deleteArtifact,
   getMainSession,
+  getSession,
   listArtifacts,
   patchSessionSettings,
   sendMessage,
@@ -542,6 +543,12 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   });
 
   const path = { botId: "default", sessionId: publisher.id };
+
+  const waitForIdle = (session: { botId: string; sessionId: number }) =>
+    expect
+      .poll(async () => (await getSession({ client, path: session, throwOnError: true })).data.busy)
+      .toBe(false);
+
   let artifactId = "";
 
   await mkdir(workspaceDir, { recursive: true });
@@ -596,6 +603,8 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
         return data.artifacts.find((item) => item.id === artifactId)?.version;
       })
       .toBe(2);
+    // Publishing bytes becomes visible before the producing turn settles on Board.
+    await waitForIdle(path);
 
     const downloadHref = () =>
       browser.evaluate(() =>
@@ -671,9 +680,10 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   }
 
   // Given a running session and a draft in the composer.
+  const composerPath = { botId: "default", sessionId: Number(sessionPath.split("/").at(-1)) };
   await patchSessionSettings({
-    client: createClient({ baseUrl: new URL(await browser.url()).origin }),
-    path: { botId: "default", sessionId: Number(sessionPath.split("/").at(-1)) },
+    client,
+    path: composerPath,
     body: { provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
@@ -707,6 +717,9 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
+
+  // Don't leak a working session into the next test's native status counts.
+  await waitForIdle(composerPath);
 });
 
 test("publishes native status after Board loads and again for the Android page token", async ({

@@ -148,10 +148,13 @@ not UI state. Quick Ask and the native store use the same workspace client.
 - **Apple HTML preview:** macOS and iOS 18.4 or later use an opaque sandboxed
   data frame for inline HTML. It runs scripts on open, but it cannot use the
   main-frame workspace bridge, read its cookies, open popups, or use the
-  native file picker. External resources can load within WebKit's rules.
-  The separate WKWebView uses a nonpersistent data store and no workspace
-  bridge. It denies workspace and file navigation and the file picker.
-  iOS 17.0–18.3 has no public file picker veto and offers Source and Save.
+  native file picker. In a Local workspace, WebKit blocks `dex-local:` requests
+  from child frames before they reach the scheme handler. If the rule does not
+  load, the workspace does not offer inline HTML. External resources can load
+  within WebKit's rules. **Open standalone preview** uses a separate WKWebView
+  with a nonpersistent data store and no workspace bridge. It denies workspace
+  and file navigation and the file picker. iOS 17.0–18.3 has no public file picker
+  veto and offers Source and Save.
 - **Android HTML preview:** The workspace WebView cannot frame Artifact HTML.
   **Open preview** uses a separate WebView without a workspace bridge or file
   access. It denies third-party cookies, navigation, and requests other than
@@ -160,7 +163,8 @@ not UI state. Quick Ask and the native store use the same workspace client.
 - **Raw Artifact links:** Apple and Android workspace WebViews deny main-frame
   navigation to fixed Version and legacy Artifact byte URLs. The Local bridge
   refuses direct HTML and SVG documents from these routes but preserves raster
-  images and byte reads. Save uses the workspace client rather than navigation.
+  images and byte reads. Local Artifacts shows Save guidance for SVG instead of
+  requesting an inline image. Save uses the workspace client rather than navigation.
 - **Network limit:** These platform controls do not promise offline HTML.
   In a browser the original response sandbox and CSP are unchanged; see
   [Artifacts](files.md#artifacts-and-file-delivery).

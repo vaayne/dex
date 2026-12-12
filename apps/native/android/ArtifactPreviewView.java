@@ -3,6 +3,7 @@ package io.recally.dex;
 import android.content.Context;
 import android.net.Uri;
 import android.util.Base64;
+import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -114,6 +115,7 @@ public final class ArtifactPreviewView extends FrameLayout {
 
     private void mount() {
         page = new WebView(getContext());
+        CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         WebSettings settings = page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(false);

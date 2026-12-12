@@ -2,8 +2,11 @@ package webview
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestUserHTMLPreviewRequiresASupportedAppleEmbeddedWorkspace(t *testing.T) {
@@ -46,14 +49,21 @@ func TestUserHTMLPreviewAllowsOnlyItsInitialDataResponse(t *testing.T) {
 		p.allowResponse(one, "text/html", false, true) {
 		t.Fatal("allowed a navigation outside of the preview's initial-load contract")
 	}
-	if !p.allowAction(one, http.MethodGet, true, true, true) ||
-		p.allowAction(one, http.MethodGet, true, true, true) || !p.allowAction(two, http.MethodGet, true, true, true) {
-		t.Fatal("each distinct pending document must have exactly one initial-load grant")
+	for i, url := range []string{one, one, two} {
+		if !p.allowAction(url, http.MethodGet, true, true, true) {
+			t.Fatalf("pending load %d rejected, including concurrent loads of the same URL", i+1)
+		}
 	}
-	if p.allowResponse(other, "text/html", false, true) || p.allowResponse(one, "text/html", true, true) ||
-		!p.allowResponse(two, "text/html", false, true) || !p.allowResponse(one, "text/html", false, true) ||
-		p.allowResponse(one, "text/html", false, true) {
-		t.Fatal("responses must match and consume their own child document grant")
+	if p.allowResponse(other, "text/html", false, true) || p.allowResponse(one, "text/html", true, true) {
+		t.Fatal("cannot use a child preview grant for another URL or a main frame")
+	}
+	for i, url := range []string{two, one, one} {
+		if !p.allowResponse(url, "text/html", false, true) {
+			t.Fatalf("response %d did not match its child document grant", i+1)
+		}
+	}
+	if p.allowResponse(one, "text/html", false, true) {
+		t.Fatal("responses consume their grants")
 	}
 	for _, tc := range []struct {
 		mime    string
@@ -73,6 +83,36 @@ func TestUserHTMLPreviewAllowsOnlyItsInitialDataResponse(t *testing.T) {
 	if p.allowResponse(atLimit, "text/html", false, true) {
 		t.Fatal("a workspace reset must clear pending preview responses")
 	}
+}
+
+func TestUserHTMLPreviewRecoversAfterCancelledLoadsInLongChats(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		p := make(artifactPreviewPermits)
+		url := func(i int) string {
+			return artifactPreviewPrefix + base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "<p>Artifact %d</p>", i))
+		}
+		// A long chat may mount far more than eight cards before any response.
+		for i := range 64 {
+			if !p.allowAction(url(i), http.MethodGet, true, true, true) {
+				t.Fatalf("card %d was rejected before pending capacity was reached", i+1)
+			}
+		}
+		if p.allowAction(url(0), http.MethodGet, true, true, true) {
+			t.Fatal("duplicate URLs must also count toward pending capacity")
+		}
+		// Synthetic time advances without wall-clock waiting. Cancelled loads
+		// leave no response; neither late responses nor capacity stay granted.
+		time.Sleep(11 * time.Second)
+		if p.allowResponse(url(0), "text/html", false, true) {
+			t.Fatal("a late response used an expired grant")
+		}
+		if !p.allowAction(url(64), http.MethodGet, true, true, true) ||
+			!p.allowResponse(url(64), "text/html", false, true) ||
+			p.allowResponse(url(1), "text/html", false, true) {
+			t.Fatal("cancelled cards prevented a fresh card or left an expired grant")
+		}
+	})
 }
 
 func TestUserStandaloneArtifactViewerGatesOldIOSAndAllowsAndroid(t *testing.T) {

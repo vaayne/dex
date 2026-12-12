@@ -113,6 +113,7 @@ function VersionCardBody({
                 variant="ghost"
                 className="size-11 sm:size-8"
                 aria-label="Artifact actions"
+                title="Artifact actions"
               />
             }
           >
@@ -127,7 +128,7 @@ function VersionCardBody({
   return (
     <section
       aria-label={`Artifact: ${version.name}`}
-      className="my-2 min-w-0 overflow-hidden rounded-lg border border-border bg-card text-sm"
+      className="my-2 min-w-0 overflow-hidden rounded-lg border border-border bg-card text-sm shadow-card"
     >
       {expand && entry ? (
         <HtmlArtifactFrame
