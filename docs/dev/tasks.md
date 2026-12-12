@@ -73,10 +73,15 @@ Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
 approved checks and Processes, or trusted Source event conditions. An event
 Monitor belongs to the responsible Session. It requires a linked Source
 object, event type, revision, and deadline. Required events share one target
-and checked revision. An existing matching observation can satisfy the
-condition. A trusted success on a new revision invalidates the old review and
-can satisfy the new revision in the same transaction. Source text remains in
-the Timeline. Stopping or expiring a Monitor does not satisfy a condition.
+and checked revision. An ordinary Source result satisfies only a matching
+condition on its own revision. Only a trusted, single-object current-head
+snapshot can move the target. It resets all required conditions on that
+object and retires stale acceptance or review. Exact evidence already
+observed on the new head can satisfy those conditions in the same transaction.
+A later completion on an old revision cannot move the target back. Conflicting
+heads at the same upstream time block acceptance until a newer snapshot.
+Monitor registration cannot select an older head. Source text remains in the
+Timeline. Stopping or expiring a Monitor does not satisfy a condition.
 
 A scoped reminder or check sends its saved prompt as bounded data in the
 Task decision. A Process with an exit wake needs one scoped decision; an

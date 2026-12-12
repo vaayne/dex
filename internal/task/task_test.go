@@ -587,7 +587,7 @@ func TestUserChangesReviewerWithoutDiscardingVerifiedHead(t *testing.T) {
 			source := event.New(conn, svc)
 			observe := func(head string, at int64) event.Receipt {
 				t.Helper()
-				r, err := source.Accept(ctx, event.Event{Namespace: ns, Type: kind, ReceiptKey: head, ChangeKey: head, OccurredAt: at,
+				r, err := source.Accept(ctx, event.Event{Namespace: ns, Type: kind, ReceiptKey: head, ChangeKey: head, OccurredAt: at, HeadObservedAt: at,
 					Objects: []event.Object{event.Object(object)}, Revision: head, ResolveWait: true, Content: "checks passed"})
 				if err != nil {
 					t.Fatal(err)

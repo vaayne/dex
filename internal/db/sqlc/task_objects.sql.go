@@ -52,33 +52,32 @@ func (q *Queries) AddTaskWait(ctx context.Context, arg AddTaskWaitParams) (int64
 }
 
 const advanceTaskWaitHead = `-- name: AdvanceTaskWaitHead :execrows
-UPDATE task_waits SET revision = ?1, resolved_by = NULL
-WHERE task_id = ?2 AND generation = ?3 AND namespace = ?4
-    AND object_type = ?5 AND object_key = ?6 AND event_type = ?7
-    AND revision <> '' AND revision <> ?1 AND closed_at IS NULL AND after_at < ?8
+UPDATE task_waits SET revision = CASE WHEN CAST(?1 AS INTEGER) = 0 THEN ?2 ELSE revision END, resolved_by = NULL
+WHERE task_id = ?3 AND generation = ?4 AND namespace = ?5
+    AND object_type = ?6 AND object_key = ?7 AND revision <> ''
+    AND ((CAST(?1 AS INTEGER) = 0 AND revision <> ?2) OR (CAST(?1 AS INTEGER) = 1 AND resolved_by IS NOT NULL))
+    AND (closed_at IS NULL OR after_at = -generation)
 `
 
 type AdvanceTaskWaitHeadParams struct {
+	Ambiguous  int64  `json:"ambiguous"`
 	Revision   string `json:"revision"`
 	TaskID     string `json:"task_id"`
 	Generation int64  `json:"generation"`
 	Namespace  string `json:"namespace"`
 	ObjectType string `json:"object_type"`
 	ObjectKey  string `json:"object_key"`
-	EventType  string `json:"event_type"`
-	AfterAt    int64  `json:"after_at"`
 }
 
 func (q *Queries) AdvanceTaskWaitHead(ctx context.Context, arg AdvanceTaskWaitHeadParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, advanceTaskWaitHead,
+		arg.Ambiguous,
 		arg.Revision,
 		arg.TaskID,
 		arg.Generation,
 		arg.Namespace,
 		arg.ObjectType,
 		arg.ObjectKey,
-		arg.EventType,
-		arg.AfterAt,
 	)
 	if err != nil {
 		return 0, err
@@ -221,44 +220,42 @@ func (q *Queries) HasTaskObject(ctx context.Context, arg HasTaskObjectParams) (i
 	return count, err
 }
 
-const latestTaskGate = `-- name: LatestTaskGate :one
-SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.task_gate FROM events e WHERE e.namespace = ?1 AND e.event_type = ?2 AND e.task_gate = 1
-AND EXISTS (SELECT 1 FROM json_each(e.objects) o WHERE o.value ->> 'type' = CAST(?3 AS TEXT)
-    AND o.value ->> 'key' = CAST(?4 AS TEXT))
-ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+const latestTaskHead = `-- name: LatestTaskHead :one
+SELECT e.id, e.revision, e.head_observed_at, CAST(EXISTS (
+    SELECT 1 FROM events peer
+    WHERE peer.namespace = e.namespace AND peer.task_gate = 1 AND peer.head_observed_at > 0 AND peer.head_observed_at = e.head_observed_at
+    AND peer.revision <> e.revision AND peer.objects -> 0 ->> 'type' = +CAST(?1 AS TEXT)
+    AND peer.objects -> 0 ->> 'key' = +CAST(?2 AS TEXT)
+) AS INTEGER) AS ambiguous
+FROM events e
+WHERE e.namespace = ?3 AND e.task_gate = 1 AND e.head_observed_at > 0
+AND e.objects -> 0 ->> 'type' = +CAST(?1 AS TEXT) AND e.objects -> 0 ->> 'key' = +CAST(?2 AS TEXT)
+ORDER BY e.head_observed_at DESC, e.rowid ASC LIMIT 1
 `
 
-type LatestTaskGateParams struct {
-	Namespace  string `json:"namespace"`
-	EventType  string `json:"event_type"`
+type LatestTaskHeadParams struct {
 	ObjectType string `json:"object_type"`
 	ObjectKey  string `json:"object_key"`
+	Namespace  string `json:"namespace"`
 }
 
-func (q *Queries) LatestTaskGate(ctx context.Context, arg LatestTaskGateParams) (Event, error) {
-	row := q.db.QueryRowContext(ctx, latestTaskGate,
-		arg.Namespace,
-		arg.EventType,
-		arg.ObjectType,
-		arg.ObjectKey,
-	)
-	var i Event
+type LatestTaskHeadRow struct {
+	ID             string `json:"id"`
+	Revision       string `json:"revision"`
+	HeadObservedAt int64  `json:"head_observed_at"`
+	Ambiguous      int64  `json:"ambiguous"`
+}
+
+// Distinct heads at the same upstream time are ambiguous, not ordered by delivery.
+// Unary + keeps the text cast affinity off the index comparison. Object keys are JSON strings.
+func (q *Queries) LatestTaskHead(ctx context.Context, arg LatestTaskHeadParams) (LatestTaskHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, latestTaskHead, arg.ObjectType, arg.ObjectKey, arg.Namespace)
+	var i LatestTaskHeadRow
 	err := row.Scan(
 		&i.ID,
-		&i.Namespace,
-		&i.ChangeKey,
-		&i.EventType,
-		&i.Objects,
 		&i.Revision,
-		&i.Content,
-		&i.SourceUrl,
-		&i.OccurredAt,
-		&i.ReceivedAt,
-		&i.TaskID,
-		&i.Disposition,
-		&i.AuthorLogin,
-		&i.AuthorAssociation,
-		&i.TaskGate,
+		&i.HeadObservedAt,
+		&i.Ambiguous,
 	)
 	return i, err
 }
@@ -465,6 +462,76 @@ UPDATE events SET task_gate = 1 WHERE id = ?1
 func (q *Queries) MarkTaskGateEvent(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, markTaskGateEvent, id)
 	return err
+}
+
+const observedTaskWaitEvidence = `-- name: ObservedTaskWaitEvidence :many
+SELECT DISTINCT e.id, e.event_type, e.occurred_at, e.received_at
+FROM task_waits w JOIN events e ON e.id = (
+    SELECT seen.id FROM events seen
+    WHERE seen.namespace = w.namespace AND seen.event_type = w.event_type AND seen.task_gate = 1
+    AND seen.revision = w.revision AND w.after_at < seen.occurred_at
+    AND (w.deadline_at IS NULL OR max(seen.occurred_at, seen.received_at) <= w.deadline_at)
+    AND EXISTS (SELECT 1 FROM json_each(seen.objects) o
+        WHERE o.value ->> 'type' = w.object_type AND o.value ->> 'key' = w.object_key)
+    ORDER BY seen.occurred_at DESC, seen.id DESC LIMIT 1
+)
+WHERE w.task_id = ?1 AND w.generation = ?2 AND w.namespace = ?3
+AND w.object_type = ?4 AND w.object_key = ?5 AND w.revision = ?6
+AND w.closed_at IS NULL AND w.resolved_by IS NULL AND (w.deadline_at IS NULL OR w.deadline_at >= CAST(?7 AS INTEGER))
+`
+
+type ObservedTaskWaitEvidenceParams struct {
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	Namespace  string `json:"namespace"`
+	ObjectType string `json:"object_type"`
+	ObjectKey  string `json:"object_key"`
+	Revision   string `json:"revision"`
+	Now        int64  `json:"now"`
+}
+
+type ObservedTaskWaitEvidenceRow struct {
+	ID         string `json:"id"`
+	EventType  string `json:"event_type"`
+	OccurredAt int64  `json:"occurred_at"`
+	ReceivedAt int64  `json:"received_at"`
+}
+
+// Find exact-revision evidence again when a wait is registered or its trusted head changes.
+func (q *Queries) ObservedTaskWaitEvidence(ctx context.Context, arg ObservedTaskWaitEvidenceParams) ([]ObservedTaskWaitEvidenceRow, error) {
+	rows, err := q.db.QueryContext(ctx, observedTaskWaitEvidence,
+		arg.TaskID,
+		arg.Generation,
+		arg.Namespace,
+		arg.ObjectType,
+		arg.ObjectKey,
+		arg.Revision,
+		arg.Now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ObservedTaskWaitEvidenceRow{}
+	for rows.Next() {
+		var i ObservedTaskWaitEvidenceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventType,
+			&i.OccurredAt,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resetTaskVerification = `-- name: ResetTaskVerification :one

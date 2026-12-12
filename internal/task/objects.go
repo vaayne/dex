@@ -143,6 +143,16 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 	// boundary admits existing observations without colliding with retained
 	// wait history when the Owner starts a new generation.
 	wait.AfterAt, wait.Alert = -t.Generation, true
+	head, err := latestTaskHead(ctx, l.q, wait.Namespace, wait.Object)
+	if err != nil {
+		return t, err
+	}
+	if head.Ambiguous != 0 {
+		return t, fmt.Errorf("%w: Source reports conflicting current revisions", ErrConflict)
+	}
+	if head.Revision != "" && head.Revision != wait.Revision {
+		return t, fmt.Errorf("%w: Source reports a different current revision", ErrConflict)
+	}
 	prior, err := l.q.FindEventMonitor(ctx, sqlc.FindEventMonitorParams{TaskID: t.ID, Generation: t.Generation,
 		Namespace: wait.Namespace, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type})
 	if err == nil {
@@ -168,30 +178,19 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 	if err := addWait(ctx, l.q, t.AssigneeBotID, t.ID, wait); err != nil {
 		return t, err
 	}
-	e, err := l.q.LatestTaskGate(ctx, sqlc.LatestTaskGateParams{Namespace: wait.Namespace, EventType: wait.Type,
-		ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	n, err := resolveObservedWaits(ctx, l.q, t, wait.Namespace, wait.Object, wait.Revision, now)
+	if err != nil {
 		return t, err
 	}
-	if e.ID != "" && e.Revision == wait.Revision {
-		n, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
-			EventID: sql.NullString{String: e.ID, Valid: true}, TaskID: t.ID, Namespace: wait.Namespace,
-			ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type,
-			OccurredAt: e.OccurredAt, ReceivedAt: e.ReceivedAt, EventRevision: e.Revision,
-		})
+	if len(n) > 0 {
+		t, err = l.verifiedMilestone(ctx, t, now)
 		if err != nil {
 			return t, err
 		}
-		if len(n) > 0 {
-			t, err = l.verifiedMilestone(ctx, t, now)
-			if err != nil {
-				return t, err
-			}
-			if err := l.RecordAssociation(ctx, System, t, "Required Source condition was already observed on this revision", now); err != nil {
-				return t, err
-			}
-			return l.q.GetTask(ctx, t.ID)
+		if err := l.RecordAssociation(ctx, System, t, "Required Source condition was already observed on this revision", now); err != nil {
+			return t, err
 		}
+		return l.q.GetTask(ctx, t.ID)
 	}
 	if err := l.q.ScheduleTaskWaitCheck(ctx, sqlc.ScheduleTaskWaitCheckParams{ID: t.ID, DeadlineAt: wait.Deadline}); err != nil {
 		return t, err
@@ -200,4 +199,31 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 		return t, err
 	}
 	return l.q.GetTask(ctx, t.ID)
+}
+
+func latestTaskHead(ctx context.Context, q *sqlc.Queries, namespace string, object Object) (sqlc.LatestTaskHeadRow, error) {
+	head, err := q.LatestTaskHead(ctx, sqlc.LatestTaskHeadParams{Namespace: namespace, ObjectType: object.Type, ObjectKey: object.Key})
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return head, err
+}
+
+func resolveObservedWaits(ctx context.Context, q *sqlc.Queries, t sqlc.Task, namespace string, object Object, revision string, now int64) ([]int64, error) {
+	evidence, err := q.ObservedTaskWaitEvidence(ctx, sqlc.ObservedTaskWaitEvidenceParams{TaskID: t.ID, Generation: t.Generation,
+		Namespace: namespace, ObjectType: object.Type, ObjectKey: object.Key, Revision: revision, Now: now})
+	if err != nil {
+		return nil, err
+	}
+	var alerts []int64
+	for _, e := range evidence {
+		waits, err := q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{EventID: sql.NullString{String: e.ID, Valid: true},
+			TaskID: t.ID, Namespace: namespace, ObjectType: object.Type, ObjectKey: object.Key, EventType: e.EventType,
+			OccurredAt: e.OccurredAt, ReceivedAt: max(now, e.ReceivedAt), EventRevision: revision})
+		if err != nil {
+			return nil, err
+		}
+		alerts = append(alerts, waits...)
+	}
+	return alerts, nil
 }

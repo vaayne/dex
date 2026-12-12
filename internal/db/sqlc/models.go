@@ -202,6 +202,7 @@ type Event struct {
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
 	TaskGate          int64          `json:"task_gate"`
+	HeadObservedAt    int64          `json:"head_observed_at"`
 }
 
 type EventHold struct {

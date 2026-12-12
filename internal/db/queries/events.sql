@@ -14,8 +14,8 @@ UPDATE event_receipts SET event_id = ? WHERE namespace = ? AND receipt_key = ?;
 
 -- name: StoreEvent :exec
 INSERT INTO events (id, namespace, change_key, event_type, objects, revision, content,
-  source_url, occurred_at, received_at, disposition, author_login, author_association)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unmatched', ?, ?);
+  source_url, occurred_at, received_at, disposition, author_login, author_association, head_observed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unmatched', ?, ?, ?);
 
 -- name: HoldEvent :exec
 INSERT INTO event_holds (event_id, held_at) VALUES (?, ?);

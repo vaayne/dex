@@ -30,6 +30,7 @@
     "poll": { "intervalSeconds": 60 },
     "objects": ["pull_request"],
     "events": {
+      "pull_request.head": { "may": ["resolveWait"] },
       "review.submitted": { "may": ["resolveWait"] },
       "check_suite.completed": { "may": [] }
     }
