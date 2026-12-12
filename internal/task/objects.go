@@ -2,8 +2,10 @@ package task
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
@@ -18,11 +20,11 @@ type Object struct {
 }
 
 // Wait matches one type of change on a linked object after a strict time boundary.
-// An empty revision accepts any revision. Alert sends Main a Task alert when the wait resolves.
+// An empty revision accepts any revision. Alert sends the responsible Session a decision when the wait resolves.
 type Wait struct {
 	Namespace, Type, Revision string
 	Object                    Object
-	AfterAt                   int64
+	AfterAt, Deadline         int64
 	Alert                     bool
 }
 
@@ -72,7 +74,7 @@ func addWait(ctx context.Context, q *sqlc.Queries, botID, taskID string, wait Wa
 	if wait.Alert {
 		alert = 1
 	}
-	n, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: botID, TaskID: taskID, Namespace: wait.Namespace, EventType: wait.Type, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, Revision: wait.Revision, AfterAt: wait.AfterAt, Alert: alert})
+	n, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: botID, TaskID: taskID, Namespace: wait.Namespace, EventType: wait.Type, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, Revision: wait.Revision, AfterAt: wait.AfterAt, Alert: alert, DeadlineAt: sql.NullInt64{Int64: wait.Deadline, Valid: wait.Deadline > 0}})
 	if err == nil && n == 0 {
 		return ErrObjectConflict
 	}
@@ -124,4 +126,55 @@ type Link struct {
 	Alert                   bool
 	// Name names the object in error messages, for example "PR 7 of repository 10".
 	Name string
+}
+
+// RegisterWait records a condition on an existing Source object. Only the
+// current delivery turn can register it. No command is run by this tool.
+func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t sqlc.Task, wait Wait, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, origin, t, ActionLinkObject); err != nil {
+		return t, err
+	}
+	if !eventKey(wait.Namespace) || !eventKey(wait.Type) || !validObject(wait.Object) || !eventKey(wait.Revision) ||
+		wait.Deadline <= now || wait.Deadline > now+(7*24*time.Hour).Milliseconds() {
+		return t, ErrInvalid
+	}
+	// Source times are strictly positive. A generation-specific negative
+	// boundary admits existing observations without colliding with retained
+	// wait history when the Owner starts a new generation.
+	wait.AfterAt, wait.Alert = -t.Generation, true
+	if err := addWait(ctx, l.q, t.AssigneeBotID, t.ID, wait); err != nil {
+		return t, err
+	}
+	e, err := l.q.LatestTaskGate(ctx, sqlc.LatestTaskGateParams{Namespace: wait.Namespace, EventType: wait.Type,
+		ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return t, err
+	}
+	if e.ID != "" && e.Revision == wait.Revision {
+		n, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
+			EventID: sql.NullString{String: e.ID, Valid: true}, TaskID: t.ID, Namespace: wait.Namespace,
+			ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type,
+			OccurredAt: externalTime(e.OccurredAt), EventRevision: e.Revision,
+		})
+		if err != nil {
+			return t, err
+		}
+		if len(n) > 0 {
+			t, err = l.verifiedMilestone(ctx, t, now)
+			if err != nil {
+				return t, err
+			}
+			if err := l.RecordAssociation(ctx, System, t, "Required Source condition was already observed on this revision", now); err != nil {
+				return t, err
+			}
+			return l.q.GetTask(ctx, t.ID)
+		}
+	}
+	if err := l.q.ScheduleTaskWaitCheck(ctx, sqlc.ScheduleTaskWaitCheckParams{ID: t.ID, DeadlineAt: wait.Deadline}); err != nil {
+		return t, err
+	}
+	if err := l.RecordAssociation(ctx, actor, t, "Waiting for "+wait.Type+" on "+wait.Revision, now); err != nil {
+		return t, err
+	}
+	return l.q.GetTask(ctx, t.ID)
 }

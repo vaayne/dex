@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func openTools(t *testing.T) (*Service, *sql.DB) {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer) VALUES
-		('user', 1, 'x', 'done', 1, 'message', 'web', 'user'),
+		('user', 1, 'x', 'pending', 1, 'message', 'web', 'user'),
 		('result', 1, 'x', 'done', 1, 'session_result', 'task', 'sub_session'),
 		('alert', 1, 'x', 'done', 1, 'session_result', 'web', 'plugin'),
 		('wake', 1, 'x', 'done', 1, 'task_wake', 'web', 'plugin'),
@@ -63,8 +64,8 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	main := func(source, key string) engine.TaskContext { return toolCall("assignee", 1, source, key) }
-	task, err := s.New(ctx, main("user", "create"), TaskNewArgs{Title: "Ship login", Status: tasksvc.StatusBacklog})
-	if err != nil || task.Key != "T-1" || task.Status != tasksvc.StatusBacklog {
+	task, err := s.New(ctx, main("user", "create"), TaskNewArgs{Title: "Ship login", Status: tasksvc.StatusInProgress})
+	if err != nil || task.Key != "T-1" || task.Status != tasksvc.StatusInProgress {
 		t.Fatalf("create: %+v, %v", task, err)
 	}
 	row, err := sqlc.New(conn).GetTask(ctx, task.ID)
@@ -77,12 +78,26 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unlinked child read: %v", err)
 	}
-	if info, err := s.Update(ctx, main("user", "link-child"), TaskUpdateArgs{ID: task.Key, Session: "4", Primary: true}); err != nil || info.Session == nil || info.Session.BotID != "other" {
+	delivery := func(key string) engine.TaskContext {
+		return scopedToolCall(t.Context(), t, conn, row, tasksvc.RoleDelivery, key)
+	}
+	if _, err := s.Update(ctx, main("user", "link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("Main cannot bind a historical child: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET parent_id = ? WHERE id = 4`, row.ResponsibleSessionID.Int64); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4", Primary: true}); err != nil || info.Session == nil || info.Session.BotID != "other" {
 		t.Fatalf("link cross-Bot child: %+v, %v", info, err)
 	}
-	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || info.Key != task.Key {
-		t.Fatalf("linked child read: %+v, %v", info, err)
+	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("link alone granted a child read: %v", err)
 	}
+	bindToolWorker(t, conn, row, 4, "child-user")
+	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || info.Key != task.Key {
+		t.Fatalf("scoped child read: %+v, %v", info, err)
+	}
+
 	for _, tc := range []struct {
 		name string
 		want error
@@ -129,42 +144,33 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		})
 	}
 	for _, kind := range []string{"status", "assign", "review", "execution", "external", "tombstone"} {
-		if _, err := s.Post(ctx, main("user", kind), TaskPostArgs{ID: task.Key, Kind: kind, Content: "No"}); !errors.Is(err, tasksvc.ErrInvalid) {
+		if _, err := s.Post(ctx, delivery(kind), TaskPostArgs{ID: task.Key, Kind: kind, Content: "No"}); !errors.Is(err, tasksvc.ErrInvalid) {
 			t.Errorf("post %s: %v", kind, err)
 		}
 	}
-	if info, err := s.Update(ctx, main("wake", "start"), TaskUpdateArgs{ID: task.Key, Status: "in_progress", Title: "Ship login now"}); err != nil || info.Status != "in_progress" || info.Title != "Ship login now" {
-		t.Fatalf("start from wake: %+v, %v", info, err)
-	}
-	entry, err := s.Post(ctx, main("result", "post"), TaskPostArgs{ID: task.Key, Kind: "artifact", Tag: "handoff", Content: "Child finished"})
+	entry, err := s.Post(ctx, delivery("post"), TaskPostArgs{ID: task.Key, Kind: "artifact", Tag: "handoff", Content: "Child finished"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if replay, err := s.Post(ctx, main("result", "post"), TaskPostArgs{ID: task.Key, Content: "Retry"}); err != nil || replay != entry {
+	if replay, err := s.Post(ctx, delivery("post"), TaskPostArgs{ID: task.Key, Content: "Retry"}); err != nil || replay != entry {
 		t.Fatalf("replay: %+v, %v; want %+v", replay, err, entry)
 	}
-	if err := pluginLink(ctx, s, main("result", "link-result"), task.Key, link); err != nil {
+	if err := pluginLink(ctx, s, delivery("link-result"), task.Key, link); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List(ctx, child, TaskListArgs{Status: "in_progress"})
 	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked || list[0].Session == nil || list[0].Session.ID != "4" {
 		t.Fatalf("child list: %+v, %v", list, err)
 	}
-	if _, err := s.Post(ctx, main("wake", "post-wake"), TaskPostArgs{ID: task.Key, Content: "Checked from wake"}); err != nil {
+	if _, err := s.Post(ctx, delivery("post-wake"), TaskPostArgs{ID: task.Key, Content: "Checked from wake"}); err != nil {
 		t.Fatalf("post from wake: %v", err)
 	}
 	got, err := s.Read(ctx, main("wake", "read"), TaskReadArgs{ID: task.Key, Tags: []string{"handoff"}})
 	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" {
 		t.Fatalf("filtered detail or replay: %+v, %v", got, err)
 	}
-	if done, err := s.Update(ctx, main("wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); err != nil || done.Status != "done" {
-		t.Fatalf("finish from wake: %+v, %v", done, err)
-	}
-	if _, err := s.Update(ctx, main("user", "reopen"), TaskUpdateArgs{ID: task.Key, Status: "in_progress"}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("reopen as Bot: %v", err)
-	}
-	if list, err := s.List(ctx, main("user", "open"), TaskListArgs{}); err != nil || len(list) != 0 {
-		t.Fatalf("default list includes a closed Task: %+v, %v", list, err)
+	if _, err := s.Update(ctx, main("wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("unscoped wake completed the Task: %v", err)
 	}
 }
 
@@ -172,13 +178,15 @@ func TestUserTaskReadPaginatesWithoutChangingSharedState(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	call := toolCall("assignee", 1, "user", "read")
-	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: "Task", Note: "Owner <plain>"})
+	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: "Task", Note: "Owner <plain>", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
+	noteNum := 0
 	post := func(tag, content string) int64 {
 		t.Helper()
-		e, err := s.tasks.PostEntry(ctx, tasksvc.Bot("assignee"), tasksvc.OriginUser, task.ID, tasksvc.PostEntryParams{Tag: tag, Content: content}, nil)
+		e, err := s.Post(ctx, scopedToolCall(ctx, t, conn, task, tasksvc.RoleDelivery, "note-"+strconv.Itoa(noteNum)), TaskPostArgs{ID: task.ID, Tag: tag, Content: content})
+		noteNum++
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,16 +260,18 @@ func TestUserTaskReadKeepsExternalTextOutOfModelContext(t *testing.T) {
 	if err != nil || strings.Contains(string(encoded), externalText) || strings.Contains(string(encoded), `"content"`) || !strings.Contains(string(encoded), `"authorClass":"SOURCE"`) {
 		t.Fatalf("unexpected Source Task output: %s, %v", encoded, err)
 	}
-	if renamed, err := s.Update(ctx, call, TaskUpdateArgs{ID: detail.Key, Title: "Triage the item"}); err != nil || renamed.Title != "Triage the item" {
+	started, err := s.tasks.UpdateTask(ctx, detail.Key, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed, err := s.Update(ctx, scopedToolCall(t.Context(), t, conn, started.Task, tasksvc.RoleDelivery, "rename-source"), TaskUpdateArgs{ID: detail.Key, Title: "Triage the item"}); err != nil || renamed.Title != "Triage the item" {
 		t.Fatalf("rename Source Task: %+v, %v", renamed, err)
 	}
 }
 
-func TestUserTaskReviewerWakesAssigneeAndRejectsStaleApproval(t *testing.T) {
+func TestUserTaskReviewReplayDoesNotStartASecondDelivery(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
-	var wakes []int64
-	s.ConfigureTasks(tasksvc.New(conn, func(id int64) { wakes = append(wakes, id) }))
 	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: "assignee", Title: "Review me", Status: "in_progress", ReviewerKind: "bot", ReviewerID: "reviewer",
 	})
@@ -269,61 +279,70 @@ func TestUserTaskReviewerWakesAssigneeAndRejectsStaleApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := tasksvc.FormatKey(task.Number)
-	assignee := toolCall("assignee", 1, "user", "submit")
-	reviewer := toolCall("reviewer", 2, "reviewer-wake", "review")
-	if _, err := s.Update(ctx, assignee, TaskUpdateArgs{ID: key, Status: "done"}); !errors.Is(err, tasksvc.ErrInvalid) {
+	assignee := scopedToolCall(t.Context(), t, conn, task, tasksvc.RoleDelivery, "review-evidence")
+	e, err := s.Post(ctx, assignee, TaskPostArgs{ID: key, Content: "Checked the test report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := sqlc.New(conn).GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assignee.Key += "/submit"
+	a := TaskUpdateArgs{ID: key, Status: "done", ExpectedRevision: row.Revision, Result: "Verified", Evidence: []int64{e.Seq}}
+	if _, err := s.Update(ctx, assignee, a); !errors.Is(err, tasksvc.ErrInvalid) {
 		t.Fatalf("completed without its Reviewer: %v", err)
 	}
-	submitted, err := s.Update(ctx, assignee, TaskUpdateArgs{ID: key, Status: "in_review"})
-	if err != nil || submitted.ReviewSeq == 0 || !slices.Equal(wakes, []int64{2}) {
-		t.Fatalf("submit: %+v, %v, wakes=%v", submitted, err, wakes)
+	a.Status = "in_review"
+	submitted, err := s.Update(ctx, assignee, a)
+	if err != nil || submitted.ReviewSeq == 0 {
+		t.Fatalf("submit: %+v, %v", submitted, err)
 	}
+	reviewer := scopedToolCall(t.Context(), t, conn, task, tasksvc.RoleReview, "review")
 	if list, err := s.List(ctx, reviewer, TaskListArgs{Status: "in_review"}); err != nil || len(list) != 1 || list[0].Key != key {
-		t.Fatalf("reviewer list: %+v, %v", list, err)
+		t.Fatalf("review list: %+v, %v", list, err)
 	}
-	if items, err := s.MyWorkload(ctx, reviewer, struct{}{}); err != nil || len(items) != 1 || items[0].Key != key ||
-		!items[0].InReview || items[0].PendingAction != "review" || items[0].ReviewSeq != submitted.ReviewSeq {
-		t.Fatalf("reviewer's workload: %+v, %v", items, err)
-	}
-	if d, err := s.Read(ctx, reviewer, TaskReadArgs{ID: key}); err != nil || d.ReviewSeq != submitted.ReviewSeq {
-		t.Fatalf("reviewer read: %+v, %v", d, err)
-	}
-	approve := TaskReviewArgs{ID: key, Decision: "approve", ReviewSeq: submitted.ReviewSeq}
-	for _, tc := range []struct {
-		caller engine.TaskContext
-		args   TaskReviewArgs
-		want   error
-	}{
-		{assignee, approve, ErrInvalid}, // The submit key cannot be replayed as a review.
-		{toolCall("assignee", 1, "user", "self-review"), approve, tasksvc.ErrForbidden},
-		{toolCall("reviewer", 6, "reviewer-session-user", "session-review"), approve, tasksvc.ErrForbidden},
-		{reviewer, TaskReviewArgs{ID: key, Decision: "approve", ReviewSeq: submitted.ReviewSeq - 1}, tasksvc.ErrConflict},
-		{reviewer, TaskReviewArgs{ID: key, Decision: "request_changes", Note: "  "}, tasksvc.ErrInvalid},
-	} {
-		if _, err := s.Review(ctx, tc.caller, tc.args); !errors.Is(err, tc.want) {
-			t.Errorf("review from %s with %+v: %v, want %v", tc.caller.SourceRequestID, tc.args, err, tc.want)
-		}
-	}
-	request := TaskReviewArgs{ID: key, Decision: "request_changes", Note: "Add a test"}
+	request := TaskReviewArgs{ID: key, Decision: "request_changes", ReviewSeq: submitted.ReviewSeq, Note: "Add a test"}
 	changed, err := s.Review(ctx, reviewer, request)
-	if err != nil || changed.Status != "in_progress" || !slices.Equal(wakes, []int64{2, 1}) {
-		t.Fatalf("request changes: %+v, %v, wakes=%v", changed, err, wakes)
+	if err != nil || changed.Status != "in_progress" || changed.ResponsibleSessionID == submitted.ResponsibleSessionID {
+		t.Fatalf("request changes: %+v, %v", changed, err)
 	}
-	if replay, err := s.Review(ctx, reviewer, request); err != nil || !reflect.DeepEqual(replay, changed) || len(wakes) != 2 {
-		t.Fatalf("review replay: %+v, %v, wakes=%v", replay, err, wakes)
+	if replay, err := s.Review(ctx, reviewer, request); err != nil || !reflect.DeepEqual(replay, changed) {
+		t.Fatalf("review replay must return the same delivery: %+v, %v", replay, err)
 	}
-	assignee.Key += "/resubmit"
-	resubmitted, err := s.Update(ctx, assignee, TaskUpdateArgs{ID: key, Status: "in_review"})
-	if err != nil || resubmitted.ReviewSeq <= submitted.ReviewSeq {
-		t.Fatalf("resubmit: %+v, %v", resubmitted, err)
+	var deliveries int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE scope_task_id = ? AND scope_role = 'delivery'`, task.ID).Scan(&deliveries); err != nil || deliveries != 2 {
+		t.Fatalf("replay created another delivery: %d, %v", deliveries, err)
 	}
-	reviewer = toolCall("reviewer", 2, "reviewer-user", "approve")
-	if _, err := s.Review(ctx, reviewer, approve); !errors.Is(err, tasksvc.ErrConflict) {
-		t.Fatalf("stale approval: %v", err)
+}
+
+func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.Task, role, key string) engine.TaskContext {
+	t.Helper()
+	var id int64
+	var bot, receipt string
+	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM sessions c JOIN submissions s ON s.session_id = c.id
+	WHERE c.scope_task_id = ? AND c.scope_role = ? AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, role, task.Generation).Scan(&id, &bot, &receipt)
+	if err != nil {
+		t.Fatal(err)
 	}
-	approve.ReviewSeq = resubmitted.ReviewSeq
-	if approved, err := s.Review(ctx, reviewer, approve); err != nil || approved.Status != "done" {
-		t.Fatalf("approve: %+v, %v", approved, err)
+	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET execution_id = ? WHERE id = ?`, id, id); err != nil {
+		t.Fatal(err)
+	}
+	return toolCall(bot, id, receipt, key)
+}
+
+func bindToolWorker(t *testing.T, conn *sql.DB, task sqlc.Task, sessionID int64, submissionID string) {
+	t.Helper()
+	ctx := t.Context()
+	q := sqlc.New(conn)
+	if err := tasksvc.ScopeSession(ctx, q, sessionID, task, tasksvc.RoleWorker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'pending' WHERE id = ?`, submissionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasksvc.BindInput(ctx, q, submissionID); err != nil {
+		t.Fatal(err)
 	}
 }
 

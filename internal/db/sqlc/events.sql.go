@@ -49,7 +49,7 @@ func (q *Queries) DecideEventHold(ctx context.Context, arg DecideEventHoldParams
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association FROM events WHERE id = ?
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, task_gate FROM events WHERE id = ?
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id string) (Event, error) {
@@ -70,12 +70,13 @@ func (q *Queries) GetEvent(ctx context.Context, id string) (Event, error) {
 		&i.Disposition,
 		&i.AuthorLogin,
 		&i.AuthorAssociation,
+		&i.TaskGate,
 	)
 	return i, err
 }
 
 const getEventByChange = `-- name: GetEventByChange :one
-SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association FROM events WHERE namespace = ? AND change_key = ?
+SELECT id, namespace, change_key, event_type, objects, revision, content, source_url, occurred_at, received_at, task_id, disposition, author_login, author_association, task_gate FROM events WHERE namespace = ? AND change_key = ?
 `
 
 type GetEventByChangeParams struct {
@@ -101,12 +102,13 @@ func (q *Queries) GetEventByChange(ctx context.Context, arg GetEventByChangePara
 		&i.Disposition,
 		&i.AuthorLogin,
 		&i.AuthorAssociation,
+		&i.TaskGate,
 	)
 	return i, err
 }
 
 const getEventByReceipt = `-- name: GetEventByReceipt :one
-SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association FROM events e JOIN event_receipts r ON r.event_id = e.id
+SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.task_gate FROM events e JOIN event_receipts r ON r.event_id = e.id
 WHERE r.namespace = ? AND r.receipt_key = ?
 `
 
@@ -133,6 +135,7 @@ func (q *Queries) GetEventByReceipt(ctx context.Context, arg GetEventByReceiptPa
 		&i.Disposition,
 		&i.AuthorLogin,
 		&i.AuthorAssociation,
+		&i.TaskGate,
 	)
 	return i, err
 }

@@ -53,6 +53,7 @@ VALUES (
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
+            AND c.scope_role = ''
             AND c.forked_from IS NULL
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message')
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
@@ -208,7 +209,7 @@ LEFT JOIN submissions e ON e.id = (
 )
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
-    AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR EXISTS (
+    AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR c.scope_role <> '' OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
     ))
 GROUP BY c.id

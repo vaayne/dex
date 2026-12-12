@@ -26,7 +26,6 @@ import {
 import {
   addTaskDependency,
   createTaskEntry,
-  getMainSession,
   removeTaskDependency,
   reviewTask,
   sendMessage,
@@ -69,7 +68,7 @@ import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
 import { invalidateTasks } from "../lib/change-stream";
-import { handoffLabel, isClosed, nextStatuses, statusLabel } from "../lib/tasks";
+import { workLabel, isClosed, nextStatuses, statusLabel } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
 import { newId } from "../lib/utils";
 
@@ -398,9 +397,9 @@ function TaskPropertyStrip({
           <span className="font-medium">{reviewerLabel}</span>
         </button>
 
-        {task.handoff ? (
+        {task.workState ? (
           <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-            {handoffLabel[task.handoff]}
+            {workLabel[task.workState]}
           </span>
         ) : null}
 
@@ -410,6 +409,36 @@ function TaskPropertyStrip({
           </span>
         ) : null}
 
+        {task.responsibleSessionId ? (
+          <Link
+            to="/b/$botId/s/$sessionId"
+            params={{ botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }}
+            className={pillClass}
+          >
+            Delivery session
+          </Link>
+        ) : null}
+        {!isClosed(task.status) &&
+        (task.workState === "needs_attention" || task.stopped || task.responsibleSessionId) ? (
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={pending}
+            onClick={() =>
+              onPatch({
+                deliveryAction:
+                  task.stopped || (task.attentionReason && task.attentionReason !== "delayed")
+                    ? "resume"
+                    : "stop",
+              })
+            }
+          >
+            {task.stopped || (task.attentionReason && task.attentionReason !== "delayed")
+              ? "Resume delivery"
+              : "Stop delivery"}
+          </Button>
+        ) : null}
+
         <span
           className="ml-auto text-xs text-muted-foreground"
           title={`Created ${new Date(task.createdAt).toLocaleString()} · Updated ${new Date(task.updatedAt).toLocaleString()}`}
@@ -417,6 +446,45 @@ function TaskPropertyStrip({
           Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
         </span>
       </div>
+
+      {task.goal ||
+      task.acceptanceCriteria ||
+      task.acceptanceResult ||
+      task.attentionReason ||
+      task.nextCheckAt ? (
+        <dl className="space-y-2 border-t border-border/70 pt-2 text-sm">
+          {task.goal ? (
+            <div>
+              <dt className="text-muted-foreground">Goal</dt>
+              <dd className="whitespace-pre-wrap break-words">{task.goal}</dd>
+            </div>
+          ) : null}
+          {task.acceptanceCriteria ? (
+            <div>
+              <dt className="text-muted-foreground">Acceptance criteria</dt>
+              <dd className="whitespace-pre-wrap break-words">{task.acceptanceCriteria}</dd>
+            </div>
+          ) : null}
+          {task.acceptanceResult ? (
+            <div>
+              <dt className="text-muted-foreground">Result</dt>
+              <dd className="whitespace-pre-wrap break-words">{task.acceptanceResult}</dd>
+            </div>
+          ) : null}
+          {task.attentionReason ? (
+            <div>
+              <dt className="text-muted-foreground">Attention</dt>
+              <dd>{task.attentionReason.replaceAll("_", " ")}</dd>
+            </div>
+          ) : null}
+          {task.nextCheckAt ? (
+            <div>
+              <dt className="text-muted-foreground">Next check</dt>
+              <dd>{new Date(task.nextCheckAt).toLocaleString()}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
 
       {canSplit || hasParent ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2">
@@ -909,6 +977,11 @@ function RelatedLinkItem({ link, open }: { link: TaskLink; open: boolean }) {
                   {label} {wait.event}
                 </span>
                 <span>{wait.revision ? <code>{wait.revision}</code> : "Any revision"}</span>
+                {wait.deadlineAt && !wait.resolved && !wait.closed ? (
+                  <span title={new Date(wait.deadlineAt).toLocaleString()}>
+                    · Deadline {formatDistanceToNow(wait.deadlineAt, { addSuffix: true })}
+                  </span>
+                ) : null}
               </li>
             );
           })}
@@ -1091,10 +1164,10 @@ function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, 
 
 function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeName: string }) {
   const [text, setText] = useState("");
-  const [sentNotice, setSentNotice] = useState<string | null>(null);
-  const pending = useRef<{ id: string; text: string; botId: string } | null>(null);
+  const [sentNotice, setSentNotice] = useState<{ botId: string; sessionId: number } | null>(null);
+  const pending = useRef<{ id: string; text: string; sessionId: number } | null>(null);
   const client = useQueryClient();
-  const open = !isClosed(task.status);
+  const open = task.status === "in_progress" && !task.stopped && Boolean(task.responsibleSessionId);
 
   const appendNote = useMutation({
     mutationFn: () =>
@@ -1111,23 +1184,28 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
       const message = text.trim();
       const botId = task.assigneeBotId;
 
-      const id =
-        pending.current?.text === message && pending.current.botId === botId ? pending.current.id : newId();
+      const sessionId = task.responsibleSessionId;
 
-      pending.current = { id, text: message, botId };
-      const main = await getMainSession({ path: { botId }, throwOnError: true });
+      if (!sessionId || !open) throw new Error("This task has no active delivery session.");
+
+      const id =
+        pending.current?.text === message && pending.current.sessionId === sessionId
+          ? pending.current.id
+          : newId();
+
+      pending.current = { id, text: message, sessionId };
       await sendMessage({
-        path: { botId, sessionId: main.data.id },
+        path: { botId, sessionId },
         body: { id, text: message, taskId: task.id },
         throwOnError: true,
       });
 
-      return botId;
+      return { botId, sessionId };
     },
-    onSuccess: async (botId) => {
+    onSuccess: async (route) => {
       pending.current = null;
       setText("");
-      setSentNotice(botId);
+      setSentNotice(route);
       await invalidateTasks(client);
     },
   });
@@ -1195,11 +1273,11 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>Sent to {assigneeName}.</span>
           <Link
-            to="/b/$botId"
-            params={{ botId: sentNotice }}
+            to="/b/$botId/s/$sessionId"
+            params={{ botId: sentNotice.botId, sessionId: String(sentNotice.sessionId) }}
             className="inline-flex items-center gap-1 text-foreground hover:underline"
           >
-            Open Main
+            Open delivery session
             <ExternalLink className="size-3" />
           </Link>
         </p>

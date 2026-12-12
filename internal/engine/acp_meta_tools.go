@@ -68,7 +68,7 @@ func (a acpMetaTools) checkGate(ctx context.Context, source TaskContext, name st
 	if err != nil {
 		return err
 	}
-	block, err := a.gate(ctx, GateCall{Tool: name, Arguments: args, Digest: digest, Nested: nested, botID: source.BotID,
+	block, err := a.gate(ctx, GateCall{Tool: name, Arguments: args, Digest: digest, Nested: nested, botID: source.BotID, executionID: source.ConversationID,
 		context: func(context.Context) (TaskContext, error) { return source, nil }})
 	if err != nil {
 		return err

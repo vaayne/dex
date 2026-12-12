@@ -18,6 +18,13 @@ const toolGateFailed = "Dex could not check the tool policies for this call. Not
 func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Service) engine.ToolGate {
 	return func(ctx context.Context, call engine.GateCall) (string, error) {
 		var caller engine.TaskContext
+		scope, reason, err := sessions().CheckTaskTool(ctx, call)
+		if err != nil {
+			return gateFailure(ctx, call, err)
+		}
+		if reason != "" {
+			return reason, nil
+		}
 		if call.Tool == "notify_user" {
 			var err error
 			caller, err = call.Context(ctx)
@@ -36,6 +43,9 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 		if err != nil {
 			return gateFailure(ctx, call, err)
 		}
+		if scope != nil && decision.Decision == pluginhost.Allow {
+			decision.Decision = pluginhost.Ask
+		}
 		switch decision.Decision {
 		case pluginhost.Allow:
 		case pluginhost.Ask:
@@ -51,7 +61,7 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 					return gateFailure(ctx, call, err)
 				}
 			}
-			approval := session.ToolApproval{Tool: call.Tool, Digest: call.Digest, Reason: decision.Reason, Arguments: "(hidden)"}
+			approval := session.ToolApproval{Tool: call.Tool, Digest: call.Digest, Reason: decision.Reason, Arguments: "(hidden)", Scope: scope}
 			if b := decision.Binding; b != nil {
 				approval.Plugin = &session.ToolPlugin{Name: b.Plugin, Digest: b.Digest, Generation: b.Generation, SourceID: b.SourceID, SourceGeneration: b.SourceGeneration}
 			}

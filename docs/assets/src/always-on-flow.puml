@@ -18,14 +18,14 @@ title dex: User and System Turns
 top to bottom direction
 
 rectangle "User inputs\nWeb / Telegram / Feishu / Lark / WeChat" as user_in
-rectangle "Internal producers\nChild results, Process and Task wakes" as sys_in
+rectangle "Internal producers\nDirect-parent results, Process facts and scoped Task decisions" as sys_in
 rectangle "Automation scheduler" as auto
 database "monitors\nPrompt or script; bounded runs and lifetime" as monitors
 rectangle "Scheduler\nCheck target and claim due work" as sched
 
 database "Inbox intake (submissions)\nDurable receipts and deduplication" as queue
 
-package "Native PiG session run (QueueAll boundary batching)" as run {
+package "Native PiG session run (one receipt for scoped Task turns)" as run {
   rectangle "User Turn\nAt least one user input in the answer\nLast user input selects the route" as user_turn
   rectangle "System Turn\nNo user input in the batch\nNo automatic channel reply" as sys_turn
 }
@@ -51,7 +51,8 @@ tools --> monitors : monitor_create (bounded)
 auto --> outbox : Eligible Automation alerts
 outbox --> dispatch : Deliver one platform message
 note right of sys_turn
-  Processes with wake="none" send no wake-up.
+  For an untracked Process, wake="none" sends no wake-up.
+  A scoped terminal fact goes to one decision handler.
   Silent System Turns emit 0 channel messages.
 end note
 @enduml

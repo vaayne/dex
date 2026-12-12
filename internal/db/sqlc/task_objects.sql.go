@@ -11,24 +11,25 @@ import (
 )
 
 const addTaskWait = `-- name: AddTaskWait :execrows
-INSERT INTO task_waits (task_id, namespace, object_type, object_key, event_type, revision, after_at, alert)
-SELECT t.id, o.namespace, o.object_type, o.object_key, ?1, ?2, ?3, ?4
+INSERT INTO task_waits (task_id, namespace, object_type, object_key, event_type, revision, after_at, alert, generation, deadline_at)
+SELECT t.id, o.namespace, o.object_type, o.object_key, ?1, ?2, ?3, ?4, t.generation, ?5
 FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ?5 AND t.assignee_bot_id = ?6 AND t.status NOT IN ('done', 'cancelled')
-AND o.namespace = ?7 AND o.object_type = ?8 AND o.object_key = ?9
-ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, after_at) DO UPDATE SET after_at = excluded.after_at, alert = excluded.alert
+WHERE t.id = ?6 AND t.assignee_bot_id = ?7 AND t.status NOT IN ('done', 'cancelled') AND t.stopped = 0
+AND o.namespace = ?8 AND o.object_type = ?9 AND o.object_key = ?10
+ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, after_at) DO UPDATE SET alert = excluded.alert, deadline_at = excluded.deadline_at WHERE task_waits.generation = excluded.generation AND task_waits.closed_at IS NULL
 `
 
 type AddTaskWaitParams struct {
-	EventType  string `json:"event_type"`
-	Revision   string `json:"revision"`
-	AfterAt    int64  `json:"after_at"`
-	Alert      int64  `json:"alert"`
-	TaskID     string `json:"task_id"`
-	BotID      string `json:"bot_id"`
-	Namespace  string `json:"namespace"`
-	ObjectType string `json:"object_type"`
-	ObjectKey  string `json:"object_key"`
+	EventType  string        `json:"event_type"`
+	Revision   string        `json:"revision"`
+	AfterAt    int64         `json:"after_at"`
+	Alert      int64         `json:"alert"`
+	DeadlineAt sql.NullInt64 `json:"deadline_at"`
+	TaskID     string        `json:"task_id"`
+	BotID      string        `json:"bot_id"`
+	Namespace  string        `json:"namespace"`
+	ObjectType string        `json:"object_type"`
+	ObjectKey  string        `json:"object_key"`
 }
 
 func (q *Queries) AddTaskWait(ctx context.Context, arg AddTaskWaitParams) (int64, error) {
@@ -37,6 +38,7 @@ func (q *Queries) AddTaskWait(ctx context.Context, arg AddTaskWaitParams) (int64
 		arg.Revision,
 		arg.AfterAt,
 		arg.Alert,
+		arg.DeadlineAt,
 		arg.TaskID,
 		arg.BotID,
 		arg.Namespace,
@@ -49,8 +51,43 @@ func (q *Queries) AddTaskWait(ctx context.Context, arg AddTaskWaitParams) (int64
 	return result.RowsAffected()
 }
 
+const advanceTaskWaitHead = `-- name: AdvanceTaskWaitHead :execrows
+UPDATE task_waits SET revision = ?1, resolved_by = NULL
+WHERE task_id = ?2 AND generation = ?3 AND namespace = ?4
+    AND object_type = ?5 AND object_key = ?6 AND event_type = ?7
+    AND revision <> '' AND revision <> ?1 AND closed_at IS NULL AND after_at < ?8
+`
+
+type AdvanceTaskWaitHeadParams struct {
+	Revision   string `json:"revision"`
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	Namespace  string `json:"namespace"`
+	ObjectType string `json:"object_type"`
+	ObjectKey  string `json:"object_key"`
+	EventType  string `json:"event_type"`
+	AfterAt    int64  `json:"after_at"`
+}
+
+func (q *Queries) AdvanceTaskWaitHead(ctx context.Context, arg AdvanceTaskWaitHeadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, advanceTaskWaitHead,
+		arg.Revision,
+		arg.TaskID,
+		arg.Generation,
+		arg.Namespace,
+		arg.ObjectType,
+		arg.ObjectKey,
+		arg.EventType,
+		arg.AfterAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const findTaskByObject = `-- name: FindTaskByObject :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.goal, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
 WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ?
 `
 
@@ -80,6 +117,18 @@ func (q *Queries) FindTaskByObject(ctx context.Context, arg FindTaskByObjectPara
 		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
+		&i.ResponsibleSessionID,
+		&i.Generation,
+		&i.Stopped,
+		&i.Goal,
+		&i.AcceptanceCriteria,
+		&i.OwnerGrantRef,
+		&i.LastMilestoneAt,
+		&i.NextCheckAt,
+		&i.AttentionReason,
+		&i.CheckedRevision,
+		&i.AcceptanceResult,
+		&i.NoticeID,
 	)
 	return i, err
 }
@@ -99,6 +148,48 @@ func (q *Queries) HasTaskObject(ctx context.Context, arg HasTaskObjectParams) (i
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const latestTaskGate = `-- name: LatestTaskGate :one
+SELECT e.id, e.namespace, e.change_key, e.event_type, e.objects, e.revision, e.content, e.source_url, e.occurred_at, e.received_at, e.task_id, e.disposition, e.author_login, e.author_association, e.task_gate FROM events e WHERE e.namespace = ?1 AND e.event_type = ?2 AND e.task_gate = 1
+AND EXISTS (SELECT 1 FROM json_each(e.objects) o WHERE o.value ->> 'type' = CAST(?3 AS TEXT)
+    AND o.value ->> 'key' = CAST(?4 AS TEXT))
+ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+`
+
+type LatestTaskGateParams struct {
+	Namespace  string `json:"namespace"`
+	EventType  string `json:"event_type"`
+	ObjectType string `json:"object_type"`
+	ObjectKey  string `json:"object_key"`
+}
+
+func (q *Queries) LatestTaskGate(ctx context.Context, arg LatestTaskGateParams) (Event, error) {
+	row := q.db.QueryRowContext(ctx, latestTaskGate,
+		arg.Namespace,
+		arg.EventType,
+		arg.ObjectType,
+		arg.ObjectKey,
+	)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Namespace,
+		&i.ChangeKey,
+		&i.EventType,
+		&i.Objects,
+		&i.Revision,
+		&i.Content,
+		&i.SourceUrl,
+		&i.OccurredAt,
+		&i.ReceivedAt,
+		&i.TaskID,
+		&i.Disposition,
+		&i.AuthorLogin,
+		&i.AuthorAssociation,
+		&i.TaskGate,
+	)
+	return i, err
 }
 
 const linkTaskObject = `-- name: LinkTaskObject :execrows
@@ -164,7 +255,7 @@ func (q *Queries) ListTaskObjects(ctx context.Context, taskID string) ([]TaskObj
 }
 
 const listTaskWaits = `-- name: ListTaskWaits :many
-SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at FROM task_waits WHERE task_id = ? ORDER BY id
+SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at, generation, deadline_at FROM task_waits WHERE task_id = ? ORDER BY id
 `
 
 func (q *Queries) ListTaskWaits(ctx context.Context, taskID string) ([]TaskWait, error) {
@@ -188,6 +279,8 @@ func (q *Queries) ListTaskWaits(ctx context.Context, taskID string) ([]TaskWait,
 			&i.ResolvedBy,
 			&i.Alert,
 			&i.ClosedAt,
+			&i.Generation,
+			&i.DeadlineAt,
 		); err != nil {
 			return nil, err
 		}
@@ -203,7 +296,8 @@ func (q *Queries) ListTaskWaits(ctx context.Context, taskID string) ([]TaskWait,
 }
 
 const listUnresolvedTaskWaits = `-- name: ListUnresolvedTaskWaits :many
-SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at FROM task_waits WHERE task_id = ? AND resolved_by IS NULL AND closed_at IS NULL ORDER BY id
+SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at, generation, deadline_at FROM task_waits WHERE task_id = ? AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id)
+AND resolved_by IS NULL AND closed_at IS NULL ORDER BY id
 `
 
 func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([]TaskWait, error) {
@@ -227,6 +321,8 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 			&i.ResolvedBy,
 			&i.Alert,
 			&i.ClosedAt,
+			&i.Generation,
+			&i.DeadlineAt,
 		); err != nil {
 			return nil, err
 		}
@@ -241,11 +337,62 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 	return items, nil
 }
 
+const markTaskGateEvent = `-- name: MarkTaskGateEvent :exec
+UPDATE events SET task_gate = 1 WHERE id = ?1
+`
+
+func (q *Queries) MarkTaskGateEvent(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markTaskGateEvent, id)
+	return err
+}
+
+const resetTaskVerification = `-- name: ResetTaskVerification :one
+UPDATE tasks SET acceptance_result = '', checked_revision = '' WHERE id = ?1 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+`
+
+func (q *Queries) ResetTaskVerification(ctx context.Context, id string) (Task, error) {
+	row := q.db.QueryRowContext(ctx, resetTaskVerification, id)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.AssigneeBotID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.Status,
+		&i.ParentTaskID,
+		&i.AuthorizedByRootID,
+		&i.CreatorKind,
+		&i.CreatorID,
+		&i.ReviewerKind,
+		&i.ReviewerID,
+		&i.ReviewSeq,
+		&i.NextEntrySeq,
+		&i.Revision,
+		&i.ResponsibleSessionID,
+		&i.Generation,
+		&i.Stopped,
+		&i.Goal,
+		&i.AcceptanceCriteria,
+		&i.OwnerGrantRef,
+		&i.LastMilestoneAt,
+		&i.NextCheckAt,
+		&i.AttentionReason,
+		&i.CheckedRevision,
+		&i.AcceptanceResult,
+		&i.NoticeID,
+	)
+	return i, err
+}
+
 const resolveTaskWaits = `-- name: ResolveTaskWaits :many
 UPDATE task_waits SET resolved_by = ?1
 WHERE task_id = ?2 AND resolved_by IS NULL AND closed_at IS NULL AND namespace = ?3
 AND object_type = ?4 AND object_key = ?5 AND event_type = ?6
-AND after_at < ?7 AND (revision = '' OR revision = ?8)
+AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id AND stopped = 0)
+AND (deadline_at IS NULL OR ?7 <= deadline_at)
+AND after_at < ?7 AND (task_waits.revision = '' OR task_waits.revision = ?8)
 RETURNING alert
 `
 
@@ -256,7 +403,7 @@ type ResolveTaskWaitsParams struct {
 	ObjectType    string         `json:"object_type"`
 	ObjectKey     string         `json:"object_key"`
 	EventType     string         `json:"event_type"`
-	OccurredAt    int64          `json:"occurred_at"`
+	OccurredAt    sql.NullInt64  `json:"occurred_at"`
 	EventRevision string         `json:"event_revision"`
 }
 

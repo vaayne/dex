@@ -12,20 +12,25 @@ import (
 )
 
 const (
-	WakeAssigned          = "assigned"
-	WakeReviewRequested   = "review_requested"
-	WakeChangesRequested  = "changes_requested"
-	WakeGateUnblocked     = "gate_unblocked"
-	WakeDependencyChanged = "dependency_changed"
-	WakeExecutionFailed   = "execution_failed"
-	WakeExecutionStale    = "execution_stale"
-	WakeQuestionAnswered  = "question_answered"
-	WakeUnattended        = "unattended"
+	WakeProcessEnded       = "process_ended"
+	WakeMonitorEnded       = "monitor_ended"
+	WakeAssigned           = "assigned"
+	WakeReviewRequested    = "review_requested"
+	WakeChangesRequested   = "changes_requested"
+	WakeGateUnblocked      = "gate_unblocked"
+	WakeDependencyChanged  = "dependency_changed"
+	WakeExecutionFailed    = "execution_failed"
+	WakeExecutionCompleted = "execution_completed"
+	WakeExecutionStale     = "execution_stale"
+	WakeQuestionAnswered   = "question_answered"
+	WakeUnattended         = "unattended"
 )
 
 type WakeItem struct {
 	TaskKey string `json:"taskKey"`
 	Reason  string `json:"reason"`
+	CauseID string `json:"causeId,omitempty"`
+	Output  string `json:"output,omitempty"`
 }
 
 type WakePayload struct {
@@ -33,78 +38,87 @@ type WakePayload struct {
 	Items            []WakeItem `json:"items"`
 }
 
-// FilterUnattendedWake checks the current assignee, status, and competing holders
-// in the control transaction that will take the admission snapshot.
-func FilterUnattendedWake(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, botID string) (WakePayload, bool, error) {
+// FilterDecision checks the live scope and any competing work in the admission writer.
+func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, now int64) (WakePayload, bool, error) {
 	var payload WakePayload
-	if err := json.Unmarshal([]byte(wake.Content), &payload); err != nil {
-		return payload, false, err
+	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: wake.ID, SessionID: wake.SessionID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return payload, true, nil
 	}
-	eligible := make(map[string]string)
-	var tasks []sqlc.Task
-	for _, item := range payload.Items {
-		if item.Reason != WakeUnattended {
-			continue
-		}
-		row, err := Lookup(ctx, q, item.TaskKey)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return payload, false, err
-		}
-		if row.Status == StatusInProgress && row.AssigneeBotID == botID {
-			eligible[item.TaskKey] = row.ID
-			tasks = append(tasks, row)
-		}
-	}
-	holders, err := holdersExcept(ctx, q, tasks, wake.ID)
 	if err != nil {
 		return payload, false, err
 	}
+	if err := json.Unmarshal([]byte(wake.Content), &payload); err != nil {
+		return payload, false, err
+	}
 	before := len(payload.Items)
+	work, err := InspectWork(ctx, q, t, wake.ID, now)
+	if err != nil {
+		return payload, false, err
+	}
 	payload.Items = slices.DeleteFunc(payload.Items, func(item WakeItem) bool {
-		if item.Reason != WakeUnattended {
-			return false
-		}
-		id, ok := eligible[item.TaskKey]
-		return !ok || holders[id].Held()
+		return item.TaskKey != FormatKey(t.Number) || item.Reason == WakeUnattended &&
+			(work.live() || len(work.Blockers) > 0 || t.AttentionReason != "" && t.AttentionReason != "delayed")
 	})
 	return payload, len(payload.Items) != before, nil
 }
 
-// queueWake uses the entry just appended by this mutation. It returns false if the Bot has no active Main.
+// queueWake coalesces decisions only in the Task's current dedicated Session.
 func (l *Ledger) queueWake(ctx context.Context, botID string, task sqlc.Task, reason string, now int64) (bool, error) {
-	q := l.q
-	if err := q.EnsureTaskMain(ctx, sqlc.EnsureTaskMainParams{BotID: botID, CreatedAt: now}); err != nil {
-		return false, err
-	}
-	main, err := q.GetTaskMain(ctx, botID)
+	return l.queueDecision(ctx, botID, task, WakeItem{Reason: reason}, now)
+}
+
+// QueueTerminal routes a stable producer fact without giving the producer the
+// responsible Session's authority. A retired receipt can never queue a decision.
+func (l *Ledger) QueueTerminal(ctx context.Context, source string, item WakeItem, now int64) (int64, error) {
+	t, err := l.q.TaskForScopedReceipt(ctx, source)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, err
+	}
+	queued, err := l.queueDecision(ctx, t.AssigneeBotID, t, item, now)
+	if !queued || err != nil {
+		return 0, err
+	}
+	return t.ResponsibleSessionID.Int64, nil
+}
+
+func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task, item WakeItem, now int64) (bool, error) {
+	q := l.q
+	if task.Stopped != 0 {
+		return false, nil
+	}
+	target := task.ResponsibleSessionID.Int64
+	if item.Reason == WakeReviewRequested && task.Status == StatusInReview && task.ReviewerKind == ActorBot && botID == task.ReviewerID {
+		var err error
+		target, err = l.reviewTarget(ctx, task, now)
+		if err != nil {
+			return false, err
+		}
+	} else if task.Status != StatusInProgress || botID != task.AssigneeBotID || target == 0 {
+		return false, nil
 	}
 
-	item := WakeItem{TaskKey: FormatKey(task.Number), Reason: reason}
-	entryID := l.entryIDs[len(l.entryIDs)-1]
-	pending, err := q.GetUnadmittedTaskWake(ctx, main)
+	item.TaskKey = FormatKey(task.Number)
+	var entryID int64
+	if n := len(l.entryIDs); n > 0 {
+		entryID = l.entryIDs[n-1]
+	}
+	pending, err := q.GetUnadmittedTaskWake(ctx, target)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		payload, err := json.Marshal(WakePayload{HighWaterEntryID: entryID, Items: []WakeItem{item}})
 		if err != nil {
 			return false, err
 		}
-		id, err := insertTaskWake(ctx, q, main, string(payload), now)
+		id, err := insertTaskWake(ctx, q, target, string(payload), now)
 		if err != nil {
 			return false, err
 		}
-		// The input link lets the Assignee's Main attach answers and children to the Task.
-		if botID == task.AssigneeBotID {
-			if err := q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: id, TaskID: task.ID}); err != nil {
-				return false, err
-			}
+		if err := BindInput(ctx, q, id); err != nil {
+			return false, err
 		}
 	case err != nil:
 		return false, err
@@ -114,7 +128,9 @@ func (l *Ledger) queueWake(ctx context.Context, botID string, task sqlc.Task, re
 			return false, err
 		}
 		payload.HighWaterEntryID = max(payload.HighWaterEntryID, entryID)
-		if !slices.Contains(payload.Items, item) {
+		if !slices.ContainsFunc(payload.Items, func(prior WakeItem) bool {
+			return prior.CauseID == item.CauseID && prior.Reason == item.Reason
+		}) {
 			payload.Items = append(payload.Items, item)
 		}
 		content, err := json.Marshal(payload)
@@ -124,22 +140,16 @@ func (l *Ledger) queueWake(ctx context.Context, botID string, task sqlc.Task, re
 		if err := q.UpdateUnadmittedTaskWake(ctx, sqlc.UpdateUnadmittedTaskWakeParams{ID: pending.ID, Content: string(content)}); err != nil {
 			return false, err
 		}
-		// Without one Task key, replies and questions must not attach to any Task.
-		if slices.ContainsFunc(payload.Items, func(other WakeItem) bool { return other.TaskKey != item.TaskKey }) {
-			if err := q.ClearTaskWakeAssociation(ctx, pending.ID); err != nil {
-				return false, err
-			}
-		}
 	}
-	if !slices.Contains(l.wakeSessions, main) {
-		l.wakeSessions = append(l.wakeSessions, main)
+	if !slices.Contains(l.wakeSessions, target) {
+		l.wakeSessions = append(l.wakeSessions, target)
 	}
 	return true, nil
 }
 
-func insertTaskWake(ctx context.Context, q *sqlc.Queries, main int64, content string, now int64) (string, error) {
+func insertTaskWake(ctx context.Context, q *sqlc.Queries, target int64, content string, now int64) (string, error) {
 	id := "task-wake:" + uuid.NewV7().String()
-	return id, q.CreateTaskWake(ctx, sqlc.CreateTaskWakeParams{ID: id, SessionID: main, Content: content, CreatedAt: now})
+	return id, q.CreateTaskWake(ctx, sqlc.CreateTaskWakeParams{ID: id, SessionID: target, Content: content, CreatedAt: now})
 }
 
 // RequeueTaskWake copies the latest stored payload after admission frees the slot.

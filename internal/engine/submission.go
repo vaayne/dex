@@ -118,6 +118,12 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	} else {
+		if input.BeforeAdmission != nil {
+			if err := input.BeforeAdmission(ctx); err != nil {
+				return nil, err
+			}
+		}
+
 		keepAcpConfig := false
 		if input.ACP || hasAcpExtension(agent) {
 			err := a.checkIdle(ctx, conversation)
@@ -236,6 +242,9 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 }
 
 func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepAcpConfig bool) (string, error) {
+	if input.Restricted && (input.ACP || a.Catalog.IsACP(input.Model.Provider)) {
+		return "", fmt.Errorf("%w: Task scope requires an API model; ACP cannot be contained", ErrInvalidInput)
+	}
 	if input.ACP {
 		switch input.Kind {
 		case "message", "wake", "task_wake", "session_result":

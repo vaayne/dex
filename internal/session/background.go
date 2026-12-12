@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // ConfigureBackground sets the manager that runs the background commands of sessions. Call it
@@ -66,19 +69,55 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		}
 		defaultCwd = project.Cwd
 	}
-	row, err := s.background.Start(ctx, background.StartParams{
+	params := background.StartParams{
 		CallKey: r.Key, BotID: conv.BotID, SessionID: conv.ID, SourceRequestID: r.SourceRequestID,
 		Command: a.Command, Wake: a.Wake, Timeout: time.Duration(a.Timeout) * time.Second, Cwd: a.Cwd,
 		DefaultCwd: defaultCwd, Label: a.Label, RunnerID: a.RunnerID, Env: env,
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
-	})
+	}
+	var scoped *TaskToolScope
+	if conv.ScopeRole != "" {
+		if a.Vault || len(a.Env) > 0 || a.Cwd != "" || a.Wake == "lines" || a.MaskOutput != nil && a.MaskOutput(a.Command) != a.Command {
+			return MonitorInfo{}, ErrTaskConflict
+		}
+		args, effect, err := taskEffect(a.Command, a)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		binding, err := taskToolScope(ctx, s.q, r, args, effect)
+		if err != nil || effectiveRunnerForProcess(a.RunnerID) != binding.Runner {
+			return MonitorInfo{}, errors.Join(ErrTaskConflict, err)
+		}
+		scoped = &binding
+		params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
+			return claimTaskEffect(ctx, q, r, "monitor_create", args, effect)
+		}
+		params.Check = func(ctx context.Context) error {
+			current, err := taskToolScope(ctx, s.q, r, args, effect)
+			if current != binding {
+				return errors.Join(ErrTaskConflict, err)
+			}
+			return err
+		}
+		params.Env, params.InheritEnv = nil, false
+		params.RunnerID = binding.Runner
+		if binding.Enrollment != "" {
+			ctx = runner.RequireEnrollment(ctx, binding.Enrollment)
+		}
+	}
+	row, err := s.background.Start(ctx, params)
+
 	if err != nil {
 		return MonitorInfo{}, err
 	}
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
-	if _, err := liveSource(ctx, s.q, r); err != nil {
+	_, err = liveSource(ctx, s.q, r)
+	if scoped != nil {
+		err = errors.Join(err, params.Check(ctx))
+	}
+	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)
 		}
@@ -113,4 +152,25 @@ func (s *Service) stopBackground(ctx context.Context, sessions []int64) {
 			slog.Error("stop background commands", "chat", id, "err", err)
 		}
 	}
+}
+
+func effectiveRunnerForProcess(id string) string { return cmp.Or(id, "local") }
+
+// FinishTaskProcess replaces raw callbacks for a scoped Process. An active
+// waiter already observes the result and settlement will reconcile its turn.
+func FinishTaskProcess(ctx context.Context, q *sqlc.Queries, row sqlc.BackgroundCommand, waiter bool, output string, now int64) (bool, int64, error) {
+	conv, err := q.GetSession(ctx, row.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, 0, nil
+	}
+	if err != nil || conv.ScopeRole == "" {
+		return false, 0, err
+	}
+	if waiter || row.Reason == "stop" {
+		return true, 0, nil
+	}
+	target, err := tasksvc.NewLedger(q).QueueTerminal(ctx, row.SourceRequestID, tasksvc.WakeItem{
+		Reason: tasksvc.WakeProcessEnded, CauseID: "background:" + row.ID + ":end", Output: fmt.Sprintf("Process %s; exit=%d (known=%t); reason=%s\n%s", row.State, row.ExitStatus.Int64, row.ExitStatus.Valid, row.Reason, output),
+	}, now)
+	return true, target, err
 }

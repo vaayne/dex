@@ -45,7 +45,7 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
-	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
+	return TaskTools{Wait: s.Wait, List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
 }
 
 func invalid(format string, args ...any) error {
@@ -138,8 +138,11 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if !errors.Is(err, sql.ErrNoRows) {
 		return zero, err
 	}
+	if source.Status != "pending" || source.StopRequested != 0 || source.ChannelRevoked != 0 {
+		return zero, tasksvc.ErrForbidden
+	}
 	ledger := tasksvc.NewLedger(q)
-	result, err := change(q, ledger, tasksvc.BotInConversation(conv), s.taskOrigin(source), s.now().UnixMilli())
+	result, err := change(q, ledger, tasksvc.BotForInput(conv, source), s.taskOrigin(source), s.now().UnixMilli())
 	if err != nil {
 		return zero, err
 	}
@@ -160,7 +163,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
 	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
 		task, err := l.CreateTask(ctx, actor, origin, tasksvc.CreateTaskParams{
-			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status,
+			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, tasksvc.ErrForbidden) {
 			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main or a top-level Session; if a reply is running, use Queue instead of Steer", err)
@@ -199,6 +202,19 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		if err != nil {
 			return TaskInfo{}, err
 		}
+		if a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview {
+			if title != "" || a.Session != "" {
+				return TaskInfo{}, invalid("acceptance is a separate decision")
+			}
+			task, err = l.VerifyAcceptance(ctx, actor, origin, task, a.Status, tasksvc.Acceptance{
+				ExpectedRevision: a.ExpectedRevision, CheckedRevision: a.CheckedRevision, Result: a.Result, Evidence: a.Evidence,
+			}, now)
+			if err != nil {
+				return TaskInfo{}, err
+			}
+			return taskInfo(ctx, q, task)
+		}
+
 		if a.Status != "" && a.Status != task.Status {
 			if a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) {
 				return TaskInfo{}, fmt.Errorf("%w: only the Owner can cancel or reopen a Task", tasksvc.ErrForbidden)
@@ -281,4 +297,19 @@ func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, ac
 		return task, err
 	}
 	return q.GetTask(ctx, task.ID)
+}
+
+func (s *Service) Wait(ctx context.Context, c engine.TaskContext, a TaskWaitArgs) (TaskInfo, error) {
+	return mutate(ctx, s, c, "wait", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
+		t, err := readableTask(ctx, q, actor, a.ID)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		t, err = l.RegisterWait(ctx, actor, origin, t, tasksvc.Wait{Namespace: a.Namespace, Type: a.EventType, Revision: a.Revision,
+			Object: tasksvc.Object{Type: a.ObjectType, Key: a.ObjectKey}, Deadline: a.Deadline}, now)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		return taskInfo(ctx, q, t)
+	})
 }

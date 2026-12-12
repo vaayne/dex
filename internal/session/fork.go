@@ -39,6 +39,9 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if err != nil {
 		return Session{}, err
 	}
+	if conv.ScopeRole != "" {
+		return Session{}, ErrTaskConflict
+	}
 	target := cmp.Or(runnerID, conv.RunnerID)
 	if requestID != "" {
 		if receipt, err := s.q.GetForkReceipt(ctx, requestID); err == nil {

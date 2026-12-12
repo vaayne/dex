@@ -36,6 +36,11 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	if err != nil || conflict {
 		return EventRouteResult{Conflict: conflict}, err
 	}
+	if event.ResolveWait {
+		if err := l.q.MarkTaskGateEvent(ctx, event.ID); err != nil {
+			return EventRouteResult{}, err
+		}
+	}
 	created := false
 	if target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask {
 		target, err = l.createEventTask(ctx, event, now)
@@ -51,12 +56,25 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{}, err
 	}
 	result := EventRouteResult{TaskID: target.ID}
+
+	target, err = l.q.GetTask(ctx, target.ID)
+	if err != nil {
+		return EventRouteResult{}, err
+	}
 	var alerts int64
-	if IsOpenStatus(target.Status) && event.ResolveWait {
+	if IsOpenStatus(target.Status) && target.Stopped == 0 && event.ResolveWait {
 		for _, object := range event.Objects {
+			latest, err := l.q.LatestTaskGate(ctx, sqlc.LatestTaskGateParams{Namespace: event.Namespace,
+				EventType: event.Type, ObjectType: object.Type, ObjectKey: object.Key})
+			if err != nil {
+				return EventRouteResult{}, err
+			}
+			if latest.ID != event.ID {
+				continue // Older evidence never overwrites a more recent observation.
+			}
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,
-				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: event.OccurredAt, EventRevision: event.Revision,
+				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: externalTime(event.OccurredAt), EventRevision: event.Revision,
 			})
 			if err != nil {
 				return EventRouteResult{}, err
@@ -65,8 +83,37 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 			for _, alert := range waits {
 				alerts += alert
 			}
+			if event.Revision == "" {
+				continue
+			}
+			n, err := l.q.AdvanceTaskWaitHead(ctx, sqlc.AdvanceTaskWaitHeadParams{TaskID: target.ID, Generation: target.Generation,
+				Namespace: event.Namespace, ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type,
+				Revision: event.Revision, AfterAt: event.OccurredAt})
+			if err != nil {
+				return EventRouteResult{}, err
+			}
+			if n > 0 {
+				target, err = l.q.ResetTaskVerification(ctx, target.ID)
+				if err != nil {
+					return EventRouteResult{}, err
+				}
+				if target.Status == StatusInReview {
+					target, err = l.changeStatus(ctx, System, target, StatusInProgress, now)
+					if err != nil {
+						return EventRouteResult{}, err
+					}
+				}
+				alerts++
+			}
+		}
+		if result.ResolvedWaits > 0 || alerts > 0 {
+			target, err = l.verifiedMilestone(ctx, target, now)
+			if err != nil {
+				return EventRouteResult{}, err
+			}
 		}
 	}
+
 	var reason string
 	switch {
 	case created:
@@ -75,7 +122,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		reason = WakeGateUnblocked
 	}
 	if reason != "" {
-		result.Alerted, err = l.queueWake(ctx, target.AssigneeBotID, target, reason, now)
+		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: reason, CauseID: "source:" + event.ID}, now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}

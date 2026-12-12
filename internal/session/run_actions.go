@@ -43,6 +43,9 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	if err != nil {
 		return err
 	}
+	if conv.ScopeRole != "" {
+		return ErrTaskConflict
+	}
 	if conv.AbortPending != 0 {
 		return ErrSessionBusy
 	}
@@ -137,7 +140,7 @@ func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Se
 	if options.ACP {
 		return engine.Input{}, ErrAcpAction
 	}
-	input, err := s.inputForSession(ctx, conv, options)
+	input := inputForSession(conv, options)
 	input.Kind, input.Origin = "message", "web"
-	return input, err
+	return input, nil
 }

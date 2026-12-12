@@ -94,7 +94,7 @@ func (s *Service) issueExternal(ctx context.Context, actor Actor, origin Origin,
 		if err := authorize(ctx, l.q, actor, origin, task, ActionDispatchExternal); err != nil {
 			return err
 		}
-		if !IsOpenStatus(task.Status) {
+		if !IsOpenStatus(task.Status) || task.Stopped != 0 || id != "" && e.Generation != task.Generation {
 			return ErrConflict
 		}
 		if key != "" && id != "" {
@@ -139,7 +139,7 @@ func (s *Service) issueExternal(ctx context.Context, actor Actor, origin Origin,
 			e, err = l.q.CreateExternalExecution(ctx, sqlc.CreateExternalExecutionParams{
 				ID: uuid.NewV7().String(), TaskID: task.ID, BotID: task.AssigneeBotID, Harness: p.Harness, RunnerID: runnerID,
 				HostMetaJson: string(meta), WorkspacePath: p.WorkspacePath, GitBranch: p.GitBranch, ExternalSessionID: p.ExternalSessionID,
-				LeaseExpiresAt: externalTime(now + ttl), At: externalTime(now), DispatchID: p.DispatchID, RunnerEnrollment: enrollment, LeaseTtlMs: ttl,
+				LeaseExpiresAt: externalTime(now + ttl), At: externalTime(now), DispatchID: p.DispatchID, RunnerEnrollment: enrollment, LeaseTtlMs: ttl, Generation: task.Generation,
 			})
 			if err != nil {
 				return err
@@ -347,7 +347,8 @@ func (l *Ledger) recordExternalExecution(ctx context.Context, actor Actor, t sql
 	if summary != "" {
 		content += ": " + summary
 	}
-	if _, err := l.record(ctx, actor, t, sqlc.InsertTaskEntryParams{Kind: KindExecution, MetaJson: string(meta), Content: content, CreatedAt: now}); err != nil {
+	entry, err := l.record(ctx, actor, t, sqlc.InsertTaskEntryParams{Kind: KindExecution, MetaJson: string(meta), Content: content, CreatedAt: now})
+	if err != nil {
 		return err
 	}
 	reason := ""
@@ -357,8 +358,13 @@ func (l *Ledger) recordExternalExecution(ctx context.Context, actor Actor, t sql
 	case "stale":
 		reason = WakeExecutionStale
 	}
-	if reason != "" {
-		_, err = l.queueWake(ctx, t.AssigneeBotID, t, reason, now)
+	if e.State == "completed" {
+		reason = WakeExecutionCompleted
+	}
+	if reason != "" && e.Generation == t.Generation {
+		_, err = l.queueDecision(ctx, t.AssigneeBotID, t, WakeItem{
+			Reason: reason, CauseID: fmt.Sprintf("external:%d", entry.ID),
+		}, now)
 	}
 	return err
 }

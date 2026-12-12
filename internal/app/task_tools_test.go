@@ -39,8 +39,8 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 	path := "/api/tasks/" + task.ID
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, path, nil, &detail)
-	if detail.Task.Title != "Ship login" || len(detail.Entries) != 1 || detail.Entries[0].ActorKind != "bot" {
-		t.Fatalf("expected the new Task with one bot entry: %+v", detail)
+	if detail.Task.Title != "Ship login" || len(detail.Entries) == 0 || detail.Entries[0].ActorKind != "bot" {
+		t.Fatalf("expected the new Task to begin with a bot entry: %+v", detail)
 	}
 
 	// When an owner input of the Task starts a child session, the child becomes the primary Session.
@@ -48,30 +48,30 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 		"title": "Login work", "message": "Implement login", "provider": "faux", "modelId": "echo",
 	})}
 	d.setModel(t, "tool")
-	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", main.ID), start, nil, http.StatusAccepted)
+	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", task.ResponsibleSessionID), start, nil, http.StatusAccepted)
 	eventually(t, "the Task links its primary Session", func() (bool, any) {
 		d.must(t, http.MethodGet, path, nil, &detail)
 		return detail.Task.PrimarySession != nil && detail.Task.PrimarySession.Title == "Login work", detail.Task.PrimarySession
 	})
-	// Main can be idle before the child result arrives. Wait for that result to settle
+	// Delivery can be idle before the child result arrives. Wait for that result to settle
 	// before the next tool interaction, so it cannot consume the owner's answer wait.
 	conn := sessionDB(t, d)
-	work := waitExecution(t, conn, main.ID, "Login work", "done")
-	eventually(t, "the child result settles in Main", func() (bool, any) {
+	work := waitExecution(t, conn, task.ResponsibleSessionID, "Login work", "done")
+	eventually(t, "the child result settles in delivery", func() (bool, any) {
 		var status string
 		err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE id = ?`, work.ResultID).Scan(&status)
 		return err == nil && status != "pending", fmt.Sprintf("status=%s err=%v", status, err)
 	})
 	child := fmt.Sprint(detail.Task.PrimarySession.SessionId)
 
-	// When Main records progress, and the Owner attaches a held event of the PR to the Task.
+	// When delivery records progress, and the Owner attaches a held event of the PR to the Task.
 	var updated tasktools.TaskInfo
-	taskToolJSON(t, d, main.ID, "task_update", map[string]any{"id": task.Key, "session": child}, &updated)
+	taskToolJSON(t, d, task.ResponsibleSessionID, "task_update", map[string]any{"id": task.Key, "session": child}, &updated)
 	if updated.Session == nil || updated.Session.ID != child {
 		t.Fatalf("task_update must keep the child as primary Session: %+v", updated)
 	}
 	var appended tasktools.TaskEntryInfo
-	taskToolJSON(t, d, main.ID, "task_post", map[string]string{"id": task.Key, "content": "PR #2 is open"}, &appended)
+	taskToolJSON(t, d, task.ResponsibleSessionID, "task_post", map[string]string{"id": task.Key, "content": "PR #2 is open"}, &appended)
 	secret := strings.Repeat("s", 40)
 	source := webhookSource(t, d, api.PluginSourceSettings{Name: "Reviews", HoldUnmatched: true}, secret)
 	pull := []webhookObject{{Type: "pull_request", Key: "2"}}
@@ -89,11 +89,21 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 
 	// Then task_read shows the external entry without its text, and the link.
 	var got tasktools.TaskDetail
-	taskToolJSON(t, d, main.ID, "task_read", map[string]string{"id": task.Key}, &got)
+	taskToolJSON(t, d, task.ResponsibleSessionID, "task_read", map[string]string{"id": task.Key}, &got)
 	if got.Status != "in_progress" || got.Blocked || len(got.Entries) < 5 || len(got.Links) != 1 || got.Links[0].Key != "2" {
 		t.Fatalf("unexpected Task detail: %+v", got)
 	}
-	external, owner := got.Entries[len(got.Entries)-1], got.Entries[1]
+	var external tasktools.TaskEntryInfo
+	if i := slices.IndexFunc(got.Entries, func(e tasktools.TaskEntryInfo) bool { return e.EventType == "review.submitted" }); i >= 0 {
+		external = got.Entries[i]
+	}
+	var owner tasktools.TaskEntryInfo
+	for _, entry := range got.Entries {
+		if entry.Trust == "owner" && entry.Content != nil && strings.HasPrefix(*entry.Content, "session_new ") {
+			owner = entry
+			break
+		}
+	}
 	bot := got.Entries[slices.IndexFunc(got.Entries, func(e tasktools.TaskEntryInfo) bool { return e.Seq == appended.Seq })]
 	if external.Kind != "external" || external.Trust != "external" || external.Content != nil || external.EventType != "review.submitted" {
 		t.Fatalf("the external entry must carry no text: %+v", external)
@@ -111,23 +121,26 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 	}
 
 	// And the tools refuse a session that is not a child and a Task of another bot.
-	if out := taskTool(t, d, main.ID, "task_update", map[string]any{"id": task.ID, "session": fmt.Sprint(main.ID)}); !strings.Contains(out, "not a child session") {
+	if out := taskTool(t, d, task.ResponsibleSessionID, "task_update", map[string]any{"id": task.ID, "session": fmt.Sprint(main.ID)}); !strings.Contains(out, "not a child session") {
 		t.Fatalf("task_update accepted a session that is not a child: %s", out)
 	}
 	coder := d.createCoder(t)
 	var foreign api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": coder.ID, "title": "Coder work"}, &foreign, http.StatusCreated)
-	if out := taskTool(t, d, main.ID, "task_read", map[string]string{"id": foreign.Id}); !strings.Contains(out, "no Task visible to this Bot") {
+	if out := taskTool(t, d, task.ResponsibleSessionID, "task_read", map[string]string{"id": foreign.Id}); !strings.Contains(out, "no Task visible to this Bot") {
 		t.Fatalf("task_read read a Task of another bot: %s", out)
 	}
 	var listed []tasktools.TaskInfo
-	taskToolJSON(t, d, main.ID, "task_list", map[string]string{"status": "all"}, &listed)
+	taskToolJSON(t, d, task.ResponsibleSessionID, "task_list", map[string]string{"status": "all"}, &listed)
 	if len(listed) != 1 || listed[0].ID != task.ID {
 		t.Fatalf("task_list must list only this bot's Tasks: %+v", listed)
 	}
-	taskToolJSON(t, d, main.ID, "task_update", map[string]string{"id": task.Key, "status": "done"}, &updated)
-	if updated.Status != "done" {
-		t.Fatalf("the owner's request must complete the Task: %+v", updated)
+	if out := taskTool(t, d, task.ResponsibleSessionID, "task_update", map[string]string{"id": task.Key, "status": "done"}); !strings.Contains(out, "task changed") {
+		t.Fatalf("unverified tool completion was not rejected: %s", out)
+	}
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "done"}, &detail.Task)
+	if detail.Task.Status != "done" {
+		t.Fatalf("explicit Owner completion was not recorded: %+v", detail.Task)
 	}
 }
 

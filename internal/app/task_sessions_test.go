@@ -15,24 +15,22 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 	// Given a Task owned by the default Bot and a second Bot.
 	d := startDex(t, t.TempDir(), "")
 	coder := d.createCoder(t)
-	var main sessionListItem
-	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
 	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Ship login"}, &task, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Ship login", "status": "in_progress"}, &task, http.StatusCreated)
 	path := "/api/tasks/" + task.Id
 	var detail api.TaskDetail
 	d.setModel(t, "tool")
 	// When Task inputs start a child in each Bot.
 	start := func(title, bot, taskID string) string {
 		t.Helper()
-		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", main.ID), map[string]string{
+		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", *task.ResponsibleSessionId), map[string]string{
 			"id": uuid.NewV7().String(), "taskId": taskID, "text": "session_new " + taskJSON(t, map[string]string{
 				"title": title, "bot": bot, "message": "Work on login", "provider": "faux", "modelId": "echo",
 			}),
 		}, nil, http.StatusAccepted)
 		conn := sessionDB(t, d)
-		turn := waitExecution(t, conn, main.ID, title, "done")
-		eventually(t, "the child result settles in Main", func() (bool, any) {
+		turn := waitExecution(t, conn, *task.ResponsibleSessionId, title, "done")
+		eventually(t, "the child result settles in delivery", func() (bool, any) {
 			var status string
 			err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE id = ?`, turn.ResultID).Scan(&status)
 			return err == nil && status != "pending", fmt.Sprintf("status=%s err=%v", status, err)
@@ -54,16 +52,16 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 		t.Fatalf("unexpected session links: %+v, primary: %+v", detail.Sessions, detail.Task.PrimarySession)
 	}
 
-	// And the Owner Bot can link a cross-Bot child started outside the Task and promote it later.
-	child := start("Check login", "Coder", "")
+	// And the delivery Session can promote a different scoped child without changing responsibility.
+	child := start("Check login", "Coder", task.Id)
 	var updated tasktools.TaskInfo
-	taskToolJSON(t, d, main.ID, "task_update", map[string]any{"id": task.Id, "session": child}, &updated)
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Id, "session": child}, &updated)
 	if len(updated.Sessions) != 3 || updated.Session == nil || updated.Session.ID != fmt.Sprint(first.SessionId) {
 		t.Fatalf("adding a child must keep the current primary and both links: %+v", updated)
 	}
-	taskToolJSON(t, d, main.ID, "task_update", map[string]any{"id": task.Id, "session": child, "primary": true}, &updated)
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Id, "session": child, "primary": true}, &updated)
 	var tool tasktools.TaskDetail
-	taskToolJSON(t, d, main.ID, "task_read", map[string]string{"id": task.Id}, &tool)
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_read", map[string]string{"id": task.Id}, &tool)
 	if len(tool.Sessions) != 3 || tool.Sessions[0].ID != child || tool.Sessions[0].BotID != coder.ID ||
 		tool.Sessions[0].BotName != "Coder" || !tool.Sessions[0].IsPrimary || tool.Sessions[1].IsPrimary || tool.Sessions[2].IsPrimary {
 		t.Fatalf("task_read must show all sessions after promotion: %+v", tool.Sessions)

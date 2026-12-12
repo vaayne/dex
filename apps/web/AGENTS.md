@@ -72,7 +72,9 @@ Shell opens one control stream with `src/lib/change-stream.ts`. Topics
 invalidate Bot, Session, Board, Automation, and Artifact queries. Each
 connection refreshes all covered queries. Task edits keep
 the revision from edit start; a conflict asks the Owner to load current
-values. Approval uses the current review sequence.
+values. Approval uses the current review sequence. Board sends Task messages
+to `responsibleSessionId`, never to Main. Stop and resume are explicit Task
+actions. Notes do not start work.
 
 Settings → Plugins manages JS packages and their Sources through
 `/api/settings/plugins`. The old `/settings/integrations` link opens it. Automation history and

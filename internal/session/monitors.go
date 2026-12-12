@@ -15,6 +15,7 @@ import (
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 const (
@@ -153,6 +154,24 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if source.SessionID != conv.ID || source.Reason.String == "stopped" || source.Reason.String == "withdrawn" {
 		return MonitorInfo{}, errMonitorTarget
 	}
+	if conv.ScopeRole != "" {
+		if conv.ScopeRole != tasksvc.RoleDelivery || a.Vault || len(a.Env) > 0 {
+			return MonitorInfo{}, ErrTaskConflict
+		}
+		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
+			return MonitorInfo{}, err
+		}
+		if script != "" {
+			args, effect, err := taskEffect(a.CheckCommand, a)
+			if err != nil {
+				return MonitorInfo{}, err
+			}
+			if err := claimTaskEffect(ctx, q, r, "monitor_create", args, effect); err != nil {
+				return MonitorInfo{}, err
+			}
+		}
+	}
+
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, q, source)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -457,6 +476,31 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || c.Cwd != row.TargetCwd || id != row.TargetRunnerID || rev != row.TargetRunnerRevision) {
 		return c, errMonitorTarget
 	}
+	if c.ScopeRole != "" {
+		t, err := q.TaskForScopedReceipt(ctx, row.SourceSubmissionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return c, errMonitorTarget
+		}
+		if err != nil || t.ID != c.ScopeTaskID.String || t.Generation != c.ScopeGeneration {
+			return c, errors.Join(errMonitorTarget, err)
+		}
+		if row.CheckCommand != "" {
+			claim, err := q.TaskApprovalForCall(ctx, row.OperationKey)
+			if err != nil {
+				return c, errors.Join(errMonitorTarget, err)
+			}
+			a, err := approvalOf(claim)
+			enrollment, enrErr := q.GetRunnerCredential(ctx, id)
+			if enrErr != nil && !errors.Is(enrErr, sql.ErrNoRows) {
+				return c, enrErr
+			}
+			if err != nil || a.Scope == nil || a.Scope.Runner != id || a.Scope.RunnerRevision != rev || a.Scope.Enrollment != enrollment ||
+				a.Scope.Project != c.Cwd || a.Scope.TaskID != t.ID || a.Scope.Generation != t.Generation {
+				return c, errMonitorTarget
+			}
+		}
+	}
+
 	return c, nil
 }
 
@@ -477,8 +521,39 @@ func checkMonitorCapacity(ctx context.Context, q *sqlc.Queries, sessionID int64)
 
 // Follow command receipts to the first non-command source. Schedule rows already record depth.
 func (s *Service) monitorChain(ctx context.Context, q *sqlc.Queries, source sqlc.Submission) (string, int64, error) {
+	return s.monitorChainFrom(ctx, q, source, 0)
+}
+
+func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source sqlc.Submission, hop int64) (string, int64, error) {
+	if hop > maxMonitorChainDepth {
+		return "", 0, errMonitorTarget
+	}
+	if source.Kind == "task_wake" {
+		var payload tasksvc.WakePayload
+		if err := json.Unmarshal([]byte(source.Content), &payload); err != nil {
+			return "", 0, err
+		}
+		root, depth := source.ID, int64(1)
+		for _, item := range payload.Items {
+			if item.CauseID == "" {
+				continue
+			}
+			candidate, d, err := s.taskCause(ctx, q, source, item, hop)
+			if err != nil {
+				return "", 0, err
+			}
+			if d >= depth {
+				root, depth = candidate, d
+			}
+		}
+		if depth+hop > maxMonitorChainDepth {
+			return "", 0, errMonitorTarget
+		}
+		return root, depth, nil
+	}
+
 	var depth int64
-	for depth <= maxMonitorChainDepth {
+	for depth+hop <= maxMonitorChainDepth {
 		if source.Kind == "message" && s.ownerOrigin(source.Origin) {
 			return source.ID, depth, nil
 		}
@@ -502,7 +577,7 @@ func (s *Service) monitorChain(ctx context.Context, q *sqlc.Queries, source sqlc
 			prior, err := monitorForEvent(ctx, q, source.ID)
 			if err == nil && prior.SessionID == source.SessionID {
 				depth += prior.ChainDepth + 1
-				if depth <= maxMonitorChainDepth {
+				if depth+hop <= maxMonitorChainDepth {
 					return prior.RootRequestID, depth, nil
 				}
 				break
@@ -512,7 +587,7 @@ func (s *Service) monitorChain(ctx context.Context, q *sqlc.Queries, source sqlc
 			}
 		}
 		depth++
-		if depth <= maxMonitorChainDepth {
+		if depth+hop <= maxMonitorChainDepth {
 			return source.ID, depth, nil
 		}
 	}

@@ -60,6 +60,11 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 			Add:    []string{"dream-message"},
 		}
 	}
+	if input.Restricted {
+		edit.Plugins = false
+		edit.Remove = append(edit.Remove, "work-loop", "automations", "artifact-delivery", "artifact-publishing",
+			"channel-read", "channel-manage", "outbox", "artifact-tools", "bots", "bot-manage")
+	}
 	edit.RemoveWhenIdle = []string{"artifact-delivery", "artifact-publishing"}
 	return edit
 }

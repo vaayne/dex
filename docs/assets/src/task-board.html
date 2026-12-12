@@ -66,7 +66,7 @@
         </div>
         <div class="dex-board-en-zones c3">
           <div class="dex-board-en-zone">
-            <div class="dex-board-en-zhead">Main (Front Desk)</div>
+            <div class="dex-board-en-zhead">Delivery Session</div>
             <div class="dex-board-en-stack">
               <div class="dex-board-en-node pri">
                 Web + Channels<small>Short replies &amp; triage</small>
@@ -89,7 +89,7 @@
                 session_report<small>Sends session_result to parent</small>
               </div>
               <div class="dex-board-en-node">
-                Scoped Tools<small>No child spawn or ask_user</small>
+                Scoped Tools<small>No authority from a historical link</small>
               </div>
             </div>
           </div>
@@ -100,7 +100,7 @@
                 Automations<small>automation_report → Updates</small>
               </div>
               <div class="dex-board-en-node">
-                Monitors &amp; Process<small>wake → owning Session</small>
+                Monitors &amp; Process<small>Scoped terminal fact → decision</small>
               </div>
               <div class="dex-board-en-node">
                 Dream (Hidden)<small>24h memory consolidation</small>
@@ -115,13 +115,13 @@
         </div>
         <div class="dex-board-en-zones c2">
           <div class="dex-board-en-zone">
-            <div class="dex-board-en-zhead">Main (Reviewer)</div>
+            <div class="dex-board-en-zhead">Review Session</div>
             <div class="dex-board-en-stack">
               <div class="dex-board-en-node pri">
-                task_review<small>Woken by review task_wake</small>
+                task_review<small>Scoped to the current review</small>
               </div>
               <div class="dex-board-en-node">
-                Approve / Request<small>Changes wake Bot A Main</small>
+                Approve / Request<small>Changes start a new delivery Session</small>
               </div>
             </div>
           </div>
@@ -132,7 +132,7 @@
                 Spawned by Bot A<small>Runs with Bot B settings</small>
               </div>
               <div class="dex-board-en-node">
-                session_result<small>Reports directly to Bot A Main</small>
+                session_result<small>Returns to its direct parent</small>
               </div>
             </div>
           </div>
@@ -145,13 +145,13 @@
       </div>
       <div class="dex-board-en-rgrid">
         <div class="dex-board-en-chip">
-          <b>Coalesced task_wake</b>At most 1 pending wake per Main; carries pointers only (reads via task_read)
+          <b>Coalesced task_wake</b>One pending decision per target Session and Task generation
         </div>
         <div class="dex-board-en-chip">
-          <b>Session ≠ Task</b>A Task links Sessions across Bots but never owns execution or transfers control
+          <b>Session ≠ Task</b>The Bot owns the Task; the responsible Session owns execution
         </div>
         <div class="dex-board-en-chip">
-          <b>Strict Child Scope</b>A linked Child can only read/post its own Task and never grants Main access
+          <b>Strict Child Scope</b>An exact turn binding gives a Worker Task-local evidence tools
         </div>
         <div class="dex-board-en-chip">
           <b>Trust Boundaries</b>External Source text stays metadata-only; model cannot escalate privileges

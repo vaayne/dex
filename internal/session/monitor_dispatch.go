@@ -236,16 +236,32 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			}
 		}
 	}
-	if content != "" {
-		params.FireSubmissionID = sql.NullString{String: fmt.Sprintf("monitor:%s:%d", row.ID, params.NewRuns), Valid: true}
-		if _, err := q.CreateMonitorSubmission(ctx, sqlc.CreateMonitorSubmissionParams{ID: params.FireSubmissionID.String, MonitorID: row.ID, Content: content, CreatedAt: now.UnixMilli()}); err != nil {
-			return err
-		}
-	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, params, recheck && content == "" && params.State != "scheduled")
+	conv, err := q.GetSession(ctx, row.SessionID)
 	if err != nil {
 		return err
 	}
+	scoped := conv.ScopeRole != ""
+	if content != "" || scoped && params.State != "scheduled" {
+		params.FireSubmissionID = sql.NullString{String: fmt.Sprintf("monitor:%s:%d", row.ID, params.NewRuns), Valid: true}
+		if !scoped {
+			if _, err := q.CreateMonitorSubmission(ctx, sqlc.CreateMonitorSubmissionParams{ID: params.FireSubmissionID.String, MonitorID: row.ID, Content: content, CreatedAt: now.UnixMilli()}); err != nil {
+				return err
+			}
+		}
+	}
+	ledger, err := s.finishMonitorIn(ctx, q, row, params, recheck && content == "" && params.State != "scheduled" && !scoped)
+	if err != nil {
+		return err
+	}
+	if scoped && params.FireSubmissionID.Valid {
+		ledger = tasksvc.NewLedger(q)
+		if _, err := ledger.QueueTerminal(ctx, row.SourceSubmissionID, tasksvc.WakeItem{
+			Reason: tasksvc.WakeMonitorEnded, CauseID: params.FireSubmissionID.String, Output: params.Outcome,
+		}, now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -254,7 +270,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 		s.activityChanged()
 	}
 	s.signal(row.SessionID)
-	if content != "" {
+	if params.FireSubmissionID.Valid {
 		s.Wake()
 	}
 	return nil
@@ -268,7 +284,7 @@ func (s *Service) finishMonitorIn(ctx context.Context, q *sqlc.Queries, row sqlc
 		return nil, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	if err := ledger.NudgeUnattended(ctx, params.UpdatedAt, s.ownerOrigin, row.SessionID, row.SourceSubmissionID, row.RootRequestID); err != nil {
+	if err := ledger.ReconcileReceipt(ctx, row.SourceSubmissionID, params.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return ledger, nil

@@ -333,11 +333,12 @@ end. Both entries have the Session ID and the request hash. The last entry has
 the negotiated protocol version, the outcome, and the type and time of the
 last CLI message before Stop or the idle limit. The entries contain no prompts, replies, tool data, or CLI errors.
 
-ACP accepts messages, Task wakes, Process and Monitor wakes, and child results.
+ACP accepts ordinary messages, Process and Monitor wakes, and child results.
+A restricted Task Session cannot launch ACP.
 Dex stages attachments in the Bot workspace on the CLI Runner. The CLI can
 read attachments that Dex sends as paths with its own tools. If that Runner
 is offline before the copy, the message waits and later messages wait behind
-it. A Machine accepts files up to 16 MiB. A larger file fails the message. Each placed input starts one CLI turn. A Task wake waits
+it. A Machine accepts files up to 16 MiB. A larger file fails the message. Each placed input starts one CLI turn. A pending system input waits
 for Main to become idle. A continuous wake or child result resumes the same
 CLI session.
 
@@ -456,7 +457,7 @@ get the bridge.
 The catalog includes these platform tools when the native selection permits them:
 
 - Tasks: `task_read`, `task_post`, `task_split`, `task_assign`, `task_my_workload`,
-  `task_list`, `task_new`, `task_update`, `task_review`. A child with a Task has
+  `task_list`, `task_new`, `task_update`, `task_review`. A scoped Worker has
   only `task_read` and `task_post`. A child without a Task has no Task tools.
 - Sessions and projects: `session_new`, `session_send`, `session_fork`,
   `session_list`, `session_read`, `session_search`, `runner_list`,
@@ -673,7 +674,7 @@ Only its parent can use `session_send` or `session_fork` on a child. The user
 stops a child in its own Session. A child uses the ordinary Session tools, can
 delegate to its own children, and can add a notice with `notify_user`. A delegated
 input is not an Owner input: privileged handlers check the source on every call.
-Task tools in a child are scoped to its linked Task.
+Task tools in a child use the exact current turn binding, not historical links.
 
 ### Child reports
 
@@ -752,7 +753,7 @@ In an ordinary shared run, the first parent input to settle owns
 error. Each failed or interrupted parent input sends its own result; user inputs
 send none. A stopped, aborted or withdrawn input sends none. Result insertion
 and receipt settlement share a control transaction. For a child linked to a
-Task, that transaction also records the outcome of the first parent turn on
+Task, that transaction also records the outcome of the bound parent turn on
 its execution. Stop and withdrawal record cancellation in their own receipt
 transaction. Settlement does not write a Task wake. Only an Answer key
 conflict is treated as already delivered.

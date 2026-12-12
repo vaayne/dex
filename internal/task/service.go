@@ -36,6 +36,7 @@ type Service struct {
 	q       *sqlc.Queries
 	wake    func(sessionID int64)
 	onEntry func(entryID int64)
+	onPeer  func(string)
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -46,7 +47,10 @@ func New(conn *sql.DB, wake func(sessionID int64)) *Service {
 // SetOnEntry sets the optional post-commit hook. Set it before serving requests.
 func (s *Service) SetOnEntry(onEntry func(entryID int64)) { s.onEntry = onEntry }
 
-// Notify publishes entries and wakes Main after the Ledger commits. Entries can
+// SetOnPeer binds the existing Outbox sender. It runs only after commit.
+func (s *Service) SetOnPeer(onPeer func(string)) { s.onPeer = onPeer }
+
+// Notify publishes entries and signals Sessions after the Ledger commits. Entries can
 // publish out of order; subscribers must read by the durable entry cursor.
 func (s *Service) Notify(l *Ledger) {
 	if s == nil || l == nil {
@@ -60,6 +64,11 @@ func (s *Service) Notify(l *Ledger) {
 	if s.wake != nil {
 		for _, id := range l.wakeSessions {
 			s.wake(id)
+		}
+	}
+	if s.onPeer != nil {
+		for _, peer := range l.noticePeers {
+			s.onPeer(peer)
 		}
 	}
 }
@@ -96,7 +105,8 @@ func (s *Service) CreateTask(ctx context.Context, actor Actor, origin Origin, p 
 // Detail holds a Task and its related records from one snapshot.
 type Detail struct {
 	Task                   sqlc.Task
-	Handoff                string
+	Work                   Work
+	NoticeState            string
 	ParentTask             *sqlc.Task
 	Subtasks, Dependencies []sqlc.Task
 	Entries                []sqlc.TaskEntry
@@ -144,13 +154,16 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 		return Detail{}, err
 	}
 	out := Detail{Task: task, Entries: entries, Questions: questions, Objects: objects, Waits: waits, Sessions: sessions, Blockers: blockers}
-	if task.Status == StatusInProgress {
-		holders, err := Holders(ctx, q, []sqlc.Task{task})
-		if err != nil {
-			return Detail{}, err
-		}
-		out.Handoff = holders[task.ID].Handoff(task.Status)
+	out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli())
+	if err != nil {
+		return Detail{}, err
 	}
+
+	out.NoticeState, err = noticeState(ctx, q, task)
+	if err != nil {
+		return Detail{}, err
+	}
+
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
 	if err != nil {
 		return Detail{}, err
@@ -199,7 +212,21 @@ func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, origin Origi
 	if !valid {
 		return sqlc.Task{}, ErrInvalid
 	}
+	if task.Stopped != 0 && status != StatusCancelled {
+		return task, ErrConflict
+	}
+	if !IsOpenStatus(task.Status) || status == StatusCancelled || status == StatusReady || status == StatusBacklog {
+		var err error
+		task, err = l.fenceDelivery(ctx, task, false, now)
+		if err != nil {
+			return task, err
+		}
+	}
+
 	result, err := l.changeStatus(ctx, actor, task, status, now)
+	if err == nil && status == StatusInProgress {
+		result, err = l.startDelivery(ctx, result, now)
+	}
 	if err == nil && status == StatusInReview && task.ReviewerKind == ActorBot {
 		_, err = l.queueWake(ctx, task.ReviewerID, result, WakeReviewRequested, now)
 	}
@@ -229,12 +256,15 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, origin Origin, task sq
 	if err := authorize(ctx, l.q, actor, origin, task, ActionReview); err != nil {
 		return sqlc.Task{}, err
 	}
-	if task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {
+	if task.Stopped != 0 || task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {
 		return sqlc.Task{}, ErrConflict
 	}
 	status := StatusDone
 	switch decision {
 	case ReviewApprove:
+		if err := validateTarget(ctx, l.q, task, task.CheckedRevision); err != nil {
+			return task, err
+		}
 	case ReviewRequestChanges:
 		status = StatusInProgress
 	default:
@@ -255,14 +285,24 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, origin Origin, task sq
 	if err != nil {
 		return sqlc.Task{}, err
 	}
-	result, _, err := l.append(ctx, actor, task, status, task.Title, 0, sqlc.InsertTaskEntryParams{
+	if decision == ReviewRequestChanges {
+		task, err = l.fenceDelivery(ctx, task, false, now)
+		if err != nil {
+			return task, err
+		}
+	}
+
+	result, entry, err := l.append(ctx, actor, task, status, task.Title, 0, sqlc.InsertTaskEntryParams{
 		Kind: KindReview, Content: feedback, MetaJson: string(meta), CreatedAt: now,
 	})
 	if err == nil {
 		if decision == ReviewRequestChanges {
-			_, err = l.queueWake(ctx, task.AssigneeBotID, result, WakeChangesRequested, now)
+			result, err = l.startDelivery(ctx, result, now)
 		} else {
 			err = l.notifyDependents(ctx, task, result, now)
+			if err == nil {
+				err = l.enqueueTaskNotice(ctx, result, entry.ID, "accepted", "Review approved. "+result.AcceptanceResult, now)
+			}
 		}
 	}
 	return result, err

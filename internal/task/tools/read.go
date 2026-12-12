@@ -9,6 +9,7 @@ import (
 	"html"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -28,7 +29,7 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, _, err := caller(ctx, q, c)
+	conv, source, err := caller(ctx, q, c)
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +43,13 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	}
 	out := make([]TaskInfo, 0, len(rows))
 	for _, task := range rows {
+		allowed, err := tasksvc.CanRead(ctx, q, tasksvc.BotForInput(conv, source), task)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
 		info, err := taskInfo(ctx, q, task)
 		if err != nil {
 			return nil, err
@@ -66,11 +74,11 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	conv, _, err := caller(ctx, q, c)
+	conv, source, err := caller(ctx, q, c)
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	task, err := readableTask(ctx, q, tasksvc.BotInConversation(conv), a.ID)
+	task, err := readableTask(ctx, q, tasksvc.BotForInput(conv, source), a.ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -104,7 +112,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 		link := TaskLinkInfo{Namespace: object.Namespace, Type: object.ObjectType, Key: object.ObjectKey}
 		for _, w := range waits {
 			if w.Namespace == object.Namespace && w.ObjectType == object.ObjectType && w.ObjectKey == object.ObjectKey {
-				link.Waits = append(link.Waits, TaskWaitInfo{Event: w.EventType, Revision: w.Revision, Resolved: w.ResolvedBy.Valid, Closed: w.ClosedAt.Valid, AlertMain: w.Alert == 1})
+				link.Waits = append(link.Waits, TaskWaitInfo{Event: w.EventType, DeadlineAt: w.DeadlineAt.Int64, Revision: w.Revision, Resolved: w.ResolvedBy.Valid, Closed: w.ClosedAt.Valid, Alert: w.Alert == 1})
 			}
 		}
 		detail.Links = append(detail.Links, link)
@@ -224,7 +232,7 @@ func entryInfo(e sqlc.ListTaskTimelineRow) TaskEntryInfo {
 }
 
 func summary(task sqlc.Task) TaskInfo {
-	return TaskInfo{ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
+	return TaskInfo{Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, Goal: task.Goal, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, CheckedRevision: task.CheckedRevision, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
 		AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind, ReviewerID: task.ReviewerID, ReviewSeq: task.ReviewSeq}
 }
 
@@ -235,6 +243,12 @@ func taskInfo(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, e
 
 func taskInfoAndBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, []tasksvc.Blocker, error) {
 	info := summary(task)
+	work, err := tasksvc.InspectWork(ctx, q, task, "", time.Now().UnixMilli())
+	if err != nil {
+		return info, nil, err
+	}
+	info.WorkState = work.State(task)
+
 	title, err := tasksvc.ModelTitle(ctx, q, task)
 	if err != nil {
 		return info, nil, err
