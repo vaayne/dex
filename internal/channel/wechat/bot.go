@@ -219,7 +219,10 @@ func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	if reply.Status != "done" {
 		text = "No answer. Please try again."
 	}
-	text = filterMarkdown(text)
+	text, ok := layoutMarkdown(text)
+	if !ok {
+		return nil
+	}
 	if strings.TrimSpace(text) == "" {
 		text = "(empty answer)"
 	}

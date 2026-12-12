@@ -19,39 +19,54 @@ func summarizeSpecBlocks(body string) string {
 	if !strings.Contains(body, "```") {
 		return body
 	}
-	lines := strings.Split(body, "\n")
-	var out []string
+	var out strings.Builder
 	var fence string
-	var specLines []string
+	var spec strings.Builder
+	capped := false
 	changed := false
-
-	for _, line := range lines {
+	const maxSpecBytes = 64 << 10
+	offset := 0
+	for line := range strings.SplitSeq(body, "\n") {
+		offset += len(line)
+		hasNewline := offset < len(body)
+		offset++
 		trimmed := strings.TrimSpace(line)
 		if fence == "" {
 			if ticks, ok := openSpecFence(trimmed); ok {
 				fence = ticks
-				specLines = specLines[:0]
 				changed = true
 				continue
 			}
-			out = append(out, line)
+			out.WriteString(line)
+			if hasNewline {
+				out.WriteByte('\n')
+			}
 			continue
 		}
 		if isClosingFence(trimmed, fence) {
-			out = append(out, formatSpecSummary(strings.Join(specLines, "\n")))
+			out.WriteString(formatSpecSummary(spec.String()))
+			out.WriteByte('\n')
 			fence = ""
-			specLines = specLines[:0]
+			spec.Reset()
+			capped = false
 			continue
 		}
-		specLines = append(specLines, line)
-	}
-	if fence != "" {
-		out = append(out, formatSpecSummary(strings.Join(specLines, "\n")))
+		if !capped && spec.Len()+len(line)+1 <= maxSpecBytes {
+			spec.WriteString(line)
+			if hasNewline {
+				spec.WriteByte('\n')
+			}
+		} else {
+			capped = true
+		}
 	}
 	if !changed {
 		return body
 	}
-	return strings.TrimSpace(strings.Join(out, "\n"))
+	if fence != "" {
+		out.WriteString(formatSpecSummary(spec.String()))
+	}
+	return strings.TrimSpace(out.String())
 }
 
 func openSpecFence(trimmed string) (string, bool) {

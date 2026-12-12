@@ -4,183 +4,332 @@ import (
 	"html"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	extast "github.com/yuin/goldmark/extension/ast"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
-
 	"github.com/recally-io/dex/internal/channel"
+	"github.com/recally-io/dex/internal/channel/markdown"
+	"github.com/yuin/goldmark/ast"
+	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/util"
 )
-
-type fragment struct{ text, open, close string }
 
 var codeLanguage = regexp.MustCompile(`^[A-Za-z0-9_+-]{1,32}$`)
 
-// Telegram counts decoded text characters and structural blocks, not HTML bytes
-// or UTF-16 units. Reserve two characters when joining independently valid blocks.
 const richCharacters = 32768
 const richBlocks = 500
-const richInlineDepth = 12 // Leaves room for a table, row, cell, and quotation.
-
-type richBlock struct {
-	html               string
-	characters, blocks int
-}
+const richDepth = 16
 
 type richBuilder struct {
-	parts              []channel.Part
 	html               strings.Builder
+	source             []byte
 	characters, blocks int
+	exceeded           bool
 }
 
-func (b *richBuilder) flush() {
-	if b.html.Len() == 0 {
+func legalXML(r rune) bool {
+	return (r >= 0x20 || r == '\t' || r == '\r' || r == '\n') && r != '\uFFFE' && r != '\uFFFF'
+}
+
+func escapeRichText(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !legalXML(r) }) || !utf8.ValidString(s) {
+		s = strings.Map(func(r rune) rune {
+			if !legalXML(r) {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	return html.EscapeString(s)
+}
+
+func (b *richBuilder) reserve(characters, blocks int) bool {
+	b.characters += characters
+	b.blocks += blocks
+	b.exceeded = b.exceeded || b.characters > richCharacters || b.blocks > richBlocks
+	return !b.exceeded
+}
+
+func (b *richBuilder) text(s string) {
+	if b.exceeded {
 		return
 	}
-	b.parts = append(b.parts, channel.Part{Rich: &channel.RichMessage{Version: 1, HTML: b.html.String()}})
-	b.html.Reset()
-	b.characters = 0
-	b.blocks = 0
-}
-func (b *richBuilder) add(block richBlock) {
-	if b.characters+block.characters+2 > richCharacters || b.blocks+block.blocks > richBlocks {
-		b.flush()
+	count := 0
+	for _, r := range s {
+		if legalXML(r) {
+			count++
+			if count > richCharacters-b.characters {
+				b.exceeded = true
+				return
+			}
+		}
 	}
-	if b.html.Len() > 0 {
-		b.html.WriteString("\n\n")
-		b.characters += 2
-	}
-	b.html.WriteString(block.html)
-	b.characters += block.characters
-	b.blocks += block.blocks
+	b.reserve(count, 0)
+	b.html.WriteString(escapeRichText(s))
 }
 
 // renderRich emits only text formatting. Markdown images stay linked alt text;
 // files retain the native media outbox and cannot become remote media fetches.
-func renderRich(markdown string) []channel.Part {
-	source := []byte(markdown)
-	doc := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser().Parse(text.NewReader(source))
-	var out richBuilder
-	type node struct {
-		ast.Node
-		prefix string
-		quote  bool
-	}
-	work := []node{{Node: doc}}
-	for len(work) > 0 {
-		item := work[len(work)-1]
-		work = work[:len(work)-1]
-		n := item.Node
-		wrap := func(block richBlock) richBlock {
-			if item.quote {
-				block.html = "<blockquote>" + block.html + "</blockquote>"
-				block.blocks++
-			}
-			return block
+func renderRich(input string) []channel.Part {
+	doc := markdown.Parse(input)
+	b := richBuilder{source: doc.Source}
+	promoted := make(map[ast.Node]bool)
+	for _, block := range doc.Blocks {
+		if block.Promoted {
+			promoted[block.Node] = true
 		}
-		switch n := n.(type) {
-		case *extast.Table:
-			if item.prefix != "" {
-				out.add(wrap(richBlock{html: "<p>" + html.EscapeString(item.prefix) + "</p>", characters: utf8.RuneCountInString(item.prefix), blocks: 1}))
-			}
-			for _, block := range richTable(n, source, item.prefix) {
-				out.add(wrap(block))
-			}
+	}
+	for n := doc.AST.FirstChild(); n != nil && !b.exceeded; n = n.NextSibling() {
+		if _, ok := n.(*ast.LinkReferenceDefinition); ok {
 			continue
-		case *ast.Paragraph, *ast.TextBlock, *ast.Heading:
-			tokens := []fragment{{text: item.prefix}}
-			tokens = append(tokens, richInline(n, source)...)
-			if heading, ok := n.(*ast.Heading); ok {
-				tag := "h" + strconv.Itoa(heading.Level)
-				tokens = append([]fragment{{open: "<" + tag + ">", close: "</" + tag + ">"}}, tokens...)
-				tokens = append(tokens, fragment{close: "</" + tag + ">"})
+		}
+		if b.html.Len() > 0 {
+			b.text("\n\n")
+		}
+		if promoted[n] {
+			b.paragraph("h3", n.FirstChild(), "", 0)
+		} else {
+			b.block(n, "", 0)
+		}
+	}
+	if b.html.Len() == 0 && !b.exceeded {
+		b.literal(string(doc.Source), 0)
+	}
+	if b.exceeded {
+		return nil
+	}
+	return []channel.Part{{Rich: &channel.RichMessage{Version: 1, HTML: b.html.String()}}}
+}
+
+func (b *richBuilder) paragraph(tag string, root ast.Node, prefix string, depth int) {
+	if !b.reserve(0, 1) {
+		return
+	}
+	b.html.WriteString("<" + tag + ">")
+	b.text(prefix)
+	b.inlineChildren(root, depth+1)
+	b.html.WriteString("</" + tag + ">")
+}
+
+func (b *richBuilder) inlineChildren(root ast.Node, depth int) {
+	for n := root.FirstChild(); n != nil && !b.exceeded; n = n.NextSibling() {
+		b.richInline(n, max(0, richDepth-depth))
+	}
+}
+
+func (b *richBuilder) literal(raw string, depth int) {
+	if depth >= richDepth || !b.reserve(0, 1) {
+		return
+	}
+	b.html.WriteString("<p>")
+	b.text(raw)
+	b.html.WriteString("</p>")
+}
+
+func (b *richBuilder) block(node ast.Node, prefix string, depth int) {
+	if b.exceeded {
+		return
+	}
+	switch n := node.(type) {
+	case *ast.Paragraph, *ast.TextBlock:
+		b.paragraph("p", n, prefix, depth)
+	case *ast.Heading:
+		b.paragraph("h"+strconv.Itoa(n.Level), n, prefix, depth)
+	case *ast.List:
+		b.list(n, prefix, depth)
+	case *ast.Blockquote:
+		// Keep room for code and tables inside recursively nested quotations.
+		if depth >= 12 {
+			for c := n.FirstChild(); c != nil && !b.exceeded; c = c.NextSibling() {
+				b.block(c, prefix+"> ", depth)
 			}
-			for _, block := range splitRichInline(tokens) {
-				if _, heading := n.(*ast.Heading); !heading {
-					block.html = "<p>" + block.html + "</p>"
-				}
-				out.add(wrap(block))
+			return
+		}
+		if prefix != "" {
+			b.literal(prefix, depth)
+		}
+		if !b.reserve(0, 1) {
+			return
+		}
+		b.html.WriteString("<blockquote>")
+		for c := n.FirstChild(); c != nil && !b.exceeded; c = c.NextSibling() {
+			b.block(c, "", depth+1)
+		}
+		b.html.WriteString("</blockquote>")
+	case *ast.FencedCodeBlock, *ast.CodeBlock:
+		if prefix != "" {
+			b.literal(prefix, depth)
+		}
+		if !b.reserve(0, 1) {
+			return
+		}
+		start := "<pre><code>"
+		if code, ok := n.(*ast.FencedCodeBlock); ok {
+			if lang := string(code.Language(b.source)); codeLanguage.MatchString(lang) {
+				start = `<pre><code class="language-` + lang + `">`
 			}
-			continue
-		case *ast.CodeBlock, *ast.FencedCodeBlock:
-			if item.prefix != "" {
-				out.add(wrap(richBlock{html: "<p>" + html.EscapeString(item.prefix) + "</p>", characters: utf8.RuneCountInString(item.prefix), blocks: 1}))
-			}
-			start := "<pre><code>"
-			if code, ok := n.(*ast.FencedCodeBlock); ok {
-				language := string(code.Language(source))
-				if codeLanguage.MatchString(language) {
-					start = `<pre><code class="language-` + language + `">`
-				}
-			}
-			tokens := []fragment{{open: start, close: "</code></pre>"}, {text: string(n.Lines().Value(source))}, {close: "</code></pre>"}}
-			for _, block := range splitRichInline(tokens) {
-				out.add(wrap(block))
-			}
-			continue
-		case *ast.ThematicBreak:
-			out.add(wrap(richBlock{html: "<hr/>", blocks: 1}))
-			continue
-		case *ast.HTMLBlock:
-			var literal strings.Builder
-			literal.Write(n.Lines().Value(source))
-			if n.HasClosure() {
-				literal.Write(n.ClosureLine.Value(source))
-			}
-			for _, block := range splitRichInline([]fragment{{text: item.prefix + literal.String()}}) {
-				block.html = "<p>" + block.html + "</p>"
-				out.add(wrap(block))
-			}
-			continue
-		case *ast.ListItem:
+		}
+		b.html.WriteString(start)
+		b.text(string(n.Lines().Value(b.source)))
+		b.html.WriteString("</code></pre>")
+	case *extast.Table:
+		if prefix != "" {
+			b.literal(prefix, depth)
+		}
+		b.richTable(n, depth)
+	case *ast.ThematicBreak:
+		if prefix != "" {
+			b.literal(prefix, depth)
+		}
+		if b.reserve(0, 1) {
+			b.html.WriteString("<hr/>")
+		}
+	case *ast.HTMLBlock:
+		raw := string(n.Lines().Value(b.source))
+		if n.HasClosure() {
+			raw += string(n.ClosureLine.Value(b.source))
+		}
+		b.literal(prefix+raw, depth)
+	}
+}
+
+func (b *richBuilder) list(list *ast.List, prefix string, depth int) {
+	if depth+4 > 12 {
+		number := list.Start
+		for item := list.FirstChild(); item != nil && !b.exceeded; item = item.NextSibling() {
 			mark := "• "
-			if list, ok := n.Parent().(*ast.List); ok && list.IsOrdered() {
-				number := list.Start
-				for p := n.PreviousSibling(); p != nil; p = p.PreviousSibling() {
-					number++
-				}
+			if list.IsOrdered() {
 				mark = strconv.Itoa(number) + ". "
+				number++
 			}
-			item.prefix += mark
-		case *ast.Blockquote:
-			if item.quote {
-				item.prefix += "> "
+			first := item.FirstChild()
+			if first == nil {
+				b.literal(prefix+mark, depth)
 			}
-			item.quote = true
+			for c := first; c != nil && !b.exceeded; c = c.NextSibling() {
+				if c == first {
+					b.block(c, prefix+mark, depth)
+				} else {
+					b.block(c, "", depth)
+				}
+			}
 		}
-		for child := n.LastChild(); child != nil; child = child.PreviousSibling() {
-			work = append(work, node{child, item.prefix, item.quote})
+		return
+	}
+	if prefix != "" {
+		b.literal(prefix, depth)
+	}
+	if !b.reserve(0, 1) {
+		return
+	}
+	tag, start := "ul", "<ul>"
+	if list.IsOrdered() {
+		tag, start = "ol", "<ol>"
+		if list.Start != 1 {
+			start = `<ol start="` + strconv.Itoa(list.Start) + `">`
 		}
 	}
-	out.flush()
-	if len(out.parts) == 0 && strings.TrimSpace(markdown) != "" {
-		return []channel.Part{{Rich: &channel.RichMessage{Version: 1, HTML: "<p>" + html.EscapeString(markdown) + "</p>"}}}
+	b.html.WriteString(start)
+	for item := list.FirstChild(); item != nil && !b.exceeded; item = item.NextSibling() {
+		one := item.FirstChild()
+		simple := one != nil && one.NextSibling() == nil && (one.Kind() == ast.KindParagraph || one.Kind() == ast.KindTextBlock)
+		count := 1
+		if simple || one == nil {
+			count++
+		} // Count the implicit paragraph, including its depth.
+		if !b.reserve(0, count) {
+			return
+		}
+		b.html.WriteString("<li>")
+		if simple {
+			b.inlineChildren(one, depth+3)
+		} else {
+			for c := one; c != nil && !b.exceeded; c = c.NextSibling() {
+				b.block(c, "", depth+2)
+			}
+		}
+		b.html.WriteString("</li>")
 	}
-	return out.parts
+	b.html.WriteString("</" + tag + ">")
+}
+
+func (b *richBuilder) richTable(table *extast.Table, depth int) {
+	header := table.FirstChild()
+	if len(table.Alignments) > 20 {
+		// A wider table uses labeled paragraphs. Do not build a native table first.
+		for row := header; row != nil && !b.exceeded; row = row.NextSibling() {
+			label := header.FirstChild()
+			column := 1
+			for cell := row.FirstChild(); cell != nil && !b.exceeded; cell = cell.NextSibling() {
+				if !b.reserve(0, 1) {
+					return
+				}
+				b.html.WriteString("<p>")
+				if row != header {
+					if label.FirstChild() == nil {
+						b.text("Column " + strconv.Itoa(column))
+					} else {
+						b.inlineChildren(label, depth+1)
+					}
+					b.text(": ")
+				}
+				b.inlineChildren(cell, depth+1)
+				b.html.WriteString("</p>")
+				label = label.NextSibling()
+				column++
+			}
+		}
+		return
+	}
+	if !b.reserve(0, 1) {
+		return
+	}
+	b.html.WriteString("<table>")
+	for row := header; row != nil && !b.exceeded; row = row.NextSibling() {
+		if !b.reserve(0, 1) {
+			return
+		}
+		b.html.WriteString("<tr>")
+		column := 0
+		for cell := row.FirstChild(); cell != nil && !b.exceeded; cell = cell.NextSibling() {
+			tag := "td"
+			if row == header {
+				tag = "th"
+			}
+			align := ""
+			switch table.Alignments[column] {
+			case extast.AlignRight:
+				align = ` align="right"`
+			case extast.AlignCenter:
+				align = ` align="center"`
+			case extast.AlignLeft, extast.AlignNone:
+			}
+			b.html.WriteString("<" + tag + align + ">")
+			b.inlineChildren(cell, depth+3)
+			b.html.WriteString("</" + tag + ">")
+			column++
+		}
+		b.html.WriteString("</tr>")
+	}
+	b.html.WriteString("</table>")
 }
 
 // richInline walks iteratively. Deep formatting becomes plain nested content;
 // it does not drop text or build tags beyond Telegram's nesting limit.
-func richInline(root ast.Node, source []byte) []fragment {
+func (b *richBuilder) richInline(root ast.Node, remaining int) {
 	type visit struct {
 		ast.Node
 		close string
 		depth int
 	}
-	var out []fragment
+	source := b.source
 	work := []visit{{Node: root}}
-	for len(work) > 0 {
+	for len(work) > 0 && !b.exceeded {
 		item := work[len(work)-1]
 		work = work[:len(work)-1]
 		if item.close != "" {
-			out = append(out, fragment{close: item.close})
+			b.html.WriteString(item.close)
 			continue
 		}
 		n := item.Node
@@ -195,10 +344,10 @@ func richInline(root ast.Node, source []byte) []fragment {
 			if n.SoftLineBreak() || n.HardLineBreak() {
 				value += "\n"
 			}
-			out = append(out, fragment{text: value})
+			b.text(value)
 			continue
 		case *ast.String:
-			out = append(out, fragment{text: string(n.Value)})
+			b.text(string(n.Value))
 			continue
 		case *ast.CodeSpan:
 			open, end = "<code>", "</code>"
@@ -214,39 +363,39 @@ func richInline(root ast.Node, source []byte) []fragment {
 			if n.IsChecked {
 				mark = "☑ "
 			}
-			out = append(out, fragment{text: mark})
+			b.text(mark)
 			continue
 		case *ast.Link:
 			open, end = richLink(n.Destination)
 		case *ast.Image:
 			open, end = richLink(n.Destination)
 			if n.FirstChild() == nil {
-				out = append(out, fragment{text: "image: " + string(n.Destination)})
+				b.text("image: " + string(n.Destination))
 				continue
 			}
 		case *ast.AutoLink:
 			open, end = richLink(n.URL(source))
-			if item.depth >= richInlineDepth {
+			if item.depth >= remaining {
 				open, end = "", ""
 			}
 			if open != "" {
-				out = append(out, fragment{open: open, close: end})
+				b.html.WriteString(open)
 			}
-			out = append(out, fragment{text: string(n.Label(source))})
+			b.text(string(n.Label(source)))
 			if open != "" {
-				out = append(out, fragment{close: end})
+				b.html.WriteString(end)
 			}
 			continue
 		case *ast.RawHTML:
 			for i := 0; i < n.Segments.Len(); i++ {
 				segment := n.Segments.At(i)
-				out = append(out, fragment{text: string(segment.Value(source))})
+				b.text(string(segment.Value(source)))
 			}
 			continue
 		}
 		depth := item.depth
-		if open != "" && depth < richInlineDepth {
-			out = append(out, fragment{open: open, close: end})
+		if open != "" && depth < remaining {
+			b.html.WriteString(open)
 			work = append(work, visit{close: end})
 			depth++
 		}
@@ -254,161 +403,12 @@ func richInline(root ast.Node, source []byte) []fragment {
 			work = append(work, visit{Node: child, depth: depth})
 		}
 	}
-	return out
 }
 func richLink(destination []byte) (string, string) {
 	u, err := url.Parse(string(destination))
-	escaped := html.EscapeString(string(destination))
+	escaped := escapeRichText(string(destination))
 	if err == nil && len(escaped) <= 1024 && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "tg" || u.Scheme == "mailto") {
 		return `<a href="` + escaped + `">`, "</a>"
 	}
 	return "", ""
-}
-
-func splitRichInline(tokens []fragment) []richBlock {
-	var parts []richBlock
-	var body strings.Builder
-	var stack []fragment
-	characters := 0
-	closeTags := func() string {
-		var tags strings.Builder
-		for _, tag := range slices.Backward(stack) {
-			tags.WriteString(tag.close)
-		}
-		return tags.String()
-	}
-	flush := func() {
-		if characters == 0 {
-			return
-		}
-		parts = append(parts, richBlock{body.String() + closeTags(), characters, 1})
-		body.Reset()
-		characters = 0
-		for _, tag := range stack {
-			body.WriteString(tag.open)
-		}
-	}
-	for _, token := range tokens {
-		switch {
-		case token.open != "":
-			body.WriteString(token.open)
-			stack = append(stack, token)
-		case token.close != "":
-			body.WriteString(token.close)
-			stack = stack[:len(stack)-1]
-		default:
-			for _, r := range token.text {
-				if characters == richCharacters {
-					flush()
-				}
-				body.WriteString(html.EscapeString(string(r)))
-				characters++
-			}
-		}
-	}
-	flush()
-	return parts
-}
-
-func richTable(table *extast.Table, source []byte, prefix string) []richBlock {
-	type row struct {
-		html       string
-		characters int
-	}
-	var rows []row
-	for n := table.FirstChild(); n != nil; n = n.NextSibling() {
-		var b strings.Builder
-		b.WriteString("<tr>")
-		characters := 0
-		column := 0
-		for cell := n.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			tag := "td"
-			if n == table.FirstChild() {
-				tag = "th"
-			}
-			align := ""
-			switch table.Alignments[column] {
-			case extast.AlignRight:
-				align = ` align="right"`
-			case extast.AlignCenter:
-				align = ` align="center"`
-			case extast.AlignLeft, extast.AlignNone:
-			}
-			column++
-			b.WriteString("<" + tag + align + ">")
-			for _, token := range richInline(cell, source) {
-				switch {
-				case token.open != "":
-					b.WriteString(token.open)
-				case token.close != "":
-					b.WriteString(token.close)
-				default:
-					b.WriteString(html.EscapeString(token.text))
-					characters += utf8.RuneCountInString(token.text)
-				}
-			}
-			b.WriteString("</" + tag + ">")
-		}
-		b.WriteString("</tr>")
-		rows = append(rows, row{b.String(), characters})
-	}
-	// A row or header that cannot fit is rendered as labeled rich paragraphs.
-	// This is a pre-request content transform, not an API-error method fallback.
-	fallback := len(table.Alignments) > 20
-	for i, row := range rows {
-		size := row.characters
-		if i > 0 {
-			size += rows[0].characters
-		}
-		fallback = fallback || size > richCharacters
-	}
-	if fallback {
-		var blocks []richBlock
-		var labels [][]fragment
-		for cell := table.FirstChild().FirstChild(); cell != nil; cell = cell.NextSibling() {
-			label := richInline(cell, source)
-			if len(label) == 0 {
-				label = []fragment{{text: "Column " + strconv.Itoa(len(labels)+1)}}
-			}
-			labels = append(labels, label)
-		}
-		for n := table.FirstChild(); n != nil; n = n.NextSibling() {
-			column := 0
-			for cell := n.FirstChild(); cell != nil; cell = cell.NextSibling() {
-				tokens := []fragment{{text: prefix}}
-				if n != table.FirstChild() {
-					tokens = append(tokens, labels[column]...)
-					tokens = append(tokens, fragment{text: ": "})
-				}
-				tokens = append(tokens, richInline(cell, source)...)
-				for _, block := range splitRichInline(tokens) {
-					block.html = "<p>" + block.html + "</p>"
-					blocks = append(blocks, block)
-				}
-				column++
-			}
-		}
-		return blocks
-	}
-	var blocks []richBlock
-	header := rows[0]
-	body := header.html
-	characters := header.characters
-	count := 2 // The table and its header row.
-	flush := func() {
-		blocks = append(blocks, richBlock{"<table>" + body + "</table>", characters, count})
-		body = header.html
-		characters = header.characters
-		count = 2
-	}
-	for _, row := range rows[1:] {
-		if characters+row.characters > richCharacters || count+1 > richBlocks-1 {
-			flush()
-		}
-		body += row.html
-		characters += row.characters
-		count++
-	}
-	flush()
-	return blocks
 }

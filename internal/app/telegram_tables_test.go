@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -18,6 +19,11 @@ func checkRichPayload(t *testing.T, message sentMessage) {
 	decoder := xml.NewDecoder(strings.NewReader("<root>" + message.RichHTML + "</root>"))
 	var plain strings.Builder
 	depth, blocks := 0, 0
+	type frame struct {
+		tag              string
+		structured, text bool
+	}
+	var stack []frame
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
@@ -28,6 +34,10 @@ func checkRichPayload(t *testing.T, message sentMessage) {
 		}
 		switch token := token.(type) {
 		case xml.StartElement:
+			if len(stack) > 0 && stack[len(stack)-1].tag == "li" && slices.Contains([]string{"p", "ul", "ol", "pre", "table", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr"}, token.Name.Local) {
+				stack[len(stack)-1].structured = true
+			}
+			stack = append(stack, frame{tag: token.Name.Local})
 			if token.Name.Local != "root" {
 				depth++
 			}
@@ -35,14 +45,27 @@ func checkRichPayload(t *testing.T, message sentMessage) {
 				t.Fatal("rich nesting exceeded 16")
 			}
 			switch token.Name.Local {
-			case "table", "tr", "blockquote", "pre", "p", "hr":
+			case "table", "tr", "blockquote", "pre", "p", "hr", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6":
 				blocks++
 			}
 		case xml.EndElement:
+			element := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if element.tag == "li" {
+				if !element.structured {
+					blocks++
+				}
+				if element.structured && element.text {
+					t.Fatal("list item mixes text and structural children")
+				}
+			}
 			if token.Name.Local != "root" {
 				depth--
 			}
 		case xml.CharData:
+			if len(stack) > 0 && stack[len(stack)-1].tag == "li" && strings.TrimSpace(string(token)) != "" {
+				stack[len(stack)-1].text = true
+			}
 			plain.Write(token)
 		}
 	}

@@ -130,7 +130,11 @@ func (m *Manager) renderMessage(ctx context.Context, bot channel.Bot, r sqlc.Out
 		err := json.Unmarshal([]byte(r.RenderedMessage), &part)
 		return part, err
 	}
-	part, err := finalMessage(bot, r.Body, r.Reason)
+	body := r.Body
+	if r.Kind == "automation" {
+		body = separateAutomationHeader(body)
+	}
+	part, err := finalMessage(bot, body, r.Reason)
 	if err != nil {
 		return channel.Part{}, err
 	}
@@ -147,49 +151,21 @@ func (m *Manager) renderMessage(ctx context.Context, bot channel.Bot, r sqlc.Out
 	return part, err
 }
 
-func finalMessage(bot channel.Bot, body, reason string) (channel.Part, error) {
-	body = summarizeSpecBlocks(body)
-	fallback := channel.Reply{Status: "done", Answer: "Full answer in Web."}
-	if reason != "" && body == "" {
-		fallback = channel.Reply{Status: "unanswered", Reason: "The request did not complete. See Web for details."}
-	} else {
-		if len(body) <= 4000 {
-			if parts := bot.Parts(channel.Reply{Status: "done", Answer: body}); len(parts) == 1 {
-				return parts[0], nil
-			}
+// separateAutomationHeader changes only the rendering view of a new row.
+func separateAutomationHeader(body string) string {
+	offset := 0
+	for line := range strings.SplitAfterSeq(body, "\n") {
+		offset += len(line)
+		title := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		if !strings.HasSuffix(title, ": changed") && !strings.HasSuffix(title, ": failed") {
+			continue
 		}
-		runes := []rune(body)
-		for size := min(len(runes), 900); size > 0; size /= 2 {
-			text := closeUnclosedCodeFence(strings.TrimSpace(string(runes[:size]))) + "\n\nFull answer in Web."
-			if parts := bot.Parts(channel.Reply{Status: "done", Answer: text}); len(parts) == 1 {
-				return parts[0], nil
-			}
+		if offset < len(body) && strings.TrimSpace(body[offset:]) != "" && !strings.HasPrefix(body[offset:], "\n") && !strings.HasPrefix(body[offset:], "\r\n") {
+			return body[:offset] + "\n" + body[offset:]
 		}
+		break
 	}
-	if parts := bot.Parts(fallback); len(parts) == 1 {
-		return parts[0], nil
-	}
-	return channel.Part{}, fmt.Errorf("%w: cannot render one platform message", channel.ErrPermanent)
-}
-
-func closeUnclosedCodeFence(s string) string {
-	var openFence string
-	for line := range strings.SplitSeq(s, "\n") {
-		trimmed := strings.TrimLeft(line, " \t")
-		if openFence == "" {
-			if strings.HasPrefix(trimmed, "```") {
-				openFence = "```"
-			} else if strings.HasPrefix(trimmed, "~~~") {
-				openFence = "~~~"
-			}
-		} else if strings.HasPrefix(trimmed, openFence) {
-			openFence = ""
-		}
-	}
-	if openFence != "" {
-		return s + "\n" + openFence
-	}
-	return s
+	return body
 }
 
 func (m *Manager) confirmDelivery(ctx context.Context, r sqlc.OutboxMessage, part channel.Part, receipt channel.Receipt) error {

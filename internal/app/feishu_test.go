@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,7 +23,14 @@ import (
 )
 
 // This server is the platform boundary. dex, SQLite and the worker remain real.
+type feishuSend struct {
+	Kind, Content, UUID string
+	Bytes               int
+}
+
 type fakeFeishu struct {
+	sends                []feishuSend
+	rejectCardCode       int
 	reactGate            *reactionGate
 	pingInterval         int
 	conn                 *websocket.Conn
@@ -205,13 +213,21 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 			Content   string `json:"content"`
 			ReceiveID string `json:"receive_id"`
 			UUID      string `json:"uuid"`
+			MsgType   string `json:"msg_type"`
 		}
-		if err := json.UnmarshalRead(r.Body, &body); err != nil {
+		raw, readErr := io.ReadAll(r.Body)
+		if err := json.Unmarshal(raw, &body); readErr != nil || err != nil {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		f.sends = append(f.sends, feishuSend{body.MsgType, body.Content, body.UUID, len(raw)})
+		if len(raw) > 30000 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":230025}`))
+			return
+		}
 		if body.UUID != "" {
 			f.uuids = append(f.uuids, body.UUID)
 		}
@@ -228,7 +244,7 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			if strings.Contains(body.Content, `"elements"`) {
+			if body.MsgType == "interactive" {
 				if f.cardFailures > 0 {
 					f.cardFailures--
 					w.WriteHeader(http.StatusServiceUnavailable)
@@ -245,9 +261,13 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if f.rejectCards && strings.Contains(body.Content, `"elements"`) {
+		if body.MsgType == "interactive" && (f.rejectCards || f.rejectCardCode != 0) {
+			code := f.rejectCardCode
+			if code == 0 {
+				code = 230001
+			}
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"code":230001}`))
+			_, _ = fmt.Fprintf(w, `{"code":%d}`, code)
 			return
 		}
 		f.methods = append(f.methods, r.Method)
@@ -265,14 +285,18 @@ func (f *fakeFeishu) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			f.destinations[fmt.Sprint("reply-", f.next)] = peer
 		}
+		type element struct {
+			Content string `json:"content"`
+		}
 		var content struct {
-			Text     string `json:"text"`
-			Elements []struct {
-				Content string `json:"content"`
-			} `json:"elements"`
+			Text     string    `json:"text"`
+			Elements []element `json:"elements"`
+			Body     struct {
+				Elements []element `json:"elements"`
+			} `json:"body"`
 		}
 		_ = json.Unmarshal([]byte(body.Content), &content)
-		for _, element := range content.Elements {
+		for _, element := range append(content.Elements, content.Body.Elements...) {
 			content.Text += element.Content
 		}
 		f.deliveries = append(f.deliveries, channelSend{Peer: peer, Text: content.Text})

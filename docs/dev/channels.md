@@ -67,7 +67,11 @@ settings, pairing codes, and managed setup. The app connects it to the runtime.
   Reply, quote, and forward context cannot change sender authorization. Attachments
   and forwarded or edited command text do not execute session controls. Feedback
   discards captions and forwarded text from its draft.
-- Goldmark renders one Rich Message for each text delivery. Lists preserve their markers. Raw HTML stays escaped. Markdown images keep linked alt text and do not fetch remote media. Long answers send an extract with a reference to Web, which keeps the full answer. Unknown responses retry the same message format.
+- Text uses one Rich Message. Headings, lists, quotes, and tables use native
+  blocks. Tables with more than 20 columns use labeled paragraphs. Dex limits
+  a message to 32,768 characters, 500 blocks, and 16 levels. It escapes raw HTML
+  and removes invalid XML characters. Markdown images keep linked alt text and
+  do not fetch remote media. Temporary errors retry the frozen Rich Message.
 - Telegram refreshes native typing status every 4 seconds while an input is pending. `options.typing` can turn it off. Telegram does not send drafts or edit temporary answer messages. `options.silent` applies to new text and media. `options.reactions` is on by default for private chats.
 - Incoming rich messages keep bounded text from paragraphs, inline formatting,
   tables and nested blocks. The iterative reader caps text at 65536 characters,
@@ -405,6 +409,19 @@ The key `(event_id, channel, target)` identifies one message. An event can have 
 when the row is at least 24 hours old and has at least 20 attempts.
 No failure changes the destination. Feishu and WeChat use a stable key for retries. Telegram can duplicate a message if the platform accepts it before a crash and the receipt does not commit. The sender checks that the Outbox row is still pending immediately before each send. The Telegram policy binds callback buttons to the remote message in the same transaction that records confirmation.
 
+The [shared Markdown parser](../../internal/channel/markdown) reads the text
+with Goldmark. It limits table and reference processing. It recognizes short,
+standalone numbered sections in bold. The channel root does not import it.
+New Automation alerts use a separate block for the status line. The stored
+body does not change.
+
+The sender uses the platform's single-message limits, not a shared byte limit.
+If the whole answer cannot fit, the sender tries a prefix of complete blocks.
+It removes trailing headings and rules from the prefix. If no complete prefix
+fits, it can use a safe extract of a paragraph or code block. It does not cut a
+table, list, or quote. The extract ends with `Full answer in Web.`. The full
+answer stays in Web. The independent `/feedback` draft limit is 4,000 bytes.
+
 Global Quiet Hours are off by default. Read them in `GET /api/settings` and set
 an `HH:MM` window and IANA time zone with `PUT /api/settings/quiet-hours`. Empty
 start and end times turn the window off. The start is inclusive and the end is
@@ -571,7 +588,14 @@ A rejected resource removes uploads already saved by that attempt. After input
 admission, cleanup removes files only when no stored receipt owns them. An
 uncertain receipt lookup keeps the files.
 
-Feishu sends one final card without a preview. Outbound media are not supported. A long answer sends an extract and keeps the full answer in Web. Feishu uses a stable UUID derived from the delivery ID. A definite card rejection with code `230001` allows a plain text fallback. Other errors do not change the format.
+Feishu sends one final Schema 2.0 card. Clients need version 7.20 or later.
+The card uses separate Markdown elements and rules, up to 150 elements. Dex
+limits the card JSON to 28,000 bytes and the escaped request body to 29,000 bytes.
+This keeps the request below the platform's 30 KB limit. The Outbox stores the
+exact card JSON in `Part.Card`. Retries use it with the same UUID. Older frozen
+rows without a card keep their original send format. A definite card rejection
+with code `230001` permits a plain text fallback with the same UUID. Other
+errors do not change the format. Outbound media are not supported.
 Network failures, server errors and rate limits get at most
 3 attempts per token. JSON calls and downloads share authorization and one
 token refresh. A token rejection can therefore cause up to 6 API attempts,
@@ -586,6 +610,11 @@ bounded to 4 MiB and download error responses to 1 MiB. Retry delays are
 can extend a delay to at most 2 seconds. Reply delivery remains at least once.
 
 ## WeChat
+
+WeChat sends one text message of up to 2,000 characters. Dex separates visible
+Markdown blocks with one blank line. It preserves code blocks and appends
+shared link definitions once. Dex filters unsupported markup before it sends
+the text.
 
 [`wechat.Bot`](../../internal/channel/wechat/bot.go) connects one iLink bot to its
 owner's private messages. The WeChat channel page starts QR login and polls each

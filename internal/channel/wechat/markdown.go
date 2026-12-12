@@ -1,18 +1,70 @@
 package wechat
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
 
-// filterMarkdown applies the official final-text rules. Fenced and inline code stay intact.
+	"github.com/recally-io/dex/internal/channel/markdown"
+)
+
+func layoutMarkdown(text string) (string, bool) {
+	if len(text) > 64<<10 || (len(text) > 4*2000 && !strings.ContainsAny(text, "!*_#\r\n")) {
+		return "", false
+	}
+	doc := markdown.Parse(text)
+	if len(doc.Blocks) == 0 || doc.HasUnresolvedRef {
+		return filterMarkdown(markdown.NormalizeNewlines(text)), true
+	}
+	var blocks []string
+	runes := 0
+	for _, b := range doc.Blocks {
+		raw := b.Raw
+		if b.Promoted {
+			raw = "### " + b.PromotedInner
+		}
+		if b.Kind != markdown.KindCodeBlock {
+			raw = filterMarkdown(raw)
+		}
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		if len(blocks) > 0 {
+			runes += 2
+		}
+		runes += utf8.RuneCountInString(raw)
+		if runes > 2000 {
+			return "", false
+		}
+		blocks = append(blocks, raw)
+	}
+	if len(doc.RefDefs) > 0 {
+		var refs []string
+		for _, def := range doc.RefDefs {
+			refs = append(refs, def.Raw)
+		}
+		blocks = append(blocks, strings.Join(refs, "\n"))
+	}
+	return strings.Join(blocks, "\n\n"), true
+}
+
+// filterMarkdown applies the official openclaw-weixin 2.4.10 final-text rules.
+// Dex also preserves tilde and longer backtick fences, including nested fences.
 func filterMarkdown(text string) string {
 	var out strings.Builder
-	fence := false
+	var fence string
 	for line := range strings.SplitAfterSeq(text, "\n") {
-		if strings.HasPrefix(line, "```") {
-			fence = !fence
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
 			out.WriteString(line)
 			continue
 		}
-		if fence {
+		start := strings.TrimLeft(line, " ")
+		if len(line)-len(start) <= 3 && (strings.HasPrefix(start, "```") || strings.HasPrefix(start, "~~~")) {
+			n := len(start) - len(strings.TrimLeft(start, start[:1]))
+			fence = start[:n]
 			out.WriteString(line)
 			continue
 		}
