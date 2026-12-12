@@ -25,16 +25,18 @@ const (
 
 func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	info := MonitorInfo{
-		ID:         "schedule-" + row.ID,
-		Kind:       "schedule",
-		DueAt:      row.DueAt,
-		TimeZone:   row.TimeZone,
-		Prompt:     row.Prompt,
-		State:      row.State,
-		ChainDepth: int(row.ChainDepth),
-		CreatedAt:  row.CreatedAt,
-		Mode:       "prompt",
-		MaxRuns:    int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt, Outcome: row.Outcome,
+		ID:              "schedule-" + row.ID,
+		Kind:            "schedule",
+		DueAt:           row.DueAt,
+		TimeZone:        row.TimeZone,
+		Prompt:          row.Prompt,
+		State:           row.State,
+		ChainDepth:      int(row.ChainDepth),
+		CreatedAt:       row.CreatedAt,
+		UpdatedAt:       row.UpdatedAt,
+		IntervalSeconds: int(row.IntervalSeconds),
+		Mode:            "prompt",
+		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt, Outcome: row.Outcome,
 	}
 	if row.CheckCommand != "" {
 		info.Mode = "script"
@@ -248,6 +250,18 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 		out = append(out, monitorInfo(row))
 	}
 	return out, nil
+}
+
+// MonitorCommand returns the literal script of an owned Monitor.
+func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID int64, monitorID string) (string, error) {
+	row, err := s.q.GetMonitor(ctx, monitorID)
+	if err != nil {
+		return "", err
+	}
+	if row.SessionID != sessionID || row.BotID != botID || row.CheckCommand == "" {
+		return "", ErrNotFound
+	}
+	return row.CheckCommand, nil
 }
 
 // CancelMonitor cancels one scheduled follow-up monitor of a session.

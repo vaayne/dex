@@ -183,15 +183,17 @@ describe("Sessions", () => {
       );
     await screen.getByRole("button", "Send message").tap();
     await screen.getByText(new RegExp(`^tool:.*${prompt}`)).waitFor();
-    await screen.getByRole("button", "Session activity").tap();
-    await expect(screen.getByText(/Use session tools to manage background Processes/)).toBeVisible();
+    await screen.getByRole("button", /^Session background:/).tap();
 
-    const monitor = screen.getByRole("list", "Monitors").getByRole("listitem").filter({ hasText: prompt });
+    const monitor = screen
+      .getByRole("list", "Active background work")
+      .getByRole("listitem")
+      .filter({ hasText: prompt });
 
     await monitor.waitFor();
     await expect(monitor).toContainText("script · 0/3 checks");
     await monitor.getByRole("button", /Cancel monitor/).tap();
-    await monitor.getByText("cancelled", { exact: true }).first().waitFor();
+    await screen.getByRole("list", "Recent completions").getByText("Cancelled", { exact: true }).waitFor();
   });
 
   test("opens, forks, clears, and archives a Session", async ({ screen, browser }) => {

@@ -200,12 +200,33 @@ intent in one transaction. The normal Session dispatcher admits wakes as
 follow-ups. Dex checks current Session authority before admission.
 
 Session cancellation, Clear, archive, and Monitor cancellation prevent stale
-results from queueing. Cancel an active Monitor in the Session activity panel
-or with `monitor_cancel`. The activity panel lists Monitors and the 30 most
-recent Outbox entries. It does not list Processes. Cancellation withdraws the
-Monitor's queued inputs. A running check can finish within its deadline.
+results from queueing. Cancel an active Monitor from Session Background or
+with `monitor_cancel`. Cancellation withdraws the Monitor's queued inputs. A running check can finish within its deadline.
 Cancellation does not stop a prompt already running. Main foreground Stop leaves Monitors active. Dex does not move a
 check to another Session, Runner, or project.
+
+### Session Background
+
+The composer has one icon for Background. A dot shows that it has active work.
+The accessible name and tooltip count active Processes and Monitors separately.
+Read-only Automation transcripts also have Background. The panel shows all
+active work first. It shows at most three ended items across both types, ordered
+by completion time. Processes in `starting` or `running` and Monitors in
+`scheduled` are active. A Process with an unknown state is not a completion.
+The panel does not request the Outbox. Header Activity and delivery do not change.
+
+The session-scoped Process list reads the same records as `process_list`.
+The response includes the tool ID, state, times, and exit status when known.
+The list and stop responses do not include labels, commands, paths, or logs.
+Writable sessions can cancel scheduled Monitors and confirm a Process stop.
+The stop uses the same supervisor as `process_stop`. An already-ended command
+keeps its recorded result. Dex does not try to stop a Process in `unknown` state.
+
+**Show command** makes a separate request. The endpoint checks the writable
+session and the object's owner, then returns only the stored command text.
+Dex does not expand variables or resolve Vault references. The response has
+`Cache-Control: no-store`. Web keeps this text only in the open detail and
+aborts the request when the detail closes or the session is hidden or changes.
 
 ## Transcript subscriptions and history
 

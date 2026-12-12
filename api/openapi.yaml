@@ -2370,6 +2370,106 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/sessions/{sessionId}/processes:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: listSessionProcesses
+      description: Lists active and recent Processes without command details.
+      responses:
+        "200":
+          description: Lists active and recent Processes without command details.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionProcessList" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/sessions/{sessionId}/processes/{processId}:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+      - in: path
+        name: processId
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: stopSessionProcess
+      description: Stops an active Process and returns the recorded result.
+      responses:
+        "200":
+          description: Stops an active Process and returns the recorded result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionProcess" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+      - in: path
+        name: processId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSessionProcessCommand
+      description: Returns the literal Process command for a writable Session.
+      responses:
+        "200":
+          description: Returns the literal Process command for a writable Session.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackgroundCommandDetail" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+      - in: path
+        name: monitorId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSessionMonitorCommand
+      description: Returns the literal script check command for a writable Session.
+      responses:
+        "200":
+          description: Returns the literal script check command for a writable Session.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BackgroundCommandDetail" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/sessions/{sessionId}/outbox:
     parameters:
       - in: path
@@ -3955,6 +4055,7 @@ components:
         settings,
         main,
         readOnly,
+        runnerEditable,
         cwd,
       ]
       properties:
@@ -3979,6 +4080,9 @@ components:
           description: >-
             The Runner that the Session selects: "local" or a registered Runner ID. An empty value
             follows the default Runner of the bot.
+        runnerEditable:
+          type: boolean
+          description: The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
         title: { type: string }
         createdAt: { type: integer, format: int64 }
         updatedAt:
@@ -6033,6 +6137,51 @@ components:
       properties:
         session: { type: string }
 
+    BackgroundCommandDetail:
+      type: object
+      required: [command]
+      properties:
+        command: {
+          type: string,
+          description: Original unexpanded command text. May contain sensitive parameters.,
+        }
+
+    SessionProcess:
+      type: object
+      required: [id, state, startedAt]
+      properties:
+        id: {
+          type: string,
+          description: Full Process tool ID with the command- prefix.,
+        }
+        state: {
+          type: string,
+          enum: [starting, running, exited, stopped, timed_out, unknown],
+        }
+        startedAt: {
+          type: integer,
+          format: int64,
+          description: Start time in milliseconds since epoch.,
+        }
+        endedAt: {
+          type: integer,
+          format: int64,
+          description: End time in milliseconds since epoch when known.,
+        }
+        exitStatus: {
+          type: integer,
+          description: Exit status when known,
+          including zero.,
+        }
+
+    SessionProcessList:
+      type: object
+      required: [processes]
+      properties:
+        processes:
+          type: array
+          items: { $ref: "#/components/schemas/SessionProcess" }
+
     Monitor:
       type: object
       required: [
@@ -6043,6 +6192,8 @@ components:
         state,
         chainDepth,
         createdAt,
+        updatedAt,
+        intervalSeconds,
         mode,
         maxRuns,
         runs,
@@ -6059,6 +6210,8 @@ components:
           enum: [scheduled, fired, cancelled, expired]
         chainDepth: { type: integer }
         createdAt: { type: integer, format: int64 }
+        updatedAt: { type: integer, format: int64 }
+        intervalSeconds: { type: integer }
         mode: { type: string, enum: [prompt, script] }
         maxRuns: { type: integer }
         runs: { type: integer }

@@ -251,6 +251,8 @@ export function Composer({
       />
       <form
         onSubmit={(e) => {
+          if (e.target !== e.currentTarget) return;
+
           e.preventDefault();
           void send().catch(() => {});
         }}
@@ -490,7 +492,6 @@ export function Composer({
         </div>
       </form>
       {footer}
-      {/* The sandbox warning is on the blank page. Screen readers hear it with every message. */}
       <p
         id={descriptionId}
         className={cn(
@@ -498,7 +499,7 @@ export function Composer({
           !disabledReason && !fix && "sr-only",
         )}
       >
-        {disabledReason || "Tools run on this computer without a sandbox. Review commands and results."}
+        {disabledReason}
         {fix ? <> {fix}</> : null}
       </p>
     </div>

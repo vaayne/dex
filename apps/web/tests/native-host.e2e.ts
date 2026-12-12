@@ -490,7 +490,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("button", "Session settings", { exact: true }).click();
   const settings = screen.getByRole("dialog", "Session settings", { exact: true });
   const openProject = settings.getByRole("button", "Set project directory");
-  const project = screen.getByRole("dialog", "Project directory");
+  const project = settings.getByRole("region", "Project directory");
   await openProject.click();
   await expect(project).toBeVisible();
   await expectNav("none", true, true);
@@ -670,8 +670,14 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     throwOnError: true,
   });
   await app.open(sessionPath);
-  await installToken("mobile-token");
+  // This navigation can create a new document. Wait for that host handshake before taking tab ownership.
+  const composerToken = "composer-back-token";
+  await installToken(composerToken);
+  await expect
+    .poll(operations)
+    .toContain(`${composerToken} {"op":"ready","commands":true,"chrome":false,"mobileTabs":true}`);
   await send("dex-native-mobile-tabs", true);
+  await expectNav("none", true, true, composerToken);
   const gate = await mkdtemp(join(tmpdir(), "dex-back-e2e-"));
 
   try {

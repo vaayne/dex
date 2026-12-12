@@ -32,14 +32,15 @@ import (
 type Session struct {
 	Cwd string
 	// RunnerID is the explicit environment of the session, or empty when it follows its bot.
-	RunnerID     string
-	ID           int64
-	ChannelKey   string
-	Title        string
-	CreatedAt    int64
-	UpdatedAt    int64 // latest conversation or input activity
-	Busy         bool  // a message has no answer yet
-	RunningSince int64 // when the oldest running input was admitted; zero when no input runs
+	RunnerID       string
+	RunnerEditable bool
+	ID             int64
+	ChannelKey     string
+	Title          string
+	CreatedAt      int64
+	UpdatedAt      int64 // latest conversation or input activity
+	Busy           bool  // a message has no answer yet
+	RunningSince   int64 // when the oldest running input was admitted; zero when no input runs
 	// Ended names how the input that ended last ended (see turnOutcome), at EndedAt. It is empty
 	// before the first input ends.
 	Ended             string
@@ -696,7 +697,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID],
+			Writable: acceptsInput(r.ChannelKey, r.ParentID), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
@@ -732,7 +733,7 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
+		Writable: acceptsInput(r.ChannelKey, r.ParentID), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,

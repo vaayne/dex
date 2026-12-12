@@ -697,6 +697,36 @@ func (e SessionActivityState) Valid() bool {
 	}
 }
 
+// Defines values for SessionProcessState.
+const (
+	SessionProcessStateExited   SessionProcessState = "exited"
+	SessionProcessStateRunning  SessionProcessState = "running"
+	SessionProcessStateStarting SessionProcessState = "starting"
+	SessionProcessStateStopped  SessionProcessState = "stopped"
+	SessionProcessStateTimedOut SessionProcessState = "timed_out"
+	SessionProcessStateUnknown  SessionProcessState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the SessionProcessState enum.
+func (e SessionProcessState) Valid() bool {
+	switch e {
+	case SessionProcessStateExited:
+		return true
+	case SessionProcessStateRunning:
+		return true
+	case SessionProcessStateStarting:
+		return true
+	case SessionProcessStateStopped:
+		return true
+	case SessionProcessStateTimedOut:
+		return true
+	case SessionProcessStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionQuestionAction.
 const (
 	SessionQuestionActionArchive SessionQuestionAction = "archive"
@@ -1574,6 +1604,12 @@ type AutomationTarget struct {
 	Title string `json:"title"`
 }
 
+// BackgroundCommandDetail defines model for BackgroundCommandDetail.
+type BackgroundCommandDetail struct {
+	// Command Original unexpanded command text. May contain sensitive parameters.
+	Command string `json:"command"`
+}
+
 // BoardAttention defines model for BoardAttention.
 type BoardAttention struct {
 	Automations []BoardAttentionAutomation `json:"automations"`
@@ -2085,17 +2121,19 @@ type Monitor struct {
 	DueAt      int64 `json:"dueAt"`
 
 	// ExpiresAt Deadline in milliseconds since epoch. Zero means no explicit deadline. A one-shot Monitor without a deadline expires one hour after it is due.
-	ExpiresAt int64       `json:"expiresAt"`
-	Id        string      `json:"id"`
-	MaxRuns   int         `json:"maxRuns"`
-	Mode      MonitorMode `json:"mode"`
+	ExpiresAt       int64       `json:"expiresAt"`
+	Id              string      `json:"id"`
+	IntervalSeconds int         `json:"intervalSeconds"`
+	MaxRuns         int         `json:"maxRuns"`
+	Mode            MonitorMode `json:"mode"`
 
 	// Outcome Last check or stop outcome (empty before the first check).
-	Outcome  string       `json:"outcome"`
-	Prompt   string       `json:"prompt"`
-	Runs     int          `json:"runs"`
-	State    MonitorState `json:"state"`
-	TimeZone string       `json:"timeZone"`
+	Outcome   string       `json:"outcome"`
+	Prompt    string       `json:"prompt"`
+	Runs      int          `json:"runs"`
+	State     MonitorState `json:"state"`
+	TimeZone  string       `json:"timeZone"`
+	UpdatedAt int64        `json:"updatedAt"`
 }
 
 // MonitorMode defines model for Monitor.Mode.
@@ -2628,6 +2666,9 @@ type Session struct {
 	// ReadOnly The web cannot send messages to this session now. A child session is writable at any time.
 	ReadOnly bool `json:"readOnly"`
 
+	// RunnerEditable The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
+	RunnerEditable bool `json:"runnerEditable"`
+
 	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
 	RunnerId *string `json:"runnerId,omitempty"`
 
@@ -2673,6 +2714,30 @@ type SessionOrigin struct {
 	Id    int64  `json:"id"`
 	Main  bool   `json:"main"`
 	Title string `json:"title"`
+}
+
+// SessionProcess defines model for SessionProcess.
+type SessionProcess struct {
+	// EndedAt End time in milliseconds since epoch when known.
+	EndedAt *int64 `json:"endedAt,omitempty"`
+
+	// ExitStatus Exit status when known
+	ExitStatus *int `json:"exitStatus,omitempty"`
+
+	// Id Full Process tool ID with the command- prefix.
+	Id string `json:"id"`
+
+	// StartedAt Start time in milliseconds since epoch.
+	StartedAt int64               `json:"startedAt"`
+	State     SessionProcessState `json:"state"`
+}
+
+// SessionProcessState defines model for SessionProcess.State.
+type SessionProcessState string
+
+// SessionProcessList defines model for SessionProcessList.
+type SessionProcessList struct {
+	Processes []SessionProcess `json:"processes"`
 }
 
 // SessionQuestion The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
@@ -4678,8 +4743,20 @@ type ServerInterface interface {
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	CancelSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
+	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command)
+	GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
+
 	// (GET /api/bots/{botId}/sessions/{sessionId}/outbox)
 	ListSessionOutbox(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (GET /api/bots/{botId}/sessions/{sessionId}/processes)
+	ListSessionProcesses(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (DELETE /api/bots/{botId}/sessions/{sessionId}/processes/{processId})
+	StopSessionProcess(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, processId string)
+
+	// (GET /api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command)
+	GetSessionProcessCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, processId string)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
 	SetSessionProject(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -7078,6 +7155,50 @@ func (siw *ServerInterfaceWrapper) CancelSessionMonitor(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// GetSessionMonitorCommand operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "monitorId" -------------
+	var monitorId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "monitorId", r.PathValue("monitorId"), &monitorId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "monitorId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSessionMonitorCommand(w, r, botId, sessionId, monitorId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSessionOutbox operation middleware
 func (siw *ServerInterfaceWrapper) ListSessionOutbox(w http.ResponseWriter, r *http.Request) {
 
@@ -7104,6 +7225,129 @@ func (siw *ServerInterfaceWrapper) ListSessionOutbox(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListSessionOutbox(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSessionProcesses operation middleware
+func (siw *ServerInterfaceWrapper) ListSessionProcesses(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSessionProcesses(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopSessionProcess operation middleware
+func (siw *ServerInterfaceWrapper) StopSessionProcess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "processId" -------------
+	var processId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "processId", r.PathValue("processId"), &processId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "processId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopSessionProcess(w, r, botId, sessionId, processId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSessionProcessCommand operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionProcessCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "processId" -------------
+	var processId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "processId", r.PathValue("processId"), &processId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "processId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSessionProcessCommand(w, r, botId, sessionId, processId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9499,6 +9743,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/acp-interaction", wrapper.ResolveAcpInteraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.CancelSessionMonitor)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/processes", wrapper.ListSessionProcesses)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/processes/{processId}", wrapper.StopSessionProcess)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command", wrapper.GetSessionProcessCommand)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command", wrapper.GetSessionMonitorCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/outbox", wrapper.ListSessionOutbox)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/events", wrapper.WatchSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/uploads", wrapper.CreateUpload)
@@ -13582,6 +13830,83 @@ func (response CancelSessionMonitordefaultJSONResponse) VisitCancelSessionMonito
 	return err
 }
 
+type GetSessionMonitorCommandRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	MonitorId string    `json:"monitorId"`
+}
+
+type GetSessionMonitorCommandResponseObject interface {
+	VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error
+}
+
+type GetSessionMonitorCommand200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetSessionMonitorCommand200JSONResponse struct {
+	Body    BackgroundCommandDetail
+	Headers GetSessionMonitorCommand200ResponseHeaders
+}
+
+func (response GetSessionMonitorCommand200JSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionMonitorCommand403JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSessionMonitorCommand403JSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionMonitorCommand404JSONResponse Error
+
+func (response GetSessionMonitorCommand404JSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionMonitorCommanddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSessionMonitorCommanddefaultJSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListSessionOutboxRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
@@ -13625,6 +13950,220 @@ type ListSessionOutboxdefaultJSONResponse struct {
 }
 
 func (response ListSessionOutboxdefaultJSONResponse) VisitListSessionOutboxResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessionProcessesRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type ListSessionProcessesResponseObject interface {
+	VisitListSessionProcessesResponse(w http.ResponseWriter) error
+}
+
+type ListSessionProcesses200JSONResponse SessionProcessList
+
+func (response ListSessionProcesses200JSONResponse) VisitListSessionProcessesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessionProcesses404JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListSessionProcesses404JSONResponse) VisitListSessionProcessesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessionProcessesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListSessionProcessesdefaultJSONResponse) VisitListSessionProcessesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionProcessRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	ProcessId string    `json:"processId"`
+}
+
+type StopSessionProcessResponseObject interface {
+	VisitStopSessionProcessResponse(w http.ResponseWriter) error
+}
+
+type StopSessionProcess200JSONResponse SessionProcess
+
+func (response StopSessionProcess200JSONResponse) VisitStopSessionProcessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionProcess403JSONResponse struct{ ErrorJSONResponse }
+
+func (response StopSessionProcess403JSONResponse) VisitStopSessionProcessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionProcess404JSONResponse Error
+
+func (response StopSessionProcess404JSONResponse) VisitStopSessionProcessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionProcess409JSONResponse Error
+
+func (response StopSessionProcess409JSONResponse) VisitStopSessionProcessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionProcessdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StopSessionProcessdefaultJSONResponse) VisitStopSessionProcessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionProcessCommandRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	ProcessId string    `json:"processId"`
+}
+
+type GetSessionProcessCommandResponseObject interface {
+	VisitGetSessionProcessCommandResponse(w http.ResponseWriter) error
+}
+
+type GetSessionProcessCommand200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetSessionProcessCommand200JSONResponse struct {
+	Body    BackgroundCommandDetail
+	Headers GetSessionProcessCommand200ResponseHeaders
+}
+
+func (response GetSessionProcessCommand200JSONResponse) VisitGetSessionProcessCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionProcessCommand403JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSessionProcessCommand403JSONResponse) VisitGetSessionProcessCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionProcessCommand404JSONResponse Error
+
+func (response GetSessionProcessCommand404JSONResponse) VisitGetSessionProcessCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionProcessCommanddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSessionProcessCommanddefaultJSONResponse) VisitGetSessionProcessCommandResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -18078,8 +18617,20 @@ type StrictServerInterface interface {
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
 	CancelSessionMonitor(ctx context.Context, request CancelSessionMonitorRequestObject) (CancelSessionMonitorResponseObject, error)
 
+	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command)
+	GetSessionMonitorCommand(ctx context.Context, request GetSessionMonitorCommandRequestObject) (GetSessionMonitorCommandResponseObject, error)
+
 	// (GET /api/bots/{botId}/sessions/{sessionId}/outbox)
 	ListSessionOutbox(ctx context.Context, request ListSessionOutboxRequestObject) (ListSessionOutboxResponseObject, error)
+
+	// (GET /api/bots/{botId}/sessions/{sessionId}/processes)
+	ListSessionProcesses(ctx context.Context, request ListSessionProcessesRequestObject) (ListSessionProcessesResponseObject, error)
+
+	// (DELETE /api/bots/{botId}/sessions/{sessionId}/processes/{processId})
+	StopSessionProcess(ctx context.Context, request StopSessionProcessRequestObject) (StopSessionProcessResponseObject, error)
+
+	// (GET /api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command)
+	GetSessionProcessCommand(ctx context.Context, request GetSessionProcessCommandRequestObject) (GetSessionProcessCommandResponseObject, error)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
 	SetSessionProject(ctx context.Context, request SetSessionProjectRequestObject) (SetSessionProjectResponseObject, error)
@@ -20358,6 +20909,34 @@ func (sh *strictHandler) CancelSessionMonitor(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// GetSessionMonitorCommand operation middleware
+func (sh *strictHandler) GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string) {
+	var request GetSessionMonitorCommandRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+	request.MonitorId = monitorId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSessionMonitorCommand(ctx, request.(GetSessionMonitorCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSessionMonitorCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSessionMonitorCommandResponseObject); ok {
+		if err := validResponse.VisitGetSessionMonitorCommandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListSessionOutbox operation middleware
 func (sh *strictHandler) ListSessionOutbox(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
 	var request ListSessionOutboxRequestObject
@@ -20378,6 +20957,89 @@ func (sh *strictHandler) ListSessionOutbox(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListSessionOutboxResponseObject); ok {
 		if err := validResponse.VisitListSessionOutboxResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSessionProcesses operation middleware
+func (sh *strictHandler) ListSessionProcesses(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request ListSessionProcessesRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSessionProcesses(ctx, request.(ListSessionProcessesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSessionProcesses")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSessionProcessesResponseObject); ok {
+		if err := validResponse.VisitListSessionProcessesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopSessionProcess operation middleware
+func (sh *strictHandler) StopSessionProcess(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, processId string) {
+	var request StopSessionProcessRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+	request.ProcessId = processId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StopSessionProcess(ctx, request.(StopSessionProcessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopSessionProcess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopSessionProcessResponseObject); ok {
+		if err := validResponse.VisitStopSessionProcessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSessionProcessCommand operation middleware
+func (sh *strictHandler) GetSessionProcessCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, processId string) {
+	var request GetSessionProcessCommandRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+	request.ProcessId = processId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSessionProcessCommand(ctx, request.(GetSessionProcessCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSessionProcessCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSessionProcessCommandResponseObject); ok {
+		if err := validResponse.VisitGetSessionProcessCommandResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

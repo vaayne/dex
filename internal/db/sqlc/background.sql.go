@@ -261,6 +261,61 @@ func (q *Queries) ListBackgroundCommands(ctx context.Context, sessionID int64) (
 	return items, nil
 }
 
+const listBackgroundOverviews = `-- name: ListBackgroundOverviews :many
+WITH scoped AS (
+    SELECT id, state, process_started_at, ended_at, exit_status
+    FROM background_commands WHERE session_id = ?
+), recent AS (
+    SELECT id, state, process_started_at, ended_at, exit_status FROM scoped WHERE state IN ('exited', 'stopped', 'timed_out')
+    ORDER BY coalesce(ended_at, process_started_at) DESC, id DESC LIMIT 3
+), unknown AS (
+    SELECT id, state, process_started_at, ended_at, exit_status FROM scoped WHERE state = 'unknown'
+    ORDER BY process_started_at DESC, id DESC LIMIT 3
+)
+SELECT id, state, process_started_at, ended_at, exit_status FROM scoped WHERE state IN ('starting', 'running')
+UNION ALL SELECT id, state, process_started_at, ended_at, exit_status FROM recent
+UNION ALL SELECT id, state, process_started_at, ended_at, exit_status FROM unknown
+ORDER BY process_started_at DESC, id DESC
+`
+
+type ListBackgroundOverviewsRow struct {
+	ID               string        `json:"id"`
+	State            string        `json:"state"`
+	ProcessStartedAt int64         `json:"process_started_at"`
+	EndedAt          sql.NullInt64 `json:"ended_at"`
+	ExitStatus       sql.NullInt64 `json:"exit_status"`
+}
+
+// Keep all active commands and at most three records in each of the other groups.
+func (q *Queries) ListBackgroundOverviews(ctx context.Context, sessionID int64) ([]ListBackgroundOverviewsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBackgroundOverviews, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBackgroundOverviewsRow{}
+	for rows.Next() {
+		var i ListBackgroundOverviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.State,
+			&i.ProcessStartedAt,
+			&i.EndedAt,
+			&i.ExitStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningBackgroundIDs = `-- name: ListRunningBackgroundIDs :many
 SELECT id FROM background_commands WHERE session_id = ? AND state IN ('starting', 'running')
 `

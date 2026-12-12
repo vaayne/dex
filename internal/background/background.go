@@ -73,8 +73,8 @@ var (
 	ErrInvalid = errors.New("invalid background command")
 	// errLimit means that the bot runs the most background commands that it may run.
 	errLimit = errors.New("too many background commands")
-	// errNotFound means that the session has no background command with the ID.
-	errNotFound = errors.New("background command not found")
+	// ErrNotFound means that the session has no background command with the ID.
+	ErrNotFound = errors.New("background command not found")
 )
 
 // Limits bound the cost of background commands. A zero field takes its default.
@@ -699,10 +699,19 @@ func isTerminalState(state string) bool {
 	}
 }
 
+// CommandText returns the literal command of a Process in the owning session.
+func (m *Manager) CommandText(ctx context.Context, sessionID int64, id string) (string, error) {
+	row, err := m.owned(ctx, sessionID, id)
+	if err != nil {
+		return "", err
+	}
+	return row.Command, nil
+}
+
 func (m *Manager) owned(ctx context.Context, sessionID int64, id string) (sqlc.BackgroundCommand, error) {
 	row, err := m.q.GetBackgroundCommand(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && row.SessionID != sessionID {
-		return row, fmt.Errorf("%w: %s", errNotFound, id)
+		return row, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	return row, err
 }

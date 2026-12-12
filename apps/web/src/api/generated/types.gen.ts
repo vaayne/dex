@@ -571,6 +571,10 @@ export type Session = {
      * The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
      */
     runnerId?: string;
+    /**
+     * The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
+     */
+    runnerEditable: boolean;
     title: string;
     createdAt: number;
     /**
@@ -2202,6 +2206,37 @@ export type FeishuPoll = {
     session: string;
 };
 
+export type BackgroundCommandDetail = {
+    /**
+     * Original unexpanded command text. May contain sensitive parameters.
+     */
+    command: string;
+};
+
+export type SessionProcess = {
+    /**
+     * Full Process tool ID with the command- prefix.
+     */
+    id: string;
+    state: 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
+    /**
+     * Start time in milliseconds since epoch.
+     */
+    startedAt: number;
+    /**
+     * End time in milliseconds since epoch when known.
+     */
+    endedAt?: number;
+    /**
+     * Exit status when known
+     */
+    exitStatus?: number;
+};
+
+export type SessionProcessList = {
+    processes: Array<SessionProcess>;
+};
+
 export type Monitor = {
     id: string;
     dueAt: number;
@@ -2210,6 +2245,8 @@ export type Monitor = {
     state: 'scheduled' | 'fired' | 'cancelled' | 'expired';
     chainDepth: number;
     createdAt: number;
+    updatedAt: number;
+    intervalSeconds: number;
     mode: 'prompt' | 'script';
     maxRuns: number;
     runs: number;
@@ -6197,6 +6234,153 @@ export type CancelSessionMonitorResponses = {
 };
 
 export type CancelSessionMonitorResponse = CancelSessionMonitorResponses[keyof CancelSessionMonitorResponses];
+
+export type ListSessionProcessesData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/processes';
+};
+
+export type ListSessionProcessesErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListSessionProcessesError = ListSessionProcessesErrors[keyof ListSessionProcessesErrors];
+
+export type ListSessionProcessesResponses = {
+    /**
+     * Lists active and recent Processes without command details.
+     */
+    200: SessionProcessList;
+};
+
+export type ListSessionProcessesResponse = ListSessionProcessesResponses[keyof ListSessionProcessesResponses];
+
+export type StopSessionProcessData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+        processId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/processes/{processId}';
+};
+
+export type StopSessionProcessErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type StopSessionProcessError = StopSessionProcessErrors[keyof StopSessionProcessErrors];
+
+export type StopSessionProcessResponses = {
+    /**
+     * Stops an active Process and returns the recorded result.
+     */
+    200: SessionProcess;
+};
+
+export type StopSessionProcessResponse = StopSessionProcessResponses[keyof StopSessionProcessResponses];
+
+export type GetSessionProcessCommandData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+        processId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/processes/{processId}/command';
+};
+
+export type GetSessionProcessCommandErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSessionProcessCommandError = GetSessionProcessCommandErrors[keyof GetSessionProcessCommandErrors];
+
+export type GetSessionProcessCommandResponses = {
+    /**
+     * Returns the literal Process command for a writable Session.
+     */
+    200: BackgroundCommandDetail;
+};
+
+export type GetSessionProcessCommandResponse = GetSessionProcessCommandResponses[keyof GetSessionProcessCommandResponses];
+
+export type GetSessionMonitorCommandData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+        monitorId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}/command';
+};
+
+export type GetSessionMonitorCommandErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSessionMonitorCommandError = GetSessionMonitorCommandErrors[keyof GetSessionMonitorCommandErrors];
+
+export type GetSessionMonitorCommandResponses = {
+    /**
+     * Returns the literal script check command for a writable Session.
+     */
+    200: BackgroundCommandDetail;
+};
+
+export type GetSessionMonitorCommandResponse = GetSessionMonitorCommandResponses[keyof GetSessionMonitorCommandResponses];
 
 export type ListSessionOutboxData = {
     body?: never;

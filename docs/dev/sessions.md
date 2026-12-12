@@ -36,6 +36,19 @@ session is a row with `parentId`. Navigation uses the `activity` summary from th
 The `sessions` field in `GET /api/board/attention` uses the same state
 projection, but lists only active work and unread results. `busy` alone does not mean an input is running.
 
+### Composer settings
+
+Main and other writable sessions use the same composer controls. Settings opens
+a non-modal popover next to the gear. It shows Runner, Project, and the ACP
+controls that the current model supports. Browse or save a directory in the
+same panel. A project change takes effect with the next message.
+
+`runnerEditable` reports whether a writable session can still pick its Runner.
+The server uses the same conditions as the Runner write: no native execution,
+no fork origin, and no input receipt. Locked sessions still show the effective
+Runner. A change in progress blocks composer sends. If an input locks the Runner
+before a save, the composer refreshes the session and uses the saved Runner.
+
 <a id="sidebar-state"></a>
 
 ### Activity entry

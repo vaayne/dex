@@ -24,7 +24,8 @@ SELECT count(*) FROM monitors WHERE session_id = ? AND state = 'scheduled';
 -- name: ListMonitorsBySession :many
 SELECT * FROM monitors
 WHERE session_id = ?
-ORDER BY CASE WHEN state = 'scheduled' THEN 0 ELSE 1 END, due_at ASC, rowid DESC
+ORDER BY CASE WHEN state = 'scheduled' THEN 0 ELSE 1 END,
+    CASE WHEN state = 'scheduled' THEN due_at END ASC, updated_at DESC, rowid DESC
 LIMIT 50;
 
 -- name: ListDueMonitors :many

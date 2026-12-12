@@ -26,19 +26,21 @@ type MonitorSetArgs struct {
 
 // MonitorInfo describes a scheduled Monitor.
 type MonitorInfo struct {
-	Kind       string `json:"kind"`
-	ID         string `json:"id"`
-	DueAt      int64  `json:"dueAt"`
-	TimeZone   string `json:"timeZone"`
-	Prompt     string `json:"prompt"`
-	State      string `json:"state"`
-	ChainDepth int    `json:"chainDepth"`
-	CreatedAt  int64  `json:"createdAt"`
-	Mode       string `json:"mode"`
-	MaxRuns    int    `json:"maxRuns"`
-	Runs       int    `json:"runs"`
-	ExpiresAt  int64  `json:"expiresAt"`
-	Outcome    string `json:"outcome"`
+	Kind            string `json:"kind"`
+	ID              string `json:"id"`
+	DueAt           int64  `json:"dueAt"`
+	TimeZone        string `json:"timeZone"`
+	Prompt          string `json:"prompt"`
+	State           string `json:"state"`
+	ChainDepth      int    `json:"chainDepth"`
+	UpdatedAt       int64  `json:"-"`
+	IntervalSeconds int    `json:"-"`
+	CreatedAt       int64  `json:"createdAt"`
+	Mode            string `json:"mode"`
+	MaxRuns         int    `json:"maxRuns"`
+	Runs            int    `json:"runs"`
+	ExpiresAt       int64  `json:"expiresAt"`
+	Outcome         string `json:"outcome"`
 }
 
 // ProcessInfo describes a session background command and its result.

@@ -970,6 +970,8 @@ SELECT
     c.archived_at,
     c.parent_id,
     c.execution_id,
+    -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
+    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
     c.forked_from,
     f.title AS forked_from_title,
     f.channel_key AS forked_from_key,
@@ -1022,6 +1024,7 @@ type GetSessionDetailsRow struct {
 	ArchivedAt        sql.NullInt64  `json:"archived_at"`
 	ParentID          sql.NullInt64  `json:"parent_id"`
 	ExecutionID       sql.NullInt64  `json:"execution_id"`
+	RunnerEditable    int64          `json:"runner_editable"`
 	ForkedFrom        sql.NullInt64  `json:"forked_from"`
 	ForkedFromTitle   sql.NullString `json:"forked_from_title"`
 	ForkedFromKey     sql.NullString `json:"forked_from_key"`
@@ -1056,6 +1059,7 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 		&i.ArchivedAt,
 		&i.ParentID,
 		&i.ExecutionID,
+		&i.RunnerEditable,
 		&i.ForkedFrom,
 		&i.ForkedFromTitle,
 		&i.ForkedFromKey,
@@ -1831,6 +1835,8 @@ SELECT
     c.archived_at,
     c.parent_id,
     c.execution_id,
+    -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
+    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
     CAST(max(
         c.created_at,
         coalesce(max(s.created_at), c.created_at),
@@ -1882,6 +1888,7 @@ type ListSessionSummariesRow struct {
 	ArchivedAt        sql.NullInt64  `json:"archived_at"`
 	ParentID          sql.NullInt64  `json:"parent_id"`
 	ExecutionID       sql.NullInt64  `json:"execution_id"`
+	RunnerEditable    int64          `json:"runner_editable"`
 	UpdatedAt         int64          `json:"updated_at"`
 	HasOwnerMessage   int64          `json:"has_owner_message"`
 	Pending           int64          `json:"pending"`
@@ -1923,6 +1930,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]Lis
 			&i.ArchivedAt,
 			&i.ParentID,
 			&i.ExecutionID,
+			&i.RunnerEditable,
 			&i.UpdatedAt,
 			&i.HasOwnerMessage,
 			&i.Pending,
