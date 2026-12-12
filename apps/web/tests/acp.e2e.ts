@@ -297,10 +297,10 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const settings = screen.getByRole("button", "Session settings", { exact: true });
     const sessionSettings = screen.getByRole("dialog", "Session settings", { exact: true });
-    const closeSettings = () => sessionSettings.getByRole("button", "Done", { exact: true }).tap();
+    const closeSettings = () => settings.tap();
     await settings.tap();
     await sessionSettings.getByRole("button", "Set project directory").tap();
-    const project = screen.getByRole("dialog", "Project directory");
+    const project = sessionSettings.getByRole("region", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");
     await directory.fill(dir);
     await directory.press("Enter");

@@ -355,7 +355,8 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 const listMonitorsBySession = `-- name: ListMonitorsBySession :many
 SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault FROM monitors
 WHERE session_id = ?
-ORDER BY CASE WHEN state = 'scheduled' THEN 0 ELSE 1 END, due_at ASC, rowid DESC
+ORDER BY CASE WHEN state = 'scheduled' THEN 0 ELSE 1 END,
+    CASE WHEN state = 'scheduled' THEN due_at END ASC, updated_at DESC, rowid DESC
 LIMIT 50
 `
 

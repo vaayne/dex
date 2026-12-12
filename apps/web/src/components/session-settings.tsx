@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Shield } from "lucide-react";
+import { ChevronDown, Settings as SettingsIcon, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { AcpMode, Session, SessionSettingsInput } from "../api/generated/types.gen";
@@ -14,6 +14,7 @@ import { SessionRunner } from "./session-runner";
 import { SessionProject } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -119,15 +120,92 @@ export function SessionModel({ session, settings }: { session: Session; settings
   );
 }
 
-export function SessionContext({
+export function SessionSettings({
   session,
   settings,
-  started,
+  open,
+  onOpenChange,
+  pending,
+  usage,
+}: {
+  session: Session;
+  settings: Settings;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  pending: boolean;
+  usage?: string;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  useNativeBackOverlay(open, () => {
+    if (!pending) {
+      restoreFocus.current = true;
+      onOpenChange(false);
+      trigger.current?.focus();
+    }
+  });
+
+  return (
+    <Popover
+      open={open}
+      modal={false}
+      onOpenChange={(next, event) => {
+        if (!next && pending) {
+          event.cancel();
+
+          return;
+        }
+
+        restoreFocus.current = !next && event.reason === "escape-key";
+        onOpenChange(next);
+      }}
+      onOpenChangeComplete={(next) => {
+        if (!next && restoreFocus.current) trigger.current?.focus();
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            ref={trigger}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-md text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
+            aria-label="Session settings"
+            title="Session settings"
+          >
+            <SettingsIcon className="size-4" aria-hidden />
+          </Button>
+        }
+      />
+      <PopoverContent
+        aria-label="Session settings"
+        finalFocus={() => (restoreFocus.current ? trigger.current : false)}
+        side="top"
+        align="start"
+        sideOffset={6}
+        className="max-h-[min(34rem,65dvh,var(--available-height))] w-96 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto overscroll-contain rounded-xl p-0"
+      >
+        {open && (
+          <SettingsRows session={session} settings={settings} pending={pending}>
+            {usage && <p className="text-xs text-muted-foreground tabular-nums">{usage}</p>}
+          </SettingsRows>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function SettingsRows({
+  session,
+  settings,
+  pending: settingsPending,
   children,
 }: {
   session: Session;
   settings: Settings;
-  started: boolean;
+  pending: boolean;
   children?: ReactNode;
 }) {
   const { change, pending } = useSettingsSave(session);
@@ -147,62 +225,53 @@ export function SessionContext({
     onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
   });
 
-  if (session.main && !showMode && !children) return null;
-
   return (
-    <div
-      role="region"
-      aria-label="Task settings"
-      className="flex flex-wrap items-center gap-x-1 gap-y-0.5 px-1 [&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&_select]:min-w-11"
-    >
-      {!session.main ? (
-        <>
-          <SessionRunner session={session} started={started} />
-          <SessionProject sessionId={session.id} cwd={session.cwd} runnerId={session.runnerId} />
-        </>
-      ) : null}
-      {showMode || children ? (
-        <div className="ml-auto flex items-center gap-1">
-          {showMode ? (
-            <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 max-w-28 gap-1 px-1.5 text-xs text-muted-foreground sm:max-w-40 pointer-coarse:h-11 pointer-coarse:min-w-11"
-                  />
-                }
-                aria-label="Set ACP mode"
-                title={modeName}
-                disabled={pending || session.readOnly}
-              >
-                <Shield className="size-3 shrink-0" aria-hidden />
-                <span className="truncate">{modeName}</span>
-                <ChevronDown aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
-                <DropdownMenuRadioGroup
-                  value={selectedMode}
-                  onValueChange={(value) => saveMode.mutate(value)}
-                >
-                  {modes.map(({ id, name, description }) => (
-                    <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span>{name}</span>
-                        {description ? (
-                          <span className="text-xs text-muted-foreground">{description}</span>
-                        ) : null}
-                      </span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-          {children}
+    <div role="region" aria-label="Task settings" className="divide-y divide-border px-3 [&>*]:py-2">
+      <SessionRunner session={session} botRunnerId={settings.bot.runnerId} pending={settingsPending} />
+      <SessionProject
+        sessionId={session.id}
+        cwd={session.cwd}
+        runnerId={session.runnerId}
+        pending={settingsPending}
+      />
+      {showMode && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium">ACP mode</span>
+          <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 max-w-28 gap-1 px-1.5 text-xs text-muted-foreground sm:max-w-40 pointer-coarse:h-11 pointer-coarse:min-w-11"
+                />
+              }
+              aria-label="Set ACP mode"
+              title={modeName}
+              disabled={pending || settingsPending}
+            >
+              <Shield className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">{modeName}</span>
+              <ChevronDown aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
+              <DropdownMenuRadioGroup value={selectedMode} onValueChange={(value) => saveMode.mutate(value)}>
+                {modes.map(({ id, name, description }) => (
+                  <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span>{name}</span>
+                      {description ? (
+                        <span className="text-xs text-muted-foreground">{description}</span>
+                      ) : null}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      ) : null}
+      )}
+      {children}
     </div>
   );
 }

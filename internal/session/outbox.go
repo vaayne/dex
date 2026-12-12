@@ -303,49 +303,6 @@ func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]Outbo
 	return out, nil
 }
 
-// OutboxEntry is one outbound delivery record visible to the Web UI for a conversation.
-type OutboxEntry struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	Peer        string `json:"peer"`
-	TopicKey    string `json:"topicKey"`
-	Body        string `json:"body"`
-	Reason      string `json:"reason"`
-	Status      string `json:"status"`
-	Error       string `json:"error"`
-	RetryAt     int64  `json:"retryAt"`
-	CreatedAt   int64  `json:"createdAt"`
-	DeliveredAt int64  `json:"deliveredAt"`
-}
-
-// ListOutbox returns recent outbound messages for a conversation.
-func (s *Service) ListOutbox(ctx context.Context, botID string, sessionID int64) ([]OutboxEntry, error) {
-	if _, err := s.Get(ctx, botID, sessionID); err != nil {
-		return nil, err
-	}
-	rows, err := s.q.ListOutboxBySession(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]OutboxEntry, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, OutboxEntry{
-			ID:          row.ID,
-			Kind:        row.Kind,
-			Peer:        row.Peer,
-			TopicKey:    row.TopicKey,
-			Body:        row.Body,
-			Reason:      row.Reason,
-			Status:      row.Status,
-			Error:       row.Error,
-			RetryAt:     row.RetryAt,
-			CreatedAt:   row.CreatedAt,
-			DeliveredAt: row.DeliveredAt.Int64,
-		})
-	}
-	return out, nil
-}
-
 func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
 	if sub.ExitAction == "ask_user" {
 		question, err := q.GetQuestionBySource(ctx, sub.ID)

@@ -4,7 +4,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Clock, GitBranch, Lock, Send, Settings as SettingsIcon } from "lucide-react";
+import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
 import type {
   AcpUsage,
   Attachment,
@@ -37,11 +37,10 @@ import { botModel, findModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
-import { SessionActivity } from "../components/session-activity";
-import { SessionContext, SessionModel, sessionSettingsSaveKey } from "../components/session-settings";
+import { SessionMonitors } from "../components/session-monitors";
+import { SessionSettings, SessionModel, sessionSettingsSaveKey } from "../components/session-settings";
 import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
 import { sessionProjectSaveKey } from "../components/session-project";
-import { AdaptiveOverlay } from "../components/dialog";
 import {
   sessionDraftEvent,
   putSessionDraft,
@@ -448,7 +447,6 @@ function Session({
   ];
 
   const chatPane = useRef<HTMLDivElement>(null);
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
   const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false);
 
   if (!visible && sessionSettingsOpen) setSessionSettingsOpen(false);
@@ -491,7 +489,7 @@ function Session({
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3);
 
-  const runnerBlock = useRunnerSendBlock(sessionId);
+  const runnerBlock = useRunnerSendBlock(session.data);
   const savingModelOrMode = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
   const savingProject = useIsMutating({ mutationKey: sessionProjectSaveKey(sessionId) }) > 0;
   const savingSettings = savingModelOrMode || savingProject;
@@ -708,23 +706,6 @@ function Session({
   const interaction = running ? session.data?.acpInteraction : undefined;
   const resolving = resolveInteraction.variables?.body.interactionId === interaction?.id;
 
-  const hasSessionSettings =
-    session.data && (!session.data.main || Boolean(acpProvider?.acpModes?.length) || Boolean(usage));
-
-  const sessionContext =
-    session.data && hasSessionSettings ? (
-      <SessionContext session={session.data} settings={settings} started={!blank}>
-        {usage ? (
-          <span
-            className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums"
-            title={acpUsageLabel(usage)}
-          >
-            {acpUsageLabel(usage)}
-          </span>
-        ) : null}
-      </SessionContext>
-    ) : null;
-
   const composer = readOnly ? null : (
     <>
       {withdraw.error ? (
@@ -796,8 +777,7 @@ function Session({
           <Failure title="Could not clear context" error={clear.error} />
         </div>
       ) : null}
-      {/* Only a Session project can live on another Runner. Main and Sessions without a project have none. */}
-      {isAcp && !session.data?.main && session.data?.cwd && cliRunner !== effectiveRunner ? (
+      {isAcp && session.data?.cwd && cliRunner !== effectiveRunner ? (
         <p className="mb-2 px-2 text-xs text-muted-foreground">
           The CLI uses the Bot workspace on {runnerName(cliRunner)}. The Session project stays on{" "}
           {runnerName(effectiveRunner)}.
@@ -812,52 +792,29 @@ function Session({
         controls={
           session.data ? (
             <div className="flex min-w-0 items-center gap-1">
-              {hasSessionSettings ? (
-                <Button
-                  ref={settingsTrigger}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
-                  aria-label="Session settings"
-                  aria-haspopup="dialog"
-                  title="Session settings"
-                  onClick={() => setSessionSettingsOpen(true)}
-                >
-                  <SettingsIcon className="size-4" aria-hidden />
-                </Button>
-              ) : null}
+              <SessionSettings
+                session={session.data}
+                settings={settings}
+                open={visible && sessionSettingsOpen}
+                onOpenChange={setSessionSettingsOpen}
+                pending={settingsPending}
+                usage={usage ? acpUsageLabel(usage) : undefined}
+              />
               <SessionModel session={session.data} settings={settings} />
-              <SessionActivity
+              <SessionMonitors
                 sessionId={session.data.id}
                 writable={!session.data.readOnly}
-                visible={visible && connection === "ready"}
+                visible={visible}
+                ready={connection === "ready"}
               />
             </div>
-          ) : null
-        }
-        footer={
-          visible && sessionSettingsOpen ? (
-            <AdaptiveOverlay
-              title="Session settings"
-              pending={settingsPending}
-              onClose={() => setSessionSettingsOpen(false)}
-              finalFocus={() => settingsTrigger.current ?? true}
-              footer={
-                <Button disabled={settingsPending} onClick={() => setSessionSettingsOpen(false)}>
-                  Done
-                </Button>
-              }
-            >
-              {sessionContext}
-            </AdaptiveOverlay>
           ) : null
         }
         commands={commands}
         cliCommands={cliCommands}
         fix={
           modelReady ? (
-            hasSessionSettings && runnerBlock && !settingsPending ? (
+            runnerBlock && !settingsPending ? (
               <button
                 type="button"
                 className="font-medium text-primary underline pointer-coarse:min-h-11"
@@ -1029,10 +986,11 @@ function Session({
     >
       {readOnly && session.data ? (
         <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
-          <SessionActivity
+          <SessionMonitors
             sessionId={session.data.id}
             writable={false}
-            visible={visible && connection === "ready"}
+            visible={visible}
+            ready={connection === "ready"}
           />
         </div>
       ) : null}
@@ -1108,12 +1066,11 @@ function Session({
                       <p className="text-xl leading-tight font-semibold tracking-[-0.01em] text-foreground">
                         {`What should ${settings.bot.name} do?`}
                       </p>
-                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                        {session.data?.main
-                          ? null
-                          : "This session has its own context. It does not see the main timeline. "}
-                        Tools run on this computer without a sandbox.
-                      </p>
+                      {!session.data?.main && (
+                        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                          This session has its own context. It does not see the main timeline.
+                        </p>
+                      )}
                     </div>
                   ) : null}
                   {composer}

@@ -432,63 +432,6 @@ func (q *Queries) InsertWebNotification(ctx context.Context, arg InsertWebNotifi
 	return err
 }
 
-const listOutboxBySession = `-- name: ListOutboxBySession :many
-SELECT id, kind, peer, topic_key, body, reason, status, error, retry_at, created_at, delivered_at
-FROM outbox_messages
-WHERE session_id = ?1 AND (kind NOT IN ('control', 'feedback') OR status = 'failed')
-ORDER BY created_at DESC, rowid DESC
-LIMIT 30
-`
-
-type ListOutboxBySessionRow struct {
-	ID          string        `json:"id"`
-	Kind        string        `json:"kind"`
-	Peer        string        `json:"peer"`
-	TopicKey    string        `json:"topic_key"`
-	Body        string        `json:"body"`
-	Reason      string        `json:"reason"`
-	Status      string        `json:"status"`
-	Error       string        `json:"error"`
-	RetryAt     int64         `json:"retry_at"`
-	CreatedAt   int64         `json:"created_at"`
-	DeliveredAt sql.NullInt64 `json:"delivered_at"`
-}
-
-func (q *Queries) ListOutboxBySession(ctx context.Context, sessionID int64) ([]ListOutboxBySessionRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOutboxBySession, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListOutboxBySessionRow{}
-	for rows.Next() {
-		var i ListOutboxBySessionRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Peer,
-			&i.TopicKey,
-			&i.Body,
-			&i.Reason,
-			&i.Status,
-			&i.Error,
-			&i.RetryAt,
-			&i.CreatedAt,
-			&i.DeliveredAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingOutboxMessages = `-- name: ListPendingOutboxMessages :many
 SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
        o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error

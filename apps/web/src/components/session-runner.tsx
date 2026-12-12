@@ -7,15 +7,14 @@ import { Select } from "./form";
 
 export const sessionRunnerSaveKey = (sessionId: number | undefined) => ["setSessionRunner", sessionId];
 
-// The first message must not run before the selection is saved: it would run in the default
-// environment, and the selection would then fail with 409. This returns why sending waits, from
-// the latest selection of the session.
-export function useRunnerSendBlock(sessionId: number | undefined): string | undefined {
-  const latest = useRunnerSave(sessionId);
+// The first message must not start in the old environment while the new Runner is saving.
+export function useRunnerSendBlock(session?: Session): string | undefined {
+  const latest = useRunnerSave(session?.id);
 
   if (latest?.status === "pending") return "Saving the Runner…";
 
-  if (latest?.status === "error") return "The Runner was not saved. Choose it again before you send.";
+  if (session?.runnerEditable && latest?.status === "error")
+    return "The Runner was not saved. Choose it again before you send.";
 
   return undefined;
 }
@@ -27,66 +26,77 @@ function useRunnerSave(sessionId: number | undefined) {
   }).at(-1);
 }
 
-// A session picks its environment before the first message. After that the name is read-only.
-export function SessionRunner({ session, started }: { session: Session; started: boolean }) {
+export function SessionRunner({
+  session,
+  botRunnerId,
+  pending,
+}: {
+  session: Session;
+  botRunnerId: string;
+  pending: boolean;
+}) {
   const botId = useBotId();
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const list = runners.data?.runners ?? [];
-  const own = list.find((env) => env.default);
+  const own = list.find((env) => env.default)?.name ?? (botRunnerId || "Local");
   const selected = session.runnerId ?? "";
+  const effective = list.find((env) => env.id === selected)?.name ?? (selected || own);
 
   const save = useMutation({
     ...setSessionRunnerMutation(),
     mutationKey: sessionRunnerSaveKey(session.id),
-    onSuccess: () => refreshSessions(botId),
+    // A first message or fork may lock the Runner while a selection is in flight.
+    onSettled: () => refreshSessions(botId),
   });
 
   const latest = useRunnerSave(session.id);
 
-  if (started || session.readOnly) {
-    const name = list.find((env) => env.id === selected)?.name;
-
-    return selected ? (
-      <span
-        className="min-w-0 max-w-32 shrink truncate px-1.5 text-xs text-muted-foreground sm:max-w-48"
-        title={`Runner: ${name ?? selected}`}
-      >
-        {name ?? selected}
-      </span>
-    ) : null;
-  }
-
-  if (!runners.data || (list.length < 2 && own?.id === "local" && !selected)) return null;
-
   return (
-    <>
-      <Select
-        aria-label="Runner"
-        className="h-7 w-auto max-w-28 min-w-0 truncate rounded-4xl bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:max-w-48 pointer-coarse:h-11 pointer-coarse:min-w-11"
-        value={selected}
-        disabled={latest?.status === "pending"}
-        onChange={(event) =>
-          save.mutate({ path: { botId, sessionId: session.id }, body: { runnerId: event.target.value } })
-        }
-      >
-        <option value="">Follow bot ({own?.name ?? "default"})</option>
-        {selected && !list.some((env) => env.id === selected) ? (
-          <option value={selected} disabled>
-            {selected} (removed)
-          </option>
-        ) : null}
-        {list.map((env) => (
-          <option key={env.id} value={env.id} disabled={env.status !== "available"}>
-            {env.name}
-            {env.status === "available" ? "" : ` (${env.status})`}
-          </option>
-        ))}
-      </Select>
-      {latest?.status === "error" ? (
-        <span role="alert" className="text-xs text-red">
+    <div className="space-y-1">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <span className="text-xs font-medium">Runner</span>
+        {session.runnerEditable ? (
+          <Select
+            aria-label="Runner"
+            className="h-7 w-auto max-w-56 min-w-0 truncate border border-border bg-background px-2 text-xs shadow-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:min-w-11"
+            value={selected}
+            disabled={pending || !runners.data}
+            onChange={(event) =>
+              save.mutate({ path: { botId, sessionId: session.id }, body: { runnerId: event.target.value } })
+            }
+          >
+            <option value="">Follow bot ({own})</option>
+            {selected && !list.some((env) => env.id === selected) ? (
+              <option value={selected} disabled>
+                {effective}
+              </option>
+            ) : null}
+            {list.map((env) => (
+              <option key={env.id} value={env.id} disabled={env.status !== "available"}>
+                {env.name}
+                {env.status === "available" ? "" : ` (${env.status})`}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <span className="min-w-0 truncate text-xs text-muted-foreground" title={effective}>
+            {effective}
+          </span>
+        )}
+      </div>
+      {!session.runnerEditable ? (
+        <p className="text-xs text-muted-foreground">
+          The Runner is locked after a session starts or is forked.
+        </p>
+      ) : latest?.status === "error" ? (
+        <p role="alert" className="text-xs text-destructive">
           {errorText(latest.error)}
-        </span>
+        </p>
+      ) : runners.isError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {errorText(runners.error)}
+        </p>
       ) : null}
-    </>
+    </div>
   );
 }

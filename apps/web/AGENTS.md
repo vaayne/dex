@@ -56,7 +56,12 @@ bundle. Reads and searches share one type. After a run ends, two or more
 steps fold into one summary. Empty thoughts show only at the running tail.
 Open a step to load its full data. A failed run opens to its first diagnostic.
 Main can keep its composer mounted while hidden. Browser tests must skip
-`[inert]` subtrees. `src/lib/attachments.ts` uploads files as the Owner adds
+`[inert]` subtrees. All writable Sessions share the composer settings popover.
+The Runner row uses `runnerEditable`, not transcript content. The project
+browser stays in the same popover and does not send the composer draft.
+Session Monitors are separate from header Activity. The list query runs
+only while the Session is visible and ready. Command detail uses local state,
+not the query cache. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
 owns the event and history format. Activity and All sessions check the clock every

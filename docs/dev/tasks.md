@@ -310,7 +310,7 @@ open Task.
 ### Managed push
 
 `task_dispatch_external` starts work on Main's selected Outbound Runner
-through the same Process path as `process_start`. It does not add a Runner
+through the same Process path as `monitor_create`. It does not add a Runner
 protocol operation. Supply a Task key, harness, absolute workspace path,
 server URL the Runner can reach, and command. Dex passes `DEX_TASK_TOKEN`,
 `DEX_TASK_SERVER`, and `DEX_TASK_EXTERNAL_SESSION_ID` to that Process only.

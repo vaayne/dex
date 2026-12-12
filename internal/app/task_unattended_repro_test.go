@@ -703,7 +703,7 @@ func TestUserGetsHandoffAfterQuietFinalMonitorCheck(t *testing.T) {
 	id := uuid.NewV7().String()
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", main), map[string]string{
 		"id": id, "taskId": task.Id,
-		"text": `monitor_set {"delaySeconds":60,"intervalSeconds":60,"maxRuns":2,"prompt":"Check CI status","checkCommand":"printf unchanged"}`,
+		"text": `monitor_create {"type":"check", "delaySeconds":60,"intervalSeconds":60,"maxRuns":2,"prompt":"Check CI status","command":"printf unchanged"}`,
 	}, nil, http.StatusAccepted)
 	waitResultSubmission(t, conn, id, "done")
 	d.setModel(t, "echo")

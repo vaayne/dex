@@ -60,6 +60,7 @@ const session = (id: number, title: string, busy: boolean): Session => ({
   channel: "web",
   main: false,
   readOnly: false,
+  runnerEditable: false,
   cwd: "",
   title,
   createdAt: 1,

@@ -210,7 +210,7 @@ test("a closed summary counts fixed categories in first-use order and counts fai
   const read = { ...base, args: { path: "/private/file" } };
   const edit = { ...base, name: "Private edit", cliKind: "edit", args: { path: "/private/file" } };
   const bash = { ...base, name: "bash", args: { command: "private command" } };
-  const process = { ...base, name: "process_start", args: { label: "private label" } };
+  const process = { ...base, name: "monitor_create", args: { label: "private label" } };
 
   const failed = ["edit", "write", "delete", "move"].map((name, i): ToolItem => ({
     ...base,
@@ -234,7 +234,7 @@ test("a closed summary counts fixed categories in first-use order and counts fai
       edit,
     ]),
   ).toEqual({
-    text: "Explored 1 file, 1 search, edited 2 files, ran 2 commands, started 2 processes, ran 4 tools · 4 failed",
+    text: "Explored 1 file, 1 search, edited 2 files, ran 2 commands, started 2 monitors, ran 4 tools · 4 failed",
     failedId: "failed-0",
   });
 });

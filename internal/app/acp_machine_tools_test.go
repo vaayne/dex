@@ -63,7 +63,7 @@ func TestUserCallsDexToolsFromAcpOnAMachine(t *testing.T) {
 	}
 
 	// The Process uses a relative directory. The Monitor reads its marker from the Machine workspace.
-	process := callAcpTool(t, client, "process_start", map[string]any{
+	process := callAcpTool(t, client, "monitor_create", map[string]any{"type": "process",
 		"cwd": "subdir", "command": "printf machine > marker", "wake": "none",
 	})
 	if process.IsError {
@@ -74,13 +74,13 @@ func TestUserCallsDexToolsFromAcpOnAMachine(t *testing.T) {
 		return err == nil && string(data) == "machine", err
 	})
 	const prompt = "Machine Monitor read the marker"
-	result := callAcpTool(t, client, "monitor_set", map[string]any{
-		"delaySeconds": 300, "prompt": prompt, "checkCommand": `test "$(cat subdir/marker)" = machine && exit 10`,
+	result := callAcpTool(t, client, "monitor_create", map[string]any{
+		"type": "check", "delaySeconds": 300, "prompt": prompt, "command": `test "$(cat subdir/marker)" = machine && exit 10`,
 	})
 	var info session.MonitorInfo
 	text := acpMCPText(t, result)
 	if result.IsError || json.Unmarshal([]byte(text), &info) != nil || info.ID == "" {
-		t.Fatalf("monitor_set: %s", text)
+		t.Fatalf("monitor_create: %s", text)
 	}
 	monitorID := strings.TrimPrefix(info.ID, "schedule-")
 	if _, err := controlWriteDB(t, dir).ExecContext(t.Context(), "UPDATE monitors SET due_at = ? WHERE id = ?", time.Now().UnixMilli(), monitorID); err != nil {

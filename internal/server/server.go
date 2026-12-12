@@ -130,7 +130,7 @@ func New(cfg Config) http.Handler {
 				status = http.StatusServiceUnavailable
 			case errors.Is(err, tasksvc.ErrTaskToken):
 				status = http.StatusUnauthorized
-			case errors.Is(err, session.ErrAcpInteractionClosed), errors.Is(err, tasksvc.ErrClaimLost), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
+			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, session.ErrAcpInteractionClosed), errors.Is(err, tasksvc.ErrClaimLost), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
 				status = http.StatusConflict
 			case errors.Is(err, tasksvc.ErrRevision):
 				status = http.StatusPreconditionFailed

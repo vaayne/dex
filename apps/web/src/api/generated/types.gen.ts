@@ -571,6 +571,10 @@ export type Session = {
      * The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
      */
     runnerId?: string;
+    /**
+     * The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
+     */
+    runnerEditable: boolean;
     title: string;
     createdAt: number;
     /**
@@ -2194,47 +2198,31 @@ export type FeishuPoll = {
     session: string;
 };
 
+export type MonitorCommand = {
+    /**
+     * Original unexpanded command text. May contain sensitive parameters.
+     */
+    command: string;
+};
+
 export type Monitor = {
     id: string;
-    dueAt: number;
-    timeZone: string;
-    prompt: string;
-    state: 'scheduled' | 'fired' | 'cancelled' | 'expired';
-    chainDepth: number;
+    type: 'reminder' | 'check' | 'process';
+    state: 'scheduled' | 'fired' | 'cancelled' | 'expired' | 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
     createdAt: number;
-    mode: 'prompt' | 'script';
-    maxRuns: number;
-    runs: number;
-    /**
-     * Deadline in milliseconds since epoch. Zero means no explicit deadline. A one-shot Monitor without a deadline expires one hour after it is due.
-     */
-    expiresAt: number;
-    /**
-     * Last check or stop outcome (empty before the first check).
-     */
-    outcome: string;
+    endedAt?: number;
+    exitStatus?: number;
+    prompt?: string;
+    dueAt?: number;
+    intervalSeconds?: number;
+    maxRuns?: number;
+    runs?: number;
+    expiresAt?: number;
+    outcome?: string;
 };
 
 export type MonitorList = {
     monitors: Array<Monitor>;
-};
-
-export type OutboxMessage = {
-    id: string;
-    kind: 'reply' | 'proactive' | 'question' | 'automation' | 'file' | 'control' | 'feedback';
-    peer: string;
-    topicKey: string;
-    body: string;
-    reason: string;
-    status: 'pending' | 'sent' | 'superseded' | 'failed';
-    error: string;
-    retryAt: number;
-    createdAt: number;
-    deliveredAt: number;
-};
-
-export type OutboxMessageList = {
-    messages: Array<OutboxMessage>;
 };
 
 export type BotWritable = {
@@ -6016,14 +6004,14 @@ export type ListSessionMonitorsError = ListSessionMonitorsErrors[keyof ListSessi
 
 export type ListSessionMonitorsResponses = {
     /**
-     * Follow-up monitors ordered with scheduled monitors first.
+     * Active Monitors first, then unknown and completed Monitors.
      */
     200: MonitorList;
 };
 
 export type ListSessionMonitorsResponse = ListSessionMonitorsResponses[keyof ListSessionMonitorsResponses];
 
-export type CancelSessionMonitorData = {
+export type StopSessionMonitorData = {
     body?: never;
     path: {
         botId: string;
@@ -6034,7 +6022,48 @@ export type CancelSessionMonitorData = {
     url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}';
 };
 
-export type CancelSessionMonitorErrors = {
+export type StopSessionMonitorErrors = {
+    /**
+     * The request failed.
+     */
+    403: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type StopSessionMonitorError = StopSessionMonitorErrors[keyof StopSessionMonitorErrors];
+
+export type StopSessionMonitorResponses = {
+    /**
+     * The updated monitor record.
+     */
+    200: Monitor;
+};
+
+export type StopSessionMonitorResponse = StopSessionMonitorResponses[keyof StopSessionMonitorResponses];
+
+export type GetSessionMonitorCommandData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+        monitorId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}';
+};
+
+export type GetSessionMonitorCommandErrors = {
     /**
      * The request failed.
      */
@@ -6049,48 +6078,16 @@ export type CancelSessionMonitorErrors = {
     default: Error;
 };
 
-export type CancelSessionMonitorError = CancelSessionMonitorErrors[keyof CancelSessionMonitorErrors];
+export type GetSessionMonitorCommandError = GetSessionMonitorCommandErrors[keyof GetSessionMonitorCommandErrors];
 
-export type CancelSessionMonitorResponses = {
+export type GetSessionMonitorCommandResponses = {
     /**
-     * The updated monitor record.
+     * Returns the literal Monitor command for a writable Session.
      */
-    200: Monitor;
+    200: MonitorCommand;
 };
 
-export type CancelSessionMonitorResponse = CancelSessionMonitorResponses[keyof CancelSessionMonitorResponses];
-
-export type ListSessionOutboxData = {
-    body?: never;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/outbox';
-};
-
-export type ListSessionOutboxErrors = {
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ListSessionOutboxError = ListSessionOutboxErrors[keyof ListSessionOutboxErrors];
-
-export type ListSessionOutboxResponses = {
-    /**
-     * Recent outbox messages, newest first.
-     */
-    200: OutboxMessageList;
-};
-
-export type ListSessionOutboxResponse = ListSessionOutboxResponses[keyof ListSessionOutboxResponses];
+export type GetSessionMonitorCommandResponse = GetSessionMonitorCommandResponses[keyof GetSessionMonitorCommandResponses];
 
 export type WatchSessionData = {
     body?: never;

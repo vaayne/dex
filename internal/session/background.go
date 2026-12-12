@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/background"
@@ -26,36 +25,36 @@ func (s *Service) WakeSession(sessionID int64) {
 	s.Wake()
 }
 
-func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a ProcessStartArgs) (ProcessInfo, error) {
+func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a ProcessStartArgs) (MonitorInfo, error) {
 	if s.background == nil {
-		return ProcessInfo{}, errors.New("background commands are unavailable")
+		return MonitorInfo{}, errors.New("background commands are unavailable")
 	}
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	// Starting a Process can prepare remote output before the starting row exists.
 	release, err := s.enterNative(conv.BotID)
 	if err != nil {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	defer release()
 	s.monitorMu.Lock()
 	defer s.monitorMu.Unlock()
 	source, err := liveSource(ctx, s.q, r)
 	if err != nil {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	if existing, err := s.q.GetBackgroundCommandByKey(ctx, r.Key); err == nil {
 		return processInfo(existing), nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	if _, _, err := s.monitorChain(ctx, s.q, source); err != nil {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	if err := checkMonitorCapacity(ctx, s.q, conv.ID); err != nil {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	env := make(map[string]string, len(a.BaseEnv)+len(a.Env))
 	maps.Copy(env, a.BaseEnv)
@@ -63,7 +62,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	defaultCwd := cmp.Or(conv.Cwd, a.Workspace)
 	if project, ok := engine.AcpProjectForTool(ctx); ok {
 		if err := checkAcpToolRunner(ctx, s.q, conv, project.RunnerID); err != nil {
-			return ProcessInfo{}, err
+			return MonitorInfo{}, err
 		}
 		defaultCwd = project.Cwd
 	}
@@ -74,7 +73,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	})
 	if err != nil {
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
@@ -83,49 +82,15 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)
 		}
-		return ProcessInfo{}, err
+		return MonitorInfo{}, err
 	}
 	return processInfo(row), nil
 }
 
-func (s *Service) ToolProcessList(ctx context.Context, r engine.TaskContext) ([]ProcessInfo, error) {
-	conv, err := s.toolCaller(ctx, r)
-	if err != nil {
-		return nil, err
-	}
-	out := []ProcessInfo{}
-	if s.background == nil {
-		return out, nil
-	}
-	rows, err := s.background.List(ctx, conv.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		out = append(out, processInfo(row))
-	}
-	return out, nil
-}
-
-func (s *Service) ToolProcessStop(ctx context.Context, r engine.TaskContext, id string) (ProcessInfo, error) {
-	conv, err := s.toolCaller(ctx, r)
-	if err != nil {
-		return ProcessInfo{}, err
-	}
-	if s.background == nil {
-		return ProcessInfo{}, ErrNotFound
-	}
-	row, err := s.background.Stop(ctx, conv.ID, strings.TrimPrefix(id, "command-"))
-	if err != nil {
-		return ProcessInfo{}, err
-	}
-	return processInfo(row), nil
-}
-
-func processInfo(row sqlc.BackgroundCommand) ProcessInfo {
-	info := ProcessInfo{
-		ID: "command-" + row.ID, Label: row.Label, Command: row.Command, Wake: row.Wake, State: row.State, Reason: row.Reason,
-		Cwd: row.Cwd, OutputFile: row.OutputPath, StartedAt: row.ProcessStartedAt,
+func processInfo(row sqlc.BackgroundCommand) MonitorInfo {
+	info := MonitorInfo{
+		Type: "process", ID: "command-" + row.ID, Label: row.Label, Command: row.Command, Wake: row.Wake, State: row.State, Reason: row.Reason,
+		Cwd: row.Cwd, OutputFile: row.OutputPath, CreatedAt: row.ProcessStartedAt,
 	}
 	if row.ExitStatus.Valid {
 		info.ExitStatus = new(int(row.ExitStatus.Int64))

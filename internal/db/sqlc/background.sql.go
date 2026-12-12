@@ -216,9 +216,25 @@ func (q *Queries) GetBackgroundCommandByKey(ctx context.Context, callKey string)
 }
 
 const listBackgroundCommands = `-- name: ListBackgroundCommands :many
-SELECT id, call_key, session_id, source_request_id, wake, label, command, cwd, output_path, timeout_ms, pid, pgid, process_started_at, state, exit_status, reason, ended_at FROM background_commands WHERE session_id = ? ORDER BY process_started_at DESC, rowid DESC
+WITH scoped AS (
+    SELECT id, state, process_started_at, ended_at
+    FROM background_commands WHERE background_commands.session_id = ?
+), recent AS (
+    SELECT id, state, process_started_at, ended_at FROM scoped WHERE state IN ('exited', 'stopped', 'timed_out')
+    ORDER BY coalesce(ended_at, process_started_at) DESC, id DESC LIMIT 3
+), unknown AS (
+    SELECT id, state, process_started_at, ended_at FROM scoped WHERE state = 'unknown'
+    ORDER BY process_started_at DESC, id DESC LIMIT 3
+)
+SELECT id, call_key, session_id, source_request_id, wake, label, command, cwd, output_path, timeout_ms, pid, pgid, process_started_at, state, exit_status, reason, ended_at FROM background_commands WHERE id IN (
+    SELECT id FROM scoped WHERE state IN ('starting', 'running')
+    UNION ALL SELECT id FROM recent
+    UNION ALL SELECT id FROM unknown
+)
+ORDER BY process_started_at DESC, id DESC
 `
 
+// Keep all active commands and at most three records in each of the other groups.
 func (q *Queries) ListBackgroundCommands(ctx context.Context, sessionID int64) ([]BackgroundCommand, error) {
 	rows, err := q.db.QueryContext(ctx, listBackgroundCommands, sessionID)
 	if err != nil {

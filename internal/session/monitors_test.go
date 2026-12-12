@@ -60,7 +60,7 @@ func TestUserMonitorsBoundsChainDepthAndAuthority(t *testing.T) {
 	if _, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 120, Prompt: "overflow"}); err == nil {
 		t.Fatal("expected active monitor cap error")
 	}
-	cancelled, err := r.service.ToolMonitorCancel(t.Context(), call, firstMonitorID)
+	cancelled, err := r.service.ToolMonitorStop(t.Context(), call, firstMonitorID)
 	if err != nil || cancelled.State != "cancelled" {
 		t.Fatalf("cancel monitor: info=%+v err=%v", cancelled, err)
 	}

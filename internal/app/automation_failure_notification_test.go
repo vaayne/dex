@@ -4,12 +4,9 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/recally-io/dex/internal/api"
 )
 
 func createFailureRoutine(t *testing.T, d *dex, mode, target string) (string, map[string]any) {
@@ -79,13 +76,7 @@ func TestUserAutomationNotifiesWhenItCannotStart(t *testing.T) {
 	if len(w.tr.noticeEvents[0].Notifications) != 0 {
 		t.Fatalf("Routine alert leaked into Main: %+v", w.tr.noticeEvents)
 	}
-	var outbox api.OutboxMessageList
-	d.must(t, http.MethodGet, sessionPath(main, "outbox"), nil, &outbox)
-	if !slices.ContainsFunc(outbox.Messages, func(m api.OutboxMessage) bool {
-		return m.Id == "automation:"+first.ID && m.Body == body && m.Status == api.OutboxMessageStatusPending
-	}) {
-		t.Fatalf("Main's Outbox did not retain the pending alert: %+v", outbox)
-	}
+
 }
 
 func assertAutomationOutbox(t *testing.T, conn *sql.DB, runID string, want bool) {
@@ -133,20 +124,10 @@ func TestUserAutomationFailureAlertsCompareOnlyThePreviousFinishedRun(t *testing
 			routineSession = run.SessionID
 		}
 	}
-	// The owner can review the pending deliveries from their read-only Routine transcript.
-	var outbox api.OutboxMessageList
-	d.must(t, http.MethodGet, sessionPath(routineSession, "outbox"), nil, &outbox)
-	for _, id := range alertIDs {
-		if !slices.ContainsFunc(outbox.Messages, func(m api.OutboxMessage) bool {
-			return m.Id == "automation:"+id && m.Status == api.OutboxMessageStatusPending
-		}) {
-			t.Fatalf("Routine Outbox did not show pending alert %s: %+v", id, outbox)
-		}
-	}
 	// Pending failure alerts do not replace each other even in a reused session.
 	for _, id := range alertIDs {
 		var status string
-		if err := conn.QueryRowContext(t.Context(), `SELECT status FROM outbox_messages WHERE id=?`, "automation:"+id).Scan(&status); err != nil || status != "pending" {
+		if err := conn.QueryRowContext(t.Context(), `SELECT status FROM outbox_messages WHERE session_id=? AND id=?`, routineSession, "automation:"+id).Scan(&status); err != nil || status != "pending" {
 			t.Fatalf("alert %s must still be pending: %q (%v)", id, status, err)
 		}
 	}

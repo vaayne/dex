@@ -412,30 +412,18 @@ func (e ModelInput) Valid() bool {
 	}
 }
 
-// Defines values for MonitorMode.
-const (
-	Prompt MonitorMode = "prompt"
-	Script MonitorMode = "script"
-)
-
-// Valid indicates whether the value is a known member of the MonitorMode enum.
-func (e MonitorMode) Valid() bool {
-	switch e {
-	case Prompt:
-		return true
-	case Script:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for MonitorState.
 const (
 	MonitorStateCancelled MonitorState = "cancelled"
+	MonitorStateExited    MonitorState = "exited"
 	MonitorStateExpired   MonitorState = "expired"
 	MonitorStateFired     MonitorState = "fired"
+	MonitorStateRunning   MonitorState = "running"
 	MonitorStateScheduled MonitorState = "scheduled"
+	MonitorStateStarting  MonitorState = "starting"
+	MonitorStateStopped   MonitorState = "stopped"
+	MonitorStateTimedOut  MonitorState = "timed_out"
+	MonitorStateUnknown   MonitorState = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the MonitorState enum.
@@ -443,11 +431,44 @@ func (e MonitorState) Valid() bool {
 	switch e {
 	case MonitorStateCancelled:
 		return true
+	case MonitorStateExited:
+		return true
 	case MonitorStateExpired:
 		return true
 	case MonitorStateFired:
 		return true
+	case MonitorStateRunning:
+		return true
 	case MonitorStateScheduled:
+		return true
+	case MonitorStateStarting:
+		return true
+	case MonitorStateStopped:
+		return true
+	case MonitorStateTimedOut:
+		return true
+	case MonitorStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorType.
+const (
+	Check    MonitorType = "check"
+	Process  MonitorType = "process"
+	Reminder MonitorType = "reminder"
+)
+
+// Valid indicates whether the value is a known member of the MonitorType enum.
+func (e MonitorType) Valid() bool {
+	switch e {
+	case Check:
+		return true
+	case Process:
+		return true
+	case Reminder:
 		return true
 	default:
 		return false
@@ -499,63 +520,6 @@ func (e OnePasswordMode) Valid() bool {
 	case OnePasswordModeOff:
 		return true
 	case OnePasswordModeServiceAccount:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for OutboxMessageKind.
-const (
-	OutboxMessageKindAutomation OutboxMessageKind = "automation"
-	OutboxMessageKindControl    OutboxMessageKind = "control"
-	OutboxMessageKindFeedback   OutboxMessageKind = "feedback"
-	OutboxMessageKindFile       OutboxMessageKind = "file"
-	OutboxMessageKindProactive  OutboxMessageKind = "proactive"
-	OutboxMessageKindQuestion   OutboxMessageKind = "question"
-	OutboxMessageKindReply      OutboxMessageKind = "reply"
-)
-
-// Valid indicates whether the value is a known member of the OutboxMessageKind enum.
-func (e OutboxMessageKind) Valid() bool {
-	switch e {
-	case OutboxMessageKindAutomation:
-		return true
-	case OutboxMessageKindControl:
-		return true
-	case OutboxMessageKindFeedback:
-		return true
-	case OutboxMessageKindFile:
-		return true
-	case OutboxMessageKindProactive:
-		return true
-	case OutboxMessageKindQuestion:
-		return true
-	case OutboxMessageKindReply:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for OutboxMessageStatus.
-const (
-	OutboxMessageStatusFailed     OutboxMessageStatus = "failed"
-	OutboxMessageStatusPending    OutboxMessageStatus = "pending"
-	OutboxMessageStatusSent       OutboxMessageStatus = "sent"
-	OutboxMessageStatusSuperseded OutboxMessageStatus = "superseded"
-)
-
-// Valid indicates whether the value is a known member of the OutboxMessageStatus enum.
-func (e OutboxMessageStatus) Valid() bool {
-	switch e {
-	case OutboxMessageStatusFailed:
-		return true
-	case OutboxMessageStatusPending:
-		return true
-	case OutboxMessageStatusSent:
-		return true
-	case OutboxMessageStatusSuperseded:
 		return true
 	default:
 		return false
@@ -870,19 +834,19 @@ func (e SystemUpdateChannel) Valid() bool {
 
 // Defines values for TaskBlockerKind.
 const (
-	TaskBlockerKindDependency TaskBlockerKind = "dependency"
-	TaskBlockerKindQuestion   TaskBlockerKind = "question"
-	TaskBlockerKindWait       TaskBlockerKind = "wait"
+	Dependency TaskBlockerKind = "dependency"
+	Question   TaskBlockerKind = "question"
+	Wait       TaskBlockerKind = "wait"
 )
 
 // Valid indicates whether the value is a known member of the TaskBlockerKind enum.
 func (e TaskBlockerKind) Valid() bool {
 	switch e {
-	case TaskBlockerKindDependency:
+	case Dependency:
 		return true
-	case TaskBlockerKindQuestion:
+	case Question:
 		return true
-	case TaskBlockerKindWait:
+	case Wait:
 		return true
 	default:
 		return false
@@ -2077,29 +2041,32 @@ type ModelList struct {
 
 // Monitor defines model for Monitor.
 type Monitor struct {
-	ChainDepth int   `json:"chainDepth"`
-	CreatedAt  int64 `json:"createdAt"`
-	DueAt      int64 `json:"dueAt"`
-
-	// ExpiresAt Deadline in milliseconds since epoch. Zero means no explicit deadline. A one-shot Monitor without a deadline expires one hour after it is due.
-	ExpiresAt int64       `json:"expiresAt"`
-	Id        string      `json:"id"`
-	MaxRuns   int         `json:"maxRuns"`
-	Mode      MonitorMode `json:"mode"`
-
-	// Outcome Last check or stop outcome (empty before the first check).
-	Outcome  string       `json:"outcome"`
-	Prompt   string       `json:"prompt"`
-	Runs     int          `json:"runs"`
-	State    MonitorState `json:"state"`
-	TimeZone string       `json:"timeZone"`
+	CreatedAt       int64        `json:"createdAt"`
+	DueAt           *int64       `json:"dueAt,omitempty"`
+	EndedAt         *int64       `json:"endedAt,omitempty"`
+	ExitStatus      *int         `json:"exitStatus,omitempty"`
+	ExpiresAt       *int64       `json:"expiresAt,omitempty"`
+	Id              string       `json:"id"`
+	IntervalSeconds *int         `json:"intervalSeconds,omitempty"`
+	MaxRuns         *int         `json:"maxRuns,omitempty"`
+	Outcome         *string      `json:"outcome,omitempty"`
+	Prompt          *string      `json:"prompt,omitempty"`
+	Runs            *int         `json:"runs,omitempty"`
+	State           MonitorState `json:"state"`
+	Type            MonitorType  `json:"type"`
 }
-
-// MonitorMode defines model for Monitor.Mode.
-type MonitorMode string
 
 // MonitorState defines model for Monitor.State.
 type MonitorState string
+
+// MonitorType defines model for Monitor.Type.
+type MonitorType string
+
+// MonitorCommand defines model for MonitorCommand.
+type MonitorCommand struct {
+	// Command Original unexpanded command text. May contain sensitive parameters.
+	Command string `json:"command"`
+}
 
 // MonitorList defines model for MonitorList.
 type MonitorList struct {
@@ -2157,32 +2124,6 @@ type OnePasswordInput struct {
 
 // OnePasswordMode defines model for OnePasswordMode.
 type OnePasswordMode string
-
-// OutboxMessage defines model for OutboxMessage.
-type OutboxMessage struct {
-	Body        string              `json:"body"`
-	CreatedAt   int64               `json:"createdAt"`
-	DeliveredAt int64               `json:"deliveredAt"`
-	Error       string              `json:"error"`
-	Id          string              `json:"id"`
-	Kind        OutboxMessageKind   `json:"kind"`
-	Peer        string              `json:"peer"`
-	Reason      string              `json:"reason"`
-	RetryAt     int64               `json:"retryAt"`
-	Status      OutboxMessageStatus `json:"status"`
-	TopicKey    string              `json:"topicKey"`
-}
-
-// OutboxMessageKind defines model for OutboxMessage.Kind.
-type OutboxMessageKind string
-
-// OutboxMessageStatus defines model for OutboxMessage.Status.
-type OutboxMessageStatus string
-
-// OutboxMessageList defines model for OutboxMessageList.
-type OutboxMessageList struct {
-	Messages []OutboxMessage `json:"messages"`
-}
 
 // PluginConfig defines model for PluginConfig.
 type PluginConfig map[string]interface{}
@@ -2621,6 +2562,9 @@ type Session struct {
 
 	// ReadOnly The web cannot send messages to this session now. A child session is writable at any time.
 	ReadOnly bool `json:"readOnly"`
+
+	// RunnerEditable The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
+	RunnerEditable bool `json:"runnerEditable"`
 
 	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
 	RunnerId *string `json:"runnerId,omitempty"`
@@ -4658,10 +4602,10 @@ type ServerInterface interface {
 	ListSessionMonitors(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
-	CancelSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
+	StopSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
-	// (GET /api/bots/{botId}/sessions/{sessionId}/outbox)
-	ListSessionOutbox(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
+	GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
 	SetSessionProject(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -6906,8 +6850,8 @@ func (siw *ServerInterfaceWrapper) ListSessionMonitors(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
-// CancelSessionMonitor operation middleware
-func (siw *ServerInterfaceWrapper) CancelSessionMonitor(w http.ResponseWriter, r *http.Request) {
+// StopSessionMonitor operation middleware
+func (siw *ServerInterfaceWrapper) StopSessionMonitor(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -6940,7 +6884,7 @@ func (siw *ServerInterfaceWrapper) CancelSessionMonitor(w http.ResponseWriter, r
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CancelSessionMonitor(w, r, botId, sessionId, monitorId)
+		siw.Handler.StopSessionMonitor(w, r, botId, sessionId, monitorId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6950,8 +6894,8 @@ func (siw *ServerInterfaceWrapper) CancelSessionMonitor(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
-// ListSessionOutbox operation middleware
-func (siw *ServerInterfaceWrapper) ListSessionOutbox(w http.ResponseWriter, r *http.Request) {
+// GetSessionMonitorCommand operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -6974,8 +6918,17 @@ func (siw *ServerInterfaceWrapper) ListSessionOutbox(w http.ResponseWriter, r *h
 		return
 	}
 
+	// ------------- Path parameter "monitorId" -------------
+	var monitorId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "monitorId", r.PathValue("monitorId"), &monitorId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "monitorId", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSessionOutbox(w, r, botId, sessionId)
+		siw.Handler.GetSessionMonitorCommand(w, r, botId, sessionId, monitorId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9366,8 +9319,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/seen", wrapper.MarkSessionSeen)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/acp-interaction", wrapper.ResolveAcpInteraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.CancelSessionMonitor)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/outbox", wrapper.ListSessionOutbox)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.StopSessionMonitor)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.GetSessionMonitorCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/events", wrapper.WatchSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/uploads", wrapper.CreateUpload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/uploads/{uploadId}", wrapper.GetUpload)
@@ -13152,19 +13105,19 @@ func (response ListSessionMonitorsdefaultJSONResponse) VisitListSessionMonitorsR
 	return err
 }
 
-type CancelSessionMonitorRequestObject struct {
+type StopSessionMonitorRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
 	MonitorId string    `json:"monitorId"`
 }
 
-type CancelSessionMonitorResponseObject interface {
-	VisitCancelSessionMonitorResponse(w http.ResponseWriter) error
+type StopSessionMonitorResponseObject interface {
+	VisitStopSessionMonitorResponse(w http.ResponseWriter) error
 }
 
-type CancelSessionMonitor200JSONResponse Monitor
+type StopSessionMonitor200JSONResponse Monitor
 
-func (response CancelSessionMonitor200JSONResponse) VisitCancelSessionMonitorResponse(w http.ResponseWriter) error {
+func (response StopSessionMonitor200JSONResponse) VisitStopSessionMonitorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -13176,9 +13129,9 @@ func (response CancelSessionMonitor200JSONResponse) VisitCancelSessionMonitorRes
 	return err
 }
 
-type CancelSessionMonitor403JSONResponse struct{ ErrorJSONResponse }
+type StopSessionMonitor403JSONResponse struct{ ErrorJSONResponse }
 
-func (response CancelSessionMonitor403JSONResponse) VisitCancelSessionMonitorResponse(w http.ResponseWriter) error {
+func (response StopSessionMonitor403JSONResponse) VisitStopSessionMonitorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -13190,9 +13143,9 @@ func (response CancelSessionMonitor403JSONResponse) VisitCancelSessionMonitorRes
 	return err
 }
 
-type CancelSessionMonitor404JSONResponse Error
+type StopSessionMonitor404JSONResponse Error
 
-func (response CancelSessionMonitor404JSONResponse) VisitCancelSessionMonitorResponse(w http.ResponseWriter) error {
+func (response StopSessionMonitor404JSONResponse) VisitStopSessionMonitorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -13204,12 +13157,26 @@ func (response CancelSessionMonitor404JSONResponse) VisitCancelSessionMonitorRes
 	return err
 }
 
-type CancelSessionMonitordefaultJSONResponse struct {
+type StopSessionMonitor409JSONResponse Error
+
+func (response StopSessionMonitor409JSONResponse) VisitStopSessionMonitorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionMonitordefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
 }
 
-func (response CancelSessionMonitordefaultJSONResponse) VisitCancelSessionMonitorResponse(w http.ResponseWriter) error {
+func (response StopSessionMonitordefaultJSONResponse) VisitStopSessionMonitorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -13221,32 +13188,55 @@ func (response CancelSessionMonitordefaultJSONResponse) VisitCancelSessionMonito
 	return err
 }
 
-type ListSessionOutboxRequestObject struct {
+type GetSessionMonitorCommandRequestObject struct {
 	BotId     string    `json:"botId"`
 	SessionId SessionId `json:"sessionId"`
+	MonitorId string    `json:"monitorId"`
 }
 
-type ListSessionOutboxResponseObject interface {
-	VisitListSessionOutboxResponse(w http.ResponseWriter) error
+type GetSessionMonitorCommandResponseObject interface {
+	VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error
 }
 
-type ListSessionOutbox200JSONResponse OutboxMessageList
+type GetSessionMonitorCommand200ResponseHeaders struct {
+	CacheControl string
+}
 
-func (response ListSessionOutbox200JSONResponse) VisitListSessionOutboxResponse(w http.ResponseWriter) error {
+type GetSessionMonitorCommand200JSONResponse struct {
+	Body    MonitorCommand
+	Headers GetSessionMonitorCommand200ResponseHeaders
+}
+
+func (response GetSessionMonitorCommand200JSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionMonitorCommand403JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSessionMonitorCommand403JSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
 
-type ListSessionOutbox404JSONResponse struct{ ErrorJSONResponse }
+type GetSessionMonitorCommand404JSONResponse Error
 
-func (response ListSessionOutbox404JSONResponse) VisitListSessionOutboxResponse(w http.ResponseWriter) error {
+func (response GetSessionMonitorCommand404JSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -13258,12 +13248,12 @@ func (response ListSessionOutbox404JSONResponse) VisitListSessionOutboxResponse(
 	return err
 }
 
-type ListSessionOutboxdefaultJSONResponse struct {
+type GetSessionMonitorCommanddefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
 }
 
-func (response ListSessionOutboxdefaultJSONResponse) VisitListSessionOutboxResponse(w http.ResponseWriter) error {
+func (response GetSessionMonitorCommanddefaultJSONResponse) VisitGetSessionMonitorCommandResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -17703,10 +17693,10 @@ type StrictServerInterface interface {
 	ListSessionMonitors(ctx context.Context, request ListSessionMonitorsRequestObject) (ListSessionMonitorsResponseObject, error)
 
 	// (DELETE /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
-	CancelSessionMonitor(ctx context.Context, request CancelSessionMonitorRequestObject) (CancelSessionMonitorResponseObject, error)
+	StopSessionMonitor(ctx context.Context, request StopSessionMonitorRequestObject) (StopSessionMonitorResponseObject, error)
 
-	// (GET /api/bots/{botId}/sessions/{sessionId}/outbox)
-	ListSessionOutbox(ctx context.Context, request ListSessionOutboxRequestObject) (ListSessionOutboxResponseObject, error)
+	// (GET /api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId})
+	GetSessionMonitorCommand(ctx context.Context, request GetSessionMonitorCommandRequestObject) (GetSessionMonitorCommandResponseObject, error)
 
 	// (PUT /api/bots/{botId}/sessions/{sessionId}/project)
 	SetSessionProject(ctx context.Context, request SetSessionProjectRequestObject) (SetSessionProjectResponseObject, error)
@@ -19853,27 +19843,27 @@ func (sh *strictHandler) ListSessionMonitors(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// CancelSessionMonitor operation middleware
-func (sh *strictHandler) CancelSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string) {
-	var request CancelSessionMonitorRequestObject
+// StopSessionMonitor operation middleware
+func (sh *strictHandler) StopSessionMonitor(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string) {
+	var request StopSessionMonitorRequestObject
 
 	request.BotId = botId
 	request.SessionId = sessionId
 	request.MonitorId = monitorId
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CancelSessionMonitor(ctx, request.(CancelSessionMonitorRequestObject))
+		return sh.ssi.StopSessionMonitor(ctx, request.(StopSessionMonitorRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CancelSessionMonitor")
+		handler = middleware(handler, "StopSessionMonitor")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CancelSessionMonitorResponseObject); ok {
-		if err := validResponse.VisitCancelSessionMonitorResponse(w); err != nil {
+	} else if validResponse, ok := response.(StopSessionMonitorResponseObject); ok {
+		if err := validResponse.VisitStopSessionMonitorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -19881,26 +19871,27 @@ func (sh *strictHandler) CancelSessionMonitor(w http.ResponseWriter, r *http.Req
 	}
 }
 
-// ListSessionOutbox operation middleware
-func (sh *strictHandler) ListSessionOutbox(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
-	var request ListSessionOutboxRequestObject
+// GetSessionMonitorCommand operation middleware
+func (sh *strictHandler) GetSessionMonitorCommand(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, monitorId string) {
+	var request GetSessionMonitorCommandRequestObject
 
 	request.BotId = botId
 	request.SessionId = sessionId
+	request.MonitorId = monitorId
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListSessionOutbox(ctx, request.(ListSessionOutboxRequestObject))
+		return sh.ssi.GetSessionMonitorCommand(ctx, request.(GetSessionMonitorCommandRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSessionOutbox")
+		handler = middleware(handler, "GetSessionMonitorCommand")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSessionOutboxResponseObject); ok {
-		if err := validResponse.VisitListSessionOutboxResponse(w); err != nil {
+	} else if validResponse, ok := response.(GetSessionMonitorCommandResponseObject); ok {
+		if err := validResponse.VisitGetSessionMonitorCommandResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

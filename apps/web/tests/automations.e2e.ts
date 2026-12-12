@@ -67,7 +67,7 @@ describe("Automation run history", () => {
     await expect(browser).toHaveURL("/board");
     await expect(group).toHaveCount(0);
   });
-  test("offers the Outbox on a read-only Automation transcript", async ({ app, browser, screen }) => {
+  test("offers Monitors on a read-only Automation transcript", async ({ app, browser, screen }) => {
     await app.open("/");
     const origin = new URL(await browser.url());
 
@@ -77,7 +77,7 @@ describe("Automation run history", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name: "Routine Outbox fixture", provider: "faux", modelId: "echo" },
+      body: { name: "Routine Background fixture", provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 
@@ -85,7 +85,7 @@ describe("Automation run history", () => {
       client,
       path: { botId: bot.id },
       body: {
-        name: "Read-only Outbox fixture",
+        name: "Read-only Background fixture",
         prompt: "Routine transcript",
         schedule: { kind: "daily", time: "09:00" },
         timeZone: "UTC",
@@ -104,8 +104,9 @@ describe("Automation run history", () => {
 
     expect(run.sessionId).toBeDefined();
     await app.open(`/b/${bot.id}/s/${run.sessionId}`);
-    await screen.getByRole("button", "Session activity").tap();
-    await expect(screen.getByText("No outbound messages yet.")).toBeVisible();
+    await screen.getByRole("button", /^Monitors:/).tap();
+    await expect(screen.getByText("No monitors in this session.")).toBeVisible();
+    await expect(screen.getByRole("button", /Show command|^Stop$/)).toHaveCount(0);
     await expect(screen.getByRole("textbox", "Message Dex")).toHaveCount(0);
   });
 

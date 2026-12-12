@@ -64,10 +64,9 @@ owns the PiG lookups. Business storage and authorization stay in each handler.
 
 ## Session Processes
 
-A session uses `process_start` for long work. The call does not wait for
+A Session uses `monitor_create` with `type: process` for long work. The call does not wait for
 completion. Use foreground `bash` for work that must finish in the current
-turn. Do not detach work with `&` or `nohup`. The `monitors` extension also
-provides [Monitors](#session-monitors).
+turn. Do not detach work with `&` or `nohup`. See [Session Monitors](#session-monitors) for scheduled work.
 [`internal/background`](../../internal/background/background.go) owns the
 processes. [`internal/session/background.go`](../../internal/session/background.go)
 binds each command to its session. The Local executor owns a POSIX process
@@ -77,7 +76,7 @@ lease. See [Session Runner selection](sessions.md#session-runners). That interfa
 supports cancellation but does not give the control host a process group
 that it can signal.
 
-- `process_start` starts the command and
+- `monitor_create` starts the command and
   returns the ID and the output file path at once. It runs in a new session
   (`Setsid`), so the shell leads its own process group, with the environment of
   the bash tool of the bot. `env` and `vault` apply to this Process only. See
@@ -99,9 +98,9 @@ that it can signal.
   An omitted or null timeout uses the default for either wake mode. An explicit
   timeout replaces the default; the 30-minute maximum applies only to `lines`.
 - Wake `none` sends no wake-up. Its default timeout is 1800 seconds.
-- `process_list` shows active and recent Processes in the calling session.
-  `process_stop` accepts the `command-` ID from `process_start` or `process_list`,
-  or the raw ID from a wake-up. It sends SIGTERM to the process group and then
+- `monitor_list` shows active and recent Processes in the calling session.
+  `monitor_stop` accepts the `command-` ID from `monitor_create` or `monitor_list`,
+  including its prefix. It sends SIGTERM to the process group and then
   SIGKILL after 5 seconds if needed. It sends no wake-up.
 - A command owns its whole process group. When the shell leader exits, dex ends
   the rest of the group (SIGTERM, then SIGKILL after 5 s) before it stores the
@@ -120,7 +119,7 @@ reason. The state is `starting`, `running`, `exited`, `stopped`, `timed_out` or
 `unknown`. The reason is `stop`, `shutdown`, `timeout`, `output_limit`,
 `rate_limit` or `start_failed`.
 
-The tool call key is unique. `process_start` stores the row in state
+The tool call key is unique. `monitor_create` stores the row in state
 `starting` before it starts the process, then stores the PID and `running`. A
 replay that finds any row returns it and never starts a process, so a crash
 between the process start and the row write cannot run a command twice. After
@@ -171,16 +170,21 @@ Runner limits. They discard output and send no exit wake.
 
 ## Session Monitors
 
-Main and writable Sessions, including children, can use `monitor_set`,
-`monitor_list`, and `monitor_cancel`. A Session has a combined cap of 32
-active Monitors and Processes and a wake depth limit of six. `monitor_list`
-excludes Processes. `monitor_cancel` accepts the `schedule-` ID or raw ID.
+All writable Sessions use `monitor_create`, `monitor_list`, and `monitor_stop`.
+A Session can have 32 active Monitors and a wake depth of six. Pass the full
+ID from create or list to stop. The prefix selects the scheduler or the
+process supervisor; neither can act on another Session's Monitor.
 
-Set a prompt and exactly one of `at` or `delaySeconds`. Repeated checks use
+- `type: reminder` queues a prompt when due.
+- `type: check` runs `command` on schedule and delivers the prompt on a trigger.
+- `type: process` runs `command` immediately. See [Session Processes](#session-processes).
+
+For a reminder or check, set `prompt` and exactly one of `at` or `delaySeconds`.
+Repeated checks use
 `maxRuns` (1–100), `intervalSeconds` (60–604800 for multiple runs), and
 optional `expiresAt`. Repeated and script Monitors can live for at most seven
-days. A `checkCommand` can use at most 8192 bytes. `env` and `vault: true`
-require a `checkCommand`. Dex saves the flag and any explicit `env` references,
+days. A check command can use at most 8192 bytes. `env` and `vault: true`
+require a command. Dex saves the flag and any explicit `env` references,
 not the resolved values. Each check uses the Bot's loaded vault snapshot. A
 Monitor with `vault: true` also gets secrets the Owner adds later, once the Bot
 reloads.
@@ -200,12 +204,26 @@ intent in one transaction. The normal Session dispatcher admits wakes as
 follow-ups. Dex checks current Session authority before admission.
 
 Session cancellation, Clear, Bot deletion, and Monitor cancellation prevent stale
-results from queueing. Cancel an active Monitor in the Session activity panel
-or with `monitor_cancel`. The activity panel lists Monitors and the 30 most
-recent Outbox entries. It does not list Processes. Cancellation withdraws the
-Monitor's queued inputs. A running check can finish within its deadline.
+results from queueing. Stop a scheduled Monitor in the composer or
+with `monitor_stop`. Cancellation withdraws the Monitor's queued inputs. A running check can finish within its deadline.
 Cancellation does not stop a prompt already running. Main foreground Stop leaves Monitors active. Dex does not move a
 check to another Session, Runner, or project.
+
+### Composer Monitors
+
+The Monitors icon shows a dot for active work. `GET /monitors` under the
+Session returns active items first, up to three unconfirmed Processes, and
+at most three completions across all types. The Web response omits commands,
+labels, paths and output. Read-only Automation transcripts use the same list.
+The global Activity view and channel delivery are independent of Monitors.
+
+In a writable Session, **Show command** requests `GET /monitors/{monitorId}`
+only for a check or process. It returns literal command text with
+`Cache-Control: no-store`, without expanding variables or Vault references.
+Closing the detail or leaving the Session discards the response.
+**Stop** sends `DELETE /monitors/{monitorId}` after confirming a process stop.
+A completed process keeps its actual exit result. Dex never signals a process
+whose state is unknown.
 
 ## Transcript subscriptions and history
 

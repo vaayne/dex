@@ -163,13 +163,6 @@ WHERE s.session_id = @session_id AND s.status = 'pending' AND s.kind = 'message'
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING;
 
--- name: ListOutboxBySession :many
-SELECT id, kind, peer, topic_key, body, reason, status, error, retry_at, created_at, delivered_at
-FROM outbox_messages
-WHERE session_id = @session_id AND (kind NOT IN ('control', 'feedback') OR status = 'failed')
-ORDER BY created_at DESC, rowid DESC
-LIMIT 30;
-
 -- name: InsertWebNotification :exec
 INSERT INTO web_notifications (id, event_id, bot_id, session_id, source_submission_id, body, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)

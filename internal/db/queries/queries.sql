@@ -181,6 +181,8 @@ SELECT
     c.parent_id,
     c.is_child,
     c.execution_id,
+    -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
+    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
     CAST(max(
         c.created_at,
         coalesce(max(s.created_at), c.created_at),
@@ -231,6 +233,8 @@ SELECT
     c.parent_id,
     c.is_child,
     c.execution_id,
+    -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
+    CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
     c.forked_from,
     f.title AS forked_from_title,
     f.channel_key AS forked_from_key,

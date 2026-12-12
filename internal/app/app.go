@@ -314,8 +314,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 						}),
 						session.Extension(id, rt.AcpTools, sessionHandlers), session.ReadExtension(id, rt.AcpTools, sessionHandlers),
 						session.MonitorExtension(rt, session.MonitorTools{
-							StartProcess: sessions.ToolProcessStart, ListProcesses: sessions.ToolProcessList, StopProcess: sessions.ToolProcessStop,
-							Set: sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Cancel: sessions.ToolMonitorCancel,
+							StartProcess: sessions.ToolProcessStart,
+							Set:          sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
 						}),
 					},
 					"memory": {session.WorkLoopExtension(rt.AcpTools)},
