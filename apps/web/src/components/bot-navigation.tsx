@@ -64,7 +64,8 @@ export function BotNavigation({
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
-  const [artifactsSession, setArtifactsSession] = useState(sessionId);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [route, setRoute] = useState({ botId, sessionId });
   const newSession = useNewSession();
   const bots = useQuery(listBotsOptions());
 
@@ -77,12 +78,14 @@ export function BotNavigation({
   const activity = bots.data?.bots.find((item) => item.id === botId)?.activity;
   const failed = activity?.automationFailed ?? false;
 
-  if (artifactsSession !== sessionId) {
-    setArtifactsSession(sessionId);
+  if (route.botId !== botId || route.sessionId !== sessionId) {
+    setRoute({ botId, sessionId });
     setArtifactsOpen(false);
+    setMenuOpen(false);
   }
 
   useNativeBackOverlay(artifactsOpen, () => setArtifactsOpen(false));
+  useNativeBackOverlay(menuOpen, () => setMenuOpen(false));
   const selectTab = () => playHaptic("selection");
 
   return (
@@ -196,7 +199,7 @@ export function BotNavigation({
         </Link>
       )}
 
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           render={
             <Button

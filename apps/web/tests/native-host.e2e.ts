@@ -463,6 +463,13 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");
 
+  await screen.getByRole("button", "Bot menu", { exact: true }).click();
+  const botSettings = screen.getByRole("menuitem", "Bot settings", { exact: true });
+  await expect(botSettings).toBeVisible();
+  await back();
+  await expect(botSettings).toBeHidden();
+  await expect(browser).toHaveURL("/b/default");
+
   const sessionsButton = screen.getByRole("button", /^Activity/);
   const allSessionsLink = screen.getByRole("link", "View all sessions", { exact: true });
 
