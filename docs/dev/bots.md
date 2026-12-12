@@ -50,25 +50,8 @@ failure, startup and a periodic job retry. The Bot never opens again while
 cleanup is pending. Memory removal commits the current change and does not
 rewrite shared Git history.
 
-### Offline upgrade from a workspace with archived Bots
-
-Stop Dex and make a backup. The new version applies prior migrations but
-cannot start while old archived Bot rows remain. Run the one-time tool with
-`--data-dir` set to the stopped workspace:
-
-1. `dex purge-archived-bots --data-dir <path>` reports what it will remove,
-   detach, or preserve. It does not change the workspace. Add `--json` for a
-   machine-readable inventory.
-2. `dex purge-archived-bots --data-dir <path> --execute` checks the complete
-   pre-upgrade schema and rehearses the transaction. It preserves legacy
-   Artifacts and imports the legacy Vault before it removes private data.
-   It does not contact remote sandboxes, signal processes, or modify external
-   directories. If the command fails, resolve the error and run it again.
-3. `dex purge-archived-bots --data-dir <path> --verify` checks the result
-   without writing. Start Dex to finish the schema upgrade.
-
-The command never removes an unowned directory automatically. It reports the
-path for the operator to inspect. The upgrade is not reversible without a backup.
+The archive removal migration rejects archived Bots and pending archive approvals.
+Previously archived Sessions become visible without restarting their scheduled work.
 
 Session, health, maintenance, models, provider settings, and
 `/api/automations/preview` stay global. Separate services own global settings

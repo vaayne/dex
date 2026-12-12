@@ -92,11 +92,9 @@ func CanStartChannel(ctx context.Context, q *sqlc.Queries, botID string) bool {
 }
 
 type DeleteBotOptions struct {
-	BotID                string
-	Now                  time.Time
-	PreMigration         bool
-	RecordPendingCleanup bool
-	ExcludeQuestionID    string
+	BotID             string
+	Now               time.Time
+	ExcludeQuestionID string
 }
 
 type DeletedBot struct {
@@ -109,12 +107,7 @@ type DeletedBot struct {
 	UnblockedTaskIDs        []string
 }
 
-type botDeleteDB interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func collectDeleteRows[T any](ctx context.Context, conn botDeleteDB, query string, args ...any) ([]T, error) {
+func collectDeleteRows[T any](ctx context.Context, conn *sql.Tx, query string, args ...any) ([]T, error) {
 	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -131,9 +124,7 @@ func collectDeleteRows[T any](ctx context.Context, conn botDeleteDB, query strin
 	return items, rows.Err()
 }
 
-// InspectBotDeletion reads the cleanup identifiers in either schema. It never returns secrets or
-// arbitrary paths from the database.
-func InspectBotDeletion(ctx context.Context, conn botDeleteDB, id string) (DeletedBot, error) {
+func inspectBotDeletion(ctx context.Context, conn *sql.Tx, id string) (DeletedBot, error) {
 	d := DeletedBot{BotID: id}
 	if err := ValidateBotID(id); err != nil {
 		return d, err
@@ -158,25 +149,7 @@ func InspectBotDeletion(ctx context.Context, conn botDeleteDB, id string) (Delet
 	return d, err
 }
 
-// PrepareArchivePurge preserves the legacy Session ID maximum and records detached children
-// until the one-time migration can install the final constraints. Call it under the writer.
-func PrepareArchivePurge(ctx context.Context, tx *sql.Tx) error {
-	for _, statement := range []string{
-		`CREATE TABLE IF NOT EXISTS session_id_watermark (id INTEGER PRIMARY KEY CHECK (id = 1), last_id INTEGER NOT NULL) STRICT`,
-		`INSERT INTO session_id_watermark (id, last_id) VALUES (1, coalesce((SELECT max(id) FROM sessions), 0))
-		 ON CONFLICT (id) DO UPDATE SET last_id = max(last_id, excluded.last_id)`,
-		`CREATE TABLE IF NOT EXISTS purge_child_sessions (session_id INTEGER PRIMARY KEY) STRICT`,
-	} {
-		if _, err := tx.ExecContext(ctx, statement); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// DeleteBotData only changes control data. The caller owns the transaction and rolls it back on
-// every error. Online callers must also hold the runtime reservation and run CheckDeleteBot in
-// this transaction. The offline caller must hold the workspace lock and prepare the purge schema.
+// DeleteBotData runs under the caller’s writer transaction and runtime reservation.
 func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (DeletedBot, error) {
 	var fk int
 	if err := tx.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk); err != nil {
@@ -186,46 +159,26 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 		return DeletedBot{}, errors.New("bot deletion requires SQLite foreign keys")
 	}
 	id, now := opts.BotID, opts.Now.UnixMilli()
-	d, err := InspectBotDeletion(ctx, tx, id)
+	d, err := inspectBotDeletion(ctx, tx, id)
 	if err != nil {
 		return d, err
 	}
 	q := sqlc.New(tx)
-	if opts.PreMigration {
-		var eligible bool
-		err := tx.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL AND NOT EXISTS (
-			SELECT 1 FROM submissions i JOIN sessions s ON s.id = i.session_id WHERE s.bot_id = ?1 AND i.status = 'pending'
-		) FROM bots WHERE id = ?1`, id).Scan(&eligible)
-		if err != nil {
-			return d, err
-		}
-		if !eligible {
-			return d, errors.New("offline purge requires an archived bot with no pending inputs")
-		}
-	} else if err := CheckDeleteBot(ctx, q, id); err != nil {
+	if err := CheckDeleteBot(ctx, q, id); err != nil {
 		return d, err
 	}
-	if err := detachBotSessions(ctx, tx, opts); err != nil {
+	if err := detachBotSessions(ctx, tx, id); err != nil {
 		return d, err
 	}
 	d.DismissedMainSessionIDs, err = dismissBotQuestions(ctx, tx, opts)
 	if err != nil {
 		return d, err
 	}
-	if opts.PreMigration {
-		// The migration will no longer see the discarded archive question as active.
-		// Restore the surviving Main's front question while the same writer is held.
-		for _, mainID := range d.DismissedMainSessionIDs {
-			if _, err := q.PromoteQueuedQuestion(ctx, mainID); err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return d, err
-			}
-		}
-	}
 	d.UnblockedTaskIDs, err = detachBotTasks(ctx, tx, d, now)
 	if err != nil {
 		return d, err
 	}
-	if err := removeBotTasks(ctx, tx, opts); err != nil {
+	if err := removeBotTasks(ctx, tx, id); err != nil {
 		return d, err
 	}
 	if err := removeBotVaultEntries(ctx, tx, q, d); err != nil {
@@ -234,18 +187,13 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err := removeBotRecords(ctx, tx, id); err != nil {
 		return d, err
 	}
-	if opts.RecordPendingCleanup {
-		data, err := json.Marshal(d.LegacyVaultFiles)
-		if err != nil {
-			return d, err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO bot_deletions (bot_id, runner_id, runner_sandbox_id, legacy_vault_files, created_at)
-			VALUES (?, ?, ?, ?, ?)`, id, d.RunnerID, d.RunnerSandboxID, string(data), now)
-		if err != nil {
-			return d, err
-		}
+	data, err := json.Marshal(d.LegacyVaultFiles)
+	if err != nil {
+		return d, err
 	}
-	return d, nil
+	_, err = tx.ExecContext(ctx, `INSERT INTO bot_deletions (bot_id, runner_id, runner_sandbox_id, legacy_vault_files, created_at)
+			VALUES (?, ?, ?, ?, ?)`, id, d.RunnerID, d.RunnerSandboxID, string(data), now)
+	return d, err
 }
 
 const botSessions = `(SELECT id FROM sessions WHERE bot_id = ?1)`
@@ -261,19 +209,7 @@ func execDeleteStatements(ctx context.Context, tx *sql.Tx, id string, statements
 	return nil
 }
 
-func detachBotSessions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) error {
-	id := opts.BotID
-	if opts.PreMigration {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO purge_child_sessions (session_id)
-			SELECT id FROM sessions WHERE bot_id <> ?1 AND parent_id IN `+botSessions, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE task_sessions SET state = 'cancelled', ended_at = ?2
-			WHERE state = 'running' AND session_id IN (SELECT id FROM sessions WHERE bot_id <> ?1 AND parent_id IN `+botSessions+`)`,
-			id, opts.Now.UnixMilli()); err != nil {
-			return err
-		}
-	}
+func detachBotSessions(ctx context.Context, tx *sql.Tx, id string) error {
 	return execDeleteStatements(ctx, tx, id,
 		`UPDATE sessions SET parent_id = NULL WHERE bot_id <> ?1 AND parent_id IN `+botSessions,
 		`UPDATE sessions SET forked_from = NULL WHERE bot_id <> ?1 AND forked_from IN `+botSessions,
@@ -401,35 +337,16 @@ func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int6
 	return execDeleteStatements(ctx, tx, id, `UPDATE task_wake_admission_snapshots SET task_id = NULL WHERE task_id IN `+botTasks)
 }
 
-func removeBotTasks(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) error {
-	id := opts.BotID
-	if err := execDeleteStatements(ctx, tx, id,
+func removeBotTasks(ctx context.Context, tx *sql.Tx, id string) error {
+	return execDeleteStatements(ctx, tx, id,
 		`DELETE FROM task_inputs WHERE task_id IN `+botTasks+` OR submission_id IN `+botSubmissions,
 		`DELETE FROM task_wake_admission_snapshots WHERE submission_id IN `+botSubmissions,
 		`DELETE FROM task_sessions WHERE task_id IN `+botTasks,
 		`DELETE FROM task_external_runs WHERE task_id IN `+botTasks,
 		`DELETE FROM task_objects WHERE task_id IN `+botTasks,
 		`DELETE FROM task_waits WHERE task_id IN `+botTasks,
-	); err != nil {
-		return err
-	}
-	if opts.PreMigration {
-		if _, err := tx.ExecContext(ctx, `DROP TRIGGER task_entries_no_delete`); err != nil {
-			return err
-		}
-		if err := execDeleteStatements(ctx, tx, id, `DELETE FROM task_entries WHERE task_id IN `+botTasks); err != nil {
-			return err
-		}
-	}
-	if err := execDeleteStatements(ctx, tx, id, `DELETE FROM tasks WHERE assignee_bot_id = ?1`); err != nil {
-		return err
-	}
-	if opts.PreMigration {
-		_, err := tx.ExecContext(ctx, `CREATE TRIGGER task_entries_no_delete BEFORE DELETE ON task_entries
-			BEGIN SELECT RAISE(ABORT, 'retract a Task entry with a tombstone'); END`)
-		return err
-	}
-	return nil
+		`DELETE FROM tasks WHERE assignee_bot_id = ?1`,
+	)
 }
 
 func removeBotVaultEntries(ctx context.Context, tx *sql.Tx, q *sqlc.Queries, d DeletedBot) error {

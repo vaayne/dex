@@ -209,7 +209,7 @@ func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 		refused(errUnknownProcessesChanged)
 		return nil
 	}
-	deleted, err := db.DeleteBotData(ctx, tx, db.DeleteBotOptions{BotID: id, Now: now, RecordPendingCleanup: true, ExcludeQuestionID: row.ID})
+	deleted, err := db.DeleteBotData(ctx, tx, db.DeleteBotOptions{BotID: id, Now: now, ExcludeQuestionID: row.ID})
 	if err != nil {
 		return err
 	}

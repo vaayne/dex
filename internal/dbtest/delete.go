@@ -28,6 +28,6 @@ func DeleteBotIn(ctx context.Context, tx *sql.Tx, id string) error {
 	if err := sqlc.New(tx).LockBotWriter(ctx); err != nil {
 		return err
 	}
-	_, err := db.DeleteBotData(ctx, tx, db.DeleteBotOptions{BotID: id, Now: time.Now(), RecordPendingCleanup: true})
+	_, err := db.DeleteBotData(ctx, tx, db.DeleteBotOptions{BotID: id, Now: time.Now()})
 	return err
 }
