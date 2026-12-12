@@ -67,7 +67,11 @@ settings, pairing codes, and managed setup. The app connects it to the runtime.
   Reply, quote, and forward context cannot change sender authorization. Attachments
   and forwarded or edited command text do not execute session controls. Feedback
   discards captions and forwarded text from its draft.
-- Goldmark renders one Rich Message for each text delivery. Lists preserve their markers. Raw HTML stays escaped. Markdown images keep linked alt text and do not fetch remote media. Long answers send an extract with a reference to Web, which keeps the full answer. Unknown responses retry the same message format.
+- Each text part uses a Rich Message. Headings, lists, quotes, and tables use native
+  blocks. Tables with more than 20 columns use labeled paragraphs. Dex limits
+  a message to 32,768 characters, 500 blocks, and 16 levels. It escapes raw HTML
+  and removes invalid XML characters. Markdown images keep linked alt text and
+  do not fetch remote media. Temporary errors retry the frozen part.
 - Telegram refreshes native typing status every 4 seconds while an input is pending. `options.typing` can turn it off. Telegram does not send drafts or edit temporary answer messages. `options.silent` applies to new text and media. `options.reactions` is on by default for private chats.
 - Incoming rich messages keep bounded text from paragraphs, inline formatting,
   tables and nested blocks. The iterative reader caps text at 65536 characters,
@@ -391,7 +395,7 @@ below. The reply shows only those fields and gives a clean link to the public
 GitHub. Drafts with Markdown code fences
 or drafts too large for one reply can use the Web form instead.
 
-The delivery package builds the preview. It uses the existing command receipt
+The delivery package builds the private draft. It uses the existing command receipt
 to deduplicate incoming updates and retry delivery. Until delivery ends, the
 pending receipt holds the private reply in `control.sqlite`. Dex clears the
 reply from the receipt when delivery succeeds or is skipped permanently. The
@@ -401,9 +405,53 @@ message.
 
 Each platform has one durable sender. All platform message bodies, including command acknowledgements and Automation alerts, go through the Outbox. Direct channel inputs can queue final replies or a short error. Ordinary Web and background output stay in the transcript. Background runs can call `notify_user` to queue a message before the run ends. An explicit channel must be paired. If a platform has multiple targets, specify `channel:target`. With no channel, the tool uses the exact peer and account of the bot's latest authorized channel input, whatever input started the turn. That input is a direct message or a shared command, such as `/help`, that completed. Order is durable receipt order. An input is received when Dex writes it under the Session writer, or earlier when a verified webhook queue row, a Telegram album member, or a speech note stored it first. Platform timestamps are not used. In the same millisecond, the later write wins, and a message wins over a command. Web, system, and outbound messages, rejected commands, and duplicate deliveries do not change this route. A command stored before this rule has no receipt time and does not select the route. A bot with no channel message uses its primary notification target. If the latest channel message is no longer authorized, the tool does not use an older channel or the primary target: a Web or system turn keeps only the Web notice, and other turns get an error.
 
-The key `(event_id, channel, target)` identifies one message. An event can have independent deliveries to different destinations. The sender freezes the platform message before it sends. Confirmation marks it `sent`. Temporary errors keep it `pending`, with backoff from 5 to 320 seconds or the platform wait if longer. A permanent rejection marks it `failed`. A temporary failure also expires
-when the row is at least 24 hours old and has at least 20 attempts.
-No failure changes the destination. Feishu and WeChat use a stable key for retries. Telegram can duplicate a message if the platform accepts it before a crash and the receipt does not commit. The sender checks that the Outbox row is still pending immediately before each send. The Telegram policy binds callback buttons to the remote message in the same transaction that records confirmation.
+The key `(event_id, channel, target)` identifies one delivery. An event can
+have independent deliveries to different destinations. The sender freezes the
+platform payloads before it sends. For long messages, `rendered_message` holds the remaining parts, the next part index, and the last progress time. Each confirmation updates that same row and appends any platform ID to `remote_ids` atomically. Older frozen single-message rows keep their
+saved payload and delivery identity.
+
+Dex commits each part's confirmation before it advances. It resumes at the
+first unconfirmed part after a retry or restart. It marks the Outbox row
+`sent` only after the last part is confirmed. A temporary error keeps the row
+`pending` and delays the next attempt by 5 to 320 seconds, or by the platform
+wait if it is longer. Progress resets that backoff. A permanent rejection
+marks the row `failed`. A temporary failure also expires after at least 20
+attempts and 24 hours without progress. No failure changes the destination.
+
+Each platform sender sends up to five parts of one delivery per pass. It waits
+200 ms between parts in a batch and at least one second before its next batch.
+Later replies and attachments for that peer wait until the earlier delivery
+ends. Other peers can make progress between batches. Command replies have
+priority on the next pass, but must obey any platform-wide rate limit. The
+sender checks that the Outbox row can still send immediately before each part.
+
+Retries use the same frozen part and delivery identity. Feishu deduplicates the
+same UUID within one hour. WeChat reuses the same `client_id`; this does not
+promise permanent deduplication. Telegram can send an unconfirmed part again
+if the platform accepts it before Dex commits the receipt. Dex does not resend
+parts with a committed confirmation. These rules do not guarantee end-to-end
+exactly-once delivery.
+
+Telegram attaches reply buttons only to the last part and binds them to its
+remote message ID when it commits that confirmation. A retry does not extend
+the 15-minute button lifetime. A file attached by `notify_user` waits for the
+complete text. If the text fails permanently, Dex cancels its pending file
+and releases the file snapshot. Separate file deliveries are not affected.
+
+The [shared Markdown parser](../../internal/channel/markdown) reads the text
+with Goldmark. It limits table and reference processing. It recognizes short,
+standalone numbered sections in bold. The channel root does not import it.
+New Automation alerts use a separate block for the status line. The stored
+body does not change.
+
+If the text fits the platform limits, Dex sends one message. Otherwise, it
+sends the complete text in consecutive parts. Dex splits at block boundaries
+where possible. It splits long blocks into smaller units and keeps useful
+structure, such as code fences and table headers, when it fits. If a structure
+cannot fit, Dex keeps its content as visible text. Link targets that cannot
+fit as native links remain visible. Repeated oversized targets appear once in
+an end section with numbered references. The independent `/feedback` draft
+limit is 4,000 bytes. Interactive `spec` blocks still use a short summary.
 
 Global Quiet Hours are off by default. Read them in `GET /api/settings` and set
 an `HH:MM` window and IANA time zone with `PUT /api/settings/quiet-hours`. Empty
@@ -458,7 +506,8 @@ WHERE id = :outbox_id;
 ```
 
 - `platform_confirmed`: Dex saved at least one provider-returned remote ID
-  for the recorded peer.
+  for the recorded peer. A terminal multipart delivery can have these receipts
+  even if later parts did not send.
 - `revoked_or_skipped_unconfirmed`: the send was revoked or skipped and
   there is no provider receipt.
 - `unconfirmed`: there is no terminal evidence. Neither a pending send nor
@@ -471,7 +520,12 @@ Replies to one peer follow input order. Earlier pending inputs and replies
 waiting for retry hold later replies. A terminal reply in `outbox_messages`, a
 revoked input, or a settled input with no reply does not hold the queue.
 
-The channel settings hold the current pairing. Unpairing marks pending deliveries to the removed destination `failed` in the same transaction. A new pairing for the same account has no generation ID. It does not revive cancelled deliveries. A request already in flight can still reach the platform.
+The channel settings hold the current pairing. Unpairing marks pending
+deliveries to the removed destination `failed` in the same transaction. A
+new pairing for the same account has no generation ID. It does not revive
+cancelled deliveries. A request already in flight can still reach the platform.
+For a multipart delivery, Dex records a late receipt without changing the
+`failed` status or sending the remaining parts.
 
 ## Owner channel tools
 
@@ -571,7 +625,15 @@ A rejected resource removes uploads already saved by that attempt. After input
 admission, cleanup removes files only when no stored receipt owns them. An
 uncertain receipt lookup keeps the files.
 
-Feishu sends one final card without a preview. Outbound media are not supported. A long answer sends an extract and keeps the full answer in Web. Feishu uses a stable UUID derived from the delivery ID. A definite card rejection with code `230001` allows a plain text fallback. Other errors do not change the format.
+Feishu sends each final part as a Schema 2.0 card. Clients need version 7.20 or
+later. The card uses separate Markdown elements and rules, up to 150 elements. Dex
+limits the card JSON to 28,000 bytes and the escaped request body to 29,000 bytes.
+This keeps the request below the platform's 30 KB limit. The Outbox stores the
+exact card JSON in `Part.Card`. Retries use it with the same UUID. Older frozen
+rows without a card keep their original send format. A definite card rejection
+with code `230001` permits a plain text fallback for that part with the same
+UUID. Dex limits the fallback request body to 140,000 bytes. Other errors do
+not change the format. Outbound media are not supported.
 Network failures, server errors and rate limits get at most
 3 attempts per token. JSON calls and downloads share authorization and one
 token refresh. A token rejection can therefore cause up to 6 API attempts,
@@ -582,10 +644,17 @@ bot context.
 Durable admission uses the bot lifetime, so a disconnect cannot cancel a stored
 message while it waits for queue space. JSON responses remain
 bounded to 4 MiB and download error responses to 1 MiB. Retry delays are
-200 ms and 800 ms; `Retry-After`
-can extend a delay to at most 2 seconds. Reply delivery remains at least once.
+200 ms and 800 ms. `Retry-After` can extend either delay to 2 seconds. A
+longer wait stops local retries. If the last attempt still specifies a wait,
+Dex also returns it to the caller. The Outbox honors that wait for delivery.
 
 ## WeChat
+
+WeChat sends each text part with at most 2,000 Unicode characters. Dex
+separates visible Markdown blocks with one blank line. It preserves code blocks
+and appends the link definitions that each part uses. It filters unsupported
+markup before it adds definitions or rewrites references. An HTTP 429 or 503
+response with a valid `Retry-After` delays the next delivery attempt.
 
 [`wechat.Bot`](../../internal/channel/wechat/bot.go) connects one iLink bot to its
 owner's private messages. The WeChat channel page starts QR login and polls each
@@ -634,7 +703,7 @@ command still completes through the shared manager. A failed or rejected attempt
 removes its new uploads before admission. Admitted submissions keep their files.
 
 While a submission is pending, the bot sends typing status every 5 s. Final
-answers keep supported Markdown. Long answers send an extract and refer to Web.
+answers keep supported Markdown. Long answers continue in the same chat.
 Unanswered submissions send a short error message. The durable sender reads
 the saved context token before each send, including after a restart. A temporary
 receive or runtime read error retries after 5 seconds. Either `ret == -14` or

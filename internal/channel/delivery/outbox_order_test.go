@@ -48,7 +48,7 @@ func TestUserChannelReplyPassesQuietHoursAlert(t *testing.T) {
 	flush := func(want ...string) {
 		t.Helper()
 		bot.attempts = nil
-		if err := m.flush(ctx, "telegram", bot); err != nil {
+		if _, err := m.flush(ctx, "telegram", &runtime{bot: bot}); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(bot.attempts, want) {
@@ -101,7 +101,7 @@ func TestUserChannelRepliesKeepInputOrderThroughStopAndRetry(t *testing.T) {
 	flush := func(want ...string) {
 		t.Helper()
 		bot.attempts = nil
-		if err := m.flush(ctx, "telegram", bot); err != nil {
+		if _, err := m.flush(ctx, "telegram", &runtime{bot: bot}); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(bot.attempts, want) {

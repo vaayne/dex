@@ -1,6 +1,11 @@
 package channel
 
-import "time"
+import (
+	"math"
+	"net/http"
+	"strconv"
+	"time"
+)
 
 // RichMessage is frozen Telegram rich HTML. Version 1 has no embedded media.
 type RichMessage struct {
@@ -8,13 +13,13 @@ type RichMessage struct {
 	HTML    string `json:"html"`
 }
 
-// Part is one frozen platform payload. Text holds the payload for text-only
-// platforms such as Feishu and WeChat. The sender passes a frozen payload to
-// the same platform adapter on each attempt.
+// Part is one frozen platform payload. Text holds WeChat text or the Feishu
+// plain-text fallback. Card holds a frozen Feishu card.
 type Part struct {
 	Rich    *RichMessage `json:"rich,omitempty"`
 	Buttons []Button     `json:"buttons,omitempty"`
 	Text    string       `json:"text,omitempty"`
+	Card    string       `json:"card,omitempty"`
 	File    *File        `json:"file,omitempty"`
 }
 
@@ -54,4 +59,15 @@ func (e *RetryError) Unwrap() error { return e.Err }
 type Button struct {
 	Text string `json:"text"`
 	Data string `json:"data"`
+}
+
+// RetryAfter reads the HTTP delay in seconds or as a date. Invalid or expired values return zero.
+func RetryAfter(header string) time.Duration {
+	if seconds, err := strconv.ParseUint(header, 10, 64); err == nil {
+		return time.Duration(min(seconds, math.MaxInt64/uint64(time.Second))) * time.Second
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		return max(0, time.Until(at))
+	}
+	return 0
 }

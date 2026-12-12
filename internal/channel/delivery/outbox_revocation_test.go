@@ -74,7 +74,7 @@ func TestUserRevokedFollowUpSnapshotNeverEntersTelegram(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	if err := manager.flush(ctx, "telegram", bot); err != nil {
+	if _, err := manager.flush(ctx, "telegram", &runtime{bot: bot}); err != nil {
 		t.Fatal(err)
 	}
 	var disposition, peer, remote string
@@ -98,8 +98,8 @@ func TestUserFollowUpKeepsReturnedReceiptAfterSenderCancellation(t *testing.T) {
 		}
 		cancel()
 	}}
-	_ = manager.flush(ctx, "telegram", bot)
-	if err := manager.flush(t.Context(), "telegram", bot); err != nil {
+	_, _ = manager.flush(ctx, "telegram", &runtime{bot: bot})
+	if _, err := manager.flush(t.Context(), "telegram", &runtime{bot: bot}); err != nil {
 		t.Fatal(err)
 	}
 	var disposition, peer, remote string

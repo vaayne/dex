@@ -3,10 +3,13 @@ package feishu
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
+
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/recally-io/dex/internal/channel"
 )
@@ -108,5 +111,31 @@ func TestUserFeishuUnconfirmedCreateDoesNotSucceed(t *testing.T) {
 				t.Fatalf("creates=%d, message=%q, err=%v; want one attempt without confirmation", got, id, err)
 			}
 		})
+	}
+}
+
+func TestUserFeishuSendPreservesRetryAfter(t *testing.T) {
+	t.Parallel()
+	// Given Feishu only supplies a delay on the final attempt.
+	var creates atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
+			_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"token","expire":7200}`))
+			return
+		}
+		if creates.Add(1) == 3 {
+			w.Header().Set("Retry-After", "60")
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"code":99991400}`))
+	}))
+	t.Cleanup(server.Close)
+	// When the message exhausts its local retries.
+	c := newClient(Config{AppID: "cli_fake", AppSecret: "fake", APIURL: server.URL})
+	id, err := c.Send(t.Context(), "owner", "interactive", "{}", "stable-id")
+	// Then delivery receives the server delay without a false confirmation.
+	retry, ok := errors.AsType[*channel.RetryError](err)
+	if id != "" || !ok || retry.After != time.Minute || creates.Load() != 3 {
+		t.Fatalf("creates=%d id=%q err=%v", creates.Load(), id, err)
 	}
 }

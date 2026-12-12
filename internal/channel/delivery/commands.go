@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -192,7 +193,7 @@ func (m *Manager) QueueChannelNotice(ctx context.Context, peer, source string, i
 }
 
 func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc.ChannelCommand) error {
-	now := time.Now().UnixMilli()
+	now := m.now().UnixMilli()
 	if r.Answer == "" {
 		return m.q.MarkChannelCommandDelivered(ctx, sqlc.MarkChannelCommandDeliveredParams{SourceKey: r.SourceKey, DeliveredAt: sql.NullInt64{Int64: now, Valid: true}})
 	}
@@ -204,33 +205,36 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 	if r.Command == channel.FeedbackCommand {
 		kind = "feedback"
 	}
-	var part channel.Part
+	var parts []channel.Part
 	if kind == "feedback" {
 		// The private draft is not part of Web history. Never send an extract of it.
-		if parts := bot.Parts(channel.Reply{Status: "done", Answer: r.Answer}); len(parts) == 1 {
-			part = parts[0]
-		} else {
-			part, err = finalMessage(bot, feedbackTooLong, "")
+		parts = bot.Parts(channel.Reply{Status: "done", Answer: r.Answer})
+		if len(parts) != 1 {
+			parts, err = finalParts(bot, feedbackTooLong, "")
+			if err == nil && len(parts) != 1 {
+				return fmt.Errorf("%w: cannot render private draft notice", channel.ErrPermanent)
+			}
 		}
 	} else {
-		part, err = finalMessage(bot, r.Answer, "")
+		parts, err = finalParts(bot, r.Answer, "")
 	}
 	if err != nil {
 		return err
 	}
 	if policy := m.policy(r.Peer); policy != nil && kind == "control" {
-		if err := policy.DecorateCommandReply(ctx, r, target, &part); err != nil {
+		if err := policy.DecorateCommandReply(ctx, r, target, &parts[len(parts)-1]); err != nil {
 			return err
 		}
 	}
-	encoded, err := json.Marshal(part)
+	encoded, err := renderedMessage(parts)
 	if err != nil {
 		return err
 	}
-	_, err = m.q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
+	params := sqlc.InsertOutboxMessageParams{
 		ID: r.SourceKey, EventID: "control:" + r.SourceKey, BotID: m.botID, SessionID: target.ID,
-		Kind: kind, Peer: r.Peer, ChannelContext: r.ChannelContext, RenderedMessage: string(encoded),
+		Kind: kind, Peer: r.Peer, ChannelContext: r.ChannelContext, RenderedMessage: encoded,
 		Status: "pending", CreatedAt: now,
-	})
+	}
+	_, err = m.q.InsertOutboxMessage(ctx, params)
 	return err
 }

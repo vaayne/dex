@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/channel"
+	"github.com/recally-io/dex/internal/channel/markdown"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -18,88 +19,156 @@ const (
 	maxOutboxRetryAge             = 24 * time.Hour
 )
 
-func (m *Manager) flush(ctx context.Context, name string, bot channel.Bot) error {
+func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Duration, error) {
 	commands, err := m.q.ListChannelCommands(ctx, m.botID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, c := range commands {
 		if strings.HasPrefix(c.Peer, name+":") {
 			if err := m.CompleteCommand(ctx, c.SourceKey); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
 	acks, err := m.q.ListChannelCommandReplies(ctx, sqlc.ListChannelCommandRepliesParams{BotID: m.botID, Prefix: sql.NullString{String: name + ":", Valid: true}})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, r := range acks {
-		if err := m.queueCommandReply(ctx, bot, r); err != nil {
-			return err
+		if err := m.queueCommandReply(ctx, rt.bot, r); err != nil {
+			return 0, err
 		}
 	}
 	replies, err := m.q.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
 		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
 	})
 	if err != nil {
-		return err
+		return 0, err
+	}
+	if rt.peerNextAt == nil {
+		rt.peerNextAt = make(map[string]time.Time)
+	}
+	for peer, next := range rt.peerNextAt {
+		if !next.After(m.now()) {
+			delete(rt.peerNextAt, peer)
+		}
 	}
 	blocked := make(map[string]bool)
+	var nextWake time.Duration
+	schedule := func(wait time.Duration) {
+		if wait > 0 && (nextWake == 0 || wait < nextWake) {
+			nextWake = wait
+		}
+	}
 	for _, r := range replies {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		if blocked[r.Peer] {
 			continue
 		}
-		if r.RetryAt > m.now().UnixMilli() {
+		multipart := strings.HasPrefix(r.RenderedMessage, multipartPrefix)
+		control := r.Kind == "control" || r.Kind == "feedback"
+		if wait := rt.peerNextAt[r.Peer].Sub(m.now()); wait > 0 && (!control || multipart) {
 			blocked[r.Peer] = true
+			schedule(wait)
 			continue
 		}
-		part, err := m.renderMessage(ctx, bot, r)
-		if err == nil {
-			active, checkErr := m.q.CanSendOutbox(ctx, r.ID)
-			if checkErr != nil {
-				return checkErr
+		if wait := time.UnixMilli(r.RetryAt).Sub(m.now()); wait > 0 {
+			blocked[r.Peer] = true
+			schedule(wait)
+			continue
+		}
+		var frozen frozenBatch
+		var sendErr error
+		switch {
+		case multipart:
+			sendErr = json.Unmarshal([]byte(r.RenderedMessage), &frozen)
+			if sendErr == nil && (len(frozen.Parts) == 0 || frozen.Next < 0) {
+				sendErr = fmt.Errorf("%w: invalid saved message", channel.ErrPermanent)
 			}
-			if !active {
-				continue
-			}
-			var receipt channel.Receipt
-			receipt, err = bot.Send(ctx, r.Peer, r.ID, part)
-			if err == nil {
-				if name == "wechat" || receipt.MessageID != "" {
-					if err := m.confirmDelivery(ctx, r, part, receipt); err != nil {
-						return err
-					}
+		case r.Kind == "file" || r.RenderedMessage != "":
+			var part channel.Part
+			part, sendErr = m.renderFrozen(ctx, r)
+			frozen.Parts = []channel.Part{part}
+		default:
+			frozen.Parts, sendErr = m.renderNew(ctx, rt.bot, r)
+			if sendErr == nil {
+				payload, err := renderedMessage(frozen.Parts)
+				if err != nil {
+					return 0, err
+				}
+				rows, err := m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
+				if err != nil {
+					return 0, err
+				}
+				if rows == 0 {
 					continue
 				}
-				err = errors.New("platform did not confirm one message")
+				r.RenderedMessage = payload
 			}
 		}
-		delay := 5 * time.Second << min(r.Attempts, 6)
-		if flood, ok := errors.AsType[*channel.RetryError](err); ok {
-			delay = max(delay, flood.After)
-		}
-		if r.Kind == "feedback" {
-			// A platform error can quote the private draft.
-			if errors.Is(err, channel.ErrPermanent) {
-				err = channel.ErrPermanent
-			} else {
-				err = errors.New("feedback reply delivery failed")
+		progressAt := r.CreatedAt
+		if sendErr == nil {
+			batch, err := m.sendBatch(ctx, name, rt.bot, &r, frozen)
+			if err != nil {
+				return 0, err
+			}
+			sendErr, progressAt = batch.sendErr, batch.progressAt
+			if batch.more {
+				blocked[r.Peer] = true
+				rt.peerNextAt[r.Peer] = m.now().Add(m.batchPace)
+				schedule(m.batchPace)
+			}
+			if sendErr == nil {
+				continue
 			}
 		}
-		expired := r.Attempts+1 >= minOutboxAttemptsBeforeExpiry && m.now().UnixMilli()-r.CreatedAt >= maxOutboxRetryAge.Milliseconds()
-		if errors.Is(err, channel.ErrPermanent) || expired {
-			if err := m.q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: r.ID, Reason: err.Error()}); err != nil {
-				return err
-			}
-			continue
+		wait, err := m.recordSendError(ctx, r, sendErr, progressAt)
+		if err != nil {
+			return 0, err
 		}
-		if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, RetryAt: m.now().Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
-			return errors.Join(err, stored)
+		if wait > 0 {
+			blocked[r.Peer] = true
+			schedule(wait)
 		}
-		blocked[r.Peer] = true
 	}
-	return nil
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return nextWake, nil
+}
+
+func unconfirmed(err error) error {
+	if err == nil {
+		return errors.New("platform did not confirm one message")
+	}
+	return err
+}
+
+func (m *Manager) recordSendError(ctx context.Context, r sqlc.ListPendingOutboxMessagesRow, err error, progressAt int64) (time.Duration, error) {
+	delay := 5 * time.Second << min(r.Attempts, 6)
+	if flood, ok := errors.AsType[*channel.RetryError](err); ok {
+		delay = max(delay, flood.After)
+	}
+	if r.Kind == "feedback" {
+		// A platform error can quote the private draft.
+		if errors.Is(err, channel.ErrPermanent) {
+			err = channel.ErrPermanent
+		} else {
+			err = errors.New("feedback reply delivery failed")
+		}
+	}
+	now := m.now()
+	expired := r.Attempts+1 >= minOutboxAttemptsBeforeExpiry && now.UnixMilli()-progressAt >= maxOutboxRetryAge.Milliseconds()
+	if errors.Is(err, channel.ErrPermanent) || expired {
+		return 0, m.q.FailOutboxMessage(ctx, sqlc.FailOutboxMessageParams{ID: r.ID, Reason: err.Error()})
+	}
+	if stored := m.q.SetOutboxError(ctx, sqlc.SetOutboxErrorParams{ID: r.ID, RetryAt: now.Add(delay).UnixMilli(), Reason: err.Error()}); stored != nil {
+		return 0, errors.Join(err, stored)
+	}
+	return delay, nil
 }
 
 // rememberQuestionMessage links a sent message to the question that its input asked.
@@ -117,7 +186,7 @@ func (m *Manager) rememberQuestionMessage(ctx context.Context, q *sqlc.Queries, 
 	return q.AddQuestionMessage(ctx, sqlc.AddQuestionMessageParams{BotID: m.botID, Peer: peer, RemoteID: remoteID, QuestionID: question.ID})
 }
 
-func (m *Manager) renderMessage(ctx context.Context, bot channel.Bot, r sqlc.OutboxMessage) (channel.Part, error) {
+func (m *Manager) renderFrozen(ctx context.Context, r sqlc.ListPendingOutboxMessagesRow) (channel.Part, error) {
 	if r.Kind == "file" {
 		file, err := m.q.GetOutboxFile(ctx, sql.NullString{String: r.ID, Valid: true})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -125,71 +194,64 @@ func (m *Manager) renderMessage(ctx context.Context, bot channel.Bot, r sqlc.Out
 		}
 		return channel.Part{File: &channel.File{Key: file.OperationKey, Name: file.Name, MimeType: file.MimeType, Size: file.Size.Int64, Body: file.Body}}, err
 	}
-	if r.RenderedMessage != "" {
-		var part channel.Part
-		err := json.Unmarshal([]byte(r.RenderedMessage), &part)
-		return part, err
-	}
-	part, err := finalMessage(bot, r.Body, r.Reason)
-	if err != nil {
-		return channel.Part{}, err
-	}
-	if policy := m.policy(r.Peer); policy != nil {
-		if err := policy.DecorateReply(ctx, r, &part); err != nil {
-			return channel.Part{}, err
-		}
-	}
-	encoded, err := json.Marshal(part)
-	if err != nil {
-		return channel.Part{}, err
-	}
-	err = m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: string(encoded)})
+	var part channel.Part
+	err := json.Unmarshal([]byte(r.RenderedMessage), &part)
 	return part, err
 }
 
-func finalMessage(bot channel.Bot, body, reason string) (channel.Part, error) {
-	body = summarizeSpecBlocks(body)
-	fallback := channel.Reply{Status: "done", Answer: "Full answer in Web."}
-	if reason != "" && body == "" {
-		fallback = channel.Reply{Status: "unanswered", Reason: "The request did not complete. See Web for details."}
-	} else {
-		if len(body) <= 4000 {
-			if parts := bot.Parts(channel.Reply{Status: "done", Answer: body}); len(parts) == 1 {
-				return parts[0], nil
-			}
-		}
-		runes := []rune(body)
-		for size := min(len(runes), 900); size > 0; size /= 2 {
-			text := closeUnclosedCodeFence(strings.TrimSpace(string(runes[:size]))) + "\n\nFull answer in Web."
-			if parts := bot.Parts(channel.Reply{Status: "done", Answer: text}); len(parts) == 1 {
-				return parts[0], nil
-			}
+func (m *Manager) renderNew(ctx context.Context, bot channel.Bot, r sqlc.ListPendingOutboxMessagesRow) ([]channel.Part, error) {
+	body, err := m.q.GetOutboxMessageBody(ctx, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	if r.Kind == "automation" {
+		body = separateAutomationHeader(body)
+	}
+	parts, err := finalParts(bot, body, r.Reason)
+	if err != nil {
+		return nil, err
+	}
+	if policy := m.policy(r.Peer); policy != nil {
+		if err := policy.DecorateReply(ctx, outboxMessage(r), &parts[len(parts)-1]); err != nil {
+			return nil, err
 		}
 	}
-	if parts := bot.Parts(fallback); len(parts) == 1 {
-		return parts[0], nil
-	}
-	return channel.Part{}, fmt.Errorf("%w: cannot render one platform message", channel.ErrPermanent)
+	return parts, nil
 }
 
-func closeUnclosedCodeFence(s string) string {
-	var openFence string
-	for line := range strings.SplitSeq(s, "\n") {
-		trimmed := strings.TrimLeft(line, " \t")
-		if openFence == "" {
-			if strings.HasPrefix(trimmed, "```") {
-				openFence = "```"
-			} else if strings.HasPrefix(trimmed, "~~~") {
-				openFence = "~~~"
-			}
-		} else if strings.HasPrefix(trimmed, openFence) {
-			openFence = ""
+func finalParts(bot channel.Bot, body, reason string) ([]channel.Part, error) {
+	body = summarizeSpecBlocks(markdown.NormalizeNewlines(body))
+	reply := channel.Reply{Status: "done", Answer: body}
+	if reason != "" && body == "" {
+		reply = channel.Reply{Status: "unanswered", Reason: "The request did not complete. See Web for details."}
+	}
+	if parts := bot.Parts(reply); len(parts) > 0 {
+		return parts, nil
+	}
+	return nil, fmt.Errorf("%w: cannot render platform message", channel.ErrPermanent)
+}
+
+func outboxMessage(r sqlc.ListPendingOutboxMessagesRow) sqlc.OutboxMessage {
+	return sqlc.OutboxMessage{ID: r.ID, SessionID: r.SessionID, SourceSubmissionID: r.SourceSubmissionID,
+		Kind: r.Kind, Peer: r.Peer, ChannelContext: r.ChannelContext, Reason: r.Reason, CreatedAt: r.CreatedAt,
+		RenderedMessage: r.RenderedMessage, Attempts: r.Attempts, RetryAt: r.RetryAt, Error: r.Error}
+}
+
+// separateAutomationHeader changes only the rendering view of a new row.
+func separateAutomationHeader(body string) string {
+	offset := 0
+	for line := range strings.SplitAfterSeq(body, "\n") {
+		offset += len(line)
+		title := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		if !strings.HasSuffix(title, ": changed") && !strings.HasSuffix(title, ": failed") {
+			continue
 		}
+		if offset < len(body) && strings.TrimSpace(body[offset:]) != "" && !strings.HasPrefix(body[offset:], "\n") && !strings.HasPrefix(body[offset:], "\r\n") {
+			return body[:offset] + "\n" + body[offset:]
+		}
+		break
 	}
-	if openFence != "" {
-		return s + "\n" + openFence
-	}
-	return s
+	return body
 }
 
 func (m *Manager) confirmDelivery(ctx context.Context, r sqlc.OutboxMessage, part channel.Part, receipt channel.Receipt) error {

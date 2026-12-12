@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/recally-io/dex/internal/channel"
 )
 
 const defaultAPI = "https://ilinkai.weixin.qq.com"
@@ -127,7 +129,13 @@ func (c *client) call(ctx context.Context, base, token, method, endpoint string,
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return &apiError{HTTPStatus: resp.StatusCode}
+		failure := &apiError{HTTPStatus: resp.StatusCode}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+			if after := channel.RetryAfter(resp.Header.Get("Retry-After")); after > 0 {
+				return &channel.RetryError{After: after, Err: failure}
+			}
+		}
+		return failure
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
