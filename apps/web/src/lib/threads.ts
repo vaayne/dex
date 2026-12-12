@@ -15,7 +15,6 @@ export type ThreadCall = {
   bot?: { id: string; name: string };
   thread?: ThreadRef;
   status: ToolItem["status"];
-  /** What the failed call returned. */
 };
 
 const creates = ["session_new", "session_fork"];
