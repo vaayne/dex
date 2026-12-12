@@ -36,7 +36,9 @@ session is a row with `parentId`. Navigation uses the `activity` summary from th
 The `sessions` field in `GET /api/board/attention` uses the same state
 projection, but lists only active work and unread results. `busy` alone does not mean an input is running.
 
-### Sidebar state
+<a id="sidebar-state"></a>
+
+### Activity entry
 
 The session service computes the state in this order:
 
@@ -49,31 +51,29 @@ The session service computes the state in this order:
 
 The Session list can also show `idle` and `archived`. Neither adds to Board attention. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
-Child Sessions report to their parent. Main has its own row.
+Child Sessions report to their parent.
 
-The `recent` field in `GET /api/board/attention` supplies the sidebar candidates.
-There is no per-Bot limit. A regular Session belongs under its own Bot. A child
-Session belongs there only if the server recorded a Web or native chat message
-from the Owner. Background-only children can still appear on Board if they need
-the Owner. Main, archived Sessions, and dedicated Automation runs do not enter
-the candidate list.
+Activity shows Session state across all Bots. It includes every Owner wait,
+including Main and background-only children. Other rows must appear in both
+`GET /api/board/attention` fields `sessions` and `recent`. Main, archived
+Sessions, and dedicated Automation runs are not `recent` candidates. A child
+qualifies only after the Owner sends it a message. An idle candidate must
+have a finished turn and `updatedAt` no more than 168 hours ago. It does not
+show in Status while idle.
 
-Candidates that need attention, are active, or have an unread result do not
-expire. An idle candidate must have an ended turn and `updatedAt` no more than
-168 hours ago. Exactly seven days still qualifies. `updatedAt` includes Session
-creation, input submission, and input settlement. This includes an Automation
-that runs in an existing regular Session. Opening, reloading, and marking as
-read do not change `updatedAt`. Marking an old result as read can remove its
-sidebar row as soon as it becomes idle. The Session remains in **All sessions**.
+Status orders waits, stalled work, offline work, running work, queued work,
+and unread results. Each group shows the newest `since` first. The header
+always shows the Activity pulse icon. The badge counts Owner waits. Without
+waits, a dot shows the highest-priority state: failed, stalled or offline,
+done, then running or queued. This badge is separate from the Board count.
 
-The expanded sidebar and drawer use `sessions` from the same response only to
-show each candidate's state. The clients use their existing clock to expire
-cached idle rows. Sessions that need the Owner appear first, then other
-candidates. Each group uses descending ID order. The current non-Main Session
-appears last if it is not already shown. It can be old, archived, an Automation
-run, a blank Session, or a background-only child. If Board has no state for
-that extra row, the row has no state icon. Opening it does not keep it in the
-sidebar after leaving. Main always has its own row.
+Recently opened keeps up to twenty visits on this device, newest visit first.
+Activity shows at most five, excluding the current Session and rows already in
+Status. Only opening a loaded non-Main Session records a visit. A title change
+updates the stored title without moving the visit. Remove and Clear change only
+local visits. They do not change history or unread state. Browser storage is
+per origin. The native app stores visits by workspace target. Neither syncs
+across devices.
 
 Only a running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity
@@ -83,8 +83,17 @@ change execution or which actions the Owner can take.
 `POST /api/bots/{botId}/sessions/{sessionId}/seen` sets `sessions.seen_at`.
 It changes the row only when a result is unread. The Web session page calls
 it while the page is visible and the Board reports an unread result for that
-session. Admission, ACP interactions, seen changes, and Runner connections
+session. The Activity row can mark one result as read without opening it.
+**Mark done as read** marks successful results only. Neither changes `updatedAt`.
+Admission, ACP interactions, seen changes, and Runner connections
 refresh both navigation and Board data.
+
+**View all sessions** opens `/sessions`. The list searches by title or Bot name
+and filters by Bot or kind. It merges the existing Bot lists by executing Bot
+and Session ID. `/b/{botId}/sessions` opens it with a preselected Bot filter.
+A filter also matches Sessions from the selected Bot's list. Navigation and
+writes always use the executing Bot. Blank Sessions can appear in Recently
+opened before the server lists them.
 
 The list of a bot also holds the children of its sessions that belong to another
 bot. Such a child has `botId` and `botName`, and its row opens under that bot.

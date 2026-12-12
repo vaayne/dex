@@ -115,39 +115,25 @@ sets the order of the shell and workspace changes.
   sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Sidebar and drawer.** Put Search at the top of the sidebar above Board and
   Integrations. Put Create Bot in the Bots section title. Anchor Settings and
-  workspace switching in one compact footer row. Under each Bot, every expanded
-  sidebar (Desktop docked sidebar and Mobile/Pad left drawer) lists that Bot's
-  eligible Sessions (not Main). Idle Sessions with a finished turn stay for
-  seven days. Active work, Owner waits, and unread results do not expire. Owner
-  waits come first, then other Sessions by descending ID. If the open Session
-  is not on the list, add it last. Each row with a known state has a state icon,
-  the title, and a short state text, so it reads without color. Only Running moves:
-
-  | State                             | Icon                                | Text                 |
-  | --------------------------------- | ----------------------------------- | -------------------- |
-  | Needs you                         | `MessageCircleQuestionMark`, orange | `Needs you`          |
-  | Running                           | `LoaderCircle`, spinning, primary   | elapsed time         |
-  | Stalled                           | `TriangleExclamationPoint`, orange  | `Stalled 8 min`      |
-  | Queued, Runner offline            | `CircleDashed` / `Unplug`, muted    | `Queued` / `Offline` |
-  | Done, Failed (unread, bold title) | `CircleCheck` green / `CircleX` red | age / `Failed`       |
-
-  Hover an unread Web row to show Dismiss. Native rows show the state word
-  instead of times.
-- **Chat.** Use one left-aligned shell header with the Bot title (or clickable
-  `Bot / Session` breadcrumb on child sessions) on the left and five flat
-  controls on the right: New isolated session (`MessageCircleDashed`, inheriting
-  the active session's project directory and opening the new session directly),
-  Sessions
-  (an icon-only popover trigger, `ListTree` or the highest-priority live state;
-  its accessible name includes the count, and the popover links to All sessions),
-  Artifacts (`FolderOpen`, a popover listing the current session's artifacts
-  with an All artifacts link opening `/b/$botId/artifacts` in a master-detail
-  preview layout on desktop and drill-down list on mobile), a wide-screen-only
-  Reading width toggle (`UnfoldHorizontal` / `FoldHorizontal`, switching the
-  chat column between centered `760px` and wide `1280px` max width on desktop),
-  Automations (`CalendarClock`), and Bot settings (`Settings`). Put the model,
-  thinking, and Activity controls in the composer card. At every width, put
-  the icon-only Session settings gear immediately after the attachment button
+  workspace switching in one compact footer row. Sidebar, rail, and drawer show
+  Bot avatars, names, and status dots. They do not list Session rows.
+- **Activity.** Put the pulse icon at the far right of each signed-in header.
+  Do not change the icon or show a text label. A number counts Owner waits, or a
+  dot shows the most urgent remaining state. Show a popover on Desktop and Pad,
+  and a bottom sheet on a phone. Status shows the Session title, Bot avatar and
+  name, and a state icon and short text. Recently opened shows local visits, with
+  Remove for each row and Clear for the section. The only footer link is
+  **View all sessions**. It opens a cross-Bot list with search and filters.
+  See the [Activity rules](docs/dev/sessions.md#activity-entry).
+- **Chat.** Use one left-aligned shell header with a clickable Bot name and a
+  `Bot / Session` breadcrumb on child Sessions. Put New isolated session
+  (`MessageCircleDashed`), Artifacts (`FolderOpen`), and the Bot menu (`Ellipsis`)
+  before a divider and Activity. The menu contains Automations, Bot settings,
+  and a Wide reading width checkbox on desktop Chat. The checkbox switches
+  the chat column between centered `760px` and wide `1280px` max width. The
+  menu shows a dot when the latest Automation run failed or Web has an unsaved
+  instructions draft. Keep model, thinking, and Session activity in the
+  composer. Put the icon-only Session settings gear after the attachment button
   when settings are available. It opens Runner, Project, ACP Mode, and context
   usage. The attachment button still opens the file picker directly. Keep
   approvals, blocking errors, and their corrective actions visible. Make each

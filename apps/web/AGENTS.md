@@ -16,8 +16,10 @@ Run `mise run check:web` for types, lint, format, and Web tests.
 
 - `/` opens `/bots` when the native mobile host sends `DexMobileTabs/1`.
   Otherwise it opens `/b/default`. `/bots` lists Bots. `/b/$botId` opens Main.
-  `/b/$botId/s/$sessionId` opens a Session. The bot header opens `/sessions`, `/automations`, or `/bot`
-  below the Bot path. Bot settings link to `/integrations`, `/channels`, and
+  `/b/$botId/s/$sessionId` opens a Session. The Bot menu opens `/automations` or `/bot`
+  below the Bot path. **View all sessions** opens `/sessions` with all Bots.
+  The `bot` and `q` search parameters select a Bot and search text.
+  `/b/$botId/sessions` redirects to `/sessions?bot=$botId`. Bot settings link to `/integrations`, `/channels`, and
   `/secrets` under the same path. The `/skills` redirect opens the Skills
   section of Bot Integrations. Bot Integrations also selects the plugin tools
   of the Bot.
@@ -35,7 +37,7 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   and above, and above the page in narrower windows.
 
 Server settings and Automation result state stay on the server. `localStorage`
-keeps theme, chat reading width (`dex-chat-width`), and sidebar choices. `src/lib/app-state.tsx` keeps unsaved Bot
+keeps theme, chat reading width (`dex-chat-width`), sidebar choices, and visits (`dex-recent-sessions`). `src/lib/app-state.tsx` keeps unsaved Bot
 instructions in memory by Bot ID. A full reload discards them.
 `src/lib/session-draft.ts` uses `sessionStorage` for a one-time composer draft
 handoff. It also holds pending native shares for the matching Main composer
@@ -53,9 +55,9 @@ Main can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
-owns the event and history format. The Sessions list checks the clock every
+owns the event and history format. Activity and All sessions check the clock every
 15 seconds. Only a running Session can display **Stalled**. Use the deadline
-from the [Session activity contract](../../docs/dev/sessions.md#sidebar-state).
+from the [Session activity contract](../../docs/dev/sessions.md#activity-entry).
 
 Shell opens one control stream with `src/lib/change-stream.ts`. Topics
 invalidate Bot, Session, Board, Automation, and Artifact queries. Each
@@ -111,12 +113,15 @@ behavior and fallback.
 
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
-Both the desktop sidebar and the narrow drawer (not the compact icon rail) list
-eligible Sessions under each Bot, and append the open Session if needed.
-They use the [Board state and sidebar rules](../../docs/dev/sessions.md#sidebar-state) for the rows,
-and the Chat header shows a live Session status summary.
+The sidebar, rail, and drawer show Bot rows, not Session rows. `FullShell`
+provides the global Activity control at the right edge of each visible header.
+The Bot header places New isolated session, Artifacts, and the Bot menu before
+Activity. Click the Bot name to open Main. The Bot menu opens Automations and
+Bot settings. On desktop Chat it also has the Wide reading width checkbox.
+Activity opens a popover at `sm` or larger and a bottom sheet below `sm`.
 `src/lib/session-seen.ts` marks an open Session seen without changing its last activity.
-Opening a history row does not keep it in the sidebar.
+Sign-in and the embedded pane do not render Web Activity. Legacy native tabs
+keep hiding top-level Web headers. `/sessions` is a detail page in that mode.
 Web leaves `Cmd+K` to the native menu only after `dex-native-command-host`.
 `Ctrl+K` stays in Web. Do not add menu routes to the external deep-link
 allowlist. Current native hosts ignore `badge`, `status`, and `notify` with
@@ -140,7 +145,7 @@ This contract applies when the host adds `DexEmbedded/1` alongside
   canvas. Report the current Web route with `embeddedRoute` and the loaded
   child session title with `embeddedTitle`. Report open dialogs with
   `embeddedOverlay`. Close the top Web overlay on `dex-native-back`.
-- Hand off only `/bots`, `/settings`, and `/b/$botId/sessions` with
+- Hand off only `/bots`, `/settings`, `/sessions`, and `/b/$botId/sessions` with
   `openNativeRoute`. Keep Chat, Board, task details, Integrations, and
   configuration routes in the same canvas. Keep Web route query parameters.
 - Apply `dex-native-share` to the Main draft for its `botId`. Use the route
