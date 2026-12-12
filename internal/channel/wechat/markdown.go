@@ -15,7 +15,7 @@ func layoutMarkdown(answer string) []string {
 	visible := doc.VisibleLinks()
 	sections := doc.Sections(markdown.SectionOptions{Filter: filterMarkdown, WeChat: true, Fits: fits, Fallbacks: visible})
 	return doc.Pack(sections, visible, 4*wechatTextRunes, func(part []markdown.Fragment) (string, bool) {
-		text, ok := doc.JoinedComponent(part, true)
+		text, ok := doc.JoinedComponent(part)
 		return text, ok && fits(text)
 	})
 }

@@ -17,7 +17,6 @@ type RefTarget struct{ Destination, Title string }
 type EffectiveLink struct {
 	Target *RefTarget
 	Kind   ast.NodeKind
-	start  int
 }
 
 func linkTargets(root ast.Node) ([]RefTarget, map[ast.Node]int, []ast.Node) {
@@ -75,12 +74,12 @@ func EffectiveLinkTargets(src string) []EffectiveLink {
 	targets, indices, order := linkTargets(root)
 	out := make([]EffectiveLink, 0, len(order))
 	for _, n := range order {
-		out = append(out, EffectiveLink{&targets[indices[n]], n.Kind(), n.Pos()})
+		out = append(out, EffectiveLink{&targets[indices[n]], n.Kind()})
 	}
 	return out
 }
 
-func (doc *Document) VerifiedComponentRefs(content string, uses []RefUse) (string, bool) {
+func (doc *Document) verifiedComponent(content string, uses []RefUse) (string, bool) {
 	if len(uses) == 0 {
 		return content, true
 	}
@@ -88,10 +87,15 @@ func (doc *Document) VerifiedComponentRefs(content string, uses []RefUse) (strin
 	if !ok {
 		return "", false
 	}
-	candidates := doc.componentCandidates(content, def)
-
+	candidates := []string{content}
+	if def != "" {
+		candidates = []string{content + "\n\n" + def, def + "\n\n" + content}
+		if doc.HasNestedRefDef {
+			candidates[0], candidates[1] = candidates[1], candidates[0]
+		}
+	}
 	for _, candidate := range candidates {
-		parsed := EffectiveLinkTargets(candidate.text)
+		parsed := EffectiveLinkTargets(candidate)
 		if len(parsed) != len(uses) {
 			continue
 		}
@@ -109,7 +113,7 @@ func (doc *Document) VerifiedComponentRefs(content string, uses []RefUse) (strin
 			checked[got.Target] = u.Target
 		}
 		if ok {
-			return candidate.text, true
+			return candidate, true
 		}
 	}
 	return "", false
@@ -137,22 +141,6 @@ func (doc *Document) componentDefinitions(uses []RefUse) (string, bool) {
 		return "", false
 	}
 	return strings.Join(defs, "\n"), true
-}
-
-type componentCandidate struct {
-	text   string
-	offset int
-}
-
-func (doc *Document) componentCandidates(content, def string) []componentCandidate {
-	if def == "" {
-		return []componentCandidate{{text: content}}
-	}
-	candidates := []componentCandidate{{text: content + "\n\n" + def}, {text: def + "\n\n" + content, offset: len(def) + 2}}
-	if doc.HasNestedRefDef {
-		candidates[0], candidates[1] = candidates[1], candidates[0]
-	}
-	return candidates
 }
 
 // VisibleLinks keeps one appendix for a rendering pass, including links

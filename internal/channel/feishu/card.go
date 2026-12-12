@@ -96,7 +96,7 @@ func renderCards(input string, failed bool) []channel.Part {
 					}
 				}
 			}
-			text, ok := doc.JoinedComponent(group, false)
+			text, ok := doc.JoinedComponent(group)
 			if !ok {
 				return channel.Part{}, false
 			}

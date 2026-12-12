@@ -420,44 +420,42 @@ func inlineLink(label string, kind ast.NodeKind, target RefTarget) string {
 }
 
 // wrap also gives the byte delta for links in the original body slice.
-func (s Section) wrap(raw string, start int) (string, int) {
+func (s Section) wrap(raw string, start int) string {
 	if s.code {
 		marker := byte('`')
 		if strings.ContainsRune(s.fenceInfo, '`') || len(CodeFence(raw, '`', 3)) > 64 && len(CodeFence(raw, '~', 3)) < len(CodeFence(raw, '`', 3)) {
 			marker = '~'
 		}
 		fence := CodeFence(raw, marker, 3)
-		return fence + s.fenceInfo + "\n" + strings.TrimSuffix(raw, "\n") + "\n" + fence, 0
+		return fence + s.fenceInfo + "\n" + strings.TrimSuffix(raw, "\n") + "\n" + fence
 	}
 	if s.tableHeader != "" {
-		return s.tableHeader + strings.TrimSuffix(raw, "\n"), len(s.tableHeader)
+		return s.tableHeader + strings.TrimSuffix(raw, "\n")
 	}
 	if start > 0 && len(s.list) > 0 {
 		i := sort.Search(len(s.list), func(i int) bool { return s.list[i].start > start }) - 1
 		if i >= 0 {
 			item := s.list[i]
 			if item.start == start && item.end-start <= len(raw) {
-				return item.marker + raw[item.end-start:], len(item.marker) - (item.end - start)
+				return item.marker + raw[item.end-start:]
 			}
 			// The new first line is no longer nested inside the previous fragment.
-			return item.marker + " " + raw, len(item.marker) + 1
+			return item.marker + " " + raw
 		}
 	}
 	if i := sort.Search(len(s.quotedFences), func(i int) bool { return s.quotedFences[i].end > start }); i < len(s.quotedFences) {
 		fence := s.quotedFences[i]
 		if start >= fence.bodyStart {
-			shift := len(fence.opener) + 1
 			if s.Body[start-1] != '\n' {
 				raw = fence.prefix + raw
-				shift += len(fence.prefix)
 			}
-			return fence.opener + "\n" + raw, shift
+			return fence.opener + "\n" + raw
 		}
 	}
 	if s.Kind == KindBlockquote && start > 0 && !strings.HasPrefix(strings.TrimLeft(raw, " \t"), ">") {
-		return "> " + raw, 2
+		return "> " + raw
 	}
-	return raw, 0
+	return raw
 }
 
 func (s Section) linkRange(start, end int) []sectionLink {
@@ -467,12 +465,6 @@ func (s Section) linkRange(start, end int) []sectionLink {
 		j++
 	}
 	return s.links[i:j]
-}
-
-// Component renders a slice with its own link definitions. Shared renderers
-// can also join several slices before attachment and verification.
-func (doc *Document) Component(s Section, start, end int, wechat bool) (string, bool) {
-	return doc.JoinedComponent([]Fragment{{Section: s, Start: start, End: end}}, wechat)
 }
 
 // SectionEnd selects a prefix against final rendered payload. The probe is
@@ -536,7 +528,7 @@ type Fragment struct {
 
 // JoinedComponent attaches a single set of definitions to a message that
 // combines several Markdown blocks (rather than independently parsed cards).
-func (doc *Document) JoinedComponent(frags []Fragment, wechat bool) (string, bool) {
+func (doc *Document) JoinedComponent(frags []Fragment) (string, bool) {
 	// Verification must not present a short slice of a bounded table to
 	// Goldmark as a fresh GFM table. When references require a reparse,
 	// represent the table's original rows as fenced visible text first.
@@ -549,13 +541,11 @@ func (doc *Document) JoinedComponent(frags []Fragment, wechat bool) (string, boo
 	}
 	var joined strings.Builder
 	var uses []RefUse
-	var links []sectionLink
 	for _, f := range frags {
 		if joined.Len() > 0 {
 			joined.WriteString("\n\n")
 		}
-		raw, shift := f.Section.wrap(f.Section.Body[f.Start:f.End], f.Start)
-		at := joined.Len() - f.Start + shift
+		raw := f.Section.wrap(f.Section.Body[f.Start:f.End], f.Start)
 		if verify && f.Section.OversizedTable {
 			fence := CodeFence(raw, '~', 3)
 			if other := CodeFence(raw, '`', 3); len(other) < len(fence) {
@@ -569,73 +559,10 @@ func (doc *Document) JoinedComponent(frags []Fragment, wechat bool) (string, boo
 				return "", false
 			}
 			uses = append(uses, l.use)
-			l.Start += at
-			l.End += at
-			links = append(links, l)
 		}
 	}
-	if text, ok := doc.VerifiedComponentRefs(joined.String(), uses); ok {
-		return text, true
-	}
-	return doc.repairComponent(joined.String(), links, uses, wechat)
-}
-
-// repairComponent only rewrites links which become unresolved or have a
-// different target in this component. Definitions are never verified in
-// isolation and subsequently concatenated into a potentially different parse.
-func (doc *Document) repairComponent(content string, links []sectionLink, uses []RefUse, wechat bool) (string, bool) {
-	defs, _ := doc.componentDefinitions(uses)
-	var affected []bool
-	fewest := len(links) + 1
-	for _, candidate := range doc.componentCandidates(content, defs) {
-		parsed := EffectiveLinkTargets(candidate.text)
-		byOffset := make(map[int]EffectiveLink, len(parsed))
-		for _, got := range parsed {
-			byOffset[got.start-candidate.offset] = got
-		}
-		bad := make([]bool, len(links))
-		count := 0
-		checked := make(map[*RefTarget]int)
-		for i, l := range links {
-			got := byOffset[l.Start]
-			idx, seen := checked[got.Target]
-			if got.Target == nil || got.Kind != l.use.Kind || (seen && idx != l.use.Target) || (!seen && *got.Target != doc.Targets[l.use.Target]) {
-				bad[i] = true
-				count++
-			} else {
-				checked[got.Target] = l.use.Target
-			}
-		}
-		if count < fewest {
-			fewest, affected = count, bad
-		}
-	}
-	if fewest == 0 {
-		return "", false
-	} // Unexpected extra links are not an equivalence match.
-	var local strings.Builder
-	at := 0
-	expansion := 0
-	for i, l := range links {
-		if !affected[i] {
-			continue
-		}
-		if wechat && l.use.Kind == ast.KindImage {
-			return "", false
-		}
-		local.WriteString(content[at:l.Start])
-		at = l.End
-
-		target := doc.Targets[l.use.Target]
-		expansion += len(target.Destination) + len(target.Title)
-		if expansion > maxLinkRefBytes {
-			return "", false
-		}
-		local.WriteString(inlineLink(l.label, l.use.Kind, target))
-		uses[i].NormLabel = ""
-	}
-	local.WriteString(content[at:])
-	return doc.VerifiedComponentRefs(local.String(), uses)
+	// Let Pack split or show literal targets when a fragment changes link meaning.
+	return doc.verifiedComponent(joined.String(), uses)
 }
 
 // LiteralRemainder is the terminal fallback if a structure cannot fit even
