@@ -103,11 +103,12 @@ func TestUserGetsNativeRichTelegramTextAndTable(t *testing.T) {
 		t.Fatalf("header-only table lost: %+v", header)
 	}
 	// The URL policy counts escaped attribute bytes, independently of the rich
-	// decoded-character budget. A rejected URL keeps the complete link label.
+	// decoded-character budget. An allowed target over that limit stays visible
+	// as plain text without creating a Rich Message link.
 	f.message(4, 42, 42, "URL budget:\n\n| Link |\n| --- |\n| [large URL](https://example.com/?"+strings.Repeat("&", 980)+") |")
 	url := f.next(t)
-	if !strings.Contains(url.RichHTML, "<td>large URL</td>") || strings.Contains(url.RichHTML, "href=") {
-		t.Fatalf("escaped URL policy changed: %+v", url)
+	if want := "<td>large URL (https://example.com/?" + strings.Repeat("&amp;", 980) + ")</td>"; !strings.Contains(url.RichHTML, want) || strings.Contains(url.RichHTML, "href=") {
+		t.Fatal("over-budget URL did not remain fully visible without a link")
 	}
 	checkRichPayload(t, url)
 }

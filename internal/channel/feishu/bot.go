@@ -181,7 +181,7 @@ func (b *Bot) receive(sessionCtx, botCtx context.Context, data []byte) error {
 	return nil
 }
 
-// Parts renders a final reply that fits in one message.
+// Parts renders the complete reply into independent native cards.
 func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	text := reply.Answer
 	if reply.Status != "done" {
@@ -190,11 +190,7 @@ func (b *Bot) Parts(reply channel.Reply) []channel.Part {
 	if strings.TrimSpace(text) == "" {
 		text = "(empty answer)"
 	}
-	card := renderCard(text, reply.Status != "done")
-	if card == "" {
-		return nil
-	}
-	return []channel.Part{{Text: text, Card: card}}
+	return renderCards(text, reply.Status != "done")
 }
 
 // Send uses a stable platform message ID for retries.

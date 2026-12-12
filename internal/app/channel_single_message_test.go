@@ -7,18 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
-
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/notify"
 )
 
-func TestUserReceivesOneTelegramSummaryWithoutPreview(t *testing.T) {
+func TestUserReceivesOversizedTelegramReplyInOrder(t *testing.T) {
 	t.Parallel()
 	// Given a paired bot and an answer longer than a platform message.
 	f := newFakeTelegram(t)
-	d := startTelegram(t, f, t.TempDir(), 42)
+	dir := t.TempDir()
+	d := startTelegram(t, f, dir, 42)
 	answer := strings.Repeat("stream ", 5000) + "END OF ANSWER"
 	encoded := taskJSON(t, answer)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -31,7 +28,7 @@ func TestUserReceivesOneTelegramSummaryWithoutPreview(t *testing.T) {
 	w := d.watch(t, d.mainSession(t))
 	// When the owner sends a message and the model returns the large answer.
 	f.message(1, 42, 7, "Show the full answer")
-	// Then typing has no text, and the only body is a summary of the final answer.
+	// Then typing has no text, and the final answer arrives in two complete messages.
 	if typing := f.nextEvent(t, "sendChatAction"); typing.Text != "" {
 		t.Fatalf("typing contains text: %q", typing.Text)
 	}
@@ -44,15 +41,24 @@ func TestUserReceivesOneTelegramSummaryWithoutPreview(t *testing.T) {
 		return false
 	})
 
-	got := f.next(t)
-	if !strings.Contains(got.Text, "Full answer in Web") || strings.Contains(got.Text, "END OF ANSWER") {
-		t.Fatalf("expected a summary with a Web reference, received %d bytes", len(got.Text))
+	var received strings.Builder
+	for range 2 {
+		got := f.next(t)
+		checkRichPayload(t, got)
+		received.WriteString(got.Text)
 	}
-	checkRichPayload(t, got)
+	if got := strings.ReplaceAll(received.String(), " ", ""); got != strings.ReplaceAll(answer, " ", "") {
+		t.Fatalf("expected the entire answer in order, received %d bytes", len(got))
+	}
+	conn := controlWriteDB(t, dir)
+	eventually(t, "two confirmed Telegram parts", func() (bool, any) {
+		n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE kind='reply' AND status='sent' AND json_array_length(remote_ids)=2")
+		return n == 1, n
+	})
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.requests) != 1 || f.requests[0].Method != "sendRichMessage" {
-		t.Fatalf("expected only one final message, received %d body requests", len(f.requests))
+	if len(f.requests) != 2 || f.requests[0].Method != "sendRichMessage" || f.requests[1].Method != "sendRichMessage" {
+		t.Fatalf("expected two Rich Messages, received %d body requests", len(f.requests))
 	}
 }
 
@@ -249,79 +255,47 @@ func TestUserReadsOneFormattedArchiveNoticeFromEveryEntry(t *testing.T) {
 	}
 }
 
-func TestUserWechatPreviewDoesNotBreakMarkdown(t *testing.T) {
+func TestUserWeChatReceivesEveryPartOfLongNotice(t *testing.T) {
 	t.Parallel()
-	firstTable := "|" + strings.Repeat("标题|", 30) + "\n|" + strings.Repeat("-|", 30) + "\n" + strings.Repeat("|足够长的表格正文避免平台全文适配|\n", 500)
-	defs := strings.Repeat("[dup]: /same\n", 255) + "[missing]: /missing"
-	// Given over-limit answers and one long answer that fits WeChat.
 	cases := []struct {
-		name, body   string
-		want, forbid []string
+		name, body, visible string
+		parts               int
 	}{
-		{"within capacity", strings.Repeat("完整正文。", 375), []string{strings.Repeat("完整正文。", 375)}, []string{"Full answer in Web."}},
-		{"first paragraph", "# 标题\n\n## 第二\n\n---\n\n" + strings.Repeat("正文句子。", 600), []string{"正文句子。", "Full answer in Web."}, []string{"标题", "第二", "---"}},
-		{"safe prefix", "段落结束。\n\n# 悬空题目\n\n---\n\n" + strings.Repeat("正文", 2000), []string{"段落结束。", "Full answer in Web."}, []string{"悬空题目", "---", "正文"}},
-		{"suffix overflow", strings.Repeat("先说。", 665) + "\n\n正文补充。", []string{"先说。", "Full answer in Web."}, []string{"正文补充。"}},
-		{"oversized first table", firstTable, []string{"Full answer in Web."}, []string{"|", "标题", "表格正文"}},
-		{"oversized first list", "- " + strings.Repeat("列表", 2000), []string{"Full answer in Web."}, []string{"列表"}},
-		{"all bold", "**" + strings.Repeat("强", 2300) + "**", []string{"Full answer in Web."}, []string{"**", "强"}},
-		{"quoted inline link title", `[恢复说明](https://example.com "提示) ` + strings.Repeat("长", 3000) + `")`, []string{"Full answer in Web."}, []string{"[恢复说明]", "提示)"}},
-		{"literal delimiter inside bold", "**开始 ** " + strings.Repeat("中间文字", 700) + "结束**", []string{"Full answer in Web."}, []string{"**开始", "中间文字"}},
-		{"preserve inline atoms before cut", "[恢复说明](https://example.com/recover) **重要说明** " + strings.Repeat("正文。", 1000), []string{"[恢复说明](https://example.com/recover)", "**重要说明**", "Full answer in Web."}, nil},
-		{"huge link", "[" + strings.Repeat("链", 2300) + "](https://example.test)", []string{"Full answer in Web."}, []string{"[", "链"}},
-		{"reference", "[恢复说明][guide] " + strings.Repeat("正文句子。", 600) + "\n\n[guide]: https://example.test/guide \"恢复指南\"", []string{"[恢复说明][guide]", "[guide]: https://example.test/guide \"恢复指南\"", "Full answer in Web."}, nil},
-		{"untracked after tracked", "[恢复说明][guide] " + strings.Repeat("正文句子。", 80) + " [missing] " + strings.Repeat("之后。", 900) + "\n\n[guide]: /guide\n" + defs, []string{"[恢复说明][guide]", "[guide]: /guide", "Full answer in Web."}, []string{"[missing]", "之后。"}},
-		{"long code", "~~~~notes\n" + strings.Repeat("代码", 50000) + "\n~~~~\n尾", []string{"~~~~notes\n代码", "\n~~~~\n\nFull answer in Web."}, []string{"尾"}},
-		{"oversized spec", "```spec\n{" + strings.Repeat("\"LEAK\":0,", 33000) + "}\n```", []string{"Interactive UI", "Full answer in Web."}, []string{"LEAK", "```spec"}},
+		{"at limit", strings.Repeat("甲", 2000), strings.Repeat("甲", 2000), 1},
+		{"one over limit", strings.Repeat("甲", 2000) + "尾", strings.Repeat("甲", 2000) + "尾", 2},
+		{"spec remains a summary", "```spec\n{\"LEAK\":0}\n```", "Interactive UI", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			// Given a paired channel with a valid context token.
 			f := newFakeWechat(t)
 			dir := t.TempDir()
 			d := startWechat(t, f, dir)
 			connectWechat(t, d)
 			f.batch("layout-test", wxText(1, "owner", "establish context"))
 			f.next(t)
-			// When the owner receives the settled notification, only one safe message is sent.
-			// Put very large answers directly at the durable boundary: the public user
-			// input limit is smaller, but an assistant can produce a larger answer.
-			if len(tc.body) > 128000 {
-				conn := controlWriteDB(t, dir)
-				var route string
-				if err := conn.QueryRowContext(t.Context(), "SELECT channel_context FROM outbox_messages WHERE kind='reply'").Scan(&route); err != nil {
-					t.Fatal(err)
+			// When a native turn sends the notice.
+			d.setModel(t, "tool")
+			d.send(t, d.mainSession(t), "notify_user "+taskJSON(t, map[string]any{"content": tc.body, "channel": "wechat"}))
+			// Then every part respects the limit and the notice is complete at the exact boundary.
+			var body strings.Builder
+			for range tc.parts {
+				got := wxSentText(f.next(t))
+				if n := utf8.RuneCountInString(got); n == 0 || n > 2000 {
+					t.Fatalf("unexpected WeChat part size: %d runes", n)
 				}
-				tx, err := conn.BeginTx(t.Context(), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = tx.Rollback() }()
-				_, err = notify.EnqueueInTx(t.Context(), sqlc.New(tx), notify.Message{ID: "oversized", EventID: "oversized", BotID: "default", SessionID: d.mainSession(t), Kind: "proactive", Peer: "wechat:owner", ChannelContext: route, Body: tc.body, Now: time.Now()})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := tx.Commit(); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				d.setModel(t, "tool")
-				d.send(t, d.mainSession(t), "notify_user "+taskJSON(t, map[string]any{"content": tc.body, "channel": "wechat"}))
+				body.WriteString(got)
 			}
-			got := wxSentText(f.next(t))
-			if utf8.RuneCountInString(got) > 2000 {
-				t.Fatalf("message exceeded 2000 runes: %d", utf8.RuneCountInString(got))
+			if got := body.String(); !strings.Contains(got, tc.visible) || strings.Contains(got, "Full answer in Web.") || strings.Contains(got, "LEAK") {
+				t.Fatalf("notice lost visible content or exposed a summary-only block: %q", got)
 			}
-			for _, want := range tc.want {
-				if !strings.Contains(got, want) {
-					t.Fatalf("missing expected text (length %d): %q", len(want), got)
-				}
-			}
-			for _, forbid := range tc.forbid {
-				if strings.Contains(got, forbid) {
-					t.Fatalf("unsafe preview contains %q: %q", forbid, got)
-				}
-			}
+			conn := controlWriteDB(t, dir)
+			eventually(t, "WeChat notice marked sent with expected part count", func() (bool, any) {
+				n := count(t, conn, `SELECT count(*) FROM outbox_messages WHERE kind='proactive' AND status='sent'
+					AND coalesce(json_extract(rendered_message, '$.multipart'), 1)=?`, tc.parts)
+				return n == 1, n
+			})
 		})
 	}
 }

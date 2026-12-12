@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +17,8 @@ import (
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+
+	"github.com/recally-io/dex/internal/channel"
 )
 
 // Config holds credentials. APIURL is a test boundary; an empty URL selects Brand.
@@ -145,10 +148,14 @@ func retry[T any](ctx context.Context, c *client, call func(context.Context) (T,
 		if !transient {
 			return result, err
 		}
+		after := retryAfter(failure.after)
+		if after > 2*time.Second || (after > 0 && attempt == attempts-1) {
+			return result, &channel.RetryError{After: after, Err: failure.error}
+		}
 		if attempt == attempts-1 {
 			return result, failure.error
 		}
-		if err := pause(ctx, retryDelay(attempt, failure.after)); err != nil {
+		if err := pause(ctx, max(retryDelay(attempt, ""), after)); err != nil {
 			return result, err
 		}
 	}
@@ -235,14 +242,9 @@ func retryable(status, code int) bool {
 	return status == http.StatusTooManyRequests || status >= 500 || (code >= 500 && code < 600) || code == 99991400 || code == 99991401 || code == 99991402 || code == 230020
 }
 
-func retryDelay(attempt int, retryAfter string) time.Duration {
+func retryDelay(attempt int, header string) time.Duration {
 	delay := time.Duration(200*(1<<uint(attempt*2))) * time.Millisecond
-	if seconds, err := strconv.Atoi(retryAfter); err == nil {
-		delay = max(delay, time.Duration(min(seconds, 2))*time.Second)
-	} else if at, err := http.ParseTime(retryAfter); err == nil {
-		delay = max(delay, time.Until(at))
-	}
-	return min(delay, 2*time.Second)
+	return min(max(delay, retryAfter(header)), 2*time.Second)
 }
 
 func pause(ctx context.Context, delay time.Duration) error {
@@ -321,4 +323,14 @@ func (b *resourceBody) Close() error {
 func textContent(text string) string {
 	b, _ := json.Marshal(map[string]string{"text": text})
 	return string(b)
+}
+
+func retryAfter(header string) time.Duration {
+	if seconds, err := strconv.ParseUint(header, 10, 64); err == nil {
+		return time.Duration(min(seconds, math.MaxInt64/uint64(time.Second))) * time.Second
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		return max(0, time.Until(at))
+	}
+	return 0
 }

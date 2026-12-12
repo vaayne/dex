@@ -21,6 +21,35 @@ func (q *Queries) BindFileDeliveries(ctx context.Context, submissionID sql.NullS
 	return err
 }
 
+const confirmOutboxPart = `-- name: ConfirmOutboxPart :execrows
+UPDATE outbox_parts
+SET delivered_at = ?1, remote_id = ?2, remote_kind = ?3
+WHERE outbox_id = ?4 AND part_index = ?5 AND delivered_at IS NULL
+  AND EXISTS (SELECT 1 FROM outbox_messages WHERE id = ?4 AND status = 'pending')
+`
+
+type ConfirmOutboxPartParams struct {
+	DeliveredAt sql.NullInt64 `json:"delivered_at"`
+	RemoteID    string        `json:"remote_id"`
+	RemoteKind  string        `json:"remote_kind"`
+	OutboxID    string        `json:"outbox_id"`
+	PartIndex   int64         `json:"part_index"`
+}
+
+func (q *Queries) ConfirmOutboxPart(ctx context.Context, arg ConfirmOutboxPartParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, confirmOutboxPart,
+		arg.DeliveredAt,
+		arg.RemoteID,
+		arg.RemoteKind,
+		arg.OutboxID,
+		arg.PartIndex,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?
 `
@@ -111,7 +140,7 @@ func (q *Queries) FindNotificationReceipt(ctx context.Context, eventID string) (
 	return id, err
 }
 
-const freezeOutboxMessage = `-- name: FreezeOutboxMessage :exec
+const freezeOutboxMessage = `-- name: FreezeOutboxMessage :execrows
 UPDATE outbox_messages SET rendered_message = ?1
 WHERE id = ?2 AND status = 'pending' AND rendered_message = ''
 `
@@ -121,9 +150,12 @@ type FreezeOutboxMessageParams struct {
 	ID              string `json:"id"`
 }
 
-func (q *Queries) FreezeOutboxMessage(ctx context.Context, arg FreezeOutboxMessageParams) error {
-	_, err := q.db.ExecContext(ctx, freezeOutboxMessage, arg.RenderedMessage, arg.ID)
-	return err
+func (q *Queries) FreezeOutboxMessage(ctx context.Context, arg FreezeOutboxMessageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, freezeOutboxMessage, arg.RenderedMessage, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getChannelReactionReceipt = `-- name: GetChannelReactionReceipt :one
@@ -215,6 +247,49 @@ func (q *Queries) GetOutboxMessage(ctx context.Context, id string) (OutboxMessag
 	return i, err
 }
 
+const getOutboxMessageBody = `-- name: GetOutboxMessageBody :one
+SELECT body FROM outbox_messages WHERE id = ?
+`
+
+func (q *Queries) GetOutboxMessageBody(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getOutboxMessageBody, id)
+	var body string
+	err := row.Scan(&body)
+	return body, err
+}
+
+const getOutboxPartDeliveredAt = `-- name: GetOutboxPartDeliveredAt :one
+SELECT delivered_at FROM outbox_parts WHERE outbox_id = ?1 AND part_index = ?2
+`
+
+type GetOutboxPartDeliveredAtParams struct {
+	OutboxID  string `json:"outbox_id"`
+	PartIndex int64  `json:"part_index"`
+}
+
+func (q *Queries) GetOutboxPartDeliveredAt(ctx context.Context, arg GetOutboxPartDeliveredAtParams) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, getOutboxPartDeliveredAt, arg.OutboxID, arg.PartIndex)
+	var delivered_at sql.NullInt64
+	err := row.Scan(&delivered_at)
+	return delivered_at, err
+}
+
+const getOutboxStatusAndRemotes = `-- name: GetOutboxStatusAndRemotes :one
+SELECT status, remote_ids FROM outbox_messages WHERE id = ?
+`
+
+type GetOutboxStatusAndRemotesRow struct {
+	Status    string `json:"status"`
+	RemoteIds string `json:"remote_ids"`
+}
+
+func (q *Queries) GetOutboxStatusAndRemotes(ctx context.Context, id string) (GetOutboxStatusAndRemotesRow, error) {
+	row := q.db.QueryRowContext(ctx, getOutboxStatusAndRemotes, id)
+	var i GetOutboxStatusAndRemotesRow
+	err := row.Scan(&i.Status, &i.RemoteIds)
+	return i, err
+}
+
 const getPendingAutomationOutboxPeer = `-- name: GetPendingAutomationOutboxPeer :one
 SELECT peer FROM outbox_messages WHERE event_id = ? AND kind = 'automation' AND status = 'pending'
 `
@@ -225,6 +300,17 @@ func (q *Queries) GetPendingAutomationOutboxPeer(ctx context.Context, eventID st
 	var peer string
 	err := row.Scan(&peer)
 	return peer, err
+}
+
+const hasPendingOutboxParts = `-- name: HasPendingOutboxParts :one
+SELECT EXISTS (SELECT 1 FROM outbox_parts WHERE outbox_id = ?1 AND delivered_at IS NULL)
+`
+
+func (q *Queries) HasPendingOutboxParts(ctx context.Context, outboxID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPendingOutboxParts, outboxID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const hasUnboundOutboxFiles = `-- name: HasUnboundOutboxFiles :one
@@ -323,6 +409,26 @@ func (q *Queries) InsertOutboxMessage(ctx context.Context, arg InsertOutboxMessa
 		arg.RenderedMessage,
 		arg.DeliverAfter,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const insertOutboxPart = `-- name: InsertOutboxPart :execrows
+INSERT INTO outbox_parts (outbox_id, part_index, payload)
+SELECT ?1, ?2, ?3
+WHERE EXISTS (SELECT 1 FROM outbox_messages WHERE id = ?1 AND status = 'pending')
+`
+
+type InsertOutboxPartParams struct {
+	OutboxID  string `json:"outbox_id"`
+	PartIndex int64  `json:"part_index"`
+	Payload   string `json:"payload"`
+}
+
+func (q *Queries) InsertOutboxPart(ctx context.Context, arg InsertOutboxPartParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertOutboxPart, arg.OutboxID, arg.PartIndex, arg.Payload)
 	if err != nil {
 		return 0, err
 	}
@@ -440,8 +546,42 @@ func (q *Queries) ListOutboxBySession(ctx context.Context, sessionID int64) ([]L
 	return items, nil
 }
 
+const listOutboxPartReceipts = `-- name: ListOutboxPartReceipts :many
+SELECT remote_id, remote_kind FROM outbox_parts
+WHERE outbox_id = ?1 AND delivered_at IS NOT NULL AND remote_id <> '' ORDER BY part_index
+`
+
+type ListOutboxPartReceiptsRow struct {
+	RemoteID   string `json:"remote_id"`
+	RemoteKind string `json:"remote_kind"`
+}
+
+func (q *Queries) ListOutboxPartReceipts(ctx context.Context, outboxID string) ([]ListOutboxPartReceiptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOutboxPartReceipts, outboxID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOutboxPartReceiptsRow{}
+	for rows.Next() {
+		var i ListOutboxPartReceiptsRow
+		if err := rows.Scan(&i.RemoteID, &i.RemoteKind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingOutboxMessages = `-- name: ListPendingOutboxMessages :many
-SELECT o.id, o.event_id, o.bot_id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel, o.target, o.channel_context, o.topic_key, o.body, o.reason, o.rendered_message, o.remote_ids, o.status, o.retry_at, o.attempts, o.error, o.created_at, o.delivered_at, o.deliver_after
+SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
+       o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
@@ -471,42 +611,85 @@ type ListPendingOutboxMessagesParams struct {
 	Now     int64          `json:"now"`
 }
 
+type ListPendingOutboxMessagesRow struct {
+	ID                 string         `json:"id"`
+	SessionID          int64          `json:"session_id"`
+	SourceSubmissionID sql.NullString `json:"source_submission_id"`
+	Kind               string         `json:"kind"`
+	Peer               string         `json:"peer"`
+	ChannelContext     string         `json:"channel_context"`
+	Reason             string         `json:"reason"`
+	CreatedAt          int64          `json:"created_at"`
+	RenderedMessage    string         `json:"rendered_message"`
+	Attempts           int64          `json:"attempts"`
+	RetryAt            int64          `json:"retry_at"`
+	Error              string         `json:"error"`
+}
+
 // Deferred messages do not hold the queue. Keep rows with retry_at so the sender
 // can hold later rows for the same peer. An earlier input without a terminal reply
 // can also hold the queue before it has an Outbox row.
-func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]OutboxMessage, error) {
+func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]ListPendingOutboxMessagesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []OutboxMessage{}
+	items := []ListPendingOutboxMessagesRow{}
 	for rows.Next() {
-		var i OutboxMessage
+		var i ListPendingOutboxMessagesRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.EventID,
-			&i.BotID,
 			&i.SessionID,
 			&i.SourceSubmissionID,
 			&i.Kind,
 			&i.Peer,
-			&i.Channel,
-			&i.Target,
 			&i.ChannelContext,
-			&i.TopicKey,
-			&i.Body,
 			&i.Reason,
-			&i.RenderedMessage,
-			&i.RemoteIds,
-			&i.Status,
-			&i.RetryAt,
-			&i.Attempts,
-			&i.Error,
 			&i.CreatedAt,
-			&i.DeliveredAt,
-			&i.DeliverAfter,
+			&i.RenderedMessage,
+			&i.Attempts,
+			&i.RetryAt,
+			&i.Error,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingOutboxParts = `-- name: ListPendingOutboxParts :many
+SELECT part_index, payload FROM outbox_parts
+WHERE outbox_id = ?1 AND delivered_at IS NULL ORDER BY part_index LIMIT ?2
+`
+
+type ListPendingOutboxPartsParams struct {
+	OutboxID string `json:"outbox_id"`
+	Limit    int64  `json:"limit"`
+}
+
+type ListPendingOutboxPartsRow struct {
+	PartIndex int64  `json:"part_index"`
+	Payload   string `json:"payload"`
+}
+
+func (q *Queries) ListPendingOutboxParts(ctx context.Context, arg ListPendingOutboxPartsParams) ([]ListPendingOutboxPartsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingOutboxParts, arg.OutboxID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingOutboxPartsRow{}
+	for rows.Next() {
+		var i ListPendingOutboxPartsRow
+		if err := rows.Scan(&i.PartIndex, &i.Payload); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -639,6 +822,26 @@ func (q *Queries) ListTimelineNotifications(ctx context.Context, arg ListTimelin
 	return items, nil
 }
 
+const markMultipartOutboxSent = `-- name: MarkMultipartOutboxSent :execrows
+UPDATE outbox_messages
+SET status = 'sent', delivered_at = ?1, remote_ids = ?2, retry_at = 0, error = '', attempts = 0
+WHERE id = ?3 AND status = 'pending'
+`
+
+type MarkMultipartOutboxSentParams struct {
+	DeliveredAt sql.NullInt64 `json:"delivered_at"`
+	RemoteIds   string        `json:"remote_ids"`
+	ID          string        `json:"id"`
+}
+
+func (q *Queries) MarkMultipartOutboxSent(ctx context.Context, arg MarkMultipartOutboxSentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markMultipartOutboxSent, arg.DeliveredAt, arg.RemoteIds, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const markOutboxSent = `-- name: MarkOutboxSent :exec
 UPDATE outbox_messages SET status = 'sent', delivered_at = ?1, remote_ids = ?2, retry_at = 0, error = ''
 WHERE id = ?3 AND status IN ('pending', 'failed')
@@ -695,6 +898,15 @@ func (q *Queries) QueueOutboxFile(ctx context.Context, arg QueueOutboxFileParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const resetOutboxRetry = `-- name: ResetOutboxRetry :exec
+UPDATE outbox_messages SET retry_at = 0, error = '', attempts = 0 WHERE id = ?1 AND status = 'pending'
+`
+
+func (q *Queries) ResetOutboxRetry(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, resetOutboxRetry, id)
+	return err
 }
 
 const setOutboxError = `-- name: SetOutboxError :exec
@@ -790,4 +1002,22 @@ type SupersedeOutboxTopicFilesParams struct {
 func (q *Queries) SupersedeOutboxTopicFiles(ctx context.Context, arg SupersedeOutboxTopicFilesParams) error {
 	_, err := q.db.ExecContext(ctx, supersedeOutboxTopicFiles, arg.SessionID, arg.Peer, arg.TopicKey)
 	return err
+}
+
+const updateOutboxRemoteIDs = `-- name: UpdateOutboxRemoteIDs :execrows
+UPDATE outbox_messages SET remote_ids = ?1 WHERE id = ?2 AND status = ?3
+`
+
+type UpdateOutboxRemoteIDsParams struct {
+	RemoteIds string `json:"remote_ids"`
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+}
+
+func (q *Queries) UpdateOutboxRemoteIDs(ctx context.Context, arg UpdateOutboxRemoteIDsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateOutboxRemoteIDs, arg.RemoteIds, arg.ID, arg.Status)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

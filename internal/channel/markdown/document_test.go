@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,14 +30,15 @@ func TestParsePreservesBlockBoundariesAndReferences(t *testing.T) {
 		t.Fatalf("defs=%+v", doc.RefDefs)
 	}
 	b := doc.Blocks[2]
-	var offsets []int
-	for _, u := range b.RefUses {
-		offsets = append(offsets, u.Offset)
+	if len(b.RefUses) != 4 || b.RefUses[3].Kind != ast.KindImage {
+		t.Fatalf("unexpected references: %+v", b.RefUses)
 	}
-	if len(offsets) != 4 || offsets[0] != 0 || b.Raw[offsets[3]] != '!' {
-		t.Fatalf("reference offsets %v in %q", offsets, b.Raw)
+	for _, use := range b.RefUses {
+		if use.Target != b.RefUses[0].Target {
+			t.Fatal("uses did not share their definition target")
+		}
 	}
-	joined, ok := AppendBlockRefs(b.Raw, doc, b.RefUses, -1)
+	joined, ok := doc.VerifiedComponentRefs(b.Raw, append(slices.Clone(b.RefUses), RefUse{Target: doc.links[doc.linkOrder[len(doc.linkOrder)-1]], Kind: ast.KindLink}))
 	if !ok || strings.Count(joined, "https://example.test/first") != 1 || strings.Contains(joined, "https://example.test/second") {
 		t.Fatalf("joined %q, ok=%v", joined, ok)
 	}
@@ -79,14 +81,14 @@ func TestSparseTablesDoNotAmplifyAST(t *testing.T) {
 	for _, cols := range []int{30, 100, 300} {
 		source := table(cols, 501)
 		doc := Parse(source)
-		if len(doc.Blocks) != 1 || !doc.Blocks[0].NoFragmentPreview || doc.Blocks[0].Kind != KindParagraph || doc.Blocks[0].Raw != strings.TrimSuffix(source, "\n") {
+		if len(doc.Blocks) != 1 || !doc.Blocks[0].OversizedTable || doc.Blocks[0].Kind != KindParagraph || doc.Blocks[0].Raw != strings.TrimSuffix(source, "\n") {
 			t.Fatalf("%d columns: lost over-budget table identity", cols)
 		}
 	}
 	if doc := Parse(table(25, 5)); doc.Blocks[0].Kind != KindTable {
 		t.Fatal("25-column table lost")
 	}
-	if doc := Parse(strings.Repeat(table(20, 200)+"\n", 3)); !doc.Blocks[2].NoFragmentPreview {
+	if doc := Parse(strings.Repeat(table(20, 200)+"\n", 3)); !doc.Blocks[2].OversizedTable {
 		t.Fatal("document-wide cell budget not applied")
 	}
 }
@@ -99,12 +101,8 @@ func TestUntrackedReferencesFailClosed(t *testing.T) {
 			t.Fatalf("unexpected reference budget flags: %+v", doc)
 		}
 		b := doc.Blocks[0]
-		if _, ok := AppendBlockRefs(b.Raw, doc, b.RefUses, -1); ok {
+		if _, ok := doc.VerifiedComponentRefs(b.Raw, b.RefUses); ok {
 			t.Fatal("untracked reference accepted")
-		}
-		cut := b.RefUses[1].Offset
-		if got, ok := AppendBlockRefs(b.Raw[:cut], doc, b.RefUses, cut); !ok || !strings.Contains(got, "[known]: /known") {
-			t.Fatalf("tracked link lost: %q", got)
 		}
 	}
 	log := strings.Repeat(fmt.Sprintln("Long text log with no markup."), 17000)
@@ -133,7 +131,7 @@ func TestNestedReferenceDefinitionKeepsFirstTarget(t *testing.T) {
 			t.Fatalf("wrong indexed definition for %q: %+v", tc.input, doc.FirstRefIndex)
 		}
 		if !tc.nestedFirst {
-			body, ok := AppendBlockRefs(doc.Blocks[0].Raw+"\n\n"+b.Raw, doc, b.RefUses, -1)
+			body, ok := doc.VerifiedComponentRefs(doc.Blocks[0].Raw+"\n\n"+b.Raw, b.RefUses)
 			if !ok || !strings.HasPrefix(body, "[r]: https://first.example") {
 				t.Fatalf("preview reordered first definition: %q", body)
 			}
@@ -141,15 +139,69 @@ func TestNestedReferenceDefinitionKeepsFirstTarget(t *testing.T) {
 	}
 }
 
-func TestUnconfirmedBracketSkipsKnownInlineAndCode(t *testing.T) {
+func TestUserTerminalMarkdownFallbackDeduplicatesAliasedAndNestedTargets(t *testing.T) {
 	t.Parallel()
-	input := "`[code]` \\[escaped] [inline](https://example.test) [known] ![known][] then [unseen][ref]\n\n```\n[code]\n```\n\n[known]: /guide"
-	doc := Parse(input)
-	b := doc.Blocks[0]
-	if offset, unsafe := b.UnconfirmedBracket(doc.Source); !unsafe || !strings.HasPrefix(b.Raw[offset:], "[unseen]") {
-		t.Fatalf("first unconfirmed bracket: %d %v", offset, unsafe)
+	target := "https://example.test/" + strings.Repeat("x", 1600)
+	doc := Parse("> [nested]: " + target + "\n\n[看][nested] [另][alias] [末][alias]\n\n[nested]: /shadow\n[alias]: " + target)
+	visible := doc.VisibleLinks()
+	sections := doc.Sections(SectionOptions{Fits: func(string) bool { return true }, Fallbacks: visible})
+	if len(sections) < 2 {
+		t.Fatal("expected independent quote and paragraph")
 	}
-	if _, unsafe := doc.Blocks[1].UnconfirmedBracket(doc.Source); unsafe {
-		t.Fatal("fenced code rejected as a possible reference")
+	s := sections[1]
+	literal := doc.LiteralRemainder(s, 0, visible)
+	if !literal.Literal || strings.Count(literal.Body, "〔1〕") != 3 || strings.Contains(literal.Body, target) || len(visible.Entries()) != 1 || visible.Entries()[0] != "〔1〕"+target {
+		t.Fatalf("terminal rewrite multiplied or changed target: %q (%d entries)", literal.Body, len(visible.Entries()))
+	}
+}
+
+func TestUserMarkdownConflictOnlyRewritesAffectedReference(t *testing.T) {
+	t.Parallel()
+	doc := Parse("[one]: /first\n[two]: /second\n\n[看][one] [留][two]")
+	visible := doc.VisibleLinks()
+	sections := doc.Sections(SectionOptions{Fits: func(string) bool { return true }, Fallbacks: visible})
+	if len(sections) != 1 {
+		t.Fatalf("expected one section: %+v", sections)
+	}
+	// A local shadow definition wins in the component unless moved out of
+	// the way or the conflicting link (and only that link) is rewritten.
+	s := sections[0]
+	prefix := "[one]: /shadow\n\n"
+	s.Body = prefix + s.Body
+	for i := range s.links {
+		s.links[i].Start += len(prefix)
+		s.links[i].End += len(prefix)
+	}
+	got, ok := doc.Component(s, 0, len(s.Body), false)
+	if !ok || !strings.Contains(got, "[留][two]") {
+		t.Fatalf("unaffected reference rewritten or lost: %q", got)
+	}
+	targets := EffectiveLinkTargets(got)
+	if len(targets) != 2 || targets[0].Target.Destination != "/first" || targets[1].Target.Destination != "/second" {
+		t.Fatalf("target equivalence failed: %q", got)
+	}
+}
+
+func TestUserInvalidBoundariesStillYieldVisibleSource(t *testing.T) {
+	t.Parallel()
+	const raw = "开头\n\n原文\n结尾"
+	doc := &Document{Source: []byte(raw), InvalidBoundaries: true}
+	sections := doc.Sections(SectionOptions{})
+	if len(sections) != 1 || sections[0].Body != raw || !sections[0].Protected {
+		t.Fatalf("boundary fallback lost source: %+v", sections)
+	}
+}
+
+func TestUserResolvedLinkEscapesBackslashesQuotesAndLineBreaksInTitle(t *testing.T) {
+	t.Parallel()
+	target := RefTarget{Destination: "/guide", Title: "first\\\n\"second\"\\"}
+	got := inlineLink("文档", ast.KindLink, target)
+	const want = `[文档](</guide> "first\\ \"second\"\\")`
+	if got != want {
+		t.Fatalf("inline link = %s, want %s", got, want)
+	}
+	effective := EffectiveLinkTargets(got)
+	if len(effective) != 1 || effective[0].Target.Destination != target.Destination {
+		t.Fatal("escaped title prevented the link from parsing")
 	}
 }

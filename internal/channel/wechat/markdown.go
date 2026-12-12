@@ -7,82 +7,121 @@ import (
 	"github.com/recally-io/dex/internal/channel/markdown"
 )
 
-func layoutMarkdown(text string) (string, bool) {
-	if len(text) > 64<<10 || (len(text) > 4*2000 && !strings.ContainsAny(text, "!*_#\r\n")) {
-		return "", false
+const wechatTextRunes = 2000
+
+func layoutMarkdown(answer string) []string {
+	doc := markdown.Parse(answer)
+	fits := func(text string) bool { return utf8.RuneCountInString(text) <= wechatTextRunes }
+	visible := doc.VisibleLinks()
+	sections := doc.Sections(markdown.SectionOptions{Filter: filterMarkdown, WeChat: true, Fits: fits, Fallbacks: visible})
+	var out []string
+	var part []markdown.Fragment
+	current := ""
+	flush := func() {
+		if current != "" {
+			out = append(out, current)
+		}
+		part, current = part[:0], ""
 	}
-	doc := markdown.Parse(text)
-	protected := doc.ReferenceRanges()
-	hasRefs := len(protected) > 0
-	verify := func(rendered string) string {
-		if hasRefs && !doc.PreservesReferences(rendered) {
-			return string(doc.Source)
+	consume := func(s markdown.Section) {
+		for at := 0; at < len(s.Body); {
+			try := func(base []markdown.Fragment, end int) (string, bool) {
+				if end-at > 4*wechatTextRunes {
+					return "", false
+				}
+				candidate := base
+				candidate = append(candidate, markdown.Fragment{Section: s, Start: at, End: end})
+				text, ok := doc.JoinedComponent(candidate, true)
+				return text, ok && fits(text)
+			}
+			split := func(base []markdown.Fragment) (int, string, bool) {
+				end := doc.SectionEnd(s, at, 4*wechatTextRunes, func(end int) bool { _, ok := try(base, end); return ok })
+				if end == at {
+					return at, "", false
+				}
+				text, ok := try(base, end)
+				return end, text, ok
+			}
+			end := len(s.Body)
+			next, ok := try(part, end)
+			if !ok && !s.KeepsWithNext() {
+				start := len(part)
+				for start > 0 && part[start-1].Section.KeepsWithNext() {
+					start--
+				}
+				if start > 0 && start < len(part) {
+					// Probe the carried tail before committing the preceding part.
+					base := part[start:]
+					end = len(s.Body)
+					next, ok = try(base, end)
+					if !ok {
+						end, next, ok = split(base)
+					}
+					if ok {
+						if prefix, valid := doc.JoinedComponent(part[:start], true); valid && fits(prefix) {
+							out = append(out, prefix)
+							part = base
+						} else {
+							ok = false
+						}
+					}
+				}
+			}
+			if !ok {
+				if len(part) > 0 && !part[len(part)-1].Section.KeepsWithNext() && len(s.Body)-at <= 4*wechatTextRunes {
+					if text, ok := doc.Component(s, at, len(s.Body), true); ok && fits(text) {
+						flush()
+						continue
+					}
+				}
+				end, next, ok = split(part)
+				if !ok {
+					if len(part) > 0 {
+						flush()
+						continue
+					}
+					if !s.Literal {
+						s, at = doc.LiteralRemainder(s, at, visible), 0
+						continue
+					}
+					// An unwrapped rune always fits an empty WeChat part.
+					_, width := utf8.DecodeRuneInString(s.Body[at:])
+					end = at + width
+					next = s.Body[at:end]
+				}
+			}
+			part = append(part, markdown.Fragment{Section: s, Start: at, End: end})
+			current, at = next, end
+			if at < len(s.Body) {
+				flush()
+			}
 		}
-		return rendered
 	}
-	if len(doc.Blocks) == 0 || doc.HasUnresolvedRef || doc.HasNestedRefDef {
-		return verify(filterMarkdown(string(doc.Source), 0, protected)), true
+	for _, sec := range sections {
+		consume(sec)
 	}
-	var blocks []string
-	runes := 0
-	for i, b := range doc.Blocks {
-		for len(protected) > 0 && protected[0].End <= b.Start {
-			protected = protected[1:]
-		}
-		raw := b.Raw
-		if b.Promoted {
-			raw = "### " + b.PromotedInner
-		}
-		if b.Kind != markdown.KindCodeBlock {
-			raw = filterMarkdown(raw, b.Start, protected)
-		} else if i == len(doc.Blocks)-1 && len(doc.RefDefs) > 0 {
-			raw = b.CloseCodeFence()
-		}
-		if strings.TrimSpace(raw) == "" {
-			continue
-		}
-		if len(blocks) > 0 {
-			runes += 2
-		}
-		runes += utf8.RuneCountInString(raw)
-		if runes > 2000 {
-			return "", false
-		}
-		blocks = append(blocks, raw)
+	for _, entry := range visible.Entries() {
+		consume(markdown.Section{Body: entry, Kind: markdown.KindParagraph, Protected: true, Literal: true})
 	}
-	if len(doc.RefDefs) > 0 {
-		var refs []string
-		for _, def := range doc.RefDefs {
-			refs = append(refs, def.Raw)
-		}
-		blocks = append(blocks, strings.Join(refs, "\n"))
-	}
-	return verify(strings.Join(blocks, "\n\n")), true
+	flush()
+	return out
 }
 
 // filterMarkdown applies the official openclaw-weixin 2.4.10 final-text rules.
-// Dex also preserves tilde and longer backtick fences, including nested fences.
-func filterMarkdown(text string, offset int, protected []markdown.InlineRange) string {
+// Copy AST code lines before applying the text rules, including code inside
+// a quote or list and code in the original-order reference fallback.
+func filterMarkdown(text string, offset int, protected, code []markdown.InlineRange) string {
 	var out strings.Builder
-	var fence string
 	for line := range strings.SplitAfterSeq(text, "\n") {
 		startOffset := offset
 		offset += len(line)
 		for len(protected) > 0 && protected[0].End <= startOffset {
 			protected = protected[1:]
 		}
-		trimmed := strings.TrimSpace(line)
-		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
-				fence = ""
-			}
-			out.WriteString(line)
-			continue
+		for len(code) > 0 && code[0].End <= startOffset {
+			code = code[1:]
 		}
-		start := strings.TrimLeft(line, " ")
-		if len(line)-len(start) <= 3 && (strings.HasPrefix(start, "```") || strings.HasPrefix(start, "~~~")) {
-			n := len(start) - len(strings.TrimLeft(start, start[:1]))
-			fence = start[:n]
+		if len(code) > 0 && code[0].Start < offset {
 			out.WriteString(line)
 			continue
 		}

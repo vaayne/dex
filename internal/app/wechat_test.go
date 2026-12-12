@@ -34,6 +34,8 @@ type wechatLogin struct {
 
 // fakeWechat is the iLink and CDN boundary. It never calls a real WeChat service.
 type fakeWechat struct {
+	retryMessageOnce string // guarded by mu
+
 	failSend      atomic.Bool
 	staleSend     atomic.Bool
 	waitQR        atomic.Bool
@@ -182,6 +184,13 @@ func (f *fakeWechat) serve(w http.ResponseWriter, r *http.Request) {
 		select {
 		case f.attempted <- sent:
 		default:
+		}
+		if f.retryMessageOnce != "" && strings.Contains(wxSentText(sent), f.retryMessageOnce) {
+			f.retryMessageOnce = ""
+			f.mu.Unlock()
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
 		}
 		if f.staleSend.Load() {
 			out = map[string]any{"errcode": -14}

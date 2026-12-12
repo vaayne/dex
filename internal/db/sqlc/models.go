@@ -332,6 +332,15 @@ type OutboxMessage struct {
 	DeliverAfter       int64          `json:"deliver_after"`
 }
 
+type OutboxPart struct {
+	OutboxID    string        `json:"outbox_id"`
+	PartIndex   int64         `json:"part_index"`
+	Payload     string        `json:"payload"`
+	DeliveredAt sql.NullInt64 `json:"delivered_at"`
+	RemoteID    string        `json:"remote_id"`
+	RemoteKind  string        `json:"remote_kind"`
+}
+
 type Plugin struct {
 	Name         string        `json:"name"`
 	Package      []byte        `json:"package"`

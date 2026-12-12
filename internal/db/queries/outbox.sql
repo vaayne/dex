@@ -100,7 +100,8 @@ SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_fi
 -- Deferred messages do not hold the queue. Keep rows with retry_at so the sender
 -- can hold later rows for the same peer. An earlier input without a terminal reply
 -- can also hold the queue before it has an Outbox row.
-SELECT o.*
+SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
+       o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
@@ -123,7 +124,7 @@ WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
   )
 ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid), o.rowid;
 
--- name: FreezeOutboxMessage :exec
+-- name: FreezeOutboxMessage :execrows
 UPDATE outbox_messages SET rendered_message = @rendered_message
 WHERE id = @id AND status = 'pending' AND rendered_message = '';
 
@@ -202,3 +203,45 @@ SELECT s.status, s.stop_requested, s.reason, s.exit_action, s.required_reply_id,
        coalesce(o.status, '') AS reply_status
 FROM submissions s LEFT JOIN outbox_messages o ON o.id = s.required_reply_id
 WHERE s.id = ?;
+
+-- name: GetOutboxMessageBody :one
+SELECT body FROM outbox_messages WHERE id = ?;
+
+-- name: InsertOutboxPart :execrows
+INSERT INTO outbox_parts (outbox_id, part_index, payload)
+SELECT @outbox_id, @part_index, @payload
+WHERE EXISTS (SELECT 1 FROM outbox_messages WHERE id = @outbox_id AND status = 'pending');
+
+-- name: ListPendingOutboxParts :many
+SELECT part_index, payload FROM outbox_parts
+WHERE outbox_id = @outbox_id AND delivered_at IS NULL ORDER BY part_index LIMIT @limit;
+
+-- name: HasPendingOutboxParts :one
+SELECT EXISTS (SELECT 1 FROM outbox_parts WHERE outbox_id = @outbox_id AND delivered_at IS NULL);
+
+-- name: GetOutboxPartDeliveredAt :one
+SELECT delivered_at FROM outbox_parts WHERE outbox_id = @outbox_id AND part_index = @part_index;
+
+-- name: ConfirmOutboxPart :execrows
+UPDATE outbox_parts
+SET delivered_at = @delivered_at, remote_id = @remote_id, remote_kind = @remote_kind
+WHERE outbox_id = @outbox_id AND part_index = @part_index AND delivered_at IS NULL
+  AND EXISTS (SELECT 1 FROM outbox_messages WHERE id = @outbox_id AND status = 'pending');
+
+-- name: ListOutboxPartReceipts :many
+SELECT remote_id, remote_kind FROM outbox_parts
+WHERE outbox_id = @outbox_id AND delivered_at IS NOT NULL AND remote_id <> '' ORDER BY part_index;
+
+-- name: MarkMultipartOutboxSent :execrows
+UPDATE outbox_messages
+SET status = 'sent', delivered_at = @delivered_at, remote_ids = @remote_ids, retry_at = 0, error = '', attempts = 0
+WHERE id = @id AND status = 'pending';
+
+-- name: GetOutboxStatusAndRemotes :one
+SELECT status, remote_ids FROM outbox_messages WHERE id = ?;
+
+-- name: UpdateOutboxRemoteIDs :execrows
+UPDATE outbox_messages SET remote_ids = @remote_ids WHERE id = @id AND status = @status;
+
+-- name: ResetOutboxRetry :exec
+UPDATE outbox_messages SET retry_at = 0, error = '', attempts = 0 WHERE id = @id AND status = 'pending';

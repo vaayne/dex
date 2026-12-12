@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/channel/markdown"
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/util"
@@ -26,6 +24,8 @@ type richBuilder struct {
 	source             []byte
 	characters, blocks int
 	exceeded           bool
+	format             *richFormat
+	tokens             *[]richToken
 }
 
 func legalXML(r rune) bool {
@@ -52,6 +52,10 @@ func (b *richBuilder) reserve(characters, blocks int) bool {
 }
 
 func (b *richBuilder) text(s string) {
+	if b.tokens != nil {
+		*b.tokens = append(*b.tokens, richToken{text: s})
+		return
+	}
 	if b.exceeded {
 		return
 	}
@@ -67,39 +71,6 @@ func (b *richBuilder) text(s string) {
 	}
 	b.reserve(count, 0)
 	b.html.WriteString(escapeRichText(s))
-}
-
-// renderRich emits only text formatting. Markdown images stay linked alt text;
-// files retain the native media outbox and cannot become remote media fetches.
-func renderRich(input string) []channel.Part {
-	doc := markdown.Parse(input)
-	b := richBuilder{source: doc.Source}
-	promoted := make(map[ast.Node]bool)
-	for _, block := range doc.Blocks {
-		if block.Promoted {
-			promoted[block.Node] = true
-		}
-	}
-	for n := doc.AST.FirstChild(); n != nil && !b.exceeded; n = n.NextSibling() {
-		if _, ok := n.(*ast.LinkReferenceDefinition); ok {
-			continue
-		}
-		if b.html.Len() > 0 {
-			b.text("\n\n")
-		}
-		if promoted[n] {
-			b.paragraph("h3", n.FirstChild(), "", 0)
-		} else {
-			b.block(n, "", 0)
-		}
-	}
-	if b.html.Len() == 0 && !b.exceeded {
-		b.literal(string(doc.Source), 0)
-	}
-	if b.exceeded {
-		return nil
-	}
-	return []channel.Part{{Rich: &channel.RichMessage{Version: 1, HTML: b.html.String()}}}
 }
 
 func (b *richBuilder) paragraph(tag string, root ast.Node, prefix string, depth int) {
@@ -164,12 +135,7 @@ func (b *richBuilder) block(node ast.Node, prefix string, depth int) {
 		if !b.reserve(0, 1) {
 			return
 		}
-		start := "<pre><code>"
-		if code, ok := n.(*ast.FencedCodeBlock); ok {
-			if lang := string(code.Language(b.source)); codeLanguage.MatchString(lang) {
-				start = `<pre><code class="language-` + lang + `">`
-			}
-		}
+		start := codeOpen(n, b.source)
 		b.html.WriteString(start)
 		b.text(string(n.Lines().Value(b.source)))
 		b.html.WriteString("</code></pre>")
@@ -287,32 +253,36 @@ func (b *richBuilder) richTable(table *extast.Table, depth int) {
 	}
 	b.html.WriteString("<table>")
 	for row := header; row != nil && !b.exceeded; row = row.NextSibling() {
-		if !b.reserve(0, 1) {
-			return
-		}
-		b.html.WriteString("<tr>")
-		column := 0
-		for cell := row.FirstChild(); cell != nil && !b.exceeded; cell = cell.NextSibling() {
-			tag := "td"
-			if row == header {
-				tag = "th"
-			}
-			align := ""
-			switch table.Alignments[column] {
-			case extast.AlignRight:
-				align = ` align="right"`
-			case extast.AlignCenter:
-				align = ` align="center"`
-			case extast.AlignLeft, extast.AlignNone:
-			}
-			b.html.WriteString("<" + tag + align + ">")
-			b.inlineChildren(cell, depth+3)
-			b.html.WriteString("</" + tag + ">")
-			column++
-		}
-		b.html.WriteString("</tr>")
+		b.tableRow(table, row, header, depth)
 	}
 	b.html.WriteString("</table>")
+}
+
+func (b *richBuilder) tableRow(table *extast.Table, row, header ast.Node, depth int) {
+	if !b.reserve(0, 1) {
+		return
+	}
+	b.html.WriteString("<tr>")
+	column := 0
+	for cell := row.FirstChild(); cell != nil && !b.exceeded; cell = cell.NextSibling() {
+		tag := "td"
+		if row == header {
+			tag = "th"
+		}
+		align := ""
+		switch table.Alignments[column] {
+		case extast.AlignRight:
+			align = ` align="right"`
+		case extast.AlignCenter:
+			align = ` align="center"`
+		case extast.AlignLeft, extast.AlignNone:
+		}
+		b.html.WriteString("<" + tag + align + ">")
+		b.inlineChildren(cell, depth+3)
+		b.html.WriteString("</" + tag + ">")
+		column++
+	}
+	b.html.WriteString("</tr>")
 }
 
 // richInline walks iteratively. Deep formatting becomes plain nested content;
@@ -320,8 +290,9 @@ func (b *richBuilder) richTable(table *extast.Table, depth int) {
 func (b *richBuilder) richInline(root ast.Node, remaining int) {
 	type visit struct {
 		ast.Node
-		close string
-		depth int
+		close  string
+		suffix string
+		depth  int
 	}
 	source := b.source
 	work := []visit{{Node: root}}
@@ -329,7 +300,11 @@ func (b *richBuilder) richInline(root ast.Node, remaining int) {
 		item := work[len(work)-1]
 		work = work[:len(work)-1]
 		if item.close != "" {
-			b.html.WriteString(item.close)
+			b.closeInline(item.close)
+			continue
+		}
+		if item.suffix != "" {
+			b.text(item.suffix)
 			continue
 		}
 		n := item.Node
@@ -366,12 +341,11 @@ func (b *richBuilder) richInline(root ast.Node, remaining int) {
 			b.text(mark)
 			continue
 		case *ast.Link:
-			open, end = richLink(n.Destination)
+			open, end = b.nodeLink(n, n.Destination)
 		case *ast.Image:
-			open, end = richLink(n.Destination)
+			open, end = b.nodeLink(n, n.Destination)
 			if n.FirstChild() == nil {
-				b.text("image: " + string(n.Destination))
-				continue
+				b.text("image")
 			}
 		case *ast.AutoLink:
 			open, end = richLink(n.URL(source))
@@ -379,11 +353,11 @@ func (b *richBuilder) richInline(root ast.Node, remaining int) {
 				open, end = "", ""
 			}
 			if open != "" {
-				b.html.WriteString(open)
+				b.openInline(open, end)
 			}
 			b.text(string(n.Label(source)))
 			if open != "" {
-				b.html.WriteString(end)
+				b.closeInline(end)
 			}
 			continue
 		case *ast.RawHTML:
@@ -393,9 +367,14 @@ func (b *richBuilder) richInline(root ast.Node, remaining int) {
 			}
 			continue
 		}
+		if b.format != nil {
+			if suffix := b.format.fallback[n]; suffix != "" {
+				work = append(work, visit{suffix: suffix})
+			}
+		}
 		depth := item.depth
 		if open != "" && depth < remaining {
-			b.html.WriteString(open)
+			b.openInline(open, end)
 			work = append(work, visit{close: end})
 			depth++
 		}
@@ -405,10 +384,26 @@ func (b *richBuilder) richInline(root ast.Node, remaining int) {
 	}
 }
 func richLink(destination []byte) (string, string) {
-	u, err := url.Parse(string(destination))
+	if len(destination) > 1024 || !richLinkAllowed(string(destination)) {
+		return "", ""
+	}
 	escaped := escapeRichText(string(destination))
-	if err == nil && len(escaped) <= 1024 && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "tg" || u.Scheme == "mailto") {
+	if len(escaped) <= 1024 {
 		return `<a href="` + escaped + `">`, "</a>"
 	}
 	return "", ""
+}
+
+func richLinkAllowed(dest string) bool {
+	u, err := url.Parse(dest)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http" || u.Scheme == "tg" || u.Scheme == "mailto")
+}
+
+func codeOpen(n ast.Node, source []byte) string {
+	if code, ok := n.(*ast.FencedCodeBlock); ok {
+		if lang := string(code.Language(source)); codeLanguage.MatchString(lang) {
+			return `<pre><code class="language-` + lang + `">`
+		}
+	}
+	return "<pre><code>"
 }

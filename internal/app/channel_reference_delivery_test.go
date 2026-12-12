@@ -13,12 +13,12 @@ import (
 	"github.com/yuin/goldmark/ast"
 )
 
-func TestUserChannelExcerptNeverSendsAnUnconfirmedReference(t *testing.T) {
+func TestUserChannelReceivesReferencesAcrossParts(t *testing.T) {
 	t.Parallel()
 	for _, platform := range []string{"telegram", "feishu", "wechat"} {
 		t.Run(platform, func(t *testing.T) {
 			t.Parallel()
-			// Given a paired channel and a settled answer whose definition is outside the scan window.
+			// Given a paired channel and a settled answer whose reference definition follows a long body.
 			dir := t.TempDir()
 			var d *dex
 			var next func() string
@@ -68,7 +68,7 @@ func TestUserChannelExcerptNeverSendsAnUnconfirmedReference(t *testing.T) {
 				t.Fatal(err)
 			}
 			session := d.mainSession(t)
-			deliver := func(id, body string) string {
+			deliver := func(id, body string) []string {
 				t.Helper()
 				tx, err := conn.BeginTx(t.Context(), nil)
 				if err != nil {
@@ -82,25 +82,29 @@ func TestUserChannelExcerptNeverSendsAnUnconfirmedReference(t *testing.T) {
 				if err := tx.Commit(); err != nil {
 					t.Fatal(err)
 				}
-				got := next()
-				eventually(t, "one confirmed durable delivery", func() (bool, any) {
+				got := []string{next()}
+				var parts int
+				if err := conn.QueryRowContext(t.Context(), `SELECT coalesce(json_extract(rendered_message, '$.multipart'), 1)
+					FROM outbox_messages WHERE id=?`, id).Scan(&parts); err != nil {
+					t.Fatal(err)
+				}
+				for len(got) < parts {
+					got = append(got, next())
+				}
+				eventually(t, "complete durable delivery", func() (bool, any) {
 					n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE id=? AND status='sent'", id)
 					return n == 1, n
 				})
 				return got
 			}
-			long := strings.Repeat("正文。", 32<<10)
-			// When Dex delivers the excerpt, the unresolved reference is not sent in either preview stage.
-			for i, prefix := range []string{"[恢复说明][guide]\n\n", "先保留这段可读而且足够长的安全摘要。它可以完整预览。 [恢复说明][guide] "} {
-				got := deliver(fmt.Sprintf("late-reference-%d", i), prefix+long+"\n\n[guide]: https://example.com/recover")
-				if !strings.Contains(got, "Full answer in Web.") || strings.Contains(got, "恢复说明") || (i == 1 && !strings.Contains(got, "安全摘要")) {
-					t.Fatalf("unsafe or missing excerpt: %q", got)
-				}
-			}
-			// Then a known inline link and literal brackets inside code still fit a preview.
-			got := deliver("resolved-preview", "[恢复说明](https://example.com/recover) `[code]`\n\n"+long)
-			if !strings.Contains(got, "https://example.com/recover") || !strings.Contains(got, "[code]") || !strings.Contains(got, "Full answer in Web.") {
-				t.Fatalf("safe known links/code disappeared: %q", got)
+			long := strings.Repeat("正文。", 11000)
+			// When Dex delivers the complete answer, the link resolves in the first part.
+			parts := deliver("late-reference", "[恢复说明][guide] `[code]`\n\n"+long+"尾部标记\n\n[guide]: https://example.com/recover")
+			got := strings.Join(parts, "")
+			if len(parts) < 2 || !strings.Contains(parts[0], "https://example.com/recover") ||
+				!strings.Contains(parts[0], "恢复说明") || !strings.Contains(parts[0], "[code]") ||
+				strings.Count(got, "正文。") != 11000 || !strings.Contains(parts[len(parts)-1], "尾部标记") || strings.Contains(got, "Full answer in Web.") {
+				t.Fatalf("late reference or body lost: parts=%d, body markers=%d", len(parts), strings.Count(got, "正文。"))
 			}
 			if platform == "telegram" {
 				return
@@ -120,21 +124,23 @@ func TestUserChannelExcerptNeverSendsAnUnconfirmedReference(t *testing.T) {
 			}
 			for i, tc := range tests {
 				payload := deliver(fmt.Sprintf("reference-layout-%d", i), tc.body)
-				sources := []string{payload}
+				sources := payload
 				if platform == "feishu" {
-					var card struct {
-						Body struct {
-							Elements []struct {
-								Content string `json:"content"`
-							} `json:"elements"`
-						} `json:"body"`
-					}
-					if err := json.Unmarshal([]byte(payload), &card); err != nil {
-						t.Fatal(err)
-					}
 					sources = nil
-					for _, element := range card.Body.Elements {
-						sources = append(sources, element.Content)
+					for _, part := range payload {
+						var card struct {
+							Body struct {
+								Elements []struct {
+									Content string `json:"content"`
+								} `json:"elements"`
+							} `json:"body"`
+						}
+						if err := json.Unmarshal([]byte(part), &card); err != nil {
+							t.Fatal(err)
+						}
+						for _, element := range card.Body.Elements {
+							sources = append(sources, element.Content)
+						}
 					}
 				}
 				var targets []string
@@ -152,7 +158,7 @@ func TestUserChannelExcerptNeverSendsAnUnconfirmedReference(t *testing.T) {
 				}
 			}
 			if platform == "feishu" {
-				if got := deliver("literal-heading-hash", "命令行选项 #\n---"); !strings.Contains(got, `## 命令行选项 \\#`) {
+				if got := deliver("literal-heading-hash", "命令行选项 #\n---"); !strings.Contains(strings.Join(got, ""), `## 命令行选项 \\#`) {
 					t.Fatalf("heading lost its literal # in %q", got)
 				}
 			}
