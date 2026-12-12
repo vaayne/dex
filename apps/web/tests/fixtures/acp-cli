@@ -107,12 +107,17 @@ while IFS= read -r request; do
       if [ "$session" = new ]; then
         update '{"sessionUpdate":"tool_call_update","toolCallId":"first-live-command","kind":"execute","title":"Run first live command","status":"completed","rawInput":{"command":"printf first-live"},"rawOutput":"first-live"}'
         update '{"sessionUpdate":"tool_call_update","toolCallId":"second-live-command","kind":"execute","title":"Run second live command","status":"in_progress","rawInput":{"command":"printf second-live"}}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"third-live-command","kind":"execute","title":"Run third live command","status":"in_progress","rawInput":{"command":"printf third-live"}}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"fourth-live-command","kind":"execute","title":"Run fourth live command","status":"in_progress","rawInput":{"command":"printf fourth-live"}}'
         IFS= read -r steer
         case "$steer" in *'"method":"session/prompt"'*'"text":"steered follow-up"'*) ;; *) exit 1 ;; esac
         steer_id=${steer#*'"id":'}
         steer_id=${steer_id%%,*}
         update '{"sessionUpdate":"tool_call_update","toolCallId":"check","status":"completed","rawOutput":"Notes checked"}'
-        update '{"sessionUpdate":"tool_call_update","toolCallId":"second-live-command","status":"completed","rawOutput":"second-live"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"first-live-command","status":"failed","rawOutput":"Late failure after success: private diagnostic"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"second-live-command","status":"failed","rawOutput":"Live failure: private diagnostic"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"third-live-command","status":"completed","rawOutput":"Third command output"}'
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"fourth-live-command","status":"failed","rawOutput":"Manually opened diagnostic"}'
         update '{"sessionUpdate":"user_message","messageId":"steered","content":[]}'
         reply "{\"jsonrpc\":\"2.0\",\"id\":$steer_id,\"result\":{\"messageId\":\"steered\"}}"
         update '{"sessionUpdate":"agent_message_chunk","messageId":"second","content":{"type":"text","text":"Received: steered follow-up"}}'

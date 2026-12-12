@@ -42,7 +42,6 @@ import { formatSize, isImage } from "../../lib/attachments";
 import {
   arg,
   blocks,
-  bundleTitle,
   describeTool,
   dexTool,
   isParentReport,
@@ -50,7 +49,6 @@ import {
   seconds,
   foldTurns,
   stepSummary,
-  toolBundleCategory,
   versionRef,
   type ContentBlock,
   type Step,
@@ -67,7 +65,8 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Spinner } from "../feedback";
-import { ChildCard, DispatchLine, ResultLine } from "./thread";
+import { ChildCard, ResultLine } from "./thread";
+import { FailureDetails } from "./failure-details";
 import { VersionCard } from "./version-card";
 import {
   childThreads,
@@ -75,6 +74,7 @@ import {
   isFoldedChildReport,
   threadCall,
   type ChildThread,
+  type ThreadCall,
 } from "../../lib/threads";
 import { cn } from "../../lib/utils";
 import { ImagePreview, Markdown } from "./markdown-view";
@@ -251,24 +251,42 @@ function StepLine({
   memory,
   shown,
   activeThought = false,
+  dispatch,
   onToggle,
 }: {
   step: Step;
   memory?: string;
   shown: boolean;
   activeThought?: boolean;
+  dispatch?: ThreadCall;
   onToggle: () => void;
 }) {
   const thought = step.kind === "thinking";
 
   const description = thought ? undefined : describeTool(step, memory);
-  const verb = description?.verb ?? (activeThought ? "Thinking" : "Thought");
+  let verb = description?.verb ?? (activeThought ? "Thinking" : "Thought");
+
+  if (dispatch) {
+    const send = dispatch.kind === "send";
+
+    switch (dispatch.status) {
+      case "running":
+        verb = send ? "Sending a message" : "Preparing delegation";
+        break;
+      case "error":
+        verb = send ? "Could not send to" : "Delegation not started";
+        break;
+      case "done":
+        verb = send ? "Sent to" : "Delegated";
+        break;
+    }
+  }
 
   const target = thought
     ? activeThought
       ? ""
       : step.text.split("\n", 1)[0] || "Not shared by the provider"
-    : (description?.target ?? "");
+    : (dispatch?.title ?? description?.target ?? "");
 
   const primaryVerb = !target || description?.primary;
   const diff = !thought && !step.truncated ? toolDiff(step) : null;
@@ -313,7 +331,7 @@ function StepLine({
               primaryVerb ? "text-muted-foreground" : "font-medium text-foreground",
               description?.mono && "font-mono",
             )}
-            title={description?.title ?? target}
+            title={dispatch?.title ?? description?.title ?? target}
           >
             {target}
           </span>
@@ -337,85 +355,7 @@ function StepLine({
   );
 }
 
-function DirectStepRow({
-  step,
-  memory,
-  activeThought,
-}: {
-  step: Step;
-  memory?: string;
-  activeThought?: boolean;
-}) {
-  const [choice, setChoice] = useState<{ shown: boolean; failed: boolean }>();
-  const failed = step.kind === "tool" && step.status === "error";
-  const shown = choice?.failed === failed ? choice.shown : failed;
-
-  return (
-    <StepLine
-      step={step}
-      memory={memory}
-      shown={shown}
-      activeThought={activeThought}
-      onToggle={() => setChoice({ shown: !shown, failed })}
-    />
-  );
-}
-
-function ActiveSteps({ steps, memory, tail }: { steps: Step[]; memory?: string; tail?: Step }) {
-  const rows: ReactElement[] = [];
-  let bundle: ToolItem[] = [];
-  let category = "";
-
-  function flushBundle() {
-    const first = bundle[0];
-
-    if (!first) return;
-
-    if (bundle.length === 1) rows.push(<DirectStepRow key={first.id} step={first} memory={memory} />);
-    else {
-      const title = bundleTitle(category, bundle);
-
-      rows.push(
-        <StepSummaryBlock
-          key={first.id}
-          steps={bundle}
-          memory={memory}
-          title={title.text}
-          exploring={category === "exploration"}
-          active={title.active}
-        />,
-      );
-    }
-
-    bundle = [];
-  }
-
-  for (const step of steps) {
-    if (step.kind === "tool" && step.status !== "error") {
-      const kind = toolBundleCategory(step);
-
-      if (kind !== category) flushBundle();
-      category = kind;
-      bundle.push(step);
-    } else {
-      flushBundle();
-      rows.push(
-        <DirectStepRow
-          key={step.id}
-          step={step}
-          memory={memory}
-          activeThought={step.kind === "thinking" && step === tail}
-        />,
-      );
-    }
-  }
-
-  flushBundle();
-
-  return <>{rows}</>;
-}
-
-/** Keep thread cards in order. Only the running tail shows individual actions by default. */
+/** Keep thread cards in order without swapping the trace renderer when a turn finishes. */
 export function Steps({
   steps,
   memory,
@@ -436,77 +376,86 @@ export function Steps({
   const sessionId = useContext(TranscriptSession);
   const rows: ReactElement[] = [];
   const tail = active ? steps.at(-1) : undefined;
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   let run: Step[] = [];
 
-  function flushRun(live: boolean) {
-    const first = run[0];
+  function choose(key: string, open: boolean) {
+    setChoices((previous) => new Map(previous).set(key, open));
+  }
 
-    if (!first || folded) {
-      run = [];
+  function line(step: Step, dispatch?: ThreadCall) {
+    const key = `step:${step.id}`;
+    const shown = choices.get(key) ?? false;
 
-      return;
-    }
+    return (
+      <StepLine
+        key={step.id}
+        step={step}
+        memory={memory}
+        shown={shown}
+        activeThought={step.kind === "thinking" && step === tail}
+        dispatch={dispatch}
+        onToggle={() => choose(key, !shown)}
+      />
+    );
+  }
 
-    let row: ReactElement;
-
-    // A single step keeps its open output when the model starts its answer.
-    if (run.length === 1)
-      row = (
-        <DirectStepRow
-          key={first.id}
-          step={first}
-          memory={memory}
-          activeThought={live && first.kind === "thinking" && first === tail}
-        />
-      );
-    else if (live) row = <ActiveSteps key={first.id} steps={run} memory={memory} tail={tail} />;
-    else {
-      const { text, failedId } = stepSummary(run);
-
-      row = <StepSummaryBlock key={first.id} steps={run} memory={memory} title={text} failedId={failedId} />;
-    }
-
+  function addTrace(key: string, row: ReactElement) {
     rows.push(
       silent ? (
-        <SilentTrace key={first.id} label={silent}>
+        <SilentTrace key={key} label={silent}>
           {row}
         </SilentTrace>
       ) : (
         row
       ),
     );
+  }
+
+  function flushRun() {
+    const anchor = run[0]?.id;
+    const visible = run.filter((step) => step === tail || !isRedactedThought(step));
+
     run = [];
+
+    if (!anchor || !visible.length || folded) return;
+
+    if (visible.length === 1) {
+      addTrace(anchor, line(visible[0]));
+
+      return;
+    }
+
+    const key = `group:${anchor}`;
+    // When a second step arrives, keep the first step visible if the Owner opened it.
+    const open = choices.get(key) ?? visible.some((step) => choices.get(`step:${step.id}`));
+    const summary = stepSummary(visible, tail?.kind === "thinking" && visible.includes(tail));
+
+    addTrace(
+      key,
+      <StepSummaryBlock key={key} summary={summary} open={open} onToggle={() => choose(key, !open)}>
+        {open ? visible.map((step) => line(step)) : null}
+      </StepSummaryBlock>,
+    );
   }
 
   for (const step of steps) {
     const call = step.kind === "tool" ? threadCall(step) : undefined;
 
     if (!call) {
-      if (step === tail || !isRedactedThought(step)) run.push(step);
+      run.push(step);
       continue;
     }
 
-    flushRun(false);
+    flushRun();
     const child = call.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
 
     if (child) {
       if (child.anchor === step.id) rows.push(<ChildCard key={step.id} child={child} />);
-    } else {
-      const row = <DispatchLine key={step.id} call={call} />;
-
-      rows.push(
-        silent ? (
-          <SilentTrace key={step.id} label={silent}>
-            {row}
-          </SilentTrace>
-        ) : (
-          row
-        ),
-      );
-    }
+    } else if (!folded) addTrace(step.id, line(step, call));
   }
 
-  flushRun(active);
+  flushRun();
 
   // The cards are outside SilentTrace and the folded summaries, so a deliverable always shows.
   for (const step of steps) {
@@ -527,67 +476,33 @@ export function Steps({
 }
 
 function StepSummaryBlock({
-  steps,
-  memory,
-  title,
-  failedId,
-  exploring = false,
-  active = false,
+  summary: { text, failedId, active },
+  open,
+  onToggle,
+  children,
 }: {
-  steps: Step[];
-  memory?: string;
-  title: string;
-  failedId?: string;
-  exploring?: boolean;
-  active?: boolean;
+  summary: ReturnType<typeof stepSummary>;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
 }) {
-  const [choice, setChoice] = useState<boolean>();
-  const [picked, setPicked] = useState<Set<string>>();
-  const open = choice ?? !!failedId;
-
-  function toggleStep(id: string) {
-    setPicked((previous) => {
-      const next = new Set(previous ?? (failedId ? [failedId] : []));
-
-      if (!next.delete(id)) next.add(id);
-
-      return next;
-    });
-  }
-
-  const Icon = failedId ? CircleAlert : exploring ? Search : Check;
-
   return (
     <div className="min-w-0">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setChoice(!open)}
+        onClick={onToggle}
         className={cn(stepRow, stepTone(open), "text-sm")}
       >
-        {active ? (
-          <Spinner />
-        ) : (
-          <Icon aria-hidden className={cn("size-3.5 shrink-0", failedId && "text-red")} />
-        )}
-        <span className="min-w-0 flex-1 truncate font-medium" title={title}>
-          {title}
+        {active ? <Spinner /> : null}
+        {failedId ? <CircleAlert aria-hidden className="size-3.5 shrink-0 text-red" /> : null}
+        {!active && !failedId ? <Check aria-hidden className="size-3.5 shrink-0" /> : null}
+        <span className="min-w-0 flex-1 truncate font-medium" title={text}>
+          {text}
         </span>
         <StepChevron open={open} />
       </button>
-      {open ? (
-        <Trace>
-          {steps.map((step) => (
-            <StepLine
-              key={step.id}
-              step={step}
-              memory={memory}
-              shown={picked?.has(step.id) ?? step.id === failedId}
-              onToggle={() => toggleStep(step.id)}
-            />
-          ))}
-        </Trace>
-      ) : null}
+      {open ? <Trace>{children}</Trace> : null}
     </div>
   );
 }
@@ -853,9 +768,7 @@ function BoundaryItem({ item }: { item: Extract<Item, { kind: "boundary" }> }) {
           className="mx-auto flex max-w-[var(--dex-chat-note-max,560px)] flex-col gap-1 rounded-md bg-red-tint px-3 py-2 text-xs"
         >
           <span className="font-medium text-red">Could not compact the context</span>
-          {item.reason ? (
-            <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.reason}</p>
-          ) : null}
+          {item.reason ? <FailureDetails text={item.reason} /> : null}
         </div>
       );
     case undefined:
@@ -994,14 +907,25 @@ function TranscriptItem({
       if (!item.alert) return <ResultLine item={item} />;
 
       return <SystemMarker>Task alert · {item.title}</SystemMarker>;
-    case "wake":
+    case "wake": {
+      const diagnostic = item.reason && item.status !== "stopped" && item.status !== "exited";
+
       return (
-        <SystemMarker>
-          <span className="font-semibold text-foreground">{item.title}</span>
-          {item.status ? ` · ${item.status.replaceAll("_", " ")}` : null}
-          {item.reason ? `: ${item.reason}` : null}
-        </SystemMarker>
+        <div>
+          <SystemMarker>
+            <span className="font-semibold text-foreground">{item.title}</span>
+            {item.status ? ` · ${item.status.replaceAll("_", " ")}` : null}
+            {item.reason && !diagnostic ? `: ${item.reason}` : null}
+          </SystemMarker>
+          {item.reason && diagnostic ? (
+            <div className="pl-6">
+              <FailureDetails text={item.reason} />
+            </div>
+          ) : null}
+        </div>
       );
+    }
+
     case "task_wake":
       return (
         <SystemMarker>
@@ -1068,7 +992,15 @@ function TranscriptItem({
               {item.aborted ? "Run stopped" : "The bot could not finish"}
             </span>
           </div>
-          <p className="pl-3.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.reason}</p>
+          {item.reason ? (
+            <div className="pl-3.5">
+              {item.aborted ? (
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.reason}</p>
+              ) : (
+                <FailureDetails text={item.reason} />
+              )}
+            </div>
+          ) : null}
           {canRetry ? (
             <div className="pl-3.5">
               <Button size="xs" variant="secondary" onClick={retry}>
@@ -1293,6 +1225,8 @@ function isSilentSystemTrace(trace: ContentBlock[]): boolean {
       for (const s of b.steps) {
         if (s.kind !== "tool") continue;
 
+        if (s.status !== "done") return false;
+
         const name = dexTool(s);
 
         if (name === "notify_user" || name === "ask_user" || isParentReport(s)) {
@@ -1350,8 +1284,13 @@ function SystemSection({
         (part) => part.kind !== "item" || part.item.kind !== "assistant" || !!part.item.text.trim(),
       );
 
+  // A trace that was shown live keeps its disclosure controls mounted when the system turn ends.
+  const [seenStreaming, setSeenStreaming] = useState(streaming);
+
+  if (streaming && !seenStreaming) setSeenStreaming(true);
+
   const silent =
-    !streaming && isSilentSystemTrace(body)
+    !streaming && !seenStreaming && isSilentSystemTrace(body)
       ? marker
         ? "Internal trace (silent)"
         : `${item.title} · internal trace`
@@ -1393,7 +1332,7 @@ export function RetryNotice({ retry }: { retry: Retry }) {
       <span className="truncate text-sm font-medium text-muted-foreground">
         Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s
       </span>
-      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{retry.reason}</p>
+      {retry.reason ? <FailureDetails text={retry.reason} /> : null}
     </div>
   );
 }
