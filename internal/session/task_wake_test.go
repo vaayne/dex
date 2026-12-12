@@ -201,3 +201,56 @@ func assertWakeCounts(t *testing.T, r *nativeTest, want int) {
 		t.Fatalf("unexpected channel messages: %d, %v", replies, err)
 	}
 }
+
+func TestUserScopedFollowUpBacksOffUntilActiveTurnSettles(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "bash")
+	ctx := t.Context()
+	tasks := tasksvc.New(r.conn, nil)
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Queue once", Status: tasksvc.StatusInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := r.q.GetSession(ctx, task.ResponsibleSessionID.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := r.q.GetUnadmittedTaskWake(ctx, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: initial.ID, Status: "done"}); err != nil {
+		t.Fatal(err)
+	}
+
+	started, release := filepath.Join(r.dir, "followup.started"), filepath.Join(r.dir, "followup.release")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	hold := fmt.Sprintf("touch '%s'; while [ ! -f '%s' ]; do sleep 0.05; done; echo first", started, release)
+	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "first-task", hold); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(t, started)
+	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "followup-task", "echo next"); err != nil {
+		t.Fatal(err)
+	}
+	if got := receipt(t, r, "followup-task"); got.Status != "pending" || got.AdmittedAt.Valid {
+		t.Fatalf("busy follow-up must remain durable and unadmitted: %+v", got)
+	}
+	gate := r.service.sessionGate(conv.ID)
+	r.service.coordinationMu.Lock()
+	backingOff := gate.timer != nil
+	r.service.coordinationMu.Unlock()
+	if !backingOff {
+		t.Fatal("busy follow-up left dispatch eligible for immediate retry")
+	}
+
+	runReconciler(t, r)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := awaitReceipt(t, r, "first-task")
+	next := awaitReceipt(t, r, "followup-task")
+	if first.Status != "done" || next.Status != "done" || !strings.Contains(next.Answer.String, "next") || next.AdmittedAt.Int64 < first.SettledAt.Int64 {
+		t.Fatalf("follow-up did not execute after the active turn: first=%+v next=%+v", first, next)
+	}
+}

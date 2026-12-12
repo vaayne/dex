@@ -877,7 +877,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	input := inputForSession(conv, options)
 	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
 	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
-	steerAcp := input.ACP && input.WhenBusy == "steer" && p.Origin == "web" && p.Kind == "message" &&
+	steerAcp := input.ACP && !input.Restricted && input.WhenBusy == "steer" && p.Origin == "web" && p.Kind == "message" &&
 		len(attachments) == 0 && !strings.HasPrefix(p.Content, "/")
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
@@ -942,13 +942,11 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			// Keep the pending wake slot so pointers survive until a model is configured.
 			return err
 		}
-		if taskWake && errors.Is(err, engine.ErrBusy) {
-			// Main is busy; leave the wake pending until settlement signals Main,
-			// without putting the session into retry backoff.
-			return nil
-		}
-		if input.Restricted && p.WhenBusy != "reject" && errors.Is(err, engine.ErrBusy) {
-			return nil // Keep a separate durable receipt for each scoped input.
+		if errors.Is(err, engine.ErrBusy) && (taskWake || input.Restricted && p.WhenBusy != "reject") {
+			// Keep the receipt unadmitted, stop at the head of the queue, and let
+			// the delivery backoff or active settlement wake us. Gate release
+			// alone does not mean the native turn has finished.
+			return err
 		}
 		if !taskWake && p.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.

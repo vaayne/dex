@@ -10,11 +10,11 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func TestUserTaskWaitUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *testing.T) {
+func TestUserEventConditionUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
-	now := time.UnixMilli(2_000_000)
+	now := time.Now()
 	s.now = func() time.Time { return now }
 	row, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: "assignee", Title: "Verify required CI", Status: tasksvc.StatusInProgress,
@@ -45,13 +45,37 @@ func TestUserTaskWaitUsesTrustedCurrentHeadAndRejectsStaleAcceptance(t *testing.
 	observe("initial", "old-head", 100, true)
 	observe("record-only", "untrusted-head", 101, false)
 	c := scopedToolCall(t.Context(), t, conn, row, tasksvc.RoleDelivery, "wait-ci")
-	wait, err := s.Wait(ctx, c, TaskWaitArgs{
-		ID: key, Namespace: ns, ObjectType: object.Type, ObjectKey: object.Key, EventType: condition,
-		Revision: "old-head", Deadline: now.Add(time.Hour).UnixMilli(),
-	})
-	if err != nil || wait.Blocked {
-		t.Fatalf("the existing trusted observation must resolve the exact-head wait: %+v, %v", wait, err)
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conv, source, err := caller(ctx, q, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err = q.GetTask(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := tasksvc.NewLedger(q)
+	row, err = ledger.RegisterWait(ctx, tasksvc.BotForInput(conv, source), tasksvc.OriginTaskWake, row, tasksvc.Wait{
+		Namespace: ns, Type: condition, Object: object, Revision: "old-head", Deadline: now.Add(time.Hour).UnixMilli(),
+	}, now.UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tasksvc.ComputeBlockers(ctx, q, row); err != nil || len(got) != 0 {
+		t.Fatalf("the existing trusted observation must resolve the exact-head condition: %+v, %v", got, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	s.tasks.Notify(ledger)
 	c.Key += "/evidence"
 	e, err := s.Post(ctx, c, TaskPostArgs{ID: key, Content: "Required checks inspected"})
 	if err != nil {

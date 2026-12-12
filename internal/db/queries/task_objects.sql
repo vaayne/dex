@@ -28,7 +28,7 @@ UPDATE task_waits SET resolved_by = @event_id
 WHERE task_id = @task_id AND resolved_by IS NULL AND closed_at IS NULL AND namespace = @namespace
 AND object_type = @object_type AND object_key = @object_key AND event_type = @event_type
 AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id AND stopped = 0)
-AND (deadline_at IS NULL OR @occurred_at <= deadline_at)
+AND (deadline_at IS NULL OR max(CAST(@occurred_at AS INTEGER), CAST(@received_at AS INTEGER)) <= deadline_at)
 AND after_at < @occurred_at AND (task_waits.revision = '' OR task_waits.revision = sqlc.arg(event_revision))
 RETURNING alert;
 
@@ -37,7 +37,7 @@ SELECT * FROM task_waits WHERE task_id = ? ORDER BY id;
 
 -- name: ListUnresolvedTaskWaits :many
 SELECT * FROM task_waits WHERE task_id = ? AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id)
-AND resolved_by IS NULL AND closed_at IS NULL ORDER BY id;
+AND resolved_by IS NULL AND (closed_at IS NULL OR after_at = -generation) ORDER BY id;
 
 -- name: MarkTaskGateEvent :exec
 UPDATE events SET task_gate = 1 WHERE id = @id;
@@ -56,3 +56,21 @@ WHERE task_id = @task_id AND generation = @generation AND namespace = @namespace
 
 -- name: ResetTaskVerification :one
 UPDATE tasks SET acceptance_result = '', checked_revision = '' WHERE id = @id RETURNING *;
+
+-- name: FindEventMonitor :one
+SELECT * FROM task_waits WHERE task_id = @task_id AND generation = @generation AND namespace = @namespace
+AND object_type = @object_type AND object_key = @object_key AND event_type = @event_type AND after_at = -generation
+ORDER BY id DESC LIMIT 1;
+
+-- name: ListEventMonitors :many
+SELECT sqlc.embed(w), CAST(coalesce(e.received_at, 0) AS INTEGER) AS resolved_at
+FROM task_waits w JOIN tasks t ON t.id = w.task_id AND t.generation = w.generation
+LEFT JOIN events e ON e.id = w.resolved_by
+WHERE t.responsible_session_id = @session_id AND w.after_at = -w.generation ORDER BY w.id DESC;
+
+-- name: StopEventMonitor :one
+UPDATE task_waits SET closed_at = coalesce(closed_at, CAST(@at AS INTEGER))
+WHERE task_waits.id = @id AND task_waits.after_at = -task_waits.generation AND resolved_by IS NULL AND EXISTS (
+  SELECT 1 FROM tasks t WHERE t.id = task_waits.task_id AND t.generation = task_waits.generation
+    AND t.responsible_session_id = @session_id AND t.stopped = 0 AND t.status = 'in_progress'
+) RETURNING *;

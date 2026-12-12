@@ -117,11 +117,15 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task, role str
 	for i := range blockers {
 		blockers[i].Question = ""
 	}
+	goal, err := q.GetTaskGoal(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
 	brief := struct {
 		Title, Key, ID, Role, Goal, Criteria, Limits, Result, CheckedRevision string
 		Revision, ReviewSeq                                                   int64
 		Blockers                                                              []Blocker
-	}{title, FormatKey(t.Number), t.ID, role, t.Goal, t.AcceptanceCriteria,
+	}{title, FormatKey(t.Number), t.ID, role, goal, t.AcceptanceCriteria,
 		"Task-local decisions and evidence only. No implied authorization for external effects.",
 		t.AcceptanceResult, t.CheckedRevision, t.Revision, t.ReviewSeq, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {

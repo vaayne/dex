@@ -11,7 +11,7 @@ import (
 )
 
 const activeTaskInput = `-- name: ActiveTaskInput :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.goal, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE s.id = ?1 AND c.id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
     AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND (
@@ -50,7 +50,6 @@ func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -251,7 +250,7 @@ func (q *Queries) ExpiredTaskWaits(ctx context.Context, arg ExpiredTaskWaitsPara
 const fenceTaskScope = `-- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = ?1,
     next_check_at = NULL, attention_reason = ?2, acceptance_result = '', checked_revision = ''
-WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
 `
 
 type FenceTaskScopeParams struct {
@@ -283,7 +282,6 @@ func (q *Queries) FenceTaskScope(ctx context.Context, arg FenceTaskScopeParams) 
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -335,7 +333,7 @@ func (q *Queries) HasTaskEvidence(ctx context.Context, arg HasTaskEvidenceParams
 }
 
 const listDueTasks = `-- name: ListDueTasks :many
-SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id FROM tasks WHERE next_check_at <= ?1 AND stopped = 0 AND status = 'in_progress'
+SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id FROM tasks WHERE next_check_at <= ?1 AND stopped = 0 AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100
 `
 
@@ -368,7 +366,6 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 			&i.ResponsibleSessionID,
 			&i.Generation,
 			&i.Stopped,
-			&i.Goal,
 			&i.AcceptanceCriteria,
 			&i.OwnerGrantRef,
 			&i.LastMilestoneAt,
@@ -503,7 +500,7 @@ func (q *Queries) ScopeTaskSession(ctx context.Context, arg ScopeTaskSessionPara
 const setTaskAcceptance = `-- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = ?1, checked_revision = ?2,
     last_milestone_at = ?3, next_check_at = NULL, attention_reason = ''
-WHERE id = ?4 AND generation = ?5 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+WHERE id = ?4 AND generation = ?5 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
 `
 
 type SetTaskAcceptanceParams struct {
@@ -543,7 +540,6 @@ func (q *Queries) SetTaskAcceptance(ctx context.Context, arg SetTaskAcceptancePa
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -557,13 +553,12 @@ func (q *Queries) SetTaskAcceptance(ctx context.Context, arg SetTaskAcceptancePa
 }
 
 const setTaskBrief = `-- name: SetTaskBrief :one
-UPDATE tasks SET goal = ?1, acceptance_criteria = ?2,
-    owner_grant_ref = ?3, last_milestone_at = ?4
-WHERE id = ?5 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+UPDATE tasks SET acceptance_criteria = ?1,
+    owner_grant_ref = ?2, last_milestone_at = ?3
+WHERE id = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
 `
 
 type SetTaskBriefParams struct {
-	Goal               string `json:"goal"`
 	AcceptanceCriteria string `json:"acceptance_criteria"`
 	OwnerGrantRef      string `json:"owner_grant_ref"`
 	At                 int64  `json:"at"`
@@ -572,7 +567,6 @@ type SetTaskBriefParams struct {
 
 func (q *Queries) SetTaskBrief(ctx context.Context, arg SetTaskBriefParams) (Task, error) {
 	row := q.db.QueryRowContext(ctx, setTaskBrief,
-		arg.Goal,
 		arg.AcceptanceCriteria,
 		arg.OwnerGrantRef,
 		arg.At,
@@ -599,7 +593,6 @@ func (q *Queries) SetTaskBrief(ctx context.Context, arg SetTaskBriefParams) (Tas
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -655,7 +648,7 @@ const setTaskResponsibility = `-- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = ?1, attention_reason = '',
     last_milestone_at = ?2, next_check_at = ?3
 WHERE id = ?4 AND responsible_session_id IS NULL AND stopped = 0 AND status = 'in_progress'
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
 `
 
 type SetTaskResponsibilityParams struct {
@@ -693,7 +686,6 @@ func (q *Queries) SetTaskResponsibility(ctx context.Context, arg SetTaskResponsi
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -761,7 +753,7 @@ func (q *Queries) TaskApprovalForCall(ctx context.Context, key string) (Question
 }
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.goal, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.submission_id = ?1 AND c.scope_task_id = t.id AND c.scope_generation = t.generation
     AND t.stopped = 0 AND t.status = 'in_progress'
@@ -790,7 +782,6 @@ func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, er
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -866,7 +857,7 @@ UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(?1 AS INTEG
     next_check_at = min(CAST(?2 AS INTEGER), coalesce((SELECT min(w.deadline_at) FROM task_waits w
       WHERE w.task_id = tasks.id AND w.generation = tasks.generation AND w.closed_at IS NULL AND w.resolved_by IS NULL),
       CAST(?2 AS INTEGER))), notice_id = ''
-WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, goal, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
 `
 
 type TouchTaskMilestoneParams struct {
@@ -904,7 +895,6 @@ func (q *Queries) TouchTaskMilestone(ctx context.Context, arg TouchTaskMilestone
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,

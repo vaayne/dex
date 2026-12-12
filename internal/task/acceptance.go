@@ -32,11 +32,11 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origi
 	if err != nil || len(a.Evidence) == 0 || len(a.Evidence) > 20 || len(a.CheckedRevision) > 512 {
 		return t, ErrInvalid
 	}
-	blockers, err := ComputeBlockers(ctx, l.q, t)
+	work, err := InspectWork(ctx, l.q, t, actor.sourceID, now)
 	if err != nil {
 		return t, err
 	}
-	if len(blockers) > 0 {
+	if len(work.Blockers) > 0 || work.live() {
 		return t, ErrConflict
 	}
 	if err := validateTarget(ctx, l.q, t, a.CheckedRevision); err != nil {
@@ -50,13 +50,6 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origi
 		if !ok {
 			return t, ErrInvalid
 		}
-	}
-	work, err := InspectWork(ctx, l.q, t, actor.sourceID, now)
-	if err != nil {
-		return t, err
-	}
-	if work.live() {
-		return t, ErrConflict
 	}
 	t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: body, CheckedRevision: a.CheckedRevision})
 	if err != nil {

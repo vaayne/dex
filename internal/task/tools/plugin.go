@@ -60,7 +60,7 @@ func (s *Service) RecordPlugin(ctx context.Context, c engine.TaskContext, action
 			return PluginResult{}, err
 		}
 		for _, l := range links {
-			task, err := linkObject(ctx, q, ledger, actor, origin, now, l.TaskID, l.Link)
+			task, err := linkPluginObject(ctx, q, ledger, actor, origin, now, l.TaskID, l.Link)
 			if err != nil {
 				return PluginResult{}, err
 			}

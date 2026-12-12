@@ -193,6 +193,14 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   await expect(reply.filter({ hasText: prompt }).last()).toContainText(prompt);
 
   await app.open(path);
+  // A streamed reply can appear before recovery settles and records a new Task revision.
+
+  const recovery = screen
+    .getByRole("region", "Timeline", { exact: true })
+    .getByText("The recovery check did not establish a next step. Owner review is needed.", { exact: true });
+
+  await expect(recovery).toHaveCount(1);
+  await expect(recovery).toBeVisible();
   await status.tap();
   await screen.getByRole("button", "In Review", { exact: true }).tap();
   await expect(screen.getByRole("region", "In Review", { exact: true })).toBeVisible();

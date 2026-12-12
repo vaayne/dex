@@ -118,7 +118,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	entry := sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), CreatedAt: now}
 	if p.Note != "" {
-		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, "{}"
+		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, `{"brief":true}`
 	}
 	updated, initial, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
 	if err != nil {
@@ -138,7 +138,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 		grant = "submission:" + actor.sourceID
 	}
 	updated, err = l.q.SetTaskBrief(ctx, sqlc.SetTaskBriefParams{
-		ID: task.ID, Goal: p.Note, AcceptanceCriteria: criteria, OwnerGrantRef: grant, At: now,
+		ID: task.ID, AcceptanceCriteria: criteria, OwnerGrantRef: grant, At: now,
 	})
 	if err != nil {
 		return updated, err

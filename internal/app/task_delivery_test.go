@@ -141,11 +141,10 @@ func TestUserStopsAndResumesOnlyTheCurrentTaskDelivery(t *testing.T) {
 	}
 }
 
-func TestUserCannotUseContinueAutomationOrACPToBypassTaskScope(t *testing.T) {
+func TestUserCannotUseContinueOrAutomationToBypassTaskScope(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "echo")
-	registerAcpProvider(t, d)
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
 		"title": "Keep this delivery scoped", "assigneeBotId": "default", "status": "in_progress",
@@ -165,26 +164,5 @@ func TestUserCannotUseContinueAutomationOrACPToBypassTaskScope(t *testing.T) {
 		if resp.StatusCode < 400 {
 			t.Fatalf("unexpected bypass through %s: %d", tc.path, resp.StatusCode)
 		}
-	}
-	project := t.TempDir()
-	d.must(t, http.MethodPut, sessionPath(chat, "project"), map[string]string{"cwd": project}, nil)
-	cfg := d.request(t, http.MethodPut, sessionPath(chat, "settings"), taskJSON(t, map[string]string{
-		"provider": acpProviderID, "modelId": "default",
-	}), map[string]string{"Content-Type": "application/json"})
-	if cfg.StatusCode < 400 {
-		id := uuid.NewV7().String()
-		msg := d.request(t, http.MethodPost, sessionPath(chat, "messages"), taskJSON(t, map[string]string{
-			"id": id, "text": "This Task must not launch an ACP CLI",
-		}), map[string]string{"Content-Type": "application/json"})
-		if msg.StatusCode == http.StatusAccepted {
-			if state := waitSettled(t, conn, id); !strings.HasPrefix(state, "unanswered/") {
-				t.Fatalf("uncontainable Task execution was not blocked: %s", state)
-			}
-		} else if msg.StatusCode != http.StatusBadRequest && msg.StatusCode != http.StatusForbidden {
-			t.Fatalf("unexpected scope response: %d", msg.StatusCode)
-		}
-	}
-	if got := readAcpInputs(t, project); len(got) != 0 {
-		t.Fatalf("Task caused a prompt on an ACP CLI: %+v", got)
 	}
 }

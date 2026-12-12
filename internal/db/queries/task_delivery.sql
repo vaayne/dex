@@ -1,5 +1,5 @@
 -- name: SetTaskBrief :one
-UPDATE tasks SET goal = @goal, acceptance_criteria = @acceptance_criteria,
+UPDATE tasks SET acceptance_criteria = @acceptance_criteria,
     owner_grant_ref = @owner_grant_ref, last_milestone_at = @at
 WHERE id = @id RETURNING *;
 

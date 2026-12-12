@@ -512,7 +512,6 @@ type Task struct {
 	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
 	Generation           int64          `json:"generation"`
 	Stopped              int64          `json:"stopped"`
-	Goal                 string         `json:"goal"`
 	AcceptanceCriteria   string         `json:"acceptance_criteria"`
 	OwnerGrantRef        string         `json:"owner_grant_ref"`
 	LastMilestoneAt      int64          `json:"last_milestone_at"`

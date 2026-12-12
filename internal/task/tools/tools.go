@@ -45,7 +45,7 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
-	return TaskTools{Wait: s.Wait, List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
+	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
 }
 
 func invalid(format string, args ...any) error {
@@ -168,7 +168,9 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 		if errors.Is(err, tasksvc.ErrForbidden) {
 			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main or a top-level Session; if a reply is running, use Queue instead of Steer", err)
 		}
-		return summary(task), err
+		info := summary(task)
+		info.Goal = strings.TrimSpace(a.Note)
+		return info, err
 	})
 }
 
@@ -262,12 +264,12 @@ func (s *Service) Review(ctx context.Context, c engine.TaskContext, a TaskReview
 }
 
 // linkObject links one external object to a Task under the link authorization and returns the changed Task.
-func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
+func linkPluginObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
 	task, err := readableTask(ctx, q, actor, taskID)
 	if err != nil {
 		return task, err
 	}
-	allowed, err := tasksvc.CanWrite(ctx, q, actor, origin, task, tasksvc.ActionLinkObject)
+	allowed, err := tasksvc.CanLinkPluginObject(ctx, q, actor, origin, task)
 	if err != nil {
 		return task, err
 	}
@@ -297,19 +299,4 @@ func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, ac
 		return task, err
 	}
 	return q.GetTask(ctx, task.ID)
-}
-
-func (s *Service) Wait(ctx context.Context, c engine.TaskContext, a TaskWaitArgs) (TaskInfo, error) {
-	return mutate(ctx, s, c, "wait", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		t, err := readableTask(ctx, q, actor, a.ID)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		t, err = l.RegisterWait(ctx, actor, origin, t, tasksvc.Wait{Namespace: a.Namespace, Type: a.EventType, Revision: a.Revision,
-			Object: tasksvc.Object{Type: a.ObjectType, Key: a.ObjectKey}, Deadline: a.Deadline}, now)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		return taskInfo(ctx, q, t)
-	})
 }

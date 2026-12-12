@@ -336,7 +336,10 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
-	if conv.ScopeRole != "" || p.Kind == "task_wake" || request.Target == nil || p.Status != "pending" || p.StopRequested != 0 {
+	if request.Target == nil {
+		return turn, errAcpNotRun
+	}
+	if err := s.checkAdmission(ctx, id); err != nil {
 		return turn, errAcpNotRun
 	}
 	target := *request.Target

@@ -142,6 +142,18 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 	// boundary admits existing observations without colliding with retained
 	// wait history when the Owner starts a new generation.
 	wait.AfterAt, wait.Alert = -t.Generation, true
+	prior, err := l.q.FindEventMonitor(ctx, sqlc.FindEventMonitorParams{TaskID: t.ID, Generation: t.Generation,
+		Namespace: wait.Namespace, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type})
+	if err == nil {
+		// Repeated calls cannot extend the deadline or replace the gate's trusted head.
+		if prior.Revision != wait.Revision || prior.DeadlineAt.Int64 != wait.Deadline {
+			return t, ErrConflict
+		}
+		return t, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return t, err
+	}
 	if err := addWait(ctx, l.q, t.AssigneeBotID, t.ID, wait); err != nil {
 		return t, err
 	}
@@ -154,7 +166,7 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 		n, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 			EventID: sql.NullString{String: e.ID, Valid: true}, TaskID: t.ID, Namespace: wait.Namespace,
 			ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type,
-			OccurredAt: externalTime(e.OccurredAt), EventRevision: e.Revision,
+			OccurredAt: e.OccurredAt, ReceivedAt: e.ReceivedAt, EventRevision: e.Revision,
 		})
 		if err != nil {
 			return t, err

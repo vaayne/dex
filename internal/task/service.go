@@ -105,6 +105,7 @@ func (s *Service) CreateTask(ctx context.Context, actor Actor, origin Origin, p 
 // Detail holds a Task and its related records from one snapshot.
 type Detail struct {
 	Task                   sqlc.Task
+	Goal                   string
 	Work                   Work
 	NoticeState            string
 	ParentTask             *sqlc.Task
@@ -145,20 +146,20 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	sessions, err := q.ListTaskSessions(ctx, task.ID)
+	sessions, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: false})
 	if err != nil {
 		return Detail{}, err
 	}
-	blockers, err := ComputeBlockers(ctx, q, task)
-	if err != nil {
-		return Detail{}, err
+	out := Detail{Task: task, Entries: entries, Questions: questions, Objects: objects, Waits: waits, Sessions: sessions}
+	if len(entries) > 0 && entries[0].Seq == 1 && entries[0].Kind == KindNote && entries[0].MetaJson == `{"brief":true}` {
+		out.Goal = entries[0].Content
 	}
-	out := Detail{Task: task, Entries: entries, Questions: questions, Objects: objects, Waits: waits, Sessions: sessions, Blockers: blockers}
 	out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli())
 	if err != nil {
 		return Detail{}, err
 	}
 
+	out.Blockers = out.Work.Blockers
 	out.NoticeState, err = noticeState(ctx, q, task)
 	if err != nil {
 		return Detail{}, err

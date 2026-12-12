@@ -170,7 +170,7 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 			t.Fatalf("%s: got %v, want %v", step.name, err, step.want)
 		}
 	}
-	links, err := q.ListTaskSessions(ctx, task.ID)
+	links, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID})
 	if err != nil || len(links) != 3 || links[0].SessionID != 4 || links[0].IsPrimary != 1 {
 		t.Fatalf("links = %+v, %v; want direct child 4 primary of three links", links, err)
 	}
@@ -206,7 +206,7 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 		t.Fatalf("Task numbers = %d, %d; initial entry IDs = %d, %d; want increasing global numbers and IDs", first.Number, second.Number, firstEntry.ID, secondEntry.ID)
 	}
 	if first.NextEntrySeq != 2 || second.NextEntrySeq != 2 || firstEntry.Kind != "note" ||
-		firstEntry.Content != "Task brief" || firstEntry.MetaJson != "{}" || firstEntry.ActorKind != "owner" || firstEntry.Trust != "owner" {
+		firstEntry.Content != "Task brief" || firstEntry.MetaJson != `{"brief":true}` || firstEntry.ActorKind != "owner" || firstEntry.Trust != "owner" {
 		t.Fatalf("initial ledger: Tasks %+v, %+v; entries %+v, %+v", first, second, firstEntry, secondEntry)
 	}
 

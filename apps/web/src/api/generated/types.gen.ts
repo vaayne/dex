@@ -2230,7 +2230,7 @@ export type MonitorCommand = {
 
 export type Monitor = {
     id: string;
-    type: 'reminder' | 'check' | 'process';
+    type: 'reminder' | 'check' | 'process' | 'event';
     state: 'scheduled' | 'fired' | 'cancelled' | 'expired' | 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
     createdAt: number;
     endedAt?: number;

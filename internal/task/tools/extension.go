@@ -11,7 +11,6 @@ import (
 
 // TaskTools record work on Tasks. They never start, steer, or stop a session.
 type TaskTools struct {
-	Wait     func(context.Context, engine.TaskContext, TaskWaitArgs) (TaskInfo, error)
 	List     func(context.Context, engine.TaskContext, TaskListArgs) ([]TaskInfo, error)
 	Read     func(context.Context, engine.TaskContext, TaskReadArgs) (TaskDetail, error)
 	New      func(context.Context, engine.TaskContext, TaskNewArgs) (TaskInfo, error)
@@ -22,16 +21,6 @@ type TaskTools struct {
 	Workload func(context.Context, engine.TaskContext, struct{}) ([]WorkloadItem, error)
 	Review   func(context.Context, engine.TaskContext, TaskReviewArgs) (TaskInfo, error)
 	Dispatch func(context.Context, engine.TaskContext, DispatchArgs) (DispatchResult, error)
-}
-
-type TaskWaitArgs struct {
-	ID         string `json:"id"`
-	Namespace  string `json:"namespace"`
-	ObjectType string `json:"objectType"`
-	ObjectKey  string `json:"objectKey"`
-	EventType  string `json:"eventType"`
-	Revision   string `json:"revision"`
-	Deadline   int64  `json:"deadlineAt"`
 }
 
 type TaskListArgs struct {
@@ -249,11 +238,6 @@ func taskExtension(botID string, acp engine.AcpTools, handlers TaskTools, child 
 				"session":          map[string]any{"type": "string", "minLength": 1, "description": "The ID of a direct child Session. It can belong to another Bot."},
 				"primary":          map[string]any{"type": "boolean", "description": "Make the linked Session primary. Requires session."},
 			}), handlers.Update != nil, handlers.Update).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_wait", "Wait for a trusted Source event on an object already linked to this Task. Set the exact revision, event type and deadline (Unix milliseconds). Use monitor_create for a time reminder or an approved check.",
-			engine.ObjectSchema([]string{"id", "namespace", "objectType", "objectKey", "eventType", "revision", "deadlineAt"}, map[string]any{
-				"id": id, "namespace": str, "objectType": str, "objectKey": str, "eventType": str, "revision": str,
-				"deadlineAt": map[string]any{"type": "integer", "minimum": 1},
-			}), handlers.Wait != nil, handlers.Wait).Native(botID),
 		engine.NewContextJSONTool("task_review", "Review a Task as its Bot Reviewer. For approve, give the current reviewSeq from task_read. For request_changes, give a note.",
 			engine.ObjectSchema([]string{"id", "decision"}, map[string]any{
 				"id": id, "decision": enum("approve", "request_changes"),

@@ -168,6 +168,24 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 	return false, nil
 }
 
+// CanLinkPluginObject preserves linking from a selected Source on a direct, live
+// user turn without authorizing general writes to an unstarted Task.
+func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task) (bool, error) {
+	if allowed, err := CanWrite(ctx, q, actor, origin, task, ActionLinkObject); allowed || err != nil {
+		return allowed, err
+	}
+	if origin != OriginUser || actor.scope == botChild || actor.role != "" || !actor.isAssignee(task) || task.Stopped != 0 ||
+		task.Generation != 1 || task.ResponsibleSessionID.Valid || (task.Status != StatusReady && task.Status != StatusBacklog) {
+		return false, nil
+	}
+	source, err := q.GetSubmission(ctx, actor.sourceID)
+	if err != nil {
+		return false, err
+	}
+	return source.SessionID == actor.sessionID && source.Kind == "message" && source.Producer == "user" &&
+		!source.ParentRequestID.Valid && source.Status == "pending" && source.StopRequested == 0 && source.ChannelRevoked == 0, nil
+}
+
 // AuthorizeSessionLink checks both the Task and the parent of the Session to link.
 // The child can belong to another Bot; its parent still controls the link.
 func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task, sessionID int64) error {

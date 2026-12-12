@@ -39,6 +39,9 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 	path := "/api/tasks/" + task.ID
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, path, nil, &detail)
+	if task.Goal != "Tracked on request" || detail.Task.Goal == nil || *detail.Task.Goal != task.Goal {
+		t.Fatalf("initial Timeline brief lost from Task projections: tool=%q HTTP=%v", task.Goal, detail.Task.Goal)
+	}
 	if detail.Task.Title != "Ship login" || len(detail.Entries) == 0 || detail.Entries[0].ActorKind != "bot" {
 		t.Fatalf("expected the new Task to begin with a bot entry: %+v", detail)
 	}

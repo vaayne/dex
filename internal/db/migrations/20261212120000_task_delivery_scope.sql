@@ -2,7 +2,6 @@
 ALTER TABLE tasks ADD COLUMN responsible_session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN generation INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE tasks ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0 CHECK (stopped IN (0, 1));
-ALTER TABLE tasks ADD COLUMN goal TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN acceptance_criteria TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN owner_grant_ref TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN last_milestone_at INTEGER NOT NULL DEFAULT 0;
@@ -57,7 +56,6 @@ ALTER TABLE tasks DROP COLUMN next_check_at;
 ALTER TABLE tasks DROP COLUMN last_milestone_at;
 ALTER TABLE tasks DROP COLUMN owner_grant_ref;
 ALTER TABLE tasks DROP COLUMN acceptance_criteria;
-ALTER TABLE tasks DROP COLUMN goal;
 ALTER TABLE tasks DROP COLUMN stopped;
 ALTER TABLE tasks DROP COLUMN generation;
 ALTER TABLE tasks DROP COLUMN responsible_session_id;

@@ -457,6 +457,7 @@ func (e MonitorState) Valid() bool {
 // Defines values for MonitorType.
 const (
 	Check    MonitorType = "check"
+	Event    MonitorType = "event"
 	Process  MonitorType = "process"
 	Reminder MonitorType = "reminder"
 )
@@ -465,6 +466,8 @@ const (
 func (e MonitorType) Valid() bool {
 	switch e {
 	case Check:
+		return true
+	case Event:
 		return true
 	case Process:
 		return true

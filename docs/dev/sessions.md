@@ -333,8 +333,10 @@ end. Both entries have the Session ID and the request hash. The last entry has
 the negotiated protocol version, the outcome, and the type and time of the
 last CLI message before Stop or the idle limit. The entries contain no prompts, replies, tool data, or CLI errors.
 
-ACP accepts ordinary messages, Process and Monitor wakes, and child results.
-A restricted Task Session cannot launch ACP.
+ACP accepts ordinary messages, Process and Monitor wakes, child results,
+and scoped Task decisions. Tool search and `call_tool` use the same Task
+binding, approval, and Stop checks as API execution. ACP-native tools keep
+the CLI's configured permissions; this gate only covers Dex tools.
 Dex stages attachments in the Bot workspace on the CLI Runner. The CLI can
 read attachments that Dex sends as paths with its own tools. If that Runner
 is offline before the copy, the message waits and later messages wait behind

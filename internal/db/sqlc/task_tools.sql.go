@@ -46,7 +46,7 @@ func (q *Queries) CreateTaskToolOperation(ctx context.Context, arg CreateTaskToo
 }
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.goal, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.number = ?
 `
 
@@ -73,7 +73,6 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, erro
 		&i.ResponsibleSessionID,
 		&i.Generation,
 		&i.Stopped,
-		&i.Goal,
 		&i.AcceptanceCriteria,
 		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
@@ -216,7 +215,7 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 }
 
 const listBotTasks = `-- name: ListBotTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.goal, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (
   (CAST(?1 AS INTEGER) = 0 AND
     (t.assignee_bot_id = ?2 OR (t.reviewer_kind = 'bot' AND t.reviewer_id = ?2)))
@@ -264,7 +263,6 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 			&i.ResponsibleSessionID,
 			&i.Generation,
 			&i.Stopped,
-			&i.Goal,
 			&i.AcceptanceCriteria,
 			&i.OwnerGrantRef,
 			&i.LastMilestoneAt,
@@ -288,7 +286,7 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 }
 
 const listBotWorkload = `-- name: ListBotWorkload :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.goal, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS id) AS caller
 WHERE t.status NOT IN ('done', 'cancelled')
 AND (t.assignee_bot_id = caller.id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id))
@@ -325,7 +323,6 @@ func (q *Queries) ListBotWorkload(ctx context.Context, botID string) ([]Task, er
 			&i.ResponsibleSessionID,
 			&i.Generation,
 			&i.Stopped,
-			&i.Goal,
 			&i.AcceptanceCriteria,
 			&i.OwnerGrantRef,
 			&i.LastMilestoneAt,
@@ -402,8 +399,14 @@ func (q *Queries) ListTaskSessionExecutions(ctx context.Context, arg ListTaskSes
 const listTaskSessions = `-- name: ListTaskSessions :many
 SELECT c.id AS session_id, s.bot_id AS bot_id, a.name AS bot_name, c.title, s.is_primary, s.started_at AS linked_at, s.state, s.ended_at
 FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = s.bot_id
-WHERE s.task_id = ? ORDER BY s.is_primary DESC, s.started_at, c.id
+WHERE s.task_id = ?1 AND (NOT CAST(?2 AS BOOLEAN) OR s.is_primary = 1)
+ORDER BY s.is_primary DESC, s.started_at, c.id
 `
+
+type ListTaskSessionsParams struct {
+	TaskID      string `json:"task_id"`
+	PrimaryOnly bool   `json:"primary_only"`
+}
 
 type ListTaskSessionsRow struct {
 	SessionID int64         `json:"session_id"`
@@ -416,8 +419,8 @@ type ListTaskSessionsRow struct {
 	EndedAt   sql.NullInt64 `json:"ended_at"`
 }
 
-func (q *Queries) ListTaskSessions(ctx context.Context, taskID string) ([]ListTaskSessionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskSessions, taskID)
+func (q *Queries) ListTaskSessions(ctx context.Context, arg ListTaskSessionsParams) ([]ListTaskSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskSessions, arg.TaskID, arg.PrimaryOnly)
 	if err != nil {
 		return nil, err
 	}

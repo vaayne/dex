@@ -74,7 +74,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 			}
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,
-				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: externalTime(event.OccurredAt), EventRevision: event.Revision,
+				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: event.OccurredAt, ReceivedAt: now, EventRevision: event.Revision,
 			})
 			if err != nil {
 				return EventRouteResult{}, err

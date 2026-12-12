@@ -50,11 +50,10 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 		if !allowed {
 			continue
 		}
-		info, err := taskInfo(ctx, q, task)
+		info, _, err := taskInfoAndBlockers(ctx, q, task, false)
 		if err != nil {
 			return nil, err
 		}
-		info.Sessions = nil
 		out = append(out, info)
 	}
 	return out, tx.Commit()
@@ -82,7 +81,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	info, blockers, err := taskInfoAndBlockers(ctx, q, task)
+	info, blockers, err := taskInfoAndBlockers(ctx, q, task, true)
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -232,16 +231,16 @@ func entryInfo(e sqlc.ListTaskTimelineRow) TaskEntryInfo {
 }
 
 func summary(task sqlc.Task) TaskInfo {
-	return TaskInfo{Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, Goal: task.Goal, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, CheckedRevision: task.CheckedRevision, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
+	return TaskInfo{Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, CheckedRevision: task.CheckedRevision, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
 		AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind, ReviewerID: task.ReviewerID, ReviewSeq: task.ReviewSeq}
 }
 
 func taskInfo(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, error) {
-	info, _, err := taskInfoAndBlockers(ctx, q, task)
+	info, _, err := taskInfoAndBlockers(ctx, q, task, true)
 	return info, err
 }
 
-func taskInfoAndBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, []tasksvc.Blocker, error) {
+func taskInfoAndBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task, includeSessions bool) (TaskInfo, []tasksvc.Blocker, error) {
 	info := summary(task)
 	work, err := tasksvc.InspectWork(ctx, q, task, "", time.Now().UnixMilli())
 	if err != nil {
@@ -254,21 +253,23 @@ func taskInfoAndBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (
 		return info, nil, err
 	}
 	info.Title = title
-	sessions, err := q.ListTaskSessions(ctx, task.ID)
+	info.Goal, err = q.GetTaskGoal(ctx, task.ID)
 	if err != nil {
 		return info, nil, err
 	}
-	blockers, err := tasksvc.ComputeBlockers(ctx, q, task)
+	info.Blocked = len(work.Blockers) > 0
+	sessions, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: !includeSessions})
 	if err != nil {
 		return info, nil, err
 	}
-	info.Blocked = len(blockers) > 0
 	for _, s := range sessions {
 		link := TaskSession{ID: strconv.FormatInt(s.SessionID, 10), Title: s.Title, BotID: s.BotID, BotName: s.BotName, IsPrimary: s.IsPrimary == 1, LinkedAt: s.LinkedAt}
-		info.Sessions = append(info.Sessions, link)
+		if includeSessions {
+			info.Sessions = append(info.Sessions, link)
+		}
 		if link.IsPrimary {
 			info.Session = new(link)
 		}
 	}
-	return info, blockers, nil
+	return info, work.Blockers, nil
 }

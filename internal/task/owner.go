@@ -16,6 +16,7 @@ var ErrRevision = errors.New("task changed since you opened it")
 // Summary contains the projection used in Board cards and mutation responses.
 type Summary struct {
 	Task           sqlc.Task
+	Goal           string
 	BlockerCount   int
 	Work           Work
 	NoticeState    string
@@ -78,9 +79,13 @@ func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summ
 	if err != nil {
 		return Summary{}, err
 	}
-	sessions, err := q.ListTaskSessions(ctx, task.ID)
+	sessions, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: true})
 	out := NewSummary(task, len(work.Blockers), sessions)
 	out.Work = work
+	if err != nil {
+		return out, err
+	}
+	out.Goal, err = q.GetTaskGoal(ctx, task.ID)
 	if err != nil {
 		return out, err
 	}

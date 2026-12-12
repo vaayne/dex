@@ -55,7 +55,9 @@ cannot consume them. Raw Continue, unscoped Fork, and Automation targeting
 cannot reuse a reserved Task Session.
 
 Scoped work defaults to Task-local tools, evidence, and constrained
-delegation. It cannot start an ACP CLI. A command inside `monitor_create`
+delegation. API models and ACP CLIs use the same Task binding and Dex tool
+gate. The CLI keeps its configured permissions. Dex tool approval does not
+control CLI-native shell, files, or MCP tools. A command inside `monitor_create`
 requires the Owner's exact approval, including complete arguments and the
 Session's effective project and Runner. The work registration transaction
 checks the approval against the current scope and uses it once. Do not
@@ -66,11 +68,13 @@ Process exit is not proof of delivery or authorization for another command.
 
 ## Waits, recovery, and notifications
 
-Use `monitor_create` for a bounded reminder or an approved check. Use
-`task_wait` for a trusted Source event on a linked object, with a condition,
-revision, and deadline. An existing matching observation can satisfy a wait.
-Source text remains in the Timeline; it is not an instruction. A stalled,
-failed, or expired condition does not prove success. A scoped terminal
+Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
+approved checks and Processes, or trusted Source event conditions. An event
+Monitor belongs to the responsible Session. It requires a linked Source
+object, event type, revision, and deadline. An existing matching observation
+can satisfy the condition. Source text remains in the Timeline; it is not
+an instruction. Stopping or expiring a Monitor does not satisfy a required
+condition. A scoped terminal
 Process or Monitor routes a decision instead of granting write access to a
 raw callback. An active Process waiter sees its result in that turn.
 
@@ -93,8 +97,9 @@ and channel revocation checks; transport retries do not retry work.
 `tasks` stores the projection and the responsible Session reference.
 `task_inputs` binds submissions to the Task generation. `task_sessions`
 records linked history, not authority. The append-only `task_entries` Timeline
-records provenance and evidence. Dependencies link siblings. The existing
-`task_waits` and Source event tables store external conditions. The native
+records provenance and evidence. The initial brief in the Timeline supplies
+the Task goal. Dependencies link siblings. Event Monitors use the existing
+`task_waits` and Source event tables; they do not add a polling loop. The native
 store owns admission and results. See [Architecture](architecture.md).
 
 `/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits and

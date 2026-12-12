@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -39,7 +40,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if err != nil {
 		return nil, taskError(err)
 	}
-	summary := tasksvc.Summary{Task: row}
+	summary := tasksvc.Summary{Task: row, Goal: strings.TrimSpace(deref(b.Note))}
 	if row.ResponsibleSessionID.Valid {
 		summary.Work.Queued = 1
 	}
@@ -52,6 +53,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		return nil, err
 	}
 	summary := tasksvc.NewSummary(detail.Task, len(detail.Blockers), detail.Sessions)
+	summary.Goal = detail.Goal
 	summary.Work = detail.Work
 	summary.NoticeState = detail.NoticeState
 	out := api.GetTask200JSONResponse{
@@ -210,7 +212,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)
 	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
 	out.LastMilestoneAt = nonzero(t.LastMilestoneAt)
-	out.Goal, out.AcceptanceCriteria = new(t.Goal), new(t.AcceptanceCriteria)
+	out.Goal, out.AcceptanceCriteria = new(row.Goal), new(t.AcceptanceCriteria)
 	out.Stopped, out.AttentionReason = new(t.Stopped != 0), new(t.AttentionReason)
 	out.CheckedRevision, out.AcceptanceResult = new(t.CheckedRevision), new(t.AcceptanceResult)
 

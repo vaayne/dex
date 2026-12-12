@@ -5994,7 +5994,7 @@ components:
       required: [id, type, state, createdAt]
       properties:
         id: { type: string }
-        type: { type: string, enum: [reminder, check, process] }
+        type: { type: string, enum: [reminder, check, process, event] }
         state:
           type: string
           enum: [

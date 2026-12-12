@@ -251,6 +251,9 @@ func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id 
 	if err != nil {
 		return MonitorInfo{}, err
 	}
+	if key, ok := strings.CutPrefix(id, "event-"); ok {
+		return s.stopEventMonitor(ctx, conv.BotID, conv.ID, key, &r)
+	}
 	return s.StopMonitor(ctx, conv.BotID, conv.ID, id)
 }
 
@@ -286,6 +289,18 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 	}
 	for _, row := range rows {
 		m := monitorInfo(row)
+		if m.State == "scheduled" {
+			active = append(active, m)
+		} else {
+			ended = append(ended, m)
+		}
+	}
+	events, err := s.q.ListEventMonitors(ctx, sql.NullInt64{Int64: sessionID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range events {
+		m := eventMonitorInfo(row.TaskWait, row.ResolvedAt, s.now().UnixMilli())
 		if m.State == "scheduled" {
 			active = append(active, m)
 		} else {
@@ -333,6 +348,9 @@ func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID in
 
 // StopMonitor dispatches an authorized Session's opaque Monitor ID to its owner.
 func (s *Service) StopMonitor(ctx context.Context, botID string, sessionID int64, id string) (MonitorInfo, error) {
+	if key, ok := strings.CutPrefix(id, "event-"); ok {
+		return s.stopEventMonitor(ctx, botID, sessionID, key, nil)
+	}
 	if key, ok := strings.CutPrefix(id, "schedule-"); ok {
 		return s.cancelMonitor(ctx, botID, sessionID, key)
 	}

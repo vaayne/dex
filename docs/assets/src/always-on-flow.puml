@@ -20,12 +20,13 @@ top to bottom direction
 rectangle "User inputs\nWeb / Telegram / Feishu / Lark / WeChat" as user_in
 rectangle "Internal producers\nDirect-parent results, Process facts and scoped Task decisions" as sys_in
 rectangle "Automation scheduler" as auto
-database "monitors\nPrompt or script; bounded runs and lifetime" as monitors
+database "Scheduled Monitors\nPrompt or script; bounded runs and lifetime" as monitors
+rectangle "Trusted Source observations\nLinked object, revision, deadline" as events
 rectangle "Scheduler\nCheck target and claim due work" as sched
 
 database "Inbox intake (submissions)\nDurable receipts and deduplication" as queue
 
-package "Native PiG session run (one receipt for scoped Task turns)" as run {
+package "API or ACP Session run (one receipt for scoped Task turns)" as run {
   rectangle "User Turn\nAt least one user input in the answer\nLast user input selects the route" as user_turn
   rectangle "System Turn\nNo user input in the batch\nNo automatic channel reply" as sys_turn
 }
@@ -37,6 +38,7 @@ rectangle "Channel senders\nConfirm or retry one message" as dispatch
 monitors --> sched : Due check
 sched --> queue : Monitor wake
 auto --> queue : Automation prompt
+events --> queue : Scoped decision when condition matches
 queue --> sys_turn : System inputs only
 user_in --> queue : message
 sys_in --> queue : session_result / wake / task_wake

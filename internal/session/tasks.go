@@ -199,7 +199,7 @@ func checkTaskEffectArgs(tool string, args map[string]any) (string, string, erro
 			return "", "", tasksvc.ErrForbidden
 		}
 		return taskEffect(a.Command, ProcessStartArgs{Command: a.Command, Wake: a.Wake, Timeout: a.Timeout, Label: a.Label})
-	case "reminder":
+	case "event", "reminder":
 		if a.Command != "" {
 			return "", "", tasksvc.ErrForbidden
 		}
@@ -244,7 +244,7 @@ func (s *Service) CheckTaskTool(ctx context.Context, call engine.GateCall) (*Tas
 			if conv.ScopeRole == tasksvc.RoleDelivery || conv.ScopeRole == tasksvc.RoleWorker {
 				return nil, "", nil
 			}
-		case "task_update", "task_split", "task_wait":
+		case "task_update", "task_split", "monitor_stop":
 			if conv.ScopeRole == tasksvc.RoleDelivery {
 				return nil, "", nil
 			}
