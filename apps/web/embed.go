@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -37,9 +36,6 @@ func BotAvatar(id, name string) []byte {
 	return data
 }
 
-// SPAIndexHeader identifies the embedded index to the native local bridge.
-const SPAIndexHeader = "X-Dex-Spa-Index"
-
 // Handler serves build assets and the index page for client routes.
 func Handler() http.Handler {
 	assets, err := fs.Sub(files, "dist")
@@ -58,13 +54,6 @@ func Handler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set(SPAIndexHeader, "1")
-		w.Header().Add("Vary", "User-Agent")
-		frame := "'none'"
-		if slices.Contains(strings.Fields(r.UserAgent()), "DexHtmlPreview/2") {
-			frame = "dex-artifact:"
-		}
-		w.Header().Set("Content-Security-Policy", "frame-src "+frame+"; object-src 'none'; frame-ancestors 'none'")
 		_, _ = w.Write(page)
 	})
 }

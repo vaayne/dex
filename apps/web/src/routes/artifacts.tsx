@@ -43,6 +43,7 @@ import { ArtifactDownload, HtmlArtifactFrame } from "../components/artifact-prev
 import { Confirm } from "../components/confirm";
 import { Modal } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
+import { Select } from "../components/form";
 import { Empty, MainPane } from "../components/page";
 import { GenUIView } from "../components/bot/genui-view";
 import { Markdown } from "../components/bot/transcript";
@@ -62,6 +63,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 const typeFilters = ["All", "HTML", "Markdown", "Images", "Code", "Files"] as const;
 
 type TypeFilter = (typeof typeFilters)[number];
+
+type ArtifactTarget = Pick<Artifact, "id" | "name">;
 
 function fileType(fileName: string): Exclude<TypeFilter, "All"> {
   if (artifactHtmlPattern.test(fileName)) return "HTML";
@@ -86,28 +89,6 @@ function subscribeWidth(change: () => void) {
   media.addEventListener("change", change);
 
   return () => media.removeEventListener("change", change);
-}
-
-function FilterChip({
-  selected,
-  children,
-  onClick,
-}: {
-  selected: boolean;
-  children: ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      size="xs"
-      variant={selected ? "secondary" : "ghost"}
-      aria-pressed={selected}
-      onClick={onClick}
-      className="h-11 min-w-11 rounded-full px-2 text-xs sm:h-6 sm:min-w-0"
-    >
-      {children}
-    </Button>
-  );
 }
 
 function SourceLink({
@@ -166,9 +147,9 @@ export function ArtifactsPage({
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("All");
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<ArtifactTarget>();
   const [name, setName] = useState("");
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<ArtifactTarget>();
   const list = useQuery({ ...listArtifactsOptions({ query: {} }), staleTime: 0 });
   const botsQuery = useQuery(listBotsOptions());
   const bots = botsQuery.data?.bots ?? [];
@@ -228,7 +209,7 @@ export function ArtifactsPage({
     mutationFn: ({ id, to }: { id: string; to: string }) =>
       renameArtifact({ path: { artifactId: id }, body: { name: to }, throwOnError: true }),
     onSuccess: async () => {
-      setEditing(false);
+      setEditing(undefined);
       await refresh();
     },
     onError: () => void refresh(),
@@ -237,7 +218,7 @@ export function ArtifactsPage({
   const remove = useMutation({
     mutationFn: (id: string) => deleteArtifact({ path: { artifactId: id }, throwOnError: true }),
     onSuccess: async () => {
-      setConfirm(false);
+      setConfirm(undefined);
       onSelectArtifact(undefined);
       await refresh();
     },
@@ -307,7 +288,7 @@ export function ArtifactsPage({
   const leading = active ? (
     <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1.5">
       {listControl}
-      <h1 id="page-title" title={active.name} className="min-w-0 truncate text-sm font-medium">
+      <h1 id="page-title" title={active.name} className="min-w-0 truncate text-sm font-semibold">
         {active.name}
       </h1>
       {current ? (
@@ -369,7 +350,7 @@ export function ArtifactsPage({
         <SourceLink
           bot={current.botId}
           session={current.sessionId}
-          className="hidden shrink-0 rounded-md bg-secondary px-2 py-1 text-xs text-muted-foreground hover:underline xl:block"
+          className="hidden shrink-0 text-xs text-muted-foreground hover:underline xl:block"
         >
           {current.sessionId ? `#${current.sessionId} ↗` : "Main ↗"}
         </SourceLink>
@@ -426,7 +407,7 @@ export function ArtifactsPage({
           onClick={() => {
             rename.reset();
             setName(active.name);
-            setEditing(true);
+            setEditing({ id: active.id, name: active.name });
           }}
         >
           <Pencil aria-hidden />
@@ -436,7 +417,7 @@ export function ArtifactsPage({
           variant="destructive"
           onClick={() => {
             remove.reset();
-            setConfirm(true);
+            setConfirm({ id: active.id, name: active.name });
           }}
         >
           <Trash2 aria-hidden />
@@ -479,52 +460,65 @@ export function ArtifactsPage({
             aria-label="Artifact files"
             className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar/30 sm:w-64 sm:flex-none sm:border-r sm:border-border lg:w-72"
           >
-            <div className="space-y-2 border-b border-border p-2.5">
+            <div className="space-y-2 border-b border-border p-3">
               <Input
                 type="search"
                 aria-label="Search artifacts"
                 placeholder="Search artifacts…"
+                className="h-11 sm:h-8"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
-              {bots.length > 1 || botFilter ? (
-                <div role="group" aria-label="Filter by bot" className="flex flex-wrap gap-1">
-                  <FilterChip selected={!botFilter} onClick={() => onBotFilterChange(undefined)}>
-                    All bots <span className="tabular-nums">{byType.length}</span>
-                  </FilterChip>
-                  {bots.map((bot) => (
-                    <FilterChip
-                      key={bot.id}
-                      selected={botFilter === bot.id}
-                      onClick={() => onBotFilterChange(bot.id)}
-                    >
-                      {bot.name}{" "}
-                      <span className="tabular-nums">
-                        {byType.filter((item) => item.botId === bot.id).length}
-                      </span>
-                    </FilterChip>
+              <div className="flex gap-2">
+                {bots.length > 1 || botFilter ? (
+                  <Select
+                    aria-label="Filter by bot"
+                    className="h-11 min-w-0 flex-1 truncate text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+                    value={botFilter ?? ""}
+                    onChange={(event) => onBotFilterChange(event.currentTarget.value || undefined)}
+                  >
+                    <option value="">All bots ({byType.length})</option>
+                    {bots.map((bot) => (
+                      <option key={bot.id} value={bot.id}>
+                        {bot.name} ({byType.filter((item) => item.botId === bot.id).length})
+                      </option>
+                    ))}
+                  </Select>
+                ) : null}
+                <Select
+                  aria-label="Filter by type"
+                  className="h-11 min-w-0 flex-1 text-xs focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+                  value={typeFilter}
+                  onChange={(event) => {
+                    const type = typeFilters.find((entry) => entry === event.currentTarget.value);
+
+                    if (type) setTypeFilter(type);
+                  }}
+                >
+                  {typeFilters.map((type) => (
+                    <option key={type} value={type}>
+                      {type === "All" ? "All types" : type}
+                    </option>
                   ))}
-                </div>
-              ) : null}
-              <div role="group" aria-label="Filter by type" className="flex flex-wrap gap-1">
-                {typeFilters.map((type) => (
-                  <FilterChip key={type} selected={type === typeFilter} onClick={() => setTypeFilter(type)}>
-                    {type}
-                  </FilterChip>
-                ))}
+                </Select>
               </div>
               <div className="flex min-h-6 items-center justify-between text-xs text-muted-foreground">
                 <span className="font-mono tabular-nums">
                   {artifacts.length} {artifacts.length === 1 ? "artifact" : "artifacts"}
                 </span>
                 {term || botFilter || typeFilter !== "All" ? (
-                  <Button size="xs" variant="ghost" onClick={reset}>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="h-11 min-w-11 sm:h-6 sm:min-w-0"
+                    onClick={reset}
+                  >
                     Reset
                   </Button>
                 ) : null}
               </div>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+            <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-2">
               {list.isPending ? (
                 <Loading />
               ) : list.isError ? (
@@ -541,8 +535,8 @@ export function ArtifactsPage({
                     aria-current={active?.id === item.id ? "true" : undefined}
                     onClick={() => selectItem(item.id)}
                     className={cn(
-                      "flex min-h-12 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-accent",
-                      active?.id === item.id && "bg-secondary",
+                      "flex min-h-12 w-full shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors",
+                      active?.id === item.id ? "bg-secondary" : "hover:bg-accent/70 active:bg-accent",
                     )}
                   >
                     <ArtifactIcon name={item.fileName} className="size-4 shrink-0 text-muted-foreground" />
@@ -623,15 +617,15 @@ export function ArtifactsPage({
           </section>
         ) : null}
       </div>
-      {active && editing ? (
+      {editing ? (
         <Modal
           title="Rename artifact"
-          description="Change the name of this artifact. Earlier links still open the same file."
+          description={`Change the name of “${editing.name}”. Earlier links still open the same file.`}
           pending={rename.isPending}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditing(undefined)}
           footer={
             <>
-              <Button variant="secondary" disabled={rename.isPending} onClick={() => setEditing(false)}>
+              <Button variant="secondary" disabled={rename.isPending} onClick={() => setEditing(undefined)}>
                 Cancel
               </Button>
               <Button type="submit" form="rename-artifact" disabled={rename.isPending || !name.trim()}>
@@ -645,7 +639,7 @@ export function ArtifactsPage({
             className="flex flex-col gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              rename.mutate({ id: active.id, to: name });
+              rename.mutate({ id: editing.id, to: name });
             }}
           >
             <Label htmlFor="artifact-name">Name</Label>
@@ -663,15 +657,15 @@ export function ArtifactsPage({
         </Modal>
       ) : null}
 
-      {active && confirm ? (
+      {confirm ? (
         <Confirm
           title="Delete artifact?"
-          description={`Delete “${active.name}” with all its versions? This action cannot be undone.`}
+          description={`Delete “${confirm.name}” with all its versions? This action cannot be undone.`}
           confirmLabel="Delete artifact"
           pending={remove.isPending}
           error={remove.error}
-          onCancel={() => setConfirm(false)}
-          onConfirm={() => remove.mutate(active.id)}
+          onCancel={() => setConfirm(undefined)}
+          onConfirm={() => remove.mutate(confirm.id)}
         />
       ) : null}
     </MainPane>

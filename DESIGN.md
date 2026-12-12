@@ -117,13 +117,6 @@ sets the order of the shell and workspace changes.
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Anchor Settings and
   workspace switching in one compact footer row. Sidebar, rail, and drawer show
   Bot avatars, names, and status dots. They do not list Session rows.
-- **Artifacts.** The global `/artifacts` directory uses a collapsible list and
-  a full-width preview stage on desktop. Below 640px, use list-to-detail
-  navigation and 44px primary touch targets. The Chat folder lists only the
-  current Session's Artifacts. Supported HTML previews run inline scripts
-  on open. Keep Source, Download, and an information control nearby. Explain
-  that the sandbox blocks ordinary HTTP requests but cannot prevent all network
-  traffic. iOS 17.0–18.3 shows Source and Save only.
 - **Activity.** Put the pulse icon at the far right of each signed-in header.
   Do not change the icon or show a text label. A number counts Owner waits, or a
   dot shows the most urgent remaining state. Show a popover on Desktop and Pad,
@@ -147,14 +140,15 @@ sets the order of the shell and workspace changes.
   primary touch target at least 44px wide and 44px high. Center Jump to latest
   on the transcript reading column above the composer. Use the same Web
   transcript and composer in the browser and the canvas.
-- **Artifacts.** Put the global directory between Board and Integrations. Use
-  a collapsible list beside the preview at 640px and above. Below 640px, open
-  the detail from the list and provide a Back control. Use one detail toolbar
-  and an edge-to-edge HTML stage. Keep file search, Bot and type filters, and
-  counts in the list. Show HTML as raw Source in Chat, the directory, and the
-  standalone Web viewer. Do not run HTML until its network boundary is safe.
-  Larger HTML files can open as Source in fullscreen without loading into Chat
-  first. Keep toolbar actions available in the overflow on phones.
+- **Artifacts.** Put the global `/artifacts` directory between Board and
+  Integrations. Use a collapsible list beside the preview on desktop and
+  list-to-detail navigation with a Back control on phones. Keep standard
+  Dex controls for file search, Bot and type filters, and Version selection.
+  Primary phone actions use 44px touch targets. The Chat folder lists only
+  the current Session's Artifacts. Keep the preview stage clean: use the
+  information popover to explain script execution and the platform's
+  isolation limits. Keep Source available without running scripts. See
+  [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
   `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,
   macOS, iOS, iPadOS, and Android), open Settings directly at General with

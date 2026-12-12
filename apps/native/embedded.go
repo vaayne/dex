@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json/v2"
 	"time"
 
@@ -37,8 +36,6 @@ func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
 
 func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, initial string) core.Node {
 	confirmedPath, pendingPath := "", initial
-	var confirmedHref string
-	previewRoute := core.NewSignal(cx, "")
 	ready := core.NewSignal(cx, false)
 	warning := core.NewSignal(cx, false)
 	controller := new(webview.HostController)
@@ -50,32 +47,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		s.chatSessionName.Set("")
 		s.chatSessionMain.Set(nil)
 	}
-	setPreviewRoute := func(href string) {
-		if href == previewRoute.GetUntracked() {
-			return
-		}
-		// The Apple view receives this property before the queued Web event,
-		// so a changed route revokes previous permits before React can rearm.
-		previewRoute.Set(href)
-		var detail any
-		if href != "" {
-			detail = href
-		}
-		controller.Send("dex-native-artifact-preview-route", detail)
-	}
-	syncPreviewRoute := func(r nativeRoute) {
-		if ready.GetUntracked() && !warning.GetUntracked() && pendingPath == "" && r.path() == confirmedPath && (r.kind == routeChat || r.isArtifacts()) {
-			setPreviewRoute(confirmedHref)
-		} else {
-			setPreviewRoute("")
-		}
-	}
 	navigate := func(r nativeRoute) {
 		path := r.path()
 		if !r.isWeb() || path == "" || path == pendingPath || pendingPath == "" && path == confirmedPath {
 			return
 		}
-		setPreviewRoute("")
 		pendingPath = path
 		clearSessionTitle()
 		controller.Send("dex-native-navigate", path)
@@ -87,8 +63,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		}
 		warning.Set(false)
 		ready.Set(false)
-		confirmedPath, confirmedHref, pendingPath = "", "", ""
-		setPreviewRoute("")
+		confirmedPath, pendingPath = "", ""
 		clearSessionTitle()
 		s.webOverlayOpen.Set(false)
 		s.artifactViewer.close()
@@ -127,7 +102,6 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			if !msg.Embedded {
 				if s.client.local == nil {
 					warning.Set(true)
-					setPreviewRoute("")
 				}
 				return
 			}
@@ -144,25 +118,21 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			}
 			r, ok := parseNativeRoute(msg.Route)
 			if !ok || !r.isWeb() {
-				confirmedPath, confirmedHref = "", ""
-				setPreviewRoute("")
+				confirmedPath = ""
 				return
 			}
 			// The parsed path canonicalizes legacy Artifacts links and query order,
 			// just as native destinations are canonical before being sent to Web.
-			confirmedPath, confirmedHref = r.path(), msg.Route
+			confirmedPath = r.path()
 			current := active()
 			if pendingPath != "" {
 				if confirmedPath == pendingPath {
 					pendingPath = ""
 				}
 			} else if current.isWeb() && current.path() != confirmedPath {
-				setPreviewRoute("")
 				clearSessionTitle()
 				s.syncWebRoute(r)
-				current = r
 			}
-			syncPreviewRoute(current)
 		case "embeddedTitle":
 			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() {
 				s.chatSessionName.Set(msg.Title)
@@ -177,7 +147,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.saveArtifact(msg.BotID, msg.ArtifactID, msg.Version, msg.Name)
 			}
 		case "previewArtifact":
-			if preview := previewRoute.GetUntracked(); preview != "" && preview == confirmedHref && active().path() == confirmedPath {
+			if ready.GetUntracked() && pendingPath == "" && active().isWeb() && confirmedPath == active().path() {
 				s.previewArtifact(msg.ArtifactID, msg.Version)
 			}
 		case "openNativeRoute":
@@ -208,13 +178,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		}
 	}
 	client := s.client
-	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token, Embedded: true,
-		ArtifactPreviewRoute: previewRoute.Get,
-		DownloadArtifact: func(ctx context.Context, artifactID string, version int, maxBytes int64) ([]byte, string, error) {
-			data, contentType, _, err := client.DownloadArtifactLimited(ctx, "", artifactID, version, "", maxBytes)
-			return data, contentType, err
-		},
-	}
+	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token, Embedded: true}
 	web := webview.View(cx, config, client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
 	h.onContext = controller.SetReady
@@ -237,8 +201,8 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		r := active()
 		if ready.Get() {
 			navigate(r)
+			controller.Send("dex-native-canvas-visible", r.isWeb())
 		}
-		syncPreviewRoute(r)
 	})
 	cx.Effect(func() {
 		appearance := s.appearance.Get()

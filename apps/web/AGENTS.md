@@ -28,8 +28,7 @@ Run `mise run check:web` for types, lint, format, and Web tests.
 - `/artifacts` lists published files across Bots. `artifact`, `version`, `bot`, and
   `session` link to a selection; a source Session selects its latest matching
   Version when no Version is explicit. `/b/$botId/artifacts` redirects here
-  with its query string. `/artifacts/preview/$artifactId/$version` is the
-  standalone Web viewer, not a link to the raw bytes.
+  with its query string. Open in new tab links to the pinned Version URL.
 - `/integrations` opens the MCP servers directory by default. `section`
   selects `skills` or `mcp`. `add=skill` selects Skills and focuses search.
   `add=mcp` selects MCP servers and opens the Add MCP server dialog. A change
@@ -162,24 +161,20 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 
 ### Artifact preview
 
-Chat uses the fixed Version metadata, not the Artifact display name, before
-it requests HTML. The inline cap is 512 KiB. Fullscreen, the directory, and the
-standalone viewer use 5 MiB. Hidden Main, Board cards, and a hidden Native
-canvas do not load HTML. The Chat folder popover lists only files from the
-current Session.
+Chat uses fixed Version metadata before previewing HTML, with a 512 KiB cap.
+Do not mount previews in hidden Main, its ThreadPanel, or Board cards. The
+Chat folder popover lists only files from the current Session.
 
-Visible Web previews run inline scripts immediately in an opaque sandbox.
-The parent frame policy and the resource CSP block navigation and ordinary HTTP
-resources, fetch, XHR, and WebSocket requests. They are not a complete network
-boundary: WebRTC can still send UDP. State this in the information popover.
-Never link to the raw HTML response as a preview action. On Native, use only
-the advertised preview capabilities. When the host advertises route visibility,
-mount the preview only for its currently acknowledged route. iOS 17.0–18.3
-offers Source and Save.
+Web renders the fixed Version URL in an opaque `sandbox="allow-scripts"`
+iframe. The response keeps the baseline CSP and `nosniff` headers. The Web
+new-tab action opens that URL. Neither action promises offline operation.
+Native uses only the advertised capability: a sandboxed Apple data frame,
+a separate native viewer, or Source and Save on iOS 17.0–18.3. Keep the
+information popover accurate for the current host.
 
-Source requires `200 OK` and `text/html`. It enforces the cap while it reads
-and renders the UTF-8 text without parsing it as HTML. Download or Save
-preserves the original bytes. See the [Artifact contract](../../docs/dev/files.md).
+Source and Apple data frames use bounded reads (512 KiB in Chat, 5 MiB in
+larger previews). Source shows the original text, not parsed HTML.
+See the [Artifact contract](../../docs/dev/files.md#artifacts-and-file-delivery).
 
 ## Components and theme
 

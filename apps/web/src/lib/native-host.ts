@@ -29,7 +29,6 @@ type HostMessage =
     }
   | { op: "haptic"; name: Haptic }
   | { op: "revealArtifact" | "quickLookArtifact" | "previewArtifact"; artifactId: string; version: number }
-  | { op: "armArtifactPreview" | "disarmArtifactPreview"; url: string; instance: string }
   | { op: "saveArtifact"; artifactId: string; version: number }
   | { op: "saveArtifact"; botId: string; name: string };
 
@@ -152,18 +151,13 @@ export function supportsNativeHtmlPreview(userAgent?: string): boolean {
 
   return (
     (platform === "macos" || platform === "ios") &&
-    needsNativeArtifactPreviewRoute(userAgent) &&
-    agentTokens(userAgent).includes("DexHtmlPreview/2")
+    isEmbeddedNativeWeb(userAgent) &&
+    agentTokens(userAgent).includes("DexHtmlPreview/1")
   );
 }
 
 export function supportsNativeArtifactViewer(userAgent?: string): boolean {
-  return needsNativeArtifactPreviewRoute(userAgent) && agentTokens(userAgent).includes("DexArtifactViewer/1");
-}
-
-/** New embedded hosts authorize the exact foreground canvas route before any HTML reads. */
-export function needsNativeArtifactPreviewRoute(userAgent?: string): boolean {
-  return isEmbeddedNativeWeb(userAgent) && agentTokens(userAgent).includes("DexArtifactPreviewRoute/1");
+  return isEmbeddedNativeWeb(userAgent) && agentTokens(userAgent).includes("DexArtifactViewer/1");
 }
 
 export const ArtifactPreviewVisibility = createContext(true);
@@ -441,7 +435,7 @@ export function listenToEmbeddedShell(
     onShare?: (share: NativeShare) => void;
     onBack?: () => void;
     onReady?: () => void;
-    onArtifactPreviewRoute?: (route: string | null) => void;
+    onCanvasVisible?: (visible: boolean) => void;
   } = {},
 ) {
   function share(event: Event) {
@@ -462,15 +456,9 @@ export function listenToEmbeddedShell(
     if (isText(href) && /^\/(?!\/)[^\\#]+$/.test(href)) navigate(href);
   }
 
-  function artifactPreviewRoute(event: Event) {
-    if (!(event instanceof CustomEvent)) return;
-    const href: unknown = event.detail;
-
-    if (href === null || (isText(href) && /^\/(?!\/)/.test(href))) handlers.onArtifactPreviewRoute?.(href);
-  }
-
-  function artifactPreviewVisibility(event: Event) {
-    if (event instanceof CustomEvent && event.detail === false) handlers.onArtifactPreviewRoute?.(null);
+  function canvasVisibility(event: Event) {
+    if (event instanceof CustomEvent && (event.detail === false || event.detail === true))
+      handlers.onCanvasVisible?.(event.detail);
   }
 
   function ready() {
@@ -488,8 +476,7 @@ export function listenToEmbeddedShell(
   window.addEventListener("dex-native-oauth", oauth);
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
   window.addEventListener("dex-host-ready", ready);
-  window.addEventListener("dex-native-artifact-preview-route", artifactPreviewRoute);
-  window.addEventListener("dex-native-artifact-visibility", artifactPreviewVisibility);
+  window.addEventListener("dex-native-canvas-visible", canvasVisibility);
   ready();
 
   return () => {
@@ -499,8 +486,7 @@ export function listenToEmbeddedShell(
     window.removeEventListener("dex-native-oauth", oauth);
     window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
     window.removeEventListener("dex-host-ready", ready);
-    window.removeEventListener("dex-native-artifact-preview-route", artifactPreviewRoute);
-    window.removeEventListener("dex-native-artifact-visibility", artifactPreviewVisibility);
+    window.removeEventListener("dex-native-canvas-visible", canvasVisibility);
     clearNativeOAuth();
     postNativeHost({ op: "unready" });
   };

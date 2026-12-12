@@ -1,7 +1,4 @@
-import { once } from "node:events";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
@@ -188,21 +185,20 @@ test("renders inline spec UI in chat, submits reply actions, and previews .ui.js
   }
 });
 
-test("runs isolated HTML in Chat and the standalone viewer without making HTTP requests", async ({
+test("opens pinned HTML in a sandboxed frame and reads bytes separately for Source", async ({
   app,
   browser,
   screen,
 }) => {
   const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
   const fileName = `demo-${crypto.randomUUID()}.html`;
+  const plainFile = `plain-${fileName}.txt`;
+
   await app.open("/b/default");
   const origin = new URL(await browser.url()).origin;
   const token = process.env.DEX_E2E_TOKEN;
-
-  const client = createClient({
-    baseUrl: origin,
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+  const client = createClient({ baseUrl: origin, headers });
 
   if (token) {
     const { response } = await createSession({ client, body: { token }, throwOnError: true });
@@ -220,136 +216,99 @@ test("runs isolated HTML in Chat and the standalone viewer without making HTTP r
     throwOnError: true,
   });
 
-  const workspaceDir = join(dataDir, "agents", bot.id, "workspace");
+  const workspace = join(dataDir, "agents", bot.id, "workspace");
   const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
-  const path = { botId: bot.id, sessionId: session.id };
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
   const chatRoute = `/b/${bot.id}/s/${session.id}`;
-  await app.open(chatRoute);
-  await browser.setViewport({ width: 1440, height: 900 });
+  const mainRoute = `/b/${bot.id}`;
+  const artifactBytes = "**/api/artifacts/*/versions/*";
+  const reads: string[] = [];
+  const readCount = (path: string) => reads.filter((request) => request === path).length;
 
-  const requests: string[] = [];
-  const dexRequests: string[] = [];
-  const versionReads: string[] = [];
+  const region = `Artifact: ${fileName}`;
+  const cards = screen.getByRole("region", region);
+  const card = cards.first();
+  const selector = `iframe[title="${fileName} preview"]`;
+  const frame = browser.locator(selector);
+  const preview = browser.frameLocator(selector);
 
-  const resourceServer = createServer((request, response) => {
-    requests.push(request.url ?? "");
-    response.writeHead(204).end();
-  });
+  const html = `<!doctype html><h1>Preview chart 茶</h1>
+    <button>Run chart</button><output>Waiting</output>
+    <script>document.querySelector('button').onclick = () => {
+      document.querySelector('output').value = location.origin !== window.origin ? 'Sandboxed' : window.origin;
+    };</script>`;
 
-  resourceServer.listen(0, "127.0.0.1");
   let artifactId = "";
 
-  try {
-    await once(resourceServer, "listening");
-    // SAFETY: A listening server bound with a numeric TCP port returns AddressInfo.
-    const { port } = resourceServer.address() as AddressInfo;
-    const loopback = `http://127.0.0.1:${port}`;
-    const probe = `/api/bots?artifact-preview-probe=${crypto.randomUUID()}`;
-    const otherArtifact = "/api/artifacts/00000000-0000-0000-0000-000000000000/versions/1";
-    const selector = `iframe[title="${fileName} preview"]`;
-    const card = screen.getByRole("region", `Artifact: ${fileName}`).first();
-    const frame = browser.locator(selector);
-    const preview = browser.frameLocator(selector);
-
-    await browser.route(`**${probe}`, async (route) => {
-      dexRequests.push(route.request.url);
-      await route.continue();
-    });
-    await browser.route(`**/api/artifacts/*/versions/*`, async (route) => {
-      const url = new URL(route.request.url).pathname;
-
-      if (url === otherArtifact) dexRequests.push(url);
-      else versionReads.push(url);
-      await route.continue();
-    });
-
-    // Positive control: the observer sees a regular same-origin browser request.
-    expect(await browser.evaluate(async (url) => (await fetch(url)).status, probe)).toBe(200);
-    expect(dexRequests.splice(0)).toEqual([`${origin}${probe}`]);
-
-    const html = `<!doctype html><style>h1 { color: rgb(1, 2, 3); }</style>
-      <script src="${loopback}/script.js"></script><img src="${loopback}/image.png">
-      <h1>Preview chart</h1><p>茶 &lt;teapot&gt;</p><meter value="2" max="10"></meter>
-      <button id="run">Run chart</button><button id="local">Loopback</button>
-      <button id="dex">Dex API</button><button id="bytes">Other artifact</button>
-      <button id="meta">Refresh</button><a href="${loopback}/anchor">Link navigation</a>
-      <script>
-        document.querySelector('#run').onclick = () => {
-          document.querySelector('meter').value = getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)' ? 7 : 0;
-          fetch('${loopback}/fetch').catch(() => {}); fetch('${probe}').catch(() => {});
-          try { const xhr = new XMLHttpRequest(); xhr.open('GET', '${loopback}/xhr'); xhr.send(); } catch {}
-          window.open('${loopback}/popup'); try { window.top.location = '${loopback}/top'; } catch {}
-        };
-        document.querySelector('#local').onclick = () => location.href = '${loopback}/location';
-        document.querySelector('#dex').onclick = () => location.href = '${probe}';
-        document.querySelector('#bytes').onclick = () => location.href = '${otherArtifact}';
-        document.querySelector('#meta').onclick = () => {
-          const meta = document.createElement('meta'); meta.httpEquiv = 'refresh';
-          meta.content = '0;url=${loopback}/refresh'; document.head.append(meta);
-        };
-      </script>`;
-
-    await mkdir(workspaceDir, { recursive: true });
-    await writeFile(join(workspaceDir, fileName), html);
+  const publish = async (
+    bytes: string | Buffer,
+    version: number,
+    { sessionId = session.id, file = fileName } = {},
+  ) => {
+    await writeFile(join(workspace, file), bytes);
     await sendMessage({
       client,
-      path,
-      body: { id: crypto.randomUUID(), text: `artifact_publish ${JSON.stringify({ path: fileName })}` },
+      path: { botId: bot.id, sessionId },
+      body: {
+        id: crypto.randomUUID(),
+        text: `artifact_publish ${JSON.stringify({ path: file, artifactId: artifactId || undefined })}`,
+      },
       throwOnError: true,
     });
     await expect
       .poll(async () => {
         const { data } = await listArtifacts({ client, query: { botId: bot.id }, throwOnError: true });
-        artifactId = data.artifacts.find((item) => item.name === fileName)?.id ?? "";
 
-        return Boolean(artifactId);
+        const artifact = data.artifacts.find((item) =>
+          artifactId ? item.id === artifactId : item.name === fileName,
+        );
+
+        artifactId ||= artifact?.id ?? "";
+
+        return artifact?.version;
       })
-      .toBe(true);
-    const versionUrl = `/api/artifacts/${artifactId}/versions/1`;
+      .toBe(version);
 
-    async function proveHttpBoundary(scope: typeof card | typeof screen) {
-      await expect(preview.getByRole("heading", "Preview chart")).toBeVisible();
-      await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-      await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
-      await expect(frame).toHaveAttribute(
-        "srcdoc",
-        /^<!doctype html><head><meta http-equiv="Content-Security-Policy"/,
-      );
-      await preview.getByRole("button", "Run chart").click();
-      await expect(preview.locator("meter")).toHaveAttribute("value", "7");
-      // CSP cancels a frame navigation before making a request. Chromium can
-      // still replace the old document with an error page; restore it per probe.
-      /* eslint-disable no-await-in-loop */
+    return `/api/artifacts/${artifactId}/versions/${version}`;
+  };
 
-      for (const [role, label] of [
-        ["button", "Loopback"],
-        ["button", "Dex API"],
-        ["button", "Other artifact"],
-        ["button", "Refresh"],
-        ["link", "Link navigation"],
-      ] as const) {
-        await preview.getByRole(role, label, { exact: true }).click();
-        await scope.getByRole("button", "Source", { exact: true }).click();
-        await scope.getByRole("button", "Preview", { exact: true }).click();
-        await expect(preview.getByRole("heading", "Preview chart")).toBeVisible();
-      }
-      /* eslint-enable no-await-in-loop */
+  try {
+    await mkdir(workspace, { recursive: true });
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open(chatRoute);
+    await browser.route(artifactBytes, async (route) => {
+      reads.push(new URL(route.request.url).pathname);
+      await route.continue();
+    });
+    const versionUrl = await publish(html, 1);
 
-      expect(requests).toEqual([]);
-      expect(dexRequests).toEqual([]);
-    }
+    await expect(preview.getByRole("heading", "Preview chart 茶")).toBeVisible();
+    await expect(frame).toHaveAttribute("src", versionUrl);
+    await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(preview.locator("meta[http-equiv='Content-Security-Policy']")).toHaveCount(0);
+    await preview.getByRole("button", "Run chart").click();
+    await expect(preview.getByText("Sandboxed")).toBeVisible();
+    expect(readCount(versionUrl)).toBe(1);
 
-    // The direct Chat frame opens a pinned Version once. Source does not make another byte request.
-    await expect(card.getByText(/HTML runs automatically.*WebRTC UDP/)).toBeVisible();
-    await proveHttpBoundary(card);
-    await expect(browser).toHaveURL(chatRoute);
-    expect(versionReads).toEqual([versionUrl]);
+    const tab = card.getByRole("link", "Open in new tab");
+    await expect(tab).toHaveAttribute("href", versionUrl);
+    await expect(tab).toHaveAttribute("target", "_blank");
+    await expect(tab).toHaveAttribute("rel", "noopener noreferrer");
+    const response = await fetch(`${origin}${versionUrl}`, { headers });
+    const csp = response.headers.get("content-security-policy");
+
+    expect(response.ok).toBe(true);
+    expect(csp).toContain("sandbox allow-scripts");
+    expect(csp).toContain("connect-src 'none'");
+    expect(csp).toContain("form-action 'none'");
+    await response.body?.cancel();
     await card.getByRole("button", "Source", { exact: true }).click();
-    await expect(card.getByText(/<h1>Preview chart<\/h1>/)).toBeVisible();
+    await expect(card.getByText(/<h1>Preview chart 茶<\/h1>/)).toBeVisible();
     await expect(frame).toHaveCount(0);
+    expect(readCount(versionUrl)).toBe(2);
     await card.getByRole("button", "Preview", { exact: true }).click();
-    await expect(preview.getByRole("heading", "Preview chart")).toBeVisible();
-    expect(versionReads).toEqual([versionUrl]);
+    await expect(preview.getByRole("heading", "Preview chart 茶")).toBeVisible();
 
     await browser.setViewport({ width: 820, height: 480 });
     const fullscreen = card.getByRole("button", "Fullscreen", { exact: true });
@@ -365,26 +324,20 @@ test("runs isolated HTML in Chat and the standalone viewer without making HTTP r
     const dialog = screen.getByRole("dialog", fileName);
 
     await expect(dialog).toBeVisible();
+    await expect(
+      browser.frameLocator("[role='dialog'] iframe").getByRole("heading", "Preview chart 茶"),
+    ).toBeVisible();
     await browser.evaluate(() => {
       document.querySelector<HTMLElement>("[data-transcript-scroll]")!.scrollTop = 0;
     });
     await dialog.getByRole("button", "Close fullscreen").press("Escape");
-    await expect(dialog).toBeHidden();
+    await expect(dialog).toHaveCount(0);
     await expect.poll(top).toBe(previousTop);
     expect(await browser.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
       "Fullscreen",
     );
     await browser.setViewport({ width: 1440, height: 900 });
-    expect(versionReads).toEqual([versionUrl]);
 
-    const viewer = `/artifacts/preview/${artifactId}/1`;
-    await expect(card.getByRole("link", "Open in new tab")).toHaveAttribute("href", viewer);
-    await app.open(viewer);
-    await proveHttpBoundary(screen);
-    await expect(browser).toHaveURL(viewer);
-    expect(versionReads).toEqual([versionUrl, versionUrl]);
-
-    // Board uses the same card without requesting or framing the Version.
     const { data: task } = await createTask({
       client,
       body: { title: "HTML deliverable fixture", assigneeBotId: bot.id },
@@ -397,326 +350,255 @@ test("runs isolated HTML in Chat and the standalone viewer without making HTTP r
       body: { kind: "artifact", content: versionUrl },
       throwOnError: true,
     });
-    await app.open(`/board/${task.key}`);
-    await expect(screen.getByRole("region", `Artifact: ${fileName}`)).toBeVisible();
-    await expect(frame).toHaveCount(0);
-    expect(versionReads).toEqual([versionUrl, versionUrl]);
+    const beforeBoard = readCount(versionUrl);
 
+    await app.open(`/board/${task.key}`);
+    await expect(screen.getByRole("region", region)).toBeVisible();
+    await expect(frame).toHaveCount(0);
+    expect(readCount(versionUrl)).toBe(beforeBoard);
     await app.open(chatRoute);
 
-    for (const [version, bytes, message] of [
-      [2, Buffer.from("89504e470d0a1a0a", "hex"), "This file was not served as HTML."],
-      [
-        3,
-        `<h1>Full-size chart</h1><p>${"茶".repeat(200_000)}</p>`,
-        "This file exceeds the 512 KiB preview limit.",
-      ],
-    ] as const) {
-      /* eslint-disable no-await-in-loop */
-      await writeFile(join(workspaceDir, fileName), bytes);
-      await sendMessage({
-        client,
-        path,
-        body: {
-          id: crypto.randomUUID(),
-          text: `artifact_publish ${JSON.stringify({ path: fileName, artifactId })}`,
-        },
-        throwOnError: true,
-      });
-      const cards = screen.getByRole("region", `Artifact: ${fileName}`);
-      await expect(cards).toHaveCount(version);
-      await expect(cards.last().getByText(message)).toBeVisible();
-      await expect(cards.last().getByRole("link", "Download", { exact: true })).toBeVisible();
-      /* eslint-enable no-await-in-loop */
-    }
+    const large = await publish(`<h1>Full-size chart</h1><p>${"茶".repeat(200_000)}</p>`, 2);
+    const largeCard = cards.last();
 
-    expect(versionReads).toContain(`/api/artifacts/${artifactId}/versions/2`);
-    expect(versionReads).not.toContain(`/api/artifacts/${artifactId}/versions/3`);
-
-    // A phone can open an inline-oversize Artifact from the toolbar overflow.
+    await expect(largeCard.getByText("This file exceeds the 512 KiB preview limit.")).toBeVisible();
+    expect(readCount(large)).toBe(0);
     await browser.setViewport({ width: 390, height: 844 });
-    const largeCard = screen.getByRole("region", `Artifact: ${fileName}`).last();
-
     await largeCard.getByRole("button", "Artifact actions").click();
     await screen.getByRole("menuitem", "Fullscreen", { exact: true }).click();
     await expect(
-      browser.frameLocator('[role="dialog"] iframe').getByRole("heading", "Full-size chart"),
+      browser.frameLocator("[role='dialog'] iframe").getByRole("heading", "Full-size chart"),
     ).toBeVisible();
+    await expect(browser.locator("[role='dialog'] iframe")).toHaveAttribute("src", large);
     await screen.getByRole("button", "Close fullscreen").click();
     await expect(largeCard.getByText("This file exceeds the 512 KiB preview limit.")).toBeVisible();
-    expect(versionReads.filter((url) => url.endsWith("/3"))).toHaveLength(1);
+    expect(readCount(large)).toBe(1);
     await browser.setViewport({ width: 1440, height: 900 });
 
-    // A retained inert Main must not arm a preview, even with the Apple capability.
-    const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
-    const boundary = "<h1>Boundary chart</h1>";
-
-    await writeFile(join(workspaceDir, fileName), boundary.padEnd(512 * 1024, " "));
-    await sendMessage({
-      client,
-      path: { botId: bot.id, sessionId: main.id },
-      body: {
-        id: crypto.randomUUID(),
-        text: `artifact_publish ${JSON.stringify({ path: fileName, artifactId })}`,
-      },
-      throwOnError: true,
-    });
-    await expect
-      .poll(async () => {
-        const { data } = await listArtifacts({ client, query: { botId: bot.id }, throwOnError: true });
-
-        return data.artifacts.find((item) => item.id === artifactId)?.version;
-      })
-      .toBe(4);
-
-    await app.open(`/b/${bot.id}`);
-    await expect(preview.getByRole("heading", "Boundary chart")).toBeVisible();
-    await expect.poll(() => versionReads.filter((url) => url.endsWith("/4")).length).toBe(1);
+    const boundary = "<h1>Boundary chart</h1>".padEnd(512 * 1024, " ");
+    const mainVersion = await publish(boundary, 3, { sessionId: main.id });
+    expect(readCount(mainVersion)).toBe(0);
 
     await browser.addInitScript(() => {
+      if (window.top !== window) return;
       const ua = sessionStorage.getItem("previewTestUA");
 
       if (!ua) return;
 
       Object.defineProperty(navigator, "userAgent", { value: ua });
-
-      const post = (json: string) => {
-        const msg: { op: string; route?: string } = JSON.parse(json);
-
-        if (msg.op === "embeddedRoute" && sessionStorage.getItem("holdPreviewRoute") !== "true") {
-          queueMicrotask(() =>
-            window.dispatchEvent(new CustomEvent("dex-native-artifact-preview-route", { detail: msg.route })),
-          );
-        }
-
-        sessionStorage.setItem(
-          "previewTestOps",
-          `${sessionStorage.getItem("previewTestOps") ?? ""}${json}\n`,
-        );
-      };
-
-      Object.assign(window, { webkit: { messageHandlers: { dexHost: { postMessage: post } } } });
-    });
-    await browser.evaluate(() =>
-      sessionStorage.setItem(
-        "previewTestUA",
-        "DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
-      ),
-    );
-    await browser.evaluate(() => sessionStorage.setItem("holdPreviewRoute", "true"));
-    await app.open(chatRoute);
-    await expect(browser.locator(`[inert] section[aria-label="Artifact: ${fileName}"]`)).toHaveCount(1);
-    await expect(frame).toHaveCount(0);
-    const ops = () => browser.evaluate(() => sessionStorage.getItem("previewTestOps") ?? "");
-    const nativeUrl = `dex-artifact://inline${versionUrl}`;
-    const nativeViewerUrl = `dex-artifact://viewer${versionUrl}`;
-
-    const authorize = (href: string | null) =>
-      browser.evaluate((route) => {
-        window.dispatchEvent(new CustomEvent("dex-native-artifact-preview-route", { detail: route }));
-      }, href);
-
-    expect(await ops()).not.toContain("armArtifactPreview");
-    await authorize("/artifacts");
-    expect(await ops()).not.toContain("armArtifactPreview");
-    await authorize(chatRoute);
-
-    const armInstances = async (url = nativeUrl) => {
-      const records: { op: string; url?: string; instance?: string }[] = (await ops())
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line));
-
-      return records.flatMap((record) =>
-        record.op === "armArtifactPreview" && record.url === url && record.instance ? [record.instance] : [],
-      );
-    };
-
-    const sendHost = (name: string, instance: string, target = nativeUrl) =>
-      browser.evaluate(
-        ([type, url, id]) => {
-          window.dispatchEvent(new CustomEvent(type, { detail: { url, instance: id, code: "unavailable" } }));
+      Object.assign(window, {
+        webkit: {
+          messageHandlers: {
+            dexHost: {
+              postMessage: (json: string) => {
+                sessionStorage.setItem(
+                  "previewTestOps",
+                  `${sessionStorage.getItem("previewTestOps") ?? ""}${json}\n`,
+                );
+              },
+            },
+          },
         },
-        [name, target, instance],
-      );
-
-    await expect.poll(async () => (await armInstances()).length).toBeGreaterThan(0);
-    const oldInstance = (await armInstances()).at(-1)!;
-
-    expect(await ops()).not.toContain(`/api/artifacts/${artifactId}/versions/4`);
-    await sendHost("dex-artifact-preview-error", oldInstance);
-    await expect(card.getByText("HTML preview unavailable.")).toBeVisible();
-    await card.getByRole("button", "Retry").click();
-    await expect.poll(async () => (await armInstances()).at(-1)).not.toBe(oldInstance);
-    const retryInstance = (await armInstances()).at(-1)!;
-
-    await sendHost("dex-artifact-preview-error", oldInstance);
-    await expect(card.getByText("Loading HTML preview…")).toBeVisible();
-    await sendHost("dex-artifact-preview-armed", retryInstance);
-    await expect(frame).toHaveAttribute("src", nativeUrl);
-    await expect(frame).toHaveAttribute("name", retryInstance);
-    await card.getByRole("button", "Source", { exact: true }).click();
-    await expect(frame).toHaveCount(0);
-    await expect
-      .poll(ops)
-      .toContain(`"op":"disarmArtifactPreview","url":"${nativeUrl}","instance":"${retryInstance}"`);
-
-    // Fullscreen uses the viewer permit, never a second inline permit.
-    await card.getByRole("button", "Preview", { exact: true }).click();
-    await card.getByRole("button", "Fullscreen", { exact: true }).click();
-    await expect.poll(async () => (await armInstances(nativeViewerUrl)).length).toBeGreaterThan(0);
-    const viewerInstance = (await armInstances(nativeViewerUrl)).at(-1)!;
-
-    await sendHost("dex-artifact-preview-armed", viewerInstance, nativeViewerUrl);
-    await expect(browser.locator('[role="dialog"] iframe')).toHaveAttribute("src", nativeViewerUrl);
-    // Apple revokes the React frame before native removes any orphan DOM.
-    await browser.evaluate(() => {
-      window.dispatchEvent(new CustomEvent("dex-native-artifact-visibility", { detail: false }));
-      document.querySelectorAll<HTMLIFrameElement>('iframe[src^="dex-artifact:"]').forEach((element) => {
-        element.src = "about:blank";
       });
     });
-    await expect(screen.getByRole("dialog", fileName)).toHaveCount(0);
+
+    const emulateHost = (ua: string) =>
+      browser.evaluate((value) => {
+        sessionStorage.setItem("previewTestUA", value);
+        sessionStorage.removeItem("previewTestOps");
+      }, ua);
+
+    const canvas = (visible: boolean) =>
+      browser.evaluate((value) => {
+        window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: value }));
+      }, visible);
+
+    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1");
+    await app.open(mainRoute);
+    await expect(preview.getByRole("heading", "Boundary chart")).toBeVisible();
+    await expect(frame).toHaveAttribute("src", /^data:text\/html;charset=utf-8;base64,/);
+    expect(readCount(mainVersion)).toBe(1);
+    await card.getByRole("button", "Fullscreen", { exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(browser.locator("[role='dialog'] iframe")).toHaveAttribute(
+      "src",
+      /^data:text\/html;charset=utf-8;base64,/,
+    );
+    await canvas(false);
+    await expect(dialog).toHaveCount(0);
     await expect(frame).toHaveCount(0);
     await expect(card).toBeVisible();
-    await expect
-      .poll(ops)
-      .toContain(`"op":"disarmArtifactPreview","url":"${nativeViewerUrl}","instance":"${viewerInstance}"`);
 
-    await authorize(chatRoute);
-    await card.getByRole("button", "Source", { exact: true }).click();
-    await expect(card.getByText(/<h1>Preview chart<\/h1>/)).toBeVisible();
-    await authorize(null);
-    await expect(card.getByText(/<h1>Preview chart<\/h1>/)).toHaveCount(0);
+    const warmHtml = "<h1>Warm canvas update</h1>";
+    const hiddenVersion = await publish(warmHtml, 4, { sessionId: main.id });
+    await expect(cards.last().getByText("v4", { exact: true })).toBeVisible();
+    await expect(frame).toHaveCount(0);
+    expect(readCount(hiddenVersion)).toBe(0);
+    await canvas(true);
+    const warmFrame = browser.frameLocator(`${selector}[src$="${btoa(warmHtml)}"]`);
 
-    await app.open(viewer);
-    await expect(screen.getByRole("button", "Source", { exact: true })).toHaveCount(0);
+    await expect(warmFrame.getByRole("heading", "Warm canvas update")).toBeVisible();
+    expect(readCount(hiddenVersion)).toBe(1);
 
-    // Hold one actual Source response until after the host hides the canvas.
-    await browser.evaluate((sourcePath) => {
-      const fetchBytes = window.fetch.bind(window);
-      window.fetch = (input, init) => {
-        if (input === sourcePath)
-          init?.signal?.addEventListener(
-            "abort",
-            () => {
-              document.documentElement.dataset.sourceAborted = "true";
-            },
-            { once: true },
-          );
-
-        return fetchBytes(input, init);
-      };
-    }, versionUrl);
-    const sourceStarted = Promise.withResolvers<void>();
-    const releaseSource = Promise.withResolvers<void>();
-    const sourceRoute = `**${versionUrl}`;
-
-    await browser.route(sourceRoute, async (route) => {
-      sourceStarted.resolve();
-      await releaseSource.promise;
-      await route.continue().catch(() => {});
-    });
-
-    try {
-      await authorize(viewer);
-      await screen.getByRole("button", "Source", { exact: true }).click();
-      await sourceStarted.promise;
-      await authorize(null);
-      await expect(browser.locator("html")).toHaveAttribute("data-source-aborted", "true");
-      await expect(screen.getByRole("button", "Source", { exact: true })).toHaveCount(0);
-    } finally {
-      releaseSource.resolve();
-      await browser.unroute(sourceRoute);
-    }
-
-    await authorize(viewer);
-    await screen.getByRole("button", "Source", { exact: true }).click();
-    await expect(screen.getByText(/<h1>Preview chart<\/h1>/)).toBeVisible();
-    await authorize(null);
-    await expect(screen.getByText(/<h1>Preview chart<\/h1>/)).toHaveCount(0);
+    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS");
     await app.open(chatRoute);
-
-    // Old iOS and /1 clients cannot opt into the interactive path.
-    await browser.evaluate(() => {
-      sessionStorage.removeItem("previewTestOps");
-      sessionStorage.removeItem("holdPreviewRoute");
-      sessionStorage.setItem(
-        "previewTestUA",
-        "DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS DexHtmlPreview/1",
-      );
-    });
-    await browser.reload();
-    await expect(card.getByText(/<h1>Preview chart<\/h1>/)).toBeVisible();
+    await expect(card.getByText(/<h1>Preview chart 茶<\/h1>/)).toBeVisible();
     await expect(card.getByRole("button", "Preview", { exact: true })).toHaveCount(0);
     await expect(frame).toHaveCount(0);
-    expect(await ops()).not.toMatch(/armArtifactPreview|previewArtifact/);
 
-    await browser.evaluate(() => {
-      sessionStorage.removeItem("previewTestOps");
-      sessionStorage.removeItem("holdPreviewRoute");
-      sessionStorage.setItem(
-        "previewTestUA",
-        "DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexArtifactPreviewRoute/1 DexArtifactViewer/1",
-      );
-    });
+    const beforeAndroid = readCount(versionUrl);
+
+    await emulateHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexArtifactViewer/1");
     await browser.reload();
-    await expect(frame).toHaveCount(0);
     await card.getByRole("button", "Open preview", { exact: true }).click();
-    await expect.poll(ops).toContain(`"op":"previewArtifact","artifactId":"${artifactId}","version":1`);
+    await expect
+      .poll(() => browser.evaluate(() => sessionStorage.getItem("previewTestOps") ?? ""))
+      .toContain(`"op":"previewArtifact","artifactId":"${artifactId}","version":1`);
+    await expect(frame).toHaveCount(0);
+    expect(readCount(versionUrl)).toBe(beforeAndroid);
 
-    // Display names can disagree with the immutable file's type in either direction.
+    // A display name must not change how a fixed Version is identified.
     await browser.evaluate(() => sessionStorage.removeItem("previewTestUA"));
     const title = `Renamed ${fileName}.txt`;
-    const plainFile = `plain-${fileName}.txt`;
-    const versionPath = (version: number) => `/api/artifacts/${artifactId}/versions/${version}`;
 
     await renameArtifact({ client, path: { artifactId }, body: { name: title }, throwOnError: true });
-    await sendMessage({
-      client,
-      path,
-      body: {
-        id: crypto.randomUUID(),
-        text: `artifact_publish ${JSON.stringify({ path: fileName, artifactId })}`,
-      },
-      throwOnError: true,
-    });
-    const renamed = screen.getByRole("region", `Artifact: ${title}`);
+    const renamed = await publish(boundary, 5);
 
     await app.open(chatRoute);
-    await expect(renamed).toHaveCount(1);
-    await expect(
-      browser.frameLocator(`iframe[title="${title} preview"]`).getByRole("heading", "Boundary chart"),
-    ).toBeVisible();
-    expect(versionReads).toContain(versionPath(5));
+    const renamedFrame = `iframe[title="${title} preview"][src="${renamed}"]`;
 
+    await expect(browser.frameLocator(renamedFrame).getByRole("heading", "Boundary chart")).toBeVisible();
     await renameArtifact({ client, path: { artifactId }, body: { name: fileName }, throwOnError: true });
-    await writeFile(join(workspaceDir, plainFile), "This Version is plain text.");
+    const plainVersion = await publish("This Version is plain text.", 6, { file: plainFile });
+    const plain = cards.last();
 
-    try {
-      await sendMessage({
-        client,
-        path,
-        body: {
-          id: crypto.randomUUID(),
-          text: `artifact_publish ${JSON.stringify({ path: plainFile, artifactId })}`,
-        },
-        throwOnError: true,
-      });
-      const plain = screen.getByRole("region", `Artifact: ${fileName}`).last();
-
-      await expect(plain.getByText("v6", { exact: true })).toBeVisible();
-      await expect(plain.getByRole("link", "Download")).toHaveAttribute("download", plainFile);
-      await expect(plain.getByRole("button", "Preview", { exact: true })).toHaveCount(0);
-      expect(versionReads).not.toContain(versionPath(6));
-    } finally {
-      await rm(join(workspaceDir, plainFile), { force: true });
-    }
+    await expect(plain.getByText("v6", { exact: true })).toBeVisible();
+    await expect(plain.getByRole("link", "Download")).toHaveAttribute("download", plainFile);
+    await expect(plain.getByRole("button", "Preview", { exact: true })).toHaveCount(0);
+    expect(readCount(plainVersion)).toBe(0);
   } finally {
-    resourceServer.close();
+    await browser.unroute(artifactBytes);
 
     if (artifactId) await deleteArtifact({ client, path: { artifactId } }).catch(() => {});
-    await rm(join(workspaceDir, fileName), { force: true });
+    await Promise.all([fileName, plainFile].map((file) => rm(join(workspace, file), { force: true })));
+  }
+});
+
+test("removes child session HTML previews while Main is hidden on desktop and on a phone", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const uid = crypto.randomUUID();
+  const first = `thread-first-${uid}.html`;
+  const second = `thread-second-${uid}.html`;
+  const title = `Child preview ${uid}`;
+
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: {
+      name: `Thread preview ${uid.slice(0, 8)}`,
+      provider: "faux",
+      modelId: "spawn-quiet",
+      runnerId: "local",
+    },
+    throwOnError: true,
+  });
+
+  const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const { data: sibling } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const workspace = join(dataDir, "agents", bot.id, "workspace");
+  const mainPath = `/b/${bot.id}`;
+  const siblingPath = `${mainPath}/s/${sibling.id}`;
+
+  const send = (sessionId: number, text: string) =>
+    sendMessage({
+      client,
+      path: { botId: bot.id, sessionId },
+      body: { id: crypto.randomUUID(), text },
+      throwOnError: true,
+    });
+
+  const artifactIds: string[] = [];
+  const versionReads: string[] = [];
+
+  const artifactVersion = async (name: string) => {
+    const { data } = await listArtifacts({ client, query: { botId: bot.id }, throwOnError: true });
+
+    return data.artifacts.find((item) => item.name === name);
+  };
+
+  const openThread = screen
+    .getByRole("region", `Child session: ${title}`)
+    .getByRole("button", "View session");
+
+  const firstFrame = `iframe[title="${first} preview"]`;
+  const secondFrame = `iframe[title="${second} preview"]`;
+
+  try {
+    await mkdir(workspace, { recursive: true });
+    await writeFile(join(workspace, first), "<h1>First child preview</h1>");
+    await writeFile(join(workspace, second), "<h1>Second child preview</h1>");
+    await browser.route("**/api/artifacts/*/versions/*", async (route) => {
+      versionReads.push(new URL(route.request.url).pathname);
+      await route.continue();
+    });
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open(siblingPath);
+    // A same-document history traversal switches away from Main even when its dialog owns focus.
+    await browser.locator(`.dex-pane-titlebar a[href="${mainPath}"]`).first().click();
+    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(mainPath);
+    await send(
+      main.id,
+      JSON.stringify({
+        title,
+        provider: "faux",
+        modelId: "tool",
+        message: `artifact_publish ${JSON.stringify({ path: first })}`,
+      }),
+    );
+    await openThread.press("Enter");
+    await expect(browser.frameLocator(firstFrame).getByRole("heading", "First child preview")).toBeVisible();
+    const published = (await artifactVersion(first))!;
+
+    artifactIds.push(published.id);
+    await browser.evaluate(() => history.back());
+    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(siblingPath);
+    await expect(browser.locator(firstFrame)).toHaveCount(0);
+    await browser.evaluate(() => history.forward());
+    await expect(browser.frameLocator(firstFrame).getByRole("heading", "First child preview")).toBeVisible();
+
+    await browser.setViewport({ width: 390, height: 844 });
+    const dialog = screen.getByRole("dialog", "Child session");
+
+    await expect(dialog).toBeVisible();
+    await expect(browser.frameLocator(firstFrame).getByRole("heading", "First child preview")).toBeVisible();
+    await browser.evaluate(() => history.back());
+    await expect.poll(async () => new URL(await browser.url()).pathname).toBe(siblingPath);
+    await expect(dialog).toHaveCount(0);
+    await expect(browser.locator(firstFrame)).toHaveCount(0);
+    await expect(browser.locator("#root")).not.toHaveAttribute("inert", "");
+
+    await send(published.sessionId!, `artifact_publish ${JSON.stringify({ path: second })}`);
+    await expect.poll(async () => (await artifactVersion(second))?.id).toBeTruthy();
+    const hidden = (await artifactVersion(second))!;
+    const hiddenPath = `/api/artifacts/${hidden.id}/versions/1`;
+
+    artifactIds.push(hidden.id);
+    await expect(browser.locator(secondFrame)).toHaveCount(0);
+    expect(versionReads).not.toContain(hiddenPath);
+    await browser.evaluate(() => history.forward());
+    await expect(
+      browser.frameLocator(secondFrame).getByRole("heading", "Second child preview"),
+    ).toBeVisible();
+    expect(versionReads.filter((path) => path === hiddenPath)).toHaveLength(1);
+  } finally {
+    await browser.unroute("**/api/artifacts/*/versions/*");
+    await Promise.all(artifactIds.map((artifactId) => deleteArtifact({ client, path: { artifactId } })));
+    await Promise.all([first, second].map((file) => rm(join(workspace, file), { force: true })));
   }
 });

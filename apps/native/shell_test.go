@@ -615,57 +615,25 @@ func TestUserOpensGlobalArtifactsFromSidebarRailDrawerAndSearch(t *testing.T) {
 	})
 }
 
-func TestUserOnlyEnablesArtifactPreviewOnTheVisibleConfirmedCanvasRoute(t *testing.T) {
+func TestUserHidesArtifactPreviewInTheWarmCanvas(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless mobile shell")
 	}
 	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 	canvas := app.WaitFor(workspaceView, 15*time.Second).ID
-	const event = "dex-native-artifact-preview-route"
-	const main = `"/b/default"`
-	const oldHref = "/b/default/s/42"
-	allSessions := func() {
-		t.Helper()
-		app.AccessibilityAction("id:open-activity", core.ActionActivate)
-		app.WaitFor("id:all-sessions", 10*time.Second)
-		app.AccessibilityAction("id:all-sessions", core.ActionActivate)
-		app.WaitFor("id:sessions-view", 10*time.Second)
-		app.WaitForGone(workspaceView, 10*time.Second)
-	}
-
-	// The initial ready and route reports may arrive while All sessions hides the warm canvas.
-	allSessions()
+	const event = "dex-native-canvas-visible"
 	embeddedReady(app)
-	embeddedRoute(app, "/b/default")
-	if webCommand(app, event, main) {
-		t.Fatal("the initial hidden canvas briefly enabled preview")
-	}
-
-	// Returning to the same warm route enables it, and hiding it withdraws that permission.
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, "true") })
+	app.AccessibilityAction("id:open-activity", core.ActionActivate)
+	app.WaitFor("id:all-sessions", 10*time.Second)
+	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.WaitFor("id:sessions-view", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, "false") })
+	before := webCommandCount(app, event, "true")
 	app.Back()
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, main) })
-	embeddedRoute(app, oldHref)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, event, strconv.Quote(oldHref)) })
-	before := webCommandCount(app, event, "null")
-	allSessions()
-	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, event, "null") > before })
-
-	// Selecting a different route from the drawer reveals the canvas, but must not wake its old Chat.
-	beforeMain := webCommandCount(app, event, main)
-	beforeOld := webCommandCount(app, event, strconv.Quote(oldHref))
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:drawer-sidebar", 10*time.Second)
-	app.Press("id:drawer-sidebar >> text:Dex")
-	app.WaitFor(workspaceView, 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", main) })
-	embeddedRoute(app, oldHref)
-	if webCommandCount(app, event, main) != beforeMain || webCommandCount(app, event, strconv.Quote(oldHref)) != beforeOld {
-		t.Fatal("preview re-enabled before the visible destination was acknowledged")
-	}
-	embeddedRoute(app, "/b/default")
-	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, event, main) > beforeMain })
-	if app.Find(workspaceView).ID != canvas {
-		t.Fatal("preview visibility coordination replaced the warm workspace canvas")
+	app.WaitUntil(10*time.Second, func() bool { return webCommandCount(app, event, "true") > before })
+	if app.WaitFor(workspaceView, 10*time.Second).ID != canvas {
+		t.Fatal("returning replaced the warm workspace canvas")
 	}
 }

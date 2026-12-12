@@ -11,7 +11,6 @@ import { PanelLeft, X } from "lucide-react";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import {
   ArtifactPreviewVisibility,
-  needsNativeArtifactPreviewRoute,
   type MobileTab,
   type NativeCommand,
   type NativeShare,
@@ -79,19 +78,6 @@ function useSidebarLayout() {
 }
 
 export function Shell() {
-  const standalone = useRouterState({
-    select: (state) => state.location.pathname.startsWith("/artifacts/preview/"),
-  });
-
-  if (standalone && !isEmbeddedNativeWeb())
-    return (
-      <main id="main" className="flex h-dvh min-w-0">
-        <InPaneContext.Provider value={true}>
-          <Outlet />
-        </InPaneContext.Provider>
-      </main>
-    );
-
   return isEmbeddedNativeWeb() ? <EmbeddedShell /> : <FullShell />;
 }
 
@@ -102,8 +88,8 @@ function EmbeddedShell() {
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const overlayOpen = useNativeOverlayCount() > 0;
-  const [previewRoute, setPreviewRoute] = useState<string | null>(null);
-  const previewVisible = !needsNativeArtifactPreviewRoute() || location.href === previewRoute;
+  // Older embedded hosts do not report canvas visibility.
+  const [previewVisible, setPreviewVisible] = useState(true);
 
   const reportReadyState = useEffectEvent(() => {
     postNativeHost({ op: "embeddedRoute", route: location.href });
@@ -125,11 +111,9 @@ function EmbeddedShell() {
       onShare: receiveShare,
       onBack: closeTopNativeOverlay,
       onReady: reportReadyState,
-      onArtifactPreviewRoute: (route) => {
-        // WebKit can detach orphan frames as soon as the hide event returns.
-        // React removes its own frames, modal, and reads first.
-        if (route === null) flushSync(() => setPreviewRoute(null));
-        else setPreviewRoute(route);
+      onCanvasVisible: (visible) => {
+        if (visible) setPreviewVisible(true);
+        else flushSync(() => setPreviewVisible(false));
       },
     });
 

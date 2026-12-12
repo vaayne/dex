@@ -1,12 +1,11 @@
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Check, CodeXml, Copy, Download, Ellipsis, ExternalLink, Eye, Info, Maximize, X } from "lucide-react";
 import {
   fetchHtmlArtifact,
   inlineHtmlLimit,
   viewerHtmlLimit,
-  wrapHtmlArtifact,
+  htmlArtifactDataUrl,
   type PreviewFailure,
 } from "../lib/artifact-preview";
 import {
@@ -19,7 +18,7 @@ import {
   supportsNativeHtmlPreview,
   useNativeBackOverlay,
 } from "../lib/native-host";
-import { cn, newId } from "../lib/utils";
+import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -47,7 +46,6 @@ type Props = {
   name: string;
   size: number;
   kind: "inline" | "viewer";
-  standalone?: boolean;
   leading?: ReactNode;
   trailing?: ReactNode;
   menu?: ReactNode;
@@ -56,12 +54,11 @@ type Props = {
 export function HtmlArtifactFrame(props: Props) {
   const visible = useContext(ArtifactPreviewVisibility);
 
-  // Unmount the whole surface, not just the DOM frame: this closes fullscreen,
-  // aborts its Source read and disarms the Apple permit.
+  // Unmount the surface to close fullscreen and abort reads for Source or Apple preview.
   return visible ? <HtmlArtifactPreview key={`${props.kind}:${props.url}`} {...props} /> : null;
 }
 
-function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trailing, menu }: Props) {
+function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const toolbarTrigger = useRef<HTMLButtonElement>(null);
@@ -69,44 +66,33 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const scroll = useRef<{ element: HTMLElement; top: number }>(null);
   const inline = kind === "inline";
-  const limit = inline ? inlineHtmlLimit : viewerHtmlLimit;
   const match = artifactVersionUrl.exec(url);
   const id = match?.[1] ?? "";
   const version = match?.[2] ?? "";
   const native = isNativeWorkspace();
-  const nativeViewer = supportsNativeArtifactViewer();
-
-  const apple = supportsNativeHtmlPreview() && match?.[0] === url;
-  const canPreview = !native || apple || nativeViewer;
+  const nativeViewer = Boolean(match && supportsNativeArtifactViewer());
+  const apple = Boolean(match && supportsNativeHtmlPreview());
+  const canPreview = Boolean(match && (!native || apple || nativeViewer));
   const [showSource, setSourceMode] = useState(false);
   const sourceMode = showSource || !canPreview;
   const inlineBody = inline && !fullscreen;
-  const appleSrc = apple ? `dex-artifact://${inlineBody ? "inline" : "viewer"}${url}` : undefined;
-  const oversize = size > (inlineBody ? inlineHtmlLimit : viewerHtmlLimit);
-  const readSource = !native || sourceMode;
-  const initialContent = useArtifactContent(url, limit, size <= limit && readSource);
+  const limit = inlineBody ? inlineHtmlLimit : viewerHtmlLimit;
+  const oversize = size > limit;
+  const readSource = sourceMode || apple;
+  // Web navigates to the HTTP response directly; only Source and Apple need bytes in JS.
+  const content = useArtifactContent(url, limit, !oversize && readSource);
+  const source = content.data && "source" in content.data ? content.data.source : undefined;
 
-  // A successful inline read already satisfies the viewer cap. Only a larger
-  // file needs a new fetch when the Owner explicitly opens fullscreen.
-  const needsViewerRead =
-    fullscreen &&
-    inline &&
-    (size > inlineHtmlLimit ||
-      (initialContent.data && "code" in initialContent.data && initialContent.data.code === "too_large"));
-
-  const viewerContent = useArtifactContent(
-    url,
-    viewerHtmlLimit,
-    Boolean(needsViewerRead) && !oversize && readSource,
+  const dataUrl = useMemo(
+    () => (apple && !sourceMode && source !== undefined ? htmlArtifactDataUrl(source) : undefined),
+    [apple, sourceMode, source],
   );
 
-  const content = needsViewerRead ? viewerContent : initialContent;
-  const source = content.data && "source" in content.data ? content.data.source : undefined;
+  const previewUrl = native ? dataUrl : url;
   const readFailure = content.data && "code" in content.data ? content.data.code : undefined;
   const failure = oversize ? "too_large" : readSource ? readFailure : undefined;
-
-  const canFullscreen =
-    !standalone && Boolean(id && version) && size <= viewerHtmlLimit && (!native || apple);
+  const canFullscreen = Boolean(match && size <= viewerHtmlLimit && (!native || apple));
+  const browserTab = Boolean(match && !native);
 
   function openFullscreen(trigger: HTMLButtonElement | null) {
     returnFocus.current = trigger;
@@ -177,20 +163,13 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
       );
   }
 
-  const info = canPreview
-    ? "HTML scripts run automatically when a browser preview opens in Chat, Artifacts, or the standalone viewer. Supported Apple frames also run automatically. A separate native viewer opens only on request. The preview document cannot access Dex host bridges or workspace credentials, open pop-ups, navigate to network pages, or make ordinary HTTP requests. The browser engine can still send non-HTTP traffic such as WebRTC UDP. Use Source to read without running the file."
-    : "Interactive preview is unavailable on this host. iOS 17.0–18.3 cannot block the preview file picker. Use Source to read without running the file, or use Download or Save.";
-
-  const riskNotice =
-    !sourceMode && canPreview && !oversize ? (
-      <p className="shrink-0 border-b border-border px-2 py-1 text-xs text-muted-foreground">
-        {!native || apple ? "HTML runs automatically. " : "Open preview to run HTML scripts. "}
-        Non-HTTP traffic such as WebRTC UDP is not blocked.
-      </p>
-    ) : null;
-
-  const canStandalone = !standalone && id && version && (!native || nativeViewer);
-  const viewerHref = `/artifacts/preview/${id}/${version}`;
+  const info = !canPreview
+    ? "Interactive preview is unavailable on this host. Source shows the HTML without running scripts."
+    : nativeViewer && !apple
+      ? "Open preview runs this file’s scripts in a separate viewer. Only open HTML from a source you trust. Source shows the HTML without running scripts."
+      : native
+        ? "The sandboxed preview runs this file’s scripts automatically. It does not guarantee that the file is offline. Source shows the HTML without running scripts."
+        : "The sandboxed preview runs this file’s scripts automatically. The server’s policy blocks connections such as fetch and form submissions; it does not guarantee an offline preview. Source shows the HTML without running scripts.";
 
   const copy =
     sourceMode && source !== undefined ? (
@@ -207,7 +186,7 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
     ) : null;
 
   const body =
-    failure || ((!native || sourceMode) && content.isError) ? (
+    failure || (readSource && content.isError) ? (
       <HtmlPreviewFallback
         code={failure ?? "unavailable"}
         inline={inlineBody}
@@ -217,26 +196,20 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
       <pre className="h-full overflow-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {source}
       </pre>
-    ) : !sourceMode && appleSrc ? (
-      <AppleHtmlArtifactFrame key={appleSrc} url={appleSrc} name={name} inline={inlineBody} />
-    ) : !sourceMode && !native && source !== undefined ? (
+    ) : !sourceMode && previewUrl ? (
       <iframe
         title={`${name} preview`}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         className="block h-full w-full bg-card"
-        srcDoc={wrapHtmlArtifact(source)}
+        src={previewUrl}
       />
-    ) : native && !sourceMode ? (
+    ) : nativeViewer && !apple && !sourceMode ? (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-4 py-8 text-center text-sm text-muted-foreground">
-        {nativeViewer && id && version ? (
-          <Button onClick={openNative} className="min-h-11">
-            <Eye aria-hidden />
-            Open preview
-          </Button>
-        ) : (
-          <p>Interactive preview is not available on this host. View Source or download the file.</p>
-        )}
+        <Button onClick={openNative} className="min-h-11">
+          <Eye aria-hidden />
+          Open preview
+        </Button>
       </div>
     ) : (
       <p role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">
@@ -287,31 +260,17 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
               <Maximize aria-hidden />
             </Button>
           ) : null}
-          {canStandalone ? (
-            native ? (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="hidden sm:inline-flex"
-                aria-label="Open standalone preview"
-                title="Open standalone preview"
-                onClick={openNative}
-              >
-                <ExternalLink aria-hidden />
-              </Button>
-            ) : (
-              <Link
-                className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "hidden sm:inline-flex")}
-                to="/artifacts/preview/$artifactId/$version"
-                params={{ artifactId: id, version }}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Open in new tab"
-                title="Open in new tab"
-              >
-                <ExternalLink aria-hidden />
-              </Link>
-            )
+          {browserTab ? (
+            <a
+              className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "hidden sm:inline-flex")}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open in new tab"
+              title="Open in new tab"
+            >
+              <ExternalLink aria-hidden />
+            </a>
           ) : null}
           {trailing}
           <DropdownMenu>
@@ -342,21 +301,14 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
                   Fullscreen
                 </DropdownMenuItem>
               ) : null}
-              {canStandalone ? (
-                native ? (
-                  <DropdownMenuItem className="sm:hidden" onClick={openNative}>
-                    <ExternalLink aria-hidden />
-                    Open standalone preview
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem
-                    className="sm:hidden"
-                    render={<a href={viewerHref} target="_blank" rel="noopener noreferrer" />}
-                  >
-                    <ExternalLink aria-hidden />
-                    Open in new tab
-                  </DropdownMenuItem>
-                )
+              {browserTab ? (
+                <DropdownMenuItem
+                  className="sm:hidden"
+                  render={<a href={url} target="_blank" rel="noopener noreferrer" />}
+                >
+                  <ExternalLink aria-hidden />
+                  Open in new tab
+                </DropdownMenuItem>
               ) : null}
               {menu}
               <p className="w-56 px-3 py-2 text-xs text-muted-foreground sm:hidden">{info}</p>
@@ -364,7 +316,6 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
           </DropdownMenu>
         </div>
       </div>
-      {!fullscreen ? riskNotice : null}
       <div
         className={cn(
           "min-h-0 overflow-hidden",
@@ -388,7 +339,7 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
             instant
             showCloseButton={false}
             finalFocus={() => returnFocus.current ?? true}
-            className="flex h-[96dvh] max-w-[96vw] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-[96vw]"
+            className="flex h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100%-2rem)]"
           >
             <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-2">
               <DialogTitle className="min-w-0 flex-1 truncate text-sm">{name}</DialogTitle>
@@ -404,7 +355,6 @@ function HtmlArtifactPreview({ url, name, size, kind, standalone, leading, trail
                 <X aria-hidden />
               </Button>
             </div>
-            {riskNotice}
             <div className="min-h-0 flex-1">{body}</div>
           </DialogContent>
         </Dialog>
@@ -450,96 +400,5 @@ function HtmlPreviewFallback({
         </Button>
       ) : null}
     </div>
-  );
-}
-
-function AppleHtmlArtifactFrame({ url, name, inline }: { url: string; name: string; inline: boolean }) {
-  const [attempt, setAttempt] = useState(0);
-
-  return (
-    <ApplePreviewAttempt
-      key={attempt}
-      url={url}
-      name={name}
-      inline={inline}
-      retry={() => setAttempt(attempt + 1)}
-    />
-  );
-}
-
-function ApplePreviewAttempt({
-  url,
-  name,
-  inline,
-  retry,
-}: {
-  url: string;
-  name: string;
-  inline: boolean;
-  retry: () => void;
-}) {
-  const [state, setState] = useState<{ instance: string } | { code: PreviewFailure }>();
-
-  useLayoutEffect(() => {
-    // Use a fresh ID per effect lifecycle, including StrictMode's setup replay.
-    // The ID is never in the URL. An old error/armed event cannot affect a retry.
-    const instance = newId();
-    const release = () => postNativeHost({ op: "disarmArtifactPreview", url, instance });
-    const listeners = new AbortController();
-
-    const timeout = window.setTimeout(() => {
-      listeners.abort();
-      release();
-      setState({ code: "unavailable" });
-    }, 20_000);
-
-    const receive = (event: Event) => {
-      if (!(event instanceof CustomEvent)) return;
-
-      // SAFETY: Only matching load events from the existing main-document
-      // bridge are used. The event cannot supply a URL to the iframe.
-      const detail = (event as CustomEvent<{ url?: string; instance?: string; code?: PreviewFailure }>)
-        .detail;
-
-      if (detail?.url !== url || detail.instance !== instance) return;
-
-      window.clearTimeout(timeout);
-
-      if (event.type === "dex-artifact-preview-armed") setState({ instance });
-      else
-        setState({
-          code: detail.code === "too_large" || detail.code === "not_html" ? detail.code : "unavailable",
-        });
-    };
-
-    window.addEventListener("dex-artifact-preview-armed", receive, { signal: listeners.signal });
-    window.addEventListener("dex-artifact-preview-error", receive, { signal: listeners.signal });
-    postNativeHost({ op: "armArtifactPreview", url, instance });
-
-    return () => {
-      window.clearTimeout(timeout);
-      listeners.abort();
-      release();
-    };
-  }, [url]);
-
-  if (!state)
-    return (
-      <p role="status" className="px-4 py-8 text-center text-sm text-muted-foreground">
-        Loading HTML preview…
-      </p>
-    );
-
-  if ("code" in state) return <HtmlPreviewFallback code={state.code} inline={inline} retry={retry} />;
-
-  return (
-    <iframe
-      title={`${name} preview`}
-      name={state.instance}
-      sandbox="allow-scripts"
-      referrerPolicy="no-referrer"
-      className="block h-full w-full bg-card"
-      src={url}
-    />
   );
 }

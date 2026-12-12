@@ -64,22 +64,17 @@ Artifact routes need the authenticated Owner:
   200 and no redirect. The Bot ID is only a lookup key, so the link works after
   that Bot is archived.
 
-Every byte response sets `X-Content-Type-Options: nosniff` and the
-[Artifact preview policy](../../internal/artifact/preview.go). The policy uses
-`sandbox allow-scripts` to give the document an opaque origin. The CSP resource
-directives allow self-contained inline CSS, JavaScript, and SVG, `data:` fonts,
-and `data:` or `blob:` images and media. They forbid HTTP resources, forms,
-nested frames, `<base>`, dynamic code evaluation, and workers. These directives
-are not a complete network boundary.
+Every byte response sets `X-Content-Type-Options: nosniff` and
+`Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'`.
+The sandbox gives the document an opaque origin. `connect-src` blocks fetch,
+XHR, and WebSockets. It does not block every external resource or network
+channel. The Web preview frames the Version URL with `sandbox="allow-scripts"`.
+The Web new-tab action opens the same URL with its response sandbox. That tab
+can still navigate itself.
 
-Dex displays PNG, JPEG, GIF, and WebP inline when it detects their bytes.
-Detection takes precedence over the file extension. Otherwise Dex displays
+Dex displays detected PNG, JPEG, GIF, and WebP inline. Otherwise it displays
 stored `.html`, `.htm`, and `.svg` inline with the policy above. Other files
 download.
-A raw HTML document opened in a browser tab can still navigate itself: its
-resource policy cannot stop top-level navigation. The trusted
-`/artifacts/preview/{id}/{version}` page adds the iframe isolation used in Chat
-and Artifacts. Do not use the raw response as a preview link.
 
 **Artifacts** in workspace navigation opens `/artifacts`. The old Bot route
 redirects there and keeps the selection and filters. The Chat header popover
@@ -90,25 +85,16 @@ Continue editing. A Session link with no explicit Version selects the latest
 Version from that Session when one exists. The control stream refreshes the
 list after changes.
 
-The transcript shows a compact card for each Version returned by
-`artifact_publish` or `notify_user`. It keeps the fixed Version in its Open in
-Artifacts and Download actions, including when the tool steps are folded. A
-visible Chat card previews HTML up to 512 KiB. Hidden Chat and Board cards do
-not load HTML automatically. Global, fullscreen, and standalone previews use
-a 5 MiB limit. The client requires HTTP 200 and `text/html` and enforces the
-limit on response bytes. The Local workspace bridge enforces the same limits
-before it copies preview bytes to the WebView. Source shows the original HTML
-text without a wrapper.
-Download preserves the original bytes.
+The transcript shows a compact card for each fixed Version. Visible Chat
+previews HTML up to 512 KiB. Hidden Main, its thread, and Board do not load
+HTML previews. Source shows the original HTML text without running it.
+Source and Apple data previews check the response and read up to 512 KiB in
+Chat or 5 MiB in larger previews. Download preserves the original bytes.
 
-Opening a Web or supported Apple preview automatically runs the file's inline
-scripts. Android runs them when the Owner opens the separate native viewer.
-The opaque sandbox isolates the document from Dex credentials and blocks
-popups and frame navigation. Native hosts also deny workspace bridge calls and
-the native file picker. The resource policy blocks ordinary HTTP loads,
-fetch, XHR, and WebSocket traffic. It does not guarantee offline operation:
-real Chromium and macOS WebKit tests observed WebRTC UDP traffic to loopback.
-Source displays the original text without running it. See the
+Web and supported Apple inline previews run scripts on open. Apple uses an
+opaque data frame without access to the workspace bridge. Android opens a
+separate viewer without a workspace bridge. iOS 17.0–18.3 offers Source and
+Save instead. These controls are not a general network sandbox. See the
 [Native client](native-client.md#native-first-boundaries) for platform limits.
 
 Upgrade: at start, Dex reads each old directory `<data dir>/agents/<bot>/artifacts/`.

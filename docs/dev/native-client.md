@@ -145,27 +145,25 @@ not UI state. Quick Ask and the native store use the same workspace client.
   download Version 1 by its old name. Local macOS also offers Quick Look and
   Reveal in Finder. The shared resolver accepts an Artifact ID and Version, not
   a host path, and opens only regular files below `<data dir>/artifacts`.
-- **Apple HTML preview:** Embedded macOS and iOS 18.4 or later run inline
-  scripts automatically in a sandboxed `dex-artifact:` frame. The trusted
-  main frame arms a fixed Version with a bounded transfer. The host consumes
-  a permit before it serves bytes and reports errors for the matching load.
-  The host authorizes only the visible, acknowledged workspace route. Hiding
-  the warm canvas or changing the route revokes its permits and unmounts the
-  preview without discarding the workspace WebView.
-  The child cannot use the workspace bridge, navigate, open windows, or open
-  the file picker. The separate viewer has no workspace bridge and denies
-  the same actions. iOS 17.0–18.3 has no public WebKit file picker delegate
-  to deny the picker and offers Source and Save instead.
+- **Apple HTML preview:** macOS and iOS 18.4 or later use an opaque sandboxed
+  data frame for inline HTML. It runs scripts on open, but it cannot use the
+  main-frame workspace bridge, read its cookies, open popups, or use the
+  native file picker. External resources can load within WebKit's rules.
+  The separate WKWebView uses a nonpersistent data store and no workspace
+  bridge. It denies workspace and file navigation and the file picker.
+  iOS 17.0–18.3 has no public file picker veto and offers Source and Save.
 - **Android HTML preview:** The workspace WebView cannot frame Artifact HTML.
-  **Open preview** runs the file in a separate WebView with no workspace bridge,
-  file access, or persistent web storage. The viewer serves only the selected
-  Version from memory under a reserved synthetic hostname. It denies other
-  HTTP requests, navigation, popups, file selection, and permission prompts.
-  Closing or switching workspaces cancels the transfer and discards the view.
-- **Network limit:** Preview policies block ordinary HTTP resources, fetch,
-  XHR, and WebSockets. They do not guarantee offline operation. Real macOS
-  WebKit and Chromium tests observed WebRTC UDP traffic to loopback. Android
-  Java compilation and APK validation do not prove device runtime isolation.
+  **Open preview** uses a separate WebView without a workspace bridge or file
+  access. It denies third-party cookies, navigation, and requests other than
+  its in-memory preview. Java compilation and APK validation do not prove
+  isolation on a device.
+- **Raw Artifact links:** Apple and Android workspace WebViews deny main-frame
+  navigation to fixed Version and legacy Artifact byte URLs. The Local bridge
+  refuses direct HTML and SVG documents from these routes but preserves raster
+  images and byte reads. Save uses the workspace client rather than navigation.
+- **Network limit:** These platform controls do not promise offline HTML.
+  In a browser the original response sandbox and CSP are unchanged; see
+  [Artifacts](files.md#artifacts-and-file-delivery).
 - **Updates:** Stable Mac and Android releases update from their appcasts.
   Development builds use `-channel none` and do not check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).

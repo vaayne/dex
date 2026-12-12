@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, test } from "vite-plus/test";
-import { readHtmlArtifact } from "./artifact-preview";
+import { htmlArtifactDataUrl, readHtmlArtifact } from "./artifact-preview";
 
 test("a viewer can open exact UTF-8 source but cannot preview partial, mislabeled, or oversized bytes", async () => {
   // Given a server that returns several types of artifact responses.
@@ -12,7 +12,7 @@ test("a viewer can open exact UTF-8 source but cannot preview partial, mislabele
 
   const server = createServer((req, res) => {
     const type = req.url === "/png" ? "image/png" : "Text/HTML; charset=utf-8";
-    res.writeHead(req.url === "/partial" ? 206 : req.url === "/bridge-limit" ? 413 : 200, {
+    res.writeHead(req.url === "/partial" ? 206 : 200, {
       "Content-Type": type,
     });
 
@@ -42,10 +42,20 @@ test("a viewer can open exact UTF-8 source but cannot preview partial, mislabele
     await expect(open("/partial")).resolves.toEqual({ code: "unavailable" });
     await expect(open("/png")).resolves.toEqual({ code: "not_html" });
     await expect(open("/large")).resolves.toEqual({ code: "too_large" });
-    await expect(open("/bridge-limit")).resolves.toEqual({ code: "too_large" });
     await cancelled.promise;
   } finally {
     server.close();
     server.closeAllConnections();
   }
+});
+
+test("an Apple frame data URL preserves exact UTF-8 across encoding chunks", async () => {
+  const source = `\uFEFF<!doctype html><p>${"中文🫖".repeat(8_193)}</p>`;
+  const url = htmlArtifactDataUrl(source);
+
+  expect(url).toMatch(/^data:text\/html;charset=utf-8;base64,[A-Za-z0-9+/]+=*$/);
+  const response = await fetch(url);
+
+  expect(response.headers.get("content-type")).toBe("text/html;charset=utf-8");
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(new TextEncoder().encode(source));
 });

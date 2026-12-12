@@ -49,23 +49,12 @@ test("the embedded agent requires both capability tokens", () => {
 });
 
 test.each([
-  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1", false, false],
-  [
-    "DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
-    true,
-    true,
-  ],
-  [
-    "DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
-    false,
-    true,
-  ],
-  [
-    "DexWorkspace/1 DexPlatform/macOS DexArtifactPreviewRoute/1 DexHtmlPreview/2 DexArtifactViewer/1",
-    false,
-    false,
-  ],
-  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/2 DexArtifactViewer/1", false, false],
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1", true, false],
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS DexHtmlPreview/1", true, false],
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS", false, false],
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexHtmlPreview/1 DexArtifactViewer/1", false, true],
+  ["DexWorkspace/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1", false, false],
+  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/2", false, false],
 ])("only supported embedded hosts get interactive HTML surfaces: %s", (agent, inline, viewer) => {
   expect(supportsNativeHtmlPreview(agent)).toBe(inline);
   expect(supportsNativeArtifactViewer(agent)).toBe(viewer);
@@ -123,6 +112,24 @@ test("an embedded pane keeps its query and hands native destinations to the host
   } finally {
     stop();
   }
+});
+
+test("an embedded pane honors boolean canvas visibility until the bridge disconnects", () => {
+  const { page } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
+  const visibility: boolean[] = [];
+  const stop = listenToEmbeddedShell(() => {}, { onCanvasVisible: (visible) => visibility.push(visible) });
+
+  try {
+    page.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false }));
+    page.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: "true" }));
+    page.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: true }));
+    expect(visibility).toEqual([false, true]);
+  } finally {
+    stop();
+  }
+
+  page.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false }));
+  expect(visibility).toEqual([false, true]);
 });
 
 const mobileHandlers = {

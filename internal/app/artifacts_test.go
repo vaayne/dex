@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/recally-io/dex/internal/artifact"
 )
 
 type deliveredArtifact struct {
@@ -123,7 +121,7 @@ func TestUserManagesArtifactVersions(t *testing.T) {
 	}
 	for path, want := range map[string]string{first.URL: "# Original\n", second.URL: "source changed"} {
 		headers, body := readArtifactURL(t, d, path)
-		if string(body) != want || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != artifact.PreviewCSP {
+		if string(body) != want || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" {
 			t.Fatalf("%s: headers=%v body=%q", path, headers, body)
 		}
 	}

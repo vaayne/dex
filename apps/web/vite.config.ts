@@ -1,39 +1,12 @@
-import { defineConfig, type Plugin, type PluginOption } from "vite-plus";
+import { defineConfig, type PluginOption } from "vite-plus";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath, URL } from "node:url";
 
-// Vite serves the SPA directly in development; match the embedded index's frame policy.
-const devFramePolicy: Plugin = {
-  name: "dex-dev-frame-policy",
-  configureServer(server) {
-    server.middlewares.use((req, res, next) => {
-      const path = (req.url ?? "/").split("?", 1)[0];
-
-      if (
-        (req.method === "GET" || req.method === "HEAD") &&
-        path !== undefined &&
-        !path.startsWith("/api/") &&
-        (req.headers.accept?.includes("text/html") || !path.includes(".") || path.endsWith(".html"))
-      ) {
-        const apple = req.headers["user-agent"]?.split(/\s+/).includes("DexHtmlPreview/2");
-        const frame = apple ? "dex-artifact:" : "'none'";
-        res.setHeader(
-          "Content-Security-Policy",
-          `frame-src ${frame}; object-src 'none'; frame-ancestors 'none'`,
-        );
-        res.appendHeader("Vary", "User-Agent");
-      }
-
-      next();
-    });
-  },
-};
-
 export default defineConfig({
   // SAFETY: react and tailwindcss each return a plugin array, which the config flattens.
   // vite-plus 1.3.0 types the nested array too deeply for TypeScript 6 to compare.
-  plugins: [react(), tailwindcss(), devFramePolicy] as PluginOption[],
+  plugins: [react(), tailwindcss()] as PluginOption[],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

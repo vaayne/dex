@@ -177,10 +177,12 @@ test("shows session artifacts in a popover and previews versions on the Artifact
         .click();
       await expect(browser).toHaveURL("/artifacts");
       await expect(screen.getByText("Cross-bot draft.")).toBeVisible();
-      await screen.getByRole("button", "HTML", { exact: true }).click();
+      await screen.getByRole("combobox", "Filter by type").selectOption({ value: "HTML" });
       await expect(screen.getByText("No matching artifacts")).toBeVisible();
       await screen.getByRole("button", "Reset").click();
-      await screen.getByRole("button", /Artifacts Lab 1/).click();
+      await expect(screen.getByRole("combobox", "Filter by type")).toHaveValue("All");
+      await screen.getByRole("combobox", "Filter by bot").selectOption({ label: "Artifacts Lab (1)" });
+      await expect(screen.getByRole("combobox", "Filter by bot")).toHaveValue(other.id);
       await expect(screen.getByText("Cross-bot draft.")).toBeVisible();
       await screen.getByRole("button", "Hide artifact list").click();
       await expect(screen.getByRole("searchbox", "Search artifacts")).toBeHidden();
@@ -192,30 +194,35 @@ test("shows session artifacts in a popover and previews versions on the Artifact
 
     await app.open(`/artifacts?artifact=${artifactId}`);
 
-    // Mobile viewport drills down from list to detail and back.
+    // Mobile viewport drills down from list to detail and back. Primary controls are touch-sized.
     await browser.setViewport({ width: 390, height: 844 });
-    await expect
-      .poll(() =>
-        browser.evaluate(() => {
-          const trigger = document.querySelector('[aria-label^="Version "]');
-          const bounds = trigger?.getBoundingClientRect();
 
-          return !!bounds && bounds.width >= 44 && bounds.height >= 44;
-        }),
+    const touchSizes = (...labels: string[]) =>
+      browser.evaluate((names: string[]) => {
+        const controls = [...document.querySelectorAll("[aria-label]")];
+
+        return names.map((name) => {
+          const bounds = controls
+            .find((control) => control.getAttribute("aria-label") === name)
+            ?.getBoundingClientRect();
+
+          return bounds ? Math.min(bounds.width, bounds.height) : 0;
+        });
+      }, labels);
+
+    await expect
+      .poll(async () =>
+        (await touchSizes("All artifacts", "Version 3 of 3", "Download", "More actions")).every(
+          (size) => size >= 44,
+        ),
       )
       .toBe(true);
     await screen.getByRole("button", "All artifacts", { exact: true }).click();
-
-    const chipSizes = await browser.evaluate(() =>
-      [...document.querySelectorAll('[aria-label="Filter by type"] button')].map((button) => {
-        const bounds = button.getBoundingClientRect();
-
-        return Math.min(bounds.width, bounds.height);
-      }),
-    );
-
-    expect(chipSizes).toHaveLength(6);
-    expect(chipSizes.every((size) => size >= 44)).toBe(true);
+    await expect
+      .poll(async () =>
+        (await touchSizes("Filter by bot", "Filter by type", "Search artifacts")).every((size) => size >= 44),
+      )
+      .toBe(true);
     await expect(screen.getByRole("button", new RegExp(renamedFile))).toBeVisible();
     await screen.getByRole("button", new RegExp(renamedFile)).click();
     await expect(screen.getByRole("heading", renamedFile)).toBeVisible();
@@ -234,3 +241,107 @@ test("shows session artifacts in a popover and previews versions on the Artifact
     if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
   }
 });
+
+for (const action of ["Delete", "Rename"] as const) {
+  test(`${action} keeps the confirmed artifact when a new publication reorders the global list`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+    const workspaceDir = join(dataDir, "agents", "default", "workspace");
+    const prefix = `artifact-target-${crypto.randomUUID().slice(0, 8)}`;
+    const first = `${prefix}-first.md`;
+    const newer = `${prefix}-newer.md`;
+    const renamed = `${prefix}-renamed.md`;
+    const ids: string[] = [];
+
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open("/artifacts");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: session } = await createBotSession({
+      client,
+      path: { botId: "default" },
+      throwOnError: true,
+    });
+
+    const path = { botId: "default", sessionId: session.id };
+
+    const list = async () => {
+      const { data } = await listArtifacts({ client, query: {}, throwOnError: true });
+
+      return data.artifacts;
+    };
+
+    async function publish(name: string) {
+      await writeFile(join(workspaceDir, name), `Contents of ${name}\n`);
+      await sendMessage({
+        client,
+        path,
+        body: { id: crypto.randomUUID(), text: `artifact_publish ${JSON.stringify({ path: name })}` },
+        throwOnError: true,
+      });
+      let id = "";
+      await expect
+        .poll(async () => {
+          id = (await list()).find((item) => item.name === name)?.id ?? "";
+
+          return Boolean(id);
+        })
+        .toBe(true);
+      ids.push(id);
+
+      return id;
+    }
+
+    await mkdir(workspaceDir, { recursive: true });
+
+    try {
+      await patchSessionSettings({
+        client,
+        path,
+        body: { provider: "faux", modelId: "tool" },
+        throwOnError: true,
+      });
+      const firstId = await publish(first);
+      await screen.getByRole("searchbox", "Search artifacts").fill(prefix);
+      await expect(screen.getByRole("heading", first, { exact: true })).toBeVisible();
+      await expect(browser).toHaveURL("/artifacts");
+      await screen.getByRole("button", "More actions", { exact: true }).click();
+      await screen.getByRole("menuitem", action, { exact: true }).click();
+      const dialog = screen.getByRole("dialog", action === "Delete" ? "Delete artifact?" : "Rename artifact");
+      await expect(dialog).toBeVisible();
+
+      // The dialog stays open while the live list makes the newer artifact the implicit selection.
+      const newerId = await publish(newer);
+      await expect
+        .poll(() => browser.evaluate(() => document.getElementById("page-title")?.textContent))
+        .toBe(newer);
+
+      if (action === "Delete") {
+        await expect(
+          dialog.getByText(`Delete “${first}” with all its versions? This action cannot be undone.`),
+        ).toBeVisible();
+        await dialog.getByRole("button", "Delete artifact", { exact: true }).click();
+      } else {
+        await expect(
+          dialog.getByText(`Change the name of “${first}”. Earlier links still open the same file.`),
+        ).toBeVisible();
+        await dialog.getByRole("textbox", "Name", { exact: true }).fill(renamed);
+        await dialog.getByRole("button", "Save", { exact: true }).click();
+      }
+
+      await expect(dialog).toBeHidden();
+      const files = await list();
+      expect(files.find((item) => item.id === firstId)?.name).toBe(action === "Delete" ? undefined : renamed);
+      expect(files.find((item) => item.id === newerId)?.name).toBe(newer);
+    } finally {
+      await Promise.all([
+        ...ids.map((artifactId) => deleteArtifact({ client, path: { artifactId } })),
+        rm(join(workspaceDir, first), { force: true }),
+        rm(join(workspaceDir, newer), { force: true }),
+      ]);
+    }
+  });
+}

@@ -1,23 +1,19 @@
 package webview
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"strconv"
 	"strings"
-	"uuid"
-
-	"github.com/recally-io/dex/internal/artifact"
 )
 
 const (
-	artifactPreviewScheme  = "dex-artifact"
-	artifactPreviewUA      = "DexHtmlPreview/2"
-	artifactPreviewRouteUA = "DexArtifactPreviewRoute/1"
-	artifactPreviewLimit   = 5 << 20
-	artifactInlineLimit    = 512 << 10
+	artifactPreviewPrefix = "data:text/html;charset=utf-8;base64,"
+	artifactPreviewLimit  = 5 << 20
 )
 
 func supportsArtifactPreview(platform, version string, config Config) bool {
-	return config.Embedded && config.DownloadArtifact != nil && config.ArtifactPreviewRoute != nil && supportsAppleArtifactViewer(platform, version)
+	return config.Embedded && supportsAppleArtifactViewer(platform, version)
 }
 
 // SupportsArtifactViewer reports whether this OS offers the standalone viewer.
@@ -47,39 +43,39 @@ func supportsAppleArtifactViewer(platform, version string) bool {
 	return majorErr == nil && minorErr == nil && (major > 18 || major == 18 && minor >= 4)
 }
 
-type artifactPreviewRequest struct {
-	id      string
-	version int
-	limit   int64
+// artifactPreviewPermits pairs action and response callbacks for initial loads.
+// The digest is not a frame identity. Never grant two pending loads of the same URL.
+type artifactPreviewPermits map[[sha256.Size]byte]struct{}
+
+func (p artifactPreviewPermits) allowAction(raw, method string, sourceIsWorkspaceMain, targetIsChild, normalLoad bool) bool {
+	if p == nil || !sourceIsWorkspaceMain || !targetIsChild || !normalLoad || method != "GET" || len(p) >= 8 {
+		return false
+	}
+	payload, ok := strings.CutPrefix(raw, artifactPreviewPrefix)
+	if !ok || len(payload) > base64.StdEncoding.EncodedLen(artifactPreviewLimit) {
+		return false
+	}
+	// Accept the exact format produced by the browser's btoa, not general data URLs.
+	body, err := base64.StdEncoding.Strict().DecodeString(payload)
+	if err != nil || len(body) > artifactPreviewLimit || strings.ContainsAny(payload, "\r\n") {
+		return false
+	}
+	digest := sha256.Sum256([]byte(raw))
+	if _, exists := p[digest]; exists {
+		return false
+	}
+	p[digest] = struct{}{}
+	return true
 }
 
-func parseArtifactPreviewURL(raw string) (artifactPreviewRequest, bool) {
-	rest, ok := strings.CutPrefix(raw, artifactPreviewScheme+"://")
-	if !ok {
-		return artifactPreviewRequest{}, false
+func (p artifactPreviewPermits) allowResponse(raw, mime string, main, canShow bool) bool {
+	if main || !strings.HasPrefix(raw, artifactPreviewPrefix) || len(raw) > len(artifactPreviewPrefix)+base64.StdEncoding.EncodedLen(artifactPreviewLimit) {
+		return false
 	}
-	host, rest, ok := strings.Cut(rest, "/")
-	if !ok {
-		return artifactPreviewRequest{}, false
+	digest := sha256.Sum256([]byte(raw))
+	if _, exists := p[digest]; !exists {
+		return false
 	}
-	var limit int64
-	switch host {
-	case "inline":
-		limit = artifactInlineLimit
-	case "viewer":
-		limit = artifactPreviewLimit
-	default:
-		return artifactPreviewRequest{}, false
-	}
-	path, ok := strings.CutPrefix(rest, "api/artifacts/")
-	if !ok {
-		return artifactPreviewRequest{}, false
-	}
-	id, versionText, ok := strings.Cut(path, "/versions/")
-	artifactID, idErr := uuid.Parse(id)
-	n, versionErr := strconv.Atoi(versionText)
-	if !ok || idErr != nil || versionErr != nil || n <= 0 || raw != artifactPreviewScheme+"://"+host+artifact.VersionURL(artifactID.String(), n) {
-		return artifactPreviewRequest{}, false
-	}
-	return artifactPreviewRequest{id: artifactID.String(), version: n, limit: limit}, true
+	delete(p, digest)
+	return mime == "text/html" && canShow
 }

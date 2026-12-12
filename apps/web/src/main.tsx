@@ -36,7 +36,6 @@ import "./styles.css";
 
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
 const TaskDetailPage = lazyRouteComponent(() => import("./routes/task-detail"), "TaskDetailPage");
-const ArtifactViewerPage = lazyRouteComponent(() => import("./routes/artifact-viewer"), "ArtifactViewerPage");
 const ArtifactsPage = lazyRouteComponent(() => import("./routes/artifacts"), "ArtifactsPage");
 const AutomationPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationPage");
 const AutomationsPage = lazyRouteComponent(() => import("./routes/automations"), "AutomationsPage");
@@ -401,8 +400,6 @@ const legacyArtifacts = createRoute({
   },
 });
 
-const artifactViewer = page("/artifacts/preview/$artifactId/$version", ArtifactViewerPage);
-
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
@@ -434,7 +431,6 @@ const router = createRouter({
     sessions,
     board,
     artifacts,
-    artifactViewer,
     integrations,
     taskDetail,
     boardResult,

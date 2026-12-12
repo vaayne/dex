@@ -1,15 +1,21 @@
-import { artifactVersionUrl, isLocalNativeWorkspace } from "./native-host";
+import { artifactVersionUrl } from "./native-host";
 
 export const inlineHtmlLimit = 512 << 10;
 export const viewerHtmlLimit = 5 << 20;
 
-// Keep in sync with artifact.PreviewResourceCSP. The embedding document's HTTP
-// CSP blocks frame navigations; this policy restricts resources in srcdoc.
-export const previewResourceCSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'";
+/** WebKit mobile frames use the same bounded UTF-8 bytes as Source. */
+export function htmlArtifactDataUrl(source: string) {
+  const bytes = new TextEncoder().encode(source);
+  const parts: string[] = [];
+  // Limit function argument count, including on older WebKit. Each part except
+  // the last contains a multiple of three bytes, so Base64 padding is final only.
+  const chunkSize = 24 * 1024;
 
-export function wrapHtmlArtifact(source: string) {
-  return `<!doctype html><head><meta http-equiv="Content-Security-Policy" content="${previewResourceCSP}"></head>${source.replace(/^\uFEFF/, "")}`;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))));
+  }
+
+  return `data:text/html;charset=utf-8;base64,${parts.join("")}`;
 }
 
 export type PreviewFailure = "too_large" | "not_html" | "unavailable";
@@ -23,27 +29,20 @@ export async function fetchHtmlArtifact(
 ): Promise<PreviewResult> {
   if (artifactVersionUrl.exec(url)?.[0] !== url) return { code: "unavailable" };
 
-  const headers = isLocalNativeWorkspace() ? { "X-Dex-Artifact-Preview-Limit": String(limit) } : undefined;
-
-  return readHtmlArtifact(
-    await fetch(url, { mode: "same-origin", redirect: "error", signal, headers }),
-    limit,
-  );
+  return readHtmlArtifact(await fetch(url, { mode: "same-origin", redirect: "error", signal }), limit);
 }
 
 export async function readHtmlArtifact(response: Response, limit: number): Promise<PreviewResult> {
   const mime = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
 
   const code =
-    response.status === 413
-      ? "too_large"
-      : response.status !== 200 || !response.body
-        ? "unavailable"
-        : mime !== "text/html"
-          ? "not_html"
-          : Number(response.headers.get("content-length")) > limit
-            ? "too_large"
-            : undefined;
+    response.status !== 200 || !response.body
+      ? "unavailable"
+      : mime !== "text/html"
+        ? "not_html"
+        : Number(response.headers.get("content-length")) > limit
+          ? "too_large"
+          : undefined;
 
   if (code) {
     await response.body?.cancel();
@@ -52,7 +51,7 @@ export async function readHtmlArtifact(response: Response, limit: number): Promi
   }
 
   const reader = response.body!.getReader();
-  // Preserve the BOM in the raw Source; only the rendered document strips it.
+  // Preserve the BOM in the raw Source.
   const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
   const parts: string[] = [];
   let bytes = 0;

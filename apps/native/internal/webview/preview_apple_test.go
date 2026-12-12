@@ -16,7 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-func TestUserRunsArtifactInAppleViewerWithoutHTTPRequests(t *testing.T) {
+func TestUserRunsArtifactInAppleViewerWithoutWorkspaceAccess(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "macos" {
 		t.Skip("requires real macOS WebKit")
@@ -39,22 +39,29 @@ func TestUserRunsArtifactInAppleViewerWithoutHTTPRequests(t *testing.T) {
 	}
 	var preview *dexAppleArtifactPreview
 	var err error
+	var persistent bool
 	main(func() {
-		preview, err = makeDexAppleArtifactPreview([]byte(fmt.Sprintf(`<!doctype html><meta http-equiv="refresh" content="0; url=%[1]s/refresh"><style>body { color: rgb(19, 20, 21); }</style><body><input id="f" type="file"><img src="%[1]s/image"><script src="%[1]s/script"></script><script>
+		preview, err = makeDexAppleArtifactPreview([]byte(fmt.Sprintf(`<!doctype html><meta http-equiv="refresh" content="0; url=%[1]s/refresh"><style>body { color: rgb(19, 20, 21); }</style><body><input id="f" type="file"><script>
  const base = %[1]q;
- fetch(base+'/fetch').catch(()=>{});
- const xhr = new XMLHttpRequest(); xhr.open('GET',base+'/xhr'); xhr.send();
+ let cookies = false; try { cookies = Boolean(document.cookie); } catch (_) {}
  window.open(base+'/popup');
  document.getElementById('f').click();
- document.body.dataset.result = [getComputedStyle(document.body).color, !window.webkit?.messageHandlers?.dexHost, !window.webkit?.messageHandlers?.dexLocal, self.origin].join('|');
+ document.body.dataset.result = [getComputedStyle(document.body).color, !window.webkit?.messageHandlers?.dexHost, !window.webkit?.messageHandlers?.dexLocal, self.origin, cookies].join('|');
  window.location.href = base+'/location';
  </script>`, outside.URL)))
+		if err == nil {
+			store := preview.view.Send(dexSel("configuration")).Send(dexSel("websiteDataStore"))
+			persistent = objc.Send[bool](store, dexSel("isPersistent"))
+		}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { main(preview.close) })
-	const want = "rgb(19, 20, 21)|true|true|null"
+	if persistent {
+		t.Fatal("the standalone Artifact viewer uses a persistent site data store")
+	}
+	const want = "rgb(19, 20, 21)|true|true|null|false"
 	ticks := time.NewTicker(50 * time.Millisecond)
 	defer ticks.Stop()
 	deadline := time.After(10 * time.Second)
@@ -78,7 +85,7 @@ func TestUserRunsArtifactInAppleViewerWithoutHTTPRequests(t *testing.T) {
 			}
 			if got == want {
 				if n := arrivals.Load(); n != 0 {
-					t.Fatalf("artifact made %d outside HTTP requests", n)
+					t.Fatalf("artifact navigation made %d outside HTTP requests", n)
 				}
 				return
 			}

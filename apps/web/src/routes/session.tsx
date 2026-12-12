@@ -1169,7 +1169,8 @@ function Session({
               </div>
             )}
           </div>
-          {thread ? (
+          {/* A hidden Main must also unmount the thread and its narrow-screen portal. */}
+          {visible && thread ? (
             <ThreadPanel thread={thread.ref} opener={thread.opener} onClose={() => setThread(null)} />
           ) : null}
         </div>

@@ -26,7 +26,7 @@ public final class ArtifactPreviewView extends FrameLayout {
     public interface Listener { void failure(); }
     private static final String URL = "https://artifact-preview.dex.internal/preview";
     private static final int LIMIT = 5 << 20;
-    // Kept byte-for-byte equivalent to internal/artifact.PreviewCSP by the Go test.
+    // Subresources stay in memory; the sandbox also makes document cookies unavailable.
     static final String CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
         + "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; "
         + "connect-src 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'";

@@ -15,6 +15,11 @@ import (
 	"github.com/recally-io/dex/internal/artifact"
 )
 
+// artifactCSP gives a page an opaque origin and sets connect-src 'none', so a script in an Artifact
+// cannot call this API with fetch, XHR, or WebSocket. It does not depend on the session cookie.
+// It does not block scripts, styles, or images from other origins.
+const artifactCSP = "sandbox allow-scripts; connect-src 'none'; form-action 'none'"
+
 var inlineByExtension = map[string]string{
 	".html": "text/html; charset=utf-8",
 	".htm":  "text/html; charset=utf-8",
@@ -113,7 +118,7 @@ func artifactBytes(v artifact.Version, f *os.File) (api.ArtifactBytesAsteriskRes
 		contentType, disposition = t, "inline"
 	}
 	disposition = mime.FormatMediaType(disposition, map[string]string{"filename": v.FileName})
-	nosniff, csp := "nosniff", artifact.PreviewCSP
+	nosniff, csp := "nosniff", artifactCSP
 	return api.ArtifactBytesAsteriskResponse{Body: f, ContentType: contentType, ContentLength: v.Size, Headers: api.ArtifactBytesResponseHeaders{
 		ContentDisposition: &disposition, XContentTypeOptions: &nosniff, ContentSecurityPolicy: &csp,
 	}}, nil

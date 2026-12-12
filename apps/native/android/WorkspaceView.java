@@ -121,7 +121,7 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
         prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android" +
-            (embedded ? " DexEmbedded/1 DexArtifactViewer/1 DexArtifactPreviewRoute/1" : " DexMobileTabs/1"));
+            (embedded ? " DexEmbedded/1 DexArtifactViewer/1" : " DexMobileTabs/1"));
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());
@@ -399,12 +399,29 @@ public final class WorkspaceView extends FrameLayout {
 
     private static int port(Uri url) { return url.getPort() == -1 ? 443 : url.getPort(); }
 
+    // Match the fixed and legacy byte routes used by the workspace API.
+    private static boolean rawArtifactPath(String path) {
+        if (path == null) return false;
+        String[] parts = path.split("/", -1);
+        if (parts.length != 6 || !parts[0].isEmpty() || parts[3].isEmpty() || parts[5].isEmpty()) return false;
+        String area = Uri.decode(parts[2]);
+        String kind = Uri.decode(parts[4]);
+        return "api".equals(Uri.decode(parts[1])) && (("artifacts".equals(area) && "versions".equals(kind)) ||
+            ("bots".equals(area) && "artifacts".equals(kind)));
+    }
+
+    private static WebResourceResponse blocked() {
+        return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
+    }
+
     private final class Client extends WebViewClient {
         private final AtomicBoolean flushAfterLogin = new AtomicBoolean();
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
             Uri url = req.getUrl();
-            if (inside(url)) return local && !req.isForMainFrame();
+            if (inside(url)) {
+                return req.isForMainFrame() ? rawArtifactPath(url.getEncodedPath()) : local;
+            }
             if (view != page || !req.isForMainFrame()) return true;
             boolean gesture = req.hasGesture() && !req.isRedirect() && "GET".equals(req.getMethod());
             if (gesture && "dex-workspace://settings".equals(url.toString())) events.settings();
@@ -416,6 +433,8 @@ public final class WorkspaceView extends FrameLayout {
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             if (inside(req.getUrl())) {
+                // App-initiated loads and POSTs can bypass navigation callbacks.
+                if (req.isForMainFrame() && rawArtifactPath(req.getUrl().getEncodedPath())) return blocked();
                 if (local) return localResource(view, req);
                 String path = req.getUrl().getPath();
                 if ("POST".equals(req.getMethod()) && "/api/session".equals(path)) {
@@ -430,7 +449,7 @@ public final class WorkspaceView extends FrameLayout {
                 }
                 return null;
             }
-            return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
+            return blocked();
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {

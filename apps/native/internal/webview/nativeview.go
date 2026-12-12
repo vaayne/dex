@@ -5,9 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/url"
-	"runtime"
 	"strings"
-	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/recally-io/dex/apps/native/internal/bridge"
@@ -33,22 +31,10 @@ type HostController struct {
 }
 
 type Config struct {
-	Origin           string           `json:"origin"`
-	InitialPath      string           `json:"path"`
-	AuthToken        string           `json:"token"`
-	Embedded         bool             `json:"embedded"`
-	DownloadArtifact ArtifactDownload `json:"-"`
-	// ArtifactPreviewRoute is the shell's confirmed visible href. An empty
-	// route denies Apple inline preview, independently of the DOM state.
-	ArtifactPreviewRoute func() string `json:"-"`
-	artifactRoute        *atomic.Pointer[artifactPreviewRoute]
-}
-
-// A freshly allocated route identifies one grant, not just one URL. Returning
-// to the same href must not revalidate permits from an earlier visit.
-type artifactPreviewRoute struct {
-	href   string
-	serial uint64 // Forces a mount update even when coalesced props return to the same href.
+	Origin      string `json:"origin"`
+	InitialPath string `json:"path"`
+	AuthToken   string `json:"token"`
+	Embedded    bool   `json:"embedded"`
 }
 
 func validInitialPath(raw string) bool {
@@ -78,23 +64,13 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 		cx.Post(onFailure)
 		return nil
 	}
-	config.artifactRoute = new(atomic.Pointer[artifactPreviewRoute])
-	// Apple components are in-process and receive the immutable configuration
-	// by identity, including the callback. Android receives only JSON data.
-	var viewConfig any = &config
-	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
-		encoded, err := json.Marshal(config)
-		if err != nil {
-			cx.Post(onFailure)
-			return nil
-		}
-		viewConfig = string(encoded)
+	encoded, err := json.Marshal(config)
+	if err != nil {
+		cx.Post(onFailure)
+		return nil
 	}
 	active, alert := true, false
-	cx.Cleanup(func() {
-		active = false
-		config.artifactRoute.Store(nil)
-	})
+	cx.Cleanup(func() { active = false })
 	ref := new(core.Ref)
 	host.Send = func(name string, detail any) {
 		if !active {
@@ -144,31 +120,9 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 	send := func(command string, value any) {
 		cx.Post(func() { ref.Command(command, value) })
 	}
-	staticProps := map[string]any{"config": viewConfig}
-	var props func() map[string]any
-	if config.ArtifactPreviewRoute != nil && (runtime.GOOS == "darwin" || runtime.GOOS == "ios") {
-		staticProps = nil
-		var serial uint64
-		props = func() map[string]any {
-			href := config.ArtifactPreviewRoute()
-			if !validInitialPath(href) {
-				href = ""
-			}
-			grant := config.artifactRoute.Load()
-			if grant == nil || grant.href != href {
-				serial++
-				grant = &artifactPreviewRoute{href: href, serial: serial}
-				config.artifactRoute.Store(grant)
-			}
-			// The immutable pointer is also checked by the Apple delegate so
-			// old grants stop working as soon as the shell publishes a new one.
-			return map[string]any{"config": viewConfig, "artifactPreviewRoute": grant}
-		}
-	}
 	return core.Native{
 		Component: dexWebComponent,
-		Props:     staticProps,
-		PropsFunc: props,
+		Props:     map[string]any{"config": string(encoded)},
 		Ref:       ref,
 		TestID:    "dex-workspace",
 		Style:     core.Style{FlexGrow: 1},

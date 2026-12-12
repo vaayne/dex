@@ -9,7 +9,6 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/artifact"
 )
 
 func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
@@ -51,7 +50,7 @@ func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
 	archiveCoder(t, d)
 	d.must(t, http.MethodGet, "/api/bots/"+s.b.ID+"/sessions", nil, nil, http.StatusNotFound)
 	headers, body := readArtifactURL(t, d, legacy)
-	if string(body) != original || headers.Get("Content-Type") != "text/html; charset=utf-8" || headers.Get("Content-Disposition") != `inline; filename="report #1.html"` || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != artifact.PreviewCSP {
+	if string(body) != original || headers.Get("Content-Type") != "text/html; charset=utf-8" || headers.Get("Content-Disposition") != `inline; filename="report #1.html"` || headers.Get("X-Content-Type-Options") != "nosniff" || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" {
 		t.Fatalf("legacy body: %q; headers: %v", body, headers)
 	}
 	// And an SVG file is also inline, with the same sandbox headers.
@@ -59,7 +58,7 @@ func TestUserKeepsAnOldArtifactLinkAfterTheBotIsArchived(t *testing.T) {
 	var svg deliveredArtifact
 	taskToolJSON(t, d, sessionID, "artifact_publish", map[string]any{"path": "pic.svg"}, &svg)
 	headers, _ = readArtifactURL(t, d, svg.URL)
-	if headers.Get("Content-Type") != "image/svg+xml" || headers.Get("Content-Disposition") != `inline; filename=pic.svg` || headers.Get("Content-Security-Policy") != artifact.PreviewCSP || headers.Get("X-Content-Type-Options") != "nosniff" {
+	if headers.Get("Content-Type") != "image/svg+xml" || headers.Get("Content-Disposition") != `inline; filename=pic.svg` || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" || headers.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("svg headers: %v", headers)
 	}
 	// And the Artifacts of the archived Bot stay in the list.
