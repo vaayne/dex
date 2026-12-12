@@ -407,8 +407,7 @@ Each platform has one durable sender. All platform message bodies, including com
 
 The key `(event_id, channel, target)` identifies one delivery. An event can
 have independent deliveries to different destinations. The sender freezes the
-platform payloads before it sends. It stores one payload on the Outbox row or
-stores multiple parts in order. Older frozen single-message rows keep their
+platform payloads before it sends. For long messages, `rendered_message` holds the remaining parts, the next part index, and the last progress time. Each confirmation updates that same row and appends any platform ID to `remote_ids` atomically. Older frozen single-message rows keep their
 saved payload and delivery identity.
 
 Dex commits each part's confirmation before it advances. It resumes at the

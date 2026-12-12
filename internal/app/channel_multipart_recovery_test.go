@@ -50,7 +50,7 @@ func TestUserFeishuMultipartRetryResumesAfterRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n := count(t, conn, "SELECT count(*) FROM outbox_parts WHERE outbox_id=? AND part_index=0 AND delivered_at IS NOT NULL", id)
+		n := count(t, conn, "SELECT json_array_length(remote_ids) FROM outbox_messages WHERE id=?", id)
 		return state == "pending" && n == 1 && retryAt >= started.Add(time.Minute).UnixMilli() &&
 			retryAt <= time.Now().Add(time.Minute+time.Second).UnixMilli(), fmt.Sprintf("state=%s retry=%v confirmed=%d", state, time.UnixMilli(retryAt), n)
 	})
@@ -75,9 +75,6 @@ func TestUserFeishuMultipartRetryResumesAfterRestart(t *testing.T) {
 		t.Fatalf("expected only the second part to repeat with stable body and ID, got %d attempts", len(got))
 	}
 
-	if n := count(t, conn, "SELECT count(*) FROM outbox_parts WHERE outbox_id=?", id); n != 0 {
-		t.Fatalf("sent notice retained %d staged parts", n)
-	}
 }
 
 func enqueueChannelNotice(t *testing.T, conn *sql.DB, session int64, peer, id, body string) {

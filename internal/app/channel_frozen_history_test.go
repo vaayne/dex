@@ -105,8 +105,7 @@ func TestUserResumesHistoricalTelegramRichAndWeChatText(t *testing.T) {
 			}
 			eventually(t, "historical single part marked sent without conversion", func() (bool, any) {
 				n := count(t, conn, `SELECT count(*) FROM outbox_messages o WHERE id=? AND status='sent'
-					AND rendered_message=? AND json_array_length(remote_ids)=?
-					AND NOT EXISTS (SELECT 1 FROM outbox_parts WHERE outbox_id=o.id)`, id, frozen, receipts)
+					AND rendered_message=? AND json_array_length(remote_ids)=?`, id, frozen, receipts)
 				return n == 1, n
 			})
 		})

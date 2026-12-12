@@ -134,7 +134,7 @@ WHERE id = @id AND status = 'pending';
 
 -- name: FailOutboxMessage :exec
 UPDATE outbox_messages SET status = 'failed', retry_at = 0, error = @reason
-WHERE id = @id AND status = 'pending';
+WHERE status = 'pending' AND (id = @id OR (kind = 'file' AND id = 'file:' || @id));
 
 -- name: MarkOutboxSent :exec
 UPDATE outbox_messages SET status = 'sent', delivered_at = @delivered_at, remote_ids = @remote_ids, retry_at = 0, error = ''
@@ -207,41 +207,18 @@ WHERE s.id = ?;
 -- name: GetOutboxMessageBody :one
 SELECT body FROM outbox_messages WHERE id = ?;
 
--- name: InsertOutboxPart :execrows
-INSERT INTO outbox_parts (outbox_id, part_index, payload)
-SELECT @outbox_id, @part_index, @payload
-WHERE EXISTS (SELECT 1 FROM outbox_messages WHERE id = @outbox_id AND status = 'pending');
-
--- name: ListPendingOutboxParts :many
-SELECT part_index, payload FROM outbox_parts
-WHERE outbox_id = @outbox_id AND delivered_at IS NULL ORDER BY part_index LIMIT @limit;
-
--- name: HasPendingOutboxParts :one
-SELECT EXISTS (SELECT 1 FROM outbox_parts WHERE outbox_id = @outbox_id AND delivered_at IS NULL);
-
--- name: GetOutboxPartDeliveredAt :one
-SELECT delivered_at FROM outbox_parts WHERE outbox_id = @outbox_id AND part_index = @part_index;
-
--- name: ConfirmOutboxPart :execrows
-UPDATE outbox_parts
-SET delivered_at = @delivered_at, remote_id = @remote_id, remote_kind = @remote_kind
-WHERE outbox_id = @outbox_id AND part_index = @part_index AND delivered_at IS NULL
-  AND EXISTS (SELECT 1 FROM outbox_messages WHERE id = @outbox_id AND status = 'pending');
-
--- name: ListOutboxPartReceipts :many
-SELECT remote_id, remote_kind FROM outbox_parts
-WHERE outbox_id = @outbox_id AND delivered_at IS NOT NULL AND remote_id <> '' ORDER BY part_index;
-
--- name: MarkMultipartOutboxSent :execrows
+-- name: AdvanceOutboxMessage :execrows
+-- Replace the frozen remainder and commit its receipt in one write.
 UPDATE outbox_messages
-SET status = 'sent', delivered_at = @delivered_at, remote_ids = @remote_ids, retry_at = 0, error = '', attempts = 0
-WHERE id = @id AND status = 'pending';
+SET rendered_message = @remaining,
+    remote_ids = CASE WHEN CAST(@remote_id AS TEXT) = '' THEN remote_ids
+        ELSE json_insert(remote_ids, '$[#]', json_object('id', @remote_id, 'kind', CAST(@remote_kind AS TEXT))) END,
+    status = CASE WHEN sqlc.narg(finished_at) IS NULL THEN 'pending' ELSE 'sent' END,
+    delivered_at = sqlc.narg(finished_at), retry_at = 0, error = '', attempts = 0
+WHERE id = @id AND status = 'pending' AND rendered_message = @previous;
 
--- name: GetOutboxStatusAndRemotes :one
-SELECT status, remote_ids FROM outbox_messages WHERE id = ?;
-
--- name: UpdateOutboxRemoteIDs :execrows
-UPDATE outbox_messages SET remote_ids = @remote_ids WHERE id = @id AND status = @status;
-
--- name: ResetOutboxRetry :exec
-UPDATE outbox_messages SET retry_at = 0, error = '', attempts = 0 WHERE id = @id AND status = 'pending';
+-- name: RecordLateOutboxReceipt :execrows
+UPDATE outbox_messages
+SET remote_ids = json_insert(remote_ids, '$[#]', json_object('id', CAST(@remote_id AS TEXT), 'kind', CAST(@remote_kind AS TEXT)))
+WHERE id = @id AND status = 'failed'
+  AND NOT EXISTS (SELECT 1 FROM json_each(remote_ids) r WHERE r.value ->> 'id' = @remote_id);

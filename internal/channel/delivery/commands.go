@@ -235,28 +235,6 @@ func (m *Manager) queueCommandReply(ctx context.Context, bot channel.Bot, r sqlc
 		Kind: kind, Peer: r.Peer, ChannelContext: r.ChannelContext, RenderedMessage: encoded,
 		Status: "pending", CreatedAt: now,
 	}
-	if len(parts) == 1 {
-		_, err := m.q.InsertOutboxMessage(ctx, params)
-		return err
-	}
-	return m.insertCommandParts(ctx, params, parts)
-}
-
-func (m *Manager) insertCommandParts(ctx context.Context, params sqlc.InsertOutboxMessageParams, parts []channel.Part) error {
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := m.q.WithTx(tx)
-	rows, err := q.InsertOutboxMessage(ctx, params)
-	if err != nil {
-		return err
-	}
-	if rows == 1 {
-		if _, err := insertParts(ctx, q, params.ID, parts); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	_, err = m.q.InsertOutboxMessage(ctx, params)
+	return err
 }

@@ -68,7 +68,7 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 		if blocked[r.Peer] {
 			continue
 		}
-		count, multipart := parseMultipartSentinel(r.RenderedMessage)
+		multipart := strings.HasPrefix(r.RenderedMessage, multipartPrefix)
 		control := r.Kind == "control" || r.Kind == "feedback"
 		if wait := rt.peerNextAt[r.Peer].Sub(m.now()); wait > 0 && (!control || multipart) {
 			blocked[r.Peer] = true
@@ -80,34 +80,38 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 			schedule(wait)
 			continue
 		}
-		var part channel.Part
+		var frozen frozenBatch
 		var sendErr error
-		if !multipart {
-			if r.Kind == "file" || r.RenderedMessage != "" {
-				part, sendErr = m.renderFrozen(ctx, r)
-			} else {
-				parts, err := m.renderNew(ctx, rt.bot, r)
+		switch {
+		case multipart:
+			sendErr = json.Unmarshal([]byte(r.RenderedMessage), &frozen)
+			if sendErr == nil && (len(frozen.Parts) == 0 || frozen.Next < 0) {
+				sendErr = fmt.Errorf("%w: invalid saved message", channel.ErrPermanent)
+			}
+		case r.Kind == "file" || r.RenderedMessage != "":
+			var part channel.Part
+			part, sendErr = m.renderFrozen(ctx, r)
+			frozen.Parts = []channel.Part{part}
+		default:
+			frozen.Parts, sendErr = m.renderNew(ctx, rt.bot, r)
+			if sendErr == nil {
+				payload, err := renderedMessage(frozen.Parts)
 				if err != nil {
-					sendErr = err
-				} else {
-					frozen, err := m.freezeParts(ctx, r.ID, parts)
-					if err != nil {
-						return 0, err
-					}
-					if !frozen {
-						continue
-					}
-					if len(parts) == 1 {
-						part = parts[0]
-					} else {
-						count = len(parts)
-					}
+					return 0, err
 				}
+				rows, err := m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
+				if err != nil {
+					return 0, err
+				}
+				if rows == 0 {
+					continue
+				}
+				r.RenderedMessage = payload
 			}
 		}
 		progressAt := r.CreatedAt
 		if sendErr == nil {
-			batch, err := m.sendBatch(ctx, name, rt.bot, &r, count, part)
+			batch, err := m.sendBatch(ctx, name, rt.bot, &r, frozen)
 			if err != nil {
 				return 0, err
 			}

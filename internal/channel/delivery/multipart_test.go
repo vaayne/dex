@@ -153,12 +153,8 @@ func TestUserKeepsLateMultipartReceiptWithoutRevivingWithdrawnReply(t *testing.T
 					break
 				}
 			}
-			var parts int
-			if err := conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM outbox_parts`).Scan(&parts); err != nil {
-				t.Fatal(err)
-			}
-			if row.Status != "failed" || !slices.Equal(remotes, want) || parts != 0 || len(seen) != len(want) {
-				t.Fatalf("withdrawal: status=%s receipts=%v pending parts=%d requests=%d; want failed, %v, no parts and no continued sends", row.Status, remotes, parts, len(seen), want)
+			if row.Status != "failed" || !slices.Equal(remotes, want) || len(seen) != len(want) {
+				t.Fatalf("withdrawal: status=%s receipts=%v requests=%d; want failed, %v, no continued sends", row.Status, remotes, len(seen), want)
 			}
 		})
 	}
@@ -274,12 +270,8 @@ func TestUserReceivesEntireMegabyteAcrossBatchesAndRestart(t *testing.T) {
 	if !slices.Equal(lines, received) {
 		t.Fatal("original body did not arrive intact")
 	}
-	var parts int
-	if err := conn.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM outbox_parts`).Scan(&parts); err != nil {
-		t.Fatal(err)
-	}
-	if row := multipartRow(t, m); row.Status != "sent" || row.RenderedMessage != `{"multipart":67}` || parts != 0 {
-		t.Fatalf("status=%s frozen=%q retained parts=%d", row.Status, row.RenderedMessage, parts)
+	if row := multipartRow(t, m); row.Status != "sent" {
+		t.Fatalf("status=%s", row.Status)
 	}
 }
 
@@ -397,28 +389,5 @@ func TestUserMultipartWaitsForPlatformAndRequiresTelegramReceipt(t *testing.T) {
 	}
 	if want := []string{"final", "final", "final", "final:1"}; !slices.Equal(got, want) {
 		t.Fatalf("requests = %v, want %v", got, want)
-	}
-}
-
-func TestUserMultipartCannotFreezeOrphanPartsAfterRevocation(t *testing.T) {
-	t.Parallel()
-	m, conn := pendingTelegramConclusion(t)
-	revokeMultipartPeer(t, m)
-	parts := []channel.Part{{Text: "one"}, {Text: "two"}}
-	if frozen, err := m.freezeParts(t.Context(), "final", parts); err != nil || frozen {
-		t.Fatalf("revoked row: frozen=%t err=%v", frozen, err)
-	}
-	if err := m.insertCommandParts(t.Context(), sqlc.InsertOutboxMessageParams{
-		ID: "command", EventID: "ctrl", BotID: "fixture-bot", SessionID: 1, Kind: "control", Peer: "telegram:42",
-		ChannelContext: `{"accountId":"123"}`, Status: "pending", RenderedMessage: multipartSentinel(2),
-	}, parts); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_parts`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("retained parts = %d, err=%v", count, err)
-	}
-	if cmd, err := m.q.GetOutboxMessage(t.Context(), "command"); err != nil || cmd.Status != "failed" {
-		t.Fatalf("unpaired command status=%s err=%v", cmd.Status, err)
 	}
 }
