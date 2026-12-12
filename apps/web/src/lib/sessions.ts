@@ -34,7 +34,7 @@ function startedBy(
 ) {
   if (session.parentId === undefined) return undefined;
 
-  const parent = session.parentBotName ?? parentTitle ?? "a session";
+  const parent = [parentTitle, session.parentBotName].filter(Boolean).join(" · ") || "a session";
 
   return session.botName ? `${parent} · ${session.botName}` : parent;
 }
@@ -124,40 +124,8 @@ export function sortSessions<T extends NavigationState & { id: number; updatedAt
   );
 }
 
-export function uniqueSessions<T extends { id: number; botId?: string }>(sessions: T[], botId: string) {
-  const seen = new Set<string>();
-
-  return sessions.filter((session) => {
-    const key = `${sessionBotId(session, botId)}:${session.id}`;
-
-    if (seen.has(key)) return false;
-    seen.add(key);
-
-    return true;
-  });
-}
-
-export function sessionActivitySummary(
-  sessions: (NavigationState & { id: number; botId?: string; main: boolean; channel?: Session["channel"] })[],
-  botId: string,
-  now: number,
-) {
-  const states = uniqueSessions(sessions, botId)
-    .filter((s) => !s.main && s.channel !== "automation")
-    .map((s) => sessionState(s, now))
-    .filter((state) => priority[state] <= priority.queued);
-
-  const state = states.toSorted((a, b) => priority[a] - priority[b])[0];
-
-  return { state, count: states.filter((item) => item === state).length, total: states.length };
-}
-
 export function refreshRunningSessions(query: { state: { data: SessionList | undefined } }): number | false {
   return query.state.data?.sessions.some((session) => session.activity?.state === "running") ? 30_000 : false;
-}
-
-export function activeSessionCount(sessions: Session[], botId: string, now: number) {
-  return sessionActivitySummary(sessions, botId, now).total;
 }
 
 export function sessionTime(at: number) {

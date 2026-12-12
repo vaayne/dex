@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -284,7 +285,39 @@ function AutomationRoute() {
   return <AutomationPage key={automationId} automationId={automationId} />;
 }
 
-const sessions = botPage("/sessions", SessionsPage);
+const sessions = createRoute({
+  getParentRoute: () => root,
+  path: "/sessions",
+  validateSearch: z.object({
+    bot: z.string().optional().catch(undefined),
+    q: z.union([z.string(), z.number(), z.boolean()]).transform(String).optional().catch(undefined),
+  }),
+  component: SessionsRoute,
+});
+
+function SessionsRoute() {
+  const { bot, q } = sessions.useSearch();
+  const navigate = sessions.useNavigate();
+
+  return (
+    <SessionsPage
+      botFilter={bot}
+      query={q ?? ""}
+      onFilter={(next) => void navigate({ search: (search) => ({ ...search, bot: next }) })}
+      onQuery={(next) =>
+        void navigate({ search: (search) => ({ ...search, q: next || undefined }), replace: true })
+      }
+    />
+  );
+}
+
+const legacySessions = createRoute({
+  getParentRoute: () => botPages,
+  path: "/sessions",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/sessions", search: { bot: params.botId }, replace: true });
+  },
+});
 
 type ArtifactsSearch = { artifact?: string; version?: number; session?: number; bot?: string };
 
@@ -365,7 +398,7 @@ const router = createRouter({
     botPages.addChildren([
       home,
       session,
-      sessions,
+      legacySessions,
       botArtifacts,
       channel,
       automations,
@@ -378,6 +411,7 @@ const router = createRouter({
     ]),
     index,
     bots,
+    sessions,
     board,
     integrations,
     taskDetail,

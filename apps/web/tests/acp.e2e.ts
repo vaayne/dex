@@ -292,7 +292,7 @@ test("the owner changes CLI models and switches to an API model in one session",
   const dir = await mkdtemp(join(tmpdir(), "dex-acp-e2e-"));
 
   try {
-    await app.open(`/b/${bot.id}/sessions`);
+    await app.open(`/b/${bot.id}`);
     await screen.getByRole("button", "New isolated session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
     const settings = screen.getByRole("button", "Session settings", { exact: true });

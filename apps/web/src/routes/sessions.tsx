@@ -1,18 +1,17 @@
-import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQueries, useQuery, useMutation } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
-import type { Session } from "../api/generated/types.gen";
+import type { Bot, Session } from "../api/generated/types.gen";
 import {
   getMainSessionOptions,
+  listBotsOptions,
   listSessionsOptions,
   archiveSessionMutation,
   unarchiveSessionMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useNow } from "../lib/clock";
 import {
-  activeSessionCount,
   parentName,
   refreshRunningSessions,
   sessionBotId,
@@ -20,93 +19,184 @@ import {
   sessionState,
   sessionStateName,
   sessionTime,
-  uniqueSessions,
 } from "../lib/sessions";
-import { refreshSessions } from "../lib/queries";
+import { queryClient } from "../lib/queries";
+import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
 import { Empty, FramedPage, Panel, Section } from "../components/page";
 import { Failure, Loading } from "../components/feedback";
+import { BotAvatar } from "../components/bot-avatar";
 import { Button } from "../components/ui/button";
+import { Badge } from "../components/ui/badge";
+import { Input } from "../components/ui/input";
 import { SessionStatusIcon } from "../components/session-status";
 import { Select } from "../components/form";
 
-export function SessionsPage() {
-  const botId = useBotId();
-  const settings = useBotSettings(botId);
+export function SessionsPage({
+  botFilter,
+  query,
+  onFilter,
+  onQuery,
+}: {
+  botFilter?: string;
+  query: string;
+  onFilter: (bot?: string) => void;
+  onQuery: (query: string) => void;
+}) {
+  const bots = useQuery(listBotsOptions());
+  const allBots = bots.data?.bots ?? [];
 
-  const sessions = useQuery({
-    ...listSessionsOptions({ path: { botId } }),
-    refetchInterval: refreshRunningSessions,
-    placeholderData: (previous) => previous,
+  const lists = useQueries({
+    queries: allBots.map((bot) => ({
+      ...listSessionsOptions({ path: { botId: bot.id! } }),
+      refetchInterval: refreshRunningSessions,
+    })),
   });
 
-  const main = useQuery(getMainSessionOptions({ path: { botId } }));
+  const mains = useQueries({
+    queries: allBots.map((bot) => getMainSessionOptions({ path: { botId: bot.id! } })),
+  });
+
   const [kind, setKind] = useState("All kinds");
   const [archivedOpen, setArchivedOpen] = useState(false);
-  const name = settings.data?.bot.name ?? "dex";
-  const everySession = sessions.data?.sessions ?? [];
   const now = useNow();
+  const visited = new Set(useRecentSessions().map(sessionKey));
+  const botNames = new Map(allBots.map((bot) => [bot.id, bot.name]));
+  const byKey = new Map<string, { session: Session & { botId: string }; sources: Set<string> }>();
 
-  const all = uniqueSessions(
-    everySession.filter((s) => !s.archivedAt),
-    botId,
+  for (const [index, bot] of allBots.entries()) {
+    const source = bot.id!;
+
+    for (const item of lists[index]?.data?.sessions ?? []) {
+      const botId = sessionBotId(item, source);
+      const key = sessionKey({ botId, id: item.id });
+      const existing = byKey.get(key);
+
+      if (existing) {
+        existing.sources.add(source);
+
+        if (source === botId) existing.session = { ...item, botId };
+      } else byKey.set(key, { session: { ...item, botId }, sources: new Set([source]) });
+    }
+  }
+
+  const all = Array.from(byKey.values()).toSorted((a, b) => b.session.updatedAt - a.session.updatedAt);
+
+  const forBot = (row: (typeof all)[number], bot?: string) =>
+    !bot || row.session.botId === bot || row.sources.has(bot);
+
+  const needle = query.trim().toLowerCase();
+
+  const filtered = all.filter(
+    (row) =>
+      forBot(row, botFilter) &&
+      [row.session.title || "New session", botNames.get(row.session.botId) ?? row.session.botId].some(
+        (text) => text.toLowerCase().includes(needle),
+      ) &&
+      (kind === "All kinds" || sessionKind(row.session) === kind),
   );
 
-  const list = all.filter((s) => kind === "All kinds" || sessionKind(s) === kind);
+  const active = filtered.filter(({ session }) => !session.archivedAt);
+  const archived = filtered.filter(({ session }) => session.archivedAt);
+  const mainIDs = new Set(mains.flatMap((main) => (main.data ? [main.data.id] : [])));
+  const byId = new Map(all.map(({ session }) => [session.id, session]));
+
+  const render = ({ session }: (typeof all)[number]) => {
+    const parent = session.parentId === undefined ? undefined : byId.get(session.parentId);
+
+    return (
+      <SessionRow
+        key={sessionKey(session)}
+        session={session}
+        now={now}
+        parent={parentName(
+          session,
+          session.parentId !== undefined && mainIDs.has(session.parentId) ? session.parentId : undefined,
+          parent ? [parent] : [],
+        )}
+        recent={visited.has(sessionKey(session))}
+        bot={{ id: session.botId, name: botNames.get(session.botId) ?? session.botId }}
+      />
+    );
+  };
 
   return (
     <FramedPage
-      title="Sessions"
-      description={`Sessions of ${name} apart from the main timeline. Each session has its own context. Sessions you open and child sessions that ${name} starts take messages. Automation runs are read-only.`}
+      headerTitle="All sessions"
+      title="All sessions"
+      description="Find and manage sessions across your Bots. Automation runs are read-only."
+      toolbar={
+        <div className="flex flex-col gap-3">
+          <Input
+            type="search"
+            aria-label="Search sessions"
+            placeholder="Search title or Bot name"
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+          />
+          <div role="group" aria-label="Filter by Bot" className="flex flex-wrap gap-1.5">
+            {[{ id: undefined, name: "All bots" }, ...allBots].map(({ id, name }) => (
+              <Button
+                key={id ?? "all"}
+                variant={id === botFilter ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={id === botFilter}
+                onClick={() => onFilter(id)}
+              >
+                {name}{" "}
+                <span className="text-muted-foreground tabular-nums">
+                  {all.filter((row) => !row.session.archivedAt && forBot(row, id)).length}
+                </span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      }
     >
       <Section
         title="All sessions"
-        caption={all.length ? `${activeSessionCount(list, botId, now)} active` : undefined}
         action={
-          all.length ? (
-            <Select
-              aria-label="Kind"
-              className="h-8 w-auto text-xs"
-              value={kind}
-              onChange={(event) => setKind(event.target.value)}
-            >
-              {["All kinds", "Session", "Automation"].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </Select>
-          ) : null
+          <Select
+            aria-label="Kind"
+            className="h-8 w-auto text-xs"
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+          >
+            {["All kinds", "Session", "Automation"].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </Select>
         }
       >
-        {sessions.isPending ? (
-          <Loading />
-        ) : sessions.isError ? (
-          <Failure
-            title="Could not load sessions"
-            error={sessions.error}
-            retry={() => void sessions.refetch()}
-          />
-        ) : list.length ? (
+        {bots.isError ? (
+          <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
+        ) : null}
+        {lists.map((list, index) =>
+          list.isError ? (
+            <Failure
+              key={allBots[index]?.id}
+              title={`Could not load sessions for ${allBots[index]?.name}`}
+              error={list.error}
+              retry={() => void list.refetch()}
+            />
+          ) : null,
+        )}
+        {active.length ? (
           <Panel>
-            <ul>
-              {list.map((session) => (
-                <SessionRow
-                  key={`${sessionBotId(session, botId)}:${session.id}`}
-                  session={session}
-                  now={now}
-                  parent={parentName(session, main.data?.id, everySession)}
-                />
-              ))}
-            </ul>
+            <ul>{active.map(render)}</ul>
           </Panel>
-        ) : all.length ? (
-          <Empty title="No sessions of this kind">Choose All kinds to see every session.</Empty>
+        ) : null}
+        {bots.isPending || lists.some((list) => list.isPending) ? (
+          <Loading />
         ) : (
-          <Empty title="No sessions yet">
-            Your sessions, child sessions that {name} starts, and automation runs show here. Use New session
-            for work that needs a clean context.
-          </Empty>
+          !active.length &&
+          bots.isSuccess && (
+            <Empty title="No matching sessions">
+              Open a session for work that needs a clean context, or change the filters.
+            </Empty>
+          )
         )}
       </Section>
-      {everySession.some((session) => session.archivedAt) ? (
+      {archived.length ? (
         <Section
           title="Archived"
           action={
@@ -122,18 +212,7 @@ export function SessionsPage() {
         >
           {archivedOpen ? (
             <Panel>
-              <ul>
-                {everySession
-                  .filter((session) => session.archivedAt)
-                  .map((session) => (
-                    <SessionRow
-                      key={`${sessionBotId(session, botId)}:${session.id}`}
-                      session={session}
-                      now={now}
-                      parent={parentName(session, main.data?.id, everySession)}
-                    />
-                  ))}
-              </ul>
+              <ul>{archived.map(render)}</ul>
             </Panel>
           ) : null}
         </Section>
@@ -142,14 +221,26 @@ export function SessionsPage() {
   );
 }
 
-function SessionRow({ session, parent, now }: { session: Session; parent?: string; now: number }) {
-  const botId = useBotId();
+function SessionRow({
+  session,
+  parent,
+  now,
+  bot,
+  recent,
+}: {
+  session: Session & { botId: string };
+  parent?: string;
+  now: number;
+  bot: Pick<Bot, "id" | "name">;
+  recent: boolean;
+}) {
+  const { botId } = session;
   const kind = sessionKind(session);
   const state = sessionState(session, now);
 
   const changeArchive = useMutation({
     ...(session.archivedAt ? unarchiveSessionMutation() : archiveSessionMutation()),
-    onSuccess: () => refreshSessions(botId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [{ _id: "listSessions" }] }),
   });
 
   return (
@@ -157,25 +248,27 @@ function SessionRow({ session, parent, now }: { session: Session; parent?: strin
       <SessionStatusIcon state={state} className="mt-0.5 self-start" />
       <Link
         to="/b/$botId/s/$sessionId"
-        params={{ botId: sessionBotId(session, botId), sessionId: String(session.id) }}
+        params={{ botId: botId, sessionId: String(session.id) }}
         className="min-w-0 flex-1 hover:underline"
       >
         <span className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">
           {session.title || "New session"}
         </span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">
+        <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <BotAvatar bot={bot} className="size-3.5 rounded-sm text-xs" /> {bot.name} ·{" "}
           {sessionStateName[state]} · {parent === undefined ? kind : `Started by ${parent}`} ·{" "}
           {sessionTime(session.updatedAt)}
+          {recent ? <Badge variant="secondary">Recently opened</Badge> : null}
         </span>
       </Link>
-      {kind === "Session" ? (
+      {kind === "Session" || session.parentId !== undefined ? (
         <Button
           variant="ghost"
           size="sm"
           disabled={changeArchive.isPending}
           onClick={() =>
             changeArchive.mutate({
-              path: { botId: sessionBotId(session, botId), sessionId: session.id },
+              path: { botId: botId, sessionId: session.id },
             })
           }
         >

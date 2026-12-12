@@ -1,30 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
-import { Cable, Check, ListTodo, MessageCircle, Plus, Search, Settings } from "lucide-react";
-import type { BoardAttention, Bot } from "../api/generated/types.gen";
-import {
-  getSessionOptions,
-  getSettingsOptions,
-  listBotsOptions,
-  markSessionSeenMutation,
-} from "../api/generated/@tanstack/react-query.gen";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
+import type { Bot } from "../api/generated/types.gen";
+import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import {
-  sidebarSessions,
-  sidebarStateName,
-  sidebarStatus,
-  type BotStatus,
-  type SidebarSession,
-} from "../lib/board-attention";
-import { useNow } from "../lib/clock";
+import type { BotStatus } from "../lib/board-attention";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
-import { SessionStatusIcon } from "./session-status";
 import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
@@ -52,7 +39,6 @@ export function Sidebar({
   path,
   openBot,
   statuses,
-  attention,
   attentionCount,
   lead,
   onSearch,
@@ -63,8 +49,6 @@ export function Sidebar({
   path: string;
   openBot?: string;
   statuses: Map<string, BotStatus>;
-  /** Lists eligible Sessions under each Bot in expanded sidebars and drawers. */
-  attention?: BoardAttention;
   attentionCount: number;
   lead: ReactNode;
   onSearch: () => void;
@@ -73,22 +57,6 @@ export function Sidebar({
   resize?: SidebarResize;
 }) {
   const bots = useQuery(listBotsOptions());
-  const params = useParams({ from: "/b/$botId/s/$sessionId", shouldThrow: false });
-  const currentBot = params?.botId;
-  const sessionId = params?.sessionId;
-  const id = Number(sessionId);
-
-  // The Session page owns the fetch. Subscribe here only to its cached title.
-  const routeSession = useQuery({
-    ...getSessionOptions({ path: { botId: currentBot ?? "", sessionId: id || 0 } }),
-    enabled: false,
-  });
-
-  const currentSession =
-    currentBot && Number.isSafeInteger(id) && id > 0 && routeSession.data && !routeSession.data.main
-      ? { id, botId: currentBot, title: routeSession.data.title ?? "" }
-      : undefined;
-
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const sidebar = useRef<HTMLElement>(null);
@@ -278,15 +246,7 @@ export function Sidebar({
         )}
         {(bots.data?.bots ?? []).map((bot) => (
           <BotContext.Provider key={bot.id} value={bot.id!}>
-            <BotGroup
-              bot={bot}
-              status={statuses.get(bot.id!)}
-              open={bot.id === openBot}
-              compact={compact}
-              path={path}
-              attention={attention}
-              currentSession={currentSession}
-            />
+            <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
           </BotContext.Provider>
         ))}
         {compact ? (
@@ -464,17 +424,11 @@ function BotGroup({
   status,
   open,
   compact,
-  path,
-  attention,
-  currentSession,
 }: {
   bot: Bot;
   status: BotStatus;
   open: boolean;
   compact: boolean;
-  path: string;
-  attention?: BoardAttention;
-  currentSession?: Parameters<typeof sidebarSessions>[3];
 }) {
   const { draft } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
@@ -483,18 +437,11 @@ function BotGroup({
     .filter(Boolean)
     .join(", ");
 
-  const now = useNow();
-  const sessions = compact ? [] : sidebarSessions(attention, bot.id!, now, currentSession);
-  const markSeen = useMutation(markSessionSeenMutation());
-  const sessionPath = (id: number) => `/b/${bot.id}/s/${id}`;
-  // A listed Session takes the current mark from its Bot.
-  const sessionOpen = sessions.some((session) => path === sessionPath(session.id));
-
-  const botLink = (
+  return (
     <Link
       to="/b/$botId"
       params={{ botId: bot.id! }}
-      aria-current={open && !sessionOpen ? "page" : undefined}
+      aria-current={open ? "page" : undefined}
       aria-label={label}
       title={label}
       className={cn(
@@ -519,87 +466,5 @@ function BotGroup({
         />
       ) : null}
     </Link>
-  );
-
-  if (!sessions.length) return botLink;
-
-  return (
-    <div className="flex flex-col gap-0.5">
-      {botLink}
-      {sessions.map((session) => (
-        <SessionRow
-          key={session.id}
-          session={session}
-          now={now}
-          open={path === sessionPath(session.id)}
-          seen={() => markSeen.mutate({ path: { botId: bot.id!, sessionId: session.id } })}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** One Session under its Bot. An unread result has a bold title and a Mark as read button on hover. */
-function SessionRow({
-  session,
-  now,
-  open,
-  seen,
-}: {
-  session: SidebarSession;
-  now: number;
-  open: boolean;
-  seen: () => void;
-}) {
-  const { state, text, unread } = sidebarStatus(session, now);
-  const title = session.title.trim() || `Session #${session.id}`;
-  const label = state ? `${title}, ${sidebarStateName[state]}` : title;
-
-  return (
-    <div className="group relative">
-      <Link
-        to="/b/$botId/s/$sessionId"
-        params={{ botId: session.botId, sessionId: String(session.id) }}
-        aria-current={open ? "page" : undefined}
-        aria-label={label}
-        title={label}
-        className={cn(
-          "flex h-7 min-w-0 items-center gap-2 rounded-lg pr-2 pl-9 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
-          current,
-        )}
-      >
-        {state ? (
-          <SessionStatusIcon state={state} />
-        ) : (
-          <MessageCircle aria-hidden size={14} className="shrink-0" />
-        )}
-        <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold text-foreground")}>
-          {title}
-        </span>
-        {text ? (
-          <span
-            className={cn(
-              "shrink-0 tabular-nums",
-              (state === "attention" || state === "stalled") && "text-orange",
-              state === "failed" && "text-red",
-              unread && "group-focus-within:invisible group-hover:invisible",
-            )}
-          >
-            {text}
-          </span>
-        ) : null}
-      </Link>
-      {unread ? (
-        <button
-          type="button"
-          aria-label={`Mark ${title} as read`}
-          title="Mark as read"
-          onClick={seen}
-          className="invisible absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground group-focus-within:visible group-hover:visible hover:bg-background hover:text-foreground"
-        >
-          <Check aria-hidden size={12} />
-        </button>
-      ) : null}
-    </div>
   );
 }

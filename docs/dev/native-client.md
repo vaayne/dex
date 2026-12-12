@@ -21,7 +21,7 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   icon rail beside the drawer, and Desktop (`width >= 1024` and
   `height >= 500`) docks the collapsible wide sidebar. NSGo owns the macOS
   title bar, material, and menus. Native owns the sidebar/rail/drawer,
-  Sessions, Search, and the Chat header popovers (Sessions and Session
+  All sessions, Search, and the header (Activity, Bot actions, and Session
   artifacts).
 - **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route
   (starting at the default Bot Main Chat). It stays mounted across layout tier
@@ -96,9 +96,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   56pt icon rail plus drawer on Pad, docked wide sidebar on Desktop). Opening
   the drawer dismisses the software keyboard. Back closes a native dialog or
   drawer first, then sends `dex-native-back` for a Web overlay, then opens the
-  parent route for child pages. Main Chat, Board, Integrations, and Global
-  Settings are top-level routes. Back from Sessions returns to the Chat that
-  opened it. Board shows up to `99+` attention items.
+  parent route for child pages. Back closes Activity before it leaves the page. Main Chat, Board, Integrations, and Global
+  Settings are top-level routes. Back from All sessions returns to the page that opened it, even after a
+  filter change. Without a source, it opens default Bot Main. Board shows up to `99+` attention items.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
   includes Bots, open questions, owner reviews, workspace pages, and macOS
   Quick Ask. It routes directly inside the native window.
@@ -109,7 +109,7 @@ not UI state. Quick Ask and the native store use the same workspace client.
   [Teapot theme](../../apps/web/theme/dex-teapot.json).
 - **Reading width:** Desktop layout tier (`width >= 1024` and `height >= 500`)
   stores the chat reading width (`centered` or `wide`, up to `1280px`) under
-  `dex.chat.width`, exposes a toggle button in the Chat header, and
+  `dex.chat.width`, exposes a checkbox in the Chat header Bot menu, and
   synchronizes it bidirectionally with the ready embedded pane via
   `dex-native-chat-width` and `chatWidth`. Mobile and Pad tiers omit the
   toggle.
@@ -180,13 +180,20 @@ for the server contract.
 
 ## Native workspace views
 
-- **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. Open
-  its Session list from the Chat header or sidebar context menu. The list loads
-  on demand and refreshes when the session topic changes. Archive and restore a
-  Session from its actions. Both the docked Desktop sidebar and the Mobile/Pad
-  left drawer list active, recent, and current Sessions under each Bot with their
-  [sidebar state](sessions.md#sidebar-state). The Chat header shows the highest-priority
-  live Session state as an icon. Its accessible name includes the count.
+- **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. They
+  show Bots and workspace navigation, not Session rows. The header on every
+  signed-in page has an icon-only Activity button. It opens a popover on Pad
+  and Desktop, or a bottom sheet on Mobile. The list uses the cross-Bot
+  [Activity rules](sessions.md#activity-entry). Only a title report for the
+  current, loaded non-Main Session records a native visit.
+- **All sessions:** Open `/sessions` from Activity. The Bot context menu or a
+  legacy `/b/{botId}/sessions` link opens the list with that Bot selected.
+  The list loads on demand, refreshes on the session topic, and searches by
+  title or Bot name. Its row menu forks, compacts, clears Main, archives, or
+  restores a Session for its executing Bot.
+- **Bot header:** Main, Sessions, and Bot sub-pages keep New isolated session,
+  Artifacts, and the Bot menu before Activity. Automations and Bot settings
+  are in the menu. Click the Bot breadcrumb to open Main.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the

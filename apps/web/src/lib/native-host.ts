@@ -54,8 +54,11 @@ export type MobileTab = keyof typeof mobileTabRoutes;
 
 export type MobileParent = { to: string; label: string | null };
 
-export function mobileParentRoute(path: string, botName?: string): MobileParent | null {
+export function mobileParentRoute(path: string, botName?: string, lastBot?: string): MobileParent | null {
   const [area, id, subpage, detail] = path.split("/").filter(Boolean);
+
+  if (area === "sessions")
+    return lastBot ? { to: `/b/${lastBot}`, label: "Chat" } : { to: "/bots", label: "Bots" };
 
   if (!id) return null;
 
@@ -152,7 +155,7 @@ export function supportsNativeHtmlPreview(userAgent?: string): boolean {
 }
 
 export function isNativeOwnedRoute(path: string): boolean {
-  return /^\/(?:bots|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
+  return /^\/(?:bots|sessions|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
 }
 
 export function handoffNativeRoute(pathname: string, href: string): boolean {

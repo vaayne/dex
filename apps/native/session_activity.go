@@ -2,8 +2,6 @@ package main
 
 import (
 	"cmp"
-	"slices"
-	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -20,10 +18,6 @@ func sessionOwner(c api.Session, botID string) string {
 		return *c.BotId
 	}
 	return botID
-}
-
-func sessionIdentity(c api.Session, botID string) string {
-	return sessionOwner(c, botID) + ":" + strconv.FormatInt(c.Id, 10)
 }
 
 func sessionState(c api.Session, now int64) api.SessionActivityState {
@@ -85,36 +79,6 @@ func sessionPriority(state api.SessionActivityState) int {
 		return 6
 	}
 	return 6
-}
-
-func navigationSessions(items []api.Session, botID string, now int64, recent bool) []api.Session {
-	seen := make(map[string]bool, len(items))
-	var rows []api.Session
-	for _, item := range items {
-		if recent && (item.Main || item.ArchivedAt != nil) {
-			continue
-		}
-		key := sessionIdentity(item, botID)
-		if !seen[key] {
-			seen[key] = true
-			rows = append(rows, item)
-		}
-	}
-	slices.SortStableFunc(rows, func(a, b api.Session) int {
-		if a.Main != b.Main {
-			if a.Main {
-				return -1
-			}
-			return 1
-		}
-		if recent {
-			if byState := cmp.Compare(sessionPriority(sessionState(a, now)), sessionPriority(sessionState(b, now))); byState != 0 {
-				return byState
-			}
-		}
-		return cmp.Or(cmp.Compare(b.UpdatedAt, a.UpdatedAt), cmp.Compare(b.Id, a.Id))
-	})
-	return rows
 }
 
 // sessionStatus supplies the same icon and label to each native session surface.

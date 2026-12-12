@@ -27,6 +27,7 @@ import {
   useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
+import { Activity } from "./activity";
 import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
@@ -168,11 +169,11 @@ function FullShell() {
   const shown = useRef(path);
   // The drawer closes when the page changes.
   const [menuPath, setMenuPath] = useState(path);
-  const [lastBot, setLastBot] = useState("default");
+  const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
   const navigate = useNavigate();
   const botName = bots.data?.bots.find((bot) => bot.id === routeBot)?.name;
-  const parent = useMemo(() => mobileParentRoute(path, botName), [path, botName]);
+  const parent = useMemo(() => mobileParentRoute(path, botName, lastBot), [path, botName, lastBot]);
   const area = path.split("/")[1];
 
   const tab =
@@ -230,7 +231,7 @@ function FullShell() {
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
     if (!share.text && !share.files.length) return;
-    const botId = routeBot ?? "default";
+    const botId = routeBot ?? lastBot ?? "default";
 
     putMainSessionDraft(botId, share.text, share.files);
     void navigate({ to: "/b/$botId", params: { botId } });
@@ -344,6 +345,7 @@ function FullShell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
+      activity: <Activity />,
       sidebar: {
         open: sidebarOpen,
         rail: sidebarMode === "rail",
@@ -450,7 +452,6 @@ function FullShell() {
             path={path}
             openBot={routeBot}
             statuses={statuses}
-            attention={summary.data}
             attentionCount={attentionCount}
             className="hidden lg:flex"
             compact={sidebarMode === "rail"}
@@ -475,7 +476,7 @@ function FullShell() {
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
-            <BotContext.Provider value={routeBot ?? lastBot}>
+            <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
               <Outlet />
             </BotContext.Provider>
           </main>
@@ -491,7 +492,6 @@ function FullShell() {
             path={path}
             openBot={routeBot}
             statuses={statuses}
-            attention={summary.data}
             attentionCount={attentionCount}
             className="max-w-[85vw]"
             compact={false}

@@ -114,7 +114,9 @@ test("embedded Markdown links open Web routes in place and hand native routes to
   await app.open(path);
   await screen
     .getByRole("textbox", "Message Markdown Bot")
-    .fill(`[Open Sessions](${path}/sessions) and [Open Board](/board)`);
+    .fill(
+      `[Open Sessions](${path}/sessions), [Open all sessions](/sessions?bot=${bot.id}), or [Open Board](/board)`,
+    );
   await screen.getByRole("button", "Send message", { exact: true }).click();
   await browser.evaluate(() => document.documentElement.setAttribute("data-markdown-test", "loaded"));
 
@@ -125,6 +127,13 @@ test("embedded Markdown links open Web routes in place and hand native routes to
     .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
     .toBe(JSON.stringify({ op: "openNativeRoute", route: `${path}/sessions` }));
   await expect(browser).toHaveURL(path);
+
+  await reply.getByRole("link", "Open all sessions", { exact: true }).click();
+  await expect
+    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
+    .toBe(JSON.stringify({ op: "openNativeRoute", route: `/sessions?bot=${bot.id}` }));
+  await expect(browser).toHaveURL(path);
+  await expect(screen.getByRole("button", /^Activity/)).toHaveCount(0);
 
   await reply.getByRole("link", "Open Board", { exact: true }).click();
   await expect(browser).toHaveURL("/board");
@@ -454,8 +463,15 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");
 
-  const sessionsButton = screen.getByRole("button", "Sessions", { exact: true });
-  const allSessionsLink = screen.getByRole("link", "All sessions", { exact: true });
+  await screen.getByRole("button", "Bot menu", { exact: true }).click();
+  const botSettings = screen.getByRole("menuitem", "Bot settings", { exact: true });
+  await expect(botSettings).toBeVisible();
+  await back();
+  await expect(botSettings).toBeHidden();
+  await expect(browser).toHaveURL("/b/default");
+
+  const sessionsButton = screen.getByRole("button", /^Activity/);
+  const allSessionsLink = screen.getByRole("link", "View all sessions", { exact: true });
 
   await sessionsButton.click();
   await expect(allSessionsLink).toBeVisible();
@@ -464,7 +480,10 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expect(browser).toHaveURL("/b/default");
   await sessionsButton.click();
   await allSessionsLink.click();
-  await expect(browser).toHaveURL("/b/default/sessions");
+  await expect(browser).toHaveURL("/sessions");
+  await expect(screen.getByRole("link", "Back to Chat")).toBeVisible();
+  await back();
+  await expect(browser).toHaveURL("/b/default");
   await screen.getByRole("button", "New isolated session", { exact: true }).click();
   await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
   await expectNav("none", true, true);
@@ -893,7 +912,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
   await expect.poll(operations).toContain('"chrome":true');
-  await expect(screen.getByRole("link", "Bot settings", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Bot menu", { exact: true })).toBeVisible();
   expect(await chrome()).toBe(false);
   expect(await press(".dex-pane-titlebar", 1)).toBe(true);
 
@@ -1113,6 +1132,7 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   }
 
   await expect(screen.getByRole("heading", "Sign in to dex")).toBeVisible();
+  await expect(screen.getByRole("button", /^Activity/)).toHaveCount(0);
   expect(await hostOps()).not.toMatch(/^ready$/m);
   await browser.unroute(bots);
 
@@ -1125,7 +1145,7 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   });
 
   const main = `/b/${bot.id}`;
-  const sessions = `${main}/sessions`;
+  const sessions = `/sessions?bot=${bot.id}`;
 
   await app.open(main);
   const composer = screen.getByRole("textbox", "Message Share Bot");
@@ -1136,7 +1156,7 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   await expect.poll(hostOps).toMatch(/^ready$/m);
   await browser.evaluate(
     (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
-    sessions,
+    `${main}/sessions`,
   );
   await expect(browser).toHaveURL(sessions);
   await showShare();
@@ -1173,7 +1193,7 @@ for (const [agent, host] of [
       Object.defineProperty(navigator, "userAgent", { value });
     }, agent);
     await app.open("/b/default");
-    await expect(screen.getByRole("link", "Bot settings", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", "Bot menu", { exact: true })).toBeVisible();
 
     const context = () =>
       browser.evaluate(() => {
