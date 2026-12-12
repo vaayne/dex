@@ -158,11 +158,7 @@ export function BotNavigation({
                     <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                       v{item.version}
                     </span>
-                    <ChevronRight
-                      size={13}
-                      className="size-11 shrink-0 text-muted-foreground sm:size-8"
-                      aria-hidden
-                    />
+                    <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
                   </Link>
                 ))}
               </div>
