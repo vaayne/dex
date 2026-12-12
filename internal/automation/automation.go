@@ -512,8 +512,8 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	// The run comes before the next time: a crash between them repeats the check, which finds the
 	// run and does not store it again.
 	_, err = s.admit(ctx, row, sql.NullInt64{Int64: latest.UnixMilli(), Valid: true}, skip, nil)
-	// An archived bot keeps the due time; restore runs it if the grace period allows.
-	if errors.Is(err, session.ErrAutomationChanged) || errors.Is(err, db.ErrBotArchived) {
+	// A schedule or Bot removed during the claim no longer runs.
+	if errors.Is(err, session.ErrAutomationChanged) || errors.Is(err, db.ErrBotMissing) {
 		return nil
 	}
 	if err != nil {

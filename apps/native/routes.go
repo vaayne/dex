@@ -29,7 +29,7 @@ type nativeRoute struct {
 
 const artifactsPath = "/artifacts"
 
-var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "archived", "about"}
+var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "about"}
 var botWebPages = []string{"bot", "integrations", "channels", "automations", "secrets"}
 
 func parseNativeRoute(raw string) (nativeRoute, bool) {

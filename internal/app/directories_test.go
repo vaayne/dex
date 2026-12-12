@@ -113,7 +113,7 @@ func TestUserListsRecentBotProjects(t *testing.T) {
 	}
 	var b apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Other", "provider": "faux", "modelId": "echo", "thinkingLevel": "off"}, &b, http.StatusCreated)
-	if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (bot_id,channel_key,created_at,cwd) VALUES (?, 'chat:other', 999, ?)", b.ID, other); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,created_at,cwd) VALUES ((SELECT last_id + 1 FROM session_id_watermark), ?, 'chat:other', 999, ?)", b.ID, other); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(deleted); err != nil {

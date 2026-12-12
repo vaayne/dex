@@ -487,7 +487,7 @@ function Session({
   const channelsRunning = bots.data?.bots.find((item) => item.id === botId)?.activity?.runningChannels ?? 0;
 
   const recent = (sessions.data?.sessions ?? [])
-    .filter((item) => !item.main && !item.archivedAt && item.id !== sessionId && item.botId === undefined)
+    .filter((item) => !item.main && item.id !== sessionId && item.botId === undefined)
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3);
 

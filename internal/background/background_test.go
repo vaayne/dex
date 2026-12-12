@@ -269,26 +269,6 @@ func TestAnEndedRowAndItsEndWakeUpAppearTogether(t *testing.T) {
 	}
 }
 
-func TestAnArchivedBotGetsNoWakeUp(t *testing.T) {
-	t.Parallel()
-	// Given a command of a bot that is archived while the command runs.
-	f := newFixture(t, background.Limits{})
-	gate := filepath.Join(f.dir, "gate")
-	row := f.start("until test -f "+gate+"; do sleep 0.02; done", background.WakeExit)
-	if _, err := f.conn.ExecContext(t.Context(), `UPDATE bots SET archived_at = 1 WHERE id = 'bot'`); err != nil {
-		t.Fatal(err)
-	}
-	// When it ends.
-	if err := os.WriteFile(gate, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Then the row ends and no input is stored.
-	f.waitExited(row.ID)
-	if got := f.wakes(); len(got) != 0 {
-		t.Fatalf("wake-ups for an archived bot: %+v", got)
-	}
-}
-
 func TestALinesBatchKeepsItsByteBudget(t *testing.T) {
 	t.Parallel()
 	// Given a command that prints 40 lines of 1800 bytes at once.

@@ -132,7 +132,6 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 	s.store.listen(cx, "bots", sessions.refresh)
 	query := core.NewSignal(cx, "")
 	kind := core.NewSignal(cx, "All kinds")
-	showArchived := core.NewSignal(cx, false)
 	all := core.NewMemoFunc(cx, func() []ownedSession {
 		if rows := sessions.value.Get(); rows != nil {
 			return mergeSessions(*rows)
@@ -171,10 +170,6 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 		noHistory := locales.NoForkHistory(cx)
 		action.run(func(ctx context.Context) error {
 			switch op {
-			case "archive":
-				return s.client.doJSON(ctx, http.MethodPut, path+"/archive", nil, nil)
-			case "unarchive":
-				return s.client.doJSON(ctx, http.MethodDelete, path+"/archive", nil, nil)
 			case "clear":
 				return s.client.doJSON(ctx, http.MethodPost, path+"/clear", api.ClearContextJSONRequestBody{Id: requestID}, nil)
 			case "compact":
@@ -232,13 +227,8 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 				}}
 			}
 			nodes := []core.Node{item(locales.ForkSession(row), "fork", false), item(locales.CompactSession(row), "compact", c.ReadOnly || c.Busy)}
-			switch {
-			case c.Main:
+			if c.Main {
 				nodes = append(nodes, item(locales.ClearMain(row), "clear", c.Busy))
-			case c.ArchivedAt != nil:
-				nodes = append(nodes, item(locales.UnarchiveSession(row), "unarchive", false))
-			default:
-				nodes = append(nodes, item(locales.ArchiveSession(row), "archive", c.Busy))
 			}
 			return core.View{Children: nodes}
 		})}}
@@ -272,11 +262,11 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 			}, OnPress: open, Control: menu,
 		}
 	}
-	filterRows := func(archived bool) []ownedSession {
+	filterRows := func() []ownedSession {
 		var out []ownedSession
 		filter, needle, selectedKind := active().botID, strings.ToLower(strings.TrimSpace(query.Get())), kind.Get()
 		for _, row := range all() {
-			if (row.ArchivedAt != nil) == archived && match(row, filter) && (selectedKind == "All kinds" || rowKind(row) == selectedKind) &&
+			if match(row, filter) && (selectedKind == "All kinds" || rowKind(row) == selectedKind) &&
 				(strings.Contains(strings.ToLower(sessionName(cx, row.Session)), needle) || strings.Contains(strings.ToLower(row.botName), needle)) {
 				out = append(out, row)
 			}
@@ -298,7 +288,7 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 			item := func(id, name string) core.Node {
 				count := 0
 				for _, row := range all() {
-					if row.ArchivedAt == nil && match(row, id) {
+					if match(row, id) {
 						count++
 					}
 				}
@@ -336,20 +326,7 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 	})
 	return viewScroll("sessions-view", ui.Input{TestID: "sessions-search", Label: "Search sessions", Placeholder: "Search title or Bot name", Value: query.Get, OnChange: query.Set}, filters,
 		action.feedback(), sessions.feedback(cx), problems,
-		ui.FormSection{Children: []core.Node{core.Each(func() []ownedSession { return filterRows(false) }, key, itemRow)}},
-		core.Show{When: func() bool { return len(filterRows(true)) > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{Children: []core.Node{
-				ui.Button{TextFunc: func() string {
-					if showArchived.Get() {
-						return "Hide archived"
-					}
-					return "Show archived"
-				}, OnPress: func() { showArchived.Set(!showArchived.GetUntracked()) }},
-				core.Show{When: showArchived.Get, Then: func(*core.Scope) core.Node {
-					return ui.FormSection{Children: []core.Node{core.Each(func() []ownedSession { return filterRows(true) }, key, itemRow)}}
-				}},
-			}}
-		}})
+		ui.FormSection{Children: []core.Node{core.Each(filterRows, key, itemRow)}})
 }
 
 func sessionName(cx *core.Scope, c api.Session) string {

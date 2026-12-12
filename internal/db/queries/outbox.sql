@@ -89,7 +89,7 @@ JOIN bots a ON a.id = c.bot_id
 WHERE s.id = @submission_id AND s.status = 'pending' AND s.channel_revoked = 0
   AND s.origin LIKE 'telegram:%'
   AND c.bot_id = @bot_id AND c.channel_key NOT LIKE 'retired-telegram:%' AND c.execution_id = @execution_id
-  AND c.parent_id IS NULL AND a.archived_at IS NULL
+  AND c.is_child = 0
   AND (SELECT count(*) FROM outbox_files f WHERE f.submission_id = s.id AND f.outbox_id IS NULL) < 10
 ON CONFLICT DO NOTHING;
 
@@ -184,7 +184,7 @@ JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.session_id = @session_id AND o.bot_id = @bot_id
-  AND a.archived_at IS NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
+ AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (s.origin = 'web' OR s.producer <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)

@@ -64,7 +64,7 @@ func (s *Service) MyWorkload(ctx context.Context, c engine.TaskContext, _ struct
 	if err != nil {
 		return nil, err
 	}
-	if conv.ParentID.Valid {
+	if conv.IsChild != 0 {
 		return nil, tasksvc.ErrForbidden
 	}
 	tasks, err := q.ListBotWorkload(ctx, conv.BotID)

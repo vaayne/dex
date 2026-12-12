@@ -7,7 +7,6 @@ import { expect } from "e2e";
 import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import {
-  archiveSession,
   createBot,
   createBotSession,
   getBoardAttention,
@@ -445,13 +444,11 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   await activity.click();
   await expect(statusRow(openedPath)).toHaveCount(0, { timeout: 15_000 });
 
-  // Mark the other unread row without navigating and reopen its archived history.
+  // Mark the other unread row without navigating and reopen it from history.
   await screen.getByRole("button", `Mark ${read.title} as read`, { exact: true }).click();
   await expect(statusRow(readPath)).toHaveCount(0);
   await expect(browser).toHaveURL(openedPath);
-  await archiveSession({ client, path: { botId: bot.id, sessionId: read.id }, throwOnError: true });
   await screen.getByRole("link", "View all sessions", { exact: true }).click();
-  await screen.getByRole("button", "Show archived", { exact: true }).click();
   await browser.locator(`main a[href="${readPath}"]`).click();
   await expect(browser).toHaveURL(readPath);
   await expect(browser.locator(sidebarLink(readPath))).toHaveCount(0);
@@ -461,7 +458,7 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   await expect(browser).toHaveURL(openedPath);
 });
 
-test("finds a cross-Bot child once in history and manages it on its executing Bot", async ({
+test("finds a cross-Bot child once in history and opens it on its executing Bot", async ({
   app,
   browser,
   screen,
@@ -527,20 +524,8 @@ test("finds a cross-Bot child once in history and manages it on its executing Bo
   await expect(screen.getByText("echo: Owner follow-up", { exact: true })).toBeVisible();
   await app.open(`/b/${parent.id}/sessions`);
 
-  const archive = browser
-    .locator(`main li:has(a[href="${path}"])`)
-    .getByRole("button", "Archive", { exact: true });
-
-  let recordedPath = "";
-  await browser.route("**/api/bots/*/sessions/*/archive", async (route) => {
-    if (route.request.method === "PUT") recordedPath = new URL(route.request.url).pathname;
-    await route.continue();
-  });
-  await archive.click();
-  await expect.poll(() => recordedPath).toBe(`/api/bots/${owner.id}/sessions/${childId}/archive`);
-  await expect(link).toHaveCount(0);
-  await screen.getByRole("button", "Show archived").click();
   await expect(link).toHaveCount(1);
+  await expect(browser.locator(`main li:has(a[href="${path}"])`).getByRole("button")).toHaveCount(0);
 });
 
 test("returns keyboard focus to search after Escape", async ({ app, browser, screen }) => {
@@ -570,7 +555,7 @@ test("limits the recent picker without hiding older matches", async ({ app, brow
       json: {
         sessions: Array.from({ length: 45 }, (_, index) => ({
           id: 100 + index,
-          title: index === 0 ? "A singular archived example" : `Recent example ${index}`,
+          title: index === 0 ? "A singular earlier example" : `Recent example ${index}`,
           channel: "web",
           main: false,
           readOnly: false,
@@ -578,7 +563,6 @@ test("limits the recent picker without hiding older matches", async ({ app, brow
           createdAt: index,
           updatedAt: index,
           busy: false,
-          archivedAt: index === 0 ? 1 : 0,
         })),
       },
     }),
@@ -587,7 +571,7 @@ test("limits the recent picker without hiding older matches", async ({ app, brow
   await screen.getByRole("button", "Search bots and sessions").click();
   const dialog = screen.getByRole("dialog", "Search bots and sessions");
   await expect(dialog.getByText(/Showing 30 of \d+ sessions/)).toBeVisible();
-  await expect(dialog.getByRole("option", /A singular archived example/)).toBeHidden();
-  await dialog.getByRole("combobox").fill("singular archived");
-  await expect(dialog.getByRole("option", /A singular archived example/)).toBeVisible();
+  await expect(dialog.getByRole("option", /A singular earlier example/)).toBeHidden();
+  await dialog.getByRole("combobox").fill("singular earlier");
+  await expect(dialog.getByRole("option", /A singular earlier example/)).toBeVisible();
 });

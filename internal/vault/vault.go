@@ -139,6 +139,18 @@ func (s *Store) edit(ctx context.Context, kind, owner, name string, value *strin
 		}
 	}
 	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		if kind == kindAgent {
+			if err := q.LockBotWriter(ctx); err != nil {
+				return err
+			}
+			exists, err := q.BotExists(ctx, owner)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return sql.ErrNoRows
+			}
+		}
 		changed := int64(1)
 		if value == nil {
 			var err error
@@ -203,6 +215,33 @@ func (s *Store) MCPGrant(ctx context.Context, key [32]byte) (string, error) {
 
 func (s *Store) SaveMCPGrant(ctx context.Context, key [32]byte, value string) error {
 	return s.edit(ctx, kindMCP, "", hex.EncodeToString(key[:]), &value, false)
+}
+
+// SaveScopedMCPGrant checks the Bot and its declaration under the same writer that stores the grant.
+func (s *Store) SaveScopedMCPGrant(ctx context.Context, scopeID, serverName string, key [32]byte, value string) error {
+	if scopeID == "" {
+		return s.SaveMCPGrant(ctx, key, value)
+	}
+	ciphertext, err := s.encrypt(value)
+	if err != nil {
+		return err
+	}
+	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.LockBotWriter(ctx); err != nil {
+			return err
+		}
+		exists, err := q.BotExists(ctx, scopeID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return sql.ErrNoRows
+		}
+		if _, err := q.GetMCPServer(ctx, sqlc.GetMCPServerParams{BotID: scopeID, Name: serverName}); err != nil {
+			return err
+		}
+		return q.VaultUpsertEntry(ctx, sqlc.VaultUpsertEntryParams{Kind: kindMCP, Name: hex.EncodeToString(key[:]), Ciphertext: ciphertext, UpdatedAt: time.Now().UnixMilli()})
+	})
 }
 
 // Exact reads a secret at one level. Bot entries cannot change shared clients.

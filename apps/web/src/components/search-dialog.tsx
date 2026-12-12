@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { defaultFilter } from "cmdk";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import type { Session } from "../api/generated/types.gen";
 import { listBotsOptions, listSessionsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { sessionBotId } from "../lib/sessions";
@@ -62,7 +62,7 @@ function SearchResults({ close }: { close: () => void }) {
   const botList = useQuery(listBotsOptions());
   const bots = botList.data?.bots ?? [];
 
-  // Lists include archived sessions and cross-bot children. Load only while search is open.
+  // Lists include cross-Bot children. Load only while search is open.
   const lists = useQueries({
     queries: bots.map((bot) => ({
       ...listSessionsOptions({ path: { botId: bot.id! } }),
@@ -152,9 +152,6 @@ function SearchResults({ close }: { close: () => void }) {
                 {session.title || "New session"}
               </span>
               <span className="max-w-24 truncate text-muted-foreground">{name}</span>
-              {session.archivedAt ? (
-                <Archive aria-label="Archived conversation" className="text-muted-foreground" />
-              ) : null}
             </CommandItem>
           ))}
         </CommandGroup>

@@ -37,23 +37,23 @@ import (
 
 // Config holds what the handler serves.
 type Config struct {
-	Sessions    *session.Service
-	Automations *automation.Service
-	Events      *event.Service
-	Tasks       *tasksvc.Service
-	Changes     *change.Broker
-	Settings    *settings.Service
-	Bots        *bot.Service
-	RestoreBot  func(context.Context, string) error
-	Pairing     *pairing.Service
-	Telegram    *telegram.SetupService
-	Feishu      *feishu.SetupService
-	Wechat      *wechat.SetupService
-	Artifacts   *artifact.Service
-	Live        *live.Hub
-	DataDir     string
-	Version     string
-	ReleaseBase string
+	Sessions                *session.Service
+	Automations             *automation.Service
+	Events                  *event.Service
+	Tasks                   *tasksvc.Service
+	Changes                 *change.Broker
+	Settings                *settings.Service
+	Bots                    *bot.Service
+	Pairing                 *pairing.Service
+	BindMCPFlowCancellation func(func(string))
+	Telegram                *telegram.SetupService
+	Feishu                  *feishu.SetupService
+	Wechat                  *wechat.SetupService
+	Artifacts               *artifact.Service
+	Live                    *live.Hub
+	DataDir                 string
+	Version                 string
+	ReleaseBase             string
 
 	// Catalog origin overrides for local upstreams in tests.
 	SkillCatalogURL string
@@ -94,6 +94,9 @@ func New(cfg Config) http.Handler {
 	}
 	mux := http.NewServeMux()
 	h := &handler{Config: cfg, Service: cfg.PluginHost}
+	if cfg.BindMCPFlowCancellation != nil {
+		cfg.BindMCPFlowCancellation(h.mcpOAuth.cancelBot)
+	}
 	strict := api.NewStrictHandlerWithOptions(h, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
@@ -135,9 +138,9 @@ func New(cfg Config) http.Handler {
 				status = http.StatusRequestEntityTooLarge
 			case errors.Is(err, engine.ErrModelsPending):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, errReadOnly), errors.Is(err, session.ErrNotArchivable), errors.Is(err, session.ErrProjectForbidden), errors.Is(err, session.ErrSettingsForbidden), errors.Is(err, session.ErrAcpAction), errors.Is(err, tasksvc.ErrForbidden):
+			case errors.Is(err, errReadOnly), errors.Is(err, session.ErrProjectForbidden), errors.Is(err, session.ErrSettingsForbidden), errors.Is(err, session.ErrAcpAction), errors.Is(err, tasksvc.ErrForbidden):
 				status = http.StatusForbidden
-			case os.IsNotExist(err), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotArchived), errors.Is(err, engine.ErrItemNotFound):
+			case os.IsNotExist(err), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound):
 				status = http.StatusNotFound
 			case errors.Is(err, settings.ErrConflict), errors.Is(err, telegram.ErrCredentialInUse), errors.Is(err, feishu.ErrCredentialInUse), errors.Is(err, wechat.ErrCredentialInUse), errors.Is(err, session.ErrMessageID), errors.Is(err, session.ErrResetID), errors.Is(err, session.ErrOperationID), errors.Is(err, session.ErrNoModel), errors.Is(err, session.ErrMaintenanceBusy), errors.Is(err, session.ErrSessionBusy), errors.Is(err, session.ErrAlreadyStarted), errors.Is(err, session.ErrQuestionClosed), errors.Is(err, session.ErrTaskConflict), errors.Is(err, session.ErrRunnerLocked), errors.Is(err, bot.ErrRunnerBusy), errors.Is(err, session.ErrNothingToContinue), errors.Is(err, session.ErrNothingToCompact), errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrRunnerResetting), errors.Is(err, engine.ErrMaintenance), errors.Is(err, engine.ErrStaleRunTarget), errors.Is(err, engine.ErrMCPServerExists):
 				status = http.StatusConflict
@@ -264,16 +267,12 @@ func (h *handler) withBot(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("botId")
 		if r.Pattern == legacyArtifactRoute {
-			// The Bot ID only keys the lookup, so the link works after the Bot is archived.
+			// The Bot ID only keys the lookup, so the link works after the Bot is deleted.
 			next.ServeHTTP(w, r)
 			return
 		}
 		if id != "" {
-			archived, err := h.Bots.Bot(r.Context(), id)
-			// An archived bot is hidden: only its restore route answers.
-			if err == nil && archived.ArchivedAt != 0 && !isRestore(r) {
-				err = bot.ErrNotFound
-			}
+			_, err := h.Bots.Bot(r.Context(), id)
 			if err != nil {
 				if r.Context().Err() != nil {
 					return
@@ -298,11 +297,6 @@ func (h *handler) withBot(next http.Handler) http.Handler {
 }
 
 const legacyArtifactRoute = "GET /api/bots/{botId}/artifacts/{artifactName}"
-
-// isRestore matches DELETE /api/bots/{botId}/archive.
-func isRestore(r *http.Request) bool {
-	return r.Method == http.MethodDelete && r.Pattern == "DELETE /api/bots/{botId}/archive"
-}
 
 var ok = api.Ok{Status: api.OkStatusOk}
 

@@ -1,7 +1,6 @@
 -- name: ListTasks :many
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE a.archived_at IS NULL
-  AND (t.status NOT IN ('done', 'cancelled') OR @include_closed)
+WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
   AND (CAST(@bot_id AS TEXT) = '' OR t.assignee_bot_id = @bot_id)
   AND (CAST(@status_filter AS TEXT) = '' OR t.status = @status_filter)
   AND (sqlc.narg(in_review) IS NULL OR (t.status = 'in_review') = CAST(sqlc.narg(in_review) AS INTEGER))

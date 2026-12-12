@@ -71,8 +71,6 @@ type Bot struct {
 	Instructions     string    `json:"instructions"`
 	RunnerID         string    `json:"runnerId"`
 	ContextWindow    *int      `json:"contextWindow,omitzero"`
-	// ArchivedAt is the archive time in Unix milliseconds; zero for an active bot.
-	ArchivedAt int64 `json:"archivedAt,omitzero"`
 }
 
 // Bot reads one bot.
@@ -93,7 +91,7 @@ func botView(row sqlc.Bot) Bot {
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
-		Instructions: row.Instructions, RunnerID: row.RunnerID, ArchivedAt: row.ArchivedAt.Int64,
+		Instructions: row.Instructions, RunnerID: row.RunnerID,
 	}
 }
 

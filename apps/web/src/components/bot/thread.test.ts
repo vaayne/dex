@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRootRoute, createRouter, createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import type { Session, Item, ToolItem } from "../../api/generated/types.gen";
-import { listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
+import { listBotsOptions, listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { threadCall, threadState } from "../../lib/threads";
 import { describeTool } from "../../lib/tools";
 import { ThreadContext } from "./thread";
@@ -71,8 +71,24 @@ const session = (id: number, title: string, busy: boolean): Session => ({
 
 const answer = "First line\nSecond line\nThird line";
 
-function seeded() {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+function seeded(ids = ["default", "coder", "ops"]) {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+
+  client.setQueryData(listBotsOptions().queryKey, {
+    bots: ids.map((id) => ({
+      id,
+      name: id,
+      provider: "",
+      modelId: "",
+      thinkingLevel: "off" as const,
+      fallbackProvider: "",
+      fallbackModelId: "",
+      instructions: "",
+      runnerId: "",
+    })),
+  });
+
+  return client;
 }
 
 async function render(children: ReactNode, client = seeded()) {
@@ -703,4 +719,19 @@ test("user can open a child introduced by an older report and still sees a later
   expect(html.match(/Preview ready/g)).toHaveLength(1);
   expect(html.indexOf("Preview ready")).toBeLessThan(html.indexOf("Please confirm"));
   expect(html.indexOf("Please confirm")).toBeLessThan(html.indexOf("failed: Publish failed"));
+});
+
+test("user keeps a historical child card without a link after its Bot is deleted", async () => {
+  const child = sessionTool(
+    "child-call",
+    "session_new",
+    { title: "Old notes", message: "Read notes" },
+    JSON.stringify({ id: "7", title: "Old notes", botId: "removed", bot: "Removed" }),
+  );
+
+  const html = await render(createElement(Steps, { steps: [child], active: false }));
+
+  expect(html).toContain("Child session: Old notes");
+  expect(html).toContain("Session unavailable");
+  expect(html).not.toContain('href="/b/removed/s/7"');
 });

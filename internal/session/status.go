@@ -35,7 +35,7 @@ func (s *Service) Status(botID string, c Session) Status {
 		return Status{State: StatusRunning, Since: c.RunningSince}
 	case c.Busy:
 		return Status{State: StatusQueued}
-	case c.ParentID != 0 || !strings.HasPrefix(c.ChannelKey, sessionPrefix) || c.EndedAt <= c.SeenAt:
+	case c.IsChild || !strings.HasPrefix(c.ChannelKey, sessionPrefix) || c.EndedAt <= c.SeenAt:
 		return Status{}
 	}
 	switch c.Ended {

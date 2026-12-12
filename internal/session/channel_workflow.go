@@ -17,7 +17,7 @@ func (s *Service) DirectChildren(ctx context.Context, botID string, target Sessi
 	if err != nil {
 		return nil, err
 	}
-	if parent.BotID != botID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
+	if parent.BotID != botID || parent.IsChild != 0 || parent.ChannelKey != target.ChannelKey {
 		return nil, ErrChannelUnauthorized
 	}
 	children, err := s.q.ListChannelChildren(ctx, sqlc.ListChannelChildrenParams{BotID: parent.BotID, ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}})
@@ -55,7 +55,7 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err != nil {
 		return err
 	}
-	if parent.BotID != botID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
+	if parent.BotID != botID || parent.IsChild != 0 || parent.ChannelKey != target.ChannelKey {
 		return ErrChannelUnauthorized
 	}
 	child, err := s.childOf(ctx, q, parent, id)

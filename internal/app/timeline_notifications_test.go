@@ -103,7 +103,7 @@ func TestUserSeesWebChildAndMonitorNotificationsInTheirOrigin(t *testing.T) {
 	}
 }
 
-func TestUserCannotReadTimelineNotificationsUnderAnotherOrArchivedBot(t *testing.T) {
+func TestUserCannotReadTimelineNotificationsUnderAnotherOrDeletedBot(t *testing.T) {
 	t.Parallel()
 	// Given a second bot with its own Web notice.
 	s := startBots(t)
@@ -119,8 +119,8 @@ func TestUserCannotReadTimelineNotificationsUnderAnotherOrArchivedBot(t *testing
 		s.d.must(t, http.MethodGet, defaultBase+path, nil, nil, http.StatusNotFound)
 	}
 
-	// When the owner archives that bot, its own endpoints no longer authorize it.
-	archiveCoder(t, s.d)
+	// When the Owner deletes that Bot, its own endpoints no longer authorize it.
+	deleteCoder(t, s.d)
 	for _, path := range []string{"/events", "/history?beforeNotification=" + url.QueryEscape(notice.Id), "/outbox"} {
 		s.d.must(t, http.MethodGet, base+path, nil, nil, http.StatusNotFound)
 	}
@@ -132,10 +132,10 @@ func TestUserCannotReadTimelineNotificationsUnderAnotherOrArchivedBot(t *testing
 				return
 			}
 			if len(event.Notifications) != 0 {
-				t.Fatalf("archived bot still emitted notices: %+v", event)
+				t.Fatalf("deleted Bot still emitted notices: %+v", event)
 			}
 		case <-deadline:
-			t.Fatal("archived bot's existing stream did not close")
+			t.Fatal("deleted Bot's existing stream did not close")
 		}
 	}
 }

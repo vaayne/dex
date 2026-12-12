@@ -25,7 +25,7 @@ Startup removes only `.staging/`. Unknown entries in `artifacts/` stay in place
 and do not appear in the list. A missing directory is an empty store. Opening one
 Version reads only that Version. List, lookup, and old links scan `*/*/meta.json`.
 If the scan is slow at tens of thousands of Versions, add a read-only index. The directory
-stays the source of truth. Deleting or archiving a Bot keeps its Artifacts.
+stays the source of truth. Deleting a Bot keeps its Artifacts.
 
 Three tools use Artifacts. They are available to Main, Web, Child, and
 Automation sessions, and not to Dream sessions. Any Artifact is in reach of a
@@ -62,7 +62,7 @@ Artifact routes need the authenticated Owner:
 - `GET /api/bots/{botId}/artifacts/{name}` is the legacy URL. It returns Version 1
   of the Artifact that upgrade created from that Bot and file name, with status
   200 and no redirect. The Bot ID is only a lookup key, so the link works after
-  that Bot is archived.
+  that Bot is deleted.
 
 Every byte response sets `X-Content-Type-Options: nosniff` and
 `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; form-action 'none'`.
@@ -185,7 +185,7 @@ These rows track collection and upload ownership.
 After a business receipt owns the files, their temporary input JSON is removed;
 source aliases remain for replay detection. Native admission and reconciliation
 still use the existing submission path. The receipt transaction checks that the
-batch is still sealed. Stop, Clear, authorization revocation and bot archive can
+batch is still sealed. Stop, Clear, authorization revocation and Bot deletion can
 discard unsubmitted batches without deleting files owned by an existing input.
 An interrupted cleanup retries from the retained references. Rejected files use
 the existing attachment error reply and do not enter the native album.

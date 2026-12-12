@@ -60,7 +60,7 @@ func (s *Service) ChannelToolHandlers(sessions *session.Service) ChannelTools {
 func (s *Service) channelToolRead(ctx context.Context, id, view string) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if db.RequireActive(ctx, s.q, id) != nil {
+	if db.RequireBotExists(ctx, s.q, id) != nil {
 		return nil, errors.New("bot is not available")
 	}
 	if view == "channel_notification_targets" {
@@ -105,7 +105,7 @@ func (s *Service) requestChannelChange(ctx context.Context, caller string, sessi
 		return nil, ErrChannelApproval
 	}
 	bot, err := s.q.GetBot(ctx, id)
-	if err != nil || bot.ArchivedAt.Valid {
+	if err != nil {
 		return nil, ErrChannelApproval
 	}
 	p.BotName, p.BotID, p.target = bot.Name, bot.ID, target
@@ -197,10 +197,10 @@ func (s *Service) ConfirmChannelChange(ctx context.Context, id string) (err erro
 		return ErrChannelApproval
 	}
 	conv, err := s.q.GetSession(ctx, p.session)
-	if err != nil || conv.BotID != p.caller || conv.ArchivedAt.Valid || conv.ParentID.Valid || !session.Writable(conv.ChannelKey) {
+	if err != nil || conv.BotID != p.caller || conv.IsChild != 0 || !session.Writable(conv.ChannelKey) {
 		return ErrChannelApproval
 	}
-	if db.RequireActive(ctx, s.q, p.caller) != nil || db.RequireActive(ctx, s.q, p.BotID) != nil {
+	if db.RequireBotExists(ctx, s.q, p.caller) != nil || db.RequireBotExists(ctx, s.q, p.BotID) != nil {
 		return ErrChannelApproval
 	}
 	if p.operation == "disconnect" || p.operation == "revoke_pairing" {

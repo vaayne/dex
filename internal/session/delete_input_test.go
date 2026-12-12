@@ -7,6 +7,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/dbtest"
 )
 
 func submissionCount(t *testing.T, r *nativeTest) int {
@@ -18,27 +19,27 @@ func submissionCount(t *testing.T, r *nativeTest) int {
 	return n
 }
 
-// A callback that was already running when the owner archived the bot must not start new work.
-func TestArchivedBotRejectsLateChannelInput(t *testing.T) {
+// A callback that was already running when the owner deleted the bot must not start new work.
+func TestUserDeletedBotRejectsLateChannelInput(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	if err := db.ArchiveBot(t.Context(), r.q, "bot", time.Now()); err != nil {
+	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); err != nil {
 		t.Fatal(err)
 	}
 	for _, origin := range []string{"telegram:42", "feishu:owner", "wechat:owner"} {
 		err := r.service.SubmitMessage(t.Context(), "bot", origin, "late-"+origin, Message{Content: "late input"})
-		if !errors.Is(err, db.ErrBotArchived) {
-			t.Fatalf("%s: err = %v, want ErrBotArchived", origin, err)
+		if !errors.Is(err, db.ErrBotMissing) {
+			t.Fatalf("%s: err = %v, want ErrBotMissing", origin, err)
 		}
 	}
 	if n := submissionCount(t, r); n != 0 {
-		t.Fatalf("%d submissions exist for an archived bot", n)
+		t.Fatalf("%d submissions exist for an deleted bot", n)
 	}
 }
 
-// The scheduler read a due routine, then the owner archived the idle bot. The routine did not
-// change, so the snapshot check passes; the archive check must stop the run.
-func TestArchivedBotRejectsSchedulerSnapshot(t *testing.T) {
+// The scheduler read a due routine, then the owner deleted the idle bot. The routine did not
+// change, so the snapshot check passes; the deletion check must stop the run.
+func TestUserDeletedBotRejectsSchedulerSnapshot(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	now := time.Now().UnixMilli()
@@ -49,13 +50,13 @@ func TestArchivedBotRejectsSchedulerSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ArchiveBot(t.Context(), r.q, "bot", time.Now()); err != nil {
+	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); err != nil {
 		t.Fatal(err)
 	}
 	result, err := r.service.EnqueueAutomation(t.Context(), AutomationInput{Expected: &snapshot, BotID: "bot", ChannelKey: "automation:auto:run", Content: snapshot.Prompt,
 		Run: sqlc.CreateAutomationRunParams{ID: "run", AutomationID: snapshot.ID, Status: "started", DueAt: snapshot.NextDueAt, CreatedAt: now}})
-	if !errors.Is(err, db.ErrBotArchived) || result.Created {
-		t.Fatalf("created=%v err=%v, want ErrBotArchived", result.Created, err)
+	if !errors.Is(err, db.ErrBotMissing) || result.Created {
+		t.Fatalf("created=%v err=%v, want ErrBotMissing", result.Created, err)
 	}
 	var runs int
 	if err := r.conn.QueryRowContext(t.Context(), "SELECT count(*) FROM automation_runs").Scan(&runs); err != nil || runs != 0 || submissionCount(t, r) != 0 {
@@ -63,29 +64,14 @@ func TestArchivedBotRejectsSchedulerSnapshot(t *testing.T) {
 	}
 }
 
-// Input first orders the archive after it: the bot is busy. The archive then fails.
-func TestInputBeforeArchiveMakesTheBotBusy(t *testing.T) {
+// Input first orders the deletion after it: the bot is busy. The deletion then fails.
+func TestUserInputBeforeDeleteMakesTheBotBusy(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	if err := r.service.SubmitMessage(t.Context(), "bot", "telegram:42", "first", Message{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ArchiveBot(t.Context(), r.q, "bot", time.Now()); !errors.Is(err, db.ErrBotBusy) {
+	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); !errors.Is(err, db.ErrBotBusy) {
 		t.Fatalf("err = %v, want ErrBotBusy", err)
-	}
-}
-
-// A child session turn or a result is input too. The caller's run is live here, because the
-// archive guard would refuse the bot; the guard is forced to prove the writers check by themselves.
-func TestArchivedBotRejectsChildSessionInput(t *testing.T) {
-	t.Parallel()
-	r := startNative(t, "echo")
-	_, source := taskParent(t, r)
-	if _, err := r.conn.ExecContext(t.Context(), "UPDATE bots SET archived_at = 1 WHERE id = 'bot'"); err != nil {
-		t.Fatal(err)
-	}
-	_, err := r.service.ToolSessionNew(t.Context(), source, NewArgs{Title: "Child", Message: "work"})
-	if !errors.Is(err, db.ErrBotArchived) {
-		t.Fatalf("err = %v, want ErrBotArchived", err)
 	}
 }

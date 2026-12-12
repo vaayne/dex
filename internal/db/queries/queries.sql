@@ -21,59 +21,15 @@ WHERE id = @id;
 SELECT * FROM bots WHERE id = ?;
 
 -- name: ListBots :many
--- Active bots only. Startup starts channels for these bots.
-SELECT * FROM bots WHERE archived_at IS NULL ORDER BY created_at, id;
-
--- name: ListArchivedBots :many
-SELECT * FROM bots WHERE archived_at IS NOT NULL ORDER BY archived_at DESC, id;
-
--- name: BotArchiveBlocker :one
--- Why a bot cannot be archived now, or an empty string. Busy means any pending input in any
--- session of the bot, including automation runs and dreams. A queued task has a pending
--- input too, so the check needs no task table.
-SELECT CAST(CASE
-    WHEN NOT EXISTS (SELECT 1 FROM bots WHERE bots.id = @bot_id) THEN 'missing'
-    WHEN @bot_id = 'default' THEN 'default'
-    WHEN EXISTS (SELECT 1 FROM bots WHERE bots.id = @bot_id AND archived_at IS NOT NULL) THEN 'archived'
-    WHEN EXISTS (
-        SELECT 1 FROM submissions s JOIN sessions c ON c.id = s.session_id
-        WHERE c.bot_id = @bot_id AND s.status = 'pending'
-    ) THEN 'busy'
-    ELSE ''
-END AS TEXT);
+-- Startup starts channels for these bots.
+SELECT * FROM bots ORDER BY created_at, id;
 
 -- name: BotRunningSessions :many
--- The sessions of each bot that have a pending input, Main included. This is the busy rule of
--- BotArchiveBlocker, so a bot with a count above zero is a bot that cannot be archived.
+-- The sessions of each bot that have a pending input, Main included.
 SELECT c.bot_id, CAST(count(DISTINCT c.id) AS INTEGER) AS sessions
 FROM submissions s JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending'
 GROUP BY c.bot_id;
-
--- name: LockChannelWriter :exec
--- Take the SQLite writer before reading archive state. This changes no rows.
-UPDATE bots SET archived_at = archived_at WHERE 0;
-
--- name: BotArchived :one
--- Input writers call this after they hold the SQLite writer, so an input and an archive are ordered.
-SELECT CAST(EXISTS (SELECT 1 FROM bots WHERE bots.id = @bot_id AND archived_at IS NOT NULL) AS INTEGER);
-
--- name: SessionBotArchived :one
-SELECT CAST(EXISTS (SELECT 1 FROM sessions c JOIN bots a ON a.id = c.bot_id
-    WHERE c.id = @session_id AND a.archived_at IS NOT NULL) AS INTEGER);
-
--- name: ArchiveBot :execrows
--- One statement holds the rules of BotArchiveBlocker, so a caller outside a transaction cannot
--- archive a bot that has just become busy.
-UPDATE bots SET archived_at = @now
-WHERE bots.id = @bot_id AND archived_at IS NULL AND bots.id <> 'default'
-    AND NOT EXISTS (
-        SELECT 1 FROM submissions s JOIN sessions c ON c.id = s.session_id
-        WHERE c.bot_id = bots.id AND s.status = 'pending'
-    );
-
--- name: RestoreBot :execrows
-UPDATE bots SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL;
 
 -- name: CreateBot :one
 INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, runner_id, created_at)
@@ -82,20 +38,21 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING *;
 
 -- name: EnsureEmptySession :one
 -- One write statement serializes concurrent opens and first-message admission.
-INSERT INTO sessions (bot_id, channel_key, title, created_at)
+INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
 VALUES (
+    (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1),
     @bot_id,
     coalesce((
         SELECT c.channel_key FROM sessions c
-        WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%' AND c.archived_at IS NULL
+        WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
             AND c.forked_from IS NULL
             AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message')
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
@@ -108,18 +65,9 @@ RETURNING *;
 -- name: CreateFork :one
 -- A fork is a new Session with the settings and the parent of its source. execution_id is NULL when
 -- the fork starts empty, so the first message creates the native conversation.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at, is_child)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
-
--- name: ArchiveSession :exec
--- Keep the first archive time. The owner can archive Sessions and child sessions.
-UPDATE sessions SET archived_at = coalesce(archived_at, @archived_at)
-WHERE id = @id AND bot_id = @bot_id AND channel_key NOT LIKE 'retired-telegram:%' AND (channel_key LIKE 'chat:%' OR parent_id IS NOT NULL);
-
--- name: UnarchiveSession :exec
-UPDATE sessions SET archived_at = NULL
-WHERE id = @id AND bot_id = @bot_id AND channel_key NOT LIKE 'retired-telegram:%' AND (channel_key LIKE 'chat:%' OR parent_id IS NOT NULL);
 
 -- name: SetFirstSessionTitle :exec
 UPDATE sessions SET title = ? WHERE id = ? AND title = '';
@@ -230,8 +178,8 @@ SELECT
     c.cwd,
     c.runner_id,
     c.created_at,
-    c.archived_at,
     c.parent_id,
+    c.is_child,
     c.execution_id,
     CAST(max(
         c.created_at,
@@ -257,8 +205,8 @@ LEFT JOIN submissions e ON e.id = (
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
-    AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL OR c.channel_key LIKE 'automation:%')
-    AND (c.channel_key NOT LIKE 'chat:%' OR c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
+    AND (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
+    AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR EXISTS (
         SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
     ))
 GROUP BY c.id
@@ -280,8 +228,8 @@ SELECT
     c.cwd,
     c.runner_id,
     c.created_at,
-    c.archived_at,
     c.parent_id,
+    c.is_child,
     c.execution_id,
     c.forked_from,
     f.title AS forked_from_title,
@@ -398,7 +346,7 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = @bot_id
-    AND c.channel_key NOT LIKE 'dream:%' AND c.parent_id IS NULL
+    AND c.channel_key NOT LIKE 'dream:%' AND c.is_child = 0
     AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND s.kind = 'message'
     AND s.status != 'pending'
@@ -407,7 +355,7 @@ ORDER BY s.settled_at, s.id
 LIMIT @max_rows;
 
 -- name: ListBotIDs :many
-SELECT id FROM bots WHERE archived_at IS NULL ORDER BY id;
+SELECT id FROM bots ORDER BY id;
 
 -- name: CreateAutomation :exec
 INSERT INTO automations (
@@ -428,7 +376,7 @@ SELECT * FROM automations WHERE bot_id = ? ORDER BY created_at, id;
 
 -- name: ListDueAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
-WHERE a.enabled = 1 AND a.next_due_at <= ? AND b.archived_at IS NULL ORDER BY a.next_due_at;
+WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at;
 
 -- name: SetAutomationNextDue :execrows
 UPDATE automations SET next_due_at = @next_due_at

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/recally-io/dex/internal/api"
 )
 
 type layoutTier uint8
@@ -204,6 +206,29 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		setRoute(next, next.path() == artifactsPath)
 	}
+
+	// Only a removal from the Bot list invalidates an open pane. Opening a newly
+	// created Bot can precede the list refresh, so an unknown ID alone is not enough.
+	var previousBots []api.Bot
+	cx.Effect(func() {
+		bots := s.store.bots.Get()
+		if bots == nil {
+			return
+		}
+		before := previousBots
+		previousBots = bots
+		r := route.GetUntracked()
+		id := r.botID
+		if r.kind == routeWeb {
+			id, _, _, _ = botSubpage(r.path())
+		}
+		matches := func(b api.Bot) bool { return b.ID == id }
+		if id == "" || id == "default" || !slices.ContainsFunc(before, matches) || slices.ContainsFunc(bots, matches) {
+			return
+		}
+		s.webOverlayOpen.Set(false)
+		s.open(nativeRoute{kind: routeChat, botID: "default"})
+	})
 
 	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
 	// NSGo dismisses the native preview dialog before dispatching to the shell Back handler.

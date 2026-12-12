@@ -1,6 +1,7 @@
 package session
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -12,10 +13,10 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-const approve = "Archive Coder"
+const approve = "Delete Coder"
 
-// archiveFixture is a caller bot with a Main input from a person, and a second bot "coder".
-func archiveFixture(t *testing.T) (*nativeTest, int64, engine.TaskContext) {
+// deleteFixture is a caller bot with a Main input from a person, and a second bot "coder".
+func deleteFixture(t *testing.T) (*nativeTest, int64, engine.TaskContext) {
 	t.Helper()
 	r := startNative(t, "echo")
 	if err := r.q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: "coder", Name: "Coder", CreatedAt: 1}); err != nil {
@@ -28,18 +29,18 @@ func archiveFixture(t *testing.T) (*nativeTest, int64, engine.TaskContext) {
 	return r, sessionID, source
 }
 
-func archivedAt(t *testing.T, r *nativeTest, id string) bool {
+func isDeleted(t *testing.T, r *nativeTest, id string) bool {
 	t.Helper()
-	row, err := r.q.GetBot(t.Context(), id)
-	if err != nil {
+	_, err := r.q.GetBot(t.Context(), id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
-	return row.ArchivedAt.Valid
+	return errors.Is(err, sql.ErrNoRows)
 }
 
-func askArchive(t *testing.T, r *nativeTest, source engine.TaskContext) QuestionInfo {
+func askDelete(t *testing.T, r *nativeTest, source engine.TaskContext) QuestionInfo {
 	t.Helper()
-	q, err := r.service.ToolAskArchive(t.Context(), source, "coder", "Coder", "It has no work left")
+	q, err := r.service.ToolAskDelete(t.Context(), source, "coder", "Coder", "It has no work left")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,13 +54,13 @@ func answer(t *testing.T, r *nativeTest, questionID, origin, text string) error 
 	return err
 }
 
-func TestOwnerApprovalArchivesBotBeforeTheModelReadsTheAnswer(t *testing.T) {
+func TestUserApprovalDeletesBotBeforeTheModelReadsTheAnswer(t *testing.T) {
 	t.Parallel()
-	// Given a question that asks to archive a bot, and the bot is still active.
-	r, _, source := archiveFixture(t)
-	q := askArchive(t, r, source)
-	if len(q.Options) != 2 || q.Options[0] != approve || q.Options[1] != "Cancel" || archivedAt(t, r, "coder") {
-		t.Fatalf("question %+v, archived=%v", q, archivedAt(t, r, "coder"))
+	// Given a question that asks to delete a bot, and the bot is still active.
+	r, _, source := deleteFixture(t)
+	q := askDelete(t, r, source)
+	if len(q.Options) != 2 || q.Options[0] != approve || q.Options[1] != "Cancel" || isDeleted(t, r, "coder") {
+		t.Fatalf("question %+v, deleted=%v", q, isDeleted(t, r, "coder"))
 	}
 
 	// When the owner picks the approve option in the web card.
@@ -67,12 +68,12 @@ func TestOwnerApprovalArchivesBotBeforeTheModelReadsTheAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Then the bot is archived, and the input that the model reads names the outcome.
-	if !archivedAt(t, r, "coder") {
-		t.Fatal("the bot is not archived")
+	// Then the bot is deleted, and the input that the model reads names the outcome.
+	if !isDeleted(t, r, "coder") {
+		t.Fatal("the bot is not deleted")
 	}
 	row, err := r.q.GetQuestion(t.Context(), q.ID)
-	if err != nil || row.Outcome.String != `dex: Approved. Bot "Coder" is archived.` {
+	if err != nil || row.Outcome.String != `dex: Approved. Bot "Coder" (coder) is permanently deleted; private resource cleanup is running.` {
 		t.Fatalf("question %+v %v", row, err)
 	}
 	sub, err := r.q.GetSubmission(t.Context(), row.AnswerSubmissionID.String)
@@ -90,8 +91,8 @@ func TestOwnerAnswersThatDoNotApproveLeaveTheBotActive(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, origin, text string }{
 		{"cancel option", "web", "Cancel"},
-		{"different case", "web", "archive coder"},
-		{"extra words", "web", "Archive Coder please"},
+		{"different case", "web", "delete coder"},
+		{"extra words", "web", "Delete Coder please"},
 		{"task origin", "task", approve},
 		{"automation origin", "automation", approve},
 		{"dream origin", "dream", approve},
@@ -99,9 +100,9 @@ func TestOwnerAnswersThatDoNotApproveLeaveTheBotActive(t *testing.T) {
 		{"empty origin", "", approve},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// Given an open question that asks to archive a bot.
-			r, _, source := archiveFixture(t)
-			q := askArchive(t, r, source)
+			// Given an open question that asks to delete a bot.
+			r, _, source := deleteFixture(t)
+			q := askDelete(t, r, source)
 
 			// When the answer does not equal the approve option, or it is not from a person.
 			if err := answer(t, r, q.ID, c.origin, c.text); err != nil {
@@ -109,73 +110,73 @@ func TestOwnerAnswersThatDoNotApproveLeaveTheBotActive(t *testing.T) {
 			}
 
 			// Then the bot stays active, and the model reads "not approved".
-			if archivedAt(t, r, "coder") {
-				t.Fatal("the bot was archived")
+			if isDeleted(t, r, "coder") {
+				t.Fatal("the bot was deleted")
 			}
 			row, err := r.q.GetQuestion(t.Context(), q.ID)
-			if err != nil || row.Outcome.String != `dex: Not approved. Bot "Coder" is not archived.` {
+			if err != nil || row.Outcome.String != `dex: Not approved. Bot (coder) is not deleted.` {
 				t.Fatalf("question %+v %v", row, err)
 			}
 		})
 	}
 }
 
-func TestPlainQuestionWithTheSameWordsArchivesNothing(t *testing.T) {
+func TestUserPlainQuestionWithTheSameWordsDeletesNothing(t *testing.T) {
 	t.Parallel()
-	// Given ask_user with the text and options of an archive question.
-	r, _, source := archiveFixture(t)
-	q, err := r.service.ToolAskUser(t.Context(), source, AskUserArgs{Question: `Archive bot "Coder"?`, Options: []string{approve, "Cancel"}})
+	// Given ask_user with the text and options of a delete question.
+	r, _, source := deleteFixture(t)
+	q, err := r.service.ToolAskUser(t.Context(), source, AskUserArgs{Question: `Delete Bot "Coder"?`, Options: []string{approve, "Cancel"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// When the owner picks "Archive Coder", then the answer is plain text and control acts on nothing.
+	// When the owner picks "Delete Coder", then the answer is plain text and control acts on nothing.
 	if err := answer(t, r, q.ID, "web", approve); err != nil {
 		t.Fatal(err)
 	}
 	row, err := r.q.GetQuestion(t.Context(), q.ID)
-	if err != nil || row.Action.Valid || row.Outcome.Valid || archivedAt(t, r, "coder") {
-		t.Fatalf("question %+v %v archived=%v", row, err, archivedAt(t, r, "coder"))
+	if err != nil || row.Action.Valid || row.Outcome.Valid || isDeleted(t, r, "coder") {
+		t.Fatalf("question %+v %v deleted=%v", row, err, isDeleted(t, r, "coder"))
 	}
 }
 
-func TestBotArchiveToolReplayNeverArchives(t *testing.T) {
+func TestUserDeleteToolReplayNeverDeletes(t *testing.T) {
 	t.Parallel()
-	// Given a saved archive question.
-	r, _, source := archiveFixture(t)
-	first := askArchive(t, r, source)
+	// Given a saved delete question.
+	r, _, source := deleteFixture(t)
+	first := askDelete(t, r, source)
 
-	// When PiG replays the call, also with another bot, then it gets the same question and nothing is archived.
-	replay, err := r.service.ToolAskArchive(t.Context(), source, "default", "Dex", "another reason")
+	// When PiG replays the call, also with another bot, then it gets the same question and nothing is deleted.
+	replay, err := r.service.ToolAskDelete(t.Context(), source, "default", "Dex", "another reason")
 	if err != nil || replay.ID != first.ID || replay.Text != first.Text {
 		t.Fatalf("replay %+v %v", replay, err)
 	}
-	if archivedAt(t, r, "coder") || archivedAt(t, r, "default") {
-		t.Fatal("a replay archived a bot")
+	if isDeleted(t, r, "coder") || isDeleted(t, r, "default") {
+		t.Fatal("a replay deleted a bot")
 	}
 
 	// When the owner approves, then a later replay still changes nothing more.
 	if err := answer(t, r, first.ID, "web", approve); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.ToolAskArchive(t.Context(), source, "coder", "Coder", "again"); err != nil {
+	if _, err := r.service.ToolAskDelete(t.Context(), source, "coder", "Coder", "again"); err != nil {
 		t.Fatalf("replay after approval: %v", err)
 	}
 	var questions int
 	if err := r.conn.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM questions").Scan(&questions); err != nil || questions != 1 {
 		t.Fatalf("questions %d %v", questions, err)
 	}
-	if archivedAt(t, r, "default") {
-		t.Fatal("the default bot is archived")
+	if isDeleted(t, r, "default") {
+		t.Fatal("the default bot is deleted")
 	}
 }
 
-func TestBotArchiveRefusesDefaultSelfAndBusyBots(t *testing.T) {
+func TestUserCannotDeleteDefaultSelfAndBusyBots(t *testing.T) {
 	t.Parallel()
-	r, _, source := archiveFixture(t)
+	r, _, source := deleteFixture(t)
 	ask := func(key, id string) error {
 		source.Key = key
-		_, err := r.service.ToolAskArchive(t.Context(), source, id, id, "reason")
+		_, err := r.service.ToolAskDelete(t.Context(), source, id, id, "reason")
 		return err
 	}
 
@@ -201,16 +202,16 @@ func TestBotArchiveRefusesDefaultSelfAndBusyBots(t *testing.T) {
 	if err := ask("bot/busy", "coder"); !errors.Is(err, db.ErrBotBusy) {
 		t.Fatalf("busy: %v", err)
 	}
-	if archivedAt(t, r, "coder") {
-		t.Fatal("a busy bot was archived")
+	if isDeleted(t, r, "coder") {
+		t.Fatal("a busy bot was deleted")
 	}
 }
 
-func TestBotBecomingBusyAfterTheQuestionIsNotArchivedOnApproval(t *testing.T) {
+func TestUserCannotDeleteBotThatBecameBusyAfterQuestion(t *testing.T) {
 	t.Parallel()
 	// Given an open question for an idle bot.
-	r, _, source := archiveFixture(t)
-	q := askArchive(t, r, source)
+	r, _, source := deleteFixture(t)
+	q := askDelete(t, r, source)
 
 	// When the bot gets a running input before the owner approves.
 	busySession, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "coder", ChannelKey: "chat:busy", CreatedAt: 1})
@@ -226,17 +227,17 @@ func TestBotBecomingBusyAfterTheQuestionIsNotArchivedOnApproval(t *testing.T) {
 
 	// Then the answer is stored, the bot stays active, and the model reads why.
 	row, err := r.q.GetQuestion(t.Context(), q.ID)
-	want := `dex: Approved, but bot "Coder" is not archived: ` + db.ErrBotBusy.Error() + "."
-	if err != nil || row.Outcome.String != want || archivedAt(t, r, "coder") {
-		t.Fatalf("outcome %q err=%v archived=%v", row.Outcome.String, err, archivedAt(t, r, "coder"))
+	want := `dex: Approved, but Bot (coder) is not deleted: ` + db.ErrBotBusy.Error() + "."
+	if err != nil || row.Outcome.String != want || isDeleted(t, r, "coder") {
+		t.Fatalf("outcome %q err=%v deleted=%v", row.Outcome.String, err, isDeleted(t, r, "coder"))
 	}
 }
 
 func TestDecidedActionAnswerCannotBeWithdrawnOrReopened(t *testing.T) {
 	t.Parallel()
-	// Given an approved answer that archived a bot.
-	r, sessionID, source := archiveFixture(t)
-	q := askArchive(t, r, source)
+	// Given an approved answer that deleted a bot.
+	r, sessionID, source := deleteFixture(t)
+	q := askDelete(t, r, source)
 	if err := answer(t, r, q.ID, "web", approve); err != nil {
 		t.Fatal(err)
 	}
@@ -351,17 +352,17 @@ func TestOwnerApprovalIgnoresSurroundingWhitespace(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{approve + " ", "\n" + approve, approve + "\u00a0", " \t" + approve + "\r\n"} {
 		t.Run(strconv.Quote(text), func(t *testing.T) {
-			// Given an open question that asks to archive a bot.
-			r, _, source := archiveFixture(t)
-			q := askArchive(t, r, source)
+			// Given an open question that asks to delete a bot.
+			r, _, source := deleteFixture(t)
+			q := askDelete(t, r, source)
 
 			// When a person answers with the approve option and surrounding whitespace, from the web or a channel.
 			if err := answer(t, r, q.ID, "telegram:7", text); err != nil {
 				t.Fatal(err)
 			}
 
-			// Then the bot is archived.
-			if !archivedAt(t, r, "coder") {
+			// Then the bot is deleted.
+			if !isDeleted(t, r, "coder") {
 				t.Fatalf("answer %q did not approve", text)
 			}
 		})

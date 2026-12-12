@@ -9,7 +9,7 @@ export const globalPages = [
     to: "/settings/general",
     label: "General",
     icon: SlidersHorizontal,
-    summary: "Appearance, defaults, and archived Bots",
+    summary: "Appearance and Bot defaults",
   },
   {
     to: "/settings/providers",

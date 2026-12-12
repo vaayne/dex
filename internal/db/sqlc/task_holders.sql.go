@@ -84,7 +84,7 @@ func (q *Queries) IsDirectChildTaskTurn(ctx context.Context, arg IsDirectChildTa
 const listTaskHolderInputs = `-- name: ListTaskHolderInputs :many
 SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.producer, s.reply_channel, s.reply_peer, s.exit_action, s.kind, s.received_at FROM submissions s
 JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
-WHERE s.status = 'pending' AND c.archived_at IS NULL AND b.archived_at IS NULL
+WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
 `
 
 func (q *Queries) ListTaskHolderInputs(ctx context.Context) ([]Submission, error) {
@@ -140,7 +140,7 @@ func (q *Queries) ListTaskHolderInputs(ctx context.Context) ([]Submission, error
 const listTaskHolderMonitors = `-- name: ListTaskHolderMonitors :many
 SELECT m.session_id, m.source_submission_id, m.root_request_id FROM monitors m
 JOIN sessions c ON c.id = m.session_id JOIN bots b ON b.id = c.bot_id
-WHERE m.state = 'scheduled' AND c.archived_at IS NULL AND b.archived_at IS NULL
+WHERE m.state = 'scheduled' AND c.channel_key NOT LIKE 'retired-telegram:%'
 `
 
 type ListTaskHolderMonitorsRow struct {
@@ -176,7 +176,7 @@ const listTaskHolderProcesses = `-- name: ListTaskHolderProcesses :many
 SELECT p.session_id, p.source_request_id FROM background_commands p
 JOIN sessions c ON c.id = p.session_id JOIN bots b ON b.id = c.bot_id
 WHERE p.state IN ('starting', 'running') AND p.wake <> 'none'
-  AND c.archived_at IS NULL AND b.archived_at IS NULL
+  AND c.channel_key NOT LIKE 'retired-telegram:%'
 `
 
 type ListTaskHolderProcessesRow struct {

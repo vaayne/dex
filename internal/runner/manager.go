@@ -336,3 +336,20 @@ func SpecFromRow(row sqlc.Runner) Spec {
 		UpdatedAt: row.UpdatedAt,
 	}
 }
+
+// ReleaseDeletedBot releases the recorded sandbox without relying on a Bot row. It must not
+// report a missing Runner or unusable configuration as a successful remote deletion.
+func (m *Manager) ReleaseDeletedBot(ctx context.Context, botID, runnerID, sandboxID string) error {
+	if sandboxID == "" {
+		return nil
+	}
+	row, err := m.q.GetRunner(ctx, runnerID)
+	if err != nil {
+		return fmt.Errorf("load Runner for deleted Bot: %w", err)
+	}
+	spec := SpecFromRow(row)
+	if spec.Kind != KindE2B {
+		return errors.New("recorded sandbox requires an E2B Runner")
+	}
+	return m.e2b.releaseDeleted(ctx, botID, spec, sandboxID)
+}

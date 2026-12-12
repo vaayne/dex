@@ -149,6 +149,7 @@ func TestUserStdioMCPGetsOnlyExplicitEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.mcp = testMCPStore(t, data)
+	seedEngineBot(t, a.mcp.db, "a")
 	if err := a.vault.Edit(t.Context(), "a", "agent", "STDIO_TEST", new("stdio-vault-fixture")); err != nil {
 		t.Fatal(err)
 	}

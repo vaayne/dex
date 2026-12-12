@@ -1,7 +1,7 @@
 -- name: ListBotTasks :many
 -- Match CanRead for Bot actors before applying the limit.
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE a.archived_at IS NULL AND (
+WHERE (
   (CAST(@child_session_id AS INTEGER) = 0 AND
     (t.assignee_bot_id = @bot_id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = @bot_id)))
   OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = @bot_id
@@ -14,14 +14,14 @@ ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;
 -- name: ListBotWorkload :many
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 CROSS JOIN (SELECT CAST(@bot_id AS TEXT) AS id) AS caller
-WHERE a.archived_at IS NULL AND t.status NOT IN ('done', 'cancelled')
+WHERE t.status NOT IN ('done', 'cancelled')
 AND (t.assignee_bot_id = caller.id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id))
 ORDER BY (t.status = 'in_review' AND t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id) DESC,
   t.updated_at DESC, t.number DESC;
 
 -- name: GetTaskByNumber :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.number = ? AND a.archived_at IS NULL;
+WHERE t.number = ?;
 
 -- name: HasTaskTitleEntry :one
 SELECT EXISTS (SELECT 1 FROM task_entries

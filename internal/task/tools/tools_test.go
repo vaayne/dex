@@ -31,9 +31,9 @@ func openTools(t *testing.T) (*Service, *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id) VALUES
-		(1, 'assignee', 'main', 1, 1, NULL), (2, 'reviewer', 'main', 2, 1, NULL), (3, 'other', 'main', 3, 1, NULL),
-		(4, 'other', 'chat:child', 4, 1, 1), (5, 'assignee', 'chat:top', 5, 1, NULL), (6, 'reviewer', 'chat:top', 6, 1, NULL)`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id, is_child) VALUES
+		(1, 'assignee', 'main', 1, 1, NULL, 0), (2, 'reviewer', 'main', 2, 1, NULL, 0), (3, 'other', 'main', 3, 1, NULL, 0),
+		(4, 'other', 'chat:child', 4, 1, 1, 1), (5, 'assignee', 'chat:top', 5, 1, NULL, 0), (6, 'reviewer', 'chat:top', 6, 1, NULL, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer) VALUES

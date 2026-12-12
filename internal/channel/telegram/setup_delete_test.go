@@ -14,47 +14,48 @@ import (
 	"github.com/recally-io/dex/internal/channel/telegram"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/dbtest"
 )
 
-func TestUserCannotSaveTelegramSettingsAfterArchiveCommit(t *testing.T) {
+func TestUserCannotSaveTelegramSettingsAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
 	// Given saved Telegram credentials and a request to replace them.
-	q, writer, id := archiveRaceDB(t)
+	q, writer, id := deleteRaceDB(t)
 	if _, err := q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:old", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	var started bool
-	var archiveErr error
+	var deletionErr error
 	s := telegram.NewSetup(sqlc.New(writer), writer, new(sync.Mutex), "", nil, func(_ string, cfg *telegram.Config) {
 		if cfg != nil {
 			started = true
 			return
 		}
-		// Commit the archive as the old account stops, before the settings write.
-		archiveErr = db.ArchiveBot(t.Context(), q, id, time.Now())
+		// Commit the deletion as the old account stops, before the settings write.
+		deletionErr = dbtest.DeleteBot(t.Context(), writer, id)
 	}, nil)
 
-	// When the save continues after the archive commits.
+	// When the save continues after the deletion commits.
 	saveErr := s.Set(t.Context(), id, "456:new", nil, nil, "", nil)
-	if archiveErr != nil {
-		t.Fatal(archiveErr)
+	if deletionErr != nil {
+		t.Fatal(deletionErr)
 	}
 
-	// Then the old credentials remain and no runtime starts.
+	// Then no credentials remain and no runtime starts.
 	cfg, err := s.Config(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept := cfg != nil && cfg.Token == "123:old"
-	if !errors.Is(saveErr, db.ErrBotArchived) || !kept || started {
-		t.Fatalf("after archive: err=%v old credentials kept=%t start requested=%t", saveErr, kept, started)
+	kept := cfg != nil
+	if !errors.Is(saveErr, db.ErrBotMissing) || kept || started {
+		t.Fatalf("after deletion: err=%v credentials present=%t start requested=%t", saveErr, kept, started)
 	}
 }
 
-func TestUserCannotPairTelegramAfterArchiveCommit(t *testing.T) {
+func TestUserCannotPairTelegramAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
-	// Given an archived bot with a valid pairing code and a runtime that has not stopped yet.
-	q, writer, id := archiveRaceDB(t)
+	// Given an deleted Bot with a valid pairing code and a runtime that has not stopped yet.
+	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
 	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:secret", Options: "{}"}); err != nil {
 		t.Fatal(err)
@@ -67,61 +68,61 @@ func TestUserCannotPairTelegramAfterArchiveCommit(t *testing.T) {
 	if err != nil || tg == nil {
 		t.Fatalf("read initial Telegram settings: configured=%t err=%v", tg != nil, err)
 	}
-	if err := db.ArchiveBot(ctx, q, id, time.Now()); err != nil {
+	if err := dbtest.DeleteBot(ctx, writer, id); err != nil {
 		t.Fatal(err)
 	}
 
-	// When the runtime delivers a pairing request, the archived bot must not gain an owner.
+	// When the runtime delivers a pairing request, the deleted Bot must not gain an owner.
 	users, telegramErr := tg.Pair(ctx, "code", 42)
 	telegramRow, err := q.GetTelegramSettings(ctx, id)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("deleted settings read: %v", err)
 	}
-	if len(users) != 0 || !errors.Is(telegramErr, db.ErrBotArchived) || telegramRow.AllowedUsers != "" {
-		t.Fatalf("after archive: Telegram users=%v saved=%q err=%v", users, telegramRow.AllowedUsers, telegramErr)
+	if len(users) != 0 || !errors.Is(telegramErr, db.ErrBotMissing) || telegramRow.AllowedUsers != "" {
+		t.Fatalf("after deletion: Telegram users=%v saved=%q err=%v", users, telegramRow.AllowedUsers, telegramErr)
 	}
 }
 
-func TestUserCannotDeleteTelegramAfterArchiveCommit(t *testing.T) {
+func TestUserCannotDeleteTelegramAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
-	// Given a saved Telegram account, archive its bot when disconnect stops the runtime.
-	q, writer, id := archiveRaceDB(t)
+	// Given a saved Telegram account, deletion its bot when disconnect stops the runtime.
+	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
 	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:old", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	var archiveErr error
-	archive := sync.OnceFunc(func() { archiveErr = db.ArchiveBot(ctx, q, id, time.Now()) })
+	var deletionErr error
+	deletion := sync.OnceFunc(func() { deletionErr = dbtest.DeleteBot(ctx, writer, id) })
 	var started bool
 	s := telegram.NewSetup(q, writer, new(sync.Mutex), "", nil, func(_ string, cfg *telegram.Config) {
 		if cfg == nil {
-			archive()
+			deletion()
 		} else {
 			started = true
 		}
 	}, nil)
 
-	// When the disconnect continues, then the archived bot keeps its settings.
+	// When the disconnect continues, then the deleted Bot cannot get settings.
 	deleteErr := s.Delete(ctx, id)
-	if archiveErr != nil {
-		t.Fatal(archiveErr)
+	if deletionErr != nil {
+		t.Fatal(deletionErr)
 	}
 	row, err := q.GetTelegramSettings(ctx, id)
-	if !errors.Is(deleteErr, db.ErrBotArchived) || err != nil || row.Token != "123:old" || started {
-		t.Fatalf("after archive: disconnect err=%v read err=%v old credentials kept=%t start requested=%t", deleteErr, err, row.Token == "123:old", started)
+	if !errors.Is(deleteErr, db.ErrBotMissing) || !errors.Is(err, sql.ErrNoRows) || row.Token != "" || started {
+		t.Fatalf("after deletion: disconnect err=%v read err=%v credentials present=%t start requested=%t", deleteErr, err, row.Token != "", started)
 	}
 }
 
-func TestUserCannotCreateTelegramPairingLinkAfterArchiveCommit(t *testing.T) {
+func TestUserCannotCreateTelegramPairingLinkAfterDeletionCommit(t *testing.T) {
 	t.Parallel()
-	// Given an unpaired account, archive its bot while Telegram returns the username.
-	q, writer, id := archiveRaceDB(t)
+	// Given an unpaired account, deletion its bot while Telegram returns the username.
+	q, writer, id := deleteRaceDB(t)
 	ctx := t.Context()
 	if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: id, Token: "123:secret", Options: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := db.ArchiveBot(r.Context(), q, id, time.Now()); err != nil {
+		if err := dbtest.DeleteBot(r.Context(), writer, id); err != nil {
 			t.Error(err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -131,15 +132,15 @@ func TestUserCannotCreateTelegramPairingLinkAfterArchiveCommit(t *testing.T) {
 	t.Cleanup(api.Close)
 	s := telegram.NewSetup(q, writer, new(sync.Mutex), api.URL, nil, nil, nil)
 
-	// When link creation continues, then the archived bot does not get a code.
+	// When link creation continues, then the deleted Bot does not get a code.
 	link, _, linkErr := s.CreatePairing(ctx, id)
 	row, err := q.GetTelegramSettings(ctx, id)
-	if !errors.Is(linkErr, db.ErrBotArchived) || err != nil || link != "" || row.PairingCode != "" {
-		t.Fatalf("after archive: link err=%v read err=%v link returned=%t code saved=%t", linkErr, err, link != "", row.PairingCode != "")
+	if !errors.Is(linkErr, db.ErrBotMissing) || !errors.Is(err, sql.ErrNoRows) || link != "" || row.PairingCode != "" {
+		t.Fatalf("after deletion: link err=%v read err=%v link returned=%t code saved=%t", linkErr, err, link != "", row.PairingCode != "")
 	}
 }
 
-func archiveRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
+func deleteRaceDB(t *testing.T) (*sqlc.Queries, *sql.DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "control.sqlite")
 	open := func() *sql.DB {

@@ -33,6 +33,7 @@ type mcpOAuthRequests struct {
 }
 
 type pendingMCPGrant struct {
+	cancel       context.CancelFunc
 	binding      string
 	host         string
 	botID        string
@@ -105,14 +106,19 @@ func (h *handler) startMcpOAuth(ctx context.Context, id, scope, name string, nat
 		requests.pending = make(map[string]pendingMCPGrant)
 	}
 	// Reserve the slot before discovery. It cannot complete until grant is set.
-	requests.pending[state] = pendingMCPGrant{expires: time.Now().Add(mcpOAuthTTL)}
+	discoveryCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	requests.pending[state] = pendingMCPGrant{botID: id, expires: time.Now().Add(mcpOAuthTTL), cancel: cancel}
 	requests.mu.Unlock()
-	link, grant, err := h.Engine.StartMCPAuthorization(ctx, id, scope, name, origin.String()+mcpCallbackPath, state)
+	link, grant, err := h.Engine.StartMCPAuthorization(discoveryCtx, id, scope, name, origin.String()+mcpCallbackPath, state)
 	requests.mu.Lock()
 	defer requests.mu.Unlock()
 	if err != nil {
 		delete(requests.pending, state)
 		return mcpOAuthStart{}, err
+	}
+	if _, kept := requests.pending[state]; !kept {
+		return mcpOAuthStart{}, engine.ErrItemNotFound
 	}
 	now := time.Now()
 	p := pendingMCPGrant{binding: rand.Text(), host: origin.Host, secure: secure, botID: id, expires: now.Add(mcpOAuthTTL), grant: grant, native: native}
@@ -216,7 +222,7 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	destination := "/integrations?section=mcp"
 	if p.botID != "" {
-		if archived, err := h.Bots.Bot(r.Context(), p.botID); err != nil || archived.ArchivedAt != 0 {
+		if _, err := h.Bots.Bot(r.Context(), p.botID); err != nil {
 			fail("the MCP authorization target is no longer available")
 			return
 		}
@@ -231,4 +237,17 @@ func (h *handler) finishMcpOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, destination, http.StatusSeeOther)
+}
+
+func (requests *mcpOAuthRequests) cancelBot(id string) {
+	requests.mu.Lock()
+	defer requests.mu.Unlock()
+	for state, p := range requests.pending {
+		if p.botID == id {
+			if p.cancel != nil {
+				p.cancel()
+			}
+			delete(requests.pending, state)
+		}
+	}
 }

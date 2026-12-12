@@ -56,8 +56,8 @@ func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) 
 }
 
 const ensureTaskMain = `-- name: EnsureTaskMain :exec
-INSERT INTO sessions (bot_id, channel_key, title, created_at)
-SELECT a.id, 'main', a.name, ?1 FROM bots a WHERE a.id = ?2 AND a.archived_at IS NULL
+INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+SELECT (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), a.id, 'main', a.name, ?1 FROM bots a WHERE a.id = ?2
 ON CONFLICT (bot_id, channel_key) DO NOTHING
 `
 
@@ -73,7 +73,7 @@ func (q *Queries) EnsureTaskMain(ctx context.Context, arg EnsureTaskMainParams) 
 
 const getTaskMain = `-- name: GetTaskMain :one
 SELECT c.id FROM sessions c JOIN bots a ON a.id = c.bot_id
-WHERE c.bot_id = ? AND c.channel_key = 'main' AND c.archived_at IS NULL AND a.archived_at IS NULL
+WHERE c.bot_id = ? AND c.channel_key = 'main'
 `
 
 func (q *Queries) GetTaskMain(ctx context.Context, botID string) (int64, error) {

@@ -90,7 +90,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		if sidebarCandidate(c.Session, activity.State, cutoff) {
 			out.Recent = append(out.Recent, api.BoardRecentSession{Id: c.ID, BotId: c.owner, Title: c.Title, UpdatedAt: c.UpdatedAt})
 		}
-		if activity.State == api.SessionActivityStateIdle || activity.State == api.SessionActivityStateArchived {
+		if activity.State == api.SessionActivityStateIdle {
 			continue
 		}
 		item := api.BoardAttentionSession{
@@ -108,10 +108,10 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 
 // sidebarCandidate runs on the same sources as Board, but does not decide which states appear on Board.
 func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff int64) bool {
-	if state == api.SessionActivityStateArchived || c.ChannelKey == session.MainKey {
+	if c.ChannelKey == session.MainKey {
 		return false
 	}
-	if c.ParentID != 0 {
+	if c.IsChild {
 		if !c.HasOwnerMessage {
 			return false
 		}

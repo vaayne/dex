@@ -184,7 +184,7 @@ func TestUserKeepsMoreThanFiveEligibleSessionsPerBot(t *testing.T) {
 	d.awaitIdle(t, ids[0])
 	d.markSeen(t, ids[0])
 
-	// Also exercise a newer Main, an unread result, an archived result, a blank Session,
+	// Also exercise a newer Main, an unread result, a blank Session,
 	// a dedicated Automation run, and a child that is listed by both Bots.
 	main := d.mainSession(t)
 	d.send(t, main, "main input")
@@ -192,9 +192,6 @@ func TestUserKeepsMoreThanFiveEligibleSessionsPerBot(t *testing.T) {
 	d.markSeen(t, main)
 	unread := d.newSessionWithMessage(t, "unread")
 	d.awaitIdle(t, unread)
-	archived := d.newSessionWithMessage(t, "archived")
-	d.awaitIdle(t, archived)
-	d.archive(t, http.MethodPut, archived, http.StatusOK)
 	d.newSession(t)
 	a := d.createAutomation(t, "Recent test", "automation work", "new", map[string]any{
 		"kind": "once", "at": time.Now().Add(time.Hour).UnixMilli(),

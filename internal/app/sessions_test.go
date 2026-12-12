@@ -292,7 +292,7 @@ func TestUserSessionListShowsOrderedSummariesOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ? WHERE id = ?", session, task); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ?, is_child = 1 WHERE id = ?", session, task); err != nil {
 		t.Fatal(err)
 	}
 	// When the caller lists Sessions, rows follow activity time with a stable ID tie-break.
@@ -341,7 +341,7 @@ func TestUserSeesSessionActivityThroughSettlement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ? WHERE id = ?", main, task); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ?, is_child = 1 WHERE id = ?", main, task); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

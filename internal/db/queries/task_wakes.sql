@@ -1,11 +1,11 @@
 -- name: EnsureTaskMain :exec
-INSERT INTO sessions (bot_id, channel_key, title, created_at)
-SELECT a.id, 'main', a.name, @created_at FROM bots a WHERE a.id = @bot_id AND a.archived_at IS NULL
+INSERT INTO sessions (id, bot_id, channel_key, title, created_at)
+SELECT (SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), a.id, 'main', a.name, @created_at FROM bots a WHERE a.id = @bot_id
 ON CONFLICT (bot_id, channel_key) DO NOTHING;
 
 -- name: GetTaskMain :one
 SELECT c.id FROM sessions c JOIN bots a ON a.id = c.bot_id
-WHERE c.bot_id = ? AND c.channel_key = 'main' AND c.archived_at IS NULL AND a.archived_at IS NULL;
+WHERE c.bot_id = ? AND c.channel_key = 'main';
 
 -- name: GetUnadmittedTaskWake :one
 SELECT * FROM submissions WHERE session_id = ? AND kind = 'task_wake' AND status = 'pending' AND admitted_at IS NULL;

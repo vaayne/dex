@@ -194,7 +194,7 @@ describe("Sessions", () => {
     await monitor.getByText("cancelled", { exact: true }).first().waitFor();
   });
 
-  test("opens, forks, clears, and archives a Session", async ({ screen, browser }) => {
+  test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
     await screen.getByRole("button", /^Activity/).tap();
     await screen.getByRole("link", "View all sessions", { exact: true }).tap();
     await expect(browser).toHaveURL("/sessions");
@@ -241,11 +241,7 @@ describe("Sessions", () => {
       .getByRole("listitem")
       .filter({ has: browser.locator(`a[href="${source}"]`) });
 
-    await row.getByRole("button", "Archive", { exact: true }).tap();
-    await expect(row).toHaveCount(0);
-    await screen.getByRole("button", "Show archived", { exact: true }).tap();
-    await row.getByRole("button", "Restore", { exact: true }).tap();
-    await expect(row.getByRole("button", "Archive", { exact: true })).toBeVisible();
+    await expect(row.getByRole("button")).toHaveCount(0);
     await row.getByRole("link").tap();
     await expect(browser).toHaveURL(source);
     await expect(screen.getByText(`echo: ${handoff}`, { exact: true })).toBeVisible();

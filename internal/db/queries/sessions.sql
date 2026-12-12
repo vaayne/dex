@@ -1,7 +1,7 @@
 -- name: CreateChildSession :one
 -- A child session is a Session with a parent. Its first turn is stored in the same transaction.
-INSERT INTO sessions (bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at, is_child)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 RETURNING *;
 
 -- name: CreateParentTurn :execrows

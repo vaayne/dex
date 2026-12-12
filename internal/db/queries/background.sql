@@ -46,15 +46,14 @@ UPDATE background_commands SET state = 'unknown' WHERE state IN ('starting', 'ru
 -- A wake-up is a durable input of the owning session, like the result of a child session. It keeps
 -- the origin of the input that started the command, without copying parent_request_id so a child's
 -- background wake only wakes the child itself and never auto-escalates to its parent. The ID
--- follows the event, so a replay does not store a second input. An archived bot takes no input: the
--- condition is part of the insert, so an archive cannot slip between a check and the write.
+-- follows the event, so a replay does not store a second input.
 INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context)
 SELECT @id, b.session_id, @content, 'null', @id, s.origin, 'scheduler', '', '', 'wake', 'pending', @created_at, s.channel_context
 FROM background_commands b
 JOIN submissions s ON s.id = b.source_request_id
 JOIN sessions c ON c.id = b.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE b.id = @background_id AND a.archived_at IS NULL
+WHERE b.id = @background_id
 ON CONFLICT DO NOTHING;
 
 -- name: ConsumeBackgroundWake :execrows

@@ -67,7 +67,7 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 	if err != nil {
 		return "", err
 	}
-	if !acceptsInput(conv.ChannelKey, conv.ParentID) {
+	if !acceptsInput(conv.ChannelKey, conv.IsChild) {
 		return "", ErrProjectForbidden
 	}
 	if project, ok := engine.AcpProjectForTool(ctx); ok {

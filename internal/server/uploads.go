@@ -10,6 +10,7 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/bot"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/upload"
 )
 
@@ -36,7 +37,12 @@ func (h *handler) CreateUpload(ctx context.Context, req api.CreateUploadRequestO
 		if err != nil {
 			return nil, errors.Join(errInvalid, err)
 		}
-		a, err := h.uploads(ctx).Save(params["filename"], part)
+		var a engine.Attachment
+		err = h.Sessions.WithBotIO(ctx, botID(ctx), func() error {
+			var saveErr error
+			a, saveErr = h.uploads(ctx).Save(params["filename"], part)
+			return saveErr
+		})
 		if err != nil {
 			return nil, uploadError(err)
 		}

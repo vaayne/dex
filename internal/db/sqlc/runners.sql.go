@@ -142,7 +142,10 @@ const deleteRunnerIfUnused = `-- name: DeleteRunnerIfUnused :execrows
 DELETE FROM runners
 WHERE runners.id = ?1
   AND NOT EXISTS (
-      SELECT 1 FROM bots WHERE bots.runner_id = runners.id AND bots.archived_at IS NULL
+      SELECT 1 FROM bots WHERE bots.runner_id = runners.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM bot_deletions WHERE bot_deletions.runner_id = runners.id AND runner_sandbox_id <> ''
   )
   AND NOT EXISTS (
       SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'acp'
@@ -240,7 +243,7 @@ func (q *Queries) LastAutomationRunLocation(ctx context.Context, sessionID int64
 
 const listActiveBotsByRunner = `-- name: ListActiveBotsByRunner :many
 SELECT id, name FROM bots
-WHERE runner_id = ? AND archived_at IS NULL
+WHERE runner_id = ?
 ORDER BY created_at, id
 `
 

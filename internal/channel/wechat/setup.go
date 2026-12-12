@@ -132,7 +132,7 @@ func (s *SetupService) Begin(ctx context.Context, botID string) (LoginView, erro
 	if s.sessions[botID] != session {
 		return view, fmt.Errorf("%w: WeChat login was replaced", ErrInvalid)
 	}
-	if err := db.RequireActive(ctx, s.q, botID); err != nil {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
 		return view, err
 	}
 	session.login = login
@@ -151,7 +151,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 		return LoginView{}, fmt.Errorf("%w: start a new WeChat login", ErrInvalid)
 	}
 	if session.confirmed.ID != "" {
-		view, err := session.confirmed, db.RequireActive(ctx, s.q, botID)
+		view, err := session.confirmed, db.RequireBotExists(ctx, s.q, botID)
 		s.mu.Unlock()
 		return view, err
 	}
@@ -173,7 +173,7 @@ func (s *SetupService) Poll(ctx context.Context, botID, id, code string) (LoginV
 	if err != nil {
 		return view, err
 	}
-	if err := db.RequireActive(ctx, s.q, botID); err != nil {
+	if err := db.RequireBotExists(ctx, s.q, botID); err != nil {
 		return view, err
 	}
 	if login.candidate == nil {
@@ -260,7 +260,7 @@ func (s *SetupService) StopLocked(botID string) {
 }
 
 // PrepareStartLocked loads settings before the coordinator starts any channel.
-// The returned function requires the same lock and rechecks archive state before starting.
+// The returned function requires the same lock and rechecks Bot existence before starting.
 func (s *SetupService) PrepareStartLocked(ctx context.Context, botID string) (func(context.Context), error) {
 	cfg, err := s.Config(ctx, botID)
 	if err != nil {

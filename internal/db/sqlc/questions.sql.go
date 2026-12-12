@@ -127,7 +127,7 @@ type DismissQuestionsParams struct {
 	SessionID int64         `json:"session_id"`
 }
 
-// Stop, Clear and archive close the question and an answer that never ran.
+// Stop and Clear close the question and an answer that never ran.
 func (q *Queries) DismissQuestions(ctx context.Context, arg DismissQuestionsParams) error {
 	_, err := q.db.ExecContext(ctx, dismissQuestions, arg.Now, arg.SessionID)
 	return err

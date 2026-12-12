@@ -80,7 +80,7 @@ func (p *Policy) beginAlbumWrite(ctx context.Context) (*sql.Tx, *sqlc.Queries, e
 		return nil, nil, err
 	}
 	q := p.q.WithTx(tx)
-	if err := q.LockChannelWriter(ctx); err != nil {
+	if err := q.LockBotWriter(ctx); err != nil {
 		return nil, nil, errors.Join(err, tx.Rollback())
 	}
 	return tx, q, nil

@@ -161,7 +161,11 @@ export function ArtifactsPage({
   const list = useQuery({ ...listArtifactsOptions({ query: {} }), staleTime: 0 });
   const botsQuery = useQuery(listBotsOptions());
   const bots = botsQuery.data?.bots ?? [];
-  const botName = (id: string) => bots.find((bot) => bot.id === id)?.name ?? id;
+  const isActiveBot = (id: string) => bots.some((bot) => bot.id === id);
+
+  const botName = (id: string) =>
+    bots.find((bot) => bot.id === id)?.name ?? (botsQuery.isSuccess ? "Deleted Bot" : id);
+
   const all = list.data?.artifacts ?? [];
   const term = search.trim().toLowerCase();
 
@@ -331,14 +335,16 @@ export function ArtifactsPage({
                       {botName(entry.botId)}
                     </span>
                   </button>
-                  <SourceLink bot={entry.botId} session={entry.sessionId} />
+                  {isActiveBot(entry.botId) ? (
+                    <SourceLink bot={entry.botId} session={entry.sessionId} />
+                  ) : null}
                 </li>
               ))}
             </ul>
           </PopoverContent>
         </Popover>
       ) : null}
-      {current ? (
+      {current && isActiveBot(current.botId) ? (
         <SourceLink bot={current.botId} session={current.sessionId} className="hidden xl:inline-flex" />
       ) : null}
     </div>
@@ -349,17 +355,21 @@ export function ArtifactsPage({
   const artifactMenu =
     active && current ? (
       <>
-        <DropdownMenuItem onClick={() => void navigate(sourceChat(current.botId, current.sessionId))}>
-          <ExternalLink aria-hidden />
-          Go to source chat
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={continuation.isPending}
-          onClick={() => continuation.mutate({ item: active, entry: current })}
-        >
-          <MessageSquarePlus aria-hidden />
-          Continue editing
-        </DropdownMenuItem>
+        {isActiveBot(current.botId) ? (
+          <>
+            <DropdownMenuItem onClick={() => void navigate(sourceChat(current.botId, current.sessionId))}>
+              <ExternalLink aria-hidden />
+              Go to source chat
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={continuation.isPending}
+              onClick={() => continuation.mutate({ item: active, entry: current })}
+            >
+              <MessageSquarePlus aria-hidden />
+              Continue editing
+            </DropdownMenuItem>
+          </>
+        ) : null}
         {localMac ? (
           <>
             <DropdownMenuItem

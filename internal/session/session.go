@@ -45,7 +45,6 @@ type Session struct {
 	Ended             string
 	EndedAt           int64
 	SeenAt            int64 // when the Owner last saw the session
-	ArchivedAt        int64 // zero when the session is not archived
 	Settings          Settings
 	effectiveProvider string
 	effectiveRunnerID string
@@ -53,6 +52,7 @@ type Session struct {
 	// sessions are always writable.
 	Writable bool
 	// ParentID is the session that created this child session. It is zero for any other session.
+	IsChild  bool
 	ParentID int64
 	// HasOwnerMessage is true when the Session list finds a Web Owner message receipt.
 	HasOwnerMessage bool
@@ -145,9 +145,11 @@ type Service struct {
 	checkStagedInputIn   func(context.Context, *sqlc.Queries, string, string, Message) error
 	discardStagedIn      func(context.Context, *sqlc.Queries, string) error
 	changed              func(sessionID int64)
-	// OnBotArchived runs after a transaction that archived a bot has committed. Optional.
-	OnBotArchived func(botID string)
-	Changes       *change.Broker // Set before use.
+	// StartBotDeletion transfers the committed reservation to an asynchronous cleanup.
+	// False leaves the durable receipt for the next reconciliation.
+	StartBotDeletion   func(context.Context, db.DeletedBot, *engine.DeleteLease, func()) bool
+	ReclaimBotDeletion func(context.Context, db.DeletedBot)
+	Changes            *change.Broker // Set before use.
 
 	// The database holds work. A wake can coalesce without losing a submission.
 	wake          chan struct{}
@@ -388,10 +390,18 @@ func (s *Service) submitMessage(ctx context.Context, botID, peer, sourceKey stri
 
 func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, origin string, m Message, deferAdmission bool) (int64, error) {
 	channelInput := sourceKey != "" || isChannelOrigin(origin)
-	complete, archived := false, ""
+	complete := false
+	var deleted *db.DeletedBot
+	reservation := s.reserveAnswerDelete(ctx, botID, sourceKey, origin, m)
+	defer func() { reservation.finish() }()
+	receiptCtx := ctx
+	if reservation.lease != nil {
+		receiptCtx = reservation.lease.Context() //nolint:contextcheck // Derived from ctx by ReserveDelete; shutdown cancels it.
+	}
 	createdReceipt := false
 	var ledger *tasksvc.Ledger
 	sessionID, err := func() (int64, error) {
+		ctx := receiptCtx
 		s.admissionMu.RLock()
 		defer s.admissionMu.RUnlock()
 		// Known maintenance rejection must not create a web receipt that executes later.
@@ -405,6 +415,10 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			return 0, err
 		}
 		defer func() { _ = tx.Rollback() }()
+		// Input first makes deletion fail as busy; deletion first ends here.
+		if err := db.RequireBotExists(ctx, q, botID); err != nil {
+			return 0, err
+		}
 		sessionTitle := cmp.Or(m.Title, title(m.Content))
 		if sessionTitle == "" && len(m.Attachments) > 0 {
 			sessionTitle = title(m.Attachments[0].Name)
@@ -433,10 +447,6 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 				return 0, err
 			}
 		}
-		// The writer is held now. Input first makes an archive fail as busy; archive first ends here.
-		if err := db.RequireActive(ctx, q, botID); err != nil {
-			return 0, err
-		}
 		if m.SpeechSource != "" || m.AlbumSource != "" {
 			if s.checkStagedInputIn == nil {
 				return 0, fmt.Errorf("%w: staged input check is unavailable", errSessionInvalid)
@@ -455,11 +465,20 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		}
 		content, answers := m.Content, false
 		var decision answerDecision
-		if m.AnswersQuestion != "" {
+
+		duplicateSource := false
+		if sourceKey != "" {
+			_, err := q.GetSubmissionBySource(ctx, sql.NullString{String: sourceKey, Valid: true})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return 0, err
+			}
+			duplicateSource = err == nil
+		}
+		if m.AnswersQuestion != "" && !duplicateSource {
 			// A retry of an answer that is stored already must not bind or wrap it again.
 			switch _, err := q.GetSubmission(ctx, m.ID); {
 			case errors.Is(err, sql.ErrNoRows):
-				if decision, err = s.answerContent(ctx, q, botID, conv.ID, m.AnswersQuestion, m.Content, origin); err != nil {
+				if decision, err = s.answerContent(ctx, tx, q, botID, conv.ID, m.AnswersQuestion, m.Content, origin, reservation); err != nil {
 					return 0, err
 				}
 				content = decision.Content
@@ -534,9 +553,6 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			if bound == 0 {
 				return 0, ErrQuestionClosed
 			}
-			if err := decision.apply(ctx, q, s.now()); err != nil {
-				return 0, err
-			}
 		}
 		if created > 0 && taskID != "" {
 			ledger = tasksvc.NewLedger(q)
@@ -554,7 +570,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		}
 		if created > 0 {
 			createdReceipt = true
-			archived = decision.archive
+			deleted = decision.deletion
 			if s.channelIntake != nil && sourceKey != "" && m.ChannelContext.MessageID != "" && !m.QuestionOnly {
 				s.channelIntake(botID, origin, m.ID, m.ChannelContext)
 			}
@@ -586,8 +602,22 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 	if createdReceipt && ledger != nil {
 		s.tasks.Notify(ledger)
 	}
-	// Channel runtime changes run outside the receipt gate, so a busy bot cannot block the gate.
-	s.botArchived(archived)
+	// Isolate the deleted Bot before the receipt returns. Cleanup may join the
+	// channel processing this answer, so it must run on a different stack.
+	if deleted != nil {
+		s.engine.MarkDeleted(deleted.BotID)
+		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
+		s.Wake()
+		if s.StartBotDeletion != nil {
+			if s.StartBotDeletion(ctx, *deleted, reservation.lease, reservation.finish) {
+				reservation = deleteReservation{}
+			}
+		} else if err := reservation.lease.CommitClose(context.WithoutCancel(ctx)); err != nil {
+			slog.Warn("close deleted bot", "bot", deleted.BotID, "err", err)
+		}
+	}
+	reservation.finish()
+	reservation = deleteReservation{}
 	if createdReceipt {
 		s.activityChanged()
 		receiptTrace(sessionID, m.ID).InfoContext(ctx, "session input", "phase", "enqueued", "agent", botID)
@@ -695,8 +725,8 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 		sessions[i] = Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
-			Busy:            r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-			Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, Question: bySession[r.ID],
+			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+			Writable: acceptsInput(r.ChannelKey, r.IsChild), ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
@@ -731,8 +761,8 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	}
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Busy: r.Pending > 0, ArchivedAt: r.ArchivedAt.Int64, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-		Writable: acceptsInput(r.ChannelKey, r.ParentID), ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
+		Busy: r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+		Writable: acceptsInput(r.ChannelKey, r.IsChild), ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
@@ -1003,7 +1033,7 @@ func (s *Service) admissionError(ctx context.Context, id string, err error) erro
 // inputForSession supplies the session kind and scope used to select API extensions.
 func (s *Service) inputForSession(ctx context.Context, conv sqlc.Session, options engine.Options) (engine.Input, error) {
 	input := engine.Input{
-		Options: options, Child: conv.ParentID.Valid, Main: conv.ChannelKey == MainKey,
+		Options: options, Child: conv.IsChild != 0, Main: conv.ChannelKey == MainKey,
 		Automation: strings.HasPrefix(conv.ChannelKey, "automation:"),
 	}
 	// Dream entries cite the sessions they read instead of using the chat source.

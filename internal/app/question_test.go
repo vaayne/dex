@@ -149,27 +149,22 @@ func TestUserStopDismissesQuestion(t *testing.T) {
 	d.answer(t, sessionID, q.ID, "late", http.StatusConflict)
 }
 
-func TestUserClearAndArchiveDismissQuestion(t *testing.T) {
+func TestUserClearDismissesQuestion(t *testing.T) {
 	t.Parallel()
-	// Given two sessions with open questions.
+	// Given a Session with an open question.
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	d.setModel(t, "tool")
 	conn := taskResultDB(t, dir)
 	cleared := d.newSessionWithMessage(t, askJSON)
-	archived := d.newSessionWithMessage(t, askJSON)
 	clearedQ := d.awaitQuestion(t, cleared, "open")
-	archivedQ := d.awaitQuestion(t, archived, "open")
 	d.awaitIdle(t, cleared)
-	d.awaitIdle(t, archived)
 
-	// When the user clears one and archives the other, then both questions are dismissed.
+	// When the user clears the Session, then the question is dismissed.
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/clear", cleared), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
-	d.archive(t, http.MethodPut, archived, http.StatusOK)
 	d.awaitNoQuestion(t, cleared)
-	d.awaitNoQuestion(t, archived)
-	if a, b := questionStatus(t, conn, clearedQ.ID), questionStatus(t, conn, archivedQ.ID); a != "dismissed" || b != "dismissed" {
-		t.Fatalf("statuses: %s %s", a, b)
+	if status := questionStatus(t, conn, clearedQ.ID); status != "dismissed" {
+		t.Fatalf("status: %s", status)
 	}
 }
 
