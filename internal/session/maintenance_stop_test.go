@@ -49,7 +49,7 @@ func TestUserMaintenanceStopDefersColdCancellationUntilRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "bash"}, ThinkingLevel: "off"}
-	ref, err := r.service.execution(t.Context(), c.ID, "bot", options)
+	ref, err := r.service.createExecution(t.Context(), c.ID, "bot", options)
 	if err != nil {
 		t.Fatal(err)
 	}

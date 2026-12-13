@@ -51,7 +51,7 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"}
-	ref, err := r.service.execution(ctx, conv.ID, "bot", options)
+	ref, err := r.service.createExecution(ctx, conv.ID, "bot", options)
 	if err != nil {
 		t.Fatal(err)
 	}

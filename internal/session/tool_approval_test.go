@@ -25,7 +25,7 @@ func webSession(t *testing.T, r *nativeTest, source string) (int64, engine.TaskC
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := r.service.execution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	ref, err := r.service.createExecution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}

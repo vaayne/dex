@@ -162,36 +162,6 @@ func (q *Queries) GetTurn(ctx context.Context, id string) (GetTurnRow, error) {
 	return i, err
 }
 
-const getTurnParent = `-- name: GetTurnParent :one
-SELECT s.parent_request_id, s.created_at, c.id AS child_id, c.title, c.parent_id
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ? AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL
-`
-
-type GetTurnParentRow struct {
-	ParentRequestID sql.NullString `json:"parent_request_id"`
-	CreatedAt       int64          `json:"created_at"`
-	ChildID         int64          `json:"child_id"`
-	Title           string         `json:"title"`
-	ParentID        sql.NullInt64  `json:"parent_id"`
-}
-
-// The parent link of a settled turn and what its result needs. No row means that the turn is not
-// a parent turn.
-func (q *Queries) GetTurnParent(ctx context.Context, id string) (GetTurnParentRow, error) {
-	row := q.db.QueryRowContext(ctx, getTurnParent, id)
-	var i GetTurnParentRow
-	err := row.Scan(
-		&i.ParentRequestID,
-		&i.CreatedAt,
-		&i.ChildID,
-		&i.Title,
-		&i.ParentID,
-	)
-	return i, err
-}
-
 const latestTurn = `-- name: LatestTurn :one
 SELECT s.id, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s

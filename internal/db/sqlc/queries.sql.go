@@ -2077,9 +2077,10 @@ func (q *Queries) SetTelegramSettings(ctx context.Context, arg SetTelegramSettin
 	return retry_at, err
 }
 
-const settleSubmission = `-- name: SettleSubmission :execrows
+const settleSubmission = `-- name: SettleSubmission :one
 UPDATE submissions SET status = ?, answer = ?, reason = ?, settled_at = ?
 WHERE id = ? AND status = 'pending'
+RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at
 `
 
 type SettleSubmissionParams struct {
@@ -2090,18 +2091,44 @@ type SettleSubmissionParams struct {
 	ID        string         `json:"id"`
 }
 
-func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, settleSubmission,
+func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionParams) (Submission, error) {
+	row := q.db.QueryRowContext(ctx, settleSubmission,
 		arg.Status,
 		arg.Answer,
 		arg.Reason,
 		arg.SettledAt,
 		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var i Submission
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.Content,
+		&i.Status,
+		&i.Answer,
+		&i.Reason,
+		&i.CreatedAt,
+		&i.SettledAt,
+		&i.SourceKey,
+		&i.Attachments,
+		&i.Origin,
+		&i.AdmittedAt,
+		&i.WhenBusy,
+		&i.ParentRequestID,
+		&i.ResultChildID,
+		&i.NativeAnswerID,
+		&i.ChannelContext,
+		&i.ChannelRevoked,
+		&i.RequiredReplyID,
+		&i.StopRequested,
+		&i.Producer,
+		&i.ReplyChannel,
+		&i.ReplyPeer,
+		&i.ExitAction,
+		&i.Kind,
+		&i.ReceivedAt,
+	)
+	return i, err
 }
 
 const updateAutomation = `-- name: UpdateAutomation :execrows

@@ -29,7 +29,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			parent := task.ResponsibleSessionID.Int64
-			ref, err := r.service.execution(ctx, parent, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+			ref, err := r.service.createExecution(ctx, parent, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 			if err != nil {
 				t.Fatal(err)
 			}

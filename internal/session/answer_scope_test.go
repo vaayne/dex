@@ -22,7 +22,7 @@ func TestUserAnswerDedupIsScopedToChild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref, err := r.service.execution(t.Context(), parent.ID, bot, engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+		ref, err := r.service.createExecution(t.Context(), parent.ID, bot, engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 		if err != nil {
 			t.Fatal(err)
 		}

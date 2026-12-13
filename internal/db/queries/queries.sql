@@ -117,9 +117,10 @@ ON CONFLICT DO NOTHING;
 -- name: GetSubmission :one
 SELECT * FROM submissions WHERE id = ?;
 
--- name: SettleSubmission :execrows
+-- name: SettleSubmission :one
 UPDATE submissions SET status = ?, answer = ?, reason = ?, settled_at = ?
-WHERE id = ? AND status = 'pending';
+WHERE id = ? AND status = 'pending'
+RETURNING *;
 
 -- name: WithdrawSubmission :execrows
 -- A user withdraws one queued input. The settle worker can record the native abort first, so

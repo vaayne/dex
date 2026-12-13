@@ -79,14 +79,6 @@ WHERE s.kind = 'message' AND c.channel_key NOT LIKE 'dream:%' AND c.channel_key 
 ORDER BY s.rowid DESC
 LIMIT @max_rows;
 
--- name: GetTurnParent :one
--- The parent link of a settled turn and what its result needs. No row means that the turn is not
--- a parent turn.
-SELECT s.parent_request_id, s.created_at, c.id AS child_id, c.title, c.parent_id
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ? AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL;
-
 -- name: CreateTurnResult :execrows
 -- The result of a parent turn goes to the parent session as an internal sub_session input
 -- with no inherited channel origin. The ID follows the turn, so a replay does not store a second result.

@@ -17,7 +17,7 @@ func taskParent(t *testing.T, r *nativeTest) (int64, engine.TaskContext) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := r.service.execution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	ref, err := r.service.createExecution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,8 +69,8 @@ func TestUserSessionNewReplayKeepsIdentity(t *testing.T) {
 	if err != nil || turn.Content != "one" || turn.Origin != "task" {
 		t.Fatalf("turn: %+v, %v", turn, err)
 	}
-	link, err := r.q.GetTurnParent(t.Context(), turn.ID)
-	if err != nil || link.ParentRequestID.String != "source" || link.ParentID.Int64 != parent {
+	link, err := r.q.GetSubmission(t.Context(), turn.ID)
+	if err != nil || link.ParentRequestID.String != "source" || link.SessionID != children[0].ID || children[0].ParentID.Int64 != parent {
 		t.Fatalf("parent link: %+v, %v", link, err)
 	}
 }
@@ -128,7 +128,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// When another bot writes to the child, the child is not found. It can read the child.
-	otherRef, err := r.service.execution(t.Context(), other.ID, "other", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	otherRef, err := r.service.createExecution(t.Context(), other.ID, "other", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childRef, err := r.service.execution(t.Context(), conv.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	childRef, err := r.service.createExecution(t.Context(), conv.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -753,7 +753,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err != nil {
 		return err
 	}
-	conv, err := s.q.GetSession(ctx, p.SessionID)
+	conv, err := botSession(ctx, s.q, p.BotID, p.SessionID)
 	if err != nil {
 		return err
 	}
@@ -786,9 +786,12 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if strings.HasPrefix(p.ChannelKey, dream.Channel) {
 		options.Instructions = dream.Instructions(p.BotID, options.Instructions)
 	}
-	ref, err := s.execution(ctx, conv.ID, p.BotID, options)
-	if err != nil {
-		return err
+	ref := engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}
+	if !conv.ExecutionID.Valid {
+		ref, err = s.createExecution(ctx, conv.ID, conv.BotID, options)
+		if err != nil {
+			return err
+		}
 	}
 	current, err := pendingInput(ctx, s.q, p.ID)
 	if errors.Is(err, errInputSettled) {
@@ -1035,33 +1038,29 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 	if err != nil {
 		return err
 	}
-	changed, parent, outboxPeer, err := s.settleInput(ctx, id, event)
-	if err != nil || changed == 0 {
+	result, err := s.settleInput(ctx, id, event)
+	if err != nil || result.sessionID == 0 {
 		return err
 	}
-	reply, err := s.q.GetSubmissionReply(ctx, id)
-	if err != nil {
-		return err
-	}
-	if reply.Origin == "automation" {
+	if result.automation {
 		s.Changes.Publish(change.TopicAutomations)
+		s.WakeAutomationOutbox(ctx, id)
 	}
-	receiptTrace(reply.SessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))
+	receiptTrace(result.sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))
 	s.coordinationMu.Lock()
-	if gate := s.delivery[reply.SessionID]; gate != nil {
+	if gate := s.delivery[result.sessionID]; gate != nil {
 		gate.retry.reset()
 	}
 	s.coordinationMu.Unlock()
-	s.signal(reply.SessionID)
+	s.signal(result.sessionID)
 	s.Wake()
-	if parent != 0 {
+	if result.parent != 0 {
 		// The result is a new input of the parent session. Admission takes it from the database.
-		s.signal(parent)
+		s.signal(result.parent)
 	}
-	if s.notify != nil && outboxPeer != "" {
-		s.notify(outboxPeer)
+	if s.notify != nil && result.outboxPeer != "" {
+		s.notify(result.outboxPeer)
 	}
-	s.WakeAutomationOutbox(ctx, id)
 	return nil
 }
 
@@ -1077,18 +1076,8 @@ func (s *Service) signal(sessionID int64) {
 	}
 }
 
-// execution creates the native conversation once for the business record.
-func (s *Service) execution(ctx context.Context, id int64, botID string, options engine.Options) (engine.Ref, error) {
-	conv, err := s.q.GetSession(ctx, id)
-	if err != nil {
-		return engine.Ref{}, err
-	}
-	if conv.BotID != botID {
-		return engine.Ref{}, errSessionInvalid
-	}
-	if conv.ExecutionID.Valid {
-		return engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, nil
-	}
+// createExecution binds a new conversation while admission holds the Session gate.
+func (s *Service) createExecution(ctx context.Context, id int64, botID string, options engine.Options) (engine.Ref, error) {
 	ref, err := s.engine.Create(ctx, botID, options)
 	if err != nil {
 		return engine.Ref{}, err

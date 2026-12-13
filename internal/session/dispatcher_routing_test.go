@@ -542,7 +542,7 @@ func TestCrashBeforeControlSettleHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := r.service.execution(ctx, c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "bash"}, ThinkingLevel: "off"})
+	ref, err := r.service.createExecution(ctx, c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "bash"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}

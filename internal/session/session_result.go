@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -42,32 +43,30 @@ func resultOutcome(event engine.Outcome) (string, bool) {
 	return "failed", true
 }
 
-// sendResult writes the result of a parent turn to the parent session in the transaction of q. It
-// returns the parent session, or zero when the turn sends no result.
-func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, turn string, event engine.Outcome, withdrawn int) (int64, error) {
-	link, err := q.GetTurnParent(ctx, turn)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	parent, scoped, err := scopedResultTarget(ctx, q, link.ChildID, link.ParentID.Int64, turn)
-	if err != nil || parent == 0 {
-		return 0, err
-	}
+// A delegation sends its outcome back to its parent. A child working on its
+// own only reports internal failures that have no user or Automation route.
+func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sqlc.Submission, event engine.Outcome, withdrawn int) (int64, error) {
 	outcome, send := resultOutcome(event)
 	if !send {
 		return 0, nil
 	}
+	delegated := sub.ParentRequestID.Valid
+	if !delegated && (event.Status != "unanswered" || hasDeliveryScope(child) || sub.Origin == "automation" || s.UserOrigin(sub.Origin)) {
+		return 0, nil
+	}
+	turn := sub.ID
+	parent, scoped, err := scopedResultTarget(ctx, q, child, turn)
+	if err != nil || parent == 0 {
+		return 0, err
+	}
 	if outcome == "done" && event.AnswerID == 0 {
 		return 0, errors.New("completed native input has no answer ID")
 	}
-	body := sessionResult{Session: strconv.FormatInt(link.ChildID, 10), Title: link.Title, Turn: turn, Outcome: outcome, Reason: event.Reason, Withdrawn: withdrawn}
+	body := sessionResult{Session: strconv.FormatInt(child.ID, 10), Title: child.Title, Turn: turn, Outcome: outcome, Reason: event.Reason, Withdrawn: withdrawn}
 	if outcome == "done" {
 		var cut bool
 		if body.Answer, cut = cutRunes(event.Answer, textLimit); cut {
-			body.Answer += fmt.Sprintf("\n[The answer is cut. Read the rest with session_read: id %d, turn %s, offset %d.]", link.ChildID, turn, textLimit)
+			body.Answer += fmt.Sprintf("\n[The answer is cut. Read the rest with session_read: id %d, turn %s, offset %d.]", child.ID, turn, textLimit)
 		}
 	}
 	content, err := json.Marshal(struct {
@@ -76,7 +75,14 @@ func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, turn string, 
 	if err != nil {
 		return 0, err
 	}
-	created, err := q.CreateTurnResult(ctx, sqlc.CreateTurnResultParams{ID: "result:" + turn, TurnID: turn, Content: string(content), CreatedAt: s.now().UnixMilli(), NativeAnswerID: sql.NullInt64{Int64: event.AnswerID, Valid: outcome == "done"}})
+	if !delegated {
+		_, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: "err:" + turn, SessionID: parent, Content: string(content), Attachments: "null",
+			Origin: cmp.Or(sub.Origin, "web"), Producer: ProducerSubSession, Kind: "session_result", CreatedAt: sub.SettledAt.Int64,
+		})
+		return parent, err
+	}
+	created, err := q.CreateTurnResult(ctx, sqlc.CreateTurnResultParams{ID: "result:" + turn, TurnID: turn, Content: string(content), CreatedAt: sub.SettledAt.Int64, NativeAnswerID: sql.NullInt64{Int64: event.AnswerID, Valid: outcome == "done"}})
 	if err != nil || created == 0 {
 		return 0, err
 	}
@@ -90,15 +96,11 @@ func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, turn string, 
 
 // scopedResultTarget checks both ends of the direct-parent link. The old turn
 // may have settled, but it must still belong to the current generation.
-func scopedResultTarget(ctx context.Context, q *sqlc.Queries, childID, parentID int64, turn string) (int64, bool, error) {
-	parent, err := q.GetSession(ctx, parentID)
+func scopedResultTarget(ctx context.Context, q *sqlc.Queries, child sqlc.Session, turn string) (int64, bool, error) {
+	parent, err := q.GetSession(ctx, child.ParentID.Int64)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
-	if err != nil {
-		return 0, false, err
-	}
-	child, err := q.GetSession(ctx, childID)
 	if err != nil {
 		return 0, false, err
 	}

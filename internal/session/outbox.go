@@ -256,7 +256,7 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 		return "", err
 	}
 	now := s.now().UnixMilli()
-	parent, scoped, err := scopedResultTarget(ctx, q, conv.ID, conv.ParentID.Int64, source.ID)
+	parent, scoped, err := scopedResultTarget(ctx, q, conv, source.ID)
 	if err != nil {
 		return "", err
 	}
