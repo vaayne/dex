@@ -1105,7 +1105,7 @@ export const setProviderMutation = (options?: Partial<Options<SetProviderData>>)
 export const getProviderUpdateQueryKey = (options: Options<GetProviderUpdateData>) => createQueryKey('getProviderUpdate', options);
 
 /**
- * Checks npm for a newer version of the CLI package of a saved local ACP provider. supported is false when the CLI is not an npm package or runs on a Machine. 404 when the provider is not a saved ACP provider.
+ * Checks npm for a newer version of the CLI package of a saved ACP provider, on the Runner of the provider. supported is false when the CLI is not an npm package. 404 when the provider is not a saved ACP provider.
  *
  */
 export const getProviderUpdateOptions = (options: Options<GetProviderUpdateData>) => queryOptions<GetProviderUpdateResponse, GetProviderUpdateError, GetProviderUpdateResponse, ReturnType<typeof getProviderUpdateQueryKey>>({

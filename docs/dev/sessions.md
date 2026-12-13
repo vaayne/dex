@@ -214,18 +214,20 @@ model group to a pool. Other CLIs show that they do not report quota. If the
 CLI requires login, Dex shows the login message.
 
 When the providers page opens, Dex also checks for a CLI update, but only for
-a CLI on the Local Runner that npm installed. Dex follows the command symlink
-to `node_modules/<package>`, reads its `package.json`, and compares the
-version with `npm view <package>@latest version`. If npm has a newer version,
-the card shows **Update**. The update runs `npm install <package>@latest` with
-the same `--prefix`, and adds `--global` when the package is in
+a CLI that npm installed. The check and the update run on the Runner of the
+provider. On a Machine, they use the login PATH of `dex-agent`, which also
+starts the CLI there. Dex follows the command symlink to
+`node_modules/<package>`, reads its `package.json`, and compares the version
+with `npm view <package>@latest version`. If npm has a newer version, the card
+shows **Update**. The update runs `npm install <package>@latest` with the same
+`--prefix`, and adds `--global` when the package is in
 `<prefix>/lib/node_modules`. Then Dex lists the models again. ACP adapters such
 as `claude-agent-acp` and `codex-acp` contain their coding agent as an npm
 dependency, and they do not use the `claude` or `codex` command on PATH. Thus
 the adapter update also updates the agent that ACP turns use. Dex does not run
 `claude update` or `codex update`, because these commands change only the
 standalone CLI. Dex does not check a CLI that npm did not install, such as
-Antigravity, or a CLI on a Machine.
+Antigravity.
 
 ACP turns run on the CLI provider's Runner. API tools use the Session's Runner.
 Changing models does not change the Session Runner or project. When the two

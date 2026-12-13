@@ -1181,7 +1181,7 @@ export const setProvider = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
- * Checks npm for a newer version of the CLI package of a saved local ACP provider. supported is false when the CLI is not an npm package or runs on a Machine. 404 when the provider is not a saved ACP provider.
+ * Checks npm for a newer version of the CLI package of a saved ACP provider, on the Runner of the provider. supported is false when the CLI is not an npm package. 404 when the provider is not a saved ACP provider.
  *
  */
 export const getProviderUpdate = <ThrowOnError extends boolean = false>(options: Options<GetProviderUpdateData, ThrowOnError>): RequestResult<GetProviderUpdateResponses, GetProviderUpdateErrors, ThrowOnError> => (options.client ?? client).get<GetProviderUpdateResponses, GetProviderUpdateErrors, ThrowOnError>({
