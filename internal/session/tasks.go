@@ -27,18 +27,13 @@ func hasDeliveryScope(c sqlc.Session) bool { return c.ScopeGeneration != 0 }
 // Independent inputs have no Task receipt. Never let them bypass delivery
 // ownership, including through a fork, steering or an Automation target.
 func acceptsIndependentInput(c sqlc.Session) bool {
-	return !hasDeliveryScope(c) && acceptsInput(c.ChannelKey, c.IsChild)
+	return !hasDeliveryScope(c) && Writable(c.ChannelKey)
 }
 
 func isDeliverySession(c sqlc.Session) bool { return hasDeliveryScope(c) && c.IsChild == 0 }
 
 // bindTaskChild uses the dispatch receipt, never a late link, as the source of scope.
 func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, parent, child sqlc.Session, sourceID, turn string, now int64) error {
-	parent, err := q.GetSession(ctx, parent.ID)
-	if err != nil {
-		return err
-	}
-
 	if !hasDeliveryScope(parent) {
 		if hasDeliveryScope(child) {
 			return ErrTaskConflict

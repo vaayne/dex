@@ -28,18 +28,11 @@ type Origin struct {
 // A non-empty runnerID (local or an SSH environment) selects the environment of the fork;
 // empty keeps the selection of the source.
 func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int64, before bool, requestID, runnerID string) (Session, error) {
-	c, err := s.Get(ctx, botID, sessionID)
+	conv, err := s.writableSession(ctx, botID, sessionID)
 	if err != nil {
 		return Session{}, err
 	}
-	if !c.Writable {
-		return Session{}, ErrNotFound
-	}
-	conv, err := s.q.GetSession(ctx, sessionID)
-	if err != nil {
-		return Session{}, err
-	}
-	if !acceptsIndependentInput(conv) {
+	if hasDeliveryScope(conv) {
 		return Session{}, ErrTaskConflict
 	}
 	target := cmp.Or(runnerID, conv.RunnerID)
@@ -110,6 +103,11 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
+	release, err := s.enterNative(conv.BotID)
+	if err != nil {
+		return sqlc.Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	if !conv.ExecutionID.Valid {
 		return sqlc.Session{}, fmt.Errorf("%w: entry %d is not in this session", engine.ErrInvalidInput, entryID)
 	}
@@ -157,7 +155,14 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if effectiveRunner(bot, conv.RunnerID) != from || effectiveRunner(bot, runnerID) != to {
 		return sqlc.Session{}, fmt.Errorf("%w: the environment of the bot changed during the fork; fork again", engine.ErrBusy)
 	}
-	fork, err := q.CreateFork(ctx, sqlc.CreateForkParams{
+	current, err := botSession(ctx, q, conv.BotID, conv.ID)
+	if err != nil {
+		return sqlc.Session{}, err
+	}
+	if current.ScopeGeneration != conv.ScopeGeneration || current.ScopeTaskID != conv.ScopeTaskID || current.ParentID != conv.ParentID {
+		return sqlc.Session{}, ErrTaskConflict
+	}
+	fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 		BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
 		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, AcpMode: conv.AcpMode, Cwd: cwd, RunnerID: runnerID,
 		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID, IsChild: conv.IsChild,

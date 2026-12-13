@@ -76,14 +76,11 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 		return Session{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	conv, err := q.GetSession(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.BotID != botID) {
-		return Session{}, ErrNotFound
-	}
+	conv, err := botSession(ctx, q, botID, id)
 	if err != nil {
 		return Session{}, err
 	}
-	if !acceptsInput(conv.ChannelKey, conv.IsChild) {
+	if !Writable(conv.ChannelKey) {
 		return Session{}, ErrProjectForbidden
 	}
 	if runnerID != "" {

@@ -63,9 +63,9 @@ VALUES (
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
--- name: CreateFork :one
--- A fork is a new Session with the settings and the parent of its source. execution_id is NULL when
--- the fork starts empty, so the first message creates the native conversation.
+-- name: CreateRelatedSession :one
+-- A child has a parent; a fork retains its source's parent and child flag.
+-- Only a fork with copied history starts with a native execution.
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at, is_child)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;

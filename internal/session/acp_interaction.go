@@ -43,7 +43,7 @@ func (s *Service) waitAcpInteraction(ctx context.Context, botID string, sessionI
 
 // AcpInteraction returns a request only for the writable Web session that owns it.
 func (s *Service) AcpInteraction(botID string, c Session) *engine.AcpInteraction {
-	if !c.Writable || !Writable(c.ChannelKey) {
+	if !c.Writable {
 		return nil
 	}
 	pending := s.sessionGate(c.ID).interaction.Load()
@@ -55,7 +55,7 @@ func (s *Service) AcpInteraction(botID string, c Session) *engine.AcpInteraction
 
 // ResolveAcpInteraction validates and claims one response for the authenticated session.
 func (s *Service) ResolveAcpInteraction(botID string, c Session, answer engine.AcpInteractionAnswer) error {
-	if !c.Writable || !Writable(c.ChannelKey) {
+	if !c.Writable {
 		return ErrAcpInteractionClosed
 	}
 	active := &s.sessionGate(c.ID).interaction

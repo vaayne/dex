@@ -26,13 +26,6 @@ type WithdrawnMessage struct {
 // input is still queued; the receipt then settles as withdrawn and keeps its request ID and
 // source key. A repeated call returns the same message.
 func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, id string) (WithdrawnMessage, error) {
-	c, err := s.Get(ctx, botID, sessionID)
-	if err != nil {
-		return WithdrawnMessage{}, err
-	}
-	if !c.Writable {
-		return WithdrawnMessage{}, ErrNotFound
-	}
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return WithdrawnMessage{}, err
@@ -43,6 +36,10 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	defer s.admissionMu.RUnlock()
 	if s.leaseUntil.Load() != 0 {
 		return WithdrawnMessage{}, engine.ErrMaintenance
+	}
+	conv, err := s.writableSession(ctx, botID, sessionID)
+	if err != nil {
+		return WithdrawnMessage{}, err
 	}
 	sub, err := s.q.GetSubmission(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sub.SessionID != sessionID || sub.Kind != "message")) {
@@ -72,10 +69,6 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	}
 	// Without a native conversation the input cannot have been admitted. The delivery lock keeps
 	// admission from starting meanwhile.
-	conv, err := s.q.GetSession(ctx, sessionID)
-	if err != nil {
-		return WithdrawnMessage{}, err
-	}
 	if conv.ExecutionID.Valid {
 		outcome, err := s.engine.Withdraw(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, id)
 		if err != nil {

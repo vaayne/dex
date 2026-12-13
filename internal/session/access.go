@@ -18,10 +18,22 @@ var (
 	errSessionInvalid  = errors.New("invalid session request")
 )
 
-// acceptsInput is the one rule for user input, project and model changes. Main and top-level Web sessions
-// always accept it, and so does a child session: a person may write to it while it runs.
-func acceptsInput(key string, child int64) bool {
-	return child != 0 || Writable(key)
+// botSession is the control row for an operation, not a UI projection. Use the
+// writer's queries when ownership and the operation must share a snapshot.
+func botSession(ctx context.Context, q *sqlc.Queries, botID string, id int64) (sqlc.Session, error) {
+	conv, err := q.GetBotSession(ctx, sqlc.GetBotSessionParams{BotID: botID, SessionID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return conv, err
+}
+
+func (s *Service) writableSession(ctx context.Context, botID string, id int64) (sqlc.Session, error) {
+	conv, err := botSession(ctx, s.q, botID, id)
+	if err == nil && !Writable(conv.ChannelKey) {
+		err = ErrNotFound
+	}
+	return conv, err
 }
 
 // Acquire SQLite's writer before reading, so that the checks and the writes of one operation
@@ -103,6 +115,9 @@ func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc
 	conv, err := s.toolCaller(ctx, r)
 	if err != nil {
 		return conv, err
+	}
+	if !strings.HasPrefix(r.Key, r.BotID+"/") {
+		return conv, fmt.Errorf("%w: a durable tool key is required", errSessionInvalid)
 	}
 	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
 		return conv, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid)

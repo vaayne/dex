@@ -1,8 +1,7 @@
 -- name: GetSessionByExecution :one
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?;
 
--- name: GetSessionToStop :one
--- Stop acts on one session only. Its child sessions keep running.
+-- name: GetBotSession :one
 SELECT * FROM sessions
 WHERE id = @session_id AND bot_id = @bot_id AND channel_key NOT LIKE 'retired-telegram:%';
 

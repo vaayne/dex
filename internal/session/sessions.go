@@ -133,22 +133,57 @@ func botFilter(ctx context.Context, q *sqlc.Queries, current, name string) (botI
 }
 
 // repeatedTurn finds the conversation of a turn that a replayed tool call stored already.
-func repeatedTurn(ctx context.Context, q *sqlc.Queries, turn string, parent sqlc.Session) (sqlc.Session, bool, error) {
-	prior, err := q.GetTurn(ctx, turn)
+func repeatedTurn(ctx context.Context, q *sqlc.Queries, caller engine.TaskContext, parent sqlc.Session) (sqlc.Session, bool, error) {
+	prior, err := q.GetSubmission(ctx, turnID(caller.Key))
 	if errors.Is(err, sql.ErrNoRows) {
 		return sqlc.Session{}, false, nil
 	}
 	if err != nil {
 		return sqlc.Session{}, false, err
 	}
-	c, err := q.GetSession(ctx, prior.SessionID)
+	if SourceOf(prior) != ChildInput || prior.Kind != "message" || prior.ParentRequestID.String != caller.SourceRequestID {
+		return sqlc.Session{}, false, ErrOperationID
+	}
+	child, err := childByID(ctx, q, parent.ID, prior.SessionID)
+	return child, err == nil, err
+}
+
+// storeChildTurn is the receipt boundary for session_new, session_send and
+// session_fork. Re-read the parent under the writer after any Runner work.
+func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, child sqlc.Session, message, whenBusy string, now int64) (*tasksvc.Ledger, error) {
+	parent, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
-		return c, false, err
+		return nil, err
 	}
-	if c.ParentID.Int64 != parent.ID {
-		return c, false, ErrSessionNotFound
+	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
+		return nil, ErrSessionNotFound
 	}
-	return c, true, nil
+	if whenBusy == "steer" && !acceptsIndependentInput(parent) {
+		return nil, ErrTaskConflict
+	}
+	turn := turnID(r.Key)
+	if err := insertParentTurn(ctx, q, turn, child.ID, source.ID, message, whenBusy, now); err != nil {
+		return nil, err
+	}
+	ledger := tasksvc.NewLedger(q)
+	return ledger, bindTaskChild(ctx, q, ledger, parent, child, source.ID, turn, now)
+}
+
+func insertParentTurn(ctx context.Context, q *sqlc.Queries, turn string, childID int64, source, message, whenBusy string, now int64) error {
+	created, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{
+		ID: turn, SessionID: childID, Content: message, WhenBusy: whenBusy,
+		ParentRequestID: sql.NullString{String: source, Valid: true}, CreatedAt: now,
+	})
+	if err == nil && created == 0 {
+		return errRepeatedTurn
+	}
+	return err
+}
+
+func (s *Service) childTurnCommitted(child sqlc.Session, ledger *tasksvc.Ledger) {
+	s.tasks.Notify(ledger)
+	s.signal(child.ParentID.Int64)
+	s.WakeSession(child.ID)
 }
 
 func checkMessage(message string) error {
@@ -163,14 +198,13 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	if err != nil {
 		return Ref{}, err
 	}
-	if strings.TrimSpace(a.Title) == "" || len(a.Title) > maxTitleBytes || !strings.HasPrefix(r.Key, r.BotID+"/") {
-		return Ref{}, fmt.Errorf("%w: the title has 1 to %d bytes and the call needs a durable key", errSessionInvalid, maxTitleBytes)
+	if strings.TrimSpace(a.Title) == "" || len(a.Title) > maxTitleBytes {
+		return Ref{}, fmt.Errorf("%w: the title has 1 to %d bytes", errSessionInvalid, maxTitleBytes)
 	}
 	if err := checkMessage(a.Message); err != nil {
 		return Ref{}, err
 	}
-	turn := turnID(r.Key)
-	if c, ok, err := repeatedTurn(ctx, s.q, turn, parent); err != nil || ok {
+	if c, ok, err := repeatedTurn(ctx, s.q, r, parent); err != nil || ok {
 		if err != nil {
 			return Ref{}, err
 		}
@@ -227,53 +261,13 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 			return Ref{}, err
 		}
 	}
-	var committed *tasksvc.Ledger
-	defer func() {
-		if committed != nil {
-			s.tasks.Notify(committed)
-		}
-	}()
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return Ref{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if c, ok, err := repeatedTurn(ctx, q, turn, parent); err != nil || ok {
-		if err != nil {
-			return Ref{}, err
-		}
-		return s.ref(ctx, q, c)
-	}
-	if _, err := liveSource(ctx, q, r); err != nil {
-		return Ref{}, err
-	}
-	now := s.now().UnixMilli()
-	child, err := q.CreateChildSession(ctx, sqlc.CreateChildSessionParams{
-		BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
-		ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
-		ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
+	return s.sendChildTurn(ctx, r, parent, a.Message, "followUp", func(q *sqlc.Queries, now int64) (sqlc.Session, error) {
+		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
+			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
+			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
+			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, IsChild: 1, CreatedAt: now,
+		})
 	})
-	if err != nil {
-		return Ref{}, err
-	}
-	if _, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: a.Message, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: now}); err != nil {
-		return Ref{}, err
-	}
-	ledger := tasksvc.NewLedger(q)
-	if err := bindTaskChild(ctx, q, ledger, parent, child, r.SourceRequestID, turn, now); err != nil {
-		return Ref{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Ref{}, err
-	}
-	committed = ledger
-	s.activityChanged()
-	s.signal(child.ID)
-	s.signal(parent.ID)
-	s.Wake()
-	return sessionRef(child, target.Name, 1), nil
 }
 
 func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a SendArgs) (Ref, error) {
@@ -292,9 +286,19 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	default:
 		return Ref{}, fmt.Errorf("%w: mode is queue or steer", errSessionInvalid)
 	}
-	if whenBusy == "steer" && !acceptsIndependentInput(parent) {
-		return Ref{}, ErrTaskConflict
-	}
+	return s.sendChildTurn(ctx, r, parent, a.Message, whenBusy, func(q *sqlc.Queries, _ int64) (sqlc.Session, error) {
+		return s.childOf(ctx, q, parent, a.ID)
+	})
+}
+
+func (s *Service) sendChildTurn(ctx context.Context, r engine.TaskContext, parent sqlc.Session, message, whenBusy string, destination func(*sqlc.Queries, int64) (sqlc.Session, error)) (Ref, error) {
+	var child sqlc.Session
+	var committed *tasksvc.Ledger
+	defer func() {
+		if committed != nil {
+			s.childTurnCommitted(child, committed)
+		}
+	}()
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -302,25 +306,19 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 		return Ref{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	child, err := s.childOf(ctx, q, parent, a.ID)
-	if err != nil {
-		return Ref{}, err
-	}
-	turn := turnID(r.Key)
-	if _, ok, err := repeatedTurn(ctx, q, turn, parent); err != nil || ok {
+	if prior, ok, err := repeatedTurn(ctx, q, r, parent); err != nil || ok {
 		if err != nil {
 			return Ref{}, err
 		}
-		return s.ref(ctx, q, child)
+		return s.ref(ctx, q, prior)
 	}
-	if _, err := liveSource(ctx, q, r); err != nil {
+	now := s.now().UnixMilli()
+	child, err = destination(q, now)
+	if err != nil {
 		return Ref{}, err
 	}
-	if _, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: child.ID, Content: a.Message, WhenBusy: whenBusy, ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: s.now().UnixMilli()}); err != nil {
-		return Ref{}, err
-	}
-	ledger := tasksvc.NewLedger(q)
-	if err := bindTaskChild(ctx, q, ledger, parent, child, r.SourceRequestID, turn, s.now().UnixMilli()); err != nil {
+	ledger, err := storeChildTurn(ctx, q, r, child, message, whenBusy, now)
+	if err != nil {
 		return Ref{}, err
 	}
 	bot, err := q.GetBot(ctx, child.BotID)
@@ -330,11 +328,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	if err := tx.Commit(); err != nil {
 		return Ref{}, err
 	}
-	s.tasks.Notify(ledger)
-	s.activityChanged()
-	s.signal(child.ID)
-	s.signal(parent.ID)
-	s.Wake()
+	committed = ledger
 	return sessionRef(child, bot.Name, 1), nil
 }
 
@@ -350,8 +344,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	if err != nil {
 		return Ref{}, err
 	}
-	turn := turnID(r.Key)
-	if c, ok, err := repeatedTurn(ctx, s.q, turn, parent); err != nil || ok {
+	if c, ok, err := repeatedTurn(ctx, s.q, r, parent); err != nil || ok {
 		if err != nil {
 			return Ref{}, err
 		}
@@ -367,23 +360,12 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	}
 	var ledger *tasksvc.Ledger
 	fork, err := s.fork(ctx, child, a.Entry, false, cmp.Or(a.RunnerID, child.RunnerID), func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
-		if _, err := liveSource(ctx, q, r); err != nil {
-			return err
-		}
-		now := s.now().UnixMilli()
-		created, err := q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turn, SessionID: fork.ID, Content: a.Message, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: r.SourceRequestID, Valid: true}, CreatedAt: now})
-		if err != nil {
-			return err
-		}
-		if created == 0 {
-			// A concurrent call with the same key stored its fork first. Roll this fork back.
-			return errRepeatedTurn
-		}
-		ledger = tasksvc.NewLedger(q)
-		return bindTaskChild(ctx, q, ledger, parent, fork, r.SourceRequestID, turn, now)
+		var err error
+		ledger, err = storeChildTurn(ctx, q, r, fork, a.Message, "followUp", s.now().UnixMilli())
+		return err
 	})
 	if errors.Is(err, errRepeatedTurn) {
-		c, ok, err := repeatedTurn(ctx, s.q, turn, parent)
+		c, ok, err := repeatedTurn(ctx, s.q, r, parent)
 		if err != nil || !ok {
 			return Ref{}, cmp.Or(err, ErrSessionNotFound)
 		}
@@ -392,9 +374,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	if err != nil {
 		return Ref{}, err
 	}
-	s.tasks.Notify(ledger)
-	s.signal(parent.ID)
-	s.Wake()
+	s.childTurnCommitted(fork, ledger)
 	return s.ref(ctx, s.q, fork)
 }
 

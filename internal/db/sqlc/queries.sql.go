@@ -285,13 +285,13 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 	return err
 }
 
-const createFork = `-- name: CreateFork :one
+const createRelatedSession = `-- name: CreateRelatedSession :one
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at, is_child)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation
 `
 
-type CreateForkParams struct {
+type CreateRelatedSessionParams struct {
 	BotID         string        `json:"bot_id"`
 	ChannelKey    string        `json:"channel_key"`
 	Title         string        `json:"title"`
@@ -308,10 +308,10 @@ type CreateForkParams struct {
 	IsChild       int64         `json:"is_child"`
 }
 
-// A fork is a new Session with the settings and the parent of its source. execution_id is NULL when
-// the fork starts empty, so the first message creates the native conversation.
-func (q *Queries) CreateFork(ctx context.Context, arg CreateForkParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, createFork,
+// A child has a parent; a fork retains its source's parent and child flag.
+// Only a fork with copied history starts with a native execution.
+func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, createRelatedSession,
 		arg.BotID,
 		arg.ChannelKey,
 		arg.Title,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -80,19 +81,23 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err := json.Unmarshal([]byte(original.ChannelContext), &actor); err != nil {
 		return err
 	}
-	if original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
+	if SourceOf(original) != UserInput || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
 		return fmt.Errorf("%w: only the initiating actor can resume this saved child", ErrChannelUnauthorized)
 	}
-	_, err = q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turnID(turnKey), SessionID: child.ID, Content: message, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: original.ID, Valid: true}, CreatedAt: s.now().UnixMilli()})
+	if !acceptsIndependentInput(child) || !acceptsIndependentInput(parent) {
+		return ErrTaskConflict
+	}
+	err = insertParentTurn(ctx, q, turnID(turnKey), child.ID, original.ID, message, "followUp", s.now().UnixMilli())
+	if errors.Is(err, errRepeatedTurn) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.activityChanged()
-	s.signal(child.ID)
 	s.signal(parent.ID)
-	s.Wake()
+	s.WakeSession(child.ID)
 	return nil
 }

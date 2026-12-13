@@ -26,7 +26,7 @@ func (s *Service) StopChannelCommand(ctx context.Context, botID string, id int64
 }
 
 func (s *Service) cancelSession(ctx context.Context, botID string, id int64, command *sqlc.SaveChannelCommandAnswerParams) error {
-	if _, err := s.Get(ctx, botID, id); err != nil {
+	if _, err := botSession(ctx, s.q, botID, id); err != nil {
 		return err
 	}
 	if command == nil && s.tasks != nil {
@@ -85,7 +85,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 			return withdrawal{}, err
 		}
 	}
-	c, err := q.GetSessionToStop(ctx, sqlc.GetSessionToStopParams{BotID: botID, SessionID: id})
+	c, err := botSession(ctx, q, botID, id)
 	if err != nil {
 		return withdrawal{}, err
 	}

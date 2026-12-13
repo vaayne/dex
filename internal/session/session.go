@@ -746,7 +746,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-			Writable: acceptsInput(r.ChannelKey, r.IsChild), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, Question: bySession[r.ID],
+			Writable: Writable(r.ChannelKey), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
@@ -782,7 +782,7 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		Busy: r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-		Writable: acceptsInput(r.ChannelKey, r.IsChild), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, ExecutionID: r.ExecutionID.Int64, Question: question,
+		Writable: Writable(r.ChannelKey), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,

@@ -14,12 +14,9 @@ import (
 // Stop cancels the observed task on Main. Without a target, other writable
 // sessions use session cancellation.
 func (s *Service) Stop(ctx context.Context, botID string, id int64, target *string) error {
-	c, err := s.Get(ctx, botID, id)
+	c, err := s.writableSession(ctx, botID, id)
 	if err != nil {
 		return err
-	}
-	if !c.Writable {
-		return ErrNotFound
 	}
 	if c.ChannelKey != MainKey {
 		if target != nil {
@@ -30,7 +27,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 	if target == nil || *target == "" {
 		return fmt.Errorf("%w: Main Stop requires a task target", engine.ErrInvalidInput)
 	}
-	if c.ExecutionID == 0 {
+	if !c.ExecutionID.Valid {
 		return engine.ErrStaleRunTarget
 	}
 	unlock, err := s.lockSession(ctx, id)
@@ -39,14 +36,14 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 		return err
 	}
 	defer unlock()
-	conv, err := s.q.GetSession(ctx, id)
+	conv, err := s.writableSession(ctx, botID, id)
 	if err != nil {
 		return err
 	}
 	if conv.AbortPending != 0 {
 		return engine.ErrStaleRunTarget
 	}
-	ref := engine.Ref{BotID: botID, ID: c.ExecutionID}
+	ref := engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}
 	trace := slog.With("session", id, "agent", botID, "native_conversation_id", ref.ID)
 	if err := s.engine.ValidateRunTarget(ctx, ref, *target); err != nil {
 		trace.InfoContext(ctx, "session stop", "phase", "stop_rejected", "reason", admissionRetryReason(err))

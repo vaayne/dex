@@ -10,64 +10,6 @@ import (
 	"database/sql"
 )
 
-const createChildSession = `-- name: CreateChildSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at, is_child)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation
-`
-
-type CreateChildSessionParams struct {
-	BotID         string        `json:"bot_id"`
-	ChannelKey    string        `json:"channel_key"`
-	Title         string        `json:"title"`
-	ModelProvider string        `json:"model_provider"`
-	ModelID       string        `json:"model_id"`
-	ThinkingLevel string        `json:"thinking_level"`
-	Cwd           string        `json:"cwd"`
-	RunnerID      string        `json:"runner_id"`
-	ParentID      sql.NullInt64 `json:"parent_id"`
-	CreatedAt     int64         `json:"created_at"`
-}
-
-// A child session is a Session with a parent. Its first turn is stored in the same transaction.
-func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, createChildSession,
-		arg.BotID,
-		arg.ChannelKey,
-		arg.Title,
-		arg.ModelProvider,
-		arg.ModelID,
-		arg.ThinkingLevel,
-		arg.Cwd,
-		arg.RunnerID,
-		arg.ParentID,
-		arg.CreatedAt,
-	)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.AcpMode,
-		&i.SeenAt,
-		&i.IsChild,
-		&i.ScopeTaskID,
-		&i.ScopeGeneration,
-	)
-	return i, err
-}
-
 const createParentTurn = `-- name: CreateParentTurn :execrows
 INSERT INTO submissions (id, session_id, content, attachments, origin, producer, reply_channel, reply_peer, kind, when_busy, parent_request_id, status, created_at)
 VALUES (?1, ?2, ?3, 'null', 'task', 'sub_session', '', '', 'message', ?4, ?5, 'pending', ?6)

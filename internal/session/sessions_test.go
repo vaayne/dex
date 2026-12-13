@@ -225,3 +225,33 @@ func TestUserConcurrentSessionForkWithOneKeyCreatesOneFork(t *testing.T) {
 		t.Fatalf("children of the parent: %d, %v", count, err)
 	}
 }
+
+func TestUserChildSendReplayReturnsTheOriginalDestination(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+	_, call := taskParent(t, r)
+	// Given two children and one committed send to the first.
+	first, err := r.service.ToolSessionNew(ctx, call, NewArgs{Title: "One", Message: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Key = "bot/second"
+	second, err := r.service.ToolSessionNew(ctx, call, NewArgs{Title: "Two", Message: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Key = "bot/send"
+	if _, err := r.service.ToolSessionSend(ctx, call, SendArgs{ID: first.ID, Message: "follow up"}); err != nil {
+		t.Fatal(err)
+	}
+	// When a replay names the other child, it must not claim to have sent work there.
+	got, err := r.service.ToolSessionSend(ctx, call, SendArgs{ID: second.ID, Message: "new work"})
+	if err != nil || got.ID != first.ID {
+		t.Fatalf("replayed destination: %+v, %v", got, err)
+	}
+	page, err := r.service.ToolSessionRead(ctx, call, ReadArgs{ID: second.ID})
+	if err != nil || len(page.Turns) != 1 {
+		t.Fatalf("other child: %+v, %v", page, err)
+	}
+}

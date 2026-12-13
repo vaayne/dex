@@ -32,13 +32,6 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 // Only Continue starts new work. Compact can summarize an existing delivery,
 // including when the Owner supplied no instructions.
 func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, requestID string, compact *string) error {
-	c, err := s.Get(ctx, botID, sessionID)
-	if err != nil {
-		return err
-	}
-	if !c.Writable {
-		return ErrNotFound
-	}
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return err
@@ -52,11 +45,11 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
-	conv, err := s.q.GetSession(ctx, sessionID)
+	conv, err := s.writableSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
 	}
-	if compact == nil && !acceptsIndependentInput(conv) {
+	if compact == nil && hasDeliveryScope(conv) {
 		return ErrTaskConflict
 	}
 	if conv.AbortPending != 0 {

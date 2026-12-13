@@ -16,7 +16,7 @@ import (
 
 const MainKey = "main"
 
-// Keep the stored channel key prefix for existing Web sessions.
+// Children, forks and Task deliveries all use ordinary chat keys.
 const sessionPrefix = "chat:"
 
 func Writable(key string) bool {

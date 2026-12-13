@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -64,14 +63,11 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	conv, err := s.q.GetSession(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.BotID != botID) {
-		return "", ErrNotFound
-	}
+	conv, err := botSession(ctx, s.q, botID, id)
 	if err != nil {
 		return "", err
 	}
-	if !acceptsInput(conv.ChannelKey, conv.IsChild) {
+	if !Writable(conv.ChannelKey) {
 		return "", ErrProjectForbidden
 	}
 	if project, ok := engine.AcpProjectForTool(ctx); ok {
