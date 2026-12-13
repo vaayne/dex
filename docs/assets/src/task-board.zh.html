@@ -81,13 +81,13 @@
             <div class="dex-board-zh-zhead">Child (子会话)</div>
             <div class="dex-board-zh-stack">
               <div class="dex-board-zh-node pri">
-                并行干活工人<small>session_new / session_fork</small>
+                并行工作<small>session_new / session_fork</small>
               </div>
               <div class="dex-board-zh-node">
                 session_report<small>以 session_result 回传父会话</small>
               </div>
               <div class="dex-board-zh-node">
-                权限裁剪<small>不能再建子会话或 ask_user</small>
+                结果回传<small>不直接读写任务看板</small>
               </div>
             </div>
           </div>
@@ -98,7 +98,7 @@
                 Automations<small>automation_report → Updates</small>
               </div>
               <div class="dex-board-zh-node">
-                Monitors / Process<small>时间、获批命令或来源事件 → 任务决策</small>
+                Monitors / Process<small>时间、命令或来源事件 → 任务决策</small>
               </div>
               <div class="dex-board-zh-node">
                 Dream (隐藏)<small>每 24h 自动整理共享记忆</small>
@@ -109,17 +109,17 @@
       </div>
       <div class="dex-board-zh-bot">
         <div class="dex-board-zh-bhead">
-          <span class="dex-board-zh-bname">Bot B</span><span class="dex-board-zh-bmeta">独立模型、Skills 与私有记忆</span><span class="dex-board-zh-badge rev">协作者 / Reviewer</span>
+          <span class="dex-board-zh-bname">Bot B</span><span class="dex-board-zh-bmeta">独立模型、Skills 与私有记忆</span><span class="dex-board-zh-badge rev">协作者</span>
         </div>
         <div class="dex-board-zh-zones c2">
           <div class="dex-board-zh-zone">
-            <div class="dex-board-zh-zhead">独立审阅会话</div>
+            <div class="dex-board-zh-zhead">可选评审</div>
             <div class="dex-board-zh-stack">
               <div class="dex-board-zh-node pri">
-                task_review<small>收到提审 task_wake 后审阅</small>
+                session_new<small>用普通子会话评审</small>
               </div>
               <div class="dex-board-zh-node">
-                通过 / 打回修改<small>打回时创建新的交付会话</small>
+                返回审阅意见<small>由 Owner 在看板验收</small>
               </div>
             </div>
           </div>
@@ -147,7 +147,7 @@
           <b>Task ≠ Session</b>负责会话使用 API 模型或 ACP CLI 执行
         </div>
         <div class="dex-board-zh-chip">
-          <b>子会话最小权限</b>子会话按当前轮次的绑定读任务和提交证据；历史关联不授权
+          <b>子会话最小权限</b>子会话向父会话报告，由负责会话记录证据
         </div>
         <div class="dex-board-zh-chip">
           <b>外部输入信任边界</b>外部事件正文仅保留在人工 Timeline，模型侧不凭外部文本提权

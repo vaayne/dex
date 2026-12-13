@@ -83,13 +83,13 @@
             <div class="dex-board-en-zhead">Child Sessions</div>
             <div class="dex-board-en-stack">
               <div class="dex-board-en-node pri">
-                Parallel Workers<small>session_new / session_fork</small>
+                Parallel work<small>session_new / session_fork</small>
               </div>
               <div class="dex-board-en-node">
                 session_report<small>Sends session_result to parent</small>
               </div>
               <div class="dex-board-en-node">
-                Scoped Tools<small>No authority from a historical link</small>
+                Report to parent<small>No direct Board access</small>
               </div>
             </div>
           </div>
@@ -100,7 +100,7 @@
                 Automations<small>automation_report → Updates</small>
               </div>
               <div class="dex-board-en-node">
-                Monitors &amp; Process<small>Time, approved commands, or Source events → scoped decision</small>
+                Monitors &amp; Process<small>Time, commands, or Source events → scoped decision</small>
               </div>
               <div class="dex-board-en-node">
                 Dream (Hidden)<small>24h memory consolidation</small>
@@ -111,17 +111,17 @@
       </div>
       <div class="dex-board-en-bot">
         <div class="dex-board-en-bhead">
-          <span class="dex-board-en-bname">Bot B</span><span class="dex-board-en-bmeta">own model, skills &amp; memory</span><span class="dex-board-en-badge rev">Collaborator / Reviewer</span>
+          <span class="dex-board-en-bname">Bot B</span><span class="dex-board-en-bmeta">own model, skills &amp; memory</span><span class="dex-board-en-badge rev">Collaborator</span>
         </div>
         <div class="dex-board-en-zones c2">
           <div class="dex-board-en-zone">
-            <div class="dex-board-en-zhead">Review Session</div>
+            <div class="dex-board-en-zhead">Optional review</div>
             <div class="dex-board-en-stack">
               <div class="dex-board-en-node pri">
-                task_review<small>Scoped to the current review</small>
+                session_new<small>Review in a child Session</small>
               </div>
               <div class="dex-board-en-node">
-                Approve / Request<small>Changes start a new delivery Session</small>
+                Report findings<small>Owner decides on Board</small>
               </div>
             </div>
           </div>
@@ -151,7 +151,7 @@
           <b>Session ≠ Task</b>The responsible Session executes with an API model or ACP CLI
         </div>
         <div class="dex-board-en-chip">
-          <b>Strict Child Scope</b>An exact turn binding gives a Worker Task-local evidence tools
+          <b>Child Sessions</b>The parent records evidence on the Board
         </div>
         <div class="dex-board-en-chip">
           <b>Trust Boundaries</b>External Source text stays metadata-only; model cannot escalate privileges

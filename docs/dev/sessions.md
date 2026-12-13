@@ -459,8 +459,8 @@ get the bridge.
 The catalog includes these platform tools when the native selection permits them:
 
 - Tasks: `task_read`, `task_post`, `task_split`, `task_my_workload`,
-  `task_list`, `task_new`, `task_update`, `task_review`. A scoped Worker has
-  only `task_read` and `task_post`. A child without a Task has no Task tools.
+  `task_list`, `task_new`, `task_update`. Children report to their parent
+  without direct access to Board tools.
 - Sessions and projects: `session_new`, `session_send`, `session_fork`,
   `session_list`, `session_read`, `session_search`, `runner_list`,
   `set_project`. An ACP child queues a message sent with `mode: steer`. A project

@@ -17,8 +17,8 @@ storage, and execution boundaries.
   and stores it once. See [Sources and held events](tasks.md#sources-and-held-events).
 - **Task**: Work state with a stable key, links, waits, and a Timeline. The
   append-only `task_entries` log records changes. A Task is not a queue. The
-  **Assignee** is the Bot responsible for it. A **Reviewer** can be the Owner
-  or another Bot. Tasks can have subtasks, sibling dependencies, and linked
+  **Assignee** is the Bot responsible for it. The Owner can require
+  review before completion. Tasks can have subtasks, sibling dependencies, and linked
   Sessions across Bots. See [Tasks](tasks.md).
 - **Inbox**: Input that a Session must process. `control.sqlite` stores intent
   and receipts in `submissions`. PiG stores queued input in `pi.inbox` documents

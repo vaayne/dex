@@ -222,8 +222,8 @@ names a Task, the `sourceId` of the call, and an object of a declared type.
 Dex writes the links in the namespace `<plugin>/<sourceId>`. It saves the
 result and the links in one transaction with a Task tool receipt for the
 operation key. The links use the
-[Task access rules](tasks.md#access-control) for an external object link.
-The Bot must be the Assignee or Reviewer of the Task, and the object must
+[Task access rules](tasks.md#session-admission-and-access) for an external object link.
+The Bot must be the Assignee of the Task, and the object must
 not already belong to another Task. If Dex cannot
 link or save the result, the model gets the plugin result with a tool error.
 The upstream change stays.
