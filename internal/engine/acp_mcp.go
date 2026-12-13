@@ -197,7 +197,7 @@ func (c acpCatalog) selectExtensions(edit ExtensionEdit) []*Extension {
 	seen := make(map[string]bool, len(names))
 	var selected []*Extension
 	for _, name := range names {
-		if seen[name] || slices.Contains(edit.Remove, name) || slices.Contains(edit.RemoveWhenIdle, name) {
+		if seen[name] || slices.Contains(edit.Remove, name) {
 			continue
 		}
 		seen[name] = true

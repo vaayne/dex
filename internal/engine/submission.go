@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -372,27 +371,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 				edit = a.inputExtensionEdit(input, ref.BotID)
 			}
 		}
-		if len(edit.RemoveWhenIdle) != 0 {
-			live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
-			if err != nil {
-				return nil, err
-			}
-			retire := edit.RemoveWhenIdle
-			if live.Has("run") {
-				// PiG resolves a recovered call against the current agent, including
-				// extensions inherited from the old default list.
-				retire = nil
-				if selected := state.Extensions; selected != nil {
-					for _, name := range edit.RemoveWhenIdle {
-						if selected.Exact && !slices.Contains(selected.Names, name) || !selected.Exact && slices.Contains(selected.Remove, name) {
-							retire = append(retire, name)
-						}
-					}
-				}
-			}
-			edit.Remove = append(edit.Remove, retire...)
-		}
-		if len(edit.Add) != 0 || len(edit.Remove) != 0 || len(edit.RemoveWhenIdle) != 0 {
+		if len(edit.Add) != 0 || len(edit.Remove) != 0 {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 		}
 		return nil, harness.Configure(tx, id, change)

@@ -26,10 +26,10 @@ func botPluginTools(ctx context.Context, host *pluginhost.Service, botID string)
 }
 
 func inputExtensions(input engine.Input) engine.ExtensionEdit {
-	edit := engine.ExtensionEdit{RemoveWhenIdle: []string{"artifact-delivery", "artifact-publishing"}}
+	var edit engine.ExtensionEdit
 	switch {
 	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
-		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "artifact-tools", "outbox"}
+		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox"}
 		edit.Add = []string{"dream-message"}
 		return edit
 	case input.Automation:

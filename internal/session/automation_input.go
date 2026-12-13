@@ -110,12 +110,8 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Sessi
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return conv, err
 	}
-	// Old runs without a stored Runner cannot prove that they ran on this Runner.
 	startNew := err == nil && last.RunnerID != ranIn
-	// Old ACP code pinned the inherited Runner. Keep that pin only if the
-	// Routine still inherits the same Runner.
-	keepPinned := err == nil && in.RunnerID == "" && conv.RunnerID == ranIn
-	if !startNew && !keepPinned && conv.RunnerID != in.RunnerID {
+	if !startNew && conv.RunnerID != in.RunnerID {
 		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.RunnerID, ID: conv.ID, BotID: in.BotID})
 		if err != nil {
 			return conv, err

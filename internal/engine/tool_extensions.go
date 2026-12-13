@@ -134,10 +134,7 @@ func deferBuiltinTool(name string) bool {
 // plugin extensions that the Bot has now.
 type ExtensionEdit struct {
 	Add, Remove []string
-	// RemoveWhenIdle retires default extensions. Keep their existing selection
-	// while PiG can still look up tools for the active run.
-	RemoveWhenIdle []string
-	Plugins        bool
+	Plugins     bool
 }
 
 func (edit ExtensionEdit) native() *harness.ExtensionEdit {
@@ -151,7 +148,7 @@ func (edit ExtensionEdit) native() *harness.ExtensionEdit {
 		}
 		return out
 	}
-	// No input removes the tool gate, even via retirement of a legacy extension.
+	// No input removes the tool gate, regardless of the application selection.
 	remove := slices.DeleteFunc(slices.Clone(edit.Remove), func(name string) bool { return name == ToolGateExtension })
 	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(remove)}
 }

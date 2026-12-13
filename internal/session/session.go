@@ -980,7 +980,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return nil
 	}
 	started := s.startWorker(func() {
-		err := s.settleNative(p.SessionID, p.ID, sub, sub.ACP)
+		err := s.settleNative(p.SessionID, p.ID, sub)
 		s.waiting.Delete(p.ID)
 		if err != nil && s.ctx.Err() == nil {
 			receiptTrace(p.SessionID, p.ID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
@@ -1023,7 +1023,7 @@ func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id stri
 		return err
 	}
 	if SourceOf(source) == TaskInput && !hasDeliveryScope(conv) {
-		return fmt.Errorf("%w: legacy Task decision has no valid scope", engine.ErrInvalidInput)
+		return fmt.Errorf("%w: Task wake has no delivery scope", engine.ErrInvalidInput)
 	}
 
 	return nil
@@ -1074,30 +1074,27 @@ func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
 // the lock lets it finish first. The settlement then finds a withdrawn receipt and changes nothing,
 // so no "No answer" reply goes to the channel. ACP settlement also holds the gate so it cannot
 // release the queue slot before admission marks it full.
-func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submission, acp bool) error {
+func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submission) error {
 	event, err := sub.Wait(s.ctx)
-	if acp || (event.Status == "unanswered" && event.Reason == "aborted") {
+	if sub.ACP || (event.Status == "unanswered" && event.Reason == "aborted") {
 		unlock, err := s.lockSession(s.ctx, sessionID)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		if acp {
+		if sub.ACP {
 			s.sessionGate(sessionID).acpBlocked.Store(false)
 		}
 	}
 	if err != nil {
 		return err
 	}
-	if event.Reason == "model_error" || event.Reason == "interrupted" {
-		// An ACP receipt can predate native target metadata on a workspace upgrade.
+	if sub.ACP && (event.Reason == "model_error" || event.Reason == "interrupted") {
 		reason, err := s.acpTurnFailure(s.ctx, id)
 		if err != nil {
 			return err
 		}
-		if acp || reason != "" {
-			event.Reason = cmp.Or(reason, acpNotRun)
-		}
+		event.Reason = cmp.Or(reason, acpNotRun)
 	}
 	return s.settle(s.ctx, id, event)
 }
