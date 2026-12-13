@@ -151,9 +151,22 @@ func (edit ExtensionEdit) native() *harness.ExtensionEdit {
 		}
 		return out
 	}
-	// No input removes the tool gate.
+	// No input removes the tool gate, even via retirement of a legacy extension.
 	remove := slices.DeleteFunc(slices.Clone(edit.Remove), func(name string) bool { return name == ToolGateExtension })
 	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(remove)}
+}
+
+// Both runtimes select the same Dex extensions. ACP passes no plugin source: only
+// native calls can pin a plugin, and ACP still requires an explicit descriptor.
+func (a *Bots) inputExtensionEdit(input Input, pluginBot string) ExtensionEdit {
+	if a.config.InputExtensions == nil {
+		return ExtensionEdit{}
+	}
+	edit := a.config.InputExtensions(input)
+	if edit.Plugins && pluginBot != "" {
+		edit.Add = append(edit.Add, a.pluginExtensions(pluginBot)...)
+	}
+	return edit
 }
 
 // pluginExtensions returns the plugin extension names of the open Bot. An input after a reload

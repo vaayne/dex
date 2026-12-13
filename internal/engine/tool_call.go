@@ -45,9 +45,11 @@ func BindTool(botID string, execute func(context.Context, any, ToolCall) (durabl
 	}
 }
 
-func (c ToolCall) ConversationID() int64                      { return int64(c.api.ConversationId()) }
-func (c ToolCall) Key() string                                { return fmt.Sprintf("%s/%d", c.botID, c.api.TaskId()) }
-func (c ToolCall) Source(ctx context.Context) (string, error) { return taskSource(ctx, c.api) }
+// Source binds a tool that needs only the initiating input, not the complete run.
+func (c ToolCall) Source(ctx context.Context) (TaskContext, error) {
+	return sourceContext(ctx, c.api, c.botID)
+}
+
 func (c ToolCall) Context(ctx context.Context) (TaskContext, error) {
 	return toolCall(ctx, c.api, c.botID)
 }
@@ -114,11 +116,7 @@ func newContextTextTool[A any](name, description string, schema map[string]any, 
 // Native registers this tool with the native engine.
 func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
-		requestID, err := taskSource(ctx, api)
-		if err != nil {
-			return TaskContext{}, err
-		}
-		return TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, nil
+		return sourceContext(ctx, api, botID)
 	})
 }
 
@@ -175,20 +173,28 @@ type callAPI interface {
 	Commit(ctx context.Context, change func(tx durable.Tx) (any, error), options ...durable.CommitOptions) (any, error)
 }
 
-// toolCall names the bot, the conversation, the source input, live run inputs, and the tool operation key of a call.
+func sourceContext(ctx context.Context, api callAPI, botID string) (TaskContext, error) {
+	id, err := taskSource(ctx, api)
+	if err != nil {
+		return TaskContext{}, err
+	}
+	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: id, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, nil
+}
+
+// Only tools that affect the whole run need its membership in addition to the pinned source.
 func toolCall(ctx context.Context, api callAPI, botID string) (TaskContext, error) {
-	requestID, err := taskSource(ctx, api)
+	call, err := sourceContext(ctx, api, botID)
 	if err != nil {
 		return TaskContext{}, err
 	}
-	inputIDs, err := runInputRequestIDs(ctx, api)
+	call.RunInputIDs, err = runInputRequestIDs(ctx, api)
 	if err != nil {
 		return TaskContext{}, err
 	}
-	if len(inputIDs) == 0 {
-		inputIDs = []string{requestID}
+	if len(call.RunInputIDs) == 0 {
+		call.RunInputIDs = []string{call.SourceRequestID}
 	}
-	return TaskContext{BotID: botID, ConversationID: int64(api.ConversationId()), SourceRequestID: requestID, RunInputIDs: inputIDs, Key: fmt.Sprintf("%s/%d", botID, api.TaskId())}, nil
+	return call, nil
 }
 
 func runInputRequestIDs(ctx context.Context, api callAPI) ([]string, error) {
@@ -201,63 +207,69 @@ func runInputRequestIDs(ctx context.Context, api callAPI) ([]string, error) {
 		if err != nil || live.Run == nil || len(live.Run.Inputs) == 0 {
 			return []string(nil), err
 		}
-		need := make(map[durable.SubmissionId]struct{}, len(live.Run.Inputs))
-		for _, subID := range live.Run.Inputs {
-			need[subID] = struct{}{}
-		}
-		found := make(map[durable.SubmissionId]string, len(need))
-		var cursor durable.Cursor
-		for len(found) < len(need) {
-			page, err := tx.ScanEntries(durable.EntryQuery{
-				ConversationId: api.ConversationId(),
-				Order:          new(durable.ScanDescending),
-			}, 100, cursor)
-			if err != nil {
-				return nil, err
-			}
-			for _, entry := range page.Items {
-				if !isDexInputEntry(entry.Kind) {
-					continue
-				}
-				data, err := durable.FromJsonValue[struct {
-					RequestID string `json:"requestId"`
-				}](entry.Data)
-				if err != nil {
-					return nil, err
-				}
-				if data.RequestID == "" {
-					continue
-				}
-				sub, err := tx.SubmissionByRequest(api.ConversationId(), data.RequestID)
-				if err != nil {
-					return nil, err
-				}
-				if sub != nil {
-					if _, ok := need[sub.Id]; ok {
-						found[sub.Id] = data.RequestID
-						if len(found) == len(need) {
-							break
-						}
-					}
-				}
-			}
-			if page.Next == nil {
-				break
-			}
-			cursor = *page.Next
-		}
-		ids := make([]string, 0, len(found))
-		for _, subID := range live.Run.Inputs {
-			if reqID, ok := found[subID]; ok {
-				ids = append(ids, reqID)
-			}
-		}
-		return ids, nil
+		return inputRequestIDs(tx, api.ConversationId(), live.Run.Inputs)
 	})
 	if err != nil {
 		return nil, err
 	}
 	ids, _ := val.([]string)
+	return ids, nil
+}
+
+// inputRequestIDs resolves only the requested submissions, in native run order.
+// Never promote a later input when the initiating request is missing.
+func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []durable.SubmissionId) ([]string, error) {
+	need := make(map[durable.SubmissionId]struct{}, len(inputs))
+	for _, subID := range inputs {
+		need[subID] = struct{}{}
+	}
+	found := make(map[durable.SubmissionId]string, len(need))
+	var cursor durable.Cursor
+	for len(found) < len(need) {
+		page, err := tx.ScanEntries(durable.EntryQuery{
+			ConversationId: convID,
+			Order:          new(durable.ScanDescending),
+		}, 100, cursor)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range page.Items {
+			if !isDexInputEntry(entry.Kind) {
+				continue
+			}
+			data, err := durable.FromJsonValue[struct {
+				RequestID string `json:"requestId"`
+			}](entry.Data)
+			if err != nil {
+				return nil, err
+			}
+			if data.RequestID == "" {
+				continue
+			}
+			sub, err := tx.SubmissionByRequest(convID, data.RequestID)
+			if err != nil {
+				return nil, err
+			}
+			if sub != nil {
+				if _, ok := need[sub.Id]; ok {
+					found[sub.Id] = data.RequestID
+					if len(found) == len(need) {
+						break
+					}
+				}
+			}
+		}
+		if page.Next == nil {
+			break
+		}
+		cursor = *page.Next
+	}
+	ids := make([]string, 0, len(found))
+	for _, subID := range inputs {
+		if reqID, ok := found[subID]; ok {
+			ids = append(ids, reqID)
+		}
+	}
 	return ids, nil
 }
 
@@ -300,38 +312,14 @@ func taskSource(ctx context.Context, api callAPI) (string, error) {
 		if task == nil || task.Id != live.Run.TaskId {
 			return nil, errors.New("task tool does not belong to the source run")
 		}
-		var cursor durable.Cursor
-		for {
-			page, err := tx.ScanEntries(durable.EntryQuery{ConversationId: api.ConversationId(), Order: new(durable.ScanDescending)}, 100, cursor)
-			if err != nil {
-				return nil, err
-			}
-			for _, entry := range page.Items {
-				if !isDexInputEntry(entry.Kind) {
-					continue
-				}
-				data, err := durable.FromJsonValue[struct {
-					RequestID string `json:"requestId"`
-				}](entry.Data)
-				if err != nil {
-					return nil, err
-				}
-				if data.RequestID == "" {
-					continue
-				}
-				submission, err := tx.SubmissionByRequest(api.ConversationId(), data.RequestID)
-				if err != nil {
-					return nil, err
-				}
-				if submission != nil && submission.Id == original {
-					return data.RequestID, nil
-				}
-			}
-			if page.Next == nil {
-				return nil, errors.New("source run has no dex input")
-			}
-			cursor = *page.Next
+		ids, err := inputRequestIDs(tx, api.ConversationId(), []durable.SubmissionId{original})
+		if err != nil {
+			return nil, err
 		}
+		if len(ids) == 0 {
+			return nil, errors.New("source run has no dex input")
+		}
+		return ids[0], nil
 	})
 	if err != nil {
 		return "", err

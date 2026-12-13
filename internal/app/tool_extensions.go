@@ -26,34 +26,33 @@ func botPluginTools(ctx context.Context, host *pluginhost.Service, botID string)
 }
 
 func inputExtensions(input engine.Input) engine.ExtensionEdit {
-	dream := input.Origin == "dream" || strings.Contains(input.Source, "/dream/")
-	interactive := !input.Automation && !dream
-	var edit engine.ExtensionEdit
-	if input.Automation {
-		edit.Remove = append(edit.Remove, "automations", "outbox")
-		edit.Add = append(edit.Add, "automation-check", "bots", "artifact-tools")
-	}
-	if input.FrontDesk {
-		edit.Remove = append(edit.Remove, "work-loop")
-		edit.Add = append(edit.Add, "front-desk")
-	}
-	if interactive {
-		// A bound Automation shares this selection with active user turns.
-		// The notify_user handler checks the source of each send.
-		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage", "tasks", "genui")
-		// Plugin tools write their receipts like Task tools, so they need the same writable inputs.
+	edit := engine.ExtensionEdit{RemoveWhenIdle: []string{"artifact-delivery", "artifact-publishing"}}
+	switch {
+	case input.Origin == "dream" || strings.Contains(input.Source, "/dream/"):
+		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "artifact-tools", "outbox"}
+		edit.Add = []string{"dream-message"}
+		return edit
+	case input.Automation:
+		edit.Remove = []string{"automations", "outbox"}
+		edit.Add = []string{"automation-check", "bots", "artifact-tools"}
+	default:
+		// A bound Automation uses this same selection. Handlers authorize each
+		// call against its own receipt, not the current extension list.
+		if input.FrontDesk {
+			edit.Remove = append(edit.Remove, "work-loop")
+			edit.Add = append(edit.Add, "front-desk")
+		}
+		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage")
+		if !input.Child {
+			edit.Add = append(edit.Add, "tasks")
+		}
+		edit.Add = append(edit.Add, "genui")
 		edit.Plugins = true
 	}
-	switch {
-	case input.Child:
+	if input.Child {
+		// Remove any previously persisted Board selection too.
 		edit.Remove = append(edit.Remove, "tasks")
 		edit.Add = append(edit.Add, "child-rules", "child-outbox")
-	case dream:
-		edit = engine.ExtensionEdit{
-			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "artifact-tools", "outbox"},
-			Add:    []string{"dream-message"},
-		}
 	}
-	edit.RemoveWhenIdle = []string{"artifact-delivery", "artifact-publishing"}
 	return edit
 }

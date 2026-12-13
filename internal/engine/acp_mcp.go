@@ -316,11 +316,7 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	if resource == nil {
 		return func() {}, nil
 	}
-	var edit ExtensionEdit
-	if b.config.InputExtensions != nil {
-		edit = b.config.InputExtensions(input)
-	}
-	extensions := resource.acp.selectExtensions(edit)
+	extensions := resource.acp.selectExtensions(b.inputExtensionEdit(input, ""))
 	tools := resource.acp.selectTools(extensions)
 	secrets := resource.loaded.Vault
 	maps.DeleteFunc(tools, func(name string, tool acpMCPTool) bool {

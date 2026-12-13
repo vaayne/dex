@@ -342,17 +342,6 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 	return nil
 }
 
-func (a *Bots) inputExtensionEdit(botID string, input Input) ExtensionEdit {
-	if a.config.InputExtensions == nil {
-		return ExtensionEdit{}
-	}
-	edit := a.config.InputExtensions(input)
-	if edit.Plugins {
-		edit.Add = append(edit.Add, a.pluginExtensions(botID)...)
-	}
-	return edit
-}
-
 // configureAPI applies the API configuration. An action keeps the saved tool
 // selection unless it switches from ACP, which has no API tool selection.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
@@ -360,7 +349,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 	var edit ExtensionEdit
 	if admitting {
 		change = botChange(input.Options)
-		edit = a.inputExtensionEdit(ref.BotID, input)
+		edit = a.inputExtensionEdit(input, ref.BotID)
 	} else {
 		change = a.botChange(ctx, ref, input.Options)
 	}
@@ -380,7 +369,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 			}
 			change.Extensions = harness.Cleared[harness.ExtensionChange]()
 			if !admitting {
-				edit = a.inputExtensionEdit(ref.BotID, input)
+				edit = a.inputExtensionEdit(input, ref.BotID)
 			}
 		}
 		if len(edit.RemoveWhenIdle) != 0 {
