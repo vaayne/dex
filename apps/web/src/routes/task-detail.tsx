@@ -202,7 +202,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           task={task}
           assignee={assignee}
           bots={bots}
-          botOf={botOf}
           pending={patchTask.isPending}
           canSplit={detail.canSplit}
           hasParent={Boolean(detail.parentTask)}
@@ -294,7 +293,6 @@ function TaskPropertyStrip({
   task,
   assignee,
   bots,
-  botOf,
   pending,
   canSplit,
   hasParent,
@@ -304,7 +302,6 @@ function TaskPropertyStrip({
   task: TaskSummary;
   assignee: Pick<Bot, "id" | "name">;
   bots: Bot[];
-  botOf: (id: string) => Pick<Bot, "id" | "name">;
   pending: boolean;
   canSplit: boolean;
   hasParent: boolean;
