@@ -22,15 +22,9 @@ func (s *Service) snapshotTaskWake(ctx context.Context, id string) (string, erro
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	current, err := q.GetSubmission(ctx, id)
+	current, err := pendingInput(ctx, q, id)
 	if err != nil {
 		return "", err
-	}
-	if current.Status != "pending" {
-		return "", errInputSettled
-	}
-	if current.StopRequested != 0 {
-		return "", errStopPending
 	}
 	if current.Kind != "task_wake" || current.AdmittedAt.Valid {
 		return "", fmt.Errorf("pending Task wake has no admission snapshot: %w", sql.ErrNoRows)

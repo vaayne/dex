@@ -506,8 +506,9 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 }
 
 const listStopPendingSessions = `-- name: ListStopPendingSessions :many
-SELECT DISTINCT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
+SELECT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
 UNION SELECT session_id FROM main_turn_stops
+UNION SELECT id FROM sessions WHERE abort_pending = 1
 `
 
 func (q *Queries) ListStopPendingSessions(ctx context.Context) ([]int64, error) {

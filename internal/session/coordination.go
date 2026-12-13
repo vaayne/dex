@@ -27,9 +27,7 @@ type deliveryGate struct {
 	token       chan struct{}
 	acpBlocked  atomic.Bool // the native ACP follow-up slot is full
 	interaction atomic.Pointer[acpInteraction]
-	// Retry fields are protected by coordinationMu.
-	timer *time.Timer
-	delay time.Duration
+	retry       retryBackoff
 }
 
 func (s *Service) sessionGate(id int64) *deliveryGate {
@@ -94,28 +92,53 @@ func (s *Service) lockSession(ctx context.Context, id int64) (func(), error) {
 	}
 }
 
-func (s *Service) retrySession(ctx context.Context, id int64) {
-	gate := s.sessionGate(id)
+// The dispatcher and each independent Session share the same backoff policy.
+// All fields are protected by coordinationMu.
+type retryBackoff struct {
+	timer *time.Timer
+	delay time.Duration
+}
+
+func (r *retryBackoff) reset() {
+	if r.timer != nil && r.timer.Stop() {
+		r.timer = nil
+	}
+	r.delay = 0
+}
+
+func (s *Service) resetRetries() {
+	s.dispatchRetry.reset()
+	for _, gate := range s.delivery {
+		gate.retry.reset()
+	}
+}
+
+const initialRetry = 100 * time.Millisecond
+
+func (s *Service) scheduleRetry(r *retryBackoff) time.Duration {
 	s.coordinationMu.Lock()
-	if s.ctx.Err() != nil || gate.timer != nil {
-		s.coordinationMu.Unlock()
-		return
+	defer s.coordinationMu.Unlock()
+	if s.ctx.Err() != nil || r.timer != nil {
+		return 0
 	}
-	if gate.delay == 0 {
-		gate.delay = 100 * time.Millisecond
-	}
-	timer := time.AfterFunc(gate.delay, func() {
+	delay := max(initialRetry, r.delay)
+	r.delay = min(delay*2, 30*time.Second)
+	r.timer = time.AfterFunc(delay, func() {
 		s.coordinationMu.Lock()
-		gate.timer = nil
+		r.timer = nil
 		s.coordinationMu.Unlock()
 		s.Wake()
 	})
-	gate.timer = timer
-	delay := gate.delay
-	gate.delay = min(delay*2, 30*time.Second)
-	s.coordinationMu.Unlock()
+	return delay
+}
+
+func (s *Service) retrySession(ctx context.Context, id int64) {
+	delay := s.scheduleRetry(&s.sessionGate(id).retry)
+	if delay == 0 {
+		return
+	}
 	level := slog.LevelDebug
-	if delay == 100*time.Millisecond {
+	if delay == initialRetry {
 		level = slog.LevelInfo
 	}
 	slog.Log(ctx, level, "session retry scheduled", "session", id, "delay_ms", delay.Milliseconds())
@@ -136,18 +159,11 @@ func (s *Service) dispatch(ctx context.Context) error {
 	if s.leaseUntil.Load() != 0 {
 		return nil
 	}
-	aborts, err := s.q.ListPendingExecutionAborts(ctx)
-	if err != nil {
-		return err
-	}
 	pending, err := s.q.ListPendingSubmissions(ctx, 0)
 	if err != nil {
 		return err
 	}
 	sessions := make(map[int64]struct{})
-	for _, c := range aborts {
-		sessions[c.ID] = struct{}{}
-	}
 	stops, err := s.q.ListStopPendingSessions(ctx)
 	if err != nil {
 		return err
@@ -163,7 +179,7 @@ func (s *Service) dispatch(ctx context.Context) error {
 	for id := range sessions {
 		gate := s.sessionGate(id)
 		s.coordinationMu.Lock()
-		retrying := gate.timer != nil
+		retrying := gate.retry.timer != nil
 		s.coordinationMu.Unlock()
 		if retrying {
 			continue

@@ -444,3 +444,24 @@ func TestUserTaskResultWakeRunsWhileOtherBotLoads(t *testing.T) {
 		t.Fatalf("parent result: %+v", sub)
 	}
 }
+
+func TestUserRetryNowClearsBothDeliveryDelays(t *testing.T) {
+	t.Parallel()
+	// Given independent dispatcher and Session retries with long delays.
+	r := startNative(t, "echo")
+	s := r.service
+	gate := s.sessionGate(1)
+	for _, retry := range []*retryBackoff{&s.dispatchRetry, &gate.retry} {
+		retry.delay = 30 * time.Second
+		s.scheduleRetry(retry)
+	}
+	// When the Runner comes online, both delays reset before delivery wakes.
+	s.RetryNow()
+	s.coordinationMu.Lock()
+	defer s.coordinationMu.Unlock()
+	for _, retry := range []*retryBackoff{&s.dispatchRetry, &gate.retry} {
+		if retry.timer != nil || retry.delay != 0 {
+			t.Errorf("retry still scheduled: %+v", retry)
+		}
+	}
+}

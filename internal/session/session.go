@@ -170,9 +170,7 @@ type Service struct {
 	rebind         map[string]*sync.RWMutex // One fence per bot; see botFence.
 	coordinationMu sync.Mutex               // delivery registry, worker registration, and Run shutdown
 
-	retryMu    sync.Mutex
-	retryTimer *time.Timer
-	retryDelay time.Duration
+	dispatchRetry retryBackoff
 
 	maintenanceMu    sync.Mutex
 	maintenanceTimer *time.Timer
@@ -192,17 +190,8 @@ func (s *Service) Run(ctx context.Context) {
 	defer func() {
 		s.coordinationMu.Lock()
 		s.cancel()
-		for _, gate := range s.delivery {
-			if gate.timer != nil {
-				gate.timer.Stop()
-			}
-		}
+		s.resetRetries()
 		s.coordinationMu.Unlock()
-		s.retryMu.Lock()
-		if s.retryTimer != nil {
-			s.retryTimer.Stop()
-		}
-		s.retryMu.Unlock()
 		s.maintenanceMu.Lock()
 		if s.maintenanceTimer != nil {
 			s.maintenanceTimer.Stop()
@@ -214,7 +203,7 @@ func (s *Service) Run(ctx context.Context) {
 		err := s.dispatch(ctx)
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("reconcile business receipts", "reason", admissionRetryReason(err))
-			s.scheduleRetry()
+			s.scheduleRetry(&s.dispatchRetry)
 		}
 		select {
 		case <-ctx.Done():
@@ -224,32 +213,11 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) scheduleRetry() {
-	s.retryMu.Lock()
-	defer s.retryMu.Unlock()
-	if s.ctx.Err() != nil || s.retryTimer != nil {
-		return
-	}
-	if s.retryDelay == 0 {
-		s.retryDelay = 100 * time.Millisecond
-	}
-	s.retryTimer = time.AfterFunc(s.retryDelay, func() { s.retryMu.Lock(); s.retryTimer = nil; s.retryMu.Unlock(); s.Wake() })
-	s.retryDelay = min(s.retryDelay*2, 30*time.Second)
-}
-
 // RetryNow restarts the retry delay and wakes admission. Call it when a resource that blocked
 // admission, such as the session of a machine, is back.
 func (s *Service) RetryNow() {
-	s.retryMu.Lock()
-	s.retryDelay = 0
-	s.retryMu.Unlock()
 	s.coordinationMu.Lock()
-	for _, gate := range s.delivery {
-		if gate.timer != nil && gate.timer.Stop() {
-			gate.timer = nil
-		}
-		gate.delay = 0
-	}
+	s.resetRetries()
 	s.coordinationMu.Unlock()
 	s.Wake()
 }
@@ -822,18 +790,15 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err != nil {
 		return err
 	}
-	current, err := s.q.GetSubmission(ctx, p.ID)
+	current, err := pendingInput(ctx, s.q, p.ID)
+	if errors.Is(err, errInputSettled) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if current.Status != "pending" {
-		return nil
-	}
-	if current.StopRequested != 0 {
-		return errStopPending
-	}
 	if p.Kind == "context_reset" {
-		if err = s.engine.Reset(ctx, ref, p.ID, p.Content); err != nil {
+		if err = s.engine.Reset(ctx, ref, p.ID, current.Content); err != nil {
 			return s.admissionError(ctx, p.ID, err)
 		}
 		if err = s.markAdmitted(ctx, p.ID); err != nil {
@@ -842,23 +807,26 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "done"})
 	}
 	var attachments []engine.Attachment
-	if err = json.Unmarshal([]byte(p.Attachments), &attachments); err != nil {
+	if err = json.Unmarshal([]byte(current.Attachments), &attachments); err != nil {
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	input := inputForSession(conv, options)
 	source := SourceOf(current)
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, current.Kind, current.Origin
-	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
-	steerAcp := input.ACP && !input.Restricted && input.WhenBusy == "steer" && p.Origin == "web" && source == UserInput &&
-		len(attachments) == 0 && !strings.HasPrefix(p.Content, "/")
-	if input.ACP && input.WhenBusy == "steer" {
-		input.WhenBusy = "followUp"
-	}
-	input.BeforeAdmission = func(ctx context.Context) error { return s.checkAdmission(ctx, p.ID) }
+	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
 	taskWake := source == TaskInput
-	if taskWake || input.Restricted {
+	// A delivery waits in control storage, never in a native follow-up queue.
+	// Only an explicit user reject is terminal. ACP can steer plain Web text
+	// after reserving its single native follow-up slot.
+	steerAcp := false
+	switch {
+	case taskWake || hasDeliveryScope(conv):
 		input.WhenBusy = "reject"
+	case input.ACP && current.WhenBusy == "steer":
+		input.WhenBusy = "followUp"
+		steerAcp = source == UserInput && current.Origin == "web" && len(attachments) == 0 && !strings.HasPrefix(current.Content, "/")
 	}
+	input.BeforeAdmission = func(ctx context.Context) error { return checkAdmission(ctx, s.q, p.ID) }
 	if taskWake {
 		// Keep the mutable wake in control storage while its Session is busy.
 		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
@@ -912,13 +880,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			// Keep the pending wake slot so pointers survive until a model is configured.
 			return err
 		}
-		if errors.Is(err, engine.ErrBusy) && (taskWake || input.Restricted && p.WhenBusy != "reject") {
-			// Keep the receipt unadmitted, stop at the head of the queue, and let
-			// the delivery backoff or active settlement wake us. Gate release
-			// alone does not mean the native turn has finished.
-			return err
-		}
-		if !taskWake && p.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
+		// Other busy inputs stay pending for settlement or the delivery backoff.
+		if !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
 		}
@@ -928,7 +891,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		err = s.markTaskWakeAdmitted(ctx, p.ID)
 	} else {
 		if s.channelAdmission != nil {
-			s.channelAdmission(p.BotID, p.Origin, p.ID, sub)
+			s.channelAdmission(p.BotID, current.Origin, p.ID, sub)
 		}
 		err = s.markAdmitted(ctx, p.ID)
 	}
@@ -965,22 +928,26 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 
 var errInputSettled = errors.New("input is no longer pending")
 
-// A cascading Stop can update this receipt during remote preparation. Check again
-// before the native commit, without holding the control writer across either store.
-func (s *Service) checkAdmission(ctx context.Context, id string) error {
-	return s.checkAdmissionIn(ctx, s.q, id)
+func pendingInput(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Submission, error) {
+	source, err := q.GetSubmission(ctx, id)
+	switch {
+	case err != nil:
+		return source, err
+	case source.Status != "pending":
+		return source, errInputSettled
+	case source.StopRequested != 0:
+		return source, errStopPending
+	default:
+		return source, nil
+	}
 }
 
-func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id string) error {
-	source, err := q.GetSubmission(ctx, id)
+// Stop can race preparation. Use the transaction of the caller at the
+// last boundary before native admission or an ACP claim.
+func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
+	source, err := pendingInput(ctx, q, id)
 	if err != nil {
 		return err
-	}
-	if source.Status != "pending" {
-		return errInputSettled
-	}
-	if source.StopRequested != 0 {
-		return errStopPending
 	}
 	conv, err := q.GetSession(ctx, source.SessionID)
 	if err != nil {
@@ -1008,11 +975,7 @@ func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
 }
 
 func (s *Service) markAdmitted(ctx context.Context, id string) error {
-	return s.recordAdmission(ctx, s.q, id)
-}
-
-func (s *Service) recordAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
-	return q.AdmitSubmission(ctx, sqlc.AdmitSubmissionParams{ID: id, AdmittedAt: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
+	return s.q.AdmitSubmission(ctx, sqlc.AdmitSubmissionParams{ID: id, AdmittedAt: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
@@ -1034,7 +997,6 @@ func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
 	} else {
 		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	}
-	input.Restricted = hasDeliveryScope(conv)
 	return input
 }
 
@@ -1087,10 +1049,7 @@ func (s *Service) settle(ctx context.Context, id string, event engine.Outcome) e
 	receiptTrace(reply.SessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", settlementTraceReason(event))
 	s.coordinationMu.Lock()
 	if gate := s.delivery[reply.SessionID]; gate != nil {
-		if gate.timer != nil && gate.timer.Stop() {
-			gate.timer = nil
-		}
-		gate.delay = 0
+		gate.retry.reset()
 	}
 	s.coordinationMu.Unlock()
 	s.signal(reply.SessionID)

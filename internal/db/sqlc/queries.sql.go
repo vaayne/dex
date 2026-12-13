@@ -1556,16 +1556,9 @@ func (q *Queries) ListPendingExecutionAborts(ctx context.Context) ([]ListPending
 const listPendingSubmissions = `-- name: ListPendingSubmissions :many
 SELECT
     s.id,
-    s.content,
-    s.attachments,
     s.kind,
-    s.origin,
-    s.producer,
-    s.reply_channel,
-    s.reply_peer,
     s.created_at,
     s.admitted_at,
-    s.when_busy,
     s.session_id,
     c.bot_id,
     c.channel_key
@@ -1576,20 +1569,13 @@ ORDER BY (s.kind = 'task_wake'), s.rowid
 `
 
 type ListPendingSubmissionsRow struct {
-	ID           string        `json:"id"`
-	Content      string        `json:"content"`
-	Attachments  string        `json:"attachments"`
-	Kind         string        `json:"kind"`
-	Origin       string        `json:"origin"`
-	Producer     string        `json:"producer"`
-	ReplyChannel string        `json:"reply_channel"`
-	ReplyPeer    string        `json:"reply_peer"`
-	CreatedAt    int64         `json:"created_at"`
-	AdmittedAt   sql.NullInt64 `json:"admitted_at"`
-	WhenBusy     string        `json:"when_busy"`
-	SessionID    int64         `json:"session_id"`
-	BotID        string        `json:"bot_id"`
-	ChannelKey   string        `json:"channel_key"`
+	ID         string        `json:"id"`
+	Kind       string        `json:"kind"`
+	CreatedAt  int64         `json:"created_at"`
+	AdmittedAt sql.NullInt64 `json:"admitted_at"`
+	SessionID  int64         `json:"session_id"`
+	BotID      string        `json:"bot_id"`
+	ChannelKey string        `json:"channel_key"`
 }
 
 // SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
@@ -1604,16 +1590,9 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 		var i ListPendingSubmissionsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Content,
-			&i.Attachments,
 			&i.Kind,
-			&i.Origin,
-			&i.Producer,
-			&i.ReplyChannel,
-			&i.ReplyPeer,
 			&i.CreatedAt,
 			&i.AdmittedAt,
-			&i.WhenBusy,
 			&i.SessionID,
 			&i.BotID,
 			&i.ChannelKey,

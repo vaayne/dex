@@ -76,8 +76,6 @@ type Input struct {
 	Automation bool
 	// Child marks an input to a conversation that has a parent.
 	Child bool
-	// Restricted marks a Task Session. It rejects busy input instead of steering.
-	Restricted bool
 	// FrontDesk selects communication guidance, not an execution mode or authority.
 	FrontDesk bool
 	// Title overrides the transcript label for an input linked to a Task.

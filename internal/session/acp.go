@@ -137,7 +137,7 @@ func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64,
 		return
 	}
 	if err := active.send(id, text, func() error {
-		if err := s.checkAdmission(ctx, id); err != nil {
+		if err := checkAdmission(ctx, s.q, id); err != nil {
 			return err
 		}
 		return s.q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id})
@@ -337,7 +337,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if request.Target == nil {
 		return turn, errAcpNotRun
 	}
-	if err := s.checkAdmission(ctx, id); err != nil {
+	if err := checkAdmission(ctx, s.q, id); err != nil {
 		return turn, errAcpNotRun
 	}
 	target := *request.Target
@@ -411,7 +411,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
-	if err := s.checkAdmissionIn(ctx, q, id); err != nil {
+	if err := checkAdmission(ctx, q, id); err != nil {
 		return turn, err
 	}
 	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {

@@ -126,8 +126,9 @@ WHERE session_id = ? AND status = 'pending'
 ORDER BY rowid;
 
 -- name: ListStopPendingSessions :many
-SELECT DISTINCT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
-UNION SELECT session_id FROM main_turn_stops;
+SELECT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
+UNION SELECT session_id FROM main_turn_stops
+UNION SELECT id FROM sessions WHERE abort_pending = 1;
 
 -- name: ListRecoveryParentInputStops :many
 SELECT s.id, c.bot_id, c.execution_id

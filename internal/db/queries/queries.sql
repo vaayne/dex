@@ -142,16 +142,9 @@ WHERE s.id = ?;
 -- SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
 SELECT
     s.id,
-    s.content,
-    s.attachments,
     s.kind,
-    s.origin,
-    s.producer,
-    s.reply_channel,
-    s.reply_peer,
     s.created_at,
     s.admitted_at,
-    s.when_busy,
     s.session_id,
     c.bot_id,
     c.channel_key
