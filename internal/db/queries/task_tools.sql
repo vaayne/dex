@@ -2,21 +2,15 @@
 -- Pre-filter by the authorized receipt for scoped callers and by visible relation before the limit.
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(@scoped_task_id AS TEXT) = '' OR t.id = @scoped_task_id)
-AND (
-  (CAST(@child_session_id AS INTEGER) = 0 AND
-    t.assignee_bot_id = @bot_id)
-  OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = @bot_id
-    AND s.session_id = @child_session_id)
-)
+AND t.assignee_bot_id = @bot_id
 AND (CAST(@status_filter AS TEXT) = 'all' OR t.status = @status_filter
   OR (@status_filter = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;
 
 -- name: ListBotWorkload :many
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-CROSS JOIN (SELECT CAST(@bot_id AS TEXT) AS id) AS caller
 WHERE t.status NOT IN ('done', 'cancelled')
-AND t.assignee_bot_id = caller.id
+AND t.assignee_bot_id = @bot_id
 ORDER BY t.updated_at DESC, t.number DESC;
 
 -- name: GetTaskByNumber :one

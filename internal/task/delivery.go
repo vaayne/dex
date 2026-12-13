@@ -80,7 +80,7 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 }
 
 // DecisionContext is bounded control context, not a grant. It excludes Source text and evidence bodies.
-func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task, role string) (string, error) {
+func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string, error) {
 	title, err := ModelTitle(ctx, q, t)
 	if err != nil {
 		return "", err
@@ -97,10 +97,10 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task, role str
 		return "", err
 	}
 	brief := struct {
-		Title, Key, ID, Role, Goal, Criteria, Limits, Result string
-		Revision, ReviewSeq                                  int64
-		Blockers                                             []Blocker
-	}{title, FormatKey(t.Number), t.ID, role, goal, t.AcceptanceCriteria,
+		Title, Key, ID, Goal, Criteria, Limits, Result string
+		Revision, ReviewSeq                            int64
+		Blockers                                       []Blocker
+	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
 		"Task-local decisions and evidence only. No implied authorization for external effects.",
 		t.AcceptanceResult, t.Revision, t.ReviewSeq, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {

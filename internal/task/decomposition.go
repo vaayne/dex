@@ -63,41 +63,6 @@ func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, pare
 	return child, err
 }
 
-func (l *Ledger) AssignTask(ctx context.Context, actor Actor, origin Origin, key, assignee, reviewer, note string, now int64) (sqlc.Task, error) {
-	task, err := Lookup(ctx, l.q, key)
-	if err != nil {
-		return sqlc.Task{}, err
-	}
-	if err := authorize(ctx, l.q, actor, origin, task, ActionAssign); err != nil {
-		return sqlc.Task{}, err
-	}
-	if !IsOpenStatus(task.Status) || assignee == "" {
-		return sqlc.Task{}, ErrInvalid
-	}
-	if reviewer == "" && assignee == task.AssigneeBotID {
-		return task, nil
-	}
-	kind := task.ReviewerKind
-	if reviewer != "" || kind == "" {
-		kind, err = delegationReviewer(reviewer)
-		if err != nil {
-			return sqlc.Task{}, err
-		}
-	}
-	if actor.isBot() && task.ReviewerKind != "" && kind != task.ReviewerKind {
-		return sqlc.Task{}, fmt.Errorf("%w: only the Owner can replace an existing Reviewer", ErrForbidden)
-	}
-	task, assigned, err := l.changeRoles(ctx, actor, task, sqlc.UpdateTaskRolesParams{
-		ID: task.ID, AssigneeBotID: assignee, ReviewerKind: kind,
-	}, strings.TrimSpace(note), now)
-	if err == nil && assigned {
-		_, err = l.queueWake(ctx, assignee, task, WakeAssigned, now)
-	}
-	return task, err
-}
-
-// changeDependency runs under the writer lock. The reachability read and the
-// insertion must see the same graph, including edges added during a split.
 func (l *Ledger) changeDependency(ctx context.Context, actor Actor, task sqlc.Task, upstreamKey string, add bool, now int64) (sqlc.Task, error) {
 	// Closed Tasks still participate in the dependency graph.
 	upstream, err := relatedTask(ctx, l.q, upstreamKey)

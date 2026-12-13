@@ -17,9 +17,7 @@ type TaskTools struct {
 	Update   func(context.Context, engine.TaskContext, TaskUpdateArgs) (TaskInfo, error)
 	Post     func(context.Context, engine.TaskContext, TaskPostArgs) (TaskEntryInfo, error)
 	Split    func(context.Context, engine.TaskContext, TaskSplitArgs) (TaskInfo, error)
-	Assign   func(context.Context, engine.TaskContext, TaskAssignArgs) (TaskInfo, error)
 	Workload func(context.Context, engine.TaskContext, struct{}) ([]WorkloadItem, error)
-	Dispatch func(context.Context, engine.TaskContext, DispatchArgs) (DispatchResult, error)
 }
 
 type TaskListArgs struct {
@@ -43,13 +41,6 @@ type TaskSplitArgs struct {
 	Status             string   `json:"status,omitempty"`
 	Reviewer           string   `json:"reviewer,omitempty"`
 	DependsOn          []string `json:"dependsOn,omitempty"`
-}
-
-type TaskAssignArgs struct {
-	ID            string `json:"id"`
-	AssigneeBotID string `json:"assigneeBotId"`
-	Note          string `json:"note,omitempty"`
-	Reviewer      string `json:"reviewer,omitempty"`
 }
 
 type TaskNewArgs struct {
@@ -163,14 +154,6 @@ type TaskDetail struct {
 	HasMore         bool               `json:"hasMore"`
 }
 
-func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durable.Extension {
-	return taskExtension(botID, acp, handlers, false)
-}
-
-func ChildTaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durable.Extension {
-	return taskExtension(botID, acp, handlers, true)
-}
-
 func taskIDSchema() map[string]any {
 	return map[string]any{"type": "string", "minLength": 1, "description": "A Task UUID or key such as T-42."}
 }
@@ -189,7 +172,7 @@ func readTool(handlers TaskTools) engine.ContextJSONTool {
 		}), handlers.Read != nil, handlers.Read)
 }
 
-func taskExtension(botID string, acp engine.AcpTools, handlers TaskTools, child bool) *durable.Extension {
+func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durable.Extension {
 	str := map[string]any{"type": "string", "minLength": 1}
 	id := taskIDSchema()
 	enum := taskEnum
@@ -197,13 +180,8 @@ func taskExtension(botID string, acp engine.AcpTools, handlers TaskTools, child 
 	tags := enum("brief", "decision", "handoff", "update")
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("task_post", "Record a note or artifact reference on the current Task in a delivery or Worker turn.",
+		engine.NewContextJSONTool("task_post", "Record a note or artifact reference on the current Task from its responsible Session.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
-	}
-	if child {
-		return &durable.Extension{Name: "child-tasks", Tools: tools, Sections: []*durable.PromptSection{
-			acp.ExposeSection(engine.DexSkillSection("child-work-task-rules", "task", "Only read or post evidence for the Task bound to this turn. A historical link and Timeline entry do not grant authority.")),
-		}}
 	}
 	reviewer := enum("none", "owner")
 	tools = append(tools,

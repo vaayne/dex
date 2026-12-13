@@ -914,9 +914,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return nil
 		}
 	}
-	if input.Restricted {
+	if conv.ScopeRole == tasksvc.RoleDelivery {
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
-			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t, conv.ScopeRole)
+			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t)
 			if err != nil {
 				return err
 			}
@@ -1067,7 +1067,6 @@ func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
 		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	}
 	input.Restricted = conv.ScopeRole != ""
-	input.ChildHasTask = input.Child && input.Restricted
 	return input
 }
 

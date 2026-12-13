@@ -129,9 +129,7 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 	}
 	if p.ReviewerKind != nil {
 		roles.ReviewerKind = *p.ReviewerKind
-		if roles.ReviewerKind != ActorBot {
-			roles.ReviewerID = ""
-		}
+		roles.ReviewerID = ""
 	}
 	if p.ReviewerID != nil {
 		roles.ReviewerID = *p.ReviewerID

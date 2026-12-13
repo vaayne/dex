@@ -33,6 +33,9 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	if err != nil {
 		return nil, err
 	}
+	if conv.IsChild != 0 {
+		return []TaskInfo{}, tx.Commit()
+	}
 	params := sqlc.ListBotTasksParams{BotID: conv.BotID, StatusFilter: status}
 	if conv.ScopeRole != "" {
 		bound, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
@@ -43,11 +46,6 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 			return nil, err
 		}
 		params.ScopedTaskID = bound.ID
-	} else if conv.IsChild != 0 {
-		return []TaskInfo{}, tx.Commit() // A historical child link carries no permission.
-	}
-	if conv.IsChild != 0 {
-		params.ChildSessionID = conv.ID
 	}
 	rows, err := q.ListBotTasks(ctx, params)
 	if err != nil {

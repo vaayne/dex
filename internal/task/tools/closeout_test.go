@@ -131,11 +131,6 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		{"done with rename", ErrInvalid, func() error {
 			return update(native("done-rename"), TaskUpdateArgs{ID: solo, Status: "done", Title: "Renamed"})
 		}},
-		// task_assign reports a refused handoff as an invalid call.
-		{"assign", ErrInvalid, func() error {
-			_, err := s.Assign(ctx, native("assign"), TaskAssignArgs{ID: solo, AssigneeBotID: "other"})
-			return err
-		}},
 		{"split", tasksvc.ErrForbidden, func() error {
 			_, err := s.Split(ctx, native("split"), TaskSplitArgs{ParentID: solo, Title: "Part"})
 			return err

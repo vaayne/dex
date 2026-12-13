@@ -78,8 +78,6 @@ type Input struct {
 	Child bool
 	// Restricted marks a Task Session. It rejects busy input instead of steering.
 	Restricted bool
-	// ChildHasTask enables Task tools for a scoped worker.
-	ChildHasTask bool
 	// Main input comes from a person who waits for each reply.
 	Main bool
 	// Title overrides the transcript label for an input linked to a Task.

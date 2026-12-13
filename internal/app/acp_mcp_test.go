@@ -307,7 +307,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 
 			// Given all tools callable by a native model for this Session kind (eager + deferred).
 			native := start("faux", "all-tools", t.TempDir())()
-			taskRead := kind == "Main" || kind == "Web" || kind == "Child with Task"
+			taskRead := kind == "Main" || kind == "Web"
 			probe := strings.Split(native, ",")
 			want := slices.DeleteFunc(slices.Clone(probe), deferredAcpTool)
 			if !slices.Contains(want, "secret_list") || slices.Contains(want, "task_read") != taskRead ||

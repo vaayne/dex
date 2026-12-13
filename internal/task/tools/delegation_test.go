@@ -42,10 +42,6 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 	if err != nil || !row.AuthorizedByRootID.Valid || row.AuthorizedByRootID.String != parent.ID || row.ParentTaskID != (sql.NullString{String: parent.ID, Valid: true}) {
 		t.Fatalf("child authorization: %+v, %v", row, err)
 	}
-	delivery.Key += "/handoff"
-	if _, err := s.Assign(ctx, delivery, TaskAssignArgs{ID: delegated.Key, AssigneeBotID: "other", Reviewer: "none"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("Bot removed an existing Reviewer: %v", err)
-	}
 	out, err := s.tasks.UpdateTask(ctx, delegated.Key, tasksvc.UpdateParams{AssigneeBotID: new("other")})
 	if err != nil || out.Task.AssigneeBotID != "other" || out.Task.ReviewerKind != tasksvc.ActorOwner ||
 		out.Task.ResponsibleSessionID == row.ResponsibleSessionID || out.Task.Generation <= row.Generation {
@@ -53,7 +49,7 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 	}
 }
 
-func TestUserChildReadsOnlyBoundTaskAndTrustedUpstreamContext(t *testing.T) {
+func TestUserDeliveryReadsTrustedUpstreamContextWithoutGrantingChildAccess(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	main := func(key string) engine.TaskContext { return toolCall("assignee", 1, "user", key) }
@@ -98,9 +94,9 @@ func TestUserChildReadsOnlyBoundTaskAndTrustedUpstreamContext(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When the linked child requests upstream context, the response has trusted entries of both related Tasks.
+	// When the responsible Session requests upstream context, the response has trusted entries of both related Tasks.
 	child := toolCall("other", 4, "child-user", "child")
-	detail, err := s.Read(ctx, child, TaskReadArgs{ID: dependent.Key, IncludeUpstream: true})
+	detail, err := s.Read(ctx, scopedToolCall(ctx, t, conn, work, "context"), TaskReadArgs{ID: dependent.Key, IncludeUpstream: true})
 	if err != nil || len(detail.Upstream) != 2 || detail.Upstream[0].Key != parent.Key || detail.Upstream[1].Key != upstream.Key {
 		t.Fatalf("upstream context: %+v, %v", detail, err)
 	}
@@ -109,12 +105,12 @@ func TestUserChildReadsOnlyBoundTaskAndTrustedUpstreamContext(t *testing.T) {
 		t.Fatalf("untrusted or missing context: %s, %v", data, err)
 	}
 
-	// Then the context does not grant direct read or write access to the related Tasks.
-	if _, err := s.Read(ctx, child, TaskReadArgs{ID: upstream.Key}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("child directly read unlinked upstream Task: %v", err)
+	// Then the linked child cannot read or post even on the delegated Task.
+	if _, err := s.Read(ctx, child, TaskReadArgs{ID: dependent.Key}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("child directly read parent Task: %v", err)
 	}
-	if _, err := s.Post(ctx, child, TaskPostArgs{ID: upstream.Key, Content: "No"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("child wrote to unlinked upstream Task: %v", err)
+	if _, err := s.Post(ctx, child, TaskPostArgs{ID: dependent.Key, Content: "No"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("child wrote to parent Task: %v", err)
 	}
 	if _, err := s.MyWorkload(ctx, child, struct{}{}); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("child could list the Bot's workload: %v", err)

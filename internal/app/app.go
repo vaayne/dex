@@ -303,12 +303,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					return channelTools.Request(ctx, c, bot, op, target)
 				},
 			})...)
-			mainTaskTools := taskTools
-			mainTaskTools.Dispatch = func(ctx context.Context, c engine.TaskContext, args tasktools.DispatchArgs) (tasktools.DispatchResult, error) {
-				return taskToolService.DispatchExternal(ctx, c, args, rt, sessions.ToolProcessStart)
-			}
-			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, mainTaskTools), session.ChildExtension(rt.AcpTools),
-				tasktools.ChildTaskExtension(id, rt.AcpTools, taskTools),
+			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, taskTools), session.ChildExtension(rt.AcpTools),
 				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
 				session.ArtifactExtension(id, rt.AcpTools, artifactTools), session.GenUIExtension())
 			return engine.ExtensionSet{

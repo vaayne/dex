@@ -102,7 +102,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindToolWorker(t, conn, row, 4, "child-user")
-	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || info.Key != task.Key {
+	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("scoped child read: %+v, %v", info, err)
 	}
 
@@ -174,9 +174,9 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if err := pluginLink(ctx, s, delivery("link-result"), task.Key, link); err != nil {
 		t.Fatal(err)
 	}
-	list, err := s.List(ctx, child, TaskListArgs{Status: "in_progress"})
+	list, err := s.List(ctx, delivery("list"), TaskListArgs{Status: "in_progress"})
 	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked || list[0].Session == nil || list[0].Session.ID != "4" {
-		t.Fatalf("child list: %+v, %v", list, err)
+		t.Fatalf("delivery list: %+v, %v", list, err)
 	}
 	if _, err := s.Post(ctx, delivery("post-wake"), TaskPostArgs{ID: task.Key, Content: "Checked from wake"}); err != nil {
 		t.Fatalf("post from wake: %v", err)

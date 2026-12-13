@@ -87,11 +87,11 @@ const (
 	ActionSubmitReview     Action = "submit_review"
 	ActionReview           Action = "review"
 	ActionSplit            Action = "split"
-	ActionAssign           Action = "assign"
-	ActionCreateTopLevel   Action = "create_top_level"
-	ActionOwnerLifecycle   Action = "owner_lifecycle"
-	ActionLinkSession      Action = "link_session"
-	ActionRename           Action = "rename"
+
+	ActionCreateTopLevel Action = "create_top_level"
+	ActionOwnerLifecycle Action = "owner_lifecycle"
+	ActionLinkSession    Action = "link_session"
+	ActionRename         Action = "rename"
 )
 
 func (a Actor) isBot() bool { return a.kind == ActorBot && a.botID != "" }
@@ -102,7 +102,7 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 
 func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
 	switch {
-	case a.isBot() && a.role != "" && a.sourceID != "":
+	case a.isBot() && a.role == RoleDelivery && a.sourceID != "":
 		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: a.sourceID, SessionID: a.sessionID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -139,25 +139,20 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
 	}
-	if !actor.isBot() || actor.role == "" || origin == OriginWake || origin == OriginOther {
+	if !actor.isBot() || actor.role != RoleDelivery || origin == OriginWake || origin == OriginOther {
 		return false, nil
 	}
 	bound, err := actor.bound(ctx, q, task.ID)
 	if err != nil || !bound {
 		return false, err
 	}
-	switch actor.role {
-	case RoleDelivery:
-		switch action {
-		case ActionPost, ActionRename, ActionLinkSession, ActionLinkObject, ActionTransition, ActionComplete, ActionSubmitReview:
-			return true, nil
-		case ActionSplit:
-			return task.AuthorizedByRootID.Valid, nil
-		case ActionDispatchExternal, ActionReview, ActionAssign, ActionCreateTopLevel, ActionOwnerLifecycle:
-			return false, nil
-		}
-	case RoleWorker:
-		return action == ActionPost, nil
+	switch action {
+	case ActionPost, ActionRename, ActionLinkSession, ActionLinkObject, ActionTransition, ActionComplete, ActionSubmitReview:
+		return true, nil
+	case ActionSplit:
+		return task.AuthorizedByRootID.Valid, nil
+	case ActionDispatchExternal, ActionReview, ActionCreateTopLevel, ActionOwnerLifecycle:
+		return false, nil
 	}
 	return false, nil
 }

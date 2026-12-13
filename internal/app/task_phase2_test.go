@@ -54,7 +54,7 @@ func TestUserSplitsTaskAndFindsOwnerReview(t *testing.T) {
 	d.must(t, http.MethodDelete, tasks+"/"+downstream.Key+"/dependencies/"+upstream.Key, nil, nil, http.StatusNoContent)
 }
 
-func TestUserDelegatesTaskToChildSessionWithScopedTools(t *testing.T) {
+func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {
 	t.Parallel()
 	// Given a Task input to delivery that starts a linked child on the faux tool model.
 	d := startDex(t, t.TempDir(), "")
@@ -73,25 +73,17 @@ func TestUserDelegatesTaskToChildSessionWithScopedTools(t *testing.T) {
 		}),
 	}, nil, http.StatusAccepted)
 
-	// When the delegated turn finishes, its artifact appears on the linked Task.
+	// The child is linked for cancellation, not authorized to act on the Board.
 	var detail api.TaskDetail
-	eventually(t, "child posts an artifact on its Task", func() (bool, any) {
+	eventually(t, "child linked to delivery", func() (bool, any) {
 		d.must(t, http.MethodGet, path, nil, &detail)
-		for _, entry := range detail.Entries {
-			if entry.Kind == "artifact" && entry.Content == note {
-				return true, entry
-			}
-		}
-		return false, detail.Entries
+		return len(detail.Sessions) == 1, detail.Sessions
 	})
-	if len(detail.Sessions) != 1 {
-		t.Fatalf("linked Sessions = %+v", detail.Sessions)
-	}
 	child := detail.Sessions[0].SessionId
 	w := d.watch(t, child)
 	w.until(t, "child is idle", func(tr *transcript) bool { return !tr.running })
 
-	// Then the child reads its Task, but cannot read another Task or change status.
+	// Neither the linked Task nor unrelated work is available to a child.
 	check := func(tool, key, fragment string) {
 		t.Helper()
 		args := map[string]string{"id": key}
@@ -115,10 +107,15 @@ func TestUserDelegatesTaskToChildSessionWithScopedTools(t *testing.T) {
 			return false
 		})
 	}
-	check("task_read", task.Key, note)
-	check("task_read", unrelated.Key, "no Task visible")
+	check("task_read", task.Key, "not available")
+	check("task_read", unrelated.Key, "not available")
 	check("task_update", task.Key, "not available")
 	d.must(t, http.MethodGet, path, nil, &detail)
+	for _, entry := range detail.Entries {
+		if entry.Content == note {
+			t.Fatal("child posted directly to the Board")
+		}
+	}
 	if detail.Task.Status != task.Status {
 		t.Fatalf("child changed Task status to %s", detail.Task.Status)
 	}

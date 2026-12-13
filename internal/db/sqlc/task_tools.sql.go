@@ -215,32 +215,21 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 const listBotTasks = `-- name: ListBotTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(?1 AS TEXT) = '' OR t.id = ?1)
-AND (
-  (CAST(?2 AS INTEGER) = 0 AND
-    t.assignee_bot_id = ?3)
-  OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = ?3
-    AND s.session_id = ?2)
-)
-AND (CAST(?4 AS TEXT) = 'all' OR t.status = ?4
-  OR (?4 = 'open' AND t.status NOT IN ('done', 'cancelled')))
+AND t.assignee_bot_id = ?2
+AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
+  OR (?3 = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50
 `
 
 type ListBotTasksParams struct {
-	ScopedTaskID   string `json:"scoped_task_id"`
-	ChildSessionID int64  `json:"child_session_id"`
-	BotID          string `json:"bot_id"`
-	StatusFilter   string `json:"status_filter"`
+	ScopedTaskID string `json:"scoped_task_id"`
+	BotID        string `json:"bot_id"`
+	StatusFilter string `json:"status_filter"`
 }
 
 // Pre-filter by the authorized receipt for scoped callers and by visible relation before the limit.
 func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listBotTasks,
-		arg.ScopedTaskID,
-		arg.ChildSessionID,
-		arg.BotID,
-		arg.StatusFilter,
-	)
+	rows, err := q.db.QueryContext(ctx, listBotTasks, arg.ScopedTaskID, arg.BotID, arg.StatusFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -290,9 +279,8 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 
 const listBotWorkload = `-- name: ListBotWorkload :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-CROSS JOIN (SELECT CAST(?1 AS TEXT) AS id) AS caller
 WHERE t.status NOT IN ('done', 'cancelled')
-AND t.assignee_bot_id = caller.id
+AND t.assignee_bot_id = ?1
 ORDER BY t.updated_at DESC, t.number DESC
 `
 
