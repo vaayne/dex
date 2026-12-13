@@ -7,16 +7,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
@@ -192,93 +189,6 @@ func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.Ta
 		}
 	}
 	return conv, source, err
-}
-
-// ToolReportParent writes a report wake for the direct parent session.
-func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a ReportParentArgs) (string, error) {
-	if strings.TrimSpace(a.Content) == "" {
-		return "", errors.New("session_report requires non-empty content")
-	}
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback() }()
-	conv, source, err := ToolSource(ctx, q, r)
-	if err != nil {
-		return "", err
-	}
-	bodyText, cut := cutRunes(a.Content, textLimit)
-	if cut {
-		bodyText += fmt.Sprintf("\n[The report is cut. Read the child session with session_read: id %d.]", conv.ID)
-	}
-	if !conv.ParentID.Valid {
-		return "", errors.New("only child sessions can report to a parent")
-	}
-	if err := db.SessionBotExists(ctx, q, conv.ParentID.Int64); err != nil {
-		return "", err
-	}
-	report := "progress"
-	if boolDefaultTrue(a.Final) {
-		report = "final"
-	}
-	body := sessionResult{
-		Session: strconv.FormatInt(conv.ID, 10),
-		Report:  report,
-		Title:   conv.Title,
-		Turn:    source.ID,
-		Outcome: "done",
-		Answer:  bodyText,
-	}
-	content, err := json.Marshal(struct {
-		Result sessionResult `json:"session-result"`
-	}{body})
-	if err != nil {
-		return "", err
-	}
-	resultID := "report:" + r.Key
-	if prior, err := q.GetSubmission(ctx, resultID); err == nil {
-		if prior.SessionID != conv.ParentID.Int64 || prior.Kind != "session_result" || prior.Producer != ProducerSubSession {
-			return "", ErrOperationID
-		}
-		return resultID, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	if err := CheckToolWrite(ctx, q, conv, source); err != nil {
-		return "", err
-	}
-	now := s.now().UnixMilli()
-	parent, scoped, err := scopedResultTarget(ctx, q, conv, source.ID)
-	if err != nil {
-		return "", err
-	}
-	if parent == 0 {
-		return "", ErrTaskConflict
-	}
-	if n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID:          resultID,
-		SessionID:   conv.ParentID.Int64,
-		Content:     string(content),
-		Attachments: "null",
-		Origin:      cmp.Or(source.Origin, "web"),
-		Producer:    ProducerSubSession,
-		Kind:        "session_result",
-		CreatedAt:   now,
-	}); err != nil {
-		return "", err
-	} else if scoped && n != 0 {
-		if err := tasksvc.BindInput(ctx, q, resultID); err != nil {
-			return "", err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return "", err
-	}
-	s.activityChanged()
-	s.signal(conv.ParentID.Int64)
-	s.Wake()
-	return resultID, nil
 }
 
 func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]OutboxSummary, error) {

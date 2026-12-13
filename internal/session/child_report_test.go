@@ -168,12 +168,8 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 
 			// When a child System Turn reports to its direct parent, rather than to a channel.
 			const wakeID = "local-child-wake"
-			origin := "telegram:42"
-			if tc.interrupted {
-				origin = "task" // The interrupted wake is internal and has no channel route.
-			}
 			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-				ID: wakeID, SessionID: childTurn.SessionID, Content: "Local check finished.", Attachments: "null", Origin: origin, Producer: "plugin", Kind: "wake", CreatedAt: 1,
+				ID: wakeID, SessionID: childTurn.SessionID, Content: "Local check finished.", Attachments: "null", Origin: "telegram:42", Producer: "plugin", Kind: "wake", CreatedAt: 1,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +195,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 
 			// Then normal reports remain silent; an interrupted report may explicitly notify after verification.
 			got := awaitReceipt(t, r, reportID)
-			if got.Status != "done" {
+			if got.Status != "done" || got.ResultChildID.Int64 != childTurn.SessionID || got.Origin != "task" || got.ReplyPeer != "" {
 				t.Fatalf("parent did not finish handling the report: %+v", got)
 			}
 			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outboxAfter); err != nil {

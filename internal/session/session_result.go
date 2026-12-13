@@ -1,14 +1,15 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -45,49 +46,57 @@ func resultOutcome(event engine.Outcome) (string, bool) {
 
 // A delegation sends its outcome back to its parent. A child working on its
 // own only reports internal failures that have no user or Automation route.
-func (s *Service) sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sqlc.Submission, event engine.Outcome, withdrawn int) (int64, error) {
+func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sqlc.Submission, event engine.Outcome, withdrawn int) (int64, error) {
 	outcome, send := resultOutcome(event)
 	if !send {
 		return 0, nil
 	}
-	delegated := sub.ParentRequestID.Valid
-	if !delegated && (event.Status != "unanswered" || hasDeliveryScope(child) || sub.Origin == "automation" || s.UserOrigin(sub.Origin)) {
-		return 0, nil
-	}
 	turn := sub.ID
-	parent, scoped, err := scopedResultTarget(ctx, q, child, turn)
-	if err != nil || parent == 0 {
-		return 0, err
+	id := "result:" + turn
+	if !sub.ParentRequestID.Valid {
+		// A wake may carry a Web or channel origin. It is still an internal input.
+		source := SourceOf(sub)
+		if event.Status != "unanswered" || hasDeliveryScope(child) || source == UserInput || source == AutomationInputSource || source == OtherInput {
+			return 0, nil
+		}
+		id = "err:" + turn
 	}
 	if outcome == "done" && event.AnswerID == 0 {
 		return 0, errors.New("completed native input has no answer ID")
 	}
-	body := sessionResult{Session: strconv.FormatInt(child.ID, 10), Title: child.Title, Turn: turn, Outcome: outcome, Reason: event.Reason, Withdrawn: withdrawn}
+	body := sessionResult{Turn: turn, Outcome: outcome, Reason: event.Reason, Withdrawn: withdrawn}
 	if outcome == "done" {
 		var cut bool
 		if body.Answer, cut = cutRunes(event.Answer, textLimit); cut {
 			body.Answer += fmt.Sprintf("\n[The answer is cut. Read the rest with session_read: id %d, turn %s, offset %d.]", child.ID, turn, textLimit)
 		}
 	}
+	answer := sql.NullInt64{Int64: event.AnswerID, Valid: outcome == "done"}
+	return storeResult(ctx, q, child, id, body, answer, sub.SettledAt.Int64)
+}
+
+// storeResult writes reports and settlement outcomes to the same internal inbox.
+// Only a completed delegation carries a native Answer key for Run deduplication.
+func storeResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, id string, body sessionResult, answer sql.NullInt64, now int64) (int64, error) {
+	parent, scoped, err := scopedResultTarget(ctx, q, child, body.Turn)
+	if err != nil || parent == 0 {
+		return 0, err
+	}
+	body.Session, body.Title = strconv.FormatInt(child.ID, 10), child.Title
 	content, err := json.Marshal(struct {
 		Result sessionResult `json:"session-result"`
 	}{body})
 	if err != nil {
 		return 0, err
 	}
-	if !delegated {
-		_, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: "err:" + turn, SessionID: parent, Content: string(content), Attachments: "null",
-			Origin: cmp.Or(sub.Origin, "web"), Producer: ProducerSubSession, Kind: "session_result", CreatedAt: sub.SettledAt.Int64,
-		})
-		return parent, err
-	}
-	created, err := q.CreateTurnResult(ctx, sqlc.CreateTurnResultParams{ID: "result:" + turn, TurnID: turn, Content: string(content), CreatedAt: sub.SettledAt.Int64, NativeAnswerID: sql.NullInt64{Int64: event.AnswerID, Valid: outcome == "done"}})
+	created, err := q.CreateTurnResult(ctx, sqlc.CreateTurnResultParams{
+		ID: id, TurnID: body.Turn, Content: string(content), CreatedAt: now, NativeAnswerID: answer,
+	})
 	if err != nil || created == 0 {
 		return 0, err
 	}
 	if scoped {
-		if err := tasksvc.BindInput(ctx, q, "result:"+turn); err != nil {
+		if err := tasksvc.BindInput(ctx, q, id); err != nil {
 			return 0, err
 		}
 	}
@@ -119,4 +128,59 @@ func scopedResultTarget(ctx context.Context, q *sqlc.Queries, child sqlc.Session
 		return 0, false, nil
 	}
 	return parent.ID, true, nil
+}
+
+// ToolReportParent writes a report wake for the direct parent session.
+func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a ReportParentArgs) (string, error) {
+	if strings.TrimSpace(a.Content) == "" {
+		return "", errors.New("session_report requires non-empty content")
+	}
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	conv, source, err := ToolSource(ctx, q, r)
+	if err != nil {
+		return "", err
+	}
+	if !conv.ParentID.Valid {
+		return "", errors.New("only child sessions can report to a parent")
+	}
+	if err := db.SessionBotExists(ctx, q, conv.ParentID.Int64); err != nil {
+		return "", err
+	}
+	resultID := "report:" + r.Key
+	if prior, err := q.GetSubmission(ctx, resultID); err == nil {
+		if prior.SessionID != conv.ParentID.Int64 || prior.ResultChildID.Int64 != conv.ID || prior.Kind != "session_result" || SourceOf(prior) != ChildInput {
+			return "", ErrOperationID
+		}
+		return resultID, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if err := CheckToolWrite(ctx, q, conv, source); err != nil {
+		return "", err
+	}
+	bodyText, cut := cutRunes(a.Content, textLimit)
+	if cut {
+		bodyText += fmt.Sprintf("\n[The report is cut. Read the child session with session_read: id %d.]", conv.ID)
+	}
+	report := "progress"
+	if boolDefaultTrue(a.Final) {
+		report = "final"
+	}
+	body := sessionResult{Turn: source.ID, Report: report, Outcome: "done", Answer: bodyText}
+	parent, err := storeResult(ctx, q, conv, resultID, body, sql.NullInt64{}, s.now().UnixMilli())
+	if err != nil {
+		return "", err
+	}
+	if parent == 0 {
+		return "", ErrTaskConflict
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	s.WakeSession(parent)
+	return resultID, nil
 }
