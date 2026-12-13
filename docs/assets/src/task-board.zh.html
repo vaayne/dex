@@ -64,7 +64,7 @@
         </div>
         <div class="dex-board-zh-zones c3">
           <div class="dex-board-zh-zone">
-            <div class="dex-board-zh-zhead">Main (前台接待)</div>
+            <div class="dex-board-zh-zhead">专属交付会话</div>
             <div class="dex-board-zh-stack">
               <div class="dex-board-zh-node pri">
                 Web + 渠道共享<small>短回复、分诊与派活</small>
@@ -81,13 +81,13 @@
             <div class="dex-board-zh-zhead">Child (子会话)</div>
             <div class="dex-board-zh-stack">
               <div class="dex-board-zh-node pri">
-                并行干活工人<small>session_new / session_fork</small>
+                并行工作<small>session_new / session_fork</small>
               </div>
               <div class="dex-board-zh-node">
                 session_report<small>以 session_result 回传父会话</small>
               </div>
               <div class="dex-board-zh-node">
-                权限裁剪<small>不能再建子会话或 ask_user</small>
+                结果回传<small>不直接读写任务看板</small>
               </div>
             </div>
           </div>
@@ -98,7 +98,7 @@
                 Automations<small>automation_report → Updates</small>
               </div>
               <div class="dex-board-zh-node">
-                Monitors / Process<small>以 wake 唤醒所属原会话</small>
+                Monitors / Process<small>时间、命令或来源事件 → 任务决策</small>
               </div>
               <div class="dex-board-zh-node">
                 Dream (隐藏)<small>每 24h 自动整理共享记忆</small>
@@ -109,17 +109,17 @@
       </div>
       <div class="dex-board-zh-bot">
         <div class="dex-board-zh-bhead">
-          <span class="dex-board-zh-bname">Bot B</span><span class="dex-board-zh-bmeta">独立模型、Skills 与私有记忆</span><span class="dex-board-zh-badge rev">协作者 / Reviewer</span>
+          <span class="dex-board-zh-bname">Bot B</span><span class="dex-board-zh-bmeta">独立模型、Skills 与私有记忆</span><span class="dex-board-zh-badge rev">协作者</span>
         </div>
         <div class="dex-board-zh-zones c2">
           <div class="dex-board-zh-zone">
-            <div class="dex-board-zh-zhead">Main (审阅者)</div>
+            <div class="dex-board-zh-zhead">可选评审</div>
             <div class="dex-board-zh-stack">
               <div class="dex-board-zh-node pri">
-                task_review<small>收到提审 task_wake 后审阅</small>
+                session_new<small>用普通子会话评审</small>
               </div>
               <div class="dex-board-zh-node">
-                通过 / 打回修改<small>打回时自动唤醒 Bot A Main</small>
+                返回审阅意见<small>由 Owner 在看板验收</small>
               </div>
             </div>
           </div>
@@ -130,7 +130,7 @@
                 由 Bot A 派生<small>使用 Bot B 的模型与技能运行</small>
               </div>
               <div class="dex-board-zh-node">
-                session_result<small>结果直传回 Bot A 的 Main</small>
+                session_result<small>结果返回直接父会话</small>
               </div>
             </div>
           </div>
@@ -141,13 +141,13 @@
       <div class="dex-board-zh-rhead">协同与权限核心不变量</div>
       <div class="dex-board-zh-rgrid">
         <div class="dex-board-zh-chip">
-          <b>task_wake 防抖合并</b>每个 Main 最多 1 条待准入唤醒，仅带任务指针（按需 task_read）
+          <b>task_wake 防抖合并</b>每个任务代次与目标会话最多一条待准入决策
         </div>
         <div class="dex-board-zh-chip">
-          <b>Task ≠ Session</b>Task 仅关联各 Bot 会话，不接管执行，转派只改变后续唤醒目标
+          <b>Task ≠ Session</b>负责会话使用 API 模型或 ACP CLI 执行
         </div>
         <div class="dex-board-zh-chip">
-          <b>子会话最小权限</b>关联 Child 仅能读写该 Task，且不会顺带给其所属 Bot 的 Main 授权
+          <b>子会话最小权限</b>子会话向父会话报告，由负责会话记录证据
         </div>
         <div class="dex-board-zh-chip">
           <b>外部输入信任边界</b>外部事件正文仅保留在人工 Timeline，模型侧不凭外部文本提权

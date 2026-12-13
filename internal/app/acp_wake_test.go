@@ -261,7 +261,7 @@ func TestUserGetsAnAcpReminderWhenTheSessionRunnerIsOffline(t *testing.T) {
 	finishAcpMCP(t, release, d, "monitor:"+monitorID+":1")
 }
 
-func TestUserGetsCoalescedBoardWakeAfterAcpFollowUp(t *testing.T) {
+func TestUserSourceTasksDoNotInterruptBusyACPSession(t *testing.T) {
 	t.Parallel()
 	// Given Main is busy on an ACP turn.
 	dir, project := t.TempDir(), t.TempDir()
@@ -274,7 +274,7 @@ func TestUserGetsCoalescedBoardWakeAfterAcpFollowUp(t *testing.T) {
 	first := d.send(t, id, "Keep Main busy")
 	active := awaitAcpMCP(t, project, "resume")
 
-	// When two Board events arrive, a normal follow-up can pass the pending Board wake.
+	// When two Board events arrive, a normal follow-up does not receive any Task scope.
 	conn := controlWriteDB(t, dir)
 	events := event.New(conn, task.New(conn, nil))
 	for i := range 2 {
@@ -285,22 +285,15 @@ func TestUserGetsCoalescedBoardWakeAfterAcpFollowUp(t *testing.T) {
 		}
 	}
 	follow := d.send(t, id, "Owner follow-up")
-	q := sqlc.New(conn)
-	wake, err := q.GetUnadmittedTaskWake(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
 	finishAcpMCP(t, release, d, first)
 	wire := awaitAcpInputs(t, project, 2)[1]
 	if wire.session != active.SessionID || wire.text != "Owner follow-up" {
 		t.Fatalf("Board wake passed the owner: %+v", wire)
 	}
 	finishAcpMCP(t, release, d, follow)
-	wire = awaitAcpInputs(t, project, 3)[2]
-	if wire.session != active.SessionID || !strings.HasPrefix(wire.text, "Task wake: Read Task details") || !strings.Contains(wire.text, `"taskKey":"T-1"`) || !strings.Contains(wire.text, `"taskKey":"T-2"`) || strings.Contains(wire.text, "external body") {
-		t.Fatalf("unexpected Board wake: %+v", wire)
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake'`); got != 0 {
+		t.Fatalf("Source-created Ready Tasks interrupted an unrelated ACP session: %d", got)
 	}
-	finishAcpMCP(t, release, d, wake.ID)
 }
 
 func TestUserDoesNotReplayAnUnconfirmedAcpWake(t *testing.T) {

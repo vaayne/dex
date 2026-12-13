@@ -45,7 +45,7 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
-	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
+	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Split: s.Split, Workload: s.MyWorkload}
 }
 
 func invalid(format string, args ...any) error {
@@ -77,10 +77,6 @@ func (s *Service) taskOrigin(source sqlc.Submission) tasksvc.Origin {
 		return tasksvc.OriginUser
 	case source.Kind == "task_wake":
 		return tasksvc.OriginTaskWake
-	// Only CreateTurnResult sets result_child_id, and it sets native_answer_id only for a native answer.
-	// A rejected, failed, or interrupted child turn and a session_report stay ordinary results.
-	case source.Producer == session.ProducerSubSession && source.Kind == "session_result" && source.ResultChildID.Valid && source.NativeAnswerID.Valid:
-		return tasksvc.OriginNativeResult
 	case source.Producer == session.ProducerSubSession && (source.Kind == "session_result" || source.Kind == "message" && source.ParentRequestID.Valid):
 		return tasksvc.OriginSessionResult
 	case source.Kind == "wake":
@@ -138,8 +134,11 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if !errors.Is(err, sql.ErrNoRows) {
 		return zero, err
 	}
+	if source.Status != "pending" || source.StopRequested != 0 || source.ChannelRevoked != 0 {
+		return zero, tasksvc.ErrForbidden
+	}
 	ledger := tasksvc.NewLedger(q)
-	result, err := change(q, ledger, tasksvc.BotInConversation(conv), s.taskOrigin(source), s.now().UnixMilli())
+	result, err := change(q, ledger, tasksvc.BotForInput(conv, source), s.taskOrigin(source), s.now().UnixMilli())
 	if err != nil {
 		return zero, err
 	}
@@ -160,12 +159,14 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
 	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
 		task, err := l.CreateTask(ctx, actor, origin, tasksvc.CreateTaskParams{
-			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status,
+			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, tasksvc.ErrForbidden) {
 			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main or a top-level Session; if a reply is running, use Queue instead of Steer", err)
 		}
-		return summary(task), err
+		info := summary(task)
+		info.Goal = strings.TrimSpace(a.Note)
+		return info, err
 	})
 }
 
@@ -199,6 +200,17 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		if err != nil {
 			return TaskInfo{}, err
 		}
+		if a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview {
+			if title != "" || a.Session != "" {
+				return TaskInfo{}, invalid("acceptance is a separate decision")
+			}
+			task, err = l.VerifyAcceptance(ctx, actor, origin, task, a.Status, a.Result, now)
+			if err != nil {
+				return TaskInfo{}, err
+			}
+			return taskInfo(ctx, q, task)
+		}
+
 		if a.Status != "" && a.Status != task.Status {
 			if a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) {
 				return TaskInfo{}, fmt.Errorf("%w: only the Owner can cancel or reopen a Task", tasksvc.ErrForbidden)
@@ -231,27 +243,13 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 	})
 }
 
-func (s *Service) Review(ctx context.Context, c engine.TaskContext, a TaskReviewArgs) (TaskInfo, error) {
-	return mutate(ctx, s, c, "review", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		task, err := readableTask(ctx, q, actor, a.ID)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		task, err = l.Review(ctx, actor, origin, task, a.Decision, a.ReviewSeq, a.Note, now)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		return taskInfo(ctx, q, task)
-	})
-}
-
 // linkObject links one external object to a Task under the link authorization and returns the changed Task.
 func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
 	task, err := readableTask(ctx, q, actor, taskID)
 	if err != nil {
 		return task, err
 	}
-	allowed, err := tasksvc.CanWrite(ctx, q, actor, origin, task, tasksvc.ActionLinkObject)
+	allowed, err := tasksvc.CanLinkPluginObject(ctx, q, actor, origin, task)
 	if err != nil {
 		return task, err
 	}

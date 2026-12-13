@@ -70,10 +70,25 @@ func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) 
 		return sqlc.Session{}, sqlc.Submission{}, err
 	}
 	conv, source, err := toolSource(ctx, q, r)
-	if err == nil && source.Status != "pending" {
+	if err == nil && (source.Status != "pending" || source.StopRequested != 0) {
 		err = fmt.Errorf("%w: the source run is no longer active", errSessionInvalid)
 	}
+	if err == nil {
+		err = checkRunScope(ctx, q, conv, source.ID)
+	}
 	return conv, source, err
+}
+
+// A stopped delivery may still have a pending submission. Use the caller's
+// transaction so Stop cannot race the write that starts more work.
+func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string) error {
+	if !hasDeliveryScope(conv) {
+		return nil
+	}
+	if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); err != nil {
+		return errors.Join(ErrTaskConflict, err)
+	}
+	return nil
 }
 
 // sessionParent returns the caller that owns its direct child sessions. Dreams cannot delegate.

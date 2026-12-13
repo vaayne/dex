@@ -36,27 +36,38 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	if err != nil || conflict {
 		return EventRouteResult{Conflict: conflict}, err
 	}
-	created := false
-	if target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask {
+	if event.ResolveWait {
+		if err := l.q.MarkTaskGateEvent(ctx, sqlc.MarkTaskGateEventParams{ID: event.ID, TrustedBotID: sql.NullString{String: event.BotID, Valid: true}}); err != nil {
+			return EventRouteResult{}, err
+		}
+		if event.BotID != "" {
+			if err := l.q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: event.BotID, Now: now}); err != nil {
+				return EventRouteResult{}, err
+			}
+		}
+	}
+	created := target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask
+	if created {
 		target, err = l.createEventTask(ctx, event, now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}
-		created = target.ID != ""
 	}
 	if target.ID == "" {
 		return EventRouteResult{}, nil
 	}
-	if err := l.recordExternal(ctx, target, event.Content, event.ID, now); err != nil {
+	target, err = l.recordExternal(ctx, target, event.Content, event.ID, now)
+	if err != nil {
 		return EventRouteResult{}, err
 	}
 	result := EventRouteResult{TaskID: target.ID}
 	var alerts int64
-	if IsOpenStatus(target.Status) && event.ResolveWait {
+	if IsOpenStatus(target.Status) && target.Stopped == 0 && event.ResolveWait {
 		for _, object := range event.Objects {
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,
-				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type, OccurredAt: event.OccurredAt, EventRevision: event.Revision,
+				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type,
+				OccurredAt: event.OccurredAt, ReceivedAt: now, EventRevision: event.Revision,
 			})
 			if err != nil {
 				return EventRouteResult{}, err
@@ -66,7 +77,14 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 				alerts += alert
 			}
 		}
+		if result.ResolvedWaits > 0 {
+			target, err = l.verifiedMilestone(ctx, target, now)
+			if err != nil {
+				return EventRouteResult{}, err
+			}
+		}
 	}
+
 	var reason string
 	switch {
 	case created:
@@ -75,7 +93,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		reason = WakeGateUnblocked
 	}
 	if reason != "" {
-		result.Alerted, err = l.queueWake(ctx, target.AssigneeBotID, target, reason, now)
+		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: reason, CauseID: "source:" + event.ID}, now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}
@@ -133,5 +151,6 @@ func (l *Ledger) AttachEvent(ctx context.Context, botID, taskID string, event Ev
 			return err
 		}
 	}
-	return l.recordExternal(ctx, target, event.Content, event.ID, now)
+	_, err = l.recordExternal(ctx, target, event.Content, event.ID, now)
+	return err
 }

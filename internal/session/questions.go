@@ -146,17 +146,14 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return QuestionInfo{}, 0, err
 	}
-	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
+	conv, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}
 	if !Writable(conv.ChannelKey) {
 		return QuestionInfo{}, 0, fmt.Errorf("%w: only writable Web sessions ask the user", ErrQuestionInvalid)
 	}
-	source, err := liveSource(ctx, q, r)
-	if err != nil {
-		return QuestionInfo{}, 0, err
-	}
+
 	if action != nil {
 		if err := action.allowed(ctx, q, r, source.Kind == "message" && s.ownerOrigin(source.Origin)); err != nil {
 			return QuestionInfo{}, 0, err

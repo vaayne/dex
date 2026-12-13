@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -20,17 +21,24 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 		{name: "withdrawn before admission", state: "cancelled", receiptStatus: "unanswered", reason: "withdrawn"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Given a Task that Main delegates to a child.
+			// Given a Task that its delivery Session delegates to a child.
 			ctx := t.Context()
 			r := startNative(t, "echo")
-			parent, source := taskParent(t, r)
-			task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Prepare draft"})
+			task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Prepare draft", Status: tasksvc.StatusInProgress})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: source.SourceRequestID, TaskID: task.ID}); err != nil {
+			parent := task.ResponsibleSessionID.Int64
+			ref, err := r.service.execution(ctx, parent, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+			if err != nil {
 				t.Fatal(err)
 			}
+			start, err := r.q.GetUnadmittedTaskWake(ctx, parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := engine.TaskContext{BotID: "bot", ConversationID: ref.ID, SourceRequestID: start.ID, Key: "bot/spawn-task-worker"}
+
 			args := NewArgs{Title: "Draft", Message: "Prepare draft"}
 			if tc.reason == "model_error" {
 				// The faux mixed model rejects the non-JSON message.
@@ -89,7 +97,8 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				t.Fatalf("session_new replay: %+v, %v", replay, err)
 			}
 
-			// A later parent turn in the same child cannot replace the first turn's outcome.
+			// A follow-up binds another exact turn and projects the latest execution.
+			last := sub
 			if sub.Status == "done" {
 				followUp := source
 				followUp.Key = "bot/send-2"
@@ -99,22 +108,27 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				if err := r.service.CancelSession(ctx, "bot", childID); err != nil {
 					t.Fatal(err)
 				}
-				if later := receipt(t, r, turnID(followUp.Key)); later.Reason.String != "stopped" {
+				last = receipt(t, r, turnID(followUp.Key))
+				if later := last; later.Reason.String != "stopped" {
 					t.Fatalf("later receipt = %+v, want stopped", later)
 				}
 			}
 
-			// Then the execution keeps its first turn link and the receipt's end time.
-			if row := getExecution(); row.TurnRequestID != turn || row.State != tc.state || !row.EndedAt.Valid || row.EndedAt != sub.SettledAt {
-				t.Errorf("settled execution: turn=%q state=%q ended=%v, want %q %s %v", row.TurnRequestID, row.State, row.EndedAt, turn, tc.state, sub.SettledAt)
+			// Then the execution reflects the latest bound turn and its end time.
+			state := tc.state
+			if last.ID != sub.ID {
+				state = "cancelled"
+			}
+			if row := getExecution(); row.TurnRequestID != last.ID || row.State != state || !row.EndedAt.Valid || row.EndedAt != last.SettledAt {
+				t.Errorf("settled execution: turn=%q state=%q ended=%v, want %q %s %v", row.TurnRequestID, row.State, row.EndedAt, last.ID, state, last.SettledAt)
 			}
 			if after := countEntries(); after != before {
 				t.Errorf("settlement or replay wrote %d Task ledger entries", after-before)
 			}
 			var results, wakes int
 			err = r.conn.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE kind = 'session_result' AND session_id = ?), count(*) FILTER (WHERE kind = 'task_wake') FROM submissions`, parent).Scan(&results, &wakes)
-			if err != nil || results != tc.results || wakes != 0 {
-				t.Fatalf("parent got %d child results and %d Task wakes, want %d and 0 (query: %v)", results, wakes, tc.results, err)
+			if err != nil || results != tc.results || wakes != 1 {
+				t.Fatalf("parent got %d child results and %d Task wakes, want %d and 1 (start only) (query: %v)", results, wakes, tc.results, err)
 			}
 		})
 	}

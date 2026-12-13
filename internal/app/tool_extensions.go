@@ -46,14 +46,8 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	}
 	switch {
 	case input.Child:
-		// Board roles stay scoped to the linked Task, not the parent Session.
 		edit.Remove = append(edit.Remove, "tasks")
 		edit.Add = append(edit.Add, "child-rules", "child-outbox")
-		if input.ChildHasTask {
-			edit.Add = append(edit.Add, "child-tasks")
-		} else {
-			edit.Remove = append(edit.Remove, "child-tasks")
-		}
 	case dream:
 		edit = engine.ExtensionEdit{
 			Remove: []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-publishing", "artifact-tools", "outbox"},

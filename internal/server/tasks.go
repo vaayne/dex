@@ -33,12 +33,17 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
-		ReviewerKind: stringValue(b.ReviewerKind), ReviewerID: deref(b.ReviewerId),
+		ReviewerKind:       stringValue(b.ReviewerKind),
+		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {
 		return nil, taskError(err)
 	}
-	return api.CreateTask201JSONResponse(taskSummary(tasksvc.Summary{Task: row, Handoff: tasksvc.Attention{}.Handoff(row.Status)})), nil
+	detail, err := h.Tasks.Detail(ctx, row.ID)
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateTask201JSONResponse(taskSummary(detail.Summary)), nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {
@@ -46,10 +51,8 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 	if err != nil {
 		return nil, err
 	}
-	summary := tasksvc.NewSummary(detail.Task, len(detail.Blockers), detail.Sessions)
-	summary.Handoff = detail.Handoff
 	out := api.GetTask200JSONResponse{
-		Task:      taskSummary(summary),
+		Task:      taskSummary(detail.Summary),
 		Entries:   make([]api.TaskEntry, len(detail.Entries)),
 		Sessions:  make([]api.TaskSession, len(detail.Sessions)),
 		Questions: make([]api.TaskQuestion, len(detail.Questions)),
@@ -100,7 +103,8 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	}
 	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
-		ReviewerKind: (*string)(b.ReviewerKind), ReviewerID: b.ReviewerId, Revision: rev,
+		ReviewerKind: (*string)(b.ReviewerKind), Revision: rev,
+		DeliveryAction: stringValue(b.DeliveryAction),
 	})
 	if err != nil {
 		return nil, taskError(err)
@@ -196,15 +200,24 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	t := row.Task
 	out := api.TaskSummary{
 		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
-		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind), ReviewerId: t.ReviewerID,
+		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind),
 		ReviewSeq: t.ReviewSeq, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
-		Blocked: row.BlockerCount > 0, BlockerCount: int64(row.BlockerCount),
+		Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}
-	if row.Handoff != "" {
-		out.Handoff = new(api.TaskHandoff(row.Handoff))
+	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)
+	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
+	out.LastMilestoneAt = nonzero(t.LastMilestoneAt)
+	out.Goal, out.AcceptanceCriteria = new(row.Goal), new(t.AcceptanceCriteria)
+	out.Stopped, out.AttentionReason = new(t.Stopped != 0), new(t.AttentionReason)
+	out.AcceptanceResult = new(t.AcceptanceResult)
+
+	if state := row.State(t); state != "" {
+		out.WorkState = new(api.TaskWorkState(state))
+		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,
+			Processes: row.Processes, Monitors: row.Monitors, External: row.External}
 	}
-	if row.PrimarySession != nil {
-		out.PrimarySession = new(taskSession(*row.PrimarySession))
+	if len(row.Sessions) > 0 && row.Sessions[0].IsPrimary == 1 {
+		out.PrimarySession = new(taskSession(row.Sessions[0]))
 	}
 	return out
 }
@@ -268,7 +281,11 @@ func taskLinks(detail tasksvc.Detail) []api.TaskLink {
 	waits := make(map[key][]api.TaskWait)
 	for _, w := range detail.Waits {
 		k := key{w.Namespace, w.ObjectType, w.ObjectKey}
-		waits[k] = append(waits[k], api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: w.AfterAt, Resolved: w.ResolvedBy.Valid, Closed: new(w.ClosedAt.Valid), Alert: w.Alert == 1})
+		wait := api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: max(0, w.AfterAt), Resolved: w.ResolvedBy.Valid, Closed: new(w.ClosedAt.Valid), Alert: w.Alert == 1}
+		if w.DeadlineAt.Valid {
+			wait.DeadlineAt = new(w.DeadlineAt.Int64)
+		}
+		waits[k] = append(waits[k], wait)
 	}
 	links := make([]api.TaskLink, 0, len(detail.Objects))
 	for _, o := range detail.Objects {

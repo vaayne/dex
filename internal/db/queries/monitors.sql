@@ -3,12 +3,12 @@ INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
     check_command, check_env, check_vault, interval_seconds, max_runs, expires_at,
-    target_execution_id, target_runner_id, target_runner_revision, target_cwd
+    target_execution_id, target_runner_id, target_runner_revision, target_cwd, event_filter
 ) VALUES (
     @id, @operation_key, @bot_id, @session_id, @root_request_id, @source_submission_id,
     @chain_depth, @due_at, @time_zone, @prompt, 'scheduled', @created_at, @updated_at,
     @check_command, @check_env, @check_vault, @interval_seconds, @max_runs, @expires_at,
-    @target_execution_id, @target_runner_id, @target_runner_revision, @target_cwd
+    @target_execution_id, @target_runner_id, @target_runner_revision, @target_cwd, @event_filter
 )
 ON CONFLICT (operation_key) DO NOTHING;
 
@@ -45,12 +45,14 @@ WHERE id = @id AND state = 'scheduled' AND runs = @runs;
 
 -- name: CancelMonitor :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'cancelled', running = 0, updated_at = @updated_at
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'cancelled' END,
+    running = 0, updated_at = @updated_at
 WHERE id = @id AND session_id = @session_id AND state = 'scheduled';
 
 -- name: CancelMonitorsBySession :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'session stopped or cleared', running = 0, updated_at = @updated_at
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'session stopped or cleared' END,
+    running = 0, updated_at = @updated_at
 WHERE session_id = @session_id AND state = 'scheduled';
 
 -- name: CreateMonitorSubmission :execrows
@@ -66,3 +68,21 @@ WHERE m.id = ? AND s.kind = 'wake' AND s.source_key = s.id
   AND (s.status = 'pending' OR (s.status = 'unanswered' AND s.reason = 'aborted'))
   AND (s.id = m.fire_submission_id OR substr(s.id, 1, length(m.id) + 9) = 'monitor:' || m.id || ':')
 ORDER BY s.rowid;
+
+-- name: MatchSourceMonitors :exec
+-- Run in the same writer transaction as either registration or trusted intake.
+-- A match moves the existing schedule forward. Only the dispatcher can wake it.
+UPDATE monitors SET due_at = CAST(@now AS INTEGER)
+WHERE state = 'scheduled' AND event_filter <> '' AND bot_id = @bot_id
+AND due_at = expires_at AND expires_at > CAST(@now AS INTEGER)
+AND EXISTS (
+    SELECT 1 FROM events e
+    WHERE e.trusted_bot_id = monitors.bot_id AND e.trusted_bot_id IS NOT NULL
+    AND e.namespace = (monitors.event_filter ->> 'namespace')
+    AND e.event_type = (monitors.event_filter ->> 'eventType')
+    AND e.revision = (monitors.event_filter ->> 'revision')
+    AND e.occurred_at > 0 AND max(e.occurred_at, e.received_at) <= monitors.expires_at
+    AND EXISTS (SELECT 1 FROM json_each(e.objects) o
+        WHERE (o.value ->> 'type') = (monitors.event_filter ->> 'objectType')
+          AND (o.value ->> 'key') = (monitors.event_filter ->> 'objectKey'))
+);

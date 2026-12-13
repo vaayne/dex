@@ -13,10 +13,10 @@ import (
 const createExternalExecution = `-- name: CreateExternalExecution :one
 INSERT INTO task_external_runs (id, task_id, bot_id, harness, runner_id, host_meta_json,
   workspace_path, git_branch, external_session_id, lease_epoch, lease_expires_at, last_heartbeat_at,
-  started_at, dispatch_id, runner_enrollment, lease_ttl_ms)
+  started_at, dispatch_id, runner_enrollment, lease_ttl_ms, generation)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6,
-  ?7, ?8, ?9, 1, ?10, ?11, ?11, ?12, ?13, ?14)
-RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at
+  ?7, ?8, ?9, 1, ?10, ?11, ?11, ?12, ?13, ?14, ?15)
+RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at, generation
 `
 
 type CreateExternalExecutionParams struct {
@@ -34,6 +34,7 @@ type CreateExternalExecutionParams struct {
 	DispatchID        string        `json:"dispatch_id"`
 	RunnerEnrollment  string        `json:"runner_enrollment"`
 	LeaseTtlMs        int64         `json:"lease_ttl_ms"`
+	Generation        int64         `json:"generation"`
 }
 
 func (q *Queries) CreateExternalExecution(ctx context.Context, arg CreateExternalExecutionParams) (TaskExternalRun, error) {
@@ -52,6 +53,7 @@ func (q *Queries) CreateExternalExecution(ctx context.Context, arg CreateExterna
 		arg.DispatchID,
 		arg.RunnerEnrollment,
 		arg.LeaseTtlMs,
+		arg.Generation,
 	)
 	var i TaskExternalRun
 	err := row.Scan(
@@ -73,6 +75,52 @@ func (q *Queries) CreateExternalExecution(ctx context.Context, arg CreateExterna
 		&i.RunnerEnrollment,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.Generation,
+	)
+	return i, err
+}
+
+const currentExternalLease = `-- name: CurrentExternalLease :one
+SELECT e.id, e.task_id, e.bot_id, e.harness, e.runner_id, e.host_meta_json, e.workspace_path, e.git_branch, e.external_session_id, e.state, e.lease_epoch, e.lease_expires_at, e.lease_ttl_ms, e.last_heartbeat_at, e.dispatch_id, e.runner_enrollment, e.started_at, e.ended_at, e.generation FROM task_external_runs e JOIN tasks t ON t.id = e.task_id AND t.generation = e.generation
+WHERE e.id = ?1 AND e.task_id = ?2 AND e.lease_epoch = ?3 AND e.lease_expires_at > ?4
+AND e.state = 'running' AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled')
+`
+
+type CurrentExternalLeaseParams struct {
+	ID     string        `json:"id"`
+	TaskID string        `json:"task_id"`
+	Epoch  int64         `json:"epoch"`
+	At     sql.NullInt64 `json:"at"`
+}
+
+func (q *Queries) CurrentExternalLease(ctx context.Context, arg CurrentExternalLeaseParams) (TaskExternalRun, error) {
+	row := q.db.QueryRowContext(ctx, currentExternalLease,
+		arg.ID,
+		arg.TaskID,
+		arg.Epoch,
+		arg.At,
+	)
+	var i TaskExternalRun
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.BotID,
+		&i.Harness,
+		&i.RunnerID,
+		&i.HostMetaJson,
+		&i.WorkspacePath,
+		&i.GitBranch,
+		&i.ExternalSessionID,
+		&i.State,
+		&i.LeaseEpoch,
+		&i.LeaseExpiresAt,
+		&i.LeaseTtlMs,
+		&i.LastHeartbeatAt,
+		&i.DispatchID,
+		&i.RunnerEnrollment,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Generation,
 	)
 	return i, err
 }
@@ -81,7 +129,7 @@ const expireExternalExecutions = `-- name: ExpireExternalExecutions :many
 UPDATE task_external_runs SET state = 'stale', ended_at = ?1
 WHERE id IN (SELECT id FROM task_external_runs WHERE state = 'running'
   AND lease_expires_at <= ?1 ORDER BY lease_expires_at, id LIMIT 100)
-RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at
+RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at, generation
 `
 
 func (q *Queries) ExpireExternalExecutions(ctx context.Context, at sql.NullInt64) ([]TaskExternalRun, error) {
@@ -112,6 +160,7 @@ func (q *Queries) ExpireExternalExecutions(ctx context.Context, at sql.NullInt64
 			&i.RunnerEnrollment,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.Generation,
 		); err != nil {
 			return nil, err
 		}
@@ -129,6 +178,10 @@ func (q *Queries) ExpireExternalExecutions(ctx context.Context, at sql.NullInt64
 const extendActiveExternalLeases = `-- name: ExtendActiveExternalLeases :exec
 UPDATE task_external_runs SET lease_expires_at = max(lease_expires_at, ?1)
 WHERE state = 'running' AND lease_expires_at IS NOT NULL
+AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+  AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
+AND EXISTS (SELECT 1 FROM task_execution_tokens tok WHERE tok.execution_id = task_external_runs.id
+  AND tok.task_id = task_external_runs.task_id AND tok.lease_epoch = task_external_runs.lease_epoch AND tok.revoked_at IS NULL)
 `
 
 func (q *Queries) ExtendActiveExternalLeases(ctx context.Context, expiresAt interface{}) error {
@@ -137,7 +190,7 @@ func (q *Queries) ExtendActiveExternalLeases(ctx context.Context, expiresAt inte
 }
 
 const getExternalExecution = `-- name: GetExternalExecution :one
-SELECT id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at FROM task_external_runs WHERE id = ?
+SELECT id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at, generation FROM task_external_runs WHERE id = ?
 `
 
 func (q *Queries) GetExternalExecution(ctx context.Context, id string) (TaskExternalRun, error) {
@@ -162,6 +215,7 @@ func (q *Queries) GetExternalExecution(ctx context.Context, id string) (TaskExte
 		&i.RunnerEnrollment,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.Generation,
 	)
 	return i, err
 }
@@ -275,7 +329,7 @@ func (q *Queries) ListExternalTaskEntries(ctx context.Context, arg ListExternalT
 }
 
 const listTaskExternalRuns = `-- name: ListTaskExternalRuns :many
-SELECT e.id, e.task_id, e.bot_id, e.harness, e.runner_id, e.host_meta_json, e.workspace_path, e.git_branch, e.external_session_id, e.state, e.lease_epoch, e.lease_expires_at, e.lease_ttl_ms, e.last_heartbeat_at, e.dispatch_id, e.runner_enrollment, e.started_at, e.ended_at, t.number AS task_number, coalesce(r.name, '') AS runner_name
+SELECT e.id, e.task_id, e.bot_id, e.harness, e.runner_id, e.host_meta_json, e.workspace_path, e.git_branch, e.external_session_id, e.state, e.lease_epoch, e.lease_expires_at, e.lease_ttl_ms, e.last_heartbeat_at, e.dispatch_id, e.runner_enrollment, e.started_at, e.ended_at, e.generation, t.number AS task_number, coalesce(r.name, '') AS runner_name
 FROM task_external_runs e JOIN tasks t ON t.id = e.task_id
 LEFT JOIN runners r ON r.id = e.runner_id AND r.kind = 'runner'
   AND EXISTS (SELECT 1 FROM runner_pairing p WHERE p.runner_id = r.id
@@ -325,6 +379,7 @@ func (q *Queries) ListTaskExternalRuns(ctx context.Context, arg ListTaskExternal
 			&i.TaskExternalRun.RunnerEnrollment,
 			&i.TaskExternalRun.StartedAt,
 			&i.TaskExternalRun.EndedAt,
+			&i.TaskExternalRun.Generation,
 			&i.TaskNumber,
 			&i.RunnerName,
 		); err != nil {
@@ -345,7 +400,7 @@ const resumeExternalExecution = `-- name: ResumeExternalExecution :one
 UPDATE task_external_runs SET state = 'running', bot_id = ?1, lease_epoch = lease_epoch + 1,
   lease_expires_at = ?2, last_heartbeat_at = ?3, ended_at = NULL,
   dispatch_id = ?4, lease_ttl_ms = ?5
-WHERE id = ?6 AND state IN ('running', 'stale') RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at
+WHERE id = ?6 AND state IN ('running', 'stale') RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at, generation
 `
 
 type ResumeExternalExecutionParams struct {
@@ -386,8 +441,20 @@ func (q *Queries) ResumeExternalExecution(ctx context.Context, arg ResumeExterna
 		&i.RunnerEnrollment,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.Generation,
 	)
 	return i, err
+}
+
+const retireObsoleteExternalLeases = `-- name: RetireObsoleteExternalLeases :exec
+UPDATE task_external_runs SET state = 'stale', ended_at = ?1
+WHERE state = 'running' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+  AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
+`
+
+func (q *Queries) RetireObsoleteExternalLeases(ctx context.Context, at sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, retireObsoleteExternalLeases, at)
+	return err
 }
 
 const revokeTaskTokens = `-- name: RevokeTaskTokens :exec
@@ -413,9 +480,11 @@ UPDATE task_external_runs SET
   lease_ttl_ms = coalesce(CAST(?4 AS INTEGER), lease_ttl_ms),
   git_branch = coalesce(?5, git_branch),
   external_session_id = coalesce(?6, external_session_id)
-WHERE id = ?7 AND task_id = ?8 AND state = 'running'
+WHERE task_external_runs.id = ?7 AND task_external_runs.task_id = ?8 AND state = 'running'
   AND lease_epoch = ?9 AND lease_expires_at > ?2
-RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at
+  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+      AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
+RETURNING id, task_id, bot_id, harness, runner_id, host_meta_json, workspace_path, git_branch, external_session_id, state, lease_epoch, lease_expires_at, lease_ttl_ms, last_heartbeat_at, dispatch_id, runner_enrollment, started_at, ended_at, generation
 `
 
 type WriteExternalExecutionParams struct {
@@ -462,6 +531,7 @@ func (q *Queries) WriteExternalExecution(ctx context.Context, arg WriteExternalE
 		&i.RunnerEnrollment,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.Generation,
 	)
 	return i, err
 }

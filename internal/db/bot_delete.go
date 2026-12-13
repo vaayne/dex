@@ -259,16 +259,6 @@ func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([
 	); err != nil {
 		return nil, err
 	}
-	reviewers, err := collectDeleteRows[string](ctx, tx, `UPDATE tasks SET reviewer_kind = 'owner', reviewer_id = ''
-		WHERE assignee_bot_id <> ?1 AND reviewer_kind = 'bot' AND reviewer_id = ?1 RETURNING id`, id)
-	if err != nil {
-		return nil, err
-	}
-	for _, taskID := range reviewers {
-		if err := recordDeleteTaskChange(ctx, tx, taskID, "assign", fmt.Sprintf("Reviewer moved to Owner because Bot %q (%s) was deleted.", d.Name, id), now); err != nil {
-			return nil, err
-		}
-	}
 	for _, taskID := range affected {
 		if err := recordDeleteTaskChange(ctx, tx, taskID, "note", fmt.Sprintf("Updated Task parent, authorization, or dependencies after deleting Bot %q (%s).", d.Name, id), now); err != nil {
 			return nil, err

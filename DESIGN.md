@@ -44,8 +44,9 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   literal `canvas` or `surface` token aliases in `apps/web`.
 - **Do** keep one primary focal anchor per screen. Reserve `primary` for
   primary actions and human-in-the-loop approvals.
-- **Do** collapse completed tool calls into compact single-line summaries and
-  promote only human-approval steps into bordered focal cards.
+- **Do** show intermediate chat steps as closed, compact summaries from the
+  start. Keep running and failure status visible without showing tool output.
+  Promote only human-approval steps into bordered focal cards.
 - **Don't** nest cards inside cards, add decorative gradients, or introduce
   arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or

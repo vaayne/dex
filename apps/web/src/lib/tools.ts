@@ -78,7 +78,11 @@ export function foldTurns(grouped: Block[], open: ReadonlySet<string> = new Set(
       last.item.kind === "assistant" &&
       !open.has(first.item.id) &&
       middle.length >= 2 &&
-      middle.every((block) => block.kind === "steps" || block.item.kind === "assistant")
+      middle.every((block) =>
+        block.kind === "steps"
+          ? !block.steps.some((step) => step.kind === "tool" && step.status === "running")
+          : block.item.kind === "assistant",
+      )
     ) {
       out.push(first, {
         kind: "fold",
@@ -474,14 +478,6 @@ export function toolCategory(tool: ToolItem) {
   return summaryActions.has(kind) && (kind !== "monitor_create" || tool.name === kind) ? kind : "tool";
 }
 
-export function toolBundleCategory(tool: ToolItem) {
-  const category = toolCategory(tool);
-
-  return category === "edit" || category === "write" || category === "delete" || category === "move"
-    ? "file changes"
-    : category;
-}
-
 function actionLabel(category: string, count: number, active = false) {
   if (category === "report") {
     const verb = active ? "reporting" : "reported";
@@ -498,34 +494,11 @@ function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function bundleTitle(category: string, tools: ToolItem[]) {
-  const active = tools.some((tool) => tool.status === "running");
-
-  if (category === "exploration")
-    return { active, text: `${active ? "Exploring" : "Explored"} ${explorationTargets(tools)}` };
-
-  if (category === "file changes") {
-    const changes = new Map<string, number>();
-
-    for (const tool of tools) {
-      const kind = toolCategory(tool);
-
-      changes.set(kind, (changes.get(kind) ?? 0) + 1);
-    }
-
-    return {
-      active,
-      text: capitalize(Array.from(changes, ([kind, count]) => actionLabel(kind, count, active)).join(", ")),
-    };
-  }
-
-  return { active, text: capitalize(actionLabel(category, tools.length, active)) };
-}
-
-/** Completed runs show fixed action labels and counts, never titles, paths, or arguments. */
-export function stepSummary(steps: Step[]) {
+/** Summaries show action labels and counts, never output, titles, paths, or arguments. */
+export function stepSummary(steps: Step[], thinking = false) {
   const counts = new Map<string, number>();
   const exploration: ToolItem[] = [];
+  const running = new Set<string>();
   let thought = false;
   let failures = 0;
   let failedId: string | undefined;
@@ -546,19 +519,28 @@ export function stepSummary(steps: Step[]) {
       if (category !== "execute") category = "tool";
     }
 
+    if (step.status === "running") running.add(category);
+
     if (category === "exploration") exploration.push(step);
 
     counts.set(category, (counts.get(category) ?? 0) + 1);
   }
 
   const labels = Array.from(counts, ([category, count]) =>
-    category === "exploration" ? `explored ${explorationTargets(exploration)}` : actionLabel(category, count),
+    category === "exploration"
+      ? `${running.has(category) ? "exploring" : "explored"} ${explorationTargets(exploration)}`
+      : actionLabel(category, count, running.has(category)),
   );
 
   const actions = capitalize(labels.join(", "));
-  const text = thought ? (actions ? `Thought · ${actions}` : "Thought") : actions;
+  const thoughtLabel = thinking ? "Thinking" : thought ? "Thought" : "";
+  const text = [thoughtLabel, actions].filter(Boolean).join(" · ");
 
-  return { text: failures ? `${text} · ${failures} failed` : text, failedId };
+  return {
+    text: failures ? `${text} · ${failures} failed` : text,
+    failedId,
+    active: thinking || running.size > 0,
+  };
 }
 
 export const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);

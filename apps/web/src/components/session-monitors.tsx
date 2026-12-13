@@ -193,7 +193,7 @@ function MonitorItem({ item, scope, writable }: { item: Monitor; scope: SessionS
   const now = useNow();
   const active = isActive(item);
   const process = item.type === "process";
-  const canInspect = item.type !== "reminder";
+  const canInspect = process || item.type === "check";
 
   function stopMonitor() {
     stop.mutate({ path: { ...scope, monitorId: item.id } });
@@ -214,6 +214,8 @@ function MonitorItem({ item, scope, writable }: { item: Monitor; scope: SessionS
             </>
           ) : item.type === "check" ? (
             "Check"
+          ) : item.type === "event" ? (
+            "Source event"
           ) : (
             "Reminder"
           )}
@@ -239,8 +241,9 @@ function MonitorItem({ item, scope, writable }: { item: Monitor; scope: SessionS
       )}
       {active && item.dueAt != null && (
         <p className="text-muted-foreground">
-          {item.type === "check" ? "Next check" : "Scheduled for"}: {dateTime(item.dueAt)}
-          {item.expiresAt ? ` · Expires ${dateTime(item.expiresAt)}` : null}
+          {item.type === "check" ? "Next check" : item.type === "event" ? "Deadline" : "Scheduled for"}:{" "}
+          {dateTime(item.dueAt)}
+          {item.type !== "event" && item.expiresAt ? ` · Expires ${dateTime(item.expiresAt)}` : null}
         </p>
       )}
       {item.outcome && item.outcome !== item.state && (

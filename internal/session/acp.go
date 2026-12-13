@@ -203,14 +203,13 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
-		input, err := s.inputForSession(ctx, turn.session, engine.Options{})
-		if err == nil {
-			input.Origin = turn.origin
-			input.Cwd = request.Target.Cwd
-			hooks.Revoke, err = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
-				func() engine.TaskContext { return *source.Load() }, &turn.pin)
-			defer hooks.Revoke()
-		}
+		input := inputForSession(turn.session, engine.Options{})
+		input.Origin = turn.origin
+		input.Cwd = request.Target.Cwd
+		revoke, err := s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
+			func() engine.TaskContext { return *source.Load() }, &turn.pin)
+		hooks.Revoke = revoke
+		defer hooks.Revoke()
 		if err != nil && ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
 		}
@@ -337,7 +336,10 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
-	if request.Target == nil || p.Status != "pending" || p.StopRequested != 0 {
+	if request.Target == nil {
+		return turn, errAcpNotRun
+	}
+	if err := s.checkAdmission(ctx, id); err != nil {
 		return turn, errAcpNotRun
 	}
 	target := *request.Target

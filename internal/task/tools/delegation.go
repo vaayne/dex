@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -17,33 +16,13 @@ func (s *Service) Split(ctx context.Context, c engine.TaskContext, a TaskSplitAr
 			return TaskInfo{}, err
 		}
 		child, err := l.SplitTask(ctx, actor, origin, parent, tasksvc.SplitTaskParams{
-			Title: a.Title, AssigneeBotID: a.AssigneeBotID, Note: a.Note, Status: a.Status, Reviewer: a.Reviewer, DependsOn: a.DependsOn,
+			Title: a.Title, AssigneeBotID: a.AssigneeBotID, Note: a.Note, AcceptanceCriteria: a.AcceptanceCriteria,
+			Status: a.Status, Reviewer: a.Reviewer, DependsOn: a.DependsOn,
 		}, now)
 		if err != nil {
 			return TaskInfo{}, err
 		}
 		return taskInfo(ctx, q, child)
-	})
-}
-
-func (s *Service) Assign(ctx context.Context, c engine.TaskContext, a TaskAssignArgs) (TaskInfo, error) {
-	return mutate(ctx, s, c, "assign", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		task, err := l.AssignTask(ctx, actor, origin, a.ID, a.AssigneeBotID, a.Reviewer, a.Note, now)
-		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, tasksvc.ErrForbidden) {
-			return TaskInfo{}, invalid("cannot assign this Task to the requested Bot")
-		}
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		// A handoff can remove the caller's read access. Return only the outcome of the write.
-		info := summary(task)
-		info.Title, err = tasksvc.ModelTitle(ctx, q, task)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		blockers, err := tasksvc.ComputeBlockers(ctx, q, task)
-		info.Blocked = len(blockers) > 0
-		return info, err
 	})
 }
 
@@ -84,12 +63,8 @@ func (s *Service) MyWorkload(ctx context.Context, c engine.TaskContext, _ struct
 		}
 		item.Blocked = len(blockers) > 0
 		switch {
-		case item.InReview && task.ReviewerKind == tasksvc.ActorBot && task.ReviewerID == conv.BotID:
-			item.PendingAction = "review"
 		case item.InReview:
 			item.PendingAction = "wait_for_review"
-		case task.AssigneeBotID != conv.BotID:
-			item.PendingAction = "wait_for_submission"
 		case item.Blocked:
 			item.PendingAction = "check_blockers"
 		default:

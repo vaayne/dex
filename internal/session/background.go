@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // ConfigureBackground sets the manager that runs the background commands of sessions. Call it
@@ -66,19 +68,26 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		}
 		defaultCwd = project.Cwd
 	}
-	row, err := s.background.Start(ctx, background.StartParams{
+	params := background.StartParams{
 		CallKey: r.Key, BotID: conv.BotID, SessionID: conv.ID, SourceRequestID: r.SourceRequestID,
 		Command: a.Command, Wake: a.Wake, Timeout: time.Duration(a.Timeout) * time.Second, Cwd: a.Cwd,
 		DefaultCwd: defaultCwd, Label: a.Label, RunnerID: a.RunnerID, Env: env,
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
-	})
+	}
+	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
+		_, err := liveSource(ctx, q, r)
+		return err
+	}
+	row, err := s.background.Start(ctx, params)
+
 	if err != nil {
 		return MonitorInfo{}, err
 	}
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
-	if _, err := liveSource(ctx, s.q, r); err != nil {
+	_, err = liveSource(ctx, s.q, r)
+	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)
 		}
@@ -113,4 +122,28 @@ func (s *Service) stopBackground(ctx context.Context, sessions []int64) {
 			slog.Error("stop background commands", "chat", id, "err", err)
 		}
 	}
+}
+
+// FinishTaskProcess replaces raw callbacks for a scoped Process. An active
+// waiter already observes the result and settlement will reconcile its turn.
+func FinishTaskProcess(ctx context.Context, q *sqlc.Queries, row sqlc.BackgroundCommand, waiter bool, output string, now int64) (bool, int64, error) {
+	conv, err := q.GetSession(ctx, row.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, 0, nil
+	}
+	if err != nil || !hasDeliveryScope(conv) {
+		return false, 0, err
+	}
+	if waiter || row.Reason == "stop" {
+		return true, 0, nil
+	}
+	ledger := tasksvc.NewLedger(q)
+	if row.Wake == background.WakeNone {
+		target, err := ledger.ReconcileReceipt(ctx, row.SourceRequestID, now)
+		return true, target, err
+	}
+	target, err := ledger.QueueTerminal(ctx, row.SourceRequestID, tasksvc.WakeItem{
+		Reason: tasksvc.WakeProcessEnded, CauseID: "background:" + row.ID + ":end", Output: fmt.Sprintf("Process %s; exit=%d (known=%t); reason=%s\n%s", row.State, row.ExitStatus.Int64, row.ExitStatus.Valid, row.Reason, output),
+	}, now)
+	return true, target, err
 }

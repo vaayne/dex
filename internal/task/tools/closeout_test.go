@@ -10,10 +10,8 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-// TestUserMainClosesTaskOnNativeChildResult checks the Task closeout on the turn of a native child result.
-// Main's faux model cannot call a tool from a session-result input, so this test uses the real tool service
-// and SQLite. The native result comes from the real writer of child turn results.
-func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
+// A native result in Main carries no authority. Only the delivery Session can submit the result.
+func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
@@ -57,12 +55,12 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// And an in-progress Task with no Reviewer, an in-progress Task with a Bot Reviewer, and a ready Task.
+	// And an in-progress Task with no Reviewer, an in-progress Task with Owner review, and a ready Task.
 	create := func(title, status, reviewer string) string {
 		t.Helper()
 		p := tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: title, Status: status}
 		if reviewer != "" {
-			p.ReviewerKind, p.ReviewerID = tasksvc.ActorBot, reviewer
+			p.ReviewerKind = reviewer
 		}
 		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, p)
 		if err != nil {
@@ -71,7 +69,7 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 		return tasksvc.FormatKey(task.Number)
 	}
 	solo := create("Ship the fix", tasksvc.StatusInProgress, "")
-	reviewed := create("Ship the reviewed fix", tasksvc.StatusInProgress, "reviewer")
+	reviewed := create("Ship the reviewed fix", tasksvc.StatusInProgress, tasksvc.ActorOwner)
 	ready := create("Start later", tasksvc.StatusReady, "")
 	status := func(key string) string {
 		t.Helper()
@@ -118,7 +116,7 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 		{"done from Monitor or Process wake", tasksvc.ErrForbidden, func() error {
 			return update(main("system-wake", "wake-done"), TaskUpdateArgs{ID: solo, Status: "done"})
 		}},
-		{"in_review by reviewer Main", tasksvc.ErrForbidden, func() error {
+		{"unrelated Bot cannot see the Task to submit for review", ErrInvalid, func() error {
 			return update(toolCall("reviewer", 2, "result:reviewer-turn", "reviewer-submit"), TaskUpdateArgs{ID: reviewed, Status: "in_review"})
 		}},
 		{"done by assignee top-level Session", tasksvc.ErrForbidden, func() error {
@@ -130,13 +128,8 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 		{"cancel", tasksvc.ErrForbidden, func() error { return update(native("cancel"), TaskUpdateArgs{ID: solo, Status: "cancelled"}) }},
 		{"rename", tasksvc.ErrForbidden, func() error { return update(native("rename"), TaskUpdateArgs{ID: solo, Title: "Renamed"}) }},
 		{"link session", tasksvc.ErrForbidden, func() error { return update(native("link"), TaskUpdateArgs{ID: solo, Session: "7"}) }},
-		{"done with rename", tasksvc.ErrForbidden, func() error {
+		{"done with rename", ErrInvalid, func() error {
 			return update(native("done-rename"), TaskUpdateArgs{ID: solo, Status: "done", Title: "Renamed"})
-		}},
-		// task_assign reports a refused handoff as an invalid call.
-		{"assign", ErrInvalid, func() error {
-			_, err := s.Assign(ctx, native("assign"), TaskAssignArgs{ID: solo, AssigneeBotID: "other"})
-			return err
 		}},
 		{"split", tasksvc.ErrForbidden, func() error {
 			_, err := s.Split(ctx, native("split"), TaskSplitArgs{ParentID: solo, Title: "Part"})
@@ -154,46 +147,40 @@ func TestUserMainClosesTaskOnNativeChildResult(t *testing.T) {
 	if task, err := tasksvc.Lookup(ctx, q, solo); err != nil || task.AssigneeBotID != "assignee" || task.Title != "Ship the fix" {
 		t.Fatalf("refused calls changed the Task: %+v, %v", task, err)
 	}
-	// And an answerless child result can still post a note and link an object, as before.
-	rejected := main("result:rejected-turn", "rejected-post")
-	if _, err := s.Post(ctx, rejected, TaskPostArgs{ID: solo, Content: "Child was rejected"}); err != nil {
-		t.Errorf("post from answerless child result: %v", err)
-	}
-	rejected.Key += "/link"
-	pull := tasksvc.Link{Namespace: "fixture", Name: "PR", Object: tasksvc.Object{Type: "pull", Key: "9"}}
-	if err := pluginLink(ctx, s, rejected, solo, pull); err != nil {
-		t.Errorf("link from answerless child result: %v", err)
+	if _, err := s.Post(ctx, native("unscoped-post"), TaskPostArgs{ID: solo, Content: "Child result checked"}); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("an unscoped native result must not post: %v", err)
 	}
 
-	// When the assignee Main closes out on the native result turn,
-	// Then a Task with no Reviewer goes to done, and a native result cannot reopen it.
-	if done, err := s.Update(ctx, native("solo-done"), TaskUpdateArgs{ID: solo, Status: "done"}); err != nil || done.Status != "done" {
-		t.Errorf("done from a native result: %+v, %v", done, err)
-	} else if err := update(native("reopen"), TaskUpdateArgs{ID: solo, Status: "in_progress"}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Errorf("reopen from a native result: %v", err)
+	decision := func(key, bot, toolKey string) engine.TaskContext {
+		t.Helper()
+		var chat, execution int64
+		var request string
+		row, err := tasksvc.Lookup(ctx, q, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = conn.QueryRowContext(ctx, `SELECT c.id, s.id FROM sessions c
+		JOIN submissions s ON s.session_id = c.id WHERE c.scope_task_id = ? AND c.is_child = 0 AND s.kind = 'task_wake' AND s.status = 'pending'`, row.ID).Scan(&chat, &request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate native admission; the native execution ID differs from the public Session ID.
+		execution = 100 + chat
+		if _, err := conn.ExecContext(ctx, `UPDATE sessions SET execution_id = ? WHERE id = ?`, execution, chat); err != nil {
+			t.Fatal(err)
+		}
+		return toolCall(bot, execution, request, toolKey)
 	}
-
-	// And a Task with a Reviewer cannot go to done, and it can go to in_review.
-	if err := update(native("reviewed-done"), TaskUpdateArgs{ID: reviewed, Status: "done"}); !errors.Is(err, tasksvc.ErrInvalid) {
-		t.Errorf("done without its Reviewer from a native result: %v, status %s", err, status(reviewed))
+	verify := func(key, target string) {
+		t.Helper()
+		c := decision(key, "assignee", "post-"+key)
+		a := TaskUpdateArgs{ID: key, Status: target, Result: "Acceptance criteria verified"}
+		c.Key += "/current"
+		got, err := s.Update(ctx, c, a)
+		if err != nil || got.Status != target || got.AcceptanceResult != a.Result {
+			t.Fatalf("verified Task: %+v, %v", got, err)
+		}
 	}
-	submitted, err := s.Update(ctx, native("reviewed-submit"), TaskUpdateArgs{ID: reviewed, Status: "in_review"})
-	if err != nil || submitted.Status != "in_review" || submitted.ReviewSeq == 0 {
-		t.Fatalf("submit for review from a native result: %+v, %v", submitted, err)
-	}
-	if err := update(native("reviewed-done-after"), TaskUpdateArgs{ID: reviewed, Status: "done"}); !errors.Is(err, tasksvc.ErrInvalid) {
-		t.Fatalf("done during review from a native result: %v", err)
-	}
-	approve := TaskReviewArgs{ID: reviewed, Decision: "approve", ReviewSeq: submitted.ReviewSeq}
-	if _, err := s.Review(ctx, toolCall("reviewer", 2, "result:reviewer-turn", "reviewer-approve"), approve); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("approval from a native result: %v", err)
-	}
-	if got := status(reviewed); got != "in_review" {
-		t.Fatalf("reviewed Task status = %s, want in_review", got)
-	}
-
-	// And a native result can still post a note, as before.
-	if _, err := s.Post(ctx, native("post"), TaskPostArgs{ID: solo, Content: "Child result checked"}); err != nil {
-		t.Fatalf("post from a native result: %v", err)
-	}
+	verify(solo, tasksvc.StatusDone)
+	verify(reviewed, tasksvc.StatusInReview)
 }

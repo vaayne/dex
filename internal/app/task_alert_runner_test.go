@@ -15,7 +15,7 @@ import (
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
-func TestUserMainRunsAPendingTaskAlertOnceWhenTheRunnerReturns(t *testing.T) {
+func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
@@ -48,27 +48,28 @@ func TestUserMainRunsAPendingTaskAlertOnceWhenTheRunnerReturns(t *testing.T) {
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
 	bot.RunnerID = machine.ID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
-	secret := strings.Repeat("r", 40)
-	source := webhookSource(t, d, api.PluginSourceSettings{Name: "Issues", TaskBotId: "default"}, secret)
-	issue := webhookEvent{Type: "issue.opened", ChangeKey: "issue:17", Objects: []webhookObject{{Type: "issue", Key: "1"}}, Title: "Fix login"}
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Resume after reconnect", "status": "in_progress"}, &task, http.StatusCreated)
+	chat := *task.ResponsibleSessionId
 
-	// When a Source opens a Task while the runner is away, and the controller restarts.
-	deliverWebhook(t, d, source, secret, "issue-1", issue)
-	if got := pendingTaskAlerts(t, dir); len(got) != 1 {
-		t.Fatalf("Main must keep one pending Task alert: %q", got)
+	conn := taskResultDB(t, dir)
+	pending := func() int {
+		return count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND kind = 'task_wake' AND status = 'pending'`, chat)
+	}
+	if got := pending(); got != 1 {
+		t.Fatalf("delivery must keep one pending start decision: %d", got)
 	}
 	// A pending alert can start a cold open. Wait so shutdown cannot interrupt Git init.
-	conn := taskResultDB(t, dir)
-	eventually(t, "Main execution to initialize before restart", func() (bool, any) {
+	eventually(t, "Delivery execution to initialize before restart", func() (bool, any) {
 		var ready bool
 		err := conn.QueryRowContext(t.Context(), `SELECT EXISTS (SELECT 1 FROM sessions
-			WHERE bot_id = 'default' AND channel_key = 'main' AND execution_id IS NOT NULL)`).Scan(&ready)
+			WHERE id = ? AND execution_id IS NOT NULL)`, chat).Scan(&ready)
 		return err == nil && ready, fmt.Sprintf("ready=%t err=%v", ready, err)
 	})
 	d.stop()
 	d = startDex(t, dir, "")
-	if got := pendingTaskAlerts(t, dir); len(got) != 1 {
-		t.Fatalf("a restart must keep the pending Task alert: %q", got)
+	if got := pending(); got != 1 {
+		t.Fatalf("restart must keep the pending decision: %d", got)
 	}
 
 	// And the runner connects.
@@ -93,20 +94,17 @@ func TestUserMainRunsAPendingTaskAlertOnceWhenTheRunnerReturns(t *testing.T) {
 		}
 	}()
 
-	// Then Main settles the saved alert. Open the transcript after settlement so
+	// Then Delivery settles the saved alert. Open the transcript after settlement so
 	// this test does not depend on live events during the cold start.
-	var main sessionListItem
-	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
 	var alertID string
-	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.kind = 'task_wake'`).Scan(&alertID); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.kind = 'task_wake' AND instr(s.content, 'assigned') > 0`).Scan(&alertID); err != nil {
 		t.Fatal(err)
 	}
 	waitResultSubmission(t, conn, alertID, "done")
-	deliverWebhook(t, d, source, secret, "issue-1-again", issue)
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake'`); got != 1 {
-		t.Fatalf("Main has %d Task alerts, want one", got)
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake' AND instr(content, 'assigned') > 0`); got != 1 {
+		t.Fatalf("Delivery has %d Task alerts, want one", got)
 	}
-	w := d.watch(t, main.ID)
+	w := d.watch(t, chat)
 	w.until(t, "the settled transcript snapshot", func(tr *transcript) bool { return tr.snapshots > 0 })
 	answers := 0
 	for _, it := range w.tr.items {
@@ -115,7 +113,7 @@ func TestUserMainRunsAPendingTaskAlertOnceWhenTheRunnerReturns(t *testing.T) {
 		}
 	}
 	if answers != 1 {
-		t.Fatalf("Main answered the Task alert %d times, want one: %+v", answers, w.tr.items)
+		t.Fatalf("Delivery answered the Task alert %d times, want one: %+v", answers, w.tr.items)
 	}
-	t.Logf("artifact: Main items=%+v", w.tr.items)
+	t.Logf("artifact: delivery items=%+v", w.tr.items)
 }

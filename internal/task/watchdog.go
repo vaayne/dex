@@ -7,7 +7,12 @@ import (
 )
 
 func (s *Service) ExtendActiveLeasesOnStartup(ctx context.Context, now time.Time, grace time.Duration) error {
-	return s.q.ExtendActiveExternalLeases(ctx, externalTime(now.Add(grace).UnixMilli()))
+	return s.write(ctx, func(l *Ledger, _ int64) error {
+		if err := l.q.RetireObsoleteExternalLeases(ctx, externalTime(now.UnixMilli())); err != nil {
+			return err
+		}
+		return l.q.ExtendActiveExternalLeases(ctx, externalTime(now.Add(grace).UnixMilli()))
+	})
 }
 
 func (s *Service) ExpireExternalLeases(ctx context.Context, at time.Time) error {

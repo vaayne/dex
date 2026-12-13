@@ -9,21 +9,15 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-type botScope uint8
-
-const (
-	botMain botScope = iota
-	botSession
-	botChild
-)
-
 // Actor is the authenticated identity, separate from the run origin.
 type Actor struct {
 	kind        string
 	botID       string
-	scope       botScope
+	child       bool
 	sessionID   int64
 	executionID string
+	sourceID    string
+	scoped      bool
 }
 
 var (
@@ -32,22 +26,14 @@ var (
 	System = Actor{kind: ActorSystem}
 )
 
-// Bot represents a Bot acting from Main.
-func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID, scope: botMain} }
+// Bot identifies the assignee independently of its default conversation.
+func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
-func SessionBot(botID string, sessionID int64) Actor {
-	return Actor{kind: ActorBot, botID: botID, scope: botChild, sessionID: sessionID}
-}
-
-// BotInConversation identifies a Bot in an authenticated, writable conversation.
-func BotInConversation(conv sqlc.Session) Actor {
-	if conv.IsChild != 0 {
-		return SessionBot(conv.BotID, conv.ID)
-	}
-	if conv.ChannelKey == "main" {
-		return Bot(conv.BotID)
-	}
-	return Actor{kind: ActorBot, botID: conv.BotID, scope: botSession, sessionID: conv.ID}
+// BotForInput preserves the exact source for transaction-local authorization.
+// Main and ordinary conversations have the same Board policy.
+func BotForInput(conv sqlc.Session, src sqlc.Submission) Actor {
+	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
+		child: conv.IsChild != 0, scoped: conv.ScopeGeneration != 0}
 }
 
 func ExternalAgent(executionID string) Actor {
@@ -62,9 +48,6 @@ const (
 	OriginSessionResult Origin = "session_result"
 	OriginWake          Origin = "wake"
 	OriginOther         Origin = "other"
-	// OriginNativeResult is the result of a child turn with a native answer. Only Dex writes it, with
-	// the child in result_child_id. It authorizes what OriginSessionResult does and the Assignee Main's closeout.
-	OriginNativeResult Origin = "native_result"
 )
 
 type Action string
@@ -78,11 +61,11 @@ const (
 	ActionSubmitReview     Action = "submit_review"
 	ActionReview           Action = "review"
 	ActionSplit            Action = "split"
-	ActionAssign           Action = "assign"
-	ActionCreateTopLevel   Action = "create_top_level"
-	ActionOwnerLifecycle   Action = "owner_lifecycle"
-	ActionLinkSession      Action = "link_session"
-	ActionRename           Action = "rename"
+
+	ActionCreateTopLevel Action = "create_top_level"
+	ActionOwnerLifecycle Action = "owner_lifecycle"
+	ActionLinkSession    Action = "link_session"
+	ActionRename         Action = "rename"
 )
 
 func (a Actor) isBot() bool { return a.kind == ActorBot && a.botID != "" }
@@ -91,16 +74,14 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 	return a.isBot() && a.botID == task.AssigneeBotID
 }
 
-func (a Actor) isReviewer(task sqlc.Task) bool {
-	return a.isBot() && task.ReviewerKind == ActorBot && a.botID == task.ReviewerID
-}
-
 func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
 	switch {
-	case a.isBot() && a.scope == botChild && a.sessionID != 0:
-		return q.HasTaskBotExecution(ctx, sqlc.HasTaskBotExecutionParams{
-			TaskID: taskID, BotID: a.botID, SessionID: a.sessionID,
-		})
+	case a.isBot() && a.scoped && !a.child && a.sourceID != "":
+		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: a.sourceID, SessionID: a.sessionID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return t.ID == taskID, err
 	case a.kind == ActorExternalAgent && a.executionID != "":
 		return q.HasTaskExternalExecution(ctx, sqlc.HasTaskExternalExecutionParams{TaskID: taskID, ID: a.executionID})
 	default:
@@ -109,7 +90,7 @@ func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool,
 }
 
 func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) (bool, error) {
-	if actor.kind == ActorOwner || actor.scope != botChild && (actor.isAssignee(task) || actor.isReviewer(task)) {
+	if actor.kind == ActorOwner || !actor.scoped && !actor.child && actor.isAssignee(task) {
 		return true, nil
 	}
 	return actor.bound(ctx, q, task.ID)
@@ -119,57 +100,70 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 // Event routing uses the configured Source rule instead of the general creation path.
 func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task, action Action) (bool, error) {
 	owner := actor.kind == ActorOwner
-	main := actor.isBot() && actor.scope == botMain
-	session := actor.isBot() && actor.scope == botSession
-	assigneeMain := main && actor.isAssignee(task)
 	user := origin == OriginUser
-	interactive := user || origin == OriginTaskWake
-	nativeResult := origin == OriginNativeResult
-	// A top-level Session can rename a Task or link its own child on user turns.
-	assigneeUserSession := session && user && actor.isAssignee(task)
-	switch action {
-	case ActionPost, ActionLinkObject:
-		if action == ActionLinkObject && !main && !session {
-			return owner && user, nil
-		}
-		if owner {
-			return user, nil
-		}
-		if !interactive && origin != OriginSessionResult && !nativeResult {
-			return false, nil
-		}
-		if main || session {
-			return actor.isAssignee(task) || actor.isReviewer(task), nil
-		}
+	if owner {
+		return user && (action != ActionSplit || task.AuthorizedByRootID.Valid), nil
+	}
+	if action == ActionCreateTopLevel {
+		return user && actor.isBot() && !actor.child && !actor.scoped, nil
+	}
+	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
-	case ActionRename, ActionLinkSession:
-		return interactive && (owner || assigneeMain) || assigneeUserSession, nil
-	case ActionDispatchExternal, ActionTransition:
-		return interactive && (owner || assigneeMain), nil
-	case ActionComplete, ActionSubmitReview:
-		// On a native child result, the Assignee's Main can close out the work it delegated.
-		// Lifecycle rules still apply: a Task with a Reviewer must go through review.
-		return interactive && owner || (interactive || nativeResult) && assigneeMain, nil
-	case ActionReview:
-		return owner && user || interactive && main && actor.isReviewer(task), nil
-	case ActionSplit:
-		return interactive && (owner || assigneeMain) && task.AuthorizedByRootID.Valid, nil
-	case ActionAssign:
-		if owner && user || interactive && assigneeMain {
-			return true, nil
-		}
-		if !main || !interactive || !task.ParentTaskID.Valid || !task.AuthorizedByRootID.Valid {
-			return false, nil
-		}
-		parent, err := q.GetRelatedTask(ctx, task.ParentTaskID.String)
-		return actor.isAssignee(parent), err
-	case ActionCreateTopLevel:
-		return user && (owner || main || session), nil
-	case ActionOwnerLifecycle:
-		return owner && user, nil
-	default:
+	}
+	if !actor.isBot() || actor.child {
 		return false, nil
 	}
+	if !actor.scoped {
+		if !user || !actor.isAssignee(task) || task.Stopped != 0 || !IsOpenStatus(task.Status) {
+			return false, nil
+		}
+		unreserved := !task.ResponsibleSessionID.Valid && (task.Status == StatusBacklog || task.Status == StatusReady)
+		if action == ActionPost || action == ActionRename || action == ActionTransition && unreserved {
+			return actor.directUser(ctx, q)
+		}
+		return false, nil
+	}
+	if origin != OriginUser && origin != OriginTaskWake && origin != OriginSessionResult {
+		return false, nil
+	}
+	bound, err := actor.bound(ctx, q, task.ID)
+	if err != nil || !bound {
+		return false, err
+	}
+	switch action {
+	case ActionPost, ActionRename, ActionLinkSession, ActionLinkObject, ActionTransition, ActionComplete, ActionSubmitReview:
+		return true, nil
+	case ActionSplit:
+		return task.AuthorizedByRootID.Valid, nil
+	case ActionDispatchExternal, ActionReview, ActionCreateTopLevel, ActionOwnerLifecycle:
+		return false, nil
+	}
+	return false, nil
+}
+
+// CanLinkPluginObject preserves linking from a selected Source on a direct, live
+// user turn without authorizing general writes to an unstarted Task.
+func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task) (bool, error) {
+	if allowed, err := CanWrite(ctx, q, actor, origin, task, ActionLinkObject); allowed || err != nil {
+		return allowed, err
+	}
+	if origin != OriginUser || actor.child || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
+		task.Generation != 1 || task.ResponsibleSessionID.Valid || (task.Status != StatusReady && task.Status != StatusBacklog) {
+		return false, nil
+	}
+	return actor.directUser(ctx, q)
+}
+
+func (a Actor) directUser(ctx context.Context, q *sqlc.Queries) (bool, error) {
+	if a.sourceID == "" {
+		return false, nil
+	}
+	source, err := q.GetSubmission(ctx, a.sourceID)
+	if err != nil {
+		return false, err
+	}
+	return source.SessionID == a.sessionID && source.Kind == "message" && source.Producer == "user" &&
+		!source.ParentRequestID.Valid && source.Status == "pending" && source.StopRequested == 0 && source.ChannelRevoked == 0, nil
 }
 
 // AuthorizeSessionLink checks both the Task and the parent of the Session to link.
@@ -193,7 +187,7 @@ func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, ori
 	if err != nil {
 		return err
 	}
-	if BotInConversation(parent) != actor {
+	if parent.ID != actor.sessionID || parent.BotID != actor.botID {
 		return notChild
 	}
 	return nil

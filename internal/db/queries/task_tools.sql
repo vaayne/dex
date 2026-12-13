@@ -1,23 +1,17 @@
 -- name: ListBotTasks :many
--- Match CanRead for Bot actors before applying the limit.
+-- Pre-filter by the authorized receipt for scoped callers and by visible relation before the limit.
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (
-  (CAST(@child_session_id AS INTEGER) = 0 AND
-    (t.assignee_bot_id = @bot_id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = @bot_id)))
-  OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = @bot_id
-    AND s.session_id = @child_session_id)
-)
+WHERE (CAST(@scoped_task_id AS TEXT) = '' OR t.id = @scoped_task_id)
+AND t.assignee_bot_id = @bot_id
 AND (CAST(@status_filter AS TEXT) = 'all' OR t.status = @status_filter
   OR (@status_filter = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;
 
 -- name: ListBotWorkload :many
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-CROSS JOIN (SELECT CAST(@bot_id AS TEXT) AS id) AS caller
 WHERE t.status NOT IN ('done', 'cancelled')
-AND (t.assignee_bot_id = caller.id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id))
-ORDER BY (t.status = 'in_review' AND t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id) DESC,
-  t.updated_at DESC, t.number DESC;
+AND t.assignee_bot_id = @bot_id
+ORDER BY t.updated_at DESC, t.number DESC;
 
 -- name: GetTaskByNumber :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
@@ -30,7 +24,8 @@ SELECT EXISTS (SELECT 1 FROM task_entries
 -- name: ListTaskSessions :many
 SELECT c.id AS session_id, s.bot_id AS bot_id, a.name AS bot_name, c.title, s.is_primary, s.started_at AS linked_at, s.state, s.ended_at
 FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = s.bot_id
-WHERE s.task_id = ? ORDER BY s.is_primary DESC, s.started_at, c.id;
+WHERE s.task_id = @task_id AND (NOT CAST(@primary_only AS BOOLEAN) OR s.is_primary = 1)
+ORDER BY s.is_primary DESC, s.started_at, c.id;
 
 -- name: LinkTaskSession :one
 -- Keep the original timestamp and child turn on replay. The first link becomes primary.

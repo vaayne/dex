@@ -98,11 +98,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			return fakeCall("bash", map[string]any{"command": fakeBashCommand(text)}), nil
 		case "tool", "tool-report-fail", "direct", "direct-content":
 			// The fixture parses the user prompt as literal arguments, not natural language.
-			if strings.HasPrefix(text, "Dex Task: ") {
-				if _, body, ok := strings.Cut(text, "\n\n"); ok {
-					text = body
-				}
-			}
+			text = fakeWithoutTask(text)
 			if strings.HasPrefix(text, "[Monitor due: ") || strings.HasPrefix(text, "[Monitor terminal check: ") {
 				_, text, _ = strings.Cut(text, "\n")
 			}
@@ -304,10 +300,20 @@ func trimInputSuffixes(text string, suffixes []string) string {
 	return text
 }
 
+func fakeWithoutTask(text string) string {
+	if strings.HasPrefix(text, "Dex Task: ") {
+		if _, body, ok := strings.Cut(text, "\n\n"); ok {
+			return body
+		}
+	}
+	return text
+}
+
 // fakeRetry is faux/tool for approvals. An answer to a Question repeats the call of the last
 // message that was not an answer. "twice <name> <JSON>" makes the same call twice in one message.
 // The reply joins the results of the turn in call order.
 func fakeRetry(t ai.TranscriptContext, text string, inputSuffixes []string) (ai.AssistantMessage, error) {
+	text = fakeWithoutTask(text)
 	messages := t.Messages()
 	start := len(messages)
 	for i, message := range slices.Backward(messages) {
@@ -318,7 +324,7 @@ func fakeRetry(t ai.TranscriptContext, text string, inputSuffixes []string) (ai.
 	}
 	for i := start - 1; strings.HasPrefix(text, answerTextPrefix) && i >= 0; i-- {
 		if user, ok := messages[i].(ai.UserMessage); ok {
-			if prior := trimInputSuffixes(fakeUserText(user), inputSuffixes); !strings.HasPrefix(prior, answerTextPrefix) {
+			if prior := fakeWithoutTask(trimInputSuffixes(fakeUserText(user), inputSuffixes)); !strings.HasPrefix(prior, answerTextPrefix) {
 				text = prior
 			}
 		}

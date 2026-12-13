@@ -12,27 +12,19 @@ import (
 
 type SplitTaskParams struct {
 	Title, AssigneeBotID, Note, Status, Reviewer string
+	AcceptanceCriteria                           string
 	DependsOn                                    []string
 }
 
-func delegationReviewer(actor Actor, assignee, mode string) (kind, id string, err error) {
+func delegationReviewer(mode string) (string, error) {
 	switch mode {
-	case "":
-		if actor.isBot() && actor.botID != assignee {
-			return ActorBot, actor.botID, nil
-		}
-	case "none":
+	case "", "none":
 	case "owner":
-		return ActorOwner, "", nil
-	case "creator":
-		if !actor.isBot() {
-			return ActorOwner, "", nil
-		}
-		return ActorBot, actor.botID, nil
+		return ActorOwner, nil
 	default:
-		return "", "", ErrInvalid
+		return "", ErrInvalid
 	}
-	return "", "", nil
+	return "", nil
 }
 
 func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, parent sqlc.Task, p SplitTaskParams, now int64) (sqlc.Task, error) {
@@ -43,13 +35,13 @@ func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, pare
 		return sqlc.Task{}, ErrInvalid
 	}
 	assignee := cmp.Or(p.AssigneeBotID, parent.AssigneeBotID)
-	kind, reviewerID, err := delegationReviewer(actor, assignee, p.Reviewer)
+	kind, err := delegationReviewer(p.Reviewer)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
 	child, err := l.createTask(ctx, actor, CreateTaskParams{
 		Title: p.Title, AssigneeBotID: assignee, Note: strings.TrimSpace(p.Note), Status: p.Status,
-		ReviewerKind: kind, ReviewerID: reviewerID,
+		ReviewerKind: kind, AcceptanceCriteria: p.AcceptanceCriteria,
 	}, parent, now)
 	if err != nil {
 		return sqlc.Task{}, err
@@ -71,41 +63,6 @@ func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, pare
 	return child, err
 }
 
-func (l *Ledger) AssignTask(ctx context.Context, actor Actor, origin Origin, key, assignee, reviewer, note string, now int64) (sqlc.Task, error) {
-	task, err := Lookup(ctx, l.q, key)
-	if err != nil {
-		return sqlc.Task{}, err
-	}
-	if err := authorize(ctx, l.q, actor, origin, task, ActionAssign); err != nil {
-		return sqlc.Task{}, err
-	}
-	if !IsOpenStatus(task.Status) || assignee == "" {
-		return sqlc.Task{}, ErrInvalid
-	}
-	if reviewer == "" && assignee == task.AssigneeBotID {
-		return task, nil
-	}
-	kind, id := task.ReviewerKind, task.ReviewerID
-	if reviewer != "" || kind == "" {
-		kind, id, err = delegationReviewer(actor, assignee, reviewer)
-		if err != nil {
-			return sqlc.Task{}, err
-		}
-	}
-	if actor.isBot() && task.ReviewerKind != "" && (kind != task.ReviewerKind || id != task.ReviewerID) {
-		return sqlc.Task{}, fmt.Errorf("%w: only the Owner can replace an existing Reviewer", ErrForbidden)
-	}
-	task, assigned, err := l.changeRoles(ctx, actor, task, sqlc.UpdateTaskRolesParams{
-		ID: task.ID, AssigneeBotID: assignee, ReviewerKind: kind, ReviewerID: id,
-	}, strings.TrimSpace(note), now)
-	if err == nil && assigned {
-		_, err = l.queueWake(ctx, assignee, task, WakeAssigned, now)
-	}
-	return task, err
-}
-
-// changeDependency runs under the writer lock. The reachability read and the
-// insertion must see the same graph, including edges added during a split.
 func (l *Ledger) changeDependency(ctx context.Context, actor Actor, task sqlc.Task, upstreamKey string, add bool, now int64) (sqlc.Task, error) {
 	// Closed Tasks still participate in the dependency graph.
 	upstream, err := relatedTask(ctx, l.q, upstreamKey)
@@ -167,7 +124,11 @@ func (l *Ledger) WakeIfUnblocked(ctx context.Context, task sqlc.Task, now int64)
 		return nil
 	}
 	blockers, err := ComputeBlockers(ctx, l.q, task)
-	if err == nil && len(blockers) == 0 {
+	if err == nil && len(blockers) == 0 && task.Status == StatusInProgress && task.Stopped == 0 && task.ResponsibleSessionID.Valid {
+		task, err = l.verifiedMilestone(ctx, task, now)
+		if err != nil {
+			return err
+		}
 		_, err = l.queueWake(ctx, task.AssigneeBotID, task, WakeGateUnblocked, now)
 	}
 	return err

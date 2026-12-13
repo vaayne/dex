@@ -155,7 +155,7 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
 
   const note = screen.getByRole("textbox", "Task note");
   await note.fill("See the [review notes](https://example.test/review).");
-  await screen.getByRole("button", "Note only", { exact: true }).tap();
+  await screen.getByRole("button", "Add note", { exact: true }).tap();
   await expect(screen.getByRole("link", "review notes", { exact: true })).toBeVisible();
   await expect(screen.getByRole("region", "Sessions", { exact: true })).toHaveCount(0);
 
@@ -180,17 +180,27 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   const prompt = "Confirm the sign-in changes";
   await note.fill(prompt);
   await screen.getByRole("button", `Send to ${assignee.name}`, { exact: true }).tap();
-  const openMain = screen.getByRole("link", "Open Main", { exact: true });
-  await openMain.waitFor();
+  const delivery = screen.getByRole("link", "Open delivery session", { exact: true });
+  const { data: moving } = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
+  const sessionId = moving.task.responsibleSessionId;
+
+  if (!sessionId) throw new Error("Starting the Task must create a delivery Session");
   await expect(browser).toHaveURL(path);
-  await expect(openMain).toHaveAttribute("href", `/b/${assignee.id}`);
-  await openMain.tap();
-  const reply = screen.getByRole("article").filter({ hasText: prompt });
-  await expect(reply).toContainText('echo: Dex Task: "Fix the sign-in flow"');
-  const wake = screen.getByRole("region", "Task wake", { exact: true });
-  await expect(wake.getByRole("link", "Task wake", { exact: true })).toHaveAttribute("href", "/board");
+  await expect(delivery).toHaveAttribute("href", `/b/${assignee.id}/s/${sessionId}`);
+  await delivery.tap();
+  await expect(browser).toHaveURL(`/b/${assignee.id}/s/${sessionId}`);
+  const reply = screen.getByRole("article").filter({ hasText: /echo:.*Dex Task:/s });
+  await expect(reply.filter({ hasText: prompt }).last()).toContainText(prompt);
 
   await app.open(path);
+  // A streamed reply can appear before recovery settles and records a new Task revision.
+
+  const recovery = screen
+    .getByRole("region", "Timeline", { exact: true })
+    .getByText("The recovery check did not establish a next step. Owner review is needed.", { exact: true });
+
+  await expect(recovery).toHaveCount(1);
+  await expect(recovery).toBeVisible();
   await status.tap();
   await screen.getByRole("button", "In Review", { exact: true }).tap();
   await expect(screen.getByRole("region", "In Review", { exact: true })).toBeVisible();
@@ -298,11 +308,9 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
     throwOnError: true,
   });
 
-  const { data: main } = await getMainSession({ client, path: { botId: owner.id }, throwOnError: true });
-
   const { data: task } = await createTask({
     client,
-    body: { title: "Ship a shared Task", assigneeBotId: owner.id },
+    body: { title: "Ship a shared Task", assigneeBotId: owner.id, status: "in_progress" },
     throwOnError: true,
   });
 
@@ -311,10 +319,14 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
   await app.open(`/board/${task.key}`);
   await expect(screen.getByRole("heading", task.title)).toBeVisible();
 
-  async function startChild(title: string, bot?: string) {
+  const delivery = task.responsibleSessionId;
+
+  if (!delivery) throw new Error("Missing the responsible Session");
+
+  async function startChild(title: string, sessionId: number, bot?: string) {
     await sendMessage({
       client,
-      path: { botId: owner.id, sessionId: main.id },
+      path: { botId: owner.id, sessionId },
       body: {
         id: randomUUID(),
         taskId: task.key,
@@ -324,8 +336,8 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
     });
   }
 
-  await startChild("Implement the change");
-  await startChild("Review the change", collaborator.id);
+  await startChild("Implement the change", delivery);
+  await startChild("Review the change", delivery, collaborator.id);
   const sessions = screen.getByRole("region", "Sessions", { exact: true });
   await expect(sessions.getByText(collaborator.name, { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(sessions.getByText("Primary", { exact: true })).toHaveCount(1);
@@ -603,30 +615,47 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
   }
 });
 
-test("shows an unattended in-progress Task on Board and in Task Detail", async ({ app, browser, screen }) => {
+test("shows when recovery needs the Owner and resumes in a fresh delivery Session", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
-  const { data: task } = await createTask({
+  const { data: bot } = await createBot({
     client,
-    body: { title: `Unattended plan ${randomUUID()}`, assigneeBotId: "default", status: "in_progress" },
+    body: { name: "Recovery fixture", provider: "faux", modelId: "echo", runnerId: "local" },
     throwOnError: true,
   });
 
+  const { data: task } = await createTask({
+    client,
+    body: { title: `Verify before release ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  const path = { taskKey: task.key };
+
   try {
     await app.open("/board");
-    const row = screen.getByRole("link", new RegExp(`${task.title}.*Unattended`));
-    await expect(row).toBeVisible();
+    const row = screen.getByRole("link", new RegExp(`${task.title}.*Needs attention`));
+    await expect(row).toBeVisible({ timeout: 15_000 });
     await row.click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
-    await expect(screen.getByText("Unattended", { exact: true })).toBeVisible();
-    await expect(screen.getByRole("button", "Status", { exact: true })).toBeVisible();
+    await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
+    await expect(screen.getByText(/The recovery check did not establish a next step/)).toHaveCount(1);
+
+    await screen.getByRole("button", "Resume delivery", { exact: true }).tap();
+    const delivery = screen.getByRole("link", "Delivery session", { exact: true });
+    await expect(delivery).not.toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
+    const { data: resumed } = await getTask({ client, path, throwOnError: true });
+    const replacement = resumed.task.responsibleSessionId;
+
+    expect(replacement).toBeTruthy();
+    expect(replacement).not.toBe(task.responsibleSessionId);
+    await expect(delivery).toHaveAttribute("href", `/b/${bot.id}/s/${replacement}`);
   } finally {
-    await updateTask({
-      client,
-      path: { taskKey: task.key },
-      body: { status: "cancelled" },
-      throwOnError: true,
-    });
+    await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
   }
 });

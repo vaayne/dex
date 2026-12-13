@@ -12,7 +12,8 @@ import (
 
 const cancelMonitor = `-- name: CancelMonitor :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'cancelled', running = 0, updated_at = ?1
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'cancelled' END,
+    running = 0, updated_at = ?1
 WHERE id = ?2 AND session_id = ?3 AND state = 'scheduled'
 `
 
@@ -32,7 +33,8 @@ func (q *Queries) CancelMonitor(ctx context.Context, arg CancelMonitorParams) (i
 
 const cancelMonitorsBySession = `-- name: CancelMonitorsBySession :execrows
 UPDATE monitors
-SET state = 'cancelled', outcome = 'session stopped or cleared', running = 0, updated_at = ?1
+SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'session stopped or cleared' END,
+    running = 0, updated_at = ?1
 WHERE session_id = ?2 AND state = 'scheduled'
 `
 
@@ -83,12 +85,12 @@ INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
     check_command, check_env, check_vault, interval_seconds, max_runs, expires_at,
-    target_execution_id, target_runner_id, target_runner_revision, target_cwd
+    target_execution_id, target_runner_id, target_runner_revision, target_cwd, event_filter
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6,
     ?7, ?8, ?9, ?10, 'scheduled', ?11, ?12,
     ?13, ?14, ?15, ?16, ?17, ?18,
-    ?19, ?20, ?21, ?22
+    ?19, ?20, ?21, ?22, ?23
 )
 ON CONFLICT (operation_key) DO NOTHING
 `
@@ -116,6 +118,7 @@ type CreateMonitorParams struct {
 	TargetRunnerID       string `json:"target_runner_id"`
 	TargetRunnerRevision int64  `json:"target_runner_revision"`
 	TargetCwd            string `json:"target_cwd"`
+	EventFilter          string `json:"event_filter"`
 }
 
 func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (int64, error) {
@@ -142,6 +145,7 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 		arg.TargetRunnerID,
 		arg.TargetRunnerRevision,
 		arg.TargetCwd,
+		arg.EventFilter,
 	)
 	if err != nil {
 		return 0, err
@@ -215,7 +219,7 @@ func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (i
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault FROM monitors WHERE id = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
@@ -250,12 +254,13 @@ func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
 		&i.Running,
 		&i.CheckEnv,
 		&i.CheckVault,
+		&i.EventFilter,
 	)
 	return i, err
 }
 
 const getMonitorByOperationKey = `-- name: GetMonitorByOperationKey :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault FROM monitors WHERE operation_key = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors WHERE operation_key = ?
 `
 
 func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey string) (Monitor, error) {
@@ -290,12 +295,13 @@ func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey str
 		&i.Running,
 		&i.CheckEnv,
 		&i.CheckVault,
+		&i.EventFilter,
 	)
 	return i, err
 }
 
 const listDueMonitors = `-- name: ListDueMonitors :many
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault FROM monitors
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors
 WHERE state = 'scheduled' AND (running = 1 OR due_at <= ?1 OR (expires_at > 0 AND expires_at <= ?1))
 ORDER BY due_at ASC, rowid ASC
 `
@@ -338,6 +344,7 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 			&i.Running,
 			&i.CheckEnv,
 			&i.CheckVault,
+			&i.EventFilter,
 		); err != nil {
 			return nil, err
 		}
@@ -353,7 +360,7 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 }
 
 const listMonitorsBySession = `-- name: ListMonitorsBySession :many
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault FROM monitors
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors
 WHERE session_id = ?
 ORDER BY CASE WHEN state = 'scheduled' THEN 0 ELSE 1 END,
     CASE WHEN state = 'scheduled' THEN due_at END ASC, updated_at DESC, rowid DESC
@@ -398,6 +405,7 @@ func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([
 			&i.Running,
 			&i.CheckEnv,
 			&i.CheckVault,
+			&i.EventFilter,
 		); err != nil {
 			return nil, err
 		}
@@ -441,4 +449,33 @@ func (q *Queries) ListPendingMonitorEvents(ctx context.Context, id string) ([]st
 		return nil, err
 	}
 	return items, nil
+}
+
+const matchSourceMonitors = `-- name: MatchSourceMonitors :exec
+UPDATE monitors SET due_at = CAST(?1 AS INTEGER)
+WHERE state = 'scheduled' AND event_filter <> '' AND bot_id = ?2
+AND due_at = expires_at AND expires_at > CAST(?1 AS INTEGER)
+AND EXISTS (
+    SELECT 1 FROM events e
+    WHERE e.trusted_bot_id = monitors.bot_id AND e.trusted_bot_id IS NOT NULL
+    AND e.namespace = (monitors.event_filter ->> 'namespace')
+    AND e.event_type = (monitors.event_filter ->> 'eventType')
+    AND e.revision = (monitors.event_filter ->> 'revision')
+    AND e.occurred_at > 0 AND max(e.occurred_at, e.received_at) <= monitors.expires_at
+    AND EXISTS (SELECT 1 FROM json_each(e.objects) o
+        WHERE (o.value ->> 'type') = (monitors.event_filter ->> 'objectType')
+          AND (o.value ->> 'key') = (monitors.event_filter ->> 'objectKey'))
+)
+`
+
+type MatchSourceMonitorsParams struct {
+	Now   int64  `json:"now"`
+	BotID string `json:"bot_id"`
+}
+
+// Run in the same writer transaction as either registration or trusted intake.
+// A match moves the existing schedule forward. Only the dispatcher can wake it.
+func (q *Queries) MatchSourceMonitors(ctx context.Context, arg MatchSourceMonitorsParams) error {
+	_, err := q.db.ExecContext(ctx, matchSourceMonitors, arg.Now, arg.BotID)
+	return err
 }

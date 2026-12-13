@@ -10,6 +10,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/recally-io/dex/internal/vault"
 )
 
 // ToolGateExtension is the name of the built-in extension with the one beforeTool hook.
@@ -30,14 +31,32 @@ type GateCall struct {
 	// Digest is ArgumentsDigest of Arguments.
 	Digest string
 	// Nested is a call from a code mode script.
-	Nested  bool
-	api     callAPI
-	botID   string
-	context func(context.Context) (TaskContext, error)
+	Nested      bool
+	api         callAPI
+	botID       string
+	executionID int64
+	secrets     vault.Snapshot
+	context     func(context.Context) (TaskContext, error)
+}
+
+// ArgumentsContainKnownSecret checks the complete validated values before a policy can see them.
+func (c GateCall) ArgumentsContainKnownSecret() bool {
+	if !c.secrets.HasMask() {
+		return false
+	}
+	data, err := json.Marshal(c.Arguments)
+	if err != nil {
+		return true // Fail closed, without reporting the arguments or marshal error.
+	}
+	text := string(data)
+	return maskJSONOrText(text, c.secrets.Mask) != text
 }
 
 // BotID is the Bot of the call.
 func (c GateCall) BotID() string { return c.botID }
+
+// Ref identifies the execution independently of its input.
+func (c GateCall) Ref() Ref { return Ref{BotID: c.botID, ID: c.executionID} }
 
 // Context names the source input, the run inputs, and the operation key of the call.
 func (c GateCall) Context(ctx context.Context) (TaskContext, error) {
@@ -99,7 +118,7 @@ func (a hookCallAPI) Commit(ctx context.Context, change func(tx durable.Tx) (any
 
 // toolGateExtension holds the one beforeTool hook. Each conversation selects it by default, and no
 // input removes it. It never returns new arguments.
-func toolGateExtension(botID string, gate ToolGate) *Extension {
+func toolGateExtension(botID string, gate ToolGate, secrets vault.Snapshot) *Extension {
 	extension := &Extension{Name: ToolGateExtension}
 	if gate == nil {
 		return extension
@@ -116,7 +135,7 @@ func toolGateExtension(botID string, gate ToolGate) *Extension {
 			}
 			callAPI := hookCallAPI{runtime}
 			reason, err := gate(ctx, GateCall{
-				Tool: call.Name, Arguments: call.Arguments, Digest: digest, Nested: call.Parent != nil, api: callAPI, botID: botID,
+				Tool: call.Name, Arguments: call.Arguments, Digest: digest, Nested: call.Parent != nil, api: callAPI, botID: botID, executionID: int64(callAPI.ConversationId()), secrets: secrets,
 				context: func(ctx context.Context) (TaskContext, error) { return toolCall(ctx, callAPI, botID) },
 			})
 			if err != nil {

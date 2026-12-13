@@ -6,19 +6,14 @@ import type { SessionResultItem } from "../../api/generated/types.gen";
 import { listBotsOptions, listSessionsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../../lib/bot-scope";
 import { sessionBotId } from "../../lib/sessions";
-import {
-  threadState,
-  type ChildThread,
-  type ThreadCall,
-  type ThreadRef,
-  type ThreadState,
-} from "../../lib/threads";
+import { threadState, type ChildThread, type ThreadRef, type ThreadState } from "../../lib/threads";
 import { useLineOverflow } from "../../lib/line-overflow";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../feedback";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Markdown } from "./markdown-view";
+import { FailureDetails } from "./failure-details";
 
 /** The page that shows the thread panel provides this. Without it, a thread opens as a session page. */
 export const ThreadContext = createContext<{
@@ -200,34 +195,11 @@ export function ChildCard({ child }: { child: ChildThread }) {
   );
 }
 
-/** Waiting or failed tool calls have not yet identified a child that can open. */
-export function DispatchLine({ call }: { call: ThreadCall }) {
-  const send = call.kind === "send";
-
-  return (
-    <p className="my-1 flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {send && call.status === "error" ? `Could not send to ${call.title}` : call.title}
-      </span>
-      {call.status === "running" ? (
-        <Badge variant="secondary">
-          <Spinner />
-          {send ? "Sending a message" : "Preparing delegation"}
-        </Badge>
-      ) : call.status === "error" && !send ? (
-        <Badge variant="destructive">not started</Badge>
-      ) : null}
-      {call.error ? (
-        <span className="min-w-0 text-red whitespace-pre-wrap [overflow-wrap:anywhere]">{call.error}</span>
-      ) : null}
-    </p>
-  );
-}
-
 /** A terminal event stays in the timeline. Its session opens from the child card. */
 export function ResultLine({ item }: { item: SessionResultItem }) {
   const done = !item.status || item.status === "done";
+  const failed = item.status === "failed";
+  const diagnostic = failed ? [item.reason, item.text].filter(Boolean).join("\n\n") : "";
   let label = item.status;
 
   if (done) {
@@ -243,9 +215,10 @@ export function ResultLine({ item }: { item: SessionResultItem }) {
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <h3 className="font-normal">
           <span className="font-semibold text-foreground">{item.title}</span> {label}
-          {item.reason ? `: ${item.reason}` : null}
+          {item.reason && !failed ? `: ${item.reason}` : null}
         </h3>
-        {item.text ? <ReportText text={item.text} /> : null}
+        {diagnostic ? <FailureDetails text={diagnostic} /> : null}
+        {!failed && item.text ? <ReportText text={item.text} /> : null}
       </div>
     </header>
   );

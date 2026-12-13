@@ -1,13 +1,18 @@
 -- name: CreateExternalExecution :one
 INSERT INTO task_external_runs (id, task_id, bot_id, harness, runner_id, host_meta_json,
   workspace_path, git_branch, external_session_id, lease_epoch, lease_expires_at, last_heartbeat_at,
-  started_at, dispatch_id, runner_enrollment, lease_ttl_ms)
+  started_at, dispatch_id, runner_enrollment, lease_ttl_ms, generation)
 VALUES (@id, @task_id, @bot_id, @harness, @runner_id, @host_meta_json,
-  @workspace_path, @git_branch, @external_session_id, 1, @lease_expires_at, @at, @at, @dispatch_id, @runner_enrollment, @lease_ttl_ms)
+  @workspace_path, @git_branch, @external_session_id, 1, @lease_expires_at, @at, @at, @dispatch_id, @runner_enrollment, @lease_ttl_ms, @generation)
 RETURNING *;
 
 -- name: GetExternalExecution :one
 SELECT * FROM task_external_runs WHERE id = ?;
+
+-- name: CurrentExternalLease :one
+SELECT e.* FROM task_external_runs e JOIN tasks t ON t.id = e.task_id AND t.generation = e.generation
+WHERE e.id = @id AND e.task_id = @task_id AND e.lease_epoch = @epoch AND e.lease_expires_at > @at
+AND e.state = 'running' AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled');
 
 -- name: GetTaskDispatch :one
 SELECT EXISTS (SELECT 1 FROM task_execution_tokens WHERE dispatch_id = ? AND dispatch_id <> '');
@@ -37,8 +42,10 @@ UPDATE task_external_runs SET
   lease_ttl_ms = coalesce(CAST(sqlc.narg(ttl_ms) AS INTEGER), lease_ttl_ms),
   git_branch = coalesce(sqlc.narg(branch), git_branch),
   external_session_id = coalesce(sqlc.narg(session_id), external_session_id)
-WHERE id = @id AND task_id = @task_id AND state = 'running'
+WHERE task_external_runs.id = @id AND task_external_runs.task_id = @task_id AND state = 'running'
   AND lease_epoch = @epoch AND lease_expires_at > @at
+  AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+      AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
 RETURNING *;
 
 -- name: ListExternalTaskEntries :many
@@ -51,7 +58,16 @@ ORDER BY e.seq LIMIT @page_size;
 
 -- name: ExtendActiveExternalLeases :exec
 UPDATE task_external_runs SET lease_expires_at = max(lease_expires_at, @expires_at)
-WHERE state = 'running' AND lease_expires_at IS NOT NULL;
+WHERE state = 'running' AND lease_expires_at IS NOT NULL
+AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+  AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'))
+AND EXISTS (SELECT 1 FROM task_execution_tokens tok WHERE tok.execution_id = task_external_runs.id
+  AND tok.task_id = task_external_runs.task_id AND tok.lease_epoch = task_external_runs.lease_epoch AND tok.revoked_at IS NULL);
+
+-- name: RetireObsoleteExternalLeases :exec
+UPDATE task_external_runs SET state = 'stale', ended_at = @at
+WHERE state = 'running' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = task_external_runs.task_id
+  AND t.generation = task_external_runs.generation AND t.stopped = 0 AND t.status NOT IN ('done', 'cancelled'));
 
 -- name: ExpireExternalExecutions :many
 UPDATE task_external_runs SET state = 'stale', ended_at = @at

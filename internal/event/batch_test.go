@@ -74,15 +74,16 @@ func TestUserBatchSavesCallerStateForDuplicateDeliveries(t *testing.T) {
 	}
 }
 
-func TestUserBatchAttachesAndCreatesTasksBeforeOneMainWake(t *testing.T) {
+func TestUserBatchCommitsBeforeDeliveringOnlyTheExistingTaskDecision(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	seedBatchBot(t, conn)
-	target, err := tasks.CreateTask(ctx, task.Owner, task.OriginUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task"})
+	target, err := tasks.CreateTask(ctx, task.Owner, task.OriginUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task", Status: task.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
+	*woken = nil
 	attach, create := batchEvent("attach"), batchEvent("create")
 	link := task.Object(attach.Objects[0])
 	if err := tasks.BindObject(ctx, "bot", target.ID, attach.Namespace, link, &task.Wait{
@@ -125,25 +126,25 @@ func TestUserBatchAttachesAndCreatesTasksBeforeOneMainWake(t *testing.T) {
 	assertRowCount(ctx, t, conn, "event_receipts", 0)
 	assertRowCount(ctx, t, conn, "tasks", 1)
 	assertUpdateChannel(ctx, t, sqlc.New(conn), "stable")
-	assertRowCount(ctx, t, conn, "submissions", 0)
+	assertRowCount(ctx, t, conn, "submissions", 1)
 
 	got, err := s.AcceptBatch(ctx, batch, save)
 	if err != nil || len(got) != 2 || got[0].TaskID != target.ID || got[0].ResolvedWaits != 1 || !got[0].Alerted ||
-		got[1].TaskID == "" || got[1].TaskID == target.ID || !got[1].Alerted || got[1].Duplicate {
+		got[1].TaskID == "" || got[1].TaskID == target.ID || got[1].Alerted || got[1].Duplicate {
 		t.Fatalf("batch routing: %+v, %v", got, err)
 	}
 	newTask, err := q.GetTask(ctx, got[1].TaskID)
-	if err != nil || newTask.Title != create.Title || len(*woken) != 1 || len(notified) != 2 {
-		t.Fatalf("committed Task = %+v, Main notifications = %v, Timeline notifications = %v, err = %v", newTask, *woken, notified, err)
+	if err != nil || newTask.Title != create.Title || newTask.Status != task.StatusReady || newTask.ResponsibleSessionID.Valid || len(*woken) != 1 || (*woken)[0] != target.ResponsibleSessionID.Int64 || len(notified) != 2 {
+		t.Fatalf("committed Task = %+v, delivery notifications = %v, Timeline notifications = %v, err = %v", newTask, *woken, notified, err)
 	}
 	wake, err := q.GetUnadmittedTaskWake(ctx, (*woken)[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	var payload task.WakePayload
-	want := []task.WakeItem{{TaskKey: task.FormatKey(target.Number), Reason: task.WakeGateUnblocked}, {TaskKey: task.FormatKey(newTask.Number), Reason: task.WakeAssigned}}
+	want := []task.WakeItem{{TaskKey: task.FormatKey(target.Number), Reason: task.WakeAssigned}, {TaskKey: task.FormatKey(target.Number), Reason: task.WakeGateUnblocked, CauseID: "source:" + got[0].EventID}}
 	if err := json.Unmarshal([]byte(wake.Content), &payload); err != nil || !slices.Equal(payload.Items, want) {
-		t.Fatalf("Main wake = %+v, %v; want %+v", payload, err, want)
+		t.Fatalf("delivery decision = %+v, %v; want %+v", payload, err, want)
 	}
 }
 

@@ -1,0 +1,211 @@
+package task
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/recally-io/dex/internal/db"
+	"github.com/recally-io/dex/internal/db/sqlc"
+)
+
+const checkDelay = 20 * time.Minute
+
+// ScopeSession reserves a Session, even after the Task ends. Historical links are not scope.
+func ScopeSession(ctx context.Context, q *sqlc.Queries, sessionID int64, t sqlc.Task) error {
+	n, err := q.ScopeTaskSession(ctx, sqlc.ScopeTaskSessionParams{
+		SessionID: sessionID, TaskID: sql.NullString{String: t.ID, Valid: true},
+		Generation: t.Generation,
+	})
+	if err == nil && n != 1 {
+		err = ErrConflict
+	}
+	return err
+}
+
+// BindInput associates the new receipt with the Session's current scope in the writer.
+func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
+	n, err := q.BindScopedTaskInput(ctx, id)
+	if err == nil && n != 1 {
+		err = ErrConflict
+	}
+	return err
+}
+
+func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sqlc.Task, error) {
+	return l.startDeliveryFrom(ctx, t, "", now)
+}
+
+func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID string, now int64) (sqlc.Task, error) {
+	if t.Status != StatusInProgress || t.Stopped != 0 || t.ResponsibleSessionID.Valid {
+		return t, nil
+	}
+	conv, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+		BotID: t.AssigneeBotID, ChannelKey: fmt.Sprintf("chat:task:%s:%d", t.ID, t.Generation),
+		Title: t.Title, CreatedAt: now,
+	})
+	if err != nil {
+		return t, err
+	}
+	if t.Generation == 1 && sourceID == "" {
+		sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return t, err
+		}
+	}
+	if t.Generation == 1 && sourceID != "" {
+		prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return t, err
+		}
+		if err == nil {
+			if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
+				return t, err
+			}
+			if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
+				return t, err
+			}
+		}
+	}
+
+	if err := ScopeSession(ctx, l.q, conv.ID, t); err != nil {
+		return t, err
+	}
+	t, err = l.q.SetTaskResponsibility(ctx, sqlc.SetTaskResponsibilityParams{
+		SessionID: sql.NullInt64{Int64: conv.ID, Valid: true}, ID: t.ID,
+		At: now, NextCheckAt: sql.NullInt64{Int64: now + checkDelay.Milliseconds(), Valid: true},
+	})
+	if err != nil {
+		return t, err
+	}
+	_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
+	return t, err
+}
+
+// DecisionContext is bounded control context, not a grant. It excludes Source text and evidence bodies.
+func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string, error) {
+	title, err := ModelTitle(ctx, q, t)
+	if err != nil {
+		return "", err
+	}
+	blockers, err := ComputeBlockers(ctx, q, t)
+	if err != nil {
+		return "", err
+	}
+	for i := range blockers {
+		blockers[i].Question = ""
+	}
+	goal, err := q.GetTaskGoal(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
+	brief := struct {
+		Title, Key, ID, Goal, Criteria, Limits, Result string
+		Revision, ReviewSeq                            int64
+		Blockers                                       []Blocker
+	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
+		"Task-local decisions and evidence only. No implied authorization for external effects.",
+		t.AcceptanceResult, t.Revision, t.ReviewSeq, blockers[:min(len(blockers), 16)]}
+	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {
+		r := []rune(*text)
+		*text = string(r[:min(len(r), 2000)])
+	}
+	data, err := json.Marshal(brief)
+	return string(data), err
+}
+
+// fenceDelivery invalidates the old generation before cancellation can reach
+// a Runner. The dispatcher reconciles only these recorded Session IDs.
+func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, now int64) (sqlc.Task, error) {
+	q := l.q
+	stop := int64(0)
+	if stopped {
+		stop = 1
+	}
+	updated, err := q.FenceTaskScope(ctx, sqlc.FenceTaskScopeParams{ID: t.ID, Stopped: stop})
+	if err != nil {
+		return updated, err
+	}
+	if err := l.clearProgress(ctx, t); err != nil {
+		return updated, err
+	}
+
+	at := sql.NullInt64{Int64: now, Valid: true}
+	if err := q.CloseScopedTaskWaits(ctx, sqlc.CloseScopedTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: at}); err != nil {
+		return updated, err
+	}
+	if err := q.RevokeScopedTaskTokens(ctx, sqlc.RevokeScopedTaskTokensParams{ID: t.ID, At: at}); err != nil {
+		return updated, err
+	}
+	if err := q.StaleScopedExternalRuns(ctx, sqlc.StaleScopedExternalRunsParams{ID: t.ID, At: at}); err != nil {
+		return updated, err
+	}
+	ids, err := q.ListTaskScopeSessions(ctx, sqlc.ListTaskScopeSessionsParams{TaskID: sql.NullString{String: t.ID, Valid: true}, Generation: t.Generation})
+	if err != nil {
+		return updated, err
+	}
+	return updated, l.retireSessions(ctx, ids, now)
+}
+
+func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) error {
+	for _, id := range ids {
+		if err := db.RequestSessionStop(ctx, l.q, id, now); err != nil {
+			return err
+		}
+		l.wakeSessions = append(l.wakeSessions, id)
+	}
+	return nil
+}
+
+func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, now int64) (sqlc.Task, error) {
+	stop := action == "stop"
+	if stop && t.Stopped != 0 {
+		return t, nil
+	}
+	if !IsOpenStatus(t.Status) {
+		return t, ErrConflict
+	}
+	status, note := t.Status, "Task stopped"
+	switch action {
+	case "stop":
+	case "resume":
+		if t.Stopped == 0 && !needsAttention(t) {
+			return t, ErrConflict
+		}
+		status, note = StatusInProgress, "Task resumed"
+	default:
+		return t, ErrInvalid
+	}
+	updated, err := l.fenceDelivery(ctx, t, stop, now)
+	if err != nil {
+		return updated, err
+	}
+	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title, 0,
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: note, CreatedAt: now})
+	if err != nil || stop {
+		return updated, err
+	}
+	return l.startDelivery(ctx, updated, now)
+}
+
+// StopDeliverySession converts foreground Stop only when this Session is the
+// exact current responsible Session. A retired Session cannot stop a replacement.
+func (s *Service) StopDeliverySession(ctx context.Context, botID string, id int64) (handled bool, err error) {
+	err = s.write(ctx, func(l *Ledger, now int64) error {
+		c, err := l.q.GetSession(ctx, id)
+		if err != nil || c.BotID != botID || c.IsChild != 0 || c.ScopeGeneration == 0 || !c.ScopeTaskID.Valid {
+			return err
+		}
+		t, err := l.q.GetTask(ctx, c.ScopeTaskID.String)
+		if err != nil || t.ResponsibleSessionID.Int64 != id || t.Generation != c.ScopeGeneration || !IsOpenStatus(t.Status) {
+			return err
+		}
+		handled = true
+		_, err = l.deliveryAction(ctx, t, "stop", now)
+		return err
+	})
+	return handled, err
+}

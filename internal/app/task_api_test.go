@@ -88,51 +88,33 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 	}
 }
 
-func TestUserReassignsBlockedTaskAndAnswersInOriginalMain(t *testing.T) {
+func TestUserReassignmentDoesNotTransferAQuestionOrOldSession(t *testing.T) {
 	t.Parallel()
-	// Given an open question on the current Assignee's Main.
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "tool")
 	coder := d.createCoder(t)
-	var main sessionListItem
-	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
-	const tasks = "/api/tasks"
 	var task api.TaskSummary
-	d.must(t, http.MethodPost, tasks, map[string]string{"title": "Choose a fix", "assigneeBotId": "default"}, &task, http.StatusCreated)
-	path := fmt.Sprintf("/api/bots/default/sessions/%d/messages", main.ID)
-	d.must(t, http.MethodPost, path, map[string]string{"id": uuid.NewV7().String(), "text": askJSON, "taskId": task.Id}, nil, http.StatusAccepted)
-	question := d.awaitQuestion(t, main.ID, "open")
-	d.awaitIdle(t, main.ID)
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Choose a fix", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+	old := *task.ResponsibleSessionId
+	d.send(t, old, askJSON)
+	question := d.awaitQuestion(t, old, "open")
+	d.awaitIdle(t, old)
 
-	// When the Owner changes the Assignee, the new Main gets one assigned wake.
-	taskPath := tasks + "/" + task.Key
-	d.must(t, http.MethodPatch, taskPath, map[string]string{"assigneeBotId": coder.ID}, &task)
-	var newMain sessionListItem
-	d.must(t, http.MethodGet, "/api/bots/"+coder.ID+"/sessions/main", nil, &newMain)
-	w := d.watchPath(t, fmt.Sprintf("/api/bots/%s/sessions/%d/events", coder.ID, newMain.ID))
-	w.until(t, "assigned wake on the new Main", func(tr *transcript) bool {
-		return slices.ContainsFunc(tr.items, func(it item) bool { return it.Kind == "task_wake" && it.Title == "Task wake" })
-	})
-	var list api.TaskList
-	d.must(t, http.MethodGet, tasks+"?blocked=true&botId="+coder.ID, nil, &list)
-	if len(list.Tasks) != 1 || list.Tasks[0].Id != task.Id || list.Tasks[0].BlockerCount != 1 {
-		t.Fatalf("the open question must still block the reassigned Task: %+v", list.Tasks)
+	path := "/api/tasks/" + task.Key
+	d.must(t, http.MethodPatch, path, map[string]string{"assigneeBotId": coder.ID}, &task)
+	if task.ResponsibleSessionId == nil || *task.ResponsibleSessionId == old {
+		t.Fatalf("reassignment reused delivery: %+v", task)
 	}
 	var detail api.TaskDetail
-	d.must(t, http.MethodGet, taskPath, nil, &detail)
-	if len(detail.Blockers) != 1 || detail.Blockers[0].QueuePosition == nil || *detail.Blockers[0].QueuePosition != 1 ||
-		len(detail.Questions) != 1 || detail.Questions[0].SessionId != main.ID ||
-		!slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool { return e.Kind == "assign" }) {
-		t.Fatalf("missing original question or assignment entry: %+v", detail)
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Questions) != 0 || !slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool { return e.Kind == "assign" }) {
+		t.Fatalf("old question transferred or assignment was not recorded: %+v", detail)
 	}
-
-	// Then the question is still answerable in its original Main.
-	d.setModel(t, "echo")
-	d.answer(t, main.ID, question.ID, "Investigate only", http.StatusAccepted)
-	d.must(t, http.MethodGet, taskPath, nil, &detail)
-	if detail.Task.Blocked || len(detail.Questions) != 0 ||
-		!slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool { return e.Kind == "note" && e.Content == "Investigate only" }) {
-		t.Fatalf("the answer did not clear the blocker and update the Task: %+v", detail)
+	resp := d.request(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", old), taskJSON(t, map[string]string{
+		"id": uuid.NewV7().String(), "text": "Yes", "answersQuestionId": question.ID,
+	}), map[string]string{"Content-Type": "application/json"})
+	if resp.StatusCode == http.StatusAccepted {
+		t.Fatal("the retired Session admitted an answer as new work")
 	}
 }
 

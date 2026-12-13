@@ -94,7 +94,7 @@ func (s *Service) issueExternal(ctx context.Context, actor Actor, origin Origin,
 		if err := authorize(ctx, l.q, actor, origin, task, ActionDispatchExternal); err != nil {
 			return err
 		}
-		if !IsOpenStatus(task.Status) {
+		if !IsOpenStatus(task.Status) || task.Stopped != 0 || id != "" && e.Generation != task.Generation {
 			return ErrConflict
 		}
 		if key != "" && id != "" {
@@ -139,7 +139,7 @@ func (s *Service) issueExternal(ctx context.Context, actor Actor, origin Origin,
 			e, err = l.q.CreateExternalExecution(ctx, sqlc.CreateExternalExecutionParams{
 				ID: uuid.NewV7().String(), TaskID: task.ID, BotID: task.AssigneeBotID, Harness: p.Harness, RunnerID: runnerID,
 				HostMetaJson: string(meta), WorkspacePath: p.WorkspacePath, GitBranch: p.GitBranch, ExternalSessionID: p.ExternalSessionID,
-				LeaseExpiresAt: externalTime(now + ttl), At: externalTime(now), DispatchID: p.DispatchID, RunnerEnrollment: enrollment, LeaseTtlMs: ttl,
+				LeaseExpiresAt: externalTime(now + ttl), At: externalTime(now), DispatchID: p.DispatchID, RunnerEnrollment: enrollment, LeaseTtlMs: ttl, Generation: task.Generation,
 			})
 			if err != nil {
 				return err
@@ -229,12 +229,8 @@ func (s *Service) ExternalReadTask(ctx context.Context, bearer string, after, li
 	if err != nil {
 		return ExternalTaskPage{}, err
 	}
-	e, err := q.GetExternalExecution(ctx, token.ExecutionID)
-	if err != nil {
+	if err := requireCurrentExternalLease(ctx, q, token, time.Now().UnixMilli()); err != nil {
 		return ExternalTaskPage{}, err
-	}
-	if e.TaskID != token.TaskID || e.LeaseEpoch != token.LeaseEpoch || e.State != "running" || e.LeaseExpiresAt.Int64 <= time.Now().UnixMilli() {
-		return ExternalTaskPage{}, ErrClaimLost
 	}
 	task, err := Lookup(ctx, q, token.TaskID)
 	if err != nil {
@@ -307,11 +303,24 @@ func (s *Service) ExternalFinish(ctx context.Context, bearer, outcome, summary s
 	})
 }
 
+func requireCurrentExternalLease(ctx context.Context, q *sqlc.Queries, token sqlc.TaskExecutionToken, now int64) error {
+	_, err := q.CurrentExternalLease(ctx, sqlc.CurrentExternalLeaseParams{
+		ID: token.ExecutionID, TaskID: token.TaskID, Epoch: token.LeaseEpoch, At: externalTime(now),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrClaimLost
+	}
+	return err
+}
+
 func (s *Service) writeExternal(ctx context.Context, bearer string, p sqlc.WriteExternalExecutionParams, record func(*Ledger, sqlc.Task, sqlc.TaskExternalRun, int64) error) (sqlc.TaskExternalRun, error) {
 	var e sqlc.TaskExternalRun
 	err := s.write(ctx, func(l *Ledger, now int64) error {
 		token, err := taskToken(ctx, l.q, bearer)
 		if err != nil {
+			return err
+		}
+		if err := requireCurrentExternalLease(ctx, l.q, token, now); err != nil {
 			return err
 		}
 		p.ID, p.TaskID, p.Epoch, p.At = token.ExecutionID, token.TaskID, token.LeaseEpoch, externalTime(now)
@@ -347,7 +356,8 @@ func (l *Ledger) recordExternalExecution(ctx context.Context, actor Actor, t sql
 	if summary != "" {
 		content += ": " + summary
 	}
-	if _, err := l.record(ctx, actor, t, sqlc.InsertTaskEntryParams{Kind: KindExecution, MetaJson: string(meta), Content: content, CreatedAt: now}); err != nil {
+	entry, err := l.record(ctx, actor, t, sqlc.InsertTaskEntryParams{Kind: KindExecution, MetaJson: string(meta), Content: content, CreatedAt: now})
+	if err != nil {
 		return err
 	}
 	reason := ""
@@ -357,8 +367,13 @@ func (l *Ledger) recordExternalExecution(ctx context.Context, actor Actor, t sql
 	case "stale":
 		reason = WakeExecutionStale
 	}
-	if reason != "" {
-		_, err = l.queueWake(ctx, t.AssigneeBotID, t, reason, now)
+	if e.State == "completed" {
+		reason = WakeExecutionCompleted
+	}
+	if reason != "" && e.Generation == t.Generation {
+		_, err = l.queueDecision(ctx, t.AssigneeBotID, t, WakeItem{
+			Reason: reason, CauseID: fmt.Sprintf("external:%d", entry.ID),
+		}, now)
 	}
 	return err
 }

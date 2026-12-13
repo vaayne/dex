@@ -17,6 +17,7 @@ type Ledger struct {
 	q            *sqlc.Queries
 	entryIDs     []int64
 	wakeSessions []int64
+	noticePeers  []string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -37,7 +38,7 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 	entry.ActorBotID = actor.botID
 	entry.ActorExecutionID = actor.executionID
 	switch actor.kind {
-	case ActorBot, ActorExternalAgent:
+	case ActorBot, ActorExternalAgent, ActorSystem:
 		entry.Trust = TrustAgent
 	case ActorExternal:
 		entry.Trust = TrustExternal
@@ -61,20 +62,17 @@ func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry 
 }
 
 type CreateTaskParams struct {
-	AssigneeBotID string
-	Title         string
-	Note          string
-	Status        string
-	ReviewerKind  string
-	ReviewerID    string
+	AssigneeBotID      string
+	Title              string
+	AcceptanceCriteria string
+	Note               string
+	Status             string
+	ReviewerKind       string
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, origin Origin, p CreateTaskParams, now int64) (sqlc.Task, error) {
 	if err := authorize(ctx, l.q, actor, origin, sqlc.Task{}, ActionCreateTopLevel); err != nil {
 		return sqlc.Task{}, err
-	}
-	if p.ReviewerKind == "" && p.ReviewerID == "" && actor.isBot() && actor.botID != p.AssigneeBotID {
-		p.ReviewerKind, p.ReviewerID = ActorBot, actor.botID
 	}
 	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
 }
@@ -96,8 +94,8 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}
-	if err := checkTaskReviewer(ctx, l.q, p.ReviewerKind, p.ReviewerID); err != nil {
-		return sqlc.Task{}, err
+	if !validReviewer(p.ReviewerKind) {
+		return sqlc.Task{}, ErrInvalid
 	}
 	id := uuid.NewV7().String()
 	root := sql.NullString{String: id, Valid: true}
@@ -107,7 +105,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: id, BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
 		CreatorKind: actor.kind, CreatorID: actor.botID, AuthorizedByRootID: root,
-		ReviewerKind: p.ReviewerKind, ReviewerID: p.ReviewerID,
+		ReviewerKind: p.ReviewerKind,
 		ParentTaskID: sql.NullString{String: parent.ID, Valid: parent.ID != ""},
 	})
 	if err != nil {
@@ -115,14 +113,34 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	entry := sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), CreatedAt: now}
 	if p.Note != "" {
-		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, "{}"
+		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, `{"brief":true}`
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
-	return updated, err
+	if err != nil {
+		return updated, err
+	}
+	criteria := p.AcceptanceCriteria
+	if criteria != "" {
+		criteria, err = Content(criteria)
+		if err != nil {
+			return updated, err
+		}
+	}
+	updated, err = l.q.SetTaskBrief(ctx, sqlc.SetTaskBriefParams{
+		ID: task.ID, AcceptanceCriteria: criteria, At: now,
+	})
+	if err != nil {
+		return updated, err
+	}
+	// The creation receipt is written only after this call returns.
+	if parent.ID == "" && actor.sourceID != "" {
+		return l.startDeliveryFrom(ctx, updated, actor.sourceID, now)
+	}
+	return l.startDelivery(ctx, updated, now)
 }
 
-func validReviewer(kind, id string) bool {
-	return (kind == "" || kind == ActorOwner) && id == "" || kind == ActorBot && id != ""
+func validReviewer(kind string) bool {
+	return kind == "" || kind == ActorOwner
 }
 
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {
@@ -176,6 +194,9 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 	}
 	updated, _, err := l.append(ctx, actor, task, status, task.Title, reviewSeq,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
+	if err == nil && (status == StatusDone || status == StatusInReview) {
+		err = l.clearProgress(ctx, task)
+	}
 	if err == nil {
 		err = l.notifyDependents(ctx, task, updated, now)
 	}
@@ -200,7 +221,7 @@ func (l *Ledger) RecordAssociation(ctx context.Context, actor Actor, task sqlc.T
 	return err
 }
 
-// RecordOwnerMessage retains the exact text of a Main submission in the timeline.
+// RecordOwnerMessage retains the exact text of an Owner submission in the timeline.
 func (l *Ledger) RecordOwnerMessage(ctx context.Context, task sqlc.Task, content string, now int64) error {
 	if content == "" {
 		return l.RecordAssociation(ctx, Owner, task, "Input linked to Task", now)
@@ -209,11 +230,12 @@ func (l *Ledger) RecordOwnerMessage(ctx context.Context, task sqlc.Task, content
 	return err
 }
 
-func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, eventID string, now int64) error {
-	_, err := l.record(ctx, Source, task, sqlc.InsertTaskEntryParams{
+func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, eventID string, now int64) (sqlc.Task, error) {
+	entry := sqlc.InsertTaskEntryParams{
 		Kind: KindExternal, Content: content, CreatedAt: now, EventID: sql.NullString{String: eventID, Valid: true},
-	})
-	return err
+	}
+	updated, _, err := l.append(ctx, Source, task, task.Status, task.Title, task.ReviewSeq, entry)
+	return updated, err
 }
 
 // LinkSession links an authorized Session and, if requested, makes it primary.
@@ -227,7 +249,7 @@ func (l *Ledger) LinkSession(ctx context.Context, actor Actor, task sqlc.Task, s
 	if err != nil {
 		return err
 	}
-	// A Task can link to a child after its first turn has already settled.
+	// A scoped follow-up replaces the linked Session’s live execution projection.
 	if err := l.q.ProjectTaskChildSession(ctx, sessionID); err != nil {
 		return err
 	}

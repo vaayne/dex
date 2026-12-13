@@ -15,6 +15,7 @@ import (
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 const (
@@ -38,7 +39,9 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 		IntervalSeconds: int(row.IntervalSeconds),
 		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt, Outcome: row.Outcome,
 	}
-	if row.CheckCommand != "" {
+	if row.EventFilter != "" {
+		info.Type = "event"
+	} else if row.CheckCommand != "" {
 		info.Type = "check"
 	}
 	if row.State != "scheduled" {
@@ -153,6 +156,10 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if source.SessionID != conv.ID || source.Reason.String == "stopped" || source.Reason.String == "withdrawn" {
 		return MonitorInfo{}, errMonitorTarget
 	}
+	if err := checkRunScope(ctx, q, conv, source.ID); err != nil {
+		return MonitorInfo{}, err
+	}
+
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, q, source)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -232,7 +239,7 @@ func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id 
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	return s.StopMonitor(ctx, conv.BotID, conv.ID, id)
+	return s.stopMonitor(ctx, conv.BotID, conv.ID, id, &r)
 }
 
 // ListMonitors returns active and recent Monitors of a session.
@@ -254,10 +261,9 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 	}
 	active := make([]MonitorInfo, 0, len(rows)+len(commands))
 	var unknown, ended []MonitorInfo
-	for _, row := range commands {
-		m := processInfo(row)
+	collect := func(m MonitorInfo) {
 		switch m.State {
-		case "starting", "running":
+		case "starting", "running", "scheduled":
 			active = append(active, m)
 		case "unknown":
 			unknown = append(unknown, m)
@@ -265,13 +271,19 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 			ended = append(ended, m)
 		}
 	}
+	for _, row := range commands {
+		collect(processInfo(row))
+	}
 	for _, row := range rows {
-		m := monitorInfo(row)
-		if m.State == "scheduled" {
-			active = append(active, m)
-		} else {
-			ended = append(ended, m)
-		}
+		collect(monitorInfo(row))
+	}
+	events, err := s.q.ListEventMonitors(ctx, sql.NullInt64{Int64: sessionID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UnixMilli()
+	for _, row := range events {
+		collect(eventMonitorInfo(row.TaskWait, row.ResolvedAt, now))
 	}
 	slices.SortStableFunc(ended, func(a, b MonitorInfo) int { return cmp.Compare(b.completionTime(), a.completionTime()) })
 	return append(append(active, unknown...), ended[:min(3, len(ended))]...), nil
@@ -314,6 +326,13 @@ func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID in
 
 // StopMonitor dispatches an authorized Session's opaque Monitor ID to its owner.
 func (s *Service) StopMonitor(ctx context.Context, botID string, sessionID int64, id string) (MonitorInfo, error) {
+	return s.stopMonitor(ctx, botID, sessionID, id, nil)
+}
+
+func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64, id string, caller *engine.TaskContext) (MonitorInfo, error) {
+	if key, ok := strings.CutPrefix(id, "event-"); ok {
+		return s.stopEventMonitor(ctx, botID, sessionID, key, caller)
+	}
 	if key, ok := strings.CutPrefix(id, "schedule-"); ok {
 		return s.cancelMonitor(ctx, botID, sessionID, key)
 	}
@@ -457,6 +476,15 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || c.Cwd != row.TargetCwd || id != row.TargetRunnerID || rev != row.TargetRunnerRevision) {
 		return c, errMonitorTarget
 	}
+	if hasDeliveryScope(c) {
+		t, err := q.TaskForScopedReceipt(ctx, row.SourceSubmissionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return c, errMonitorTarget
+		}
+		if err != nil || t.ID != c.ScopeTaskID.String || t.Generation != c.ScopeGeneration {
+			return c, errors.Join(errMonitorTarget, err)
+		}
+	}
 	return c, nil
 }
 
@@ -477,8 +505,39 @@ func checkMonitorCapacity(ctx context.Context, q *sqlc.Queries, sessionID int64)
 
 // Follow command receipts to the first non-command source. Schedule rows already record depth.
 func (s *Service) monitorChain(ctx context.Context, q *sqlc.Queries, source sqlc.Submission) (string, int64, error) {
+	return s.monitorChainFrom(ctx, q, source, 0)
+}
+
+func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source sqlc.Submission, hop int64) (string, int64, error) {
+	if hop > maxMonitorChainDepth {
+		return "", 0, errMonitorTarget
+	}
+	if source.Kind == "task_wake" {
+		var payload tasksvc.WakePayload
+		if err := json.Unmarshal([]byte(source.Content), &payload); err != nil {
+			return "", 0, err
+		}
+		root, depth := source.ID, int64(1)
+		for _, item := range payload.Items {
+			if item.CauseID == "" {
+				continue
+			}
+			candidate, d, err := s.taskCause(ctx, q, source, item, hop)
+			if err != nil {
+				return "", 0, err
+			}
+			if d >= depth {
+				root, depth = candidate, d
+			}
+		}
+		if depth+hop > maxMonitorChainDepth {
+			return "", 0, errMonitorTarget
+		}
+		return root, depth, nil
+	}
+
 	var depth int64
-	for depth <= maxMonitorChainDepth {
+	for depth+hop <= maxMonitorChainDepth {
 		if source.Kind == "message" && s.ownerOrigin(source.Origin) {
 			return source.ID, depth, nil
 		}
@@ -502,7 +561,7 @@ func (s *Service) monitorChain(ctx context.Context, q *sqlc.Queries, source sqlc
 			prior, err := monitorForEvent(ctx, q, source.ID)
 			if err == nil && prior.SessionID == source.SessionID {
 				depth += prior.ChainDepth + 1
-				if depth <= maxMonitorChainDepth {
+				if depth+hop <= maxMonitorChainDepth {
 					return prior.RootRequestID, depth, nil
 				}
 				break
@@ -512,7 +571,7 @@ func (s *Service) monitorChain(ctx context.Context, q *sqlc.Queries, source sqlc
 			}
 		}
 		depth++
-		if depth <= maxMonitorChainDepth {
+		if depth+hop <= maxMonitorChainDepth {
 			return source.ID, depth, nil
 		}
 	}

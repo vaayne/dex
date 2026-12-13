@@ -33,12 +33,14 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	unrelated = storedTask(t, q, unrelated.ID)
 	actorAt := func(id int64) tasksvc.Actor {
 		t.Helper()
-		conv, err := q.GetSession(t.Context(), id)
+		conv, err := q.GetSession(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tasksvc.BotInConversation(conv)
+		return tasksvc.BotForInput(conv, sqlc.Submission{})
 	}
+
+	delivery := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
 
 	// Each permission string lists all allowed actions for that actor and origin.
 	actions := []struct {
@@ -66,37 +68,36 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"session-result", tasksvc.OriginSessionResult},
 		{"wake", tasksvc.OriginWake},
 		{"other", tasksvc.OriginOther},
-		{"native-result", tasksvc.OriginNativeResult},
 	}
 	for _, row := range []struct {
 		name                      string
 		actor                     tasksvc.Actor
 		read                      bool
 		user, wake, result, other string
-		native                    string
 	}{
-		{"owner", tasksvc.Owner, true, "ptfknsrdcl", "tfknsd", "", "", ""},
-		{"assignee-main", actorAt(1), true, "ptfknsdc", "ptfknsd", "p", "", "pfs"},
-		{"reviewer-main", tasksvc.Bot("reviewer"), true, "prc", "pr", "p", "", "p"},
-		{"unrelated-main", actorAt(2), false, "c", "", "", "", ""},
-		{"linked-main", actorAt(7), false, "c", "", "", "", ""},
-		{"assignee-session", actorAt(6), true, "pknc", "p", "p", "", "p"},
-		{"linked-bot-session", actorAt(8), false, "c", "", "", "", ""},
-		{"unlinked-assignee-child", actorAt(3), false, "", "", "", "", ""},
-		{"linked-session", actorAt(4), true, "p", "p", "p", "", "p"},
-		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", "", ""},
-		{"unrelated-bot-linked-session-id", tasksvc.SessionBot("other", 4), false, "", "", "", "", ""},
-		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "p", "p", "", "p"},
-		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", "", ""},
-		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", "", ""},
-		{"source", tasksvc.Source, false, "", "", "", "", ""},
-		{"system", tasksvc.System, false, "", "", "", "", ""},
+		{"owner", tasksvc.Owner, true, "ptfknsrdcl", "", "", ""},
+		{"responsible-session", delivery, true, "ptfknsd", "ptfknsd", "ptfknsd", ""},
+		{"assignee-main", actorAt(1), true, "c", "", "", ""},
+		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", ""},
+		{"unrelated-main", actorAt(2), false, "c", "", "", ""},
+		{"linked-main", actorAt(7), false, "c", "", "", ""},
+		{"assignee-session", actorAt(6), true, "c", "", "", ""},
+		{"linked-bot-session", actorAt(8), false, "c", "", "", ""},
+		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
+		{"historical-link", actorAt(4), false, "", "", "", ""},
+		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
+		{"unrelated-bot-linked-session-id", tasksvc.BotForInput(sqlc.Session{BotID: "other", ID: 4, IsChild: 1}, sqlc.Submission{}), false, "", "", "", ""},
+		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
+		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
+		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
+		{"source", tasksvc.Source, false, "", "", "", ""},
+		{"system", tasksvc.System, false, "", "", "", ""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			if read, err := tasksvc.CanRead(ctx, q, row.actor, task); err != nil || read != row.read {
 				t.Errorf("CanRead = %v, %v; want %v, nil", read, err, row.read)
 			}
-			permissions := []string{row.user, row.wake, row.result, "", row.other, row.native}
+			permissions := []string{row.user, row.wake, row.result, "", row.other}
 			for i, origin := range origins {
 				for _, action := range actions {
 					target := task
@@ -113,7 +114,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	}
 
 	for name, actor := range map[string]tasksvc.Actor{
-		"linked-session": tasksvc.SessionBot("linked", 4),
+		"linked-session": actorAt(4),
 		"external-run":   tasksvc.ExternalAgent("external-run"),
 	} {
 		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
@@ -133,8 +134,9 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
-	task := createBoardTestTask(t, svc, "Session links", "ready", "")
-	assignee := tasksvc.Bot("assignee")
+	task := createBoardTestTask(t, svc, "Session links", "in_progress", "")
+	boardExec(t, conn, `UPDATE sessions SET parent_id = ? WHERE id IN (3, 4)`, task.ResponsibleSessionID.Int64)
+	assignee := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
 
 	for _, step := range []struct {
 		name    string
@@ -152,7 +154,7 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 		{"Owner promotes direct child", tasksvc.Owner, 3, true, nil},
 		{"promote direct child from another Bot", assignee, 4, true, nil},
 	} {
-		err := commitLedger(t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
+		err := commitLedger(t.Context(), t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
 			current, err := q.GetTask(ctx, task.ID)
 			if err != nil {
 				return err
@@ -166,7 +168,7 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 			t.Fatalf("%s: got %v, want %v", step.name, err, step.want)
 		}
 	}
-	links, err := q.ListTaskSessions(ctx, task.ID)
+	links, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID})
 	if err != nil || len(links) != 3 || links[0].SessionID != 4 || links[0].IsPrimary != 1 {
 		t.Fatalf("links = %+v, %v; want direct child 4 primary of three links", links, err)
 	}
@@ -202,18 +204,18 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 		t.Fatalf("Task numbers = %d, %d; initial entry IDs = %d, %d; want increasing global numbers and IDs", first.Number, second.Number, firstEntry.ID, secondEntry.ID)
 	}
 	if first.NextEntrySeq != 2 || second.NextEntrySeq != 2 || firstEntry.Kind != "note" ||
-		firstEntry.Content != "Task brief" || firstEntry.MetaJson != "{}" || firstEntry.ActorKind != "owner" || firstEntry.Trust != "owner" {
+		firstEntry.Content != "Task brief" || firstEntry.MetaJson != `{"brief":true}` || firstEntry.ActorKind != "owner" || firstEntry.Trust != "owner" {
 		t.Fatalf("initial ledger: Tasks %+v, %+v; entries %+v, %+v", first, second, firstEntry, secondEntry)
 	}
 
-	note, err := svc.PostEntry(ctx, tasksvc.Bot("assignee"), tasksvc.OriginTaskWake, first.ID, tasksvc.PostEntryParams{
+	note, err := svc.PostEntry(ctx, tasksvc.Owner, tasksvc.OriginUser, first.ID, tasksvc.PostEntryParams{
 		Kind: "note", Tag: "decision", Content: "Use the existing interface",
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if note.Seq != 2 || note.ID <= secondEntry.ID || note.Tag != "decision" || note.Content != "Use the existing interface" ||
-		note.ActorKind != "bot" || note.ActorBotID != "assignee" || note.Trust != "agent" || taskEntry(t, q, first.ID, 2) != note {
+		note.ActorKind != "owner" || note.Trust != "owner" || taskEntry(t, q, first.ID, 2) != note {
 		t.Fatalf("posted note: %+v", note)
 	}
 	afterNote := storedTask(t, q, first.ID)
@@ -279,8 +281,8 @@ func TestUserTaskBoardReservesCancelAndReopenForOwner(t *testing.T) {
 	ctx := t.Context()
 	assignee := tasksvc.Bot("assignee")
 	task := createBoardTestTask(t, svc, "Lifecycle control", "backlog", "")
-	ready, err := transitionTaskWithLedger(t, conn, svc, task.ID, assignee, tasksvc.OriginTaskWake, "ready")
-	if err != nil || ready.Status != "ready" {
+	ready, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusReady)})
+	if err != nil || ready.Task.Status != "ready" {
 		t.Fatalf("move backlog Task to ready: %+v, %v", ready, err)
 	}
 
@@ -289,7 +291,7 @@ func TestUserTaskBoardReservesCancelAndReopenForOwner(t *testing.T) {
 			t.Errorf("assignee set status to %q", status)
 		}
 	}
-	assertBoardUnchanged(t, q, ready)
+	assertBoardUnchanged(t, q, ready.Task)
 	cancelled, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)})
 	if err != nil || cancelled.Task.Status != "cancelled" || storedTask(t, q, task.ID) != cancelled.Task {
 		t.Fatalf("Owner cancelled Task: %+v, %v", cancelled, err)
@@ -308,12 +310,11 @@ func TestUserTaskBoardReservesCancelAndReopenForOwner(t *testing.T) {
 func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
-	assignee, reviewer := tasksvc.Bot("assignee"), tasksvc.Bot("reviewer")
 	task := createBoardTestTask(t, svc, "Review work", "in_progress", "reviewer")
 
 	submit := func(before sqlc.Task) sqlc.Task {
 		t.Helper()
-		after, err := transitionTaskWithLedger(t, conn, svc, before.ID, assignee, tasksvc.OriginTaskWake, "in_review")
+		after, err := transitionTaskWithLedger(t, conn, svc, before.ID, tasksvc.Owner, tasksvc.OriginUser, "in_review")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -325,26 +326,32 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 		return after
 	}
 	first := submit(task)
-	if _, err := svc.Review(ctx, assignee, tasksvc.OriginUser, task.ID, "approve", first.ReviewSeq, ""); err == nil {
+	if _, err := svc.Review(ctx, tasksvc.Bot("assignee"), tasksvc.OriginUser, task.ID, "approve", first.ReviewSeq, ""); err == nil {
 		t.Fatal("the assignee approved their own work without being the reviewer")
 	}
 	assertBoardUnchanged(t, q, first)
 
 	const feedback = "Include the failure case"
-	changes, err := svc.Review(ctx, reviewer, tasksvc.OriginTaskWake, task.ID, "request_changes", first.ReviewSeq, feedback)
+	changes, err := svc.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, task.ID, "request_changes", first.ReviewSeq, feedback)
 	if err != nil {
 		t.Fatal(err)
 	}
 	entry := taskEntry(t, q, task.ID, first.NextEntrySeq)
 	if changes.Task.Status != "in_progress" || changes.Task.Revision != first.Revision+1 || changes.Task.NextEntrySeq != entry.Seq+1 ||
-		entry.Kind != "review" || entry.Content != feedback || entry.ActorBotID != "reviewer" || storedTask(t, q, task.ID) != changes.Task {
+		entry.Kind != "review" || entry.Content != feedback || entry.ActorKind != tasksvc.ActorOwner || storedTask(t, q, task.ID) != changes.Task {
 		t.Fatalf("change request entry %+v; projection %+v", entry, changes)
+	}
+	if !changes.Task.ResponsibleSessionID.Valid || changes.Task.ResponsibleSessionID == task.ResponsibleSessionID {
+		t.Fatalf("requesting changes did not give the assignee fresh delivery: %+v", changes.Task)
+	}
+	if _, err := svc.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, task.ID, "request_changes", first.ReviewSeq, "Replay"); !errors.Is(err, tasksvc.ErrConflict) {
+		t.Fatalf("a settled review was decided again: %v", err)
 	}
 	latest := submit(changes.Task)
 	if latest.ReviewSeq <= first.ReviewSeq {
 		t.Fatalf("resubmission review seq = %d; want greater than %d", latest.ReviewSeq, first.ReviewSeq)
 	}
-	artifact, err := svc.PostEntry(ctx, assignee, tasksvc.OriginTaskWake, task.ID, tasksvc.PostEntryParams{
+	artifact, err := svc.PostEntry(ctx, tasksvc.Owner, tasksvc.OriginUser, task.ID, tasksvc.PostEntryParams{
 		Kind: "artifact", Content: "Test report",
 	}, nil)
 	if err != nil || artifact.Kind != "artifact" || artifact.Seq != latest.NextEntrySeq {
@@ -354,40 +361,40 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 	if withArtifact.ReviewSeq != latest.ReviewSeq || withArtifact.Status != "in_review" || withArtifact.Revision != latest.Revision+1 {
 		t.Fatalf("artifact changed review binding: before %+v; after %+v", latest, withArtifact)
 	}
-	if _, err := svc.Review(ctx, reviewer, tasksvc.OriginTaskWake, task.ID, "approve", first.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
+	if _, err := svc.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, task.ID, "approve", first.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
 		t.Fatalf("approval of old submission: got %v; want ErrConflict", err)
 	}
 	assertBoardUnchanged(t, q, withArtifact)
 
-	done, err := svc.Review(ctx, reviewer, tasksvc.OriginTaskWake, task.ID, "approve", latest.ReviewSeq, "")
+	done, err := svc.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, task.ID, "approve", latest.ReviewSeq, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	approval := taskEntry(t, q, task.ID, withArtifact.NextEntrySeq)
 	if done.Task.Status != "done" || done.Task.Revision != withArtifact.Revision+1 || done.Task.NextEntrySeq != approval.Seq+1 ||
-		approval.Kind != "review" || approval.ActorBotID != "reviewer" || storedTask(t, q, task.ID) != done.Task {
+		approval.Kind != "review" || approval.ActorKind != tasksvc.ActorOwner || storedTask(t, q, task.ID) != done.Task {
 		t.Fatalf("approval entry %+v; projection %+v", approval, done)
 	}
 }
 
-func TestUserTaskBoardDerivesBlockersAndMainQueuePosition(t *testing.T) {
+func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 	task := createBoardTestTask(t, svc, "Blocked Task", "in_progress", "")
 	other := createBoardTestTask(t, svc, "Other Task", "ready", "")
 	boardExec(t, conn, `INSERT INTO events (id, namespace, event_type, objects, revision, content, source_url,
 		occurred_at, received_at, task_id, disposition) VALUES ('merged', 'github', 'merged', '[]', 'r1', '', '', 2, 2, ?, 'attached')`, task.ID)
-	boardExec(t, conn, `INSERT INTO task_waits (id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by)
-		VALUES (10, ?, 'github', 'pull', '10', 'merged', 'r1', 1, NULL),
-		       (11, ?, 'github', 'pull', '11', 'merged', 'r1', 1, 'merged'),
-		       (12, ?, 'github', 'pull', '12', 'merged', 'r1', 1, NULL)`, task.ID, task.ID, other.ID)
+	boardExec(t, conn, `INSERT INTO task_waits (id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, generation)
+		VALUES (10, ?, 'github', 'pull', '10', 'merged', 'r1', 1, NULL, 1),
+		       (11, ?, 'github', 'pull', '11', 'merged', 'r1', 1, 'merged', 1),
+		       (12, ?, 'github', 'pull', '12', 'merged', 'r1', 1, NULL, 1)`, task.ID, task.ID, other.ID)
 
 	seedQuestion := func(id, taskID, botID, status, submissionStatus string, sessionID, queued int64) {
 		t.Helper()
 		boardExec(t, conn, `INSERT INTO submissions (id, session_id, kind, content, status, created_at)
 			VALUES (?, ?, 'session_result', '', ?, 1)`, id, sessionID, submissionStatus)
 		if taskID != "" {
-			boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id) VALUES (?, ?)`, id, taskID)
+			boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES (?, ?, 1)`, id, taskID)
 		}
 		boardExec(t, conn, `INSERT INTO questions (id, bot_id, session_id, source_submission_id, tool_operation_key,
 			text, options_json, status, queued, created_at) VALUES (?, ?, ?, ?, ?, 'Proceed?', '[]', ?, ?, 1)`,
@@ -434,8 +441,8 @@ func TestUserTaskBoardDerivesBlockersAndMainQueuePosition(t *testing.T) {
 	assertBlockers(10, map[string]int64{"second-in-queue": 3, "child-question": 0})
 
 	closed, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)})
-	if err != nil || closed.BlockerCount != 0 {
-		t.Fatalf("closed Task blockers = %d, err = %v; want 0, nil", closed.BlockerCount, err)
+	if err != nil || len(closed.Blockers) != 0 {
+		t.Fatalf("closed Task blockers = %d, err = %v; want 0, nil", len(closed.Blockers), err)
 	}
 	reopened, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)})
 	if err != nil {
@@ -444,10 +451,23 @@ func TestUserTaskBoardDerivesBlockersAndMainQueuePosition(t *testing.T) {
 	task = reopened.Task
 	boardExec(t, conn, `UPDATE task_waits SET resolved_by = 'merged' WHERE id = 10`)
 	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id = 'first-in-queue'`)
-	assertBlockers(0, map[string]int64{"second-in-queue": 2, "child-question": 0})
+	assertBlockers(0, nil)
 	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id IN ('second-in-queue', 'child-question')`)
 	assertBlockers(0, nil)
 	assertBoardUnchanged(t, q, task)
+}
+
+func scopedActor(ctx context.Context, t *testing.T, q *sqlc.Queries, id int64) tasksvc.Actor {
+	t.Helper()
+	conv, err := q.GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := q.GetUnadmittedTaskWake(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tasksvc.BotForInput(conv, input)
 }
 
 func openBoardTest(t *testing.T) (*sql.DB, *sqlc.Queries, *tasksvc.Service) {
@@ -471,7 +491,7 @@ func openBoardTest(t *testing.T) (*sql.DB, *sqlc.Queries, *tasksvc.Service) {
 func transitionTaskWithLedger(t *testing.T, conn *sql.DB, svc *tasksvc.Service, id string, actor tasksvc.Actor, origin tasksvc.Origin, status string) (sqlc.Task, error) {
 	t.Helper()
 	var updated sqlc.Task
-	err := commitLedger(t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
+	err := commitLedger(t.Context(), t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
 		var err error
 		updated, err = ledger.TransitionStatus(t.Context(), actor, origin, storedTask(t, q, id), status, time.Now().UnixMilli())
 		return err
@@ -479,9 +499,9 @@ func transitionTaskWithLedger(t *testing.T, conn *sql.DB, svc *tasksvc.Service, 
 	return updated, err
 }
 
-func commitLedger(t *testing.T, conn *sql.DB, svc *tasksvc.Service, change func(*sqlc.Queries, *tasksvc.Ledger) error) error {
+func commitLedger(ctx context.Context, t *testing.T, conn *sql.DB, svc *tasksvc.Service, change func(*sqlc.Queries, *tasksvc.Ledger) error) error {
 	t.Helper()
-	tx, err := conn.BeginTx(t.Context(), nil)
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +529,7 @@ func createBoardTestTask(t *testing.T, svc *tasksvc.Service, title, status, revi
 	t.Helper()
 	params := tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: title, Status: status, Note: "Task brief"}
 	if reviewerID != "" {
-		params.ReviewerKind, params.ReviewerID = "bot", reviewerID
+		params.ReviewerKind = tasksvc.ActorOwner
 	}
 	task, err := svc.CreateTask(t.Context(), tasksvc.Owner, tasksvc.OriginUser, params)
 	if err != nil {
@@ -543,5 +563,39 @@ func assertBoardUnchanged(t *testing.T, q *sqlc.Queries, want sqlc.Task) {
 	}
 	if entry, err := q.GetTaskEntry(t.Context(), sqlc.GetTaskEntryParams{TaskID: want.ID, Seq: want.NextEntrySeq}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("next ledger sequence %d should be unused: got %+v, %v", want.NextEntrySeq, entry, err)
+	}
+}
+
+func TestUserOwnerReviewKeepsVerifiedResultUntilAssigneeChanges(t *testing.T) {
+	t.Parallel()
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	initial := createBoardTestTask(t, svc, "Keep verified result", tasksvc.StatusInProgress, "owner")
+	delivery := scopedActor(ctx, t, q, initial.ResponsibleSessionID.Int64)
+	if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
+		row, err := q.GetTask(ctx, initial.ID)
+		if err != nil {
+			return err
+		}
+		_, err = l.VerifyAcceptance(ctx, delivery, tasksvc.OriginTaskWake, row, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	review := storedTask(t, q, initial.ID)
+	if review.Status != tasksvc.StatusInReview || review.AcceptanceResult != "Verified" {
+		t.Fatalf("delivery did not submit its result: %+v", review)
+	}
+
+	// When the assignee changes, delivery restarts and the old review cannot approve an empty result.
+	if _, err := svc.UpdateTask(ctx, initial.ID, tasksvc.UpdateParams{AssigneeBotID: new("linked")}); err != nil {
+		t.Fatal(err)
+	}
+	row := storedTask(t, q, initial.ID)
+	if row.Status != tasksvc.StatusInProgress || row.AcceptanceResult != "" || row.ReviewSeq != 0 || !row.ResponsibleSessionID.Valid {
+		t.Fatalf("invalid review did not return to delivery: %+v", row)
+	}
+	if _, err := svc.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, initial.ID, "approve", review.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
+		t.Fatalf("the Owner approved a review that no longer exists: %v", err)
 	}
 }

@@ -106,7 +106,7 @@ func TestUserKeepsTaskSessionsAndExternalTokensAcrossUpgrade(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// A later result cannot settle the link while its first message is pending.
+	// After the delivery-scope migration, an unscoped historical link is not projected as live work.
 	q := sqlc.New(conn)
 	const sessionOutcome = `SELECT json_array(turn_request_id, state, ended_at) FROM task_sessions WHERE id = 'session:first'`
 	if err := q.ProjectTaskChildSession(ctx, 2); err != nil {
@@ -119,7 +119,7 @@ func TestUserKeepsTaskSessionsAndExternalTokensAcrossUpgrade(t *testing.T) {
 	if err := q.ProjectTaskChildSession(ctx, 2); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, sessionOutcome, `["first","completed",70]`)
+	assertTaskBoardRows(t, conn, sessionOutcome, `["first","running",null]`)
 
 	// Tokens can no longer refer to a Session. Deleting an external run removes its tokens.
 	_, err = conn.ExecContext(ctx, `INSERT INTO task_execution_tokens (token_hash, task_id, execution_id, lease_epoch, created_at)

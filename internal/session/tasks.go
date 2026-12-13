@@ -21,44 +21,51 @@ func taskForInput(ctx context.Context, q *sqlc.Queries, id string) (string, erro
 	return taskID, err
 }
 
-// linkTaskChild records a new child only when its source input belongs to an open Task.
-func linkTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, sourceID string, childID, now int64) error {
-	taskID, err := taskForInput(ctx, q, sourceID)
-	if err != nil || taskID == "" {
-		return err
-	}
-	task, err := q.GetTask(ctx, taskID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil || !tasksvc.IsOpenStatus(task.Status) {
-		return err
-	}
-	// A queued wake can outlive a handoff. Its old Main must not link new children.
-	source, err := q.GetSubmission(ctx, sourceID)
+// A nonzero generation reserves the Session even after its Task is deleted.
+func hasDeliveryScope(c sqlc.Session) bool { return c.ScopeGeneration != 0 }
+
+// Independent inputs have no Task receipt. Never let them bypass delivery
+// ownership, including through a fork, steering or an Automation target.
+func acceptsIndependentInput(c sqlc.Session) bool {
+	return !hasDeliveryScope(c) && acceptsInput(c.ChannelKey, c.IsChild)
+}
+
+func isDeliverySession(c sqlc.Session) bool { return hasDeliveryScope(c) && c.IsChild == 0 }
+
+// bindTaskChild uses the dispatch receipt, never a late link, as the source of scope.
+func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, parent, child sqlc.Session, sourceID, turn string, now int64) error {
+	parent, err := q.GetSession(ctx, parent.ID)
 	if err != nil {
 		return err
 	}
-	if source.Kind == "task_wake" {
-		main, err := q.GetSession(ctx, source.SessionID)
-		if err != nil {
+
+	if !hasDeliveryScope(parent) {
+		if hasDeliveryScope(child) {
+			return ErrTaskConflict
+		}
+		return nil
+	}
+	if child.IsChild == 0 {
+		return ErrTaskConflict
+	}
+	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: sourceID, SessionID: parent.ID})
+	if err != nil {
+		return err
+	}
+	if !hasDeliveryScope(child) {
+		if err := tasksvc.ScopeSession(ctx, q, child.ID, t); err != nil {
 			return err
 		}
-		if main.BotID != task.AssigneeBotID {
-			return nil
-		}
+	} else if child.ScopeTaskID.String != t.ID || child.ScopeGeneration != t.Generation {
+		return ErrTaskConflict
 	}
-	// Other source receipts authorize the association, including for a child in another Bot.
-	return l.LinkSession(ctx, tasksvc.System, task, childID, false, now)
+	if err := tasksvc.BindInput(ctx, q, turn); err != nil {
+		return err
+	}
+	return l.LinkSession(ctx, tasksvc.System, t, child.ID, false, now)
 }
 
 func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m Message) (string, error) {
-	if conv.ChannelKey != MainKey {
-		if m.TaskID != "" {
-			return "", ErrTaskConflict
-		}
-		return "", nil
-	}
 	selected := m.TaskID
 	if _, ok := tasksvc.ParseKey(selected); ok {
 		task, err := tasksvc.Lookup(ctx, q, selected)
@@ -66,6 +73,12 @@ func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m M
 			return "", err
 		}
 		selected = task.ID
+	}
+	if hasDeliveryScope(conv) {
+		if !conv.ScopeTaskID.Valid || selected != "" && selected != conv.ScopeTaskID.String {
+			return "", ErrTaskConflict
+		}
+		selected = conv.ScopeTaskID.String
 	}
 	if m.AnswersQuestion == "" {
 		return selected, nil
@@ -102,26 +115,26 @@ func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 	s.tasks = tasks
 }
 
-func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, botID, taskID string, m Message, now int64) error {
-	var task sqlc.Task
-	var err error
-	if m.AnswersQuestion != "" {
-		// The question is validated in its original Session, even after reassignment.
-		task, err = q.GetTask(ctx, taskID)
-	} else {
-		task, err = q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{ID: taskID, BotID: botID})
-	}
+func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, taskID string, m Message, now int64) error {
+	t, err := q.GetTask(ctx, taskID)
 	if err != nil {
 		return err
 	}
-	if !tasksvc.IsOpenStatus(task.Status) && m.AnswersQuestion == "" {
+	switch {
+	case hasDeliveryScope(conv):
+		if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
+			if errors.Is(err, tasksvc.ErrConflict) {
+				return ErrTaskConflict
+			}
+			return err
+		}
+	case m.AnswersQuestion != "":
+		// Legacy questions remain answerable in their original context. No Task authority follows.
+		if err := q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: m.ID, TaskID: taskID}); err != nil {
+			return err
+		}
+	default:
 		return ErrTaskConflict
 	}
-	if err := q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: m.ID, TaskID: taskID}); err != nil {
-		return err
-	}
-	if m.Content != "" {
-		return l.RecordOwnerMessage(ctx, task, m.Content, now)
-	}
-	return l.RecordAssociation(ctx, tasksvc.Owner, task, "Task input associated", now)
+	return l.RecordOwnerMessage(ctx, t, m.Content, now)
 }

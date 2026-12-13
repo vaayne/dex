@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
@@ -14,10 +15,10 @@ var ErrRevision = errors.New("task changed since you opened it")
 
 // Summary contains the projection used in Board cards and mutation responses.
 type Summary struct {
-	Task           sqlc.Task
-	BlockerCount   int
-	Handoff        string
-	PrimarySession *sqlc.ListTaskSessionsRow
+	Task sqlc.Task
+	Work
+	Goal     string
+	Sessions []sqlc.ListTaskSessionsRow
 }
 
 type Filter struct {
@@ -42,23 +43,13 @@ func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
 	if err != nil {
 		return nil, err
 	}
-	var working []sqlc.Task
-	for _, task := range tasks {
-		if task.Status == StatusInProgress {
-			working = append(working, task)
-		}
-	}
-	holders, err := Holders(ctx, q, working)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]Summary, 0, len(tasks))
 	for _, task := range tasks {
-		view, err := summarizeTask(ctx, q, task, holders[task.ID])
+		view, err := readTaskSummary(ctx, q, task)
 		if err != nil {
 			return nil, err
 		}
-		if f.Blocked == nil || *f.Blocked == (view.BlockerCount > 0) {
+		if f.Blocked == nil || *f.Blocked == (len(view.Blockers) > 0) {
 			out = append(out, view)
 		}
 	}
@@ -73,51 +64,23 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 	return q.GetTask(ctx, key)
 }
 
-func NewSummary(task sqlc.Task, blockerCount int, sessions []sqlc.ListTaskSessionsRow) Summary {
-	out := Summary{Task: task, BlockerCount: blockerCount}
-	if len(sessions) > 0 && sessions[0].IsPrimary == 1 {
-		out.PrimarySession = new(sessions[0])
+// ReadTaskSummary loads the shared facts. The Owner views add the notice state;
+// model tools still apply their own title and Timeline trust filters.
+func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, primaryOnly bool) (Summary, error) {
+	out := Summary{Task: task}
+	var err error
+	if out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli()); err != nil {
+		return out, err
 	}
-	return out
-}
-
-func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	if task.Status != StatusInProgress {
-		return summarizeTask(ctx, q, task, Attention{})
+	if out.Goal, err = q.GetTaskGoal(ctx, task.ID); err != nil {
+		return out, err
 	}
-	holders, err := Holders(ctx, q, []sqlc.Task{task})
-	if err != nil {
-		return Summary{}, err
-	}
-	return summarizeTask(ctx, q, task, holders[task.ID])
-}
-
-// summarizeTask reuses the blocker count in attention for an in-progress Task,
-// which Holders already computed.
-func summarizeTask(ctx context.Context, q *sqlc.Queries, task sqlc.Task, attention Attention) (Summary, error) {
-	count := attention.Blockers
-	if task.Status != StatusInProgress {
-		blockers, err := ComputeBlockers(ctx, q, task)
-		if err != nil {
-			return Summary{}, err
-		}
-		count = len(blockers)
-	}
-	sessions, err := q.ListTaskSessions(ctx, task.ID)
-	out := NewSummary(task, count, sessions)
-	out.Handoff = attention.Handoff(task.Status)
+	out.Sessions, err = q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: primaryOnly})
 	return out, err
 }
 
-func checkTaskReviewer(ctx context.Context, q *sqlc.Queries, kind, id string) error {
-	if !validReviewer(kind, id) {
-		return ErrInvalid
-	}
-	if kind == ActorBot {
-		_, err := q.GetActiveTaskAssignee(ctx, id)
-		return err
-	}
-	return nil
+func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
+	return ReadTaskSummary(ctx, q, task, true)
 }
 
 func checkRevision(task sqlc.Task, expected *int64) error {
@@ -128,8 +91,9 @@ func checkRevision(task sqlc.Task, expected *int64) error {
 }
 
 type UpdateParams struct {
-	Title, Status, AssigneeBotID, ReviewerKind, ReviewerID *string
-	Revision                                               *int64
+	Title, Status, AssigneeBotID, ReviewerKind *string
+	Revision                                   *int64
+	DeliveryAction                             string
 }
 
 func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (out Summary, err error) {
@@ -152,18 +116,22 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 }
 
 func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams, now int64) (sqlc.Task, error) {
-	roles := sqlc.UpdateTaskRolesParams{ID: task.ID, AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind, ReviewerID: task.ReviewerID}
+	if p.DeliveryAction != "" {
+		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil || p.ReviewerKind != nil {
+			return task, ErrInvalid
+		}
+		return l.deliveryAction(ctx, task, p.DeliveryAction, now)
+	}
+
+	roles := sqlc.UpdateTaskRolesParams{ID: task.ID, AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind}
 	if p.AssigneeBotID != nil {
 		roles.AssigneeBotID = *p.AssigneeBotID
 	}
 	if p.ReviewerKind != nil {
 		roles.ReviewerKind = *p.ReviewerKind
-		if roles.ReviewerKind != ActorBot {
-			roles.ReviewerID = ""
-		}
 	}
-	if p.ReviewerID != nil {
-		roles.ReviewerID = *p.ReviewerID
+	if task.Status == StatusInReview && roles.AssigneeBotID != task.AssigneeBotID && p.Status != nil && *p.Status == StatusInReview {
+		return task, ErrConflict
 	}
 	task, assigned, err := l.changeRoles(ctx, Owner, task, roles, "", now)
 	if err != nil {
@@ -187,8 +155,8 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			return sqlc.Task{}, err
 		}
 	}
-	if assigned && IsOpenStatus(task.Status) {
-		_, err = l.queueWake(ctx, task.AssigneeBotID, task, WakeAssigned, now)
+	if assigned && task.Status == StatusInProgress && task.Stopped == 0 {
+		task, err = l.startDelivery(ctx, task, now)
 	}
 	return task, err
 }
@@ -196,26 +164,47 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, roles sqlc.UpdateTaskRolesParams, note string, now int64) (sqlc.Task, bool, error) {
 	var err error
 	assigned := roles.AssigneeBotID != task.AssigneeBotID
-	changedReviewer := roles.ReviewerKind != task.ReviewerKind || roles.ReviewerID != task.ReviewerID
+	changedReviewer := roles.ReviewerKind != task.ReviewerKind
+	restartDelivery := assigned
 	if assigned || changedReviewer {
 		if assigned {
 			if _, err := l.q.GetActiveTaskAssignee(ctx, roles.AssigneeBotID); err != nil {
 				return sqlc.Task{}, false, err
 			}
 		}
-		if changedReviewer {
-			if err := checkTaskReviewer(ctx, l.q, roles.ReviewerKind, roles.ReviewerID); err != nil {
-				return sqlc.Task{}, false, err
-			}
+		if changedReviewer && !validReviewer(roles.ReviewerKind) {
+			return sqlc.Task{}, false, ErrInvalid
 		}
 		meta, err := json.Marshal(struct {
 			AssigneeBotID string `json:"assigneeBotId"`
 			ReviewerKind  string `json:"reviewerKind"`
-			ReviewerID    string `json:"reviewerId"`
-		}{roles.AssigneeBotID, roles.ReviewerKind, roles.ReviewerID})
+		}{roles.AssigneeBotID, roles.ReviewerKind})
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
+		manual := false
+		if task.Status == StatusInReview && !assigned && task.AcceptanceResult == "" {
+			manual, err = l.manualReview(ctx, task)
+			if err != nil {
+				return sqlc.Task{}, false, err
+			}
+		}
+		if assigned {
+			task, err = l.fenceDelivery(ctx, task, task.Stopped != 0, now)
+			if err != nil {
+				return sqlc.Task{}, false, err
+			}
+		}
+		if task.Status == StatusInReview {
+			if assigned || task.AcceptanceResult == "" && !manual {
+				task, err = l.changeStatus(ctx, actor, task, StatusInProgress, now)
+				if err != nil {
+					return sqlc.Task{}, false, err
+				}
+				restartDelivery = true
+			}
+		}
+
 		task, err = l.q.UpdateTaskRoles(ctx, roles)
 		if err != nil {
 			return sqlc.Task{}, false, err
@@ -238,10 +227,20 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 		}
 	}
 
-	if changedReviewer && task.Status == StatusInReview && task.ReviewerKind == ActorBot {
-		_, err = l.queueWake(ctx, task.ReviewerID, task, WakeReviewRequested, now)
+	if (assigned || changedReviewer) && task.Status == StatusInReview && task.Stopped == 0 {
+		// The new reviewer must get a different review sequence. An explicit
+		// Owner handoff keeps its provenance when the reviewer changes.
+		reviewActor, meta := actor, "{}"
+		if task.AcceptanceResult == "" {
+			reviewActor, meta = Owner, statusMeta(StatusInReview)
+		}
+		task, _, err = l.append(ctx, reviewActor, task, task.Status, task.Title, task.NextEntrySeq,
+			sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: meta, Content: "Review assignment changed", CreatedAt: now})
+		if err != nil {
+			return sqlc.Task{}, false, err
+		}
 	}
-	return task, assigned, err
+	return task, restartDelivery, err
 }
 
 func (s *Service) Review(ctx context.Context, actor Actor, origin Origin, key, decision string, seq int64, note string) (out Summary, err error) {

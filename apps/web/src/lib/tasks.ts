@@ -1,4 +1,4 @@
-import type { TaskHandoff, TaskStatus } from "../api/generated/types.gen";
+import type { TaskWorkState, TaskStatus } from "../api/generated/types.gen";
 
 export const statusLabel: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -9,10 +9,15 @@ export const statusLabel: Record<TaskStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export const handoffLabel: Record<TaskHandoff, string> = {
-  active: "Working",
+export const workLabel: Record<TaskWorkState, string> = {
+  stopped: "Stopped",
+  needs_attention: "Needs attention",
+  review: "Review",
+  needs_input: "Needs input",
+  waiting: "Waiting",
+  deciding: "Deciding",
+  working: "Working",
   queued: "Queued",
-  unattended: "Unattended",
 };
 
 export function nextStatuses(status: TaskStatus, hasReviewer: boolean): TaskStatus[] {

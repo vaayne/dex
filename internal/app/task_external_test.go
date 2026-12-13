@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -140,52 +139,19 @@ func TestUserExternalTaskTokenOnlyActsOnItsExecution(t *testing.T) {
 	}
 }
 
-func TestUserDispatchesExternalBoardRunThroughARunnerProcess(t *testing.T) {
-	dir := t.TempDir()
-	d := startDex(t, dir, "")
-	m := enrollMachine(t, d)
-	m.connect(d)
-	var bot apiBot
-	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Provider, bot.ModelID, bot.ThinkingLevel, bot.RunnerID = "faux", "tool", "off", m.envID
-	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
-	var main sessionListItem
-	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
+func TestUserCannotDispatchAnUnapprovedExternalTaskProcess(t *testing.T) {
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
 	var task api.TaskSummary
-	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Dispatch a build", "assigneeBotId": "default"}, &task, http.StatusCreated)
-	workspace := filepath.Join(m.state, "workspace")
-	answer := taskTurn(t, d, main.ID, "task_dispatch_external "+taskJSON(t, map[string]string{
-		"id": task.Key, "harness": "custom", "workspace": workspace, "server": d.srv.URL,
-		"command": `test -n "$DEX_TASK_TOKEN" && printf '%s' "$DEX_TASK_TOKEN" && : > ran`,
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Dispatch a build", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+	answer := taskTurn(t, d, *task.ResponsibleSessionId, "task_dispatch_external "+taskJSON(t, map[string]string{
+		"id": task.Key, "harness": "custom", "workspace": t.TempDir(), "server": d.srv.URL, "command": "printf not-authorized",
 	}))
-	if !strings.Contains(answer, "command-") || strings.Contains(answer, "dex_tt_") {
-		t.Fatal("the tool did not return a Process ID without the Task token")
+	if strings.Contains(answer, "command-") || strings.Contains(answer, "dex_tt_") {
+		t.Fatalf("an unchecked tool returned command or token data: %q", answer)
 	}
-	var runs api.TaskExecutionList
-	d.must(t, http.MethodGet, "/api/tasks/executions?runnerId="+m.envID+"&kind=external_agent&state=running", nil, &runs)
-	if len(runs.Executions) != 1 || runs.Executions[0].DispatchId == nil || runs.Executions[0].RunnerName == nil ||
-		runs.Executions[0].RunnerId == nil || *runs.Executions[0].RunnerId != m.envID {
-		t.Fatalf("registered Runner did not report the dispatch: %+v", runs)
+	conn := sessionDB(t, d)
+	if count(t, conn, `SELECT count(*) FROM task_external_runs`) != 0 || count(t, conn, `SELECT count(*) FROM background_commands`) != 0 {
+		t.Fatal("an unchecked dispatch still started work")
 	}
-	conn, err := db.Open(t.Context(), filepath.Join(dir, "control.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	q := sqlc.New(conn)
-	eventually(t, "Process completes on the Runner", func() (bool, any) {
-		p, err := q.GetBackgroundCommandByKey(t.Context(), *runs.Executions[0].DispatchId)
-		if err != nil || p.State != "exited" {
-			return false, p.State
-		}
-		if p.ExitStatus.Int64 != 0 {
-			t.Fatalf("Process exited with %d", p.ExitStatus.Int64)
-		}
-		output, err := os.ReadFile(p.OutputPath)
-		if err != nil || len(output) != 0 || strings.Contains(p.Command, "dex_tt_") {
-			t.Fatal("the managed Process persisted command output or token data")
-		}
-		_, err = os.Stat(filepath.Join(workspace, "ran"))
-		return err == nil, err
-	})
 }

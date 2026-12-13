@@ -201,6 +201,7 @@ type Event struct {
 	Disposition       string         `json:"disposition"`
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
+	TrustedBotID      sql.NullString `json:"trusted_bot_id"`
 }
 
 type EventHold struct {
@@ -279,6 +280,7 @@ type Monitor struct {
 	Running              int64          `json:"running"`
 	CheckEnv             string         `json:"check_env"`
 	CheckVault           int64          `json:"check_vault"`
+	EventFilter          string         `json:"event_filter"`
 }
 
 type NotificationSetting struct {
@@ -428,23 +430,25 @@ type RunnerPairing struct {
 }
 
 type Session struct {
-	ID            int64         `json:"id"`
-	BotID         string        `json:"bot_id"`
-	ChannelKey    string        `json:"channel_key"`
-	ExecutionID   sql.NullInt64 `json:"execution_id"`
-	CreatedAt     int64         `json:"created_at"`
-	Title         string        `json:"title"`
-	ModelProvider string        `json:"model_provider"`
-	ModelID       string        `json:"model_id"`
-	ThinkingLevel string        `json:"thinking_level"`
-	AbortPending  int64         `json:"abort_pending"`
-	Cwd           string        `json:"cwd"`
-	ForkedFrom    sql.NullInt64 `json:"forked_from"`
-	ParentID      sql.NullInt64 `json:"parent_id"`
-	RunnerID      string        `json:"runner_id"`
-	AcpMode       string        `json:"acp_mode"`
-	SeenAt        int64         `json:"seen_at"`
-	IsChild       int64         `json:"is_child"`
+	ID              int64          `json:"id"`
+	BotID           string         `json:"bot_id"`
+	ChannelKey      string         `json:"channel_key"`
+	ExecutionID     sql.NullInt64  `json:"execution_id"`
+	CreatedAt       int64          `json:"created_at"`
+	Title           string         `json:"title"`
+	ModelProvider   string         `json:"model_provider"`
+	ModelID         string         `json:"model_id"`
+	ThinkingLevel   string         `json:"thinking_level"`
+	AbortPending    int64          `json:"abort_pending"`
+	Cwd             string         `json:"cwd"`
+	ForkedFrom      sql.NullInt64  `json:"forked_from"`
+	ParentID        sql.NullInt64  `json:"parent_id"`
+	RunnerID        string         `json:"runner_id"`
+	AcpMode         string         `json:"acp_mode"`
+	SeenAt          int64          `json:"seen_at"`
+	IsChild         int64          `json:"is_child"`
+	ScopeTaskID     sql.NullString `json:"scope_task_id"`
+	ScopeGeneration int64          `json:"scope_generation"`
 }
 
 type SessionIDWatermark struct {
@@ -488,22 +492,29 @@ type SystemSetting struct {
 }
 
 type Task struct {
-	ID                 string         `json:"id"`
-	AssigneeBotID      string         `json:"assignee_bot_id"`
-	Title              string         `json:"title"`
-	CreatedAt          int64          `json:"created_at"`
-	UpdatedAt          int64          `json:"updated_at"`
-	Number             int64          `json:"number"`
-	Status             string         `json:"status"`
-	ParentTaskID       sql.NullString `json:"parent_task_id"`
-	AuthorizedByRootID sql.NullString `json:"authorized_by_root_id"`
-	CreatorKind        string         `json:"creator_kind"`
-	CreatorID          string         `json:"creator_id"`
-	ReviewerKind       string         `json:"reviewer_kind"`
-	ReviewerID         string         `json:"reviewer_id"`
-	ReviewSeq          int64          `json:"review_seq"`
-	NextEntrySeq       int64          `json:"next_entry_seq"`
-	Revision           int64          `json:"revision"`
+	ID                   string         `json:"id"`
+	AssigneeBotID        string         `json:"assignee_bot_id"`
+	Title                string         `json:"title"`
+	CreatedAt            int64          `json:"created_at"`
+	UpdatedAt            int64          `json:"updated_at"`
+	Number               int64          `json:"number"`
+	Status               string         `json:"status"`
+	ParentTaskID         sql.NullString `json:"parent_task_id"`
+	AuthorizedByRootID   sql.NullString `json:"authorized_by_root_id"`
+	CreatorKind          string         `json:"creator_kind"`
+	CreatorID            string         `json:"creator_id"`
+	ReviewerKind         string         `json:"reviewer_kind"`
+	ReviewSeq            int64          `json:"review_seq"`
+	NextEntrySeq         int64          `json:"next_entry_seq"`
+	Revision             int64          `json:"revision"`
+	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
+	Generation           int64          `json:"generation"`
+	Stopped              int64          `json:"stopped"`
+	AcceptanceCriteria   string         `json:"acceptance_criteria"`
+	LastMilestoneAt      int64          `json:"last_milestone_at"`
+	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
+	AttentionReason      string         `json:"attention_reason"`
+	AcceptanceResult     string         `json:"acceptance_result"`
 }
 
 type TaskDependency struct {
@@ -557,11 +568,13 @@ type TaskExternalRun struct {
 	RunnerEnrollment  string        `json:"runner_enrollment"`
 	StartedAt         int64         `json:"started_at"`
 	EndedAt           sql.NullInt64 `json:"ended_at"`
+	Generation        int64         `json:"generation"`
 }
 
 type TaskInput struct {
 	SubmissionID string `json:"submission_id"`
 	TaskID       string `json:"task_id"`
+	Generation   int64  `json:"generation"`
 }
 
 type TaskNumber struct {
@@ -608,6 +621,8 @@ type TaskWait struct {
 	ResolvedBy sql.NullString `json:"resolved_by"`
 	Alert      int64          `json:"alert"`
 	ClosedAt   sql.NullInt64  `json:"closed_at"`
+	Generation int64          `json:"generation"`
+	DeadlineAt sql.NullInt64  `json:"deadline_at"`
 }
 
 type TaskWakeAdmissionSnapshot struct {

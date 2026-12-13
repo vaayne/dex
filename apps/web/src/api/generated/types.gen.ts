@@ -193,26 +193,36 @@ export type TaskWait = {
     event: string;
     revision: string;
     afterAt: number;
+    deadlineAt?: number;
     resolved: boolean;
     /**
      * Dex closed the wait without an Event.
      */
     closed?: boolean;
     /**
-     * Main gets a Task alert when the wait resolves.
+     * The responsible Session receives a decision when the wait resolves.
      */
     alert: boolean;
 };
 
 export type TaskStatus = 'backlog' | 'ready' | 'in_progress' | 'in_review' | 'done' | 'cancelled';
 
-export type TaskReviewerKind = '' | 'owner' | 'bot';
+export type TaskReviewerKind = '' | 'owner';
 
 export type TaskList = {
     tasks: Array<TaskSummary>;
 };
 
-export type TaskHandoff = 'active' | 'queued' | 'unattended';
+export type TaskWorkState = 'stopped' | 'needs_attention' | 'review' | 'needs_input' | 'waiting' | 'deciding' | 'working' | 'queued';
+
+export type TaskWork = {
+    decisions: number;
+    workers: number;
+    queued: number;
+    processes: number;
+    monitors: number;
+    external: number;
+};
 
 export type TaskSummary = {
     id: string;
@@ -222,14 +232,22 @@ export type TaskSummary = {
     status: TaskStatus;
     assigneeBotId: string;
     reviewerKind: TaskReviewerKind;
-    reviewerId: string;
     reviewSeq: number;
     revision: number;
     blocked: boolean;
     blockerCount: number;
     createdAt: number;
     updatedAt: number;
-    handoff?: TaskHandoff;
+    responsibleSessionId?: number;
+    goal?: string;
+    acceptanceCriteria?: string;
+    stopped?: boolean;
+    lastMilestoneAt?: number;
+    nextCheckAt?: number;
+    attentionReason?: string;
+    acceptanceResult?: string;
+    workState?: TaskWorkState;
+    work?: TaskWork;
     primarySession?: TaskSession;
 };
 
@@ -249,16 +267,16 @@ export type TaskCreate = {
     status?: 'backlog' | 'ready' | 'in_progress';
     assigneeBotId: string;
     reviewerKind?: TaskReviewerKind;
-    reviewerId?: string;
+    acceptanceCriteria?: string;
     note?: string;
 };
 
 export type TaskUpdate = {
+    deliveryAction?: 'stop' | 'resume';
     title?: string;
     status?: TaskStatus;
     assigneeBotId?: string;
     reviewerKind?: TaskReviewerKind;
-    reviewerId?: string;
 };
 
 export type TaskEntryCreate = {
@@ -278,7 +296,7 @@ export type TaskSplit = {
     assigneeBotId?: string;
     note?: string;
     status?: 'backlog' | 'ready' | 'in_progress';
-    reviewer?: 'none' | 'owner' | 'creator';
+    reviewer?: 'none' | 'owner';
     dependsOn?: Array<string>;
 };
 
@@ -2207,7 +2225,7 @@ export type MonitorCommand = {
 
 export type Monitor = {
     id: string;
-    type: 'reminder' | 'check' | 'process';
+    type: 'reminder' | 'check' | 'process' | 'event';
     state: 'scheduled' | 'fired' | 'cancelled' | 'expired' | 'starting' | 'running' | 'exited' | 'stopped' | 'timed_out' | 'unknown';
     createdAt: number;
     endedAt?: number;

@@ -318,3 +318,48 @@ func TestUserToolPolicyDeniesFailuresAndNestedCalls(t *testing.T) {
 		t.Fatalf("a disabled policy decided a call: %q, %d runs", answer, runs())
 	}
 }
+
+func TestUserTaskSessionAskWithVaultValueCreatesNoApproval(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	const fixture = "synthetic-approval-fixture-7f3a"
+	marks := filepath.Join(t.TempDir(), "runs")
+
+	// Given a Task delivery Session, a Vault value, and a policy that asks the Owner before bash.
+	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
+		"scope": "agent", "name": "APPROVAL_FIXTURE", "value": fixture,
+	}, nil)
+	d.setModel(t, "echo")
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Vault approval", "assigneeBotId": "default", "status": "in_progress",
+	}, &task, http.StatusCreated)
+	var detail struct {
+		Task struct {
+			ResponsibleSessionID int64 `json:"responsibleSessionId"`
+		} `json:"task"`
+	}
+	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
+	waitQuiet(t, conn)
+	installGuard(t, d, "ask")
+	d.setModel(t, "tool-retry")
+
+	// When the model asks to run a command that contains the Vault value.
+	call := "bash " + taskJSON(t, map[string]string{"command": fmt.Sprintf("echo %s >> '%s'", fixture, marks)})
+	answer := taskTurn(t, d, detail.Task.ResponsibleSessionID, call)
+
+	// Then the call gets a generic refusal, and no Question or notice contains the value.
+	if !strings.Contains(answer, "known Vault value") || strings.Contains(answer, fixture) || strings.Contains(answer, "asked the Owner") {
+		t.Fatalf("the secret-bearing call did not receive a generic refusal: %q", answer)
+	}
+	if n := count(t, conn, "SELECT count(*) FROM questions"); n != 0 {
+		t.Fatalf("a secret-bearing call created %d Questions", n)
+	}
+	if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE instr(body, ?) > 0", fixture); n != 0 {
+		t.Fatalf("a secret-bearing call created %d notices with the value", n)
+	}
+	if _, err := os.Stat(marks); !os.IsNotExist(err) {
+		t.Fatalf("the refused call ran: %v", err)
+	}
+}

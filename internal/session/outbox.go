@@ -16,6 +16,7 @@ import (
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 func boolPtrOrTrue(v *bool) bool {
@@ -252,7 +253,14 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	// A replay uses the original tool task key. The insert ignores that same ID.
 	resultID := "report:" + r.Key
 	now := s.now().UnixMilli()
-	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+	parent, scoped, err := scopedResultTarget(ctx, q, conv.ID, conv.ParentID.Int64, source.ID)
+	if err != nil {
+		return "", err
+	}
+	if parent == 0 || scoped && (source.Status != "pending" || source.StopRequested != 0) {
+		return "", ErrTaskConflict
+	}
+	if n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID:          resultID,
 		SessionID:   conv.ParentID.Int64,
 		Content:     string(content),
@@ -263,6 +271,10 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 		CreatedAt:   now,
 	}); err != nil {
 		return "", err
+	} else if scoped && n != 0 {
+		if err := tasksvc.BindInput(ctx, q, resultID); err != nil {
+			return "", err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err
