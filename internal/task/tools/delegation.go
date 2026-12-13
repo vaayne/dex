@@ -17,7 +17,8 @@ func (s *Service) Split(ctx context.Context, c engine.TaskContext, a TaskSplitAr
 			return TaskInfo{}, err
 		}
 		child, err := l.SplitTask(ctx, actor, origin, parent, tasksvc.SplitTaskParams{
-			Title: a.Title, AssigneeBotID: a.AssigneeBotID, Note: a.Note, Status: a.Status, Reviewer: a.Reviewer, DependsOn: a.DependsOn,
+			Title: a.Title, AssigneeBotID: a.AssigneeBotID, Note: a.Note, AcceptanceCriteria: a.AcceptanceCriteria,
+			Status: a.Status, Reviewer: a.Reviewer, DependsOn: a.DependsOn,
 		}, now)
 		if err != nil {
 			return TaskInfo{}, err
