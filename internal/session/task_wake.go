@@ -168,7 +168,7 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 		if err != nil {
 			return "", 0, err
 		}
-		if e.TaskID.String != t.ID || e.TaskGate == 0 {
+		if e.TaskID.String != t.ID || !e.TrustedBotID.Valid {
 			return "", 0, errMonitorTarget
 		}
 		return wake.ID, 1, nil

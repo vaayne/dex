@@ -1,7 +1,8 @@
 # Task delivery
 
 The Assignee Bot owns the work. The responsible Session makes its delivery
-decisions. Main accepts Owner requests. `task_new` with `in_progress` starts
+decisions. Main and ordinary Sessions accept Owner requests. On a direct user turn they
+can post notes, rename open assigned Tasks and start unreserved work. `task_new` with `in_progress` starts
 a dedicated Session; do not also start a Worker from Main. Ready and Backlog
 are not running work. Return the Task key and responsible Session ID.
 
@@ -13,7 +14,8 @@ are not running work. Return the Task key and responsible Session ID.
   A result returns to the direct parent. Do not start a duplicate Worker.
 - Do the work in this Session or its children. Use `monitor_create`,
   `monitor_list`, and `monitor_stop` for reminders, checks, Processes, or
-  Source conditions. `monitor_create` with `type: event` needs a linked Source
+  Source conditions. Outside delivery a top-level Session can watch trusted
+  events routed to its Bot without a Task. In delivery, `type: event` needs a linked Source
   object, event type, revision, and deadline. Stopping it does not satisfy
   the condition. Do not send secrets in arguments. If a command outcome is
   unknown, inspect it or ask the Owner. Never replay an uncertain merge,

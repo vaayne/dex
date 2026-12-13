@@ -40,14 +40,14 @@ SELECT * FROM task_waits WHERE task_id = ? AND generation = (SELECT generation F
 AND resolved_by IS NULL AND (closed_at IS NULL OR after_at = -generation) ORDER BY id;
 
 -- name: MarkTaskGateEvent :exec
-UPDATE events SET task_gate = 1 WHERE id = @id;
+UPDATE events SET trusted_bot_id = @trusted_bot_id WHERE id = @id;
 
 -- name: ObservedTaskWaitEvidence :many
 -- Find exact-revision evidence that arrived before the wait was registered.
 SELECT DISTINCT e.id, e.event_type, e.occurred_at, e.received_at
 FROM task_waits w JOIN events e ON e.id = (
     SELECT seen.id FROM events seen
-    WHERE seen.namespace = w.namespace AND seen.event_type = w.event_type AND seen.task_gate = 1
+    WHERE seen.namespace = w.namespace AND seen.event_type = w.event_type AND seen.trusted_bot_id IS NOT NULL
     AND seen.revision = w.revision AND w.after_at < seen.occurred_at
     AND (w.deadline_at IS NULL OR max(seen.occurred_at, seen.received_at) <= w.deadline_at)
     AND EXISTS (SELECT 1 FROM json_each(seen.objects) o

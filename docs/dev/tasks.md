@@ -40,7 +40,9 @@ results with a Git head. Check the current revision before submission.
 Each scoped input binds one Task generation and one Session before native
 admission. A delivery Session can read and make Task-local decisions for that
 Task. Children report to their direct parent. They do not have Board tools.
-Main and ordinary top-level Sessions can create a Task on a user turn.
+On a direct user turn, Main and ordinary top-level Sessions can create Tasks,
+post notes and rename open Tasks assigned to their Bot, and start unreserved
+Ready or Backlog work. They cannot take over a running delivery or accept it.
 A historical Session link, report, external token, or raw Monitor wake grants no decision
 right. Scope must still be current in each mutation transaction.
 
@@ -61,8 +63,10 @@ A successful Process exit alone does not prove delivery.
 ## Waits, recovery, and notifications
 
 Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
-checks, Processes, and trusted Source events. The responsible Session can
-wait for a specific event on a linked Source object. Set the event type,
+checks, Processes, and trusted Source events. Outside delivery, a top-level Session can monitor an exact trusted event
+routed to its Bot without a Task. A match queues a normal Monitor wake, not a
+Board decision. A condition with no matching destination expires silently.
+The responsible Session can wait for a specific event on a linked Source object. Set the event type,
 revision and deadline. A matching observation can predate registration.
 A different revision does not satisfy the wait or change its target.
 Stopping or expiring a Monitor does not satisfy a condition.

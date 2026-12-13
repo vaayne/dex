@@ -351,11 +351,16 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 }
 
 const markTaskGateEvent = `-- name: MarkTaskGateEvent :exec
-UPDATE events SET task_gate = 1 WHERE id = ?1
+UPDATE events SET trusted_bot_id = ?1 WHERE id = ?2
 `
 
-func (q *Queries) MarkTaskGateEvent(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, markTaskGateEvent, id)
+type MarkTaskGateEventParams struct {
+	TrustedBotID sql.NullString `json:"trusted_bot_id"`
+	ID           string         `json:"id"`
+}
+
+func (q *Queries) MarkTaskGateEvent(ctx context.Context, arg MarkTaskGateEventParams) error {
+	_, err := q.db.ExecContext(ctx, markTaskGateEvent, arg.TrustedBotID, arg.ID)
 	return err
 }
 
@@ -363,7 +368,7 @@ const observedTaskWaitEvidence = `-- name: ObservedTaskWaitEvidence :many
 SELECT DISTINCT e.id, e.event_type, e.occurred_at, e.received_at
 FROM task_waits w JOIN events e ON e.id = (
     SELECT seen.id FROM events seen
-    WHERE seen.namespace = w.namespace AND seen.event_type = w.event_type AND seen.task_gate = 1
+    WHERE seen.namespace = w.namespace AND seen.event_type = w.event_type AND seen.trusted_bot_id IS NOT NULL
     AND seen.revision = w.revision AND w.after_at < seen.occurred_at
     AND (w.deadline_at IS NULL OR max(seen.occurred_at, seen.received_at) <= w.deadline_at)
     AND EXISTS (SELECT 1 FROM json_each(seen.objects) o

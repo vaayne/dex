@@ -56,7 +56,7 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	if err != nil {
 		return err
 	}
-	if compact == nil && hasDeliveryScope(conv) {
+	if compact == nil && !acceptsIndependentInput(conv) {
 		return ErrTaskConflict
 	}
 	if conv.AbortPending != 0 {

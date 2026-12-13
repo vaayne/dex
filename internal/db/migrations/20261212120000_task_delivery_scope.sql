@@ -14,8 +14,10 @@ ALTER TABLE sessions ADD COLUMN scope_generation INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE task_external_runs ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE task_waits ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE task_waits ADD COLUMN deadline_at INTEGER;
-ALTER TABLE events ADD COLUMN task_gate INTEGER NOT NULL DEFAULT 0 CHECK (task_gate IN (0, 1));
-CREATE INDEX task_gate_event ON events(namespace, event_type, occurred_at DESC) WHERE task_gate = 1;
+-- NULL is untrusted; an empty destination can satisfy only a linked Task wait.
+ALTER TABLE events ADD COLUMN trusted_bot_id TEXT;
+ALTER TABLE monitors ADD COLUMN event_filter TEXT NOT NULL DEFAULT '';
+CREATE INDEX task_gate_event ON events(namespace, event_type, occurred_at DESC) WHERE trusted_bot_id IS NOT NULL;
 ALTER TABLE task_inputs ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX live_task_responsible_session ON tasks(responsible_session_id)
     WHERE status IN ('backlog', 'ready', 'in_progress', 'in_review') AND responsible_session_id IS NOT NULL;
@@ -30,7 +32,8 @@ UPDATE tasks SET reviewer_kind = 'owner', reviewer_id = '' WHERE reviewer_kind =
 
 -- +goose Down
 DROP INDEX task_gate_event;
-ALTER TABLE events DROP COLUMN task_gate;
+ALTER TABLE monitors DROP COLUMN event_filter;
+ALTER TABLE events DROP COLUMN trusted_bot_id;
 DROP INDEX task_notice_progress;
 DROP INDEX scoped_task_monitor_source;
 DROP INDEX scoped_task_process_source;

@@ -39,7 +39,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if err != nil {
 		return Session{}, err
 	}
-	if hasDeliveryScope(conv) {
+	if !acceptsIndependentInput(conv) {
 		return Session{}, ErrTaskConflict
 	}
 	target := cmp.Or(runnerID, conv.RunnerID)

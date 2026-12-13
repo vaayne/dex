@@ -24,6 +24,12 @@ func taskForInput(ctx context.Context, q *sqlc.Queries, id string) (string, erro
 // A nonzero generation reserves the Session even after its Task is deleted.
 func hasDeliveryScope(c sqlc.Session) bool { return c.ScopeGeneration != 0 }
 
+// Independent inputs have no Task receipt. Never let them bypass delivery
+// ownership, including through a fork, steering or an Automation target.
+func acceptsIndependentInput(c sqlc.Session) bool {
+	return !hasDeliveryScope(c) && acceptsInput(c.ChannelKey, c.IsChild)
+}
+
 func isDeliverySession(c sqlc.Session) bool { return hasDeliveryScope(c) && c.IsChild == 0 }
 
 // bindTaskChild uses the dispatch receipt, never a late link, as the source of scope.

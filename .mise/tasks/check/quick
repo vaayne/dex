@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Fast pre-push check: static checks and the tests of changed Go packages"
 set -euo pipefail
+SECONDS=0
 
 # The pre-push hook runs this task. To keep it fast, the task does three things:
 # - It skips the checks whose inputs did not change since origin/main.
@@ -17,11 +18,7 @@ all=false
 if grep -qE '^(mise\.toml|prek\.toml|\.mise/tasks/)' <<<"$changed"; then all=true; fi
 touched() { $all || grep -qE "$1" <<<"$changed"; }
 
-# go build and golangci-lint need the embedded web assets, so build them before the parallel step.
-if touched '^apps/(web|assets)/' || [[ ! -f apps/web/dist/index.html ]]; then
-  mise run build:web
-fi
-
+# Start independent checks while building the assets needed by Go.
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 pids=()
@@ -29,12 +26,18 @@ names=()
 job() {
   local name="$1"
   shift
-  ("$@") >"$logs/$name.log" 2>&1 &
+  (
+    start=$SECONDS
+    trap 'echo "$((SECONDS - start))s" >"$logs/$name.time"' EXIT
+    "$@"
+  ) >"$logs/$name.log" 2>&1 &
   pids+=("$!")
   names+=("$name")
 }
 
-job static bash -c 'prek validate-config prek.toml && dprint check && mise run check:testpolicy && mise run check:theme-drift && mise run check:genui-drift'
+job static bash -c 'prek validate-config prek.toml && dprint check && mise run check:testpolicy'
+job theme-drift mise run check:theme-drift
+job genui-drift mise run check:genui-drift
 if touched '^(sqlc\.yaml|internal/db/|plugins/[^/]+/(migrations|queries|store)/)'; then
   job db-drift mise run check:db-drift
 fi
@@ -48,35 +51,53 @@ fi
 if touched '^apps/web/'; then
   job web mise run check:web
 fi
-job go-lint bash -c 'golangci-lint fmt --diff && golangci-lint run && go build ./...'
+# Only readers of the embedded assets need this barrier. Always reap the
+# independent jobs below, including when asset generation fails.
+assets=true
+if touched '^apps/(web|assets)/' || [[ ! -f apps/web/dist/index.html ]]; then
+  mise run build:web || assets=false
+fi
+if $assets; then
+  job go-lint bash -c 'golangci-lint fmt --diff && golangci-lint run'
+  job go-build go build ./...
+fi
 
 # apple:test runs the headless client suite, including internal/inapp, and the WebKit tests.
 # Rebuilding the web assets here would race with go-lint and go-test.
 apple_tests=false
-if [[ $(uname -s) == Darwin ]] && touched '^(apps/(native|assets|web)/|go\.(mod|sum)$|internal/(app|plugin)/|plugins/)'; then
+if $assets && [[ $(uname -s) == Darwin ]] && touched '^(apps/(native|assets|web)/|go\.(mod|sum)$|internal/(app|plugin)/|plugins/)'; then
   job apple-test mise run --skip-deps apple:test
   apple_tests=true
 fi
 
+# Avoid a dirname process per changed file, and a find per directory. Start
+# the long integration packages first when Go limits package parallelism.
 packages=()
+long=()
+shopt -s nullglob
 while IFS= read -r dir; do
   if $apple_tests && [[ "$dir" == apps/native || "$dir" == apps/native/* ]]; then continue; fi
-  if [[ "$dir" != internal/app && -n "$(find "$dir" -maxdepth 1 -name '*.go' -print -quit 2>/dev/null)" ]]; then
-    packages+=("./$dir")
-  fi
-done < <(xargs -rn1 dirname <<<"$changed" | sort -u)
-if ((${#packages[@]})); then
-  job go-test go test "${packages[@]}"
+  files=("$dir"/*.go)
+  if [[ "$dir" == internal/app || ${#files[@]} == 0 ]]; then continue; fi
+  case "$dir" in
+    internal/session|internal/pluginhost|internal/db|internal/engine) long+=("./$dir") ;;
+    *) packages+=("./$dir") ;;
+  esac
+done < <(awk 'NF { if (!sub("/[^/]*$", "")) $0="."; print }' <<<"$changed" | sort -u)
+if $assets && (( ${#packages[@]} + ${#long[@]} )); then
+  job go-test go test ${long[@]+"${long[@]}"} ${packages[@]+"${packages[@]}"}
 fi
 
 failed=0
+$assets || failed=1
 for i in "${!pids[@]}"; do
   if wait "${pids[$i]}"; then
-    echo "ok   ${names[$i]}"
+    echo "ok   ${names[$i]} ($(<"$logs/${names[$i]}.time"))"
   else
     echo "FAIL ${names[$i]}"
     sed 's/^/  /' "$logs/${names[$i]}.log"
     failed=1
   fi
 done
+echo "Pre-push checks: ${SECONDS}s (target: under 120s)"
 exit "$failed"

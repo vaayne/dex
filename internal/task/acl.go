@@ -110,7 +110,17 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
 	}
-	if !actor.isBot() || !actor.scoped || actor.child {
+	if !actor.isBot() || actor.child {
+		return false, nil
+	}
+	if !actor.scoped {
+		if !user || !actor.isAssignee(task) || task.Stopped != 0 || !IsOpenStatus(task.Status) {
+			return false, nil
+		}
+		unreserved := !task.ResponsibleSessionID.Valid && (task.Status == StatusBacklog || task.Status == StatusReady)
+		if action == ActionPost || action == ActionRename || action == ActionTransition && unreserved {
+			return actor.directUser(ctx, q)
+		}
 		return false, nil
 	}
 	if origin != OriginUser && origin != OriginTaskWake && origin != OriginSessionResult {
@@ -139,6 +149,13 @@ func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, orig
 	}
 	if origin != OriginUser || actor.child || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
 		task.Generation != 1 || task.ResponsibleSessionID.Valid || (task.Status != StatusReady && task.Status != StatusBacklog) {
+		return false, nil
+	}
+	return actor.directUser(ctx, q)
+}
+
+func (actor Actor) directUser(ctx context.Context, q *sqlc.Queries) (bool, error) {
+	if actor.sourceID == "" {
 		return false, nil
 	}
 	source, err := q.GetSubmission(ctx, actor.sourceID)

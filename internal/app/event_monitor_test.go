@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -104,4 +105,39 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndACP(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUserMonitorsSourceWithoutTask(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	var main sessionListItem
+	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
+	db := controlWriteDB(t, dir)
+	intake := event.New(db, nil)
+	deadline := time.Now().Add(time.Hour).UnixMilli()
+	var m api.Monitor
+	taskToolJSON(t, d, main.ID, "monitor_create", map[string]any{"type": "event", "namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &m)
+	id := strings.TrimPrefix(m.Id, "schedule-")
+	observe := func(key, bot, head string, trusted bool) {
+		t.Helper()
+		receipt, err := intake.Accept(t.Context(), event.Event{Namespace: "ci/local", Type: "check.success", ReceiptKey: key, ChangeKey: key, Objects: []event.Object{{Type: "pull", Key: "8"}}, Revision: head, OccurredAt: time.Now().UnixMilli(), Content: key, ResolveWait: trusted, TaskBotID: bot})
+		if err != nil || receipt.TaskID != "" {
+			t.Fatalf("unexpected routing: %+v, %v", receipt, err)
+		}
+	}
+	observe("untrusted", "default", "h1", false)
+	observe("other", "other", "h1", true)
+	observe("stale", "default", "h0", true)
+	var due int64
+	if err := db.QueryRowContext(t.Context(), `SELECT due_at FROM monitors WHERE id=?`, id).Scan(&due); err != nil || due != deadline {
+		t.Fatalf("unmatched event moved deadline: %d, %v", due, err)
+	}
+	d.setModel(t, "echo")
+	observe("match", "default", "h1", true)
+	eventually(t, "one event wake in the original Session", func() (bool, any) {
+		var n int
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM monitors m JOIN submissions s ON s.id=m.fire_submission_id WHERE m.id=? AND m.state='fired' AND s.session_id=? AND s.kind='wake'`, id, main.ID).Scan(&n)
+		return err == nil && n == 1, fmt.Sprint(n, err)
+	})
 }

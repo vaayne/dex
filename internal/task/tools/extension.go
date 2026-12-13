@@ -179,7 +179,7 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 	tags := enum("brief", "decision", "handoff", "update")
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("task_post", "Record a note or artifact reference on the current Task from its responsible Session.",
+		engine.NewContextJSONTool("task_post", "Record a note or artifact on an assigned Task during a direct user turn or in its delivery Session.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
 	}
 	reviewer := enum("none", "owner")
@@ -195,7 +195,7 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:3]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_update", "Change the current Task in its delivery Session. For done or in_review, first verify the actual outcome and give the result. Do not repeat a side effect for verification.",
+		engine.NewContextJSONTool("task_update", "On direct user turns rename assigned Tasks or start unreserved ready/backlog work. Delivery decisions require the responsible Session. For done or in_review, first verify the actual outcome and give the result. Do not repeat a side effect for verification.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id": id, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status": enum(statuses...), "result": str,

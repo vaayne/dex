@@ -128,6 +128,12 @@ type Link struct {
 	Name string
 }
 
+// ValidMonitor checks the exact condition shared by Session and Task monitors.
+func (w Wait) ValidMonitor(now int64) bool {
+	return eventKey(w.Namespace) && eventKey(w.Type) && validObject(w.Object) && eventKey(w.Revision) &&
+		w.Deadline > now && w.Deadline <= now+(7*24*time.Hour).Milliseconds()
+}
+
 // RegisterWait binds a trusted Source condition to the current delivery.
 func (l *Ledger) RegisterWait(ctx context.Context, conv sqlc.Session, source sqlc.Submission, wait Wait, now int64) (sqlc.TaskWait, error) {
 	actor := BotForInput(conv, source)
@@ -138,8 +144,7 @@ func (l *Ledger) RegisterWait(ctx context.Context, conv sqlc.Session, source sql
 	if err := authorize(ctx, l.q, actor, OriginTaskWake, t, ActionLinkObject); err != nil {
 		return sqlc.TaskWait{}, err
 	}
-	if !eventKey(wait.Namespace) || !eventKey(wait.Type) || !validObject(wait.Object) || !eventKey(wait.Revision) ||
-		wait.Deadline <= now || wait.Deadline > now+(7*24*time.Hour).Milliseconds() {
+	if !wait.ValidMonitor(now) {
 		return sqlc.TaskWait{}, ErrInvalid
 	}
 	// Source times are strictly positive. A generation-specific negative

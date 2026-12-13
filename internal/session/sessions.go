@@ -292,7 +292,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	default:
 		return Ref{}, fmt.Errorf("%w: mode is queue or steer", errSessionInvalid)
 	}
-	if hasDeliveryScope(parent) && whenBusy == "steer" {
+	if whenBusy == "steer" && !acceptsIndependentInput(parent) {
 		return Ref{}, ErrTaskConflict
 	}
 	s.writeMu.Lock()

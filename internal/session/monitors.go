@@ -39,7 +39,9 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 		IntervalSeconds: int(row.IntervalSeconds),
 		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt, Outcome: row.Outcome,
 	}
-	if row.CheckCommand != "" {
+	if row.EventFilter != "" {
+		info.Type = "event"
+	} else if row.CheckCommand != "" {
 		info.Type = "check"
 	}
 	if row.State != "scheduled" {

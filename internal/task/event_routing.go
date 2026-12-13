@@ -37,8 +37,13 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{Conflict: conflict}, err
 	}
 	if event.ResolveWait {
-		if err := l.q.MarkTaskGateEvent(ctx, event.ID); err != nil {
+		if err := l.q.MarkTaskGateEvent(ctx, sqlc.MarkTaskGateEventParams{ID: event.ID, TrustedBotID: sql.NullString{String: event.BotID, Valid: true}}); err != nil {
 			return EventRouteResult{}, err
+		}
+		if event.BotID != "" {
+			if err := l.q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: event.BotID, Now: now}); err != nil {
+				return EventRouteResult{}, err
+			}
 		}
 	}
 	created := target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask

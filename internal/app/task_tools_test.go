@@ -242,3 +242,21 @@ func TestUserGetsTaskCreationGuidanceWhenSteeringAnAutomationRun(t *testing.T) {
 		})
 	}
 }
+
+func TestUserUpdatesAssignedTaskFromMainWithoutTakingDelivery(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	var main sessionListItem
+	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
+	var task tasktools.TaskInfo
+	taskToolJSON(t, d, main.ID, "task_new", map[string]string{"title": "Ship", "status": "backlog"}, &task)
+	var note tasktools.TaskEntryInfo
+	taskToolJSON(t, d, main.ID, "task_post", map[string]string{"id": task.ID, "content": "Owner clarification"}, &note)
+	taskToolJSON(t, d, main.ID, "task_update", map[string]string{"id": task.ID, "title": "Ship login", "status": "in_progress"}, &task)
+	if task.Title != "Ship login" || task.ResponsibleSessionID == 0 || task.ResponsibleSessionID == main.ID {
+		t.Fatalf("expected independent delivery: %+v", task)
+	}
+	if got := taskTool(t, d, main.ID, "task_update", map[string]string{"id": task.ID, "status": "done", "result": "not verified"}); strings.HasPrefix(got, "tool: {") {
+		t.Fatalf("Main closed an active delivery: %s", got)
+	}
+}

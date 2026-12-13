@@ -479,7 +479,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 				return 0, err
 			}
 		}
-		if hasDeliveryScope(conv) && (m.WhenBusy == "steer" || channelInput) {
+		if (m.WhenBusy == "steer" || channelInput) && !acceptsIndependentInput(conv) {
 			return 0, ErrTaskConflict
 		}
 

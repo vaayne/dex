@@ -201,7 +201,7 @@ type Event struct {
 	Disposition       string         `json:"disposition"`
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
-	TaskGate          int64          `json:"task_gate"`
+	TrustedBotID      sql.NullString `json:"trusted_bot_id"`
 }
 
 type EventHold struct {
@@ -280,6 +280,7 @@ type Monitor struct {
 	Running              int64          `json:"running"`
 	CheckEnv             string         `json:"check_env"`
 	CheckVault           int64          `json:"check_vault"`
+	EventFilter          string         `json:"event_filter"`
 }
 
 type NotificationSetting struct {
