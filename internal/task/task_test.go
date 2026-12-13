@@ -576,3 +576,72 @@ func assertBoardUnchanged(t *testing.T, q *sqlc.Queries, want sqlc.Task) {
 		t.Errorf("next ledger sequence %d should be unused: got %+v, %v", want.NextEntrySeq, entry, err)
 	}
 }
+
+func TestUserChangesReviewerWithoutDiscardingVerifiedResult(t *testing.T) {
+	t.Parallel()
+	for _, next := range []string{"approve", "new assignee"} {
+		t.Run(next, func(t *testing.T) {
+			t.Parallel()
+			conn, q, svc := openBoardTest(t)
+			ctx := t.Context()
+			initial := createBoardTestTask(t, svc, "Keep verified result", tasksvc.StatusInProgress, "reviewer")
+			delivery := scopedActor(ctx, t, q, initial.ResponsibleSessionID.Int64)
+			var first sqlc.Task
+			if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
+				row, err := q.GetTask(ctx, initial.ID)
+				if err != nil {
+					return err
+				}
+				first, err = l.VerifyAcceptance(ctx, delivery, tasksvc.OriginTaskWake, row, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			reviewer := func(row sqlc.Task) tasksvc.Actor {
+				t.Helper()
+				var id int64
+				if err := conn.QueryRowContext(ctx, `SELECT id FROM sessions WHERE scope_task_id=? AND scope_role='review' AND scope_review_seq=?`, row.ID, row.ReviewSeq).Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				return scopedActor(ctx, t, q, id)
+			}
+			old := reviewer(first)
+
+			// When the Owner changes the Reviewer, the verified result stays and only the new review can decide.
+			second, err := svc.UpdateTask(ctx, initial.ID, tasksvc.UpdateParams{ReviewerID: new("other")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if second.Task.Status != tasksvc.StatusInReview || second.Task.Generation != first.Generation || second.Task.ReviewSeq <= first.ReviewSeq ||
+				second.Task.ResponsibleSessionID != first.ResponsibleSessionID || second.Task.AcceptanceResult != "Verified" {
+				t.Fatalf("reviewer change lost verified work: %+v", second.Task)
+			}
+			if _, err := svc.Review(ctx, old, tasksvc.OriginTaskWake, initial.ID, "approve", second.Task.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrForbidden) {
+				t.Fatalf("old reviewer retained authority: %v", err)
+			}
+			current := reviewer(second.Task)
+			if _, err := svc.Review(ctx, current, tasksvc.OriginTaskWake, initial.ID, "approve", first.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
+				t.Fatalf("new reviewer approved the old review sequence: %v", err)
+			}
+			if next == "approve" {
+				done, err := svc.Review(ctx, current, tasksvc.OriginTaskWake, initial.ID, "approve", second.Task.ReviewSeq, "")
+				if err != nil || done.Task.Status != tasksvc.StatusDone {
+					t.Fatalf("new reviewer could not approve verified work: %+v %v", done, err)
+				}
+				return
+			}
+
+			// When the assignee changes, delivery restarts and the stale review cannot approve an empty result.
+			if _, err := svc.UpdateTask(ctx, initial.ID, tasksvc.UpdateParams{AssigneeBotID: new("linked")}); err != nil {
+				t.Fatal(err)
+			}
+			row := storedTask(t, q, initial.ID)
+			if row.Status != tasksvc.StatusInProgress || row.AcceptanceResult != "" || row.ReviewSeq != 0 || !row.ResponsibleSessionID.Valid {
+				t.Fatalf("invalid review did not return to delivery: %+v", row)
+			}
+			if _, err := svc.Review(ctx, current, tasksvc.OriginTaskWake, initial.ID, "approve", second.Task.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrForbidden) {
+				t.Fatalf("stale reviewer approved empty acceptance: %v", err)
+			}
+		})
+	}
+}
