@@ -42,18 +42,16 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 		return "", false, ErrClosed
 	}
 	var target sessionEnv
-	var openErr error
 	if binding.RunnerID != "" {
-		target, openErr = envs.byID(ctx, binding.RunnerID)
+		target, err = envs.byID(ctx, binding.RunnerID)
 	} else {
-		target, openErr = envs.session(ctx, ref.ID)
+		target, err = envs.session(ctx, ref.ID)
 	}
-	err = openErr
 	if err != nil {
 		return "", false, runner.ErrUnavailable
 	}
-	if runner.LeaseExpired(target.Handle) || runner.CheckEnrollment(ctx, target.Handle) != nil ||
-		binding.Workspace != "" && target.Handle.Workspace() != binding.Workspace {
+	if runner.LeaseExpired(target.Handle) || binding.RunnerID != "" &&
+		(runner.CheckEnrollment(ctx, target.Handle) != nil || target.Handle.Workspace() != binding.Workspace) {
 		return "", false, runner.ErrUnavailable
 	}
 	exec, err := target.executionEnv(ctx, cwd)

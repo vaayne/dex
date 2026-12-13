@@ -10,27 +10,20 @@ import (
 )
 
 const projectTaskChildSession = `-- name: ProjectTaskChildSession :exec
-UPDATE task_sessions
-SET (turn_request_id, state, ended_at) = (
-    SELECT s.id, CASE
-      WHEN s.status = 'pending' THEN 'running'
-      WHEN s.status = 'done' THEN 'completed'
-      WHEN s.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled'
-      ELSE 'failed' END, s.settled_at
-    FROM sessions c JOIN submissions s ON s.session_id = c.id
-    JOIN task_inputs i ON i.submission_id = s.id AND i.task_id = c.scope_task_id AND i.generation = c.scope_generation
-    WHERE c.id = task_sessions.session_id AND c.scope_role = 'worker' AND s.kind = 'message' AND s.parent_request_id IS NOT NULL
-    ORDER BY s.rowid DESC LIMIT 1
-)
-WHERE task_sessions.session_id = ?1 AND EXISTS (
-    SELECT 1 FROM sessions c JOIN submissions s ON s.session_id = c.id
-    JOIN task_inputs i ON i.submission_id = s.id AND i.task_id = c.scope_task_id AND i.generation = c.scope_generation
-    WHERE c.id = task_sessions.session_id AND c.scope_role = 'worker' AND c.scope_task_id = task_sessions.task_id
-      AND s.kind = 'message' AND s.parent_request_id IS NOT NULL
-)
+INSERT INTO task_sessions (id, task_id, bot_id, session_id, is_primary, started_at, turn_request_id, state, ended_at)
+SELECT link.id, link.task_id, link.bot_id, link.session_id, link.is_primary, link.started_at, s.id,
+    CASE WHEN s.status = 'pending' THEN 'running' WHEN s.status = 'done' THEN 'completed'
+      WHEN s.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END,
+    s.settled_at
+FROM sessions c JOIN submissions s ON s.session_id = c.id
+JOIN task_inputs i ON i.submission_id = s.id AND i.task_id = c.scope_task_id AND i.generation = c.scope_generation
+JOIN task_sessions link ON link.session_id = c.id AND link.task_id = i.task_id
+WHERE c.id = ?1 AND c.scope_role = 'worker' AND s.kind = 'message' AND s.parent_request_id IS NOT NULL
+ORDER BY s.rowid DESC LIMIT 1
+ON CONFLICT(id) DO UPDATE SET turn_request_id = excluded.turn_request_id, state = excluded.state, ended_at = excluded.ended_at
 `
 
-// Project the latest actually bound delegation, not a historical Session link.
+// Only an existing link with a bound turn supplies a row for the upsert.
 func (q *Queries) ProjectTaskChildSession(ctx context.Context, sessionID int64) error {
 	_, err := q.db.ExecContext(ctx, projectTaskChildSession, sessionID)
 	return err

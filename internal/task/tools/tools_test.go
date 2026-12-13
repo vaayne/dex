@@ -93,9 +93,25 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("link alone granted a child read: %v", err)
 	}
+	// A legacy question can associate a pending answer without granting authority.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer)
+		VALUES ('legacy-answer', 4, 'x', 'pending', 1, 'message', 'web', 'user')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlc.New(conn).AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: "legacy-answer", TaskID: task.ID}); err != nil {
+		t.Fatal(err)
+	}
 	bindToolWorker(t, conn, row, 4, "child-user")
 	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); err != nil || info.Key != task.Key {
 		t.Fatalf("scoped child read: %+v, %v", info, err)
+	}
+
+	legacy := toolCall("other", 4, "legacy-answer", "legacy")
+	if _, err := s.Read(ctx, legacy, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("first binding retroactively granted a legacy answer: %v", err)
+	}
+	if list, err := s.List(ctx, legacy, TaskListArgs{}); err != nil || len(list) != 0 {
+		t.Fatalf("first binding made a legacy Task visible in list: %+v, %v", list, err)
 	}
 
 	for _, tc := range []struct {

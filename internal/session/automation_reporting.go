@@ -180,7 +180,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			parent = conv.ParentID.Int64
 		}
 	}
-	if err := ledger.ReconcileReceipt(ctx, id, s.now().UnixMilli()); err != nil {
+	if _, err := ledger.ReconcileReceipt(ctx, id, s.now().UnixMilli()); err != nil {
 		return 0, 0, "", err
 	}
 

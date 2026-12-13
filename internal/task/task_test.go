@@ -343,7 +343,8 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 		return scopedActor(ctx, t, q, id)
 	}
 	const feedback = "Include the failure case"
-	changes, err := svc.Review(ctx, reviewerOf(), tasksvc.OriginTaskWake, task.ID, "request_changes", first.ReviewSeq, feedback)
+	oldReviewer := reviewerOf()
+	changes, err := svc.Review(ctx, oldReviewer, tasksvc.OriginTaskWake, task.ID, "request_changes", first.ReviewSeq, feedback)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,6 +352,12 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 	if changes.Task.Status != "in_progress" || changes.Task.Revision != first.Revision+1 || changes.Task.NextEntrySeq != entry.Seq+1 ||
 		entry.Kind != "review" || entry.Content != feedback || entry.ActorBotID != "reviewer" || storedTask(t, q, task.ID) != changes.Task {
 		t.Fatalf("change request entry %+v; projection %+v", entry, changes)
+	}
+	if !changes.Task.ResponsibleSessionID.Valid || changes.Task.ResponsibleSessionID == task.ResponsibleSessionID {
+		t.Fatalf("requesting changes did not give the assignee fresh delivery: %+v", changes.Task)
+	}
+	if _, err := svc.Review(ctx, oldReviewer, tasksvc.OriginTaskWake, task.ID, "request_changes", first.ReviewSeq, "Replay"); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("retired reviewer wrote again: %v", err)
 	}
 	latest := submit(changes.Task)
 	if latest.ReviewSeq <= first.ReviewSeq {
@@ -446,8 +453,8 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	assertBlockers(10, map[string]int64{"second-in-queue": 3, "child-question": 0})
 
 	closed, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)})
-	if err != nil || closed.BlockerCount != 0 {
-		t.Fatalf("closed Task blockers = %d, err = %v; want 0, nil", closed.BlockerCount, err)
+	if err != nil || len(closed.Blockers) != 0 {
+		t.Fatalf("closed Task blockers = %d, err = %v; want 0, nil", len(closed.Blockers), err)
 	}
 	reopened, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)})
 	if err != nil {

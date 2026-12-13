@@ -16,13 +16,11 @@ const (
 	WakeMonitorEnded       = "monitor_ended"
 	WakeAssigned           = "assigned"
 	WakeReviewRequested    = "review_requested"
-	WakeChangesRequested   = "changes_requested"
 	WakeGateUnblocked      = "gate_unblocked"
 	WakeDependencyChanged  = "dependency_changed"
 	WakeExecutionFailed    = "execution_failed"
 	WakeExecutionCompleted = "execution_completed"
 	WakeExecutionStale     = "execution_stale"
-	WakeQuestionAnswered   = "question_answered"
 	WakeUnattended         = "unattended"
 )
 
@@ -58,7 +56,7 @@ func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, 
 	}
 	payload.Items = slices.DeleteFunc(payload.Items, func(item WakeItem) bool {
 		return item.TaskKey != FormatKey(t.Number) || item.Reason == WakeUnattended &&
-			(work.live() || len(work.Blockers) > 0 || t.AttentionReason != "" && t.AttentionReason != "delayed")
+			(work.live() || len(work.Blockers) > 0 || needsAttention(t))
 	})
 	return payload, len(payload.Items) != before, nil
 }

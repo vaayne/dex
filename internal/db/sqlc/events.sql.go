@@ -262,8 +262,8 @@ func (q *Queries) SetEventTask(ctx context.Context, arg SetEventTaskParams) erro
 
 const storeEvent = `-- name: StoreEvent :exec
 INSERT INTO events (id, namespace, change_key, event_type, objects, revision, content,
-  source_url, occurred_at, received_at, disposition, author_login, author_association, head_observed_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unmatched', ?, ?, ?)
+  source_url, occurred_at, received_at, disposition, author_login, author_association)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unmatched', ?, ?)
 `
 
 type StoreEventParams struct {
@@ -279,7 +279,6 @@ type StoreEventParams struct {
 	ReceivedAt        int64          `json:"received_at"`
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
-	HeadObservedAt    int64          `json:"head_observed_at"`
 }
 
 func (q *Queries) StoreEvent(ctx context.Context, arg StoreEventParams) error {
@@ -296,7 +295,6 @@ func (q *Queries) StoreEvent(ctx context.Context, arg StoreEventParams) error {
 		arg.ReceivedAt,
 		arg.AuthorLogin,
 		arg.AuthorAssociation,
-		arg.HeadObservedAt,
 	)
 	return err
 }

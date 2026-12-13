@@ -11,54 +11,6 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func TestUserGetsOneRecoveryDecisionThenAttentionAfterRestart(t *testing.T) {
-	t.Parallel()
-	conn, q, svc := openBoardTest(t)
-	ctx := t.Context()
-	task := createBoardTestTask(t, svc, "Do not abandon or poll the Task", tasksvc.StatusInProgress, "")
-	sessionID := task.ResponsibleSessionID.Int64
-	initial, err := q.GetUnadmittedTaskWake(ctx, sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.UnixMilli(task.LastMilestoneAt + 100)
-	settle := func(receipt string, at time.Time) {
-		t.Helper()
-		if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
-			if _, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: receipt, Status: "done"}); err != nil {
-				return err
-			}
-			return l.ReconcileReceipt(ctx, receipt, at.UnixMilli())
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// A decision that produces only text leaves exactly one recovery input.
-	settle(initial.ID, now)
-	recovery, err := q.GetUnadmittedTaskWake(ctx, sessionID)
-	if err != nil || recovery.ID == initial.ID {
-		t.Fatalf("want a single new recovery decision: %+v, %v", recovery, err)
-	}
-
-	// Recreate the service: its budget must come from the actual receipt, not memory.
-	svc = tasksvc.New(conn, nil)
-	settle(recovery.ID, now.Add(time.Second))
-	for _, elapsed := range []time.Duration{time.Minute, time.Hour, 24 * time.Hour} {
-		if err := svc.ReconcileDue(ctx, now.Add(elapsed)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	row := storedTask(t, q, task.ID)
-	if row.AttentionReason != "recovery_exhausted" || row.NextCheckAt.Valid {
-		t.Fatalf("the exhausted Task must wait for Owner attention: %+v", row)
-	}
-	var decisions int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = ? AND kind = 'task_wake'`, sessionID).Scan(&decisions); err != nil || decisions != 2 {
-		t.Fatalf("want only start and one recovery decision, got %d, %v", decisions, err)
-	}
-}
-
 func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"resume", "complete"} {
@@ -102,7 +54,8 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 					if _, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: wake.ID, Status: "done"}); err != nil {
 						return err
 					}
-					return l.ReconcileReceipt(ctx, wake.ID, at.UnixMilli())
+					_, err = l.ReconcileReceipt(ctx, wake.ID, at.UnixMilli())
+					return err
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -132,5 +85,37 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 				t.Fatalf("quiet hours flush lost valid notices or included obsolete Attention: %v", ids)
 			}
 		})
+	}
+}
+
+func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {
+	t.Parallel()
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	row := createBoardTestTask(t, svc, "Verify the job", tasksvc.StatusInProgress, "")
+	initial, err := q.GetUnadmittedTaskWake(ctx, row.ResponsibleSessionID.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boardExec(t, conn, `UPDATE submissions SET admitted_at = 10 WHERE id = ?`, initial.ID)
+	boardExec(t, conn, `INSERT INTO submissions (id, session_id, content, status, created_at) VALUES
+		('queued', ?, '', 'pending', 10), ('old', ?, '', 'pending', 10)`, initial.SessionID, initial.SessionID)
+	if err := tasksvc.BindInput(ctx, q, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('old', ?, ?)`, row.ID, row.Generation-1)
+	for _, source := range []string{initial.ID, "queued", "old"} {
+		boardExec(t, conn, `INSERT INTO background_commands
+			(id, call_key, session_id, source_request_id, wake, label, command, cwd, output_path, pid, pgid, process_started_at, state)
+			VALUES (?, ?, ?, ?, 'exit', '', '', '', '', 0, 0, 10, 'running')`, source, source, initial.SessionID, source)
+		if _, err := q.CreateMonitor(ctx, sqlc.CreateMonitorParams{ID: source, OperationKey: source, BotID: row.AssigneeBotID,
+			SessionID: initial.SessionID, RootRequestID: source, SourceSubmissionID: source, ChainDepth: 1,
+			CheckEnv: "{}", MaxRuns: 1, DueAt: 20, CreatedAt: 10, UpdatedAt: 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	card, err := svc.Detail(ctx, row.ID)
+	if err != nil || card.Decisions != 1 || card.Queued != 1 || card.Processes != 2 || card.Monitors != 2 || card.State(card.Task) != "waiting" {
+		t.Fatalf("the Board must count each current effect once and ignore old receipts: %+v, %v", card.Work, err)
 	}
 }

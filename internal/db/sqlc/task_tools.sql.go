@@ -216,26 +216,33 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 
 const listBotTasks = `-- name: ListBotTasks :many
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (
-  (CAST(?1 AS INTEGER) = 0 AND
-    (t.assignee_bot_id = ?2 OR (t.reviewer_kind = 'bot' AND t.reviewer_id = ?2)))
-  OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = ?2
-    AND s.session_id = ?1)
+WHERE (CAST(?1 AS TEXT) = '' OR t.id = ?1)
+AND (
+  (CAST(?2 AS INTEGER) = 0 AND
+    (t.assignee_bot_id = ?3 OR (t.reviewer_kind = 'bot' AND t.reviewer_id = ?3)))
+  OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = ?3
+    AND s.session_id = ?2)
 )
-AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
-  OR (?3 = 'open' AND t.status NOT IN ('done', 'cancelled')))
+AND (CAST(?4 AS TEXT) = 'all' OR t.status = ?4
+  OR (?4 = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50
 `
 
 type ListBotTasksParams struct {
+	ScopedTaskID   string `json:"scoped_task_id"`
 	ChildSessionID int64  `json:"child_session_id"`
 	BotID          string `json:"bot_id"`
 	StatusFilter   string `json:"status_filter"`
 }
 
-// Match CanRead for Bot actors before applying the limit.
+// Pre-filter by the authorized receipt for scoped callers and by visible relation before the limit.
 func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listBotTasks, arg.ChildSessionID, arg.BotID, arg.StatusFilter)
+	rows, err := q.db.QueryContext(ctx, listBotTasks,
+		arg.ScopedTaskID,
+		arg.ChildSessionID,
+		arg.BotID,
+		arg.StatusFilter,
+	)
 	if err != nil {
 		return nil, err
 	}

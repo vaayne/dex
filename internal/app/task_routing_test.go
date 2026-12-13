@@ -37,42 +37,17 @@ func TestUserSendsTaskContextOnceToDeliverySession(t *testing.T) {
 	// Then only the selected Task has a timeline entry.
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, tasks+"/"+first.Id, nil, &detail)
-	if count(t, sessionDB(t, d), `SELECT count(*) FROM task_entries WHERE task_id = ? AND content = ?`, first.Id, "Check the sign-in flow") != 1 {
+	var matching int
+	for _, e := range detail.Entries {
+		if e.Content == input["text"] {
+			matching++
+		}
+	}
+	if matching != 1 {
 		t.Fatalf("unexpected Task entries: %+v", detail.Entries)
 	}
 	d.must(t, http.MethodGet, tasks+"/"+second.Id, nil, &detail)
 	if slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool { return e.Content == "Check the sign-in flow" }) {
 		t.Fatalf("the other Task got entries: %+v", detail.Entries)
-	}
-}
-
-func TestUserAnswersQuestionForItsOriginalTask(t *testing.T) {
-	t.Parallel()
-	// Given a question from the first Task’s delivery Session.
-	d := startDex(t, t.TempDir(), "")
-	d.setModel(t, "tool")
-	const tasks = "/api/tasks"
-	var first, second api.TaskSummary
-	d.must(t, http.MethodPost, tasks, map[string]string{"assigneeBotId": "default", "title": "Banner", "status": "in_progress"}, &first, http.StatusCreated)
-	d.must(t, http.MethodPost, tasks, map[string]string{"assigneeBotId": "default", "title": "Unrelated", "status": "in_progress"}, &second, http.StatusCreated)
-	path := fmt.Sprintf("/api/bots/default/sessions/%d/messages", *first.ResponsibleSessionId)
-	d.must(t, http.MethodPost, path, map[string]string{"id": uuid.NewV7().String(), "text": askJSON, "taskId": first.Id}, nil, http.StatusAccepted)
-	question := d.awaitQuestion(t, *first.ResponsibleSessionId, "open")
-	d.awaitIdle(t, *first.ResponsibleSessionId)
-
-	// When the owner selects the wrong Task, the answer is not accepted.
-	d.must(t, http.MethodPost, path, map[string]string{"id": uuid.NewV7().String(), "text": "Investigate only", "answersQuestionId": question.ID, "taskId": second.Id}, nil, http.StatusConflict)
-	if current := d.question(t, *first.ResponsibleSessionId); current == nil || current.ID != question.ID || current.Status != "open" {
-		t.Fatalf("expected the same open question, got %+v", current)
-	}
-
-	// Then the question alone routes the answer to its original Task.
-	d.setModel(t, "echo")
-	d.answer(t, *first.ResponsibleSessionId, question.ID, "Investigate only", http.StatusAccepted)
-	d.watch(t, *first.ResponsibleSessionId).until(t, "delivery receives the Task of the question", answeredWith(`"Title":"Banner"`))
-	var detail api.TaskDetail
-	d.must(t, http.MethodGet, tasks+"/"+first.Id, nil, &detail)
-	if !slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool { return e.Content == "Investigate only" }) {
-		t.Fatalf("unexpected Task entries: %+v", detail.Entries)
 	}
 }

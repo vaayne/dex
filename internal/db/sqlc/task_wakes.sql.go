@@ -55,17 +55,6 @@ func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) 
 	return err
 }
 
-const getTaskMain = `-- name: GetTaskMain :one
-SELECT id FROM sessions WHERE bot_id = ? AND channel_key = 'main'
-`
-
-func (q *Queries) GetTaskMain(ctx context.Context, botID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getTaskMain, botID)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getUnadmittedTaskWake = `-- name: GetUnadmittedTaskWake :one
 SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at FROM submissions WHERE session_id = ? AND kind = 'task_wake' AND status = 'pending' AND admitted_at IS NULL
 `

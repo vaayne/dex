@@ -222,14 +222,6 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 	if command.State == "starting" || command.State == "running" || command.Reason == "stop" {
 		return "", 0, errMonitorTarget
 	}
-	claim, err := q.TaskApprovalForCall(ctx, command.CallKey)
-	if err != nil {
-		return "", 0, err
-	}
-	approval, err := approvalOf(claim)
-	if err != nil || approval.Scope == nil || approval.Scope.TaskID != t.ID || approval.Scope.Generation != t.Generation || approval.Scope.SessionID != command.SessionID {
-		return "", 0, errMonitorTarget
-	}
 	conv, err := q.GetSession(ctx, command.SessionID)
 	if err != nil {
 		return "", 0, err
@@ -238,11 +230,11 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 	if err != nil {
 		return "", 0, err
 	}
-	enrollment, err := q.GetRunnerCredential(ctx, id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	approval, err := claimedTaskTarget(ctx, q, command.CallKey, conv, t, id, rev)
+	if err != nil {
 		return "", 0, err
 	}
-	if approval.Scope.Runner != id || approval.Scope.RunnerRevision != rev || approval.Scope.Selection != conv.Cwd || approval.Scope.Project != command.Cwd || approval.Scope.Enrollment != enrollment {
+	if approval.Project != command.Cwd {
 		return "", 0, errMonitorTarget
 	}
 	source, err := q.GetSubmission(ctx, command.SourceRequestID)

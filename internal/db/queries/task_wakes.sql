@@ -14,6 +14,3 @@ DELETE FROM task_inputs WHERE submission_id = ?;
 -- name: CopyTaskWakeAssociation :exec
 INSERT INTO task_inputs (submission_id, task_id, generation)
 SELECT @new_submission_id, i.task_id, i.generation FROM task_inputs i WHERE i.submission_id = @source_submission_id;
-
--- name: GetTaskMain :one
-SELECT id FROM sessions WHERE bot_id = ? AND channel_key = 'main';

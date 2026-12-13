@@ -15,12 +15,10 @@ var ErrRevision = errors.New("task changed since you opened it")
 
 // Summary contains the projection used in Board cards and mutation responses.
 type Summary struct {
-	Task           sqlc.Task
-	Goal           string
-	BlockerCount   int
-	Work           Work
-	NoticeState    string
-	PrimarySession *sqlc.ListTaskSessionsRow
+	Task sqlc.Task
+	Work
+	Goal, NoticeState string
+	Sessions          []sqlc.ListTaskSessionsRow
 }
 
 type Filter struct {
@@ -51,7 +49,7 @@ func (s *Service) ListTasks(ctx context.Context, f Filter) ([]Summary, error) {
 		if err != nil {
 			return nil, err
 		}
-		if f.Blocked == nil || *f.Blocked == (view.BlockerCount > 0) {
+		if f.Blocked == nil || *f.Blocked == (len(view.Blockers) > 0) {
 			out = append(out, view)
 		}
 	}
@@ -66,30 +64,26 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 	return q.GetTask(ctx, key)
 }
 
-func NewSummary(task sqlc.Task, blockerCount int, sessions []sqlc.ListTaskSessionsRow) Summary {
-	out := Summary{Task: task, BlockerCount: blockerCount}
-	if len(sessions) > 0 && sessions[0].IsPrimary == 1 {
-		out.PrimarySession = new(sessions[0])
+// ReadTaskSummary loads the shared facts. The Owner views add the notice state;
+// model tools still apply their own title and Timeline trust filters.
+func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, primaryOnly bool) (Summary, error) {
+	out := Summary{Task: task}
+	var err error
+	if out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli()); err != nil {
+		return out, err
 	}
-	return out
+	if out.Goal, err = q.GetTaskGoal(ctx, task.ID); err != nil {
+		return out, err
+	}
+	out.Sessions, err = q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: primaryOnly})
+	return out, err
 }
 
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	work, err := InspectWork(ctx, q, task, "", time.Now().UnixMilli())
-	if err != nil {
-		return Summary{}, err
+	out, err := ReadTaskSummary(ctx, q, task, true)
+	if err == nil {
+		out.NoticeState, err = noticeState(ctx, q, task)
 	}
-	sessions, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: true})
-	out := NewSummary(task, len(work.Blockers), sessions)
-	out.Work = work
-	if err != nil {
-		return out, err
-	}
-	out.Goal, err = q.GetTaskGoal(ctx, task.ID)
-	if err != nil {
-		return out, err
-	}
-	out.NoticeState, err = noticeState(ctx, q, task)
 	return out, err
 }
 

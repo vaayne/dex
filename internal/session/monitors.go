@@ -170,13 +170,12 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		if conv.ScopeRole != tasksvc.RoleDelivery || a.Vault || len(a.Env) > 0 {
 			return MonitorInfo{}, ErrTaskConflict
 		}
-		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
-			return MonitorInfo{}, err
-		}
 		if script != "" {
-			if err := claimTaskEffect(ctx, q, r, "monitor_create", bound); err != nil {
+			if err := claimTaskEffect(ctx, q, r, bound); err != nil {
 				return MonitorInfo{}, err
 			}
+		} else if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
+			return MonitorInfo{}, err
 		}
 	}
 
@@ -511,22 +510,10 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 			return c, errors.Join(errMonitorTarget, err)
 		}
 		if row.CheckCommand != "" {
-			claim, err := q.TaskApprovalForCall(ctx, row.OperationKey)
-			if err != nil {
-				return c, errors.Join(errMonitorTarget, err)
-			}
-			a, err := approvalOf(claim)
-			enrollment, enrErr := q.GetRunnerCredential(ctx, id)
-			if enrErr != nil && !errors.Is(enrErr, sql.ErrNoRows) {
-				return c, enrErr
-			}
-			if err != nil || a.Scope == nil || a.Scope.Runner != id || a.Scope.RunnerRevision != rev || a.Scope.Enrollment != enrollment ||
-				a.Scope.Selection != c.Cwd || a.Scope.Project == "" || a.Scope.Workspace == "" || a.Scope.TaskID != t.ID || a.Scope.Generation != t.Generation {
-				return c, errMonitorTarget
-			}
+			_, err := claimedTaskTarget(ctx, q, row.OperationKey, c, t, id, rev)
+			return c, err
 		}
 	}
-
 	return c, nil
 }
 

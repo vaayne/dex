@@ -43,8 +43,8 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	wakes = nil
-	if publish.BlockerCount != 2 {
-		t.Fatalf("Publish blockers = %d, want 2", publish.BlockerCount)
+	if len(publish.Blockers) != 2 {
+		t.Fatalf("Publish blockers = %d, want 2", len(publish.Blockers))
 	}
 	change := func(task sqlc.Task, status string) {
 		t.Helper()

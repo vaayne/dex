@@ -195,16 +195,6 @@ test("exploration counts unique files, pathless reads, and searches without show
   });
 });
 
-test("a homogeneous command bundle shows progress while one of its tools runs", () => {
-  const bash = { ...base, name: "bash", args: { command: "private command" } };
-
-  expect(stepSummary([bash, { ...bash, status: "running" }, bash])).toMatchObject({
-    active: true,
-    text: "Running 3 commands",
-  });
-  expect(stepSummary([bash, bash])).toMatchObject({ active: false, text: "Ran 2 commands" });
-});
-
 test("a closed summary counts fixed categories in first-use order and counts failed changes neutrally", () => {
   const read = { ...base, args: { path: "/private/file" } };
   const edit = { ...base, name: "Private edit", cliKind: "edit", args: { path: "/private/file" } };

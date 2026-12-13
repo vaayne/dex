@@ -215,15 +215,12 @@ func taskEffect(command string, args any) (string, string, error) {
 	return digest, effect, err
 }
 
-func checkTaskEffectArgs(tool string, args map[string]any) (string, string, error) {
+func checkTaskEffectArgs(args map[string]any) (string, string, error) {
 	data, err := json.Marshal(args, json.Deterministic(true))
 	if err != nil {
 		return "", "", err
 	}
 	var a createMonitorArgs
-	if tool != "monitor_create" {
-		return "", "", tasksvc.ErrForbidden
-	}
 	if err := json.Unmarshal(data, &a); err != nil {
 		return "", "", err
 	}
@@ -293,7 +290,7 @@ func (s *Service) CheckTaskTool(ctx context.Context, call engine.GateCall) (*Tas
 			if conv.ScopeRole != tasksvc.RoleDelivery {
 				break
 			}
-			args, effect, err := checkTaskEffectArgs(call.Tool, call.Arguments)
+			args, effect, err := checkTaskEffectArgs(call.Arguments)
 			if errors.Is(err, tasksvc.ErrForbidden) {
 				return nil, "The Task cannot use vault or environment overrides, change the command project, or request an unbounded effect. Nothing ran.", nil
 			}
@@ -307,9 +304,46 @@ func (s *Service) CheckTaskTool(ctx context.Context, call engine.GateCall) (*Tas
 	return nil, "This tool is not authorized in this Task Session. Nothing ran.", nil
 }
 
+// taskEffectApproval reads the durable claim, not the current Owner question.
+func taskEffectApproval(ctx context.Context, q *sqlc.Queries, key string) (*TaskToolScope, error) {
+	claim, err := q.TaskApprovalForCall(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errMonitorTarget
+	}
+	if err != nil {
+		return nil, err
+	}
+	a, err := approvalOf(claim)
+	if err != nil || a.Scope == nil {
+		return nil, errMonitorTarget
+	}
+	return a.Scope, nil
+}
+
+// claimedTaskTarget checks the current persisted target for a previously approved effect.
+// Process callbacks additionally check the command's resolved Cwd against Project.
+func claimedTaskTarget(ctx context.Context, q *sqlc.Queries, key string, c sqlc.Session, t sqlc.Task, runnerID string, revision int64) (*TaskToolScope, error) {
+	a, err := taskEffectApproval(ctx, q, key)
+	if err != nil {
+		return nil, err
+	}
+	if a.SessionID != c.ID || a.TaskID != t.ID || a.Generation != t.Generation || a.Runner != runnerID ||
+		a.RunnerRevision != revision || a.Selection != c.Cwd || a.Project == "" || a.Workspace == "" {
+		return nil, errMonitorTarget
+	}
+	enrollment, err := q.GetRunnerCredential(ctx, runnerID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if a.Enrollment != enrollment {
+		return nil, errMonitorTarget
+	}
+	return a, nil
+}
+
 // claimTaskEffect is called in the actual work registration transaction. A
 // gate receipt alone cannot launch work, and a claimed effect is not replayed.
-func claimTaskEffect(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, tool string, actual TaskToolScope) error {
+func claimTaskEffect(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, actual TaskToolScope) error {
 	if err := checkTaskToolScope(ctx, q, r, actual); err != nil {
 		return err
 	}
@@ -318,8 +352,8 @@ func claimTaskEffect(ctx context.Context, q *sqlc.Queries, r engine.TaskContext,
 		return err
 	}
 	stored, err := approvalOf(row)
-	if err != nil || stored.Scope == nil || *stored.Scope != actual || stored.Tool != tool || stored.UsedBy != r.Key ||
-		row.Outcome.String != toolOutcome(tool, true) {
+	if err != nil || stored.Scope == nil || *stored.Scope != actual || stored.Tool != "monitor_create" || stored.UsedBy != r.Key ||
+		row.Outcome.String != toolOutcome("monitor_create", true) {
 		return tasksvc.ErrForbidden
 	}
 	prior, err := q.PriorTaskEffect(ctx, sqlc.PriorTaskEffectParams{TaskID: actual.TaskID, Effect: actual.Effect, Key: r.Key})

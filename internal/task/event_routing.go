@@ -37,17 +37,16 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{Conflict: conflict}, err
 	}
 	if event.ResolveWait {
-		if err := l.q.MarkTaskGateEvent(ctx, event.ID); err != nil {
+		if err := l.q.MarkTaskGateEvent(ctx, sqlc.MarkTaskGateEventParams{ID: event.ID, HeadObservedAt: event.HeadObservedAt}); err != nil {
 			return EventRouteResult{}, err
 		}
 	}
-	created := false
-	if target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask {
+	created := target.ID == "" && event.BotID != "" && len(event.Objects) == 1 && event.CreateTask
+	if created {
 		target, err = l.createEventTask(ctx, event, now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}
-		created = target.ID != ""
 	}
 	if target.ID == "" {
 		return EventRouteResult{}, nil
@@ -84,7 +83,6 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		if err != nil {
 			return EventRouteResult{}, err
 		}
-		alerts++ // A changed target matters even before new evidence arrives.
 	}
 	if applyWaits {
 		for _, object := range event.Objects {
@@ -118,7 +116,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 				alerts += alert
 			}
 		}
-		if result.ResolvedWaits > 0 || alerts > 0 {
+		if result.ResolvedWaits > 0 || moved {
 			target, err = l.verifiedMilestone(ctx, target, now)
 			if err != nil {
 				return EventRouteResult{}, err
@@ -130,7 +128,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	switch {
 	case created:
 		reason = WakeAssigned
-	case alerts > 0:
+	case moved || alerts > 0:
 		reason = WakeGateUnblocked
 	}
 	if reason != "" {

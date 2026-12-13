@@ -1,7 +1,8 @@
 -- name: ListBotTasks :many
--- Match CanRead for Bot actors before applying the limit.
+-- Pre-filter by the authorized receipt for scoped callers and by visible relation before the limit.
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE (
+WHERE (CAST(@scoped_task_id AS TEXT) = '' OR t.id = @scoped_task_id)
+AND (
   (CAST(@child_session_id AS INTEGER) = 0 AND
     (t.assignee_bot_id = @bot_id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = @bot_id)))
   OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = @bot_id

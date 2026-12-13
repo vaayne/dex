@@ -116,84 +116,56 @@ func (q *Queries) CloseScopedTaskWaits(ctx context.Context, arg CloseScopedTaskW
 	return err
 }
 
-const countScopedExternalRuns = `-- name: CountScopedExternalRuns :one
-SELECT count(*) FROM task_external_runs WHERE task_id = ?1 AND generation = ?2 AND state = 'running' AND lease_expires_at > ?3
-`
-
-type CountScopedExternalRunsParams struct {
-	TaskID     string        `json:"task_id"`
-	Generation int64         `json:"generation"`
-	At         sql.NullInt64 `json:"at"`
-}
-
-func (q *Queries) CountScopedExternalRuns(ctx context.Context, arg CountScopedExternalRunsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countScopedExternalRuns, arg.TaskID, arg.Generation, arg.At)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countTaskMonitors = `-- name: CountTaskMonitors :one
-SELECT count(*) FROM task_inputs i JOIN monitors m ON m.source_submission_id = i.submission_id
-WHERE i.task_id = ?1 AND i.generation = ?2 AND m.state = 'scheduled'
-`
-
-type CountTaskMonitorsParams struct {
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-}
-
-func (q *Queries) CountTaskMonitors(ctx context.Context, arg CountTaskMonitorsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTaskMonitors, arg.TaskID, arg.Generation)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countTaskPendingWork = `-- name: CountTaskPendingWork :one
+const countTaskWork = `-- name: CountTaskWork :one
 SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'delivery') AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'worker') AS INTEGER) AS workers,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
+  CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
+    WHERE source.task_id = ?1 AND source.generation = ?2 AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
+  CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
+    WHERE source.task_id = ?1 AND source.generation = ?2 AND m.state = 'scheduled') AS INTEGER) AS monitors,
+  CAST((SELECT count(*) FROM task_external_runs r WHERE r.task_id = ?1 AND r.generation = ?2
+    AND r.state = 'running' AND r.lease_expires_at > ?3) AS INTEGER) AS external
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_generation = i.generation AND c.scope_task_id = i.task_id AND s.id <> ?3
+    AND c.scope_generation = i.generation AND c.scope_task_id = i.task_id AND s.id <> ?4
 `
 
-type CountTaskPendingWorkParams struct {
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-	ExcludeID  string `json:"exclude_id"`
+type CountTaskWorkParams struct {
+	TaskID     string        `json:"task_id"`
+	Generation int64         `json:"generation"`
+	At         sql.NullInt64 `json:"at"`
+	ExcludeID  string        `json:"exclude_id"`
 }
 
-type CountTaskPendingWorkRow struct {
+type CountTaskWorkRow struct {
 	Decisions int64 `json:"decisions"`
 	Workers   int64 `json:"workers"`
 	Queued    int64 `json:"queued"`
+	Processes int64 `json:"processes"`
+	Monitors  int64 `json:"monitors"`
+	External  int64 `json:"external"`
 }
 
-func (q *Queries) CountTaskPendingWork(ctx context.Context, arg CountTaskPendingWorkParams) (CountTaskPendingWorkRow, error) {
-	row := q.db.QueryRowContext(ctx, countTaskPendingWork, arg.TaskID, arg.Generation, arg.ExcludeID)
-	var i CountTaskPendingWorkRow
-	err := row.Scan(&i.Decisions, &i.Workers, &i.Queued)
+// Independent scalar counts keep one snapshot without multiplying live work rows.
+func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (CountTaskWorkRow, error) {
+	row := q.db.QueryRowContext(ctx, countTaskWork,
+		arg.TaskID,
+		arg.Generation,
+		arg.At,
+		arg.ExcludeID,
+	)
+	var i CountTaskWorkRow
+	err := row.Scan(
+		&i.Decisions,
+		&i.Workers,
+		&i.Queued,
+		&i.Processes,
+		&i.Monitors,
+		&i.External,
+	)
 	return i, err
-}
-
-const countTaskProcesses = `-- name: CountTaskProcesses :one
-SELECT count(*) FROM task_inputs i JOIN background_commands p ON p.source_request_id = i.submission_id
-WHERE i.task_id = ?1 AND i.generation = ?2 AND p.state IN ('starting', 'running')
-`
-
-type CountTaskProcessesParams struct {
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-}
-
-func (q *Queries) CountTaskProcesses(ctx context.Context, arg CountTaskProcessesParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTaskProcesses, arg.TaskID, arg.Generation)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const currentTaskTargetRevision = `-- name: CurrentTaskTargetRevision :many
@@ -837,6 +809,28 @@ func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, er
 	return i, err
 }
 
+const taskGrantSelection = `-- name: TaskGrantSelection :one
+SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id
+WHERE s.id = ?1 AND c.bot_id = ?2
+`
+
+type TaskGrantSelectionParams struct {
+	SourceID string `json:"source_id"`
+	BotID    string `json:"bot_id"`
+}
+
+type TaskGrantSelectionRow struct {
+	RunnerID string `json:"runner_id"`
+	Cwd      string `json:"cwd"`
+}
+
+func (q *Queries) TaskGrantSelection(ctx context.Context, arg TaskGrantSelectionParams) (TaskGrantSelectionRow, error) {
+	row := q.db.QueryRowContext(ctx, taskGrantSelection, arg.SourceID, arg.BotID)
+	var i TaskGrantSelectionRow
+	err := row.Scan(&i.RunnerID, &i.Cwd)
+	return i, err
+}
+
 const taskNoticeState = `-- name: TaskNoticeState :one
 SELECT status FROM outbox_messages WHERE outbox_messages.id = ?1
 UNION ALL SELECT 'sent' FROM web_notifications WHERE web_notifications.id = ?1
@@ -850,49 +844,22 @@ func (q *Queries) TaskNoticeState(ctx context.Context, id string) (string, error
 	return status, err
 }
 
-const taskRecoveryReceipt = `-- name: TaskRecoveryReceipt :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at FROM submissions WHERE id = ?1 AND session_id = ?2 AND kind = 'task_wake'
+const taskRecoveryStatus = `-- name: TaskRecoveryStatus :one
+SELECT status FROM submissions WHERE id = ?1 AND session_id = ?2 AND kind = 'task_wake'
 `
 
-type TaskRecoveryReceiptParams struct {
+type TaskRecoveryStatusParams struct {
 	ID        string `json:"id"`
 	SessionID int64  `json:"session_id"`
 }
 
 // The ID encodes the Task, generation, and milestone. A withdrawn decision still
 // occupies that recovery slot even after admission removed its task_inputs binding.
-func (q *Queries) TaskRecoveryReceipt(ctx context.Context, arg TaskRecoveryReceiptParams) (Submission, error) {
-	row := q.db.QueryRowContext(ctx, taskRecoveryReceipt, arg.ID, arg.SessionID)
-	var i Submission
-	err := row.Scan(
-		&i.ID,
-		&i.SessionID,
-		&i.Content,
-		&i.Status,
-		&i.Answer,
-		&i.Reason,
-		&i.CreatedAt,
-		&i.SettledAt,
-		&i.SourceKey,
-		&i.Attachments,
-		&i.Origin,
-		&i.AdmittedAt,
-		&i.WhenBusy,
-		&i.ParentRequestID,
-		&i.ResultChildID,
-		&i.NativeAnswerID,
-		&i.ChannelContext,
-		&i.ChannelRevoked,
-		&i.RequiredReplyID,
-		&i.StopRequested,
-		&i.Producer,
-		&i.ReplyChannel,
-		&i.ReplyPeer,
-		&i.ExitAction,
-		&i.Kind,
-		&i.ReceivedAt,
-	)
-	return i, err
+func (q *Queries) TaskRecoveryStatus(ctx context.Context, arg TaskRecoveryStatusParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, taskRecoveryStatus, arg.ID, arg.SessionID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const touchTaskMilestone = `-- name: TouchTaskMilestone :one

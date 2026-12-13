@@ -181,7 +181,7 @@ func accept(ctx context.Context, q *sqlc.Queries, ledger *task.Ledger, event Eve
 	if err := q.StoreEvent(ctx, sqlc.StoreEventParams{
 		ID: id, Namespace: event.Namespace, ChangeKey: change, EventType: event.Type, Objects: refs,
 		Revision: event.Revision, Content: event.Content, SourceUrl: event.SourceURL, OccurredAt: event.OccurredAt, ReceivedAt: now,
-		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation, HeadObservedAt: event.HeadObservedAt,
+		AuthorLogin: event.AuthorLogin, AuthorAssociation: event.AuthorAssociation,
 	}); err != nil {
 		return Receipt{}, err
 	}

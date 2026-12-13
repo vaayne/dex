@@ -19,11 +19,16 @@ import (
 
 func TestUserStartsIndependentTaskSessions(t *testing.T) {
 	t.Parallel()
-	// Given a Bot with a Main Session and an unstarted Task.
+	// Given a Bot with a busy Main Session and an unstarted Task.
 	d := startDex(t, t.TempDir(), "")
-	d.setModel(t, "echo")
+	d.setModel(t, "bash")
 	var main sessionListItem
 	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
+	gate := t.TempDir()
+	d.send(t, main.ID, taskGate(t, gate, "main-busy"))
+	t.Cleanup(func() { releaseResultGate(t, gate, "main-busy") })
+	waitTaskFile(t, filepath.Join(gate, "main-busy.pid"))
+	d.setModel(t, "echo")
 	create := func(title, status string) string {
 		t.Helper()
 		var task api.TaskSummary
@@ -56,6 +61,13 @@ func TestUserStartsIndependentTaskSessions(t *testing.T) {
 	if id := responsible(backlog); id != 0 {
 		t.Fatalf("Backlog started Session %d", id)
 	}
+	eventually(t, "Task delivery finishes while Main is busy", func() (bool, any) {
+		var detail api.TaskDetail
+		d.must(t, http.MethodGet, "/api/tasks/"+first, nil, &detail)
+		d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
+		attention := detail.Task.AttentionReason != nil && *detail.Task.AttentionReason == "recovery_exhausted"
+		return main.Busy && attention, fmt.Sprintf("Main busy=%t Task=%+v", main.Busy, detail.Task)
+	})
 }
 
 func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {

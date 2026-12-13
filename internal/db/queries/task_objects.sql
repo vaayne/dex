@@ -40,7 +40,7 @@ SELECT * FROM task_waits WHERE task_id = ? AND generation = (SELECT generation F
 AND resolved_by IS NULL AND (closed_at IS NULL OR after_at = -generation) ORDER BY id;
 
 -- name: MarkTaskGateEvent :exec
-UPDATE events SET task_gate = 1 WHERE id = @id;
+UPDATE events SET task_gate = 1, head_observed_at = @head_observed_at WHERE id = @id;
 
 -- name: LatestTaskHead :one
 -- Distinct heads at the same upstream time are ambiguous, not ordered by delivery.

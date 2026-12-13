@@ -456,11 +456,16 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 }
 
 const markTaskGateEvent = `-- name: MarkTaskGateEvent :exec
-UPDATE events SET task_gate = 1 WHERE id = ?1
+UPDATE events SET task_gate = 1, head_observed_at = ?1 WHERE id = ?2
 `
 
-func (q *Queries) MarkTaskGateEvent(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, markTaskGateEvent, id)
+type MarkTaskGateEventParams struct {
+	HeadObservedAt int64  `json:"head_observed_at"`
+	ID             string `json:"id"`
+}
+
+func (q *Queries) MarkTaskGateEvent(ctx context.Context, arg MarkTaskGateEventParams) error {
+	_, err := q.db.ExecContext(ctx, markTaskGateEvent, arg.HeadObservedAt, arg.ID)
 	return err
 }
 

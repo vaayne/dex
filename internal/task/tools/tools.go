@@ -264,7 +264,7 @@ func (s *Service) Review(ctx context.Context, c engine.TaskContext, a TaskReview
 }
 
 // linkObject links one external object to a Task under the link authorization and returns the changed Task.
-func linkPluginObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
+func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
 	task, err := readableTask(ctx, q, actor, taskID)
 	if err != nil {
 		return task, err

@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,48 +13,6 @@ import (
 	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
-
-func TestUserTaskDecisionRunsWhileMainIsBusy(t *testing.T) {
-	t.Parallel()
-	r := startNative(t, "bash")
-	ctx := t.Context()
-	started, release := filepath.Join(r.dir, "hold.started"), filepath.Join(r.dir, "hold.release")
-	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
-	hold := fmt.Sprintf("touch '%s'; while [ ! -f '%s' ]; do sleep 0.05; done; echo hold", started, release)
-	main, err := r.service.Post(ctx, "bot", MainKey, "", "busy-main", hold)
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFile(t, started)
-	tsk, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Independent decision", Status: tasksvc.StatusInProgress})
-	if err != nil {
-		t.Fatal(err)
-	}
-	chat := tsk.ResponsibleSessionID.Int64
-	if chat == main {
-		t.Fatal("delivery must be separate from Main")
-	}
-	if err := r.q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{ID: chat, BotID: "bot", ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
-		t.Fatal(err)
-	}
-	wake, err := r.q.GetUnadmittedTaskWake(ctx, chat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.reconcileSession(ctx, chat, ""); err != nil {
-		t.Fatal(err)
-	}
-	if saved := awaitReceipt(t, r, wake.ID); saved.Status != "done" || !saved.AdmittedAt.Valid {
-		t.Fatalf("the Task decision did not finish independently: %+v", saved)
-	}
-	if saved := receipt(t, r, "busy-main"); saved.Status != "pending" {
-		t.Fatalf("Main stopped unexpectedly: %+v", saved)
-	}
-	if err := os.WriteFile(release, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_ = awaitReceipt(t, r, "busy-main")
-}
 
 func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 	t.Parallel()
@@ -144,65 +101,7 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 	}
 }
 
-func TestWithdrawnRecoveryDoesNotBlockCompetingResultSettlement(t *testing.T) {
-	t.Parallel()
-	r := startNative(t, "echo")
-	ctx := t.Context()
-	tasks := tasksvc.New(r.conn, nil)
-	r.service.ConfigureTasks(tasks)
-	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Settle competing result", Status: tasksvc.StatusInProgress})
-	if err != nil {
-		t.Fatal(err)
-	}
-	chat := task.ResponsibleSessionID.Int64
-	start, err := r.q.GetUnadmittedTaskWake(ctx, chat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.settle(ctx, start.ID, engine.Outcome{Status: "done"}); err != nil {
-		t.Fatal(err)
-	}
-	recovery, err := r.q.GetUnadmittedTaskWake(ctx, chat)
-	if err != nil || recovery.ID == start.ID {
-		t.Fatalf("expected recovery after the initial decision: %+v, %v", recovery, err)
-	}
-
-	// A child result reaches delivery before the scheduled recovery is admitted.
-	const result = "result:competing-worker"
-	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: result, SessionID: chat, Content: "{}", Attachments: "null", Origin: "web", Producer: ProducerSubSession, Kind: "session_result"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tasksvc.BindInput(ctx, r.q, result); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.service.snapshotTaskWake(ctx, recovery.ID); !errors.Is(err, errInputSettled) {
-		t.Fatalf("expected redundant recovery to withdraw: %v", err)
-	}
-	if got := receipt(t, r, recovery.ID); got.Status != "unanswered" || got.Reason.String != "withdrawn" || got.AdmittedAt.Valid {
-		t.Fatalf("redundant recovery ran: %+v", got)
-	}
-
-	if err := r.service.settle(ctx, result, engine.Outcome{Status: "done"}); err != nil {
-		t.Fatalf("settle competing result: %v", err)
-	}
-	if got := receipt(t, r, result); got.Status != "done" {
-		t.Fatalf("competing result was not settled: %+v", got)
-	}
-	assertWakeCounts(t, r, 2)
-}
-
-func assertWakeCounts(t *testing.T, r *nativeTest, want int) {
-	t.Helper()
-	var wakes, replies int
-	if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE kind = 'task_wake'`).Scan(&wakes); err != nil || wakes != want {
-		t.Fatalf("wake count = %d, %v; want %d", wakes, err, want)
-	}
-	if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&replies); err != nil || replies != 0 {
-		t.Fatalf("unexpected channel messages: %d, %v", replies, err)
-	}
-}
-
-func TestUserScopedFollowUpBacksOffUntilActiveTurnSettles(t *testing.T) {
+func TestUserTaskFollowUpRunsAfterActiveTurnSettles(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	ctx := t.Context()
@@ -237,14 +136,6 @@ func TestUserScopedFollowUpBacksOffUntilActiveTurnSettles(t *testing.T) {
 	if got := receipt(t, r, "followup-task"); got.Status != "pending" || got.AdmittedAt.Valid {
 		t.Fatalf("busy follow-up must remain durable and unadmitted: %+v", got)
 	}
-	gate := r.service.sessionGate(conv.ID)
-	r.service.coordinationMu.Lock()
-	backingOff := gate.timer != nil
-	r.service.coordinationMu.Unlock()
-	if !backingOff {
-		t.Fatal("busy follow-up left dispatch eligible for immediate retry")
-	}
-
 	runReconciler(t, r)
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)

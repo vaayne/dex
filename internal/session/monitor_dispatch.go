@@ -33,7 +33,7 @@ func (s *Service) FireDueMonitors(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		if err := s.fireMonitor(ctx, row.ID); err != nil {
+		if err := s.fireMonitor(ctx, row); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -59,14 +59,7 @@ func (s *Service) cancelStoppedCheck(sessionID int64) {
 	}
 }
 
-func (s *Service) fireMonitor(ctx context.Context, id string) error {
-	scheduled, err := s.q.GetMonitor(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error {
 	// The fence covers the claim, the check in the Session's environment, and its result, so a
 	// change of the default Runner waits for no shell. While the Runner changes, the Monitor
 	// stays scheduled and a later batch claims it.
@@ -75,7 +68,7 @@ func (s *Service) fireMonitor(ctx context.Context, id string) error {
 		return nil
 	}
 	defer release()
-	row, target, err := s.claimMonitor(ctx, id)
+	row, target, err := s.claimMonitor(ctx, scheduled.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -116,18 +109,14 @@ func (s *Service) fireMonitor(ctx context.Context, id string) error {
 	cwd := target.Cwd
 	var binding engine.MonitorBinding
 	if target.ScopeRole != "" {
-		claim, err := s.q.TaskApprovalForCall(ctx, row.OperationKey)
+		approval, err := taskEffectApproval(ctx, s.q, row.OperationKey)
 		if err != nil {
 			return s.finishMonitor(ctx, row, monitorResult{err: errMonitorTarget})
 		}
-		approval, err := approvalOf(claim)
-		if err != nil || approval.Scope == nil {
-			return s.finishMonitor(ctx, row, monitorResult{err: errMonitorTarget})
-		}
-		cwd = approval.Scope.Project
-		binding = engine.MonitorBinding{RunnerID: approval.Scope.Runner, Workspace: approval.Scope.Workspace}
-		if approval.Scope.Enrollment != "" {
-			checkCtx = runner.RequireEnrollment(checkCtx, approval.Scope.Enrollment)
+		cwd = approval.Project
+		binding = engine.MonitorBinding{RunnerID: approval.Runner, Workspace: approval.Workspace}
+		if approval.Enrollment != "" {
+			checkCtx = runner.RequireEnrollment(checkCtx, approval.Enrollment)
 		}
 	}
 	s.runningCheck.Store(&runningCheck{sessionID: row.SessionID, cancelIfStopped: func() {
@@ -223,7 +212,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 	}
 	now := s.now()
 	params := monitorResultParams(row, now)
-	_, err = monitorTarget(ctx, q, current)
+	conv, err := monitorTarget(ctx, q, current)
 	var content string
 	recheck := true
 	switch {
@@ -273,10 +262,6 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			}
 		}
 	}
-	conv, err := q.GetSession(ctx, row.SessionID)
-	if err != nil {
-		return err
-	}
 	scoped := conv.ScopeRole != ""
 	if content != "" || scoped && recheck && params.State != "scheduled" {
 		params.FireSubmissionID = sql.NullString{String: fmt.Sprintf("monitor:%s:%d", row.ID, params.NewRuns), Valid: true}
@@ -325,7 +310,7 @@ func (s *Service) finishMonitorIn(ctx context.Context, q *sqlc.Queries, row sqlc
 		return nil, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	if err := ledger.ReconcileReceipt(ctx, row.SourceSubmissionID, params.UpdatedAt); err != nil {
+	if _, err := ledger.ReconcileReceipt(ctx, row.SourceSubmissionID, params.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return ledger, nil

@@ -55,23 +55,17 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	if err != nil {
 		return t, err
 	}
-	if sourceID, ok := strings.CutPrefix(t.OwnerGrantRef, "submission:"); ok {
-		source, err := l.q.GetSubmission(ctx, sourceID)
+	if sourceID, ok := strings.CutPrefix(t.OwnerGrantRef, "submission:"); ok && t.Generation == 1 {
+		prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return t, err
 		}
 		if err == nil {
-			prior, err := l.q.GetSession(ctx, source.SessionID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
 				return t, err
 			}
-			if err == nil && prior.BotID == t.AssigneeBotID && t.Generation == 1 {
-				if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
-					return t, err
-				}
-				if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
-					return t, err
-				}
+			if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
+				return t, err
 			}
 		}
 	}
@@ -199,38 +193,34 @@ func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) err
 }
 
 func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, now int64) (sqlc.Task, error) {
-	if !IsOpenStatus(t.Status) || action == "stop" && t.Stopped != 0 {
-		if action == "stop" && t.Stopped != 0 {
-			return t, nil
-		}
+	stop := action == "stop"
+	if stop && t.Stopped != 0 {
+		return t, nil
+	}
+	if !IsOpenStatus(t.Status) {
 		return t, ErrConflict
 	}
+	status, note := t.Status, "Task stopped"
 	switch action {
 	case "stop":
-		updated, err := l.fenceDelivery(ctx, t, true, now)
-		if err != nil {
-			return updated, err
-		}
-		updated, _, err = l.append(ctx, Owner, updated, updated.Status, updated.Title, 0,
-			sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: "Task stopped", CreatedAt: now})
-		return updated, err
 	case "resume":
-		if t.Stopped == 0 && (t.AttentionReason == "" || t.AttentionReason == "delayed") {
+		if t.Stopped == 0 && !needsAttention(t) {
 			return t, ErrConflict
 		}
-		updated, err := l.fenceDelivery(ctx, t, false, now)
-		if err != nil {
-			return updated, err
-		}
-		updated, _, err = l.append(ctx, Owner, updated, StatusInProgress, updated.Title, 0,
-			sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: "Task resumed", CreatedAt: now})
-		if err != nil {
-			return updated, err
-		}
-		return l.startDelivery(ctx, updated, now)
+		status, note = StatusInProgress, "Task resumed"
 	default:
 		return t, ErrInvalid
 	}
+	updated, err := l.fenceDelivery(ctx, t, stop, now)
+	if err != nil {
+		return updated, err
+	}
+	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title, 0,
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: note, CreatedAt: now})
+	if err != nil || stop {
+		return updated, err
+	}
+	return l.startDelivery(ctx, updated, now)
 }
 
 // StopDeliverySession converts foreground Stop only when this Session is the

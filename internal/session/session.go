@@ -161,10 +161,9 @@ type Service struct {
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
 	db            *sql.DB
-	monitorFireMu sync.Mutex                   // one active scheduler batch; SQLite claims survive restart
-	writeMu       sync.Mutex                   // writer-first control transactions; per bot if throughput matters
-	runningCheck  atomic.Pointer[runningCheck] // at most one check under monitorFireMu
-	monitorMu     sync.Mutex                   // serialize creation to enforce the shared active limit
+	monitorFireMu sync.Mutex // one active scheduler batch; SQLite claims survive restart
+	writeMu       sync.Mutex // writer-first control transactions; per bot if throughput matters
+	monitorMu     sync.Mutex // serialize creation to enforce the shared active limit
 	checkSettings func(context.Context, Settings) error
 	background    *background.Manager
 	tasks         *tasksvc.Service
@@ -181,6 +180,8 @@ type Service struct {
 	maintenanceMu    sync.Mutex
 	maintenanceTimer *time.Timer
 	leaseUntil       atomic.Int64
+
+	runningCheck atomic.Pointer[runningCheck] // at most one check under monitorFireMu
 }
 
 // New connects durable business receipts to native execution.
@@ -885,9 +886,11 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	input.BeforeAdmission = func(ctx context.Context) error { return s.checkAdmission(ctx, p.ID) }
 	taskWake := p.Kind == "task_wake"
-	if taskWake {
-		// Keep the mutable wake in control storage while Main is busy.
+	if taskWake || input.Restricted {
 		input.WhenBusy = "reject"
+	}
+	if taskWake {
+		// Keep the mutable wake in control storage while its Session is busy.
 		input.Content = current.Content
 		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
 	}
@@ -911,10 +914,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return nil
 		}
 	}
-	if conv.ScopeRole != "" {
-		input.Restricted = true
-		input.ChildHasTask = input.Child
-		input.WhenBusy = "reject"
+	if input.Restricted {
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
 			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t, conv.ScopeRole)
 			if err != nil {

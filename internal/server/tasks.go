@@ -42,7 +42,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	}
 	summary := tasksvc.Summary{Task: row, Goal: strings.TrimSpace(deref(b.Note))}
 	if row.ResponsibleSessionID.Valid {
-		summary.Work.Queued = 1
+		summary.Queued = 1
 	}
 	return api.CreateTask201JSONResponse(taskSummary(summary)), nil
 }
@@ -52,12 +52,8 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 	if err != nil {
 		return nil, err
 	}
-	summary := tasksvc.NewSummary(detail.Task, len(detail.Blockers), detail.Sessions)
-	summary.Goal = detail.Goal
-	summary.Work = detail.Work
-	summary.NoticeState = detail.NoticeState
 	out := api.GetTask200JSONResponse{
-		Task:      taskSummary(summary),
+		Task:      taskSummary(detail.Summary),
 		Entries:   make([]api.TaskEntry, len(detail.Entries)),
 		Sessions:  make([]api.TaskSession, len(detail.Sessions)),
 		Questions: make([]api.TaskQuestion, len(detail.Questions)),
@@ -207,7 +203,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
 		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind), ReviewerId: t.ReviewerID,
 		ReviewSeq: t.ReviewSeq, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
-		Blocked: row.BlockerCount > 0, BlockerCount: int64(row.BlockerCount),
+		Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}
 	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)
 	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
@@ -220,13 +216,13 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		out.NoticeState = new(row.NoticeState)
 	}
 
-	if state := row.Work.State(t); state != "" {
+	if state := row.State(t); state != "" {
 		out.WorkState = new(api.TaskWorkState(state))
-		out.Work = &api.TaskWork{Decisions: row.Work.Decisions, Workers: row.Work.Workers, Queued: row.Work.Queued,
-			Processes: row.Work.Processes, Monitors: row.Work.Monitors, External: row.Work.External}
+		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,
+			Processes: row.Processes, Monitors: row.Monitors, External: row.External}
 	}
-	if row.PrimarySession != nil {
-		out.PrimarySession = new(taskSession(*row.PrimarySession))
+	if len(row.Sessions) > 0 && row.Sessions[0].IsPrimary == 1 {
+		out.PrimarySession = new(taskSession(row.Sessions[0]))
 	}
 	return out
 }

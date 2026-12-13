@@ -3,6 +3,10 @@ UPDATE tasks SET acceptance_criteria = @acceptance_criteria,
     owner_grant_ref = @owner_grant_ref, last_milestone_at = @at
 WHERE id = @id RETURNING *;
 
+-- name: TaskGrantSelection :one
+SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id
+WHERE s.id = @source_id AND c.bot_id = @bot_id;
+
 -- name: SetTaskResponsibility :one
 UPDATE tasks SET responsible_session_id = @session_id, attention_reason = '',
     last_milestone_at = @at, next_check_at = @next_check_at
@@ -43,22 +47,21 @@ JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session
 WHERE i.submission_id = @id AND c.scope_task_id = t.id AND c.scope_generation = t.generation
     AND t.stopped = 0 AND t.status = 'in_progress';
 
--- name: CountTaskPendingWork :one
+-- name: CountTaskWork :one
+-- Independent scalar counts keep one snapshot without multiplying live work rows.
 SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'delivery') AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'worker') AS INTEGER) AS workers,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
+  CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
+    WHERE source.task_id = @task_id AND source.generation = @generation AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
+  CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
+    WHERE source.task_id = @task_id AND source.generation = @generation AND m.state = 'scheduled') AS INTEGER) AS monitors,
+  CAST((SELECT count(*) FROM task_external_runs r WHERE r.task_id = @task_id AND r.generation = @generation
+    AND r.state = 'running' AND r.lease_expires_at > @at) AS INTEGER) AS external
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
     AND c.scope_generation = i.generation AND c.scope_task_id = i.task_id AND s.id <> @exclude_id;
-
--- name: CountTaskProcesses :one
-SELECT count(*) FROM task_inputs i JOIN background_commands p ON p.source_request_id = i.submission_id
-WHERE i.task_id = @task_id AND i.generation = @generation AND p.state IN ('starting', 'running');
-
--- name: CountTaskMonitors :one
-SELECT count(*) FROM task_inputs i JOIN monitors m ON m.source_submission_id = i.submission_id
-WHERE i.task_id = @task_id AND i.generation = @generation AND m.state = 'scheduled';
 
 -- name: ListDueTasks :many
 SELECT * FROM tasks WHERE next_check_at <= @at AND stopped = 0 AND status = 'in_progress'
@@ -70,13 +73,10 @@ UPDATE tasks SET next_check_at = CASE WHEN CAST(sqlc.narg(next_check_at) AS INTE
       AND w.closed_at IS NULL AND w.resolved_by IS NULL), CAST(sqlc.narg(next_check_at) AS INTEGER))) END, attention_reason = @reason
 WHERE tasks.id = @id AND tasks.generation = @generation;
 
--- name: TaskRecoveryReceipt :one
+-- name: TaskRecoveryStatus :one
 -- The ID encodes the Task, generation, and milestone. A withdrawn decision still
 -- occupies that recovery slot even after admission removed its task_inputs binding.
-SELECT * FROM submissions WHERE id = @id AND session_id = @session_id AND kind = 'task_wake';
-
--- name: CountScopedExternalRuns :one
-SELECT count(*) FROM task_external_runs WHERE task_id = @task_id AND generation = @generation AND state = 'running' AND lease_expires_at > @at;
+SELECT status FROM submissions WHERE id = @id AND session_id = @session_id AND kind = 'task_wake';
 
 -- name: ListTaskScopeSessions :many
 SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation;
