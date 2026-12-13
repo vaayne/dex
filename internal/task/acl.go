@@ -154,15 +154,15 @@ func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, orig
 	return actor.directUser(ctx, q)
 }
 
-func (actor Actor) directUser(ctx context.Context, q *sqlc.Queries) (bool, error) {
-	if actor.sourceID == "" {
+func (a Actor) directUser(ctx context.Context, q *sqlc.Queries) (bool, error) {
+	if a.sourceID == "" {
 		return false, nil
 	}
-	source, err := q.GetSubmission(ctx, actor.sourceID)
+	source, err := q.GetSubmission(ctx, a.sourceID)
 	if err != nil {
 		return false, err
 	}
-	return source.SessionID == actor.sessionID && source.Kind == "message" && source.Producer == "user" &&
+	return source.SessionID == a.sessionID && source.Kind == "message" && source.Producer == "user" &&
 		!source.ParentRequestID.Valid && source.Status == "pending" && source.StopRequested == 0 && source.ChannelRevoked == 0, nil
 }
 
