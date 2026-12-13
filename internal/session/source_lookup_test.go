@@ -30,7 +30,7 @@ func TestUserWithoutStagingBindingCannotAdmitStagedChannelInput(t *testing.T) {
 		}
 	}
 	// Then an ordinary web message still uses the normal receipt path.
-	if id, err := r.service.Post(t.Context(), "bot", MainKey, "", "web-input", "hello"); err != nil || id == 0 {
+	if id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "web-input", Content: "hello"}); err != nil || id == 0 {
 		t.Fatalf("web input: session=%d err=%v", id, err)
 	}
 }

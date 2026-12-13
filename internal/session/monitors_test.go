@@ -17,7 +17,7 @@ func TestUserMonitorsBoundsChainDepthAndAuthority(t *testing.T) {
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
 	conv, _ := taskParent(t, r)
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "user-root-1", "check later"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "user-root-1", Content: "check later"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.admit(t.Context(), taskInput(t, r, "user-root-1")); err != nil {
@@ -100,7 +100,7 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
 	conv, _ := taskParent(t, r)
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "user-root-2", "watch build"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "user-root-2", Content: "watch build"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.admit(t.Context(), taskInput(t, r, "user-root-2")); err != nil {

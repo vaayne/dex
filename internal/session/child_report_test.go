@@ -128,7 +128,11 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			}
 			provider.SetResponses(steps)
 
-			parent, err := r.service.Post(t.Context(), "bot", tc.parentKey, "Parent", "report-setup", "Delegate a check; verify its child if action is needed.")
+			origin := "web"
+			if tc.parentKey != MainKey {
+				origin = "automation"
+			}
+			parent, err := r.service.enqueue(t.Context(), "bot", tc.parentKey, "", origin, Message{ID: "report-setup", Content: "Delegate a check; verify its child if action is needed."}, false)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -637,7 +637,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	})
 	every := cmp.Or(cfg.DreamEvery, 24*time.Hour)
-	dreamer := dream.New(q, sessions.Post, every, time.Now)
+	dreamer := dream.New(q, sessions.EnqueueDream, every, time.Now)
 	if err := jobs.Every("dream", min(every, time.Hour), dreamer.Check); err != nil {
 		return nil, err
 	}

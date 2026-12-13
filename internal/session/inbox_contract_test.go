@@ -70,3 +70,18 @@ func TestUserInboxContractRecordsProducerAndRejectsImmutableIntentMismatch(t *te
 		t.Fatalf("mode mismatch error = %v, want ErrMessageID", err)
 	}
 }
+
+func TestUserCannotSubmitWebInputAsAnotherProducer(t *testing.T) {
+	t.Parallel()
+	// Given no conversation, a destination key cannot turn a Web input into scheduled or channel work.
+	r := startNative(t, "echo")
+	for _, key := range []string{"automation:run", "dream:digest", "telegram:42"} {
+		if _, err := r.service.Send(t.Context(), "bot", key, Message{ID: key, Content: "injected"}); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("Send to %s: %v", key, err)
+		}
+	}
+	// Then no work is queued.
+	if rows, err := r.q.ListPendingSubmissions(t.Context(), 0); err != nil || len(rows) != 0 {
+		t.Fatalf("pending: %v, %v", rows, err)
+	}
+}

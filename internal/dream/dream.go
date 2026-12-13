@@ -45,7 +45,7 @@ const Header = "Chats since the previous dream, one JSON record per message, old
 // Dreamer starts dreams for all bots, one at a time in the shared memory repo.
 type Dreamer struct {
 	q     *sqlc.Queries
-	post  func(ctx context.Context, botID, channelKey, title, id, content string) (int64, error)
+	post  func(ctx context.Context, botID, id, content string) error
 	mu    sync.Mutex // serializes checks; pending submissions serialize dreams across checks
 	every time.Duration
 	now   func() time.Time
@@ -53,7 +53,7 @@ type Dreamer struct {
 
 // New returns a Dreamer that starts at most one dream per bot in each period every.
 // The bot must have a model and an unread message that settled at least every ago.
-func New(q *sqlc.Queries, post func(ctx context.Context, botID, channelKey, title, id, content string) (int64, error), every time.Duration, now func() time.Time) *Dreamer {
+func New(q *sqlc.Queries, post func(ctx context.Context, botID, id, content string) error, every time.Duration, now func() time.Time) *Dreamer {
 	return &Dreamer{q: q, post: post, every: every, now: now}
 }
 
@@ -139,8 +139,7 @@ func (d *Dreamer) start(ctx context.Context, botID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = d.post(ctx, botID, Channel+id, "", id, text)
-	return err
+	return d.post(ctx, botID, id, text)
 }
 
 // record is one message in a dream. JSON keeps the text of a chat inside its fields, whatever the

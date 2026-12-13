@@ -141,7 +141,7 @@ func TestUserInputIsDurablyAdmittedBeforeSendReturns(t *testing.T) {
 	// Given native execution and a real receipt database.
 	r := startNative(t, "echo")
 	// When the caller sends a message, native admission precedes the return.
-	_, err := r.service.Post(t.Context(), "bot", MainKey, "", "first", "hello")
+	_, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "first", Content: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestUserInputIsDurablyAdmittedBeforeSendReturns(t *testing.T) {
 func TestUserKeepsInputAdmittedAfterClear(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "context")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "before", "old input")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "before", Content: "old input"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestUserKeepsInputAdmittedAfterClear(t *testing.T) {
 	}
 	// The clock can move backwards. Admission order still defines the context.
 	r.service.now = func() time.Time { return time.UnixMilli(1) }
-	if _, err = r.service.Post(t.Context(), "bot", MainKey, "", "after", "new input"); err != nil {
+	if _, err = r.service.Send(t.Context(), "bot", MainKey, Message{ID: "after", Content: "new input"}); err != nil {
 		t.Fatal(err)
 	}
 	sub := awaitReceipt(t, r, "after")
@@ -229,7 +229,7 @@ func TestUserReceiptReconcilesAfterAdmissionMarkerWriteFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := filepath.Join(r.dir, "once")
-	_, err = r.service.Post(t.Context(), "bot", MainKey, "", "once", "printf x >> "+output)
+	_, err = r.service.Send(t.Context(), "bot", MainKey, Message{ID: "once", Content: "printf x >> " + output})
 	if err != nil {
 		t.Fatalf("durable intent rejected after marker failure: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestUserSettlementWriteFailureRetriesWithoutAnotherInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.service.Post(t.Context(), "bot", MainKey, "", "settle", "saved answer")
+	_, err = r.service.Send(t.Context(), "bot", MainKey, Message{ID: "settle", Content: "saved answer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestUserCancellationFailureDoesNotBlockOtherSessions(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	// Given one conversation whose durable cancellation cannot be acknowledged.
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "first", "first")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "first", Content: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestUserCancellationFailureDoesNotBlockOtherSessions(t *testing.T) {
 	}
 	for _, bot := range []string{"bot", "other"} {
 		request := "healthy-" + bot
-		if _, err = r.service.Post(t.Context(), bot, "chat:healthy", "", request, "healthy"); err != nil {
+		if _, err = r.service.Send(t.Context(), bot, "chat:healthy", Message{ID: request, Content: "healthy"}); err != nil {
 			t.Errorf("unrelated cancellation rejected %s: %v", bot, err)
 		}
 		if !receipt(t, r, request).AdmittedAt.Valid {
@@ -336,7 +336,7 @@ func TestUserCancellationFailureDoesNotBlockOtherSessions(t *testing.T) {
 func TestUserClearAcceptsDurableResetAfterAdmissionWriteFailure(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "context")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "before", "old input")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "before", Content: "old input"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestUserClearAcceptsDurableResetAfterAdmissionWriteFailure(t *testing.T) {
 	runReconciler(t, r)
 	awaitReceipt(t, r, "reset")
 	// Then the saved reset completes without another request from the user.
-	if _, err = r.service.Post(t.Context(), "bot", MainKey, "", "after", "new input"); err != nil {
+	if _, err = r.service.Send(t.Context(), "bot", MainKey, Message{ID: "after", Content: "new input"}); err != nil {
 		t.Fatal(err)
 	}
 	if sub := awaitReceipt(t, r, "after"); strings.Contains(sub.Answer.String, "old input") || !strings.Contains(sub.Answer.String, "new input") {

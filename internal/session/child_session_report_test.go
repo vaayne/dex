@@ -128,7 +128,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		}),
 		step(func(ai.TranscriptContext) ai.AssistantMessage { return text("Waiting for the wake.") }),
 	})
-	parent, err := r.service.Post(t.Context(), "bot", "automation:local-fixture", "Routine", "send-setup", "Delegate a check.")
+	parent, err := r.service.enqueue(t.Context(), "bot", "automation:local-fixture", "", "automation", Message{ID: "send-setup", Content: "Delegate a check."}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

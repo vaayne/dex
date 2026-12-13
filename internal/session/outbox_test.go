@@ -70,7 +70,7 @@ func TestUserNotifyUserSupersedesPendingTopicAndRecentOutbox(t *testing.T) {
 	}
 	if !row.ExecutionID.Valid {
 		// Ensure execution exists for toolCaller.
-		if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "seed-exec", "hello"); err != nil {
+		if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "seed-exec", Content: "hello"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.service.admit(t.Context(), taskInput(t, r, "seed-exec")); err != nil {

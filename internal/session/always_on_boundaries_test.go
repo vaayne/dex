@@ -18,7 +18,7 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	userID, err := r.service.Post(t.Context(), "bot", MainKey, "", "u-root", "hello")
+	userID, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "u-root", Content: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestUserMonitorFireCommitBeforeWakeRecoversOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "u-monitor-rec", "start"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "u-monitor-rec", Content: "start"}); err != nil {
 		t.Fatal(err)
 	}
 	awaitReceipt(t, r, "u-monitor-rec")
@@ -128,7 +128,7 @@ func TestUserMonitorFireCommitBeforeWakeRecoversOnce(t *testing.T) {
 func TestUserTopLevelLostAdmissionReceiptReconcilesWithoutDuplicateOutbox(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	sessionID, err := r.service.Post(t.Context(), "bot", MainKey, "", "u-lost-admit", "ping")
+	sessionID, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "u-lost-admit", Content: "ping"})
 	if err != nil {
 		t.Fatal(err)
 	}

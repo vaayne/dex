@@ -90,18 +90,15 @@ type ChannelContext struct {
 	MediaGroup string `json:"mediaGroup,omitempty"`
 }
 
-// Message is a message to post. Title is the title of a new session; empty uses the start of Content,
-// or the name of the first attachment. Settings apply only when the message creates the session.
+// Message is direct input from Web or a paired channel.
 type Message struct {
 	ChannelContext ChannelContext
 	ChannelNote    string
 	AlbumSource    string
 	SpeechSource   string
 	ID             string
-	Title          string
 	Content        string
 	Attachments    []engine.Attachment
-	Settings       Settings
 	// AnswersQuestion is the ID of the open question that this message answers. A message with
 	// this ID is an answer to that question; any other message leaves a question open.
 	AnswersQuestion string
@@ -296,40 +293,18 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 // ErrMessageID means a message ID was reused for a different request.
 var ErrMessageID = errors.New("the message ID belongs to another input")
 
-// Post stores the message id with content on channelKey and returns the session ID. It does not wait
-// for the answer. A new session gets the title title, or the start of content when title is empty.
-// When the bot has no model, it stores nothing and returns ErrNoModel. A message with an ID that
-// exists already is not stored again.
-func (s *Service) Post(ctx context.Context, botID, channelKey, title, id, content string) (int64, error) {
-	return s.Send(ctx, botID, channelKey, Message{ID: id, Title: title, Content: content})
+// Send accepts Web input only. A destination key never supplies an identity.
+func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message) (int64, error) {
+	if !Writable(channelKey) {
+		return 0, ErrNotFound
+	}
+	return s.enqueue(ctx, botID, channelKey, "", "web", m, false)
 }
 
-// Send is Post for a message with attachments, or for a new session with its own settings. When
-// neither the session nor the bot has a model, it stores nothing and returns ErrNoModel.
-func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message) (int64, error) {
-	origin := inputOrigin(channelKey)
-	if isChannelOrigin(origin) {
-		if err := s.checkChannelPeer(origin); err != nil {
-			return 0, err
-		}
-	}
-	bot, err := s.q.GetBot(ctx, botID)
-	if err != nil {
-		return 0, err
-	}
-	model := bot.ModelID
-	switch c, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: channelKey}); {
-	case errors.Is(err, sql.ErrNoRows):
-		model = cmp.Or(m.Settings.ModelID, model)
-	case err != nil:
-		return 0, err
-	default:
-		model = cmp.Or(c.ModelID, model)
-	}
-	if model == "" {
-		return 0, ErrNoModel
-	}
-	return s.enqueue(ctx, botID, channelKey, "", origin, m, false)
+// EnqueueDream isolates the digest and its tools from ordinary user input.
+func (s *Service) EnqueueDream(ctx context.Context, botID, id, content string) error {
+	_, err := s.enqueue(ctx, botID, dream.Channel+id, "", "dream", Message{ID: id, Content: content}, false)
+	return err
 }
 
 // ConfigureChannelStaging binds adapter storage before recovery or intake starts.
@@ -363,7 +338,6 @@ func (s *Service) submitMessage(ctx context.Context, botID, peer, sourceKey stri
 		return err
 	}
 	m.ID = uuid.NewV7().String()
-	m.Settings = Settings{}
 	if m.ReplyTo != "" {
 		switch id, err := s.q.GetQuestionByMessage(ctx, sqlc.GetQuestionByMessageParams{BotID: botID, Peer: peer, RemoteID: m.ReplyTo}); {
 		case err == nil:
@@ -412,35 +386,37 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			return 0, engine.ErrMaintenance
 		}
 		// SQLite row order defines input order, including callers waiting for delivery.
-		createdAt, submittedAt := s.now().UnixMilli(), s.now().UnixMilli()
+		submittedAt := s.now().UnixMilli()
 		tx, q, err := s.writeTransaction(ctx)
 		if err != nil {
 			return 0, err
 		}
 		defer func() { _ = tx.Rollback() }()
 		// Input first makes deletion fail as busy; deletion first ends here.
-		if err := db.RequireBotExists(ctx, q, botID); err != nil {
+		bot, err := q.GetBot(ctx, botID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, db.ErrBotMissing
+		}
+		if err != nil {
 			return 0, err
 		}
-		sessionTitle := cmp.Or(m.Title, title(m.Content))
+		sessionTitle := title(m.Content)
 		if sessionTitle == "" && len(m.Attachments) > 0 {
 			sessionTitle = title(m.Attachments[0].Name)
 		}
-		if channelKey == MainKey && channelInput {
+		if channelKey == MainKey {
 			// Keep Main creation in the receipt transaction so a rejected input leaves no session.
-			bot, err := q.GetBot(ctx, botID)
-			if err != nil {
-				return 0, err
-			}
 			sessionTitle = bot.Name
 		}
 		conv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
 			BotID: botID, ChannelKey: channelKey, Title: sessionTitle,
-			ModelProvider: m.Settings.Provider, ModelID: m.Settings.ModelID, ThinkingLevel: m.Settings.ThinkingLevel, AcpMode: m.Settings.AcpMode,
-			CreatedAt: createdAt,
+			CreatedAt: submittedAt,
 		})
 		if err != nil {
 			return 0, err
+		}
+		if !channelInput && bot.ModelID == "" && conv.ModelID == "" {
+			return 0, ErrNoModel
 		}
 		if channelInput {
 			if err := s.checkChannelCommand(ctx, q, sourceKey, botID, conv.ID); err != nil {
@@ -486,15 +462,30 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		content, answers := m.Content, false
 		var decision answerDecision
 
-		duplicateSource := false
+		// A platform source identifies an update across retries, even if its Bot
+		// changed. Reuse the original receipt without deciding an action again.
+		replay := func(prior sqlc.Submission) (int64, error) {
+			m.ID = prior.ID
+			complete = prior.Status != "pending" || prior.AdmittedAt.Valid
+			if complete && !deferAdmission {
+				return prior.SessionID, receiptError(prior)
+			}
+			return prior.SessionID, nil
+		}
 		if sourceKey != "" {
-			_, err := q.GetSubmissionBySource(ctx, sql.NullString{String: sourceKey, Valid: true})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			id, err := SubmissionSourceIn(ctx, q, sourceKey)
+			if err != nil {
 				return 0, err
 			}
-			duplicateSource = err == nil
+			if id != "" {
+				prior, err := q.GetSubmission(ctx, id)
+				if err != nil {
+					return 0, err
+				}
+				return replay(prior)
+			}
 		}
-		if m.AnswersQuestion != "" && !duplicateSource {
+		if m.AnswersQuestion != "" {
 			// A retry of an answer that is stored already must not bind or wrap it again.
 			switch _, err := q.GetSubmission(ctx, m.ID); {
 			case errors.Is(err, sql.ErrNoRows):
@@ -544,28 +535,30 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			return 0, err
 		}
 		if created == 0 {
-			prior, priorErr := q.GetSubmission(ctx, m.ID)
-			if priorErr != nil && !errors.Is(priorErr, sql.ErrNoRows) {
-				return 0, priorErr
+			prior, err := q.GetSubmission(ctx, m.ID)
+			if err != nil {
+				return 0, err
 			}
-			if priorErr == nil {
-				priorTask, err := taskForInput(ctx, q, m.ID)
-				if err != nil {
-					return 0, err
-				}
-				if priorTask != taskID {
-					return 0, ErrMessageID
-				}
-				original, err := originalMessageContent(ctx, q, prior, m.AnswersQuestion)
-				if err != nil {
-					return 0, err
-				}
-				if prior.SessionID != conv.ID || prior.Kind != "message" || original != m.Content || prior.Attachments != string(attachments) || cmp.Or(prior.WhenBusy, "followUp") != cmp.Or(m.WhenBusy, "followUp") || prior.Producer != producer || prior.ReplyChannel != replyChannel || prior.ReplyPeer != replyPeer {
-					return 0, ErrMessageID
-				}
+			if prior.SessionID != conv.ID || prior.Kind != "message" || prior.Origin != origin || prior.Attachments != string(attachments) || cmp.Or(prior.WhenBusy, "followUp") != cmp.Or(m.WhenBusy, "followUp") || prior.Producer != producer || prior.ReplyChannel != replyChannel || prior.ReplyPeer != replyPeer {
+				return 0, ErrMessageID
 			}
+			priorTask, err := taskForInput(ctx, q, m.ID)
+			if err != nil {
+				return 0, err
+			}
+			if priorTask != taskID {
+				return 0, ErrMessageID
+			}
+			original, err := originalMessageContent(ctx, q, prior, m.AnswersQuestion)
+			if err != nil {
+				return 0, err
+			}
+			if original != m.Content {
+				return 0, ErrMessageID
+			}
+			return replay(prior)
 		}
-		if answers && created > 0 {
+		if answers {
 			bound, err := q.AnswerQuestion(ctx, sqlc.AnswerQuestionParams{ID: m.AnswersQuestion, BotID: botID, SessionID: conv.ID, SubmissionID: sql.NullString{String: m.ID, Valid: true}, Outcome: decision.Outcome})
 			if err != nil {
 				return 0, err
@@ -574,13 +567,13 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 				return 0, ErrQuestionClosed
 			}
 		}
-		if created > 0 && taskID != "" {
+		if taskID != "" {
 			ledger = tasksvc.NewLedger(q)
 			if err := recordTaskMessage(ctx, q, ledger, conv, taskID, m, submittedAt); err != nil {
 				return 0, err
 			}
 		}
-		if created > 0 && strings.HasPrefix(channelKey, sessionPrefix) {
+		if strings.HasPrefix(channelKey, sessionPrefix) {
 			if err := q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: conv.ID, Title: sessionTitle}); err != nil {
 				return 0, err
 			}
@@ -588,34 +581,10 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err := tx.Commit(); err != nil {
 			return 0, err
 		}
-		if created > 0 {
-			createdReceipt = true
-			deleted = decision.deletion
-			if s.channelIntake != nil && sourceKey != "" && m.ChannelContext.MessageID != "" && !m.QuestionOnly {
-				s.channelIntake(botID, origin, m.ID, m.ChannelContext)
-			}
-		}
-		if created == 0 {
-			id := m.ID
-			if sourceKey != "" {
-				id, err = s.q.GetSubmissionBySource(ctx, sql.NullString{String: sourceKey, Valid: true})
-				if err != nil {
-					return 0, err
-				}
-			}
-			prior, err := s.q.GetSubmission(ctx, id)
-			if err != nil {
-				return 0, err
-			}
-			conv.ID = prior.SessionID
-			m.ID = prior.ID
-			if prior.Status != "pending" || prior.AdmittedAt.Valid {
-				complete = true
-				if deferAdmission {
-					return conv.ID, nil
-				}
-				return conv.ID, receiptError(prior)
-			}
+		createdReceipt = true
+		deleted = decision.deletion
+		if s.channelIntake != nil && sourceKey != "" && m.ChannelContext.MessageID != "" && !m.QuestionOnly {
+			s.channelIntake(botID, origin, m.ID, m.ChannelContext)
 		}
 		return conv.ID, nil
 	}()

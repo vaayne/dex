@@ -17,7 +17,7 @@ func TestUserStopCancelsActiveRunAfterClientDisconnect(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	marker := filepath.Join(r.dir, "started")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "running", "touch "+marker+"; sleep 60")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "running", Content: "touch " + marker + "; sleep 60"})
 	if err != nil {
 		t.Fatal(err)
 	}

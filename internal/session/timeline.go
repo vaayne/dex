@@ -189,20 +189,6 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 	return nil
 }
 
-func inputOrigin(key string) string {
-	switch {
-	case Writable(key):
-		return "web"
-	case strings.HasPrefix(key, "automation:"):
-		return "automation"
-	case strings.HasPrefix(key, "dream:"):
-		return "dream"
-	default:
-		peer, _, _ := strings.Cut(key, "/")
-		return peer
-	}
-}
-
 // ErrSettingsForbidden is a settings change for a session that takes no input and is not an automation.
 var ErrSettingsForbidden = errors.New("this session is read-only; its model cannot change")
 

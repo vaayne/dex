@@ -167,7 +167,7 @@ func TestUserInputAfterStopSnapshotSurvives(t *testing.T) {
 	}
 	sent := make(chan error, 1)
 	go func() {
-		_, err := r.service.Post(t.Context(), "bot", c.ChannelKey, "", "late-user", "echo user-survived")
+		_, err := r.service.Send(t.Context(), "bot", c.ChannelKey, Message{ID: "late-user", Content: "echo user-survived"})
 		sent <- err
 	}()
 	waitFor(t, func() bool {
@@ -217,7 +217,7 @@ func TestUserFollowUpQueueAllBatchesSameOriginWakes(t *testing.T) {
 	if _, err := r.conn.ExecContext(t.Context(), `UPDATE bots SET model_provider=?, model_id=? WHERE id='bot'`, "followup-batch", "model"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "first-msg", "start"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "first-msg", Content: "start"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.admit(t.Context(), taskInput(t, r, "first-msg")); err != nil {

@@ -27,7 +27,7 @@ func warmOtherBot(t *testing.T, r *nativeTest) {
 	if err := r.q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: "other", Name: "Other", ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "other", MainKey, "", "warm", "ready"); err != nil {
+	if _, err := r.service.Send(t.Context(), "other", MainKey, Message{ID: "warm", Content: "ready"}); err != nil {
 		t.Fatal(err)
 	}
 	awaitReceipt(t, r, "warm")
@@ -78,7 +78,7 @@ func TestUserWarmBotSendCompletesDuringOtherBotLoading(t *testing.T) {
 				if reload {
 					loaded <- r.service.ReloadExtensions(ctx, "bot")
 				} else {
-					_, err := r.service.Post(ctx, "bot", MainKey, "", "cold", "cold")
+					_, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "cold", Content: "cold"})
 					loaded <- err
 				}
 			}()
@@ -95,7 +95,7 @@ func TestUserWarmBotSendCompletesDuringOtherBotLoading(t *testing.T) {
 			sendDone := make(chan struct{})
 			go func() {
 				defer close(sendDone)
-				_, err := r.service.Post(sendCtx, "other", MainKey, "", "independent", "hello")
+				_, err := r.service.Send(sendCtx, "other", MainKey, Message{ID: "independent", Content: "hello"})
 				sent <- err
 			}()
 			defer func() { release(); <-sendDone }()
@@ -189,7 +189,7 @@ func TestUserCancelledWaitForSharedReloadKeepsOrderedDurableInputs(t *testing.T)
 	for _, id := range []string{"first", "second"} {
 		sendCtx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		sent := make(chan error, 1)
-		go func() { _, err := r.service.Post(sendCtx, "bot", MainKey, "", id, id); sent <- err }()
+		go func() { _, err := r.service.Send(sendCtx, "bot", MainKey, Message{ID: id, Content: id}); sent <- err }()
 		select {
 		case err := <-sent:
 			if err != nil {
@@ -291,7 +291,7 @@ func TestUserMaintenanceConfirmationOrdersWebReceiptCreation(t *testing.T) {
 	sendDone := make(chan struct{})
 	go func() {
 		defer close(sendDone)
-		_, err := r.service.Post(t.Context(), "bot", MainKey, "", "before-lease", "before")
+		_, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "before-lease", Content: "before"})
 		sent <- err
 	}()
 	defer func() { releaseOnce(); <-sendDone }()
@@ -304,7 +304,7 @@ func TestUserMaintenanceConfirmationOrdersWebReceiptCreation(t *testing.T) {
 	if err := r.service.AcquireMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "after-lease", "after"); !errors.Is(err, engine.ErrMaintenance) {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "after-lease", Content: "after"}); !errors.Is(err, engine.ErrMaintenance) {
 		t.Fatalf("confirmed maintenance: %v", err)
 	}
 	if _, err := r.q.GetSubmission(t.Context(), "after-lease"); !errors.Is(err, sql.ErrNoRows) {

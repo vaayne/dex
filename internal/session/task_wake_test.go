@@ -126,11 +126,11 @@ func TestUserTaskFollowUpRunsAfterActiveTurnSettles(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 	finished := filepath.Join(r.dir, "followup.first-finished")
 	hold := fmt.Sprintf("touch '%s'; while [ ! -f '%s' ]; do sleep 0.05; done; touch '%s'; echo first", started, release, finished)
-	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "first-task", hold); err != nil {
+	if _, err := r.service.Send(ctx, "bot", conv.ChannelKey, Message{ID: "first-task", Content: hold}); err != nil {
 		t.Fatal(err)
 	}
 	waitFile(t, started)
-	if _, err := r.service.Post(ctx, "bot", conv.ChannelKey, "", "followup-task", fmt.Sprintf("if [ -f '%s' ]; then echo next-after-first; else echo ran-too-early; fi", finished)); err != nil {
+	if _, err := r.service.Send(ctx, "bot", conv.ChannelKey, Message{ID: "followup-task", Content: fmt.Sprintf("if [ -f '%s' ]; then echo next-after-first; else echo ran-too-early; fi", finished)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := receipt(t, r, "followup-task"); got.Status != "pending" || got.AdmittedAt.Valid {

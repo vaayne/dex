@@ -280,7 +280,7 @@ func TestUserMonitorQueuesWithoutSteeringAndWithdrawsOnCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Given Bash is blocked on a private fixture with a bounded loop.
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "busy-run", `printf started > started; for i in {1..100}; do test -f release && break; sleep .05; done; printf finished`); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "busy-run", Content: `printf started > started; for i in {1..100}; do test -f release && break; sleep .05; done; printf finished`}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.admit(t.Context(), taskInput(t, r, "busy-run")); err != nil {
