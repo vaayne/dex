@@ -50,108 +50,185 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	return info
 }
 
+// Replay is bound to both the creating input and the Monitor type. A
+// committed tool call can replay after Stop without starting work again.
+func monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, kind string) (sqlc.Session, sqlc.Submission, *MonitorInfo, error) {
+	conv, source, err := ToolSource(ctx, q, r)
+	if err != nil {
+		return conv, source, nil, err
+	}
+	prior, err := q.GetMonitorByOperationKey(ctx, r.Key)
+	if err == nil {
+		info := monitorInfo(prior)
+		if prior.SessionID != conv.ID || prior.SourceSubmissionID != source.ID || info.Type != kind {
+			return conv, source, nil, ErrOperationID
+		}
+		return conv, source, &info, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return conv, source, nil, err
+	}
+	command, err := q.GetBackgroundCommandByKey(ctx, r.Key)
+	if err == nil {
+		if kind != "process" || command.SessionID != conv.ID || command.SourceRequestID != source.ID {
+			return conv, source, nil, ErrOperationID
+		}
+		return conv, source, new(processInfo(command)), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return conv, source, nil, err
+	}
+	if !activeMonitorTarget(conv) {
+		return conv, source, nil, errMonitorTarget
+	}
+	return conv, source, nil, CheckToolWrite(ctx, q, conv, source)
+}
+
 func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a MonitorSetArgs) (MonitorInfo, error) {
-	if strings.TrimSpace(a.Prompt) == "" {
-		return MonitorInfo{}, errors.New("monitor_create requires non-empty prompt")
+	kind := "reminder"
+	if a.Event != nil {
+		kind = "event"
+	} else if strings.TrimSpace(a.CheckCommand) != "" {
+		kind = "check"
 	}
-	if (a.At == "" && a.DelaySeconds <= 0) || (a.At != "" && a.DelaySeconds > 0) {
-		return MonitorInfo{}, errors.New("monitor_create requires exactly one of at or delaySeconds")
+	tx, q, err := s.writeTransaction(ctx)
+	if err != nil {
+		return MonitorInfo{}, err
 	}
-	s.monitorMu.Lock()
-	defer s.monitorMu.Unlock()
-	if existing, err := s.q.GetMonitorByOperationKey(ctx, r.Key); err == nil {
-		conv, source, err := ToolSource(ctx, s.q, r)
+	defer func() { _ = tx.Rollback() }()
+	conv, source, replay, err := monitorCaller(ctx, q, r, kind)
+	if err != nil {
+		return MonitorInfo{}, err
+	}
+	if replay != nil {
+		return *replay, nil
+	}
+	now := s.now()
+	var params sqlc.CreateMonitorParams
+	var ledger *tasksvc.Ledger
+	var info MonitorInfo
+	if e := a.Event; e != nil {
+		wait := tasksvc.Wait{Namespace: e.Namespace, Type: e.EventType, Revision: e.Revision, Deadline: e.DeadlineAt, Object: tasksvc.Object{Type: e.ObjectType, Key: e.ObjectKey}}
+		if hasDeliveryScope(conv) {
+			// A Task wait is also a durable acceptance gate on the linked object.
+			ledger = tasksvc.NewLedger(q)
+			info, err = registerTaskMonitor(ctx, q, ledger, conv, source, wait, now.UnixMilli())
+		} else {
+			if conv.IsChild != 0 || !Writable(conv.ChannelKey) {
+				return MonitorInfo{}, errMonitorTarget
+			}
+			if !wait.ValidMonitor(now.UnixMilli()) {
+				return MonitorInfo{}, tasksvc.ErrInvalid
+			}
+			filter, err := json.Marshal(e)
+			if err != nil {
+				return MonitorInfo{}, err
+			}
+			params = sqlc.CreateMonitorParams{
+				DueAt: e.DeadlineAt, ExpiresAt: e.DeadlineAt, MaxRuns: 1, TimeZone: "UTC", CheckEnv: "{}",
+				EventFilter: string(filter), Prompt: e.EventType + " · " + e.ObjectType + " " + e.ObjectKey + " @ " + e.Revision,
+			}
+		}
+	} else {
+		params, err = monitorSchedule(a, now)
+	}
+	if err != nil {
+		return MonitorInfo{}, err
+	}
+	if ledger == nil {
+		params.OperationKey, params.CreatedAt = r.Key, now.UnixMilli()
+		info, err = s.registerMonitor(ctx, q, conv, source, params)
 		if err != nil {
 			return MonitorInfo{}, err
 		}
-		if existing.SessionID != conv.ID || existing.SourceSubmissionID != source.ID {
-			return MonitorInfo{}, ErrOperationID
-		}
-		return monitorInfo(existing), nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	}
+	if err := tx.Commit(); err != nil {
 		return MonitorInfo{}, err
 	}
+	s.tasks.Notify(ledger)
+	s.activityChanged()
+	return info, nil
+}
 
+func monitorSchedule(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams, error) {
+	if strings.TrimSpace(a.Prompt) == "" {
+		return sqlc.CreateMonitorParams{}, errors.New("monitor_create requires non-empty prompt")
+	}
+	if (a.At == "" && a.DelaySeconds <= 0) || (a.At != "" && a.DelaySeconds > 0) {
+		return sqlc.CreateMonitorParams{}, errors.New("monitor_create requires exactly one of at or delaySeconds")
+	}
 	tz := cmp.Or(strings.TrimSpace(a.TimeZone), "UTC")
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
-		return MonitorInfo{}, fmt.Errorf("invalid timeZone %q: %w", tz, err)
+		return sqlc.CreateMonitorParams{}, fmt.Errorf("invalid timeZone %q: %w", tz, err)
 	}
-	now := s.now()
+
 	var dueAt time.Time
 	if a.DelaySeconds > int(maxMonitorHorizon/time.Second) {
-		return MonitorInfo{}, errors.New("monitor delay exceeds 7 days")
+		return sqlc.CreateMonitorParams{}, errors.New("monitor delay exceeds 7 days")
 	}
 	if a.DelaySeconds > 0 {
 		dueAt = now.Add(time.Duration(a.DelaySeconds) * time.Second)
 	} else {
 		dueAt, err = parseMonitorTimestamp(a.At, loc)
 		if err != nil {
-			return MonitorInfo{}, err
+			return sqlc.CreateMonitorParams{}, err
 		}
 	}
 	delay := dueAt.Sub(now)
 	if delay < minMonitorDelay {
-		return MonitorInfo{}, fmt.Errorf("monitor delay must be at least %d seconds", int(minMonitorDelay.Seconds()))
+		return sqlc.CreateMonitorParams{}, fmt.Errorf("monitor delay must be at least %d seconds", int(minMonitorDelay.Seconds()))
 	}
 	if delay > maxMonitorHorizon {
-		return MonitorInfo{}, fmt.Errorf("monitor due time cannot exceed %d days", int(maxMonitorHorizon/(24*time.Hour)))
+		return sqlc.CreateMonitorParams{}, fmt.Errorf("monitor due time cannot exceed %d days", int(maxMonitorHorizon/(24*time.Hour)))
 	}
 
 	maxRuns := cmp.Or(a.MaxRuns, 1)
 	if maxRuns < 1 || maxRuns > 100 || len(a.CheckCommand) > 8192 {
-		return MonitorInfo{}, errors.New("monitor allows 1–100 runs and an 8192-byte check command")
+		return sqlc.CreateMonitorParams{}, errors.New("monitor allows 1–100 runs and an 8192-byte check command")
 	}
 	script := strings.TrimSpace(a.CheckCommand)
 	if a.Env != nil && script == "" {
-		return MonitorInfo{}, errors.New("env requires a check command")
+		return sqlc.CreateMonitorParams{}, errors.New("env requires a check command")
 	}
 	var checkVault int64
 	if a.Vault {
 		if script == "" {
-			return MonitorInfo{}, errors.New("vault requires a check command")
+			return sqlc.CreateMonitorParams{}, errors.New("vault requires a check command")
 		}
 		checkVault = 1
 	}
 	checkEnv, err := json.Marshal(a.Env)
 	if err != nil {
-		return MonitorInfo{}, fmt.Errorf("encode monitor env: %w", err)
+		return sqlc.CreateMonitorParams{}, fmt.Errorf("encode monitor env: %w", err)
 	}
 	if (maxRuns == 1 && a.IntervalSeconds != 0) || (maxRuns > 1 && (a.IntervalSeconds < 60 || a.IntervalSeconds > 604800)) {
-		return MonitorInfo{}, errors.New("set intervalSeconds (60–604800) only for multiple runs")
+		return sqlc.CreateMonitorParams{}, errors.New("set intervalSeconds (60–604800) only for multiple runs")
 	}
 	var expiresAt int64
 	if a.ExpiresAt != "" {
 		expires, err := parseMonitorTimestamp(a.ExpiresAt, loc)
 		if err != nil {
-			return MonitorInfo{}, err
+			return sqlc.CreateMonitorParams{}, err
 		}
 		if !expires.After(dueAt) || expires.Sub(now) > maxMonitorHorizon {
-			return MonitorInfo{}, errors.New("monitor expiry must be after its first check and within 7 days")
+			return sqlc.CreateMonitorParams{}, errors.New("monitor expiry must be after its first check and within 7 days")
 		}
 		expiresAt = expires.UnixMilli()
 	} else if maxRuns > 1 || script != "" {
 		if delay >= maxMonitorHorizon {
-			return MonitorInfo{}, errors.New("first check must precede the 7-day expiry")
+			return sqlc.CreateMonitorParams{}, errors.New("first check must precede the 7-day expiry")
 		}
 		expiresAt = now.Add(maxMonitorHorizon).UnixMilli()
 	}
 
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	conv, source, err := liveToolSource(ctx, q, r)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-	if !activeMonitorTarget(conv) {
-		return MonitorInfo{}, errMonitorTarget
-	}
+	return sqlc.CreateMonitorParams{
+		DueAt: dueAt.UnixMilli(), TimeZone: tz, Prompt: a.Prompt, CheckCommand: script, CheckEnv: string(checkEnv), CheckVault: checkVault,
+		IntervalSeconds: int64(a.IntervalSeconds), MaxRuns: int64(maxRuns), ExpiresAt: expiresAt,
+	}, nil
+}
 
+func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, params sqlc.CreateMonitorParams) (MonitorInfo, error) {
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, q, source)
 	if err != nil {
 		return MonitorInfo{}, err
@@ -160,7 +237,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if project, ok := engine.AcpProjectForTool(ctx); script != "" && ok {
+	if project, ok := engine.AcpProjectForTool(ctx); params.CheckCommand != "" && ok {
 		// Persist the session selection for the normal check at fire time.
 		// An alias is not an exact match for the pinned directory.
 		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
@@ -174,45 +251,25 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if err := checkMonitorCapacity(ctx, q, conv.ID); err != nil {
 		return MonitorInfo{}, err
 	}
-	id := uuid.NewV7().String()
-	nowMs := now.UnixMilli()
-	created, err := q.CreateMonitor(ctx, sqlc.CreateMonitorParams{
-		ID:                   id,
-		OperationKey:         r.Key,
-		BotID:                conv.BotID,
-		SessionID:            conv.ID,
-		RootRequestID:        rootRequestID,
-		SourceSubmissionID:   source.ID,
-		ChainDepth:           chainDepth,
-		DueAt:                dueAt.UnixMilli(),
-		TimeZone:             tz,
-		Prompt:               a.Prompt,
-		CreatedAt:            nowMs,
-		UpdatedAt:            nowMs,
-		CheckCommand:         script,
-		CheckEnv:             string(checkEnv),
-		CheckVault:           checkVault,
-		IntervalSeconds:      int64(a.IntervalSeconds),
-		MaxRuns:              int64(maxRuns),
-		ExpiresAt:            expiresAt,
-		TargetExecutionID:    conv.ExecutionID.Int64,
-		TargetRunnerID:       projectTarget.RunnerID,
-		TargetRunnerRevision: projectTarget.Revision,
-		TargetCwd:            conv.Cwd,
-	})
+	params.ID, params.BotID, params.SessionID = uuid.NewV7().String(), conv.BotID, conv.ID
+	params.SourceSubmissionID, params.RootRequestID, params.ChainDepth = source.ID, rootRequestID, chainDepth
+	params.TargetExecutionID, params.TargetRunnerID = conv.ExecutionID.Int64, projectTarget.RunnerID
+	params.TargetRunnerRevision, params.TargetCwd = projectTarget.Revision, projectTarget.Cwd
+	params.UpdatedAt = params.CreatedAt
+	created, err := q.CreateMonitor(ctx, params)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	var row sqlc.Monitor
-	if created == 0 {
-		row, err = q.GetMonitorByOperationKey(ctx, r.Key)
-	} else {
-		row, err = q.GetMonitor(ctx, id)
+	if created != 1 {
+		return MonitorInfo{}, ErrOperationID
 	}
+	if params.EventFilter != "" {
+		if err := q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: conv.BotID, Now: params.CreatedAt}); err != nil {
+			return MonitorInfo{}, err
+		}
+	}
+	row, err := q.GetMonitor(ctx, params.ID)
 	if err != nil {
-		return MonitorInfo{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return MonitorInfo{}, err
 	}
 	return monitorInfo(row), nil
@@ -293,6 +350,9 @@ var ErrProcessStateUnknown = errors.New("cannot verify the identity of this proc
 // MonitorCommand returns only the literal command after the caller authorizes the Session.
 func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID int64, id string) (string, error) {
 	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
+		if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
+			return "", err
+		}
 		text, err := s.background.CommandText(ctx, sessionID, key)
 		if errors.Is(err, background.ErrNotFound) {
 			return "", ErrNotFound
@@ -332,6 +392,9 @@ func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64
 	if !ok || s.background == nil {
 		return MonitorInfo{}, ErrNotFound
 	}
+	if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
+		return MonitorInfo{}, err
+	}
 	row, err := s.background.Stop(ctx, sessionID, key)
 	switch {
 	case errors.Is(err, background.ErrNotFound):
@@ -362,15 +425,11 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	conv, err := s.q.GetSession(ctx, sessionID)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
 	events, err := s.q.ListPendingMonitorEvents(ctx, row.ID)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	ref := engine.Ref{BotID: botID, ID: cmp.Or(row.TargetExecutionID, conv.ExecutionID.Int64)}
+	ref := engine.Ref{BotID: botID, ID: row.TargetExecutionID}
 	var withdrawn []string
 	for _, id := range events {
 		if ref.ID != 0 {

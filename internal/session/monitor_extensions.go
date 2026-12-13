@@ -13,6 +13,7 @@ import (
 
 // MonitorSetArgs holds the scheduled fields of a Monitor.
 type MonitorSetArgs struct {
+	Event           *EventMonitorArgs `json:"-"`
 	Env             map[string]string `json:"env,omitempty"`
 	Vault           bool              `json:"vault,omitzero"`
 	At              string            `json:"at,omitempty"`
@@ -82,7 +83,6 @@ type ProcessStartArgs struct {
 type MonitorTools struct {
 	StartProcess func(context.Context, engine.TaskContext, ProcessStartArgs) (MonitorInfo, error)
 	Set          func(context.Context, engine.TaskContext, MonitorSetArgs) (MonitorInfo, error)
-	Event        func(context.Context, engine.TaskContext, EventMonitorArgs) (MonitorInfo, error)
 	List         func(context.Context, engine.TaskContext) ([]MonitorInfo, error)
 	Stop         func(context.Context, engine.TaskContext, string) (MonitorInfo, error)
 }
@@ -141,10 +141,10 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					}
 					switch a.Type {
 					case "event":
-						if tools.Event == nil || a.Env != nil || a.Vault || a.At != "" || a.DelaySeconds != 0 || a.TimeZone != "" || a.Prompt != "" || a.IntervalSeconds != 0 || a.MaxRuns != 0 || a.ExpiresAt != "" || a.Command != "" || a.Wake != "" || a.Timeout != 0 || a.Cwd != "" || a.Label != "" {
+						if a.Env != nil || a.Vault || a.At != "" || a.DelaySeconds != 0 || a.TimeZone != "" || a.Prompt != "" || a.IntervalSeconds != 0 || a.MaxRuns != 0 || a.ExpiresAt != "" || a.Command != "" || a.Wake != "" || a.Timeout != 0 || a.Cwd != "" || a.Label != "" {
 							return MonitorInfo{}, errors.New("event accepts only the trusted Source condition and its deadline")
 						}
-						return tools.Event(ctx, source, a.EventMonitorArgs)
+						return tools.Set(ctx, source, MonitorSetArgs{Event: &a.EventMonitorArgs})
 					case "check", "reminder":
 						if a.Wake != "" || a.Timeout != 0 || a.Cwd != "" || a.Label != "" {
 							return MonitorInfo{}, errors.New("wake, timeout, cwd and label are process-only options")

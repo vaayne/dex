@@ -318,6 +318,9 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: dex is shutting down", ErrInvalid)
 	}
 	if row, err := m.q.GetBackgroundCommandByKey(ctx, p.CallKey); err == nil {
+		if row.SessionID != p.SessionID || row.SourceRequestID != p.SourceRequestID {
+			return sqlc.BackgroundCommand{}, fmt.Errorf("%w: the call key is in use", ErrInvalid)
+		}
 		return row, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return sqlc.BackgroundCommand{}, err

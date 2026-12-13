@@ -203,3 +203,29 @@ func TestUserAutomationOutboxSkipsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestUserSourceMonitorReplayKeepsTheOriginalDeadlineAndOwner(t *testing.T) {
+	t.Parallel()
+	// Given a committed trusted Source condition in a writable Session.
+	r := startNative(t, "echo")
+	_, call := taskParent(t, r)
+	now := r.service.now()
+	r.service.now = func() time.Time { return now }
+	args := MonitorSetArgs{Event: &EventMonitorArgs{Namespace: "fixture", ObjectType: "issue", ObjectKey: "1", EventType: "closed", Revision: "v1", DeadlineAt: now.Add(time.Minute).UnixMilli()}}
+	info, err := r.service.ToolMonitorSet(t.Context(), call, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When its deadline has passed, replay returns the expired record, not a new wait.
+	now = now.Add(2 * time.Minute)
+	if err := r.service.FireDueMonitors(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := r.service.ToolMonitorSet(t.Context(), call, args); err != nil || replay.ID != info.ID || replay.State != "expired" {
+		t.Fatalf("replay=%+v err=%v", replay, err)
+	}
+	// A reminder cannot take over the committed key.
+	if _, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 60, Prompt: "other"}); err == nil {
+		t.Fatal("reused event key as a reminder")
+	}
+}

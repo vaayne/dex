@@ -30,22 +30,12 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		return MonitorInfo{}, err
 	}
 	defer release()
-	s.monitorMu.Lock()
-	defer s.monitorMu.Unlock()
-	conv, source, err := liveToolSource(ctx, s.q, r)
+	conv, _, replay, err := monitorCaller(ctx, s.q, r, "process")
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if existing, err := s.q.GetBackgroundCommandByKey(ctx, r.Key); err == nil {
-		return processInfo(existing), nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return MonitorInfo{}, err
-	}
-	if _, _, err := s.monitorChain(ctx, s.q, source); err != nil {
-		return MonitorInfo{}, err
-	}
-	if err := checkMonitorCapacity(ctx, s.q, conv.ID); err != nil {
-		return MonitorInfo{}, err
+	if replay != nil {
+		return *replay, nil
 	}
 	env := make(map[string]string, len(a.BaseEnv)+len(a.Env))
 	maps.Copy(env, a.BaseEnv)
@@ -64,8 +54,17 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
 	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-		_, _, err := liveToolSource(ctx, q, r)
-		return err
+		current, source, replay, err := monitorCaller(ctx, q, r, "process")
+		if err != nil {
+			return err
+		}
+		if replay != nil || current.ID != conv.ID || current.Cwd != conv.Cwd || current.RunnerID != conv.RunnerID {
+			return errMonitorTarget
+		}
+		if _, _, err := s.monitorChain(ctx, q, source); err != nil {
+			return err
+		}
+		return checkMonitorCapacity(ctx, q, current.ID)
 	}
 	row, err := s.background.Start(ctx, params)
 
