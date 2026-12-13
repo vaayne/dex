@@ -35,13 +35,14 @@ type TaskReadArgs struct {
 }
 
 type TaskSplitArgs struct {
-	ParentID      string   `json:"parentId"`
-	Title         string   `json:"title"`
-	AssigneeBotID string   `json:"assigneeBotId,omitempty"`
-	Note          string   `json:"note,omitempty"`
-	Status        string   `json:"status,omitempty"`
-	Reviewer      string   `json:"reviewer,omitempty"`
-	DependsOn     []string `json:"dependsOn,omitempty"`
+	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
+	ParentID           string   `json:"parentId"`
+	Title              string   `json:"title"`
+	AssigneeBotID      string   `json:"assigneeBotId,omitempty"`
+	Note               string   `json:"note,omitempty"`
+	Status             string   `json:"status,omitempty"`
+	Reviewer           string   `json:"reviewer,omitempty"`
+	DependsOn          []string `json:"dependsOn,omitempty"`
 }
 
 type TaskAssignArgs struct {

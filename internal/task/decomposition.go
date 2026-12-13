@@ -12,6 +12,7 @@ import (
 
 type SplitTaskParams struct {
 	Title, AssigneeBotID, Note, Status, Reviewer string
+	AcceptanceCriteria                           string
 	DependsOn                                    []string
 }
 
@@ -40,7 +41,7 @@ func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, pare
 	}
 	child, err := l.createTask(ctx, actor, CreateTaskParams{
 		Title: p.Title, AssigneeBotID: assignee, Note: strings.TrimSpace(p.Note), Status: p.Status,
-		ReviewerKind: kind, ReviewerID: reviewerID,
+		ReviewerKind: kind, ReviewerID: reviewerID, AcceptanceCriteria: p.AcceptanceCriteria,
 	}, parent, now)
 	if err != nil {
 		return sqlc.Task{}, err
