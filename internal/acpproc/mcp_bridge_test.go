@@ -12,7 +12,7 @@ import (
 	"github.com/recally-io/dex/internal/acpproc"
 )
 
-func TestAcpMCPBridgeForwardsPreInitializeDiscoverErrorAndListsTools(t *testing.T) {
+func TestAcpMCPBridgeFallsBackFromDiscoverProbeAndListsTools(t *testing.T) {
 	t.Parallel()
 	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
 		SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
@@ -30,9 +30,10 @@ func TestAcpMCPBridgeForwardsPreInitializeDiscoverErrorAndListsTools(t *testing.
 	ts := httptest.NewServer(handler)
 	defer ts.Close()
 
-	// Antigravity sends a pre-initialize server/discover probe carrying a 2026 protocolVersion meta field.
-	// The Go MCP SDK rejects it with HTTP 400 and a JSON-RPC error; the bridge must forward that error and continue.
-	const calls = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}
+	// Codex and Antigravity send a pre-initialize server/discover probe with a 2026 protocolVersion in _meta.
+	// The bridge must repeat that version in the HTTP header so the server answers with UnsupportedProtocolVersion,
+	// the error that makes clients fall back to initialize, and not with a header error that ends the handshake.
+	const calls = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"probe","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}
 {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"antigravity-client","version":"1.0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
 {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}
@@ -51,8 +52,8 @@ func TestAcpMCPBridgeForwardsPreInitializeDiscoverErrorAndListsTools(t *testing.
 			Code int `json:"code"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal([]byte(lines[0]), &discover); err != nil || discover.ID != 1 || discover.Error.Code == 0 {
-		t.Fatalf("expected JSON-RPC error for server/discover, got %s (%v)", lines[0], err)
+	if err := json.Unmarshal([]byte(lines[0]), &discover); err != nil || discover.ID != 1 || discover.Error.Code != mcp.CodeUnsupportedProtocolVersion {
+		t.Fatalf("expected UnsupportedProtocolVersion for server/discover, got %s (%v)", lines[0], err)
 	}
 	var listed struct {
 		ID     int `json:"id"`
