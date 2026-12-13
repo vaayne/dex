@@ -30,7 +30,7 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 	if _, err := s.Split(ctx, main("split"), args); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("Main must not start a duplicate Worker: %v", err)
 	}
-	delivery := scopedToolCall(t.Context(), t, conn, root, tasksvc.RoleDelivery, "split")
+	delivery := scopedToolCall(t.Context(), t, conn, root, "split")
 	delegated, err := s.Split(ctx, delivery, args)
 	if err != nil || delegated.ReviewerKind != tasksvc.ActorOwner || delegated.ReviewerID != "" {
 		t.Fatalf("delegated subtask: %+v, %v", delegated, err)
@@ -67,7 +67,7 @@ func TestUserChildReadsOnlyBoundTaskAndTrustedUpstreamContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	delivery := func(key string) engine.TaskContext {
-		return scopedToolCall(t.Context(), t, conn, root, tasksvc.RoleDelivery, key)
+		return scopedToolCall(t.Context(), t, conn, root, key)
 	}
 
 	upstream, err := s.Split(ctx, delivery("upstream"), TaskSplitArgs{ParentID: parent.Key, Title: "Build", Note: "Use version 2."})

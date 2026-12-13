@@ -16,15 +16,15 @@ type SplitTaskParams struct {
 	DependsOn                                    []string
 }
 
-func delegationReviewer(mode string) (kind, id string, err error) {
+func delegationReviewer(mode string) (string, error) {
 	switch mode {
 	case "", "none":
 	case "owner":
-		return ActorOwner, "", nil
+		return ActorOwner, nil
 	default:
-		return "", "", ErrInvalid
+		return "", ErrInvalid
 	}
-	return "", "", nil
+	return "", nil
 }
 
 func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, parent sqlc.Task, p SplitTaskParams, now int64) (sqlc.Task, error) {
@@ -35,13 +35,13 @@ func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, pare
 		return sqlc.Task{}, ErrInvalid
 	}
 	assignee := cmp.Or(p.AssigneeBotID, parent.AssigneeBotID)
-	kind, reviewerID, err := delegationReviewer(p.Reviewer)
+	kind, err := delegationReviewer(p.Reviewer)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
 	child, err := l.createTask(ctx, actor, CreateTaskParams{
 		Title: p.Title, AssigneeBotID: assignee, Note: strings.TrimSpace(p.Note), Status: p.Status,
-		ReviewerKind: kind, ReviewerID: reviewerID, AcceptanceCriteria: p.AcceptanceCriteria,
+		ReviewerKind: kind, AcceptanceCriteria: p.AcceptanceCriteria,
 	}, parent, now)
 	if err != nil {
 		return sqlc.Task{}, err
@@ -77,18 +77,18 @@ func (l *Ledger) AssignTask(ctx context.Context, actor Actor, origin Origin, key
 	if reviewer == "" && assignee == task.AssigneeBotID {
 		return task, nil
 	}
-	kind, id := task.ReviewerKind, task.ReviewerID
+	kind := task.ReviewerKind
 	if reviewer != "" || kind == "" {
-		kind, id, err = delegationReviewer(reviewer)
+		kind, err = delegationReviewer(reviewer)
 		if err != nil {
 			return sqlc.Task{}, err
 		}
 	}
-	if actor.isBot() && task.ReviewerKind != "" && (kind != task.ReviewerKind || id != task.ReviewerID) {
+	if actor.isBot() && task.ReviewerKind != "" && kind != task.ReviewerKind {
 		return sqlc.Task{}, fmt.Errorf("%w: only the Owner can replace an existing Reviewer", ErrForbidden)
 	}
 	task, assigned, err := l.changeRoles(ctx, actor, task, sqlc.UpdateTaskRolesParams{
-		ID: task.ID, AssigneeBotID: assignee, ReviewerKind: kind, ReviewerID: id,
+		ID: task.ID, AssigneeBotID: assignee, ReviewerKind: kind,
 	}, strings.TrimSpace(note), now)
 	if err == nil && assigned {
 		_, err = l.queueWake(ctx, assignee, task, WakeAssigned, now)

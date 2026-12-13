@@ -23,7 +23,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := scopedToolCall(t.Context(), t, conn, before, tasksvc.RoleDelivery, "acceptance-evidence")
+	c := scopedToolCall(t.Context(), t, conn, before, "acceptance-evidence")
 	_, err = s.Post(ctx, c, TaskPostArgs{ID: task.ID, Content: "Inspected the artifact"})
 	if err != nil {
 		t.Fatal(err)

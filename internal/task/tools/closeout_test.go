@@ -176,7 +176,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		}
 		return toolCall(bot, execution, request, toolKey)
 	}
-	verify := func(key, target string) TaskInfo {
+	verify := func(key, target string) {
 		t.Helper()
 		c := decision(key, tasksvc.RoleDelivery, "assignee", "post-"+key)
 		a := TaskUpdateArgs{ID: key, Status: target, Result: "Acceptance criteria verified"}
@@ -185,7 +185,6 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		if err != nil || got.Status != target || got.AcceptanceResult != a.Result {
 			t.Fatalf("verified Task: %+v, %v", got, err)
 		}
-		return got
 	}
 	verify(solo, tasksvc.StatusDone)
 	verify(reviewed, tasksvc.StatusInReview)

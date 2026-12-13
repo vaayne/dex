@@ -79,7 +79,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatalf("unlinked child read: %v", err)
 	}
 	delivery := func(key string) engine.TaskContext {
-		return scopedToolCall(t.Context(), t, conn, row, tasksvc.RoleDelivery, key)
+		return scopedToolCall(t.Context(), t, conn, row, key)
 	}
 	if _, err := s.Update(ctx, main("user", "link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("Main cannot bind a historical child: %v", err)
@@ -201,7 +201,7 @@ func TestUserTaskReadPaginatesWithoutChangingSharedState(t *testing.T) {
 	noteNum := 0
 	post := func(tag, content string) int64 {
 		t.Helper()
-		e, err := s.Post(ctx, scopedToolCall(ctx, t, conn, task, tasksvc.RoleDelivery, "note-"+strconv.Itoa(noteNum)), TaskPostArgs{ID: task.ID, Tag: tag, Content: content})
+		e, err := s.Post(ctx, scopedToolCall(ctx, t, conn, task, "note-"+strconv.Itoa(noteNum)), TaskPostArgs{ID: task.ID, Tag: tag, Content: content})
 		noteNum++
 		if err != nil {
 			t.Fatal(err)
@@ -280,17 +280,17 @@ func TestUserTaskReadKeepsExternalTextOutOfModelContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if renamed, err := s.Update(ctx, scopedToolCall(t.Context(), t, conn, started.Task, tasksvc.RoleDelivery, "rename-source"), TaskUpdateArgs{ID: detail.Key, Title: "Triage the item"}); err != nil || renamed.Title != "Triage the item" {
+	if renamed, err := s.Update(ctx, scopedToolCall(t.Context(), t, conn, started.Task, "rename-source"), TaskUpdateArgs{ID: detail.Key, Title: "Triage the item"}); err != nil || renamed.Title != "Triage the item" {
 		t.Fatalf("rename Source Task: %+v, %v", renamed, err)
 	}
 }
 
-func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.Task, role, key string) engine.TaskContext {
+func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.Task, key string) engine.TaskContext {
 	t.Helper()
 	var id int64
 	var bot, receipt string
 	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM sessions c JOIN submissions s ON s.session_id = c.id
-	WHERE c.scope_task_id = ? AND c.scope_role = ? AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, role, task.Generation).Scan(&id, &bot, &receipt)
+	WHERE c.scope_task_id = ? AND c.scope_role = ? AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, tasksvc.RoleDelivery, task.Generation).Scan(&id, &bot, &receipt)
 	if err != nil {
 		t.Fatal(err)
 	}

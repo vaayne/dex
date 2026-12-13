@@ -96,8 +96,8 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}
-	if err := checkTaskReviewer(ctx, l.q, p.ReviewerKind, p.ReviewerID); err != nil {
-		return sqlc.Task{}, err
+	if !validReviewer(p.ReviewerKind, p.ReviewerID) {
+		return sqlc.Task{}, ErrInvalid
 	}
 	id := uuid.NewV7().String()
 	root := sql.NullString{String: id, Valid: true}

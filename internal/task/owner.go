@@ -83,13 +83,6 @@ func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summ
 	return ReadTaskSummary(ctx, q, task, true)
 }
 
-func checkTaskReviewer(ctx context.Context, q *sqlc.Queries, kind, id string) error {
-	if !validReviewer(kind, id) {
-		return ErrInvalid
-	}
-	return nil
-}
-
 func checkRevision(task sqlc.Task, expected *int64) error {
 	if expected != nil && *expected != task.Revision {
 		return ErrRevision
@@ -185,10 +178,8 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 				return sqlc.Task{}, false, err
 			}
 		}
-		if changedReviewer {
-			if err := checkTaskReviewer(ctx, l.q, roles.ReviewerKind, roles.ReviewerID); err != nil {
-				return sqlc.Task{}, false, err
-			}
+		if changedReviewer && !validReviewer(roles.ReviewerKind, roles.ReviewerID) {
+			return sqlc.Task{}, false, ErrInvalid
 		}
 		meta, err := json.Marshal(struct {
 			AssigneeBotID string `json:"assigneeBotId"`
