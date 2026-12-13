@@ -3131,7 +3131,6 @@ type TaskSummary struct {
 	AttentionReason      *string          `json:"attentionReason,omitempty"`
 	Blocked              bool             `json:"blocked"`
 	BlockerCount         int64            `json:"blockerCount"`
-	CheckedRevision      *string          `json:"checkedRevision,omitempty"`
 	CreatedAt            int64            `json:"createdAt"`
 	Goal                 *string          `json:"goal,omitempty"`
 	Id                   string           `json:"id"`

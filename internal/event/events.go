@@ -33,9 +33,6 @@ type Event struct {
 	Revision, Content, SourceURL           string
 	AuthorLogin, AuthorAssociation         string
 	OccurredAt                             int64
-	// HeadObservedAt proves Revision is the current head of the single object.
-	// It is the upstream snapshot time, not the time a check or review completed.
-	HeadObservedAt int64
 	// TaskBotID and Title request a Task for an unmatched Event with one object.
 	TaskBotID, Title        string
 	CreateTask, ResolveWait bool
@@ -134,9 +131,6 @@ func prepare(event Event) (string, error) {
 		utf8.RuneCountInString(event.Content) > 32000 {
 		return "", ErrInvalid
 	}
-	if event.HeadObservedAt != 0 && (event.HeadObservedAt < 0 || !event.ResolveWait || len(event.Objects) != 1 || !validKey(event.Revision)) {
-		return "", ErrInvalid
-	}
 	// A multi-object Event cannot use the title. Keep accepting those deliveries without a title limit.
 	if event.CreateTask && event.TaskBotID != "" && len(event.Objects) == 1 && (event.Title == "" || utf8.RuneCountInString(event.Title) > 160) {
 		return "", ErrInvalid
@@ -187,7 +181,7 @@ func accept(ctx context.Context, q *sqlc.Queries, ledger *task.Ledger, event Eve
 	}
 	route, err := ledger.RouteEvent(ctx, task.EventRoute{
 		ID: id, Namespace: event.Namespace, Content: event.Content, Objects: taskObjects(event.Objects),
-		Type: event.Type, Revision: event.Revision, BotID: event.TaskBotID, Title: event.Title, OccurredAt: event.OccurredAt, HeadObservedAt: event.HeadObservedAt, CreateTask: event.CreateTask, ResolveWait: event.ResolveWait,
+		Type: event.Type, Revision: event.Revision, BotID: event.TaskBotID, Title: event.Title, OccurredAt: event.OccurredAt, CreateTask: event.CreateTask, ResolveWait: event.ResolveWait,
 	}, now)
 	if err != nil {
 		return Receipt{}, err

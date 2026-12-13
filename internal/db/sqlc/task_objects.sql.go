@@ -51,69 +51,6 @@ func (q *Queries) AddTaskWait(ctx context.Context, arg AddTaskWaitParams) (int64
 	return result.RowsAffected()
 }
 
-const advanceTaskWaitHead = `-- name: AdvanceTaskWaitHead :execrows
-UPDATE task_waits SET revision = CASE WHEN CAST(?1 AS INTEGER) = 0 THEN ?2 ELSE revision END, resolved_by = NULL
-WHERE task_id = ?3 AND generation = ?4 AND namespace = ?5
-    AND object_type = ?6 AND object_key = ?7 AND revision <> ''
-    AND ((CAST(?1 AS INTEGER) = 0 AND revision <> ?2) OR (CAST(?1 AS INTEGER) = 1 AND resolved_by IS NOT NULL))
-    AND (closed_at IS NULL OR after_at = -generation)
-`
-
-type AdvanceTaskWaitHeadParams struct {
-	Ambiguous  int64  `json:"ambiguous"`
-	Revision   string `json:"revision"`
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-	Namespace  string `json:"namespace"`
-	ObjectType string `json:"object_type"`
-	ObjectKey  string `json:"object_key"`
-}
-
-func (q *Queries) AdvanceTaskWaitHead(ctx context.Context, arg AdvanceTaskWaitHeadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, advanceTaskWaitHead,
-		arg.Ambiguous,
-		arg.Revision,
-		arg.TaskID,
-		arg.Generation,
-		arg.Namespace,
-		arg.ObjectType,
-		arg.ObjectKey,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const conflictingEventMonitorTarget = `-- name: ConflictingEventMonitorTarget :one
-SELECT EXISTS (SELECT 1 FROM task_waits WHERE task_id = ?1 AND generation = ?2
-AND revision <> '' AND (closed_at IS NULL OR after_at = -generation)
-AND (namespace <> ?3 OR object_type <> ?4 OR object_key <> ?5 OR revision <> ?6))
-`
-
-type ConflictingEventMonitorTargetParams struct {
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-	Namespace  string `json:"namespace"`
-	ObjectType string `json:"object_type"`
-	ObjectKey  string `json:"object_key"`
-	Revision   string `json:"revision"`
-}
-
-func (q *Queries) ConflictingEventMonitorTarget(ctx context.Context, arg ConflictingEventMonitorTargetParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, conflictingEventMonitorTarget,
-		arg.TaskID,
-		arg.Generation,
-		arg.Namespace,
-		arg.ObjectType,
-		arg.ObjectKey,
-		arg.Revision,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const findEventMonitor = `-- name: FindEventMonitor :one
 SELECT id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at, generation, deadline_at FROM task_waits WHERE task_id = ?1 AND generation = ?2 AND namespace = ?3
 AND object_type = ?4 AND object_key = ?5 AND event_type = ?6 AND after_at = -generation
@@ -158,7 +95,7 @@ func (q *Queries) FindEventMonitor(ctx context.Context, arg FindEventMonitorPara
 }
 
 const findTaskByObject = `-- name: FindTaskByObject :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.notice_id FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
 WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ?
 `
 
@@ -196,7 +133,6 @@ func (q *Queries) FindTaskByObject(ctx context.Context, arg FindTaskByObjectPara
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,
-		&i.CheckedRevision,
 		&i.AcceptanceResult,
 		&i.NoticeID,
 	)
@@ -218,46 +154,6 @@ func (q *Queries) HasTaskObject(ctx context.Context, arg HasTaskObjectParams) (i
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const latestTaskHead = `-- name: LatestTaskHead :one
-SELECT e.id, e.revision, e.head_observed_at, CAST(EXISTS (
-    SELECT 1 FROM events peer
-    WHERE peer.namespace = e.namespace AND peer.task_gate = 1 AND peer.head_observed_at > 0 AND peer.head_observed_at = e.head_observed_at
-    AND peer.revision <> e.revision AND peer.objects -> 0 ->> 'type' = +CAST(?1 AS TEXT)
-    AND peer.objects -> 0 ->> 'key' = +CAST(?2 AS TEXT)
-) AS INTEGER) AS ambiguous
-FROM events e
-WHERE e.namespace = ?3 AND e.task_gate = 1 AND e.head_observed_at > 0
-AND e.objects -> 0 ->> 'type' = +CAST(?1 AS TEXT) AND e.objects -> 0 ->> 'key' = +CAST(?2 AS TEXT)
-ORDER BY e.head_observed_at DESC, e.rowid ASC LIMIT 1
-`
-
-type LatestTaskHeadParams struct {
-	ObjectType string `json:"object_type"`
-	ObjectKey  string `json:"object_key"`
-	Namespace  string `json:"namespace"`
-}
-
-type LatestTaskHeadRow struct {
-	ID             string `json:"id"`
-	Revision       string `json:"revision"`
-	HeadObservedAt int64  `json:"head_observed_at"`
-	Ambiguous      int64  `json:"ambiguous"`
-}
-
-// Distinct heads at the same upstream time are ambiguous, not ordered by delivery.
-// Unary + keeps the text cast affinity off the index comparison. Object keys are JSON strings.
-func (q *Queries) LatestTaskHead(ctx context.Context, arg LatestTaskHeadParams) (LatestTaskHeadRow, error) {
-	row := q.db.QueryRowContext(ctx, latestTaskHead, arg.ObjectType, arg.ObjectKey, arg.Namespace)
-	var i LatestTaskHeadRow
-	err := row.Scan(
-		&i.ID,
-		&i.Revision,
-		&i.HeadObservedAt,
-		&i.Ambiguous,
-	)
-	return i, err
 }
 
 const linkTaskObject = `-- name: LinkTaskObject :execrows
@@ -456,16 +352,11 @@ func (q *Queries) ListUnresolvedTaskWaits(ctx context.Context, taskID string) ([
 }
 
 const markTaskGateEvent = `-- name: MarkTaskGateEvent :exec
-UPDATE events SET task_gate = 1, head_observed_at = ?1 WHERE id = ?2
+UPDATE events SET task_gate = 1 WHERE id = ?1
 `
 
-type MarkTaskGateEventParams struct {
-	HeadObservedAt int64  `json:"head_observed_at"`
-	ID             string `json:"id"`
-}
-
-func (q *Queries) MarkTaskGateEvent(ctx context.Context, arg MarkTaskGateEventParams) error {
-	_, err := q.db.ExecContext(ctx, markTaskGateEvent, arg.HeadObservedAt, arg.ID)
+func (q *Queries) MarkTaskGateEvent(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markTaskGateEvent, id)
 	return err
 }
 
@@ -502,7 +393,7 @@ type ObservedTaskWaitEvidenceRow struct {
 	ReceivedAt int64  `json:"received_at"`
 }
 
-// Find exact-revision evidence again when a wait is registered or its trusted head changes.
+// Find exact-revision evidence that arrived before the wait was registered.
 func (q *Queries) ObservedTaskWaitEvidence(ctx context.Context, arg ObservedTaskWaitEvidenceParams) ([]ObservedTaskWaitEvidenceRow, error) {
 	rows, err := q.db.QueryContext(ctx, observedTaskWaitEvidence,
 		arg.TaskID,
@@ -537,45 +428,6 @@ func (q *Queries) ObservedTaskWaitEvidence(ctx context.Context, arg ObservedTask
 		return nil, err
 	}
 	return items, nil
-}
-
-const resetTaskVerification = `-- name: ResetTaskVerification :one
-UPDATE tasks SET acceptance_result = '', checked_revision = '' WHERE id = ?1 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
-`
-
-func (q *Queries) ResetTaskVerification(ctx context.Context, id string) (Task, error) {
-	row := q.db.QueryRowContext(ctx, resetTaskVerification, id)
-	var i Task
-	err := row.Scan(
-		&i.ID,
-		&i.AssigneeBotID,
-		&i.Title,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Number,
-		&i.Status,
-		&i.ParentTaskID,
-		&i.AuthorizedByRootID,
-		&i.CreatorKind,
-		&i.CreatorID,
-		&i.ReviewerKind,
-		&i.ReviewerID,
-		&i.ReviewSeq,
-		&i.NextEntrySeq,
-		&i.Revision,
-		&i.ResponsibleSessionID,
-		&i.Generation,
-		&i.Stopped,
-		&i.AcceptanceCriteria,
-		&i.OwnerGrantRef,
-		&i.LastMilestoneAt,
-		&i.NextCheckAt,
-		&i.AttentionReason,
-		&i.CheckedRevision,
-		&i.AcceptanceResult,
-		&i.NoticeID,
-	)
-	return i, err
 }
 
 const resolveTaskWaits = `-- name: ResolveTaskWaits :many

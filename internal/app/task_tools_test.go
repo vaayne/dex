@@ -138,8 +138,8 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 	if len(listed) != 1 || listed[0].ID != task.ID {
 		t.Fatalf("task_list must list only this bot's Tasks: %+v", listed)
 	}
-	if out := taskTool(t, d, task.ResponsibleSessionID, "task_update", map[string]string{"id": task.Key, "status": "done"}); !strings.Contains(out, "task changed") {
-		t.Fatalf("unverified tool completion was not rejected: %s", out)
+	if out := taskTool(t, d, task.ResponsibleSessionID, "task_update", map[string]string{"id": task.Key, "status": "done"}); !strings.Contains(out, "invalid task command") {
+		t.Fatalf("completion without a stated result was not rejected: %s", out)
 	}
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "done"}, &detail.Task)
 	if detail.Task.Status != "done" {

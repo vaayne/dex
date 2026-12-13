@@ -28,7 +28,7 @@ func (q *Queries) DeleteTaskDependency(ctx context.Context, arg DeleteTaskDepend
 }
 
 const getRelatedTask = `-- name: GetRelatedTask :one
-SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id FROM tasks WHERE id = ?
+SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result, notice_id FROM tasks WHERE id = ?
 `
 
 func (q *Queries) GetRelatedTask(ctx context.Context, id string) (Task, error) {
@@ -59,7 +59,6 @@ func (q *Queries) GetRelatedTask(ctx context.Context, id string) (Task, error) {
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,
-		&i.CheckedRevision,
 		&i.AcceptanceResult,
 		&i.NoticeID,
 	)
@@ -67,7 +66,7 @@ func (q *Queries) GetRelatedTask(ctx context.Context, id string) (Task, error) {
 }
 
 const getRelatedTaskByNumber = `-- name: GetRelatedTaskByNumber :one
-SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id FROM tasks WHERE number = ?
+SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result, notice_id FROM tasks WHERE number = ?
 `
 
 func (q *Queries) GetRelatedTaskByNumber(ctx context.Context, number int64) (Task, error) {
@@ -98,7 +97,6 @@ func (q *Queries) GetRelatedTaskByNumber(ctx context.Context, number int64) (Tas
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,
-		&i.CheckedRevision,
 		&i.AcceptanceResult,
 		&i.NoticeID,
 	)
@@ -141,7 +139,7 @@ func (q *Queries) InsertTaskDependency(ctx context.Context, arg InsertTaskDepend
 }
 
 const listOwnerTaskReviews = `-- name: ListOwnerTaskReviews :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.notice_id FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.status = 'in_review' AND t.reviewer_kind = 'owner'
 ORDER BY t.updated_at DESC, t.number DESC
 `
@@ -180,7 +178,6 @@ func (q *Queries) ListOwnerTaskReviews(ctx context.Context) ([]Task, error) {
 			&i.LastMilestoneAt,
 			&i.NextCheckAt,
 			&i.AttentionReason,
-			&i.CheckedRevision,
 			&i.AcceptanceResult,
 			&i.NoticeID,
 		); err != nil {
@@ -198,7 +195,7 @@ func (q *Queries) ListOwnerTaskReviews(ctx context.Context) ([]Task, error) {
 }
 
 const listSubtasks = `-- name: ListSubtasks :many
-SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id FROM tasks WHERE parent_task_id = ?1 ORDER BY number
+SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result, notice_id FROM tasks WHERE parent_task_id = ?1 ORDER BY number
 `
 
 func (q *Queries) ListSubtasks(ctx context.Context, parentTaskID sql.NullString) ([]Task, error) {
@@ -235,7 +232,6 @@ func (q *Queries) ListSubtasks(ctx context.Context, parentTaskID sql.NullString)
 			&i.LastMilestoneAt,
 			&i.NextCheckAt,
 			&i.AttentionReason,
-			&i.CheckedRevision,
 			&i.AcceptanceResult,
 			&i.NoticeID,
 		); err != nil {
@@ -253,7 +249,7 @@ func (q *Queries) ListSubtasks(ctx context.Context, parentTaskID sql.NullString)
 }
 
 const listTaskDependencies = `-- name: ListTaskDependencies :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_dependencies d JOIN tasks t ON t.id = d.depends_on_task_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.notice_id FROM task_dependencies d JOIN tasks t ON t.id = d.depends_on_task_id
 WHERE d.task_id = ? ORDER BY t.number
 `
 
@@ -291,7 +287,6 @@ func (q *Queries) ListTaskDependencies(ctx context.Context, taskID string) ([]Ta
 			&i.LastMilestoneAt,
 			&i.NextCheckAt,
 			&i.AttentionReason,
-			&i.CheckedRevision,
 			&i.AcceptanceResult,
 			&i.NoticeID,
 		); err != nil {
@@ -309,7 +304,7 @@ func (q *Queries) ListTaskDependencies(ctx context.Context, taskID string) ([]Ta
 }
 
 const listTaskDependents = `-- name: ListTaskDependents :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.checked_revision, t.acceptance_result, t.notice_id FROM task_dependencies d JOIN tasks t ON t.id = d.task_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result, t.notice_id FROM task_dependencies d JOIN tasks t ON t.id = d.task_id
 WHERE d.depends_on_task_id = ? AND t.status NOT IN ('done', 'cancelled') ORDER BY t.number
 `
 
@@ -347,7 +342,6 @@ func (q *Queries) ListTaskDependents(ctx context.Context, dependsOnTaskID string
 			&i.LastMilestoneAt,
 			&i.NextCheckAt,
 			&i.AttentionReason,
-			&i.CheckedRevision,
 			&i.AcceptanceResult,
 			&i.NoticeID,
 		); err != nil {

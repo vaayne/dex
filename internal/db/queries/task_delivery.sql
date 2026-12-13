@@ -87,7 +87,7 @@ AND scope_role = 'review' AND scope_review_seq = @review_seq;
 
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = @stopped,
-    next_check_at = NULL, attention_reason = '', acceptance_result = '', checked_revision = ''
+    next_check_at = NULL, attention_reason = '', acceptance_result = ''
 WHERE id = @id RETURNING *;
 
 -- name: CloseScopedTaskWaits :exec
@@ -104,7 +104,7 @@ SELECT count(*) FROM task_waits WHERE task_id = @id AND generation = @generation
     AND deadline_at <= @at AND closed_at IS NULL AND resolved_by IS NULL;
 
 -- name: SetTaskAcceptance :one
-UPDATE tasks SET acceptance_result = @result, checked_revision = @checked_revision,
+UPDATE tasks SET acceptance_result = @result,
     last_milestone_at = @at, next_check_at = NULL, attention_reason = ''
 WHERE id = @id AND generation = @generation RETURNING *;
 
@@ -114,25 +114,6 @@ UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTE
       WHERE w.task_id = tasks.id AND w.generation = tasks.generation AND w.closed_at IS NULL AND w.resolved_by IS NULL),
       CAST(@next_check_at AS INTEGER))), notice_id = ''
 WHERE tasks.id = @id AND tasks.generation = @generation RETURNING *;
-
--- name: CurrentTaskTargetRevision :many
-SELECT DISTINCT revision FROM task_waits WHERE task_id = @task_id AND generation = @generation
-    AND revision <> '' AND closed_at IS NULL;
-
--- name: HasTaskEvidence :one
--- Source results may predate the head switch. Local verification must follow both.
-SELECT EXISTS (SELECT 1 FROM task_entries e WHERE e.task_id = @task_id AND e.seq = @seq
-    AND e.kind IN ('note', 'artifact', 'execution') AND e.trust <> 'external'
-    AND e.seq > coalesce((SELECT max(observation.seq) FROM task_waits w
-      JOIN tasks t ON t.id = w.task_id AND t.generation = w.generation
-      JOIN task_entries observation ON observation.event_id = w.resolved_by AND observation.task_id = w.task_id
-      WHERE w.task_id = e.task_id AND w.after_at = -w.generation AND w.closed_at IS NULL), 0)
-    AND NOT EXISTS (SELECT 1 FROM task_entries boundary JOIN tasks t ON t.id = boundary.task_id
-      WHERE boundary.task_id = e.task_id AND boundary.seq >= e.seq
-        AND boundary.kind = 'external' AND boundary.trust = 'external'
-        AND boundary.meta_json ->> '$.sourceHeadChangeGeneration' = t.generation)
-    AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
-        AND r.meta_json ->> '$.targetSeq' = e.seq));
 
 -- name: SetTaskNoticeID :exec
 UPDATE tasks SET notice_id = @notice_id WHERE id = @id AND generation = @generation;

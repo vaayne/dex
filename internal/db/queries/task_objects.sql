@@ -40,31 +40,10 @@ SELECT * FROM task_waits WHERE task_id = ? AND generation = (SELECT generation F
 AND resolved_by IS NULL AND (closed_at IS NULL OR after_at = -generation) ORDER BY id;
 
 -- name: MarkTaskGateEvent :exec
-UPDATE events SET task_gate = 1, head_observed_at = @head_observed_at WHERE id = @id;
-
--- name: LatestTaskHead :one
--- Distinct heads at the same upstream time are ambiguous, not ordered by delivery.
--- Unary + keeps the text cast affinity off the index comparison. Object keys are JSON strings.
-SELECT e.id, e.revision, e.head_observed_at, CAST(EXISTS (
-    SELECT 1 FROM events peer
-    WHERE peer.namespace = e.namespace AND peer.task_gate = 1 AND peer.head_observed_at > 0 AND peer.head_observed_at = e.head_observed_at
-    AND peer.revision <> e.revision AND peer.objects -> 0 ->> 'type' = +CAST(@object_type AS TEXT)
-    AND peer.objects -> 0 ->> 'key' = +CAST(@object_key AS TEXT)
-) AS INTEGER) AS ambiguous
-FROM events e
-WHERE e.namespace = @namespace AND e.task_gate = 1 AND e.head_observed_at > 0
-AND e.objects -> 0 ->> 'type' = +CAST(@object_type AS TEXT) AND e.objects -> 0 ->> 'key' = +CAST(@object_key AS TEXT)
-ORDER BY e.head_observed_at DESC, e.rowid ASC LIMIT 1;
-
--- name: AdvanceTaskWaitHead :execrows
-UPDATE task_waits SET revision = CASE WHEN CAST(@ambiguous AS INTEGER) = 0 THEN @revision ELSE revision END, resolved_by = NULL
-WHERE task_id = @task_id AND generation = @generation AND namespace = @namespace
-    AND object_type = @object_type AND object_key = @object_key AND revision <> ''
-    AND ((CAST(@ambiguous AS INTEGER) = 0 AND revision <> @revision) OR (CAST(@ambiguous AS INTEGER) = 1 AND resolved_by IS NOT NULL))
-    AND (closed_at IS NULL OR after_at = -generation);
+UPDATE events SET task_gate = 1 WHERE id = @id;
 
 -- name: ObservedTaskWaitEvidence :many
--- Find exact-revision evidence again when a wait is registered or its trusted head changes.
+-- Find exact-revision evidence that arrived before the wait was registered.
 SELECT DISTINCT e.id, e.event_type, e.occurred_at, e.received_at
 FROM task_waits w JOIN events e ON e.id = (
     SELECT seen.id FROM events seen
@@ -78,9 +57,6 @@ FROM task_waits w JOIN events e ON e.id = (
 WHERE w.task_id = @task_id AND w.generation = @generation AND w.namespace = @namespace
 AND w.object_type = @object_type AND w.object_key = @object_key AND w.revision = @revision
 AND w.closed_at IS NULL AND w.resolved_by IS NULL AND (w.deadline_at IS NULL OR w.deadline_at >= CAST(@now AS INTEGER));
-
--- name: ResetTaskVerification :one
-UPDATE tasks SET acceptance_result = '', checked_revision = '' WHERE id = @id RETURNING *;
 
 -- name: FindEventMonitor :one
 SELECT * FROM task_waits WHERE task_id = @task_id AND generation = @generation AND namespace = @namespace
@@ -99,8 +75,3 @@ WHERE task_waits.id = @id AND task_waits.after_at = -task_waits.generation AND r
   SELECT 1 FROM tasks t WHERE t.id = task_waits.task_id AND t.generation = task_waits.generation
     AND t.responsible_session_id = @session_id AND t.stopped = 0 AND t.status = 'in_progress'
 ) RETURNING *;
-
--- name: ConflictingEventMonitorTarget :one
-SELECT EXISTS (SELECT 1 FROM task_waits WHERE task_id = @task_id AND generation = @generation
-AND revision <> '' AND (closed_at IS NULL OR after_at = -generation)
-AND (namespace <> @namespace OR object_type <> @object_type OR object_key <> @object_key OR revision <> @revision));

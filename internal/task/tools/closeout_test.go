@@ -180,20 +180,7 @@ func TestUserVerifiesAndReviewsOnlyInCurrentTaskScope(t *testing.T) {
 	verify := func(key, target string) TaskInfo {
 		t.Helper()
 		c := decision(key, tasksvc.RoleDelivery, "assignee", "post-"+key)
-		e, err := s.Post(ctx, c, TaskPostArgs{ID: key, Content: "Inspected the actual reviewed artifact"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		row, err := tasksvc.Lookup(ctx, q, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a := TaskUpdateArgs{ID: key, Status: target, ExpectedRevision: row.Revision - 1, Evidence: []int64{e.Seq}, Result: "Acceptance criteria verified"}
-		c.Key += "/stale"
-		if _, err := s.Update(ctx, c, a); !errors.Is(err, tasksvc.ErrConflict) {
-			t.Fatalf("stale acceptance: %v", err)
-		}
-		a.ExpectedRevision = row.Revision
+		a := TaskUpdateArgs{ID: key, Status: target, Result: "Acceptance criteria verified"}
 		c.Key += "/current"
 		got, err := s.Update(ctx, c, a)
 		if err != nil || got.Status != target || got.AcceptanceResult != a.Result {

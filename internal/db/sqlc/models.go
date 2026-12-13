@@ -202,7 +202,6 @@ type Event struct {
 	AuthorLogin       string         `json:"author_login"`
 	AuthorAssociation string         `json:"author_association"`
 	TaskGate          int64          `json:"task_gate"`
-	HeadObservedAt    int64          `json:"head_observed_at"`
 }
 
 type EventHold struct {
@@ -518,7 +517,6 @@ type Task struct {
 	LastMilestoneAt      int64          `json:"last_milestone_at"`
 	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
 	AttentionReason      string         `json:"attention_reason"`
-	CheckedRevision      string         `json:"checked_revision"`
 	AcceptanceResult     string         `json:"acceptance_result"`
 	NoticeID             string         `json:"notice_id"`
 }

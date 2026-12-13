@@ -237,12 +237,9 @@ func (l *Ledger) RecordOwnerMessage(ctx context.Context, task sqlc.Task, content
 	return err
 }
 
-func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, eventID string, headChanged bool, now int64) (sqlc.Task, error) {
+func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, eventID string, now int64) (sqlc.Task, error) {
 	entry := sqlc.InsertTaskEntryParams{
 		Kind: KindExternal, Content: content, CreatedAt: now, EventID: sql.NullString{String: eventID, Valid: true},
-	}
-	if headChanged {
-		entry.MetaJson = `{"sourceHeadChangeGeneration":` + strconv.FormatInt(task.Generation, 10) + `}`
 	}
 	updated, _, err := l.append(ctx, Source, task, task.Status, task.Title, task.ReviewSeq, entry)
 	return updated, err

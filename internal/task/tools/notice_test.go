@@ -24,7 +24,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := scopedToolCall(t.Context(), t, conn, before, tasksvc.RoleDelivery, "acceptance-evidence")
-	proof, err := s.Post(ctx, c, TaskPostArgs{ID: task.ID, Content: "Inspected the artifact"})
+	_, err = s.Post(ctx, c, TaskPostArgs{ID: task.ID, Content: "Inspected the artifact"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Key += "/accepted"
-	a := TaskUpdateArgs{ID: task.ID, Status: "done", ExpectedRevision: before.Revision, Evidence: []int64{proof.Seq}, Result: "Actual result met the criteria"}
+	a := TaskUpdateArgs{ID: task.ID, Status: "done", Result: "Actual result met the criteria"}
 	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON web_notifications BEGIN SELECT RAISE(ABORT, 'fixture notice failure'); END`); err != nil {
 		t.Fatal(err)
 	}

@@ -208,9 +208,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			if title != "" || a.Session != "" {
 				return TaskInfo{}, invalid("acceptance is a separate decision")
 			}
-			task, err = l.VerifyAcceptance(ctx, actor, origin, task, a.Status, tasksvc.Acceptance{
-				ExpectedRevision: a.ExpectedRevision, CheckedRevision: a.CheckedRevision, Result: a.Result, Evidence: a.Evidence,
-			}, now)
+			task, err = l.VerifyAcceptance(ctx, actor, origin, task, a.Status, a.Result, now)
 			if err != nil {
 				return TaskInfo{}, err
 			}

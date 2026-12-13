@@ -246,7 +246,6 @@ export type TaskSummary = {
     lastMilestoneAt?: number;
     nextCheckAt?: number;
     attentionReason?: string;
-    checkedRevision?: string;
     acceptanceResult?: string;
     noticeState?: string;
     workState?: TaskWorkState;

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -143,20 +142,10 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 	// boundary admits existing observations without colliding with retained
 	// wait history when the Owner starts a new generation.
 	wait.AfterAt, wait.Alert = -t.Generation, true
-	head, err := latestTaskHead(ctx, l.q, wait.Namespace, wait.Object)
-	if err != nil {
-		return t, err
-	}
-	if head.Ambiguous != 0 {
-		return t, fmt.Errorf("%w: Source reports conflicting current revisions", ErrConflict)
-	}
-	if head.Revision != "" && head.Revision != wait.Revision {
-		return t, fmt.Errorf("%w: Source reports a different current revision", ErrConflict)
-	}
 	prior, err := l.q.FindEventMonitor(ctx, sqlc.FindEventMonitorParams{TaskID: t.ID, Generation: t.Generation,
 		Namespace: wait.Namespace, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type})
 	if err == nil {
-		// Repeated calls cannot extend the deadline or replace the gate's trusted head.
+		// Repeated calls cannot extend the deadline.
 		if prior.Revision != wait.Revision || prior.DeadlineAt.Int64 != wait.Deadline {
 			return t, ErrConflict
 		}
@@ -164,16 +153,6 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return t, err
-	}
-	conflict, err := l.q.ConflictingEventMonitorTarget(ctx, sqlc.ConflictingEventMonitorTargetParams{
-		TaskID: t.ID, Generation: t.Generation, Namespace: wait.Namespace, ObjectType: wait.Object.Type,
-		ObjectKey: wait.Object.Key, Revision: wait.Revision,
-	})
-	if err != nil {
-		return t, err
-	}
-	if conflict {
-		return t, fmt.Errorf("%w: required event monitors must use the same target and revision", ErrConflict)
 	}
 	if err := addWait(ctx, l.q, t.AssigneeBotID, t.ID, wait); err != nil {
 		return t, err
@@ -199,14 +178,6 @@ func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t
 		return t, err
 	}
 	return l.q.GetTask(ctx, t.ID)
-}
-
-func latestTaskHead(ctx context.Context, q *sqlc.Queries, namespace string, object Object) (sqlc.LatestTaskHeadRow, error) {
-	head, err := q.LatestTaskHead(ctx, sqlc.LatestTaskHeadParams{Namespace: namespace, ObjectType: object.Type, ObjectKey: object.Key})
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return head, err
 }
 
 func resolveObservedWaits(ctx context.Context, q *sqlc.Queries, t sqlc.Task, namespace string, object Object, revision string, now int64) ([]int64, error) {

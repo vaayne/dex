@@ -263,9 +263,6 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, origin Origin, task sq
 		if len(blockers) != 0 {
 			return task, ErrConflict
 		}
-		if err := validateTarget(ctx, l.q, task, task.CheckedRevision); err != nil {
-			return task, err
-		}
 	case ReviewRequestChanges:
 		status = StatusInProgress
 	default:

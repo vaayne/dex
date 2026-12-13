@@ -2,22 +2,13 @@ package task
 
 import (
 	"context"
-	"encoding/json/v2"
-	"slices"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-// Acceptance records the Bot's verification, not a deduction from command
-// exit status or a report. Evidence references are local Timeline sequences.
-type Acceptance struct {
-	ExpectedRevision int64
-	CheckedRevision  string
-	Result           string
-	Evidence         []int64
-}
-
-func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origin, t sqlc.Task, status string, a Acceptance, now int64) (sqlc.Task, error) {
+// VerifyAcceptance records the Bot's stated result, not a deduction from command
+// exit status or a report. The Bot owns verification; a Reviewer can check it.
+func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origin, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
 	action, valid := transition(t, status)
 	if !valid || action != ActionComplete && action != ActionSubmitReview {
 		return t, ErrInvalid
@@ -25,11 +16,11 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origi
 	if err := authorize(ctx, l.q, actor, origin, t, action); err != nil {
 		return t, err
 	}
-	if t.Revision != a.ExpectedRevision || t.Stopped != 0 {
+	if t.Stopped != 0 {
 		return t, ErrConflict
 	}
-	body, err := Content(a.Result)
-	if err != nil || len(a.Evidence) == 0 || len(a.Evidence) > 20 || len(a.CheckedRevision) > 512 {
+	body, err := Content(result)
+	if err != nil {
 		return t, ErrInvalid
 	}
 	work, err := InspectWork(ctx, l.q, t, actor.sourceID, now)
@@ -39,28 +30,12 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origi
 	if len(work.Blockers) > 0 || work.live() {
 		return t, ErrConflict
 	}
-	if err := validateTarget(ctx, l.q, t, a.CheckedRevision); err != nil {
-		return t, err
-	}
-	for _, seq := range a.Evidence {
-		ok, err := l.q.HasTaskEvidence(ctx, sqlc.HasTaskEvidenceParams{TaskID: t.ID, Seq: seq})
-		if err != nil {
-			return t, err
-		}
-		if !ok {
-			return t, ErrInvalid
-		}
-	}
-	t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: body, CheckedRevision: a.CheckedRevision})
-	if err != nil {
-		return t, err
-	}
-	meta, err := json.Marshal(a)
+	t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: body})
 	if err != nil {
 		return t, err
 	}
 	t, entry, err := l.append(ctx, actor, t, t.Status, t.Title, t.ReviewSeq, sqlc.InsertTaskEntryParams{
-		Kind: KindNote, Tag: TagDecision, Content: body, MetaJson: string(meta), CreatedAt: now,
+		Kind: KindNote, Tag: TagDecision, Content: body, CreatedAt: now,
 	})
 	if err != nil {
 		return t, err
@@ -76,17 +51,6 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origi
 		return t, err
 	}
 	return l.q.GetTask(ctx, t.ID)
-}
-
-func validateTarget(ctx context.Context, q *sqlc.Queries, t sqlc.Task, checked string) error {
-	revs, err := q.CurrentTaskTargetRevision(ctx, sqlc.CurrentTaskTargetRevisionParams{TaskID: t.ID, Generation: t.Generation})
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(revs, func(want string) bool { return want != checked }) {
-		return ErrConflict
-	}
-	return nil
 }
 
 func (l *Ledger) clearProgress(ctx context.Context, t sqlc.Task) error {

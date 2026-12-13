@@ -3408,7 +3408,6 @@ components:
         lastMilestoneAt: { type: integer, format: int64 }
         nextCheckAt: { type: integer, format: int64 }
         attentionReason: { type: string }
-        checkedRevision: { type: string }
         acceptanceResult: { type: string }
         noticeState: { type: string }
         workState: { $ref: "#/components/schemas/TaskWorkState" }

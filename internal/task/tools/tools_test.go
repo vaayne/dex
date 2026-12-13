@@ -296,16 +296,12 @@ func TestUserTaskReviewReplayDoesNotStartASecondDelivery(t *testing.T) {
 	}
 	key := tasksvc.FormatKey(task.Number)
 	assignee := scopedToolCall(t.Context(), t, conn, task, tasksvc.RoleDelivery, "review-evidence")
-	e, err := s.Post(ctx, assignee, TaskPostArgs{ID: key, Content: "Checked the test report"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, err := sqlc.New(conn).GetTask(ctx, task.ID)
+	_, err = s.Post(ctx, assignee, TaskPostArgs{ID: key, Content: "Checked the test report"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assignee.Key += "/submit"
-	a := TaskUpdateArgs{ID: key, Status: "done", ExpectedRevision: row.Revision, Result: "Verified", Evidence: []int64{e.Seq}}
+	a := TaskUpdateArgs{ID: key, Status: "done", Result: "Verified"}
 	if _, err := s.Update(ctx, assignee, a); !errors.Is(err, tasksvc.ErrInvalid) {
 		t.Fatalf("completed without its Reviewer: %v", err)
 	}

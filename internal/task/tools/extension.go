@@ -60,14 +60,11 @@ type TaskNewArgs struct {
 }
 
 type TaskUpdateArgs struct {
-	ExpectedRevision int64   `json:"expectedRevision,omitzero"`
-	CheckedRevision  string  `json:"checkedRevision,omitempty"`
-	Result           string  `json:"result,omitempty"`
-	Evidence         []int64 `json:"evidence,omitempty"`
-	ID               string  `json:"id"`
-	Title            string  `json:"title,omitempty"`
-	Status           string  `json:"status,omitempty"`
-	Session          string  `json:"session,omitempty"`
+	Result  string `json:"result,omitempty"`
+	ID      string `json:"id"`
+	Title   string `json:"title,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Session string `json:"session,omitempty"`
 	Primary          bool    `json:"primary,omitzero"`
 }
 
@@ -100,7 +97,6 @@ type TaskInfo struct {
 	Goal                 string        `json:"goal,omitempty"`
 	AcceptanceCriteria   string        `json:"acceptanceCriteria,omitempty"`
 	AcceptanceResult     string        `json:"acceptanceResult,omitempty"`
-	CheckedRevision      string        `json:"checkedRevision,omitempty"`
 	WorkState            string        `json:"workState,omitempty"`
 	ID                   string        `json:"id"`
 	Key                  string        `json:"key"`
@@ -229,14 +225,12 @@ func taskExtension(botID string, acp engine.AcpTools, handlers TaskTools, child 
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:3]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_update", "Change the current Task in its delivery Session. For done or in_review, first verify the actual outcome; give result, evidence (Timeline sequences), expectedRevision from task_read and checkedRevision when a head is tracked. Do not repeat a side effect for verification.",
+		engine.NewContextJSONTool("task_update", "Change the current Task in its delivery Session. For done or in_review, first verify the actual outcome and give the result. Do not repeat a side effect for verification.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id": id, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
-				"status": enum(statuses...), "result": str, "checkedRevision": str,
-				"expectedRevision": map[string]any{"type": "integer", "minimum": 1},
-				"evidence":         map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "integer", "minimum": 1}},
-				"session":          map[string]any{"type": "string", "minLength": 1, "description": "The ID of a direct child Session. It can belong to another Bot."},
-				"primary":          map[string]any{"type": "boolean", "description": "Make the linked Session primary. Requires session."},
+				"status": enum(statuses...), "result": str,
+				"session": map[string]any{"type": "string", "minLength": 1, "description": "The ID of a direct child Session. It can belong to another Bot."},
+				"primary": map[string]any{"type": "boolean", "description": "Make the linked Session primary. Requires session."},
 			}), handlers.Update != nil, handlers.Update).AcpNative(botID, acp, false),
 		engine.NewContextJSONTool("task_review", "Review a Task as its Bot Reviewer. For approve, give the current reviewSeq from task_read. For request_changes, give a note.",
 			engine.ObjectSchema([]string{"id", "decision"}, map[string]any{
