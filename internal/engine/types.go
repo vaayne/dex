@@ -76,7 +76,7 @@ type Input struct {
 	Automation bool
 	// Child marks an input to a conversation that has a parent.
 	Child bool
-	// Restricted marks a Task Session. It removes general-purpose extensions and rejects busy input instead of steering.
+	// Restricted marks a Task Session. It rejects busy input instead of steering.
 	Restricted bool
 	// ChildHasTask enables Task tools for a scoped worker.
 	ChildHasTask bool

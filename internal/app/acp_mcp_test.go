@@ -378,7 +378,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), false, true, kind == "Main")
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
-				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main" && kind != "Child with Task",
+				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
 				"This is a child session":                                       child,
 				"Use session_new, session_send, session_fork for delegation.":   slices.Contains(want, "session_new"),
 				"Use monitor_create with type process for background commands.": slices.Contains(want, "monitor_create"),
