@@ -82,25 +82,6 @@ func (q *Queries) BindScopedTaskInput(ctx context.Context, id string) (int64, er
 	return result.RowsAffected()
 }
 
-const claimTaskToolUse = `-- name: ClaimTaskToolUse :execrows
-UPDATE questions SET approval = json_set(approval, '$.claimed', 1)
-WHERE id = ?1 AND status = 'answered' AND action = 'tool' AND approval ->> '$.usedBy' = CAST(?2 AS TEXT)
-    AND coalesce(approval ->> '$.claimed', 0) = 0
-`
-
-type ClaimTaskToolUseParams struct {
-	ID  string `json:"id"`
-	Key string `json:"key"`
-}
-
-func (q *Queries) ClaimTaskToolUse(ctx context.Context, arg ClaimTaskToolUseParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimTaskToolUse, arg.ID, arg.Key)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const closeScopedTaskWaits = `-- name: CloseScopedTaskWaits :exec
 UPDATE task_waits SET closed_at = ?1 WHERE task_id = ?2 AND generation = ?3 AND closed_at IS NULL AND resolved_by IS NULL
 `
@@ -434,26 +415,6 @@ func (q *Queries) ListTaskScopeSessions(ctx context.Context, arg ListTaskScopeSe
 	return items, nil
 }
 
-const priorTaskEffect = `-- name: PriorTaskEffect :one
-SELECT EXISTS (SELECT 1 FROM questions
-WHERE action = 'tool' AND approval IS NOT NULL
-  AND approval ->> '$.scope.taskId' = CAST(?1 AS TEXT) AND approval ->> '$.scope.effect' = CAST(?2 AS TEXT)
-  AND approval ->> '$.claimed' = 1 AND approval ->> '$.usedBy' <> CAST(?3 AS TEXT))
-`
-
-type PriorTaskEffectParams struct {
-	TaskID string `json:"task_id"`
-	Effect string `json:"effect"`
-	Key    string `json:"key"`
-}
-
-func (q *Queries) PriorTaskEffect(ctx context.Context, arg PriorTaskEffectParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, priorTaskEffect, arg.TaskID, arg.Effect, arg.Key)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const revokeScopedTaskTokens = `-- name: RevokeScopedTaskTokens :exec
 UPDATE task_execution_tokens SET revoked_at = ?1 WHERE task_id = ?2 AND revoked_at IS NULL
 `
@@ -734,36 +695,6 @@ WHERE topic_key = ?1 AND status = 'pending' AND rendered_message = ''
 func (q *Queries) SupersedeTaskProgress(ctx context.Context, topicKey string) error {
 	_, err := q.db.ExecContext(ctx, supersedeTaskProgress, topicKey)
 	return err
-}
-
-const taskApprovalForCall = `-- name: TaskApprovalForCall :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE action = 'tool' AND approval IS NOT NULL
-    AND approval ->> '$.usedBy' = CAST(?1 AS TEXT) AND approval ->> '$.claimed' = 1
-`
-
-func (q *Queries) TaskApprovalForCall(ctx context.Context, key string) (Question, error) {
-	row := q.db.QueryRowContext(ctx, taskApprovalForCall, key)
-	var i Question
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.SessionID,
-		&i.SourceSubmissionID,
-		&i.ToolOperationKey,
-		&i.Text,
-		&i.OptionsJson,
-		&i.Status,
-		&i.AnswerSubmissionID,
-		&i.CreatedAt,
-		&i.SettledAt,
-		&i.Action,
-		&i.ActionBotID,
-		&i.ApproveText,
-		&i.Outcome,
-		&i.Queued,
-		&i.Approval,
-	)
-	return i, err
 }
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one

@@ -19,14 +19,9 @@ const (
 	monitorOutputLimit  = 16 << 10
 )
 
-// MonitorBinding pins a scoped check to the environment resolved for approval.
-type MonitorBinding struct {
-	RunnerID, Workspace string
-}
-
 // MonitorCheck uses the same environment, directory rules, shell, and variables as Bash.
 // It does not admit a model turn and it returns no raw output or diagnostics to control.
-func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, env map[string]string, injectVault bool, binding MonitorBinding, verify func(context.Context) error) (digest string, terminal bool, err error) {
+func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, env map[string]string, injectVault bool, verify func(context.Context) error) (digest string, terminal bool, err error) {
 	if ref.ID <= 0 {
 		return "", false, ErrInvalidInput
 	}
@@ -41,24 +36,15 @@ func (a *Bots) MonitorCheck(ctx context.Context, ref Ref, cwd, command string, e
 	if envs == nil {
 		return "", false, ErrClosed
 	}
-	var target sessionEnv
-	if binding.RunnerID != "" {
-		target, err = envs.byID(ctx, binding.RunnerID)
-	} else {
-		target, err = envs.session(ctx, ref.ID)
-	}
+	target, err := envs.session(ctx, ref.ID)
 	if err != nil {
 		return "", false, runner.ErrUnavailable
 	}
-	if runner.LeaseExpired(target.Handle) || binding.RunnerID != "" &&
-		(runner.CheckEnrollment(ctx, target.Handle) != nil || target.Handle.Workspace() != binding.Workspace) {
+	if runner.LeaseExpired(target.Handle) {
 		return "", false, runner.ErrUnavailable
 	}
 	exec, err := target.executionEnv(ctx, cwd)
 	if err != nil {
-		return "", false, runner.ErrUnavailable
-	}
-	if binding.RunnerID != "" && exec.Cwd() != cwd {
 		return "", false, runner.ErrUnavailable
 	}
 	if err := verify(ctx); err != nil {

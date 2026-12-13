@@ -13,7 +13,6 @@ import (
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -63,7 +62,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	maps.Copy(env, a.BaseEnv)
 	maps.Copy(env, a.Env)
 	defaultCwd := cmp.Or(conv.Cwd, a.Workspace)
-	if project, ok := engine.AcpProjectForTool(ctx); ok && conv.ScopeRole == "" {
+	if project, ok := engine.AcpProjectForTool(ctx); ok {
 		if err := checkAcpToolRunner(ctx, s.q, conv, project.RunnerID); err != nil {
 			return MonitorInfo{}, err
 		}
@@ -75,35 +74,6 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		DefaultCwd: defaultCwd, Label: a.Label, RunnerID: a.RunnerID, Env: env,
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
-	if conv.ScopeRole != "" {
-		if a.Vault || len(a.Env) > 0 || a.Cwd != "" || a.Wake == "lines" || a.MaskOutput != nil && a.MaskOutput(a.Command) != a.Command {
-			return MonitorInfo{}, ErrTaskConflict
-		}
-		args, effect, err := taskEffect(a.Command, a)
-		if err != nil {
-			return MonitorInfo{}, err
-		}
-		binding, kind, err := s.resolveTaskToolScope(ctx, r, args, effect)
-		if err != nil || cmp.Or(a.RunnerID, "local") != binding.Runner {
-			return MonitorInfo{}, errors.Join(ErrTaskConflict, err)
-		}
-		params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-			return claimTaskEffect(ctx, q, r, binding)
-		}
-		params.Check = func(ctx context.Context) error {
-			current, _, err := s.resolveTaskToolScope(ctx, r, args, effect)
-			if current != binding {
-				return errors.Join(errMonitorTarget, err)
-			}
-			return err
-		}
-		params.Env, params.InheritEnv = nil, false
-		params.RunnerID, params.EnvKind = binding.Runner, kind
-		params.Cwd, params.DefaultCwd, params.Workspace = binding.Project, binding.Project, binding.Workspace
-		if binding.Enrollment != "" {
-			ctx = runner.RequireEnrollment(ctx, binding.Enrollment)
-		}
-	}
 	row, err := s.background.Start(ctx, params)
 
 	if err != nil {
@@ -113,9 +83,6 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
 	_, err = liveSource(ctx, s.q, r)
-	if params.Check != nil {
-		err = errors.Join(err, params.Check(ctx))
-	}
 	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)

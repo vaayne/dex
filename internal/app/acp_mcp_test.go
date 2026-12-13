@@ -308,22 +308,13 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			// Given all tools callable by a native model for this Session kind (eager + deferred).
 			native := start("faux", "all-tools", t.TempDir())()
 			taskRead := kind == "Main" || kind == "Web" || kind == "Child with Task"
-			var want, probe []string
-			if kind == "Child with Task" {
-				if !strings.Contains(native, "not authorized in this Task Session") {
-					t.Fatalf("scoped API worker must not enumerate tools via codemode: %q", native)
-				}
-				want = []string{"task_read", "session_new", "monitor_create", "monitor_list", "monitor_stop"}
-				probe = append(slices.Clone(want), "task_wait", "automation_list")
-			} else {
-				probe = strings.Split(native, ",")
-				want = slices.DeleteFunc(slices.Clone(probe), deferredAcpTool)
-				if !slices.Contains(want, "secret_list") || slices.Contains(want, "task_read") != taskRead ||
-					!slices.Contains(want, "monitor_create") || !slices.Contains(want, "monitor_list") || !slices.Contains(want, "monitor_stop") || slices.Contains(want, "task_wait") {
-					t.Fatalf("unexpected native fixture for %s: %q", kind, native)
-				}
-				probe = append(probe, "task_wait")
+			probe := strings.Split(native, ",")
+			want := slices.DeleteFunc(slices.Clone(probe), deferredAcpTool)
+			if !slices.Contains(want, "secret_list") || slices.Contains(want, "task_read") != taskRead ||
+				!slices.Contains(want, "monitor_create") || !slices.Contains(want, "monitor_list") || !slices.Contains(want, "monitor_stop") || slices.Contains(want, "task_wait") {
+				t.Fatalf("unexpected native fixture for %s: %q", kind, native)
 			}
+			probe = append(probe, "task_wait")
 
 			// These files must not be included in the ACP setup prompt.
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
@@ -700,7 +691,6 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "echo")
-	putApprovalFixture(t, d)
 	registerAcpProvider(t, d)
 	var task, other api.TaskSummary
 	for _, dst := range []*api.TaskSummary{&task, &other} {
@@ -725,12 +715,6 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 	if result := callAcpTask(t, client, map[string]any{"id": other.Key}); !result.IsError {
 		t.Fatal("CLI Task read crossed the Task binding")
 	}
-	if result := callAcpTool(t, client, "memory_write", map[string]any{"path": "@outside.md", "content": "no"}); !result.IsError || !strings.Contains(acpMCPText(t, result), "not authorized") {
-		t.Fatal("call_tool bypassed the Dex Task gate")
-	}
-	assertNoSecretApproval(t, conn, func(args map[string]any) string {
-		return acpMCPText(t, callAcpTool(t, client, "monitor_create", args))
-	})
 	var reminder api.Monitor
 	if err := json.Unmarshal([]byte(requireAcpToolText(t, client, "monitor_create", map[string]any{"type": "reminder", "prompt": "Check status", "delaySeconds": 600})), &reminder); err != nil || reminder.Id == "" {
 		t.Fatalf("create scoped reminder: %+v %v", reminder, err)
@@ -743,36 +727,14 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 	}
 	out := filepath.Join(project, "dex-approved")
 	args := map[string]any{"type": "process", "command": "printf verified >> '" + out + "'", "wake": "exit"}
-	otherProject := t.TempDir()
-	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": otherProject}, nil)
-	for _, candidate := range []map[string]any{args, {"type": "check", "command": "exit 10", "prompt": "proof", "delaySeconds": 600}} {
-		if result := callAcpTool(t, client, "monitor_create", candidate); !result.IsError || strings.Contains(acpMCPText(t, result), "asked the Owner") {
-			t.Fatalf("stale ACP pin offered or used approval: %s", acpMCPText(t, result))
-		}
+	if got := requireAcpToolText(t, client, "monitor_create", args); !strings.Contains(got, `"id":"command-`) {
+		t.Fatalf("unattended process: %s", got)
 	}
-	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
-	result := callAcpTool(t, client, "monitor_create", args)
-	if !result.IsError || !strings.Contains(acpMCPText(t, result), "asked the Owner") {
-		t.Fatalf("expected exact approval, got %s", acpMCPText(t, result))
-	}
-	if _, err := os.Stat(out); !os.IsNotExist(err) {
-		t.Fatalf("unapproved process ran: %v", err)
-	}
-	q := d.awaitQuestion(t, id, "open")
 	if _, err := release.WriteString("release\n"); err != nil {
 		t.Fatal(err)
 	}
-	waitQuiet(t, conn)
 	if err := os.Remove(filepath.Join(project, "acp-mcp-resume")); err != nil {
 		t.Fatal(err)
-	}
-	d.answer(t, id, q.ID, "Allow monitor_create once", http.StatusAccepted)
-	client = begin("")
-	if got := requireAcpToolText(t, client, "monitor_create", args); !strings.Contains(got, `"id":"command-`) {
-		t.Fatalf("approved process: %s", got)
-	}
-	if got := callAcpTool(t, client, "monitor_create", args); !got.IsError || !strings.Contains(acpMCPText(t, got), "already claimed") {
-		t.Fatalf("approval replay: %s", acpMCPText(t, got))
 	}
 	eventually(t, "one scoped process result", func() (bool, any) {
 		var total, raw int
@@ -780,7 +742,7 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 		return err == nil && total == 1 && raw == 0, fmt.Sprintf("scoped=%d raw=%d err=%v", total, raw, err)
 	})
 	if body, err := os.ReadFile(out); err != nil || string(body) != "verified" {
-		t.Fatalf("one approved execution: %q %v", body, err)
+		t.Fatalf("one execution: %q %v", body, err)
 	}
 	grant := awaitAcpMCP(t, project, "resume")
 	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"deliveryAction": "stop"}, nil)

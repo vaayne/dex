@@ -103,21 +103,6 @@ UPDATE task_external_runs SET state = 'stale', ended_at = @at WHERE task_id = @i
 SELECT count(*) FROM task_waits WHERE task_id = @id AND generation = @generation
     AND deadline_at <= @at AND closed_at IS NULL AND resolved_by IS NULL;
 
--- name: PriorTaskEffect :one
-SELECT EXISTS (SELECT 1 FROM questions
-WHERE action = 'tool' AND approval IS NOT NULL
-  AND approval ->> '$.scope.taskId' = CAST(@task_id AS TEXT) AND approval ->> '$.scope.effect' = CAST(@effect AS TEXT)
-  AND approval ->> '$.claimed' = 1 AND approval ->> '$.usedBy' <> CAST(@key AS TEXT));
-
--- name: ClaimTaskToolUse :execrows
-UPDATE questions SET approval = json_set(approval, '$.claimed', 1)
-WHERE id = @id AND status = 'answered' AND action = 'tool' AND approval ->> '$.usedBy' = CAST(@key AS TEXT)
-    AND coalesce(approval ->> '$.claimed', 0) = 0;
-
--- name: TaskApprovalForCall :one
-SELECT * FROM questions WHERE action = 'tool' AND approval IS NOT NULL
-    AND approval ->> '$.usedBy' = CAST(@key AS TEXT) AND approval ->> '$.claimed' = 1;
-
 -- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = @result, checked_revision = @checked_revision,
     last_milestone_at = @at, next_check_at = NULL, attention_reason = ''

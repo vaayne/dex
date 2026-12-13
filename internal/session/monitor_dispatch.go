@@ -107,18 +107,6 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 		return err
 	}
 	cwd := target.Cwd
-	var binding engine.MonitorBinding
-	if target.ScopeRole != "" {
-		approval, err := taskEffectApproval(ctx, s.q, row.OperationKey)
-		if err != nil {
-			return s.finishMonitor(ctx, row, monitorResult{err: errMonitorTarget})
-		}
-		cwd = approval.Project
-		binding = engine.MonitorBinding{RunnerID: approval.Runner, Workspace: approval.Workspace}
-		if approval.Enrollment != "" {
-			checkCtx = runner.RequireEnrollment(checkCtx, approval.Enrollment)
-		}
-	}
 	s.runningCheck.Store(&runningCheck{sessionID: row.SessionID, cancelIfStopped: func() {
 		current, err := s.q.GetMonitor(checkCtx, row.ID)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && current.State == "cancelled" {
@@ -126,7 +114,7 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 		}
 	}})
 	defer s.runningCheck.Store(nil)
-	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.CheckCommand, env, row.CheckVault == 1, binding, verify)
+	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.CheckCommand, env, row.CheckVault == 1, verify)
 
 	if ctx.Err() != nil {
 		// Leave the durable claim for startup to settle as interrupted. Never replay an

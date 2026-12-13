@@ -135,9 +135,7 @@ type StartParams struct {
 	// Cwd is empty or relative to DefaultCwd.
 	Cwd        string
 	DefaultCwd string
-	// Workspace pins a scoped Process to the workspace shown at approval.
-	Workspace string
-	Label     string
+	Label      string
 	// RunnerID is the explicit environment of the session, or empty for the environment of the bot.
 	RunnerID   string
 	Env        map[string]string
@@ -146,9 +144,6 @@ type StartParams struct {
 	EnvKind    runner.Kind
 	// OutputDir holds the output file.
 	OutputDir string
-	// Claim records Task authorization in the same writer as the Process receipt.
-	Claim func(context.Context, *sqlc.Queries) error
-	Check func(context.Context) error
 }
 
 // ExecEnvOpener acquires an execution environment for a non-local background command. An empty
@@ -343,7 +338,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	if p.Timeout > 0 {
 		timeoutMs = sql.NullInt64{Int64: p.Timeout.Milliseconds(), Valid: true}
 	}
-	created, err := m.claimStart(ctx, p, sqlc.CreateBackgroundCommandParams{
+	created, err := m.q.CreateBackgroundCommand(ctx, sqlc.CreateBackgroundCommandParams{
 		ID: id, CallKey: p.CallKey, SessionID: p.SessionID, SourceRequestID: p.SourceRequestID, Wake: p.Wake,
 		Label: label, Command: p.Command, Cwd: cwd, OutputPath: output, TimeoutMs: timeoutMs, ProcessStartedAt: m.now().UnixMilli(),
 	})
@@ -353,12 +348,6 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	if created == 0 {
 		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: the call key is in use", ErrInvalid)
 	}
-	if p.Check != nil {
-		if err := p.Check(ctx); err != nil {
-			return sqlc.BackgroundCommand{}, errors.Join(err, m.q.DeleteBackgroundCommand(context.WithoutCancel(ctx), id))
-		}
-	}
-
 	started, err := m.launch(ctx, executor, id, p, cwd, output)
 	if err != nil {
 		// The command never ran, so no row stays and a replayed call can try again.
@@ -380,29 +369,6 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	// supervise outlives the tool call that started the command, so it takes no context from it.
 	m.wg.Go(func() { m.supervise(started, p.Timeout) }) //nolint:contextcheck // lifetime is the manager's, not the call's
 	return row, nil
-}
-
-func (m *Manager) claimStart(ctx context.Context, p StartParams, args sqlc.CreateBackgroundCommandParams) (int64, error) {
-	if p.Claim == nil {
-		return m.q.CreateBackgroundCommand(ctx, args)
-	}
-	tx, err := m.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := m.q.WithTx(tx)
-	if err := q.LockTaskWriter(ctx); err != nil {
-		return 0, err
-	}
-	if err := p.Claim(ctx, q); err != nil {
-		return 0, err
-	}
-	n, err := q.CreateBackgroundCommand(ctx, args)
-	if err != nil || n == 0 {
-		return n, err
-	}
-	return n, tx.Commit()
 }
 
 func (m *Manager) markRunning(ctx context.Context, id string, started *proc) (sqlc.BackgroundCommand, error) {
@@ -1054,15 +1020,9 @@ func (r *envExecutor) PrepareOutput(ctx context.Context, p StartParams, id strin
 
 func (r *envExecutor) Start(ctx context.Context, p StartParams, id, cwd, outputPath string, hooks outputHooks) (runningProcess, error) {
 	baseCtx := context.WithoutCancel(ctx)
-	execEnv, workspace, _, release, err := r.openEnv(baseCtx, p.BotID, p.RunnerID, cwd, p.Env)
+	execEnv, _, _, release, err := r.openEnv(baseCtx, p.BotID, p.RunnerID, cwd, p.Env)
 	if err != nil {
 		return nil, err
-	}
-	if p.Workspace != "" && (workspace != p.Workspace || execEnv.Cwd() != cwd) {
-		if release != nil {
-			release()
-		}
-		return nil, fmt.Errorf("%w: the approved process target changed", ErrInvalid)
 	}
 	execCtx, cancel := context.WithCancel(baseCtx) //nolint:gosec // cancel is stored on ep and invoked in Terminate/Abandon; execution intentionally outlives Start call
 	ep := &envProc{

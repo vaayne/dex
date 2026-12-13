@@ -133,18 +133,6 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		expiresAt = now.Add(maxMonitorHorizon).UnixMilli()
 	}
 
-	var bound TaskToolScope
-	if conv.ScopeRole != "" && script != "" {
-		args, effect, err := taskEffect(a.CheckCommand, a)
-		if err != nil {
-			return MonitorInfo{}, err
-		}
-		bound, _, err = s.resolveTaskToolScope(ctx, r, args, effect)
-		if err != nil {
-			return MonitorInfo{}, err
-		}
-	}
-
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -167,14 +155,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		return MonitorInfo{}, errMonitorTarget
 	}
 	if conv.ScopeRole != "" {
-		if conv.ScopeRole != tasksvc.RoleDelivery || a.Vault || len(a.Env) > 0 {
-			return MonitorInfo{}, ErrTaskConflict
-		}
-		if script != "" {
-			if err := claimTaskEffect(ctx, q, r, bound); err != nil {
-				return MonitorInfo{}, err
-			}
-		} else if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
+		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
 			return MonitorInfo{}, err
 		}
 	}
@@ -187,7 +168,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if project, ok := engine.AcpProjectForTool(ctx); script != "" && ok && conv.ScopeRole == "" {
+	if project, ok := engine.AcpProjectForTool(ctx); script != "" && ok {
 		// Persist the session selection for the normal check at fire time.
 		// An alias is not an exact match for the pinned directory.
 		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
@@ -508,10 +489,6 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 		}
 		if err != nil || t.ID != c.ScopeTaskID.String || t.Generation != c.ScopeGeneration {
 			return c, errors.Join(errMonitorTarget, err)
-		}
-		if row.CheckCommand != "" {
-			_, err := claimedTaskTarget(ctx, q, row.OperationKey, c, t, id, rev)
-			return c, err
 		}
 	}
 	return c, nil

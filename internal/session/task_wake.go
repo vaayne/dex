@@ -222,21 +222,6 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 	if command.State == "starting" || command.State == "running" || command.Reason == "stop" {
 		return "", 0, errMonitorTarget
 	}
-	conv, err := q.GetSession(ctx, command.SessionID)
-	if err != nil {
-		return "", 0, err
-	}
-	id, rev, err := monitorRunner(ctx, q, conv)
-	if err != nil {
-		return "", 0, err
-	}
-	approval, err := claimedTaskTarget(ctx, q, command.CallKey, conv, t, id, rev)
-	if err != nil {
-		return "", 0, err
-	}
-	if approval.Project != command.Cwd {
-		return "", 0, errMonitorTarget
-	}
 	source, err := q.GetSubmission(ctx, command.SourceRequestID)
 	if err != nil {
 		return "", 0, err

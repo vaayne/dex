@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -70,13 +69,12 @@ func TestUserStartsIndependentTaskSessions(t *testing.T) {
 	})
 }
 
-func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {
+func TestUserTaskProcessRunsUnattendedAndReturnsOneScopedDecision(t *testing.T) {
 	t.Parallel()
 	// Given a delivery Session and a local command that appends a harmless marker.
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	d.setModel(t, "echo")
-	putApprovalFixture(t, d)
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
 		"title": "Verify delivery", "assigneeBotId": "default", "status": "in_progress",
@@ -85,25 +83,13 @@ func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {
 	conn := sessionDB(t, d)
 	waitQuiet(t, conn)
 	d.setModel(t, "tool-retry")
-	assertNoSecretApproval(t, conn, func(args map[string]any) string {
-		return taskTurn(t, d, sessionID, "monitor_create "+taskJSON(t, args))
-	})
 	out := filepath.Join(t.TempDir(), "proof")
 	command := `printf '%s\n' "$PWD" >> '` + out + `'`
 	call := "monitor_create " + taskJSON(t, map[string]any{"type": "process", "command": command, "wake": "exit"})
 
-	// When the Bot proposes the command, it waits for a complete, exact Owner approval.
-	if answer := taskTurn(t, d, sessionID, call); !strings.Contains(answer, "asked the Owner") {
-		t.Fatalf("want Task command approval, got %q", answer)
-	}
-	q := d.awaitQuestion(t, sessionID, "open")
-	project := filepath.Join(dir, "agents", "default", "workspace")
-	if !strings.Contains(q.Text, taskJSON(t, command)) || !strings.Contains(q.Text, project) || !strings.Contains(q.Text, task.Key) || count(t, conn, "SELECT count(*) FROM background_commands") != 0 {
-		t.Fatalf("want full command in Task approval before any Process: %+v", q)
-	}
-	id := d.answer(t, sessionID, q.ID, "Allow monitor_create once", http.StatusAccepted)
-	if answer := waitAnswer(t, d, id); !strings.Contains(answer, `"id":"command-`) {
-		t.Fatalf("approved command did not start: %q", answer)
+	// When the Bot starts the command, it runs under the Bot's normal tool policy.
+	if answer := taskTurn(t, d, sessionID, call); !strings.Contains(answer, `"id":"command-`) {
+		t.Fatalf("command did not start without the Owner: %q", answer)
 	}
 
 	// Then the scoped terminal decision replaces the raw callback.
@@ -114,42 +100,9 @@ func TestUserApprovesOneTaskProcessAndReceivesOneScopedDecision(t *testing.T) {
 		count(*) FILTER (WHERE kind = 'wake') FROM submissions WHERE session_id = ?`, sessionID).Scan(&decisions, &raw)
 		return err == nil && decisions == 1 && raw == 0, fmt.Sprintf("decisions=%d raw=%d err=%v", decisions, raw, err)
 	})
-	waitQuiet(t, conn)
-	if answer := taskTurn(t, d, sessionID, call); !strings.Contains(answer, "already claimed") {
-		t.Fatalf("a different key must not replay the same effect: %q", answer)
-	}
+	project := filepath.Join(dir, "agents", "default", "workspace")
 	if body, err := os.ReadFile(out); err != nil || strings.TrimSuffix(string(body), "\n") != project {
-		t.Fatalf("exact command must run once: %q, %v", body, err)
-	}
-}
-
-const approvalFixture = "synthetic-approval-\"quoted\"-fixture\\tail"
-
-func putApprovalFixture(t *testing.T, d *dex) {
-	t.Helper()
-	d.must(t, http.MethodPut, "/api/bots/default/vault", map[string]string{
-		"scope": "agent", "name": "APPROVAL_FIXTURE", "value": approvalFixture,
-	}, nil)
-}
-
-func assertNoSecretApproval(t *testing.T, conn *sql.DB, call func(map[string]any) string) {
-	t.Helper()
-	for _, args := range []map[string]any{
-		{"type": "process", "command": ": # " + approvalFixture, "wake": "none"},
-		{"type": "process", "command": ":", "label": approvalFixture, "wake": "none"},
-		{"type": "check", "command": ": # " + approvalFixture, "prompt": "fixture check", "delaySeconds": 60},
-		{"type": "check", "command": ":", "prompt": approvalFixture, "delaySeconds": 60},
-	} {
-		answer := call(args)
-		exposed := strings.Contains(answer, "asked the Owner") || strings.Contains(answer, approvalFixture)
-		if !strings.Contains(answer, "known Vault value") || exposed {
-			t.Fatal("the secret-bearing call did not receive a generic refusal")
-		}
-		for _, table := range []string{"questions", "outbox_messages", "background_commands", "monitors"} {
-			if n := count(t, conn, "SELECT count(*) FROM "+table); n != 0 {
-				t.Fatalf("a secret-bearing call created a record in %s", table)
-			}
-		}
+		t.Fatalf("command must run once in the Session project: %q, %v", body, err)
 	}
 }
 
@@ -247,14 +200,7 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 	start := func(session int64, command, prompt string) string {
 		t.Helper()
 		call := "monitor_create " + taskJSON(t, map[string]any{"type": "check", "command": command, "prompt": prompt, "delaySeconds": 60})
-		if got := taskTurn(t, d, session, call); !strings.Contains(got, "asked the Owner") {
-			t.Fatalf("check approval: %s", got)
-		}
-		q := d.awaitQuestion(t, session, "open")
-		if !strings.Contains(q.Text, project) {
-			t.Fatalf("approval omitted its effective project: %s", q.Text)
-		}
-		if got := waitAnswer(t, d, d.answer(t, session, q.ID, "Allow monitor_create once", http.StatusAccepted)); !strings.Contains(got, `"type":"check"`) {
+		if got := taskTurn(t, d, session, call); !strings.Contains(got, `"type":"check"`) {
 			t.Fatalf("check did not register: %s", got)
 		}
 		var monitor string
@@ -326,11 +272,7 @@ func TestUserTaskSilentProcessReconcilesWithoutACompletionWake(t *testing.T) {
 	d.setModel(t, "tool-retry")
 	command := taskGate(t, dir, "silent-task-process")
 	call := "monitor_create " + taskJSON(t, map[string]any{"type": "process", "command": command, "wake": "none"})
-	if got := taskTurn(t, d, id, call); !strings.Contains(got, "asked the Owner") {
-		t.Fatalf("process approval: %s", got)
-	}
-	q := d.awaitQuestion(t, id, "open")
-	if got := waitAnswer(t, d, d.answer(t, id, q.ID, "Allow monitor_create once", http.StatusAccepted)); !strings.Contains(got, `"id":"command-`) {
+	if got := taskTurn(t, d, id, call); !strings.Contains(got, `"id":"command-`) {
 		t.Fatalf("process start: %s", got)
 	}
 	waitTaskFile(t, filepath.Join(dir, "silent-task-process.output"))
