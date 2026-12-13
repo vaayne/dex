@@ -140,7 +140,7 @@ func (s *Service) registerSourceMonitor(ctx context.Context, q *sqlc.Queries, co
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	runnerID, rev, err := monitorRunner(ctx, q, conv)
+	project, err := monitorProject(ctx, q, conv)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -154,7 +154,7 @@ func (s *Service) registerSourceMonitor(ctx context.Context, q *sqlc.Queries, co
 		RootRequestID: root, ChainDepth: depth, DueAt: a.DeadlineAt, ExpiresAt: a.DeadlineAt, MaxRuns: 1,
 		TimeZone: "UTC", CheckEnv: "{}", EventFilter: string(filter), CreatedAt: now, UpdatedAt: now,
 		Prompt:            a.EventType + " · " + a.ObjectType + " " + a.ObjectKey + " @ " + a.Revision,
-		TargetExecutionID: conv.ExecutionID.Int64, TargetRunnerID: runnerID, TargetRunnerRevision: rev, TargetCwd: conv.Cwd,
+		TargetExecutionID: conv.ExecutionID.Int64, TargetRunnerID: project.RunnerID, TargetRunnerRevision: project.Revision, TargetCwd: project.Cwd,
 	})
 	if err != nil {
 		return MonitorInfo{}, err

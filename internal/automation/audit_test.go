@@ -87,8 +87,8 @@ func TestUserScheduledRoutineDoesNotRunStaleInput(t *testing.T) {
 			// Submit the previously captured snapshot after the user change has committed.
 			id := uuid.NewV7().String()
 			result, enqueueErr := f.sessions.EnqueueAutomation(ctx, session.AutomationInput{
-				Expected: &snapshot, BotID: "a", ChannelKey: "automation:" + a.ID + ":" + id, Title: snapshot.Name, Content: snapshot.Prompt, Cwd: snapshot.Cwd,
-				Run: sqlc.CreateAutomationRunParams{ID: id, AutomationID: a.ID, DueAt: snapshot.NextDueAt, Status: "started", CreatedAt: f.now.UnixMilli()},
+				Expected: snapshot,
+				Run:      sqlc.CreateAutomationRunParams{ID: id, AutomationID: a.ID, DueAt: snapshot.NextDueAt, Status: "started", CreatedAt: f.now.UnixMilli()},
 			})
 			var count int
 			if err = f.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE origin='automation' AND content='old prompt'`).Scan(&count); err != nil {
@@ -291,5 +291,33 @@ INSERT INTO automation_notification_targets (id,bot_id,platform,account_id,peer)
 				t.Fatalf("alerts=%d, submissions=%d, err=%v", count, submissions, err)
 			}
 		})
+	}
+}
+
+func TestUserAutomationDoesNotRunOnAReconfiguredMachine(t *testing.T) {
+	t.Parallel()
+	// Given an Automation pinned to an SSH Runner.
+	f := newRoutineFixture(t)
+	ctx := t.Context()
+	if _, err := f.conn.ExecContext(ctx, `INSERT INTO runners (id,name,kind,config,secret,created_at,updated_at) VALUES ('box','box','ssh','{"host":"box.internal"}','',0,1)`); err != nil {
+		t.Fatal(err)
+	}
+	in := routineInput()
+	in.RunnerID = "box"
+	a, err := f.routines.Create(ctx, "a", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// When its address changes before the old probe returns.
+	f.routines.ConfigureProbe(func(ctx context.Context, _, id string) error {
+		_, err := f.conn.ExecContext(ctx, `UPDATE runners SET config='{"host":"replacement.internal"}', updated_at=2 WHERE id=?`, id)
+		return err
+	})
+	// Then neither a run nor its input can use the unchecked replacement.
+	if _, err := f.routines.RunNow(ctx, "a", a.ID); !errors.Is(err, engine.ErrBusy) {
+		t.Fatalf("expected a retry after the edit, got %v", err)
+	}
+	if runs, err := f.routines.Runs(ctx, "a", a.ID, 10); err != nil || len(runs) != 0 {
+		t.Fatalf("runs=%+v, err=%v", runs, err)
 	}
 }

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -56,13 +57,29 @@ func checkRunner(ctx context.Context, q *sqlc.Queries, runnerID string) error {
 // effectiveRunner is the environment that a session with selection id runs in: id, or the
 // environment of the bot for an empty id.
 func effectiveRunner(bot sqlc.Bot, id string) string {
-	if id != "" {
-		return id
+	return cmp.Or(id, bot.RunnerID, runner.LocalID)
+}
+
+// ScheduledProject pins a directory to one revision of its effective Runner.
+// It contains no connection details. Only probes outside the writer open a Runner.
+type ScheduledProject struct {
+	RunnerID, Cwd string
+	Revision      int64
+	Name          string
+	Kind          runner.Kind
+}
+
+func scheduledProject(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, runnerID, cwd string) (ScheduledProject, error) {
+	p := ScheduledProject{RunnerID: effectiveRunner(bot, runnerID), Cwd: cwd}
+	if p.RunnerID == runner.LocalID {
+		return p, nil
 	}
-	if bot.RunnerID == "" {
-		return runner.LocalID
+	env, err := q.GetRunner(ctx, p.RunnerID)
+	if err != nil {
+		return p, err
 	}
-	return bot.RunnerID
+	p.Revision, p.Name, p.Kind = env.UpdatedAt, env.Name, runner.Kind(env.Kind)
+	return p, nil
 }
 
 // SetRunner selects the execution environment of a session before its first message. An empty

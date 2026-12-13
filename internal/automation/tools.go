@@ -147,7 +147,7 @@ func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action s
 	if err != nil {
 		return err
 	}
-	if err = q.CreateAutomationToolOperation(ctx, sqlc.CreateAutomationToolOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
+	if err = q.CreateAutomationToolOperation(ctx, sqlc.CreateAutomationToolOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: c.SourceRequestID, Action: action, Result: string(data)}); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -228,47 +228,7 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 		}
 		in := a.Input
 		applyPatch(&in, p)
-		// A non-scheduling edit must preserve the current cursor.
-		// Explicitly setting an already equal schedule is also a no-op for timing.
-		cleanIn, _, err := clean(in)
-		if err != nil {
-			return nil, err
-		}
-		before, err := json.Marshal(a.Schedule)
-		if err != nil {
-			return nil, err
-		}
-		after, err := json.Marshal(cleanIn.Schedule)
-		if err != nil {
-			return nil, err
-		}
-		if string(before) == string(after) && a.TimeZone == cleanIn.TimeZone && a.Enabled == cleanIn.Enabled {
-			row, err := local.get(ctx, c.BotID, p.ID)
-			if err != nil {
-				return nil, err
-			}
-			if err := local.applyNotification(ctx, &row, cleanIn.Notification); err != nil {
-				return nil, err
-			}
-			if err := local.checkRunner(ctx, cleanIn.RunnerID, row.RunnerID); err != nil {
-				return nil, err
-			}
-			if err := local.checkTarget(ctx, c.BotID, cleanIn); err != nil {
-				return nil, err
-			}
-			row.Cwd, row.RunnerID, row.TargetSessionID = cleanIn.Cwd, cleanIn.RunnerID, targetID(cleanIn)
-			row.Name = cleanIn.Name
-			row.Prompt = cleanIn.Prompt
-			row.Session = cleanIn.Session
-			row.UpdatedAt = local.now().UnixMilli()
-			_, err = local.q.UpdateAutomation(ctx, sqlc.UpdateAutomationParams{Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, Schedule: row.Schedule, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTargetID: row.NotificationTargetID, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID, UpdatedAt: row.UpdatedAt, ID: row.ID, BotID: row.BotID})
-			if err != nil {
-				return nil, err
-			}
-			a, err = local.view(ctx, row)
-			return toolView(a), err
-		}
-		a, err = local.Update(ctx, c.BotID, p.ID, cleanIn)
+		a, err = local.Update(ctx, c.BotID, p.ID, in)
 		return toolView(a), err
 	}, &out)
 	return out, err
@@ -282,26 +242,16 @@ func (s *ToolService) Run(ctx context.Context, c engine.TaskContext, id string) 
 	// The Runner check does network I/O. The tool does it before the transaction
 	// and the input transaction compares the Runner again. The transaction checks
 	// if the Automation exists so a retry of a stored call can still replay.
-	var pre *Target
-	var preRow sqlc.Automation
-	if row, err := s.service.get(ctx, c.BotID, id); err == nil {
-		t, err := s.service.Preflight(ctx, row)
-		if err != nil {
-			return out, err
-		}
-		pre, preRow = &t, row
+	row, preErr := s.service.get(ctx, c.BotID, id)
+	var input session.AutomationInput
+	if preErr == nil {
+		input, preErr = s.service.preflight(ctx, row)
 	}
 	err := s.mutate(ctx, c, "run", func(local *Service, _ sqlc.Session) (any, error) {
-		row, err := local.get(ctx, c.BotID, id)
-		if err != nil {
-			return nil, err
+		if preErr != nil {
+			return nil, preErr
 		}
-		// The writer can confirm the Runner, but two sessions can share it. Do not
-		// redirect a tool run to a replacement target selected during preflight.
-		if row.Session == "session" && pre != nil && row.TargetSessionID.Valid && (preRow.Session != row.Session || preRow.TargetSessionID != row.TargetSessionID) {
-			return nil, fmt.Errorf("%w: the automation target changed during its check; run it again", engine.ErrBusy)
-		}
-		r, err := local.admit(ctx, row, sql.NullInt64{}, "", pre)
+		r, err := local.admit(ctx, input, sql.NullInt64{})
 		return toolRun(r), err
 	}, &out)
 	return out, err

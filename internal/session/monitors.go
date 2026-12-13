@@ -156,7 +156,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	targetEnv, targetRev, err := monitorRunner(ctx, q, conv)
+	projectTarget, err := monitorProject(ctx, q, conv)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -164,7 +164,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		// Persist the session selection for the normal check at fire time.
 		// An alias is not an exact match for the pinned directory.
 		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
-		if targetEnv != project.RunnerID {
+		if projectTarget.RunnerID != project.RunnerID {
 			return MonitorInfo{}, errAcpToolRunner
 		}
 		if !sameProject {
@@ -196,8 +196,8 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		MaxRuns:              int64(maxRuns),
 		ExpiresAt:            expiresAt,
 		TargetExecutionID:    conv.ExecutionID.Int64,
-		TargetRunnerID:       targetEnv,
-		TargetRunnerRevision: targetRev,
+		TargetRunnerID:       projectTarget.RunnerID,
+		TargetRunnerRevision: projectTarget.Revision,
 		TargetCwd:            conv.Cwd,
 	})
 	if err != nil {
@@ -430,42 +430,34 @@ func activeMonitorTarget(c sqlc.Session) bool {
 	return c.ExecutionID.Valid && c.AbortPending == 0
 }
 
-func monitorRunner(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (string, int64, error) {
+func monitorProject(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (ScheduledProject, error) {
 	bot, err := q.GetBot(ctx, c.BotID)
+	var p ScheduledProject
+	if err == nil {
+		p, err = scheduledProject(ctx, q, bot, c.RunnerID, c.Cwd)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, errMonitorTarget
+		return p, errMonitorTarget
 	}
-	if err != nil {
-		return "", 0, err
-	}
-	id := effectiveRunner(bot, c.RunnerID)
-	if id == "local" {
-		return id, 0, nil
-	}
-	env, err := q.GetRunner(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, errMonitorTarget
-	}
-	return id, env.UpdatedAt, err
+	return p, err
 }
 
 func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc.Session, error) {
-	c, err := q.GetSession(ctx, row.SessionID)
-	if errors.Is(err, sql.ErrNoRows) {
+	c, err := botSession(ctx, q, row.BotID, row.SessionID)
+	if errors.Is(err, ErrNotFound) {
 		return c, errMonitorTarget
 	}
 	if err != nil {
 		return c, err
 	}
-	if c.BotID != row.BotID || !activeMonitorTarget(c) {
+	if !activeMonitorTarget(c) {
 		return c, errMonitorTarget
 	}
-	id, rev, err := monitorRunner(ctx, q, c)
+	project, err := monitorProject(ctx, q, c)
 	if err != nil {
 		return c, err
 	}
-	// Rows from the upgrade predate this binding. They keep the original session selection.
-	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || c.Cwd != row.TargetCwd || id != row.TargetRunnerID || rev != row.TargetRunnerRevision) {
+	if c.ExecutionID.Int64 != row.TargetExecutionID || project.Cwd != row.TargetCwd || project.RunnerID != row.TargetRunnerID || project.Revision != row.TargetRunnerRevision {
 		return c, errMonitorTarget
 	}
 	if hasDeliveryScope(c) {
@@ -473,8 +465,11 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 		if errors.Is(err, sql.ErrNoRows) {
 			return c, errMonitorTarget
 		}
-		if err != nil || t.ID != c.ScopeTaskID.String || t.Generation != c.ScopeGeneration {
-			return c, errors.Join(errMonitorTarget, err)
+		if err != nil {
+			return c, err
+		}
+		if t.ID != c.ScopeTaskID.String || t.Generation != c.ScopeGeneration {
+			return c, errMonitorTarget
 		}
 	}
 	return c, nil

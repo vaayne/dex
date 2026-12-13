@@ -9,7 +9,7 @@ cannot select another bot. Business validation checks the calling execution
 and input before it exposes automation data or changes. These tools require a
 user turn in Main or a top-level Web session.
 
-Updates are partial. An enabled-only update pauses or resumes an automation
+Tool updates are partial. A metadata edit keeps the next due time. An enabled-only update pauses or resumes an automation
 without replacing its prompt or project directory. Creation copies the calling Session's saved project and Runner selection.
 An explicit change of Runner clears the project unless the call also sets it. A run result includes
 its session ID so the bot can link to the saved transcript. Tool results name
@@ -45,12 +45,12 @@ The Automation API and tools select a Runner with `runnerId`. An empty value
 follows the bot. `local` or an SSH Machine ID from `runner_list` pins the Runner.
 The owner cannot select
 a Sandbox or Outbound Machine as an explicit override. A run never falls back to
-another machine. Before a run, outside any transaction, `Preflight` resolves the
+another machine. Before a run, outside any transaction, preflight resolves the
 effective Runner. A removed Runner skips the run. Preflight opens an SSH
 Runner with a 15-second timeout. It does not open a Sandbox or an Outbound
 Machine. In `session` mode, the Automation uses the target Session's Runner
 and project without changing them. Preflight checks if its Runner is online.
-The input transaction checks the Runner and Automation again under the writer
+The input transaction checks the Runner revision, project and Automation again under the writer
 lock. If they changed after preflight, a manual run returns `409` and a
 scheduled run is checked again the next minute. A change of Runner without a
 new `cwd` clears the project. A Bot's Runner change also clears the project
