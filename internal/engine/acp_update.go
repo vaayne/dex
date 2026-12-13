@@ -85,15 +85,13 @@ func (c *Catalog) localNpmInstall(ctx context.Context, providerID string) (npmIn
 	if r.settings.remoteACP() {
 		return npmInstall{}, false, nil
 	}
+	// A command that Dex cannot find is not an npm package that Dex can update.
 	program, err := acpproc.FindProgram(r.settings.Command, c.localAcpPath(ctx))
-	if err != nil {
-		return npmInstall{}, false, nil
-	}
-	if program, err = filepath.EvalSymlinks(program); err != nil {
-		return npmInstall{}, false, nil
+	if err == nil {
+		program, err = filepath.EvalSymlinks(program)
 	}
 	install, ok := findNpmInstall(program)
-	return install, ok, nil
+	return install, ok && err == nil, nil
 }
 
 // ACPUpdateStatus compares the installed npm package of a local ACP provider
