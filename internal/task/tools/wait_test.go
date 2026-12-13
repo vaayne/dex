@@ -260,12 +260,50 @@ func TestUserKeepsAllRequiredSourceConditionsOnTheSameHead(t *testing.T) {
 			if !tc.closed && !tc.expired {
 				assertBlockers("")
 			}
-			if tc.prior {
-				if r := observe("second-b-early", tc.second, "b", at+10, 0); r.ResolvedWaits != 0 || r.Alerted {
-					t.Fatal("ordinary evidence moved the head")
+			key := tasksvc.FormatKey(row.Number)
+			readTask := func() sqlc.Task {
+				t.Helper()
+				current, err := sqlc.New(conn).GetTask(ctx, row.ID)
+				if err != nil {
+					t.Fatal(err)
 				}
+				return current
 			}
-			firstB := observe("first-b", tc.first, "b", at+20, at+20)
+			var oldEvidence []int64
+			snapshotKind := tc.first
+			if tc.prior {
+				for _, kind := range []string{tc.first, tc.second} {
+					if r := observe("early-b-"+kind, kind, "b", at+10, 0); r.ResolvedWaits != 0 || r.Alerted {
+						t.Fatal("ordinary evidence moved the head")
+					}
+				}
+				// B's Source evidence arrived, but A is still current when the Bot verifies it.
+				call.Key += "/verify-a"
+				note, err := s.Post(ctx, call, TaskPostArgs{ID: key, Content: "Both conditions verified on A"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				call.Key += "/review-a"
+				if review, err := s.Update(ctx, call, TaskUpdateArgs{ID: key, Status: "in_review", Result: "Verified A", Evidence: []int64{note.Seq},
+					CheckedRevision: "a", ExpectedRevision: readTask().Revision}); err != nil || review.Status != "in_review" {
+					t.Fatalf("A was not submitted for review: %+v, %v", review, err)
+				}
+				entries, err := sqlc.New(conn).ListTaskEntries(ctx, row.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				oldEvidence = append(oldEvidence, note.Seq)
+				for _, e := range entries {
+					if e.Kind == tasksvc.KindNote && e.Tag == tasksvc.TagDecision {
+						oldEvidence = append(oldEvidence, e.Seq)
+					}
+				}
+				if len(oldEvidence) != 2 {
+					t.Fatal("missing the A acceptance entry")
+				}
+				snapshotKind = "head" // Neither B condition relies on this event as its own evidence.
+			}
+			firstB := observe("first-b", snapshotKind, "b", at+20, at+20)
 			want := int64(1)
 			if tc.prior {
 				want++
@@ -300,19 +338,26 @@ func TestUserKeepsAllRequiredSourceConditionsOnTheSameHead(t *testing.T) {
 				return
 			}
 			assertBlockers("")
-			key := tasksvc.FormatKey(row.Number)
+			for _, seq := range oldEvidence {
+				call.Key += "/reject-a"
+				if _, err := s.Update(ctx, call, TaskUpdateArgs{ID: key, Status: "done", Result: "Verified", Evidence: []int64{seq},
+					CheckedRevision: "b", ExpectedRevision: readTask().Revision}); !errors.Is(err, tasksvc.ErrInvalid) {
+					t.Fatalf("B accepted Bot evidence from before the head change (seq %d): %v", seq, err)
+				}
+			}
 			call.Key += "/evidence"
 			e, err := s.Post(ctx, call, TaskPostArgs{ID: key, Content: "Both conditions verified on B"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			current, err := sqlc.New(conn).GetTask(ctx, row.ID)
-			if err != nil {
-				t.Fatal(err)
+			if tc.prior {
+				if got := observe("head-b-reconfirmed", "head", "b", at+50, at+50); got.ResolvedWaits != 0 || got.Alerted {
+					t.Fatalf("same-head confirmation changed effective evidence: %+v", got)
+				}
 			}
 			call.Key += "/accept"
 			if result, err := s.Update(ctx, call, TaskUpdateArgs{ID: key, Status: "done", Result: "Verified", Evidence: []int64{e.Seq},
-				CheckedRevision: "b", ExpectedRevision: current.Revision}); err != nil || result.Status != "done" {
+				CheckedRevision: "b", ExpectedRevision: readTask().Revision}); err != nil || result.Status != "done" {
 				t.Fatalf("one shared current head must be acceptable: %+v %v", result, err)
 			}
 		})

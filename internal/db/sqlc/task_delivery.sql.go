@@ -320,6 +320,10 @@ SELECT EXISTS (SELECT 1 FROM task_entries e WHERE e.task_id = ?1 AND e.seq = ?2
       JOIN tasks t ON t.id = w.task_id AND t.generation = w.generation
       JOIN task_entries observation ON observation.event_id = w.resolved_by AND observation.task_id = w.task_id
       WHERE w.task_id = e.task_id AND w.after_at = -w.generation AND w.closed_at IS NULL), 0)
+    AND NOT EXISTS (SELECT 1 FROM task_entries boundary JOIN tasks t ON t.id = boundary.task_id
+      WHERE boundary.task_id = e.task_id AND boundary.seq >= e.seq
+        AND boundary.kind = 'external' AND boundary.trust = 'external'
+        AND boundary.meta_json ->> '$.sourceHeadChangeGeneration' = t.generation)
     AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
         AND r.meta_json ->> '$.targetSeq' = e.seq))
 `
@@ -329,6 +333,7 @@ type HasTaskEvidenceParams struct {
 	Seq    int64  `json:"seq"`
 }
 
+// Source results may predate the head switch. Local verification must follow both.
 func (q *Queries) HasTaskEvidence(ctx context.Context, arg HasTaskEvidenceParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, hasTaskEvidence, arg.TaskID, arg.Seq)
 	var exists bool
