@@ -76,12 +76,16 @@ func SourceOf(r sqlc.Submission) InputSource {
 	return OtherInput
 }
 
-// UserMessage requires both a direct human receipt and a recognized user route.
-// With no channel policy only Web is a trusted route.
-func UserMessage(r sqlc.Submission, userOrigin func(string) bool) bool {
-	return SourceOf(r) == UserInput && (r.Origin == "web" || userOrigin != nil && userOrigin(r.Origin))
+// ToolInput applies channel policy to direct messages. Without that policy
+// only Web can supply a user input. System receipts retain their own source.
+func ToolInput(r sqlc.Submission, userOrigin func(string) bool) InputSource {
+	source := SourceOf(r)
+	if source == UserInput && r.Origin != "web" && (userOrigin == nil || !userOrigin(r.Origin)) {
+		return OtherInput
+	}
+	return source
 }
 
 func (s *Service) ownerInput(r sqlc.Submission) bool {
-	return SourceOf(r) == UserInput && s.ownerOrigin(r.Origin)
+	return ToolInput(r, s.ownerOrigin) == UserInput
 }
