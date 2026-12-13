@@ -35,6 +35,10 @@ delivery Session. For independent feedback, use `session_new`. A child
 can report findings but cannot approve the Task. Dex does not compare
 results with a Git head. Check the current revision before submission.
 
+Ordinary follow-ups in the delivery Session stay in its transcript. Messages
+explicitly addressed to the Task and answers to pending questions also appear
+on the Timeline. Both paths keep their Task binding for authorization and Stop.
+
 ## Session admission and access
 
 Each scoped input binds one Task generation and one Session before native

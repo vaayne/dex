@@ -18,15 +18,11 @@ import (
 
 // ToolReportCheck stores a provisional report. Settlement decides the final outcome.
 func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext, report CheckReport) error {
-	_, err := s.toolCaller(ctx, caller)
+	_, source, err := toolSource(ctx, s.q, caller)
 	if err != nil {
 		return err
 	}
-	source, err := s.q.GetSubmission(ctx, caller.SourceRequestID)
-	if err != nil {
-		return err
-	}
-	if source.Origin != "automation" || source.Kind != "message" {
+	if SourceOf(source) != AutomationInputSource {
 		return errors.New("automation_report is only available during an Automation run")
 	}
 	report.Summary = strings.TrimSpace(report.Summary)

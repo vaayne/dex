@@ -48,25 +48,20 @@ func (s *Service) cancelSession(ctx context.Context, botID string, id int64, com
 	if s.notify != nil {
 		s.notify(w.channelKey)
 	}
-	var stopErr error
-	gate := s.sessionGate(id)
-	select {
-	case gate.token <- struct{}{}:
-		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
-		err := s.reconcileStop(callCtx, id)
-		cancel()
-		if err != nil {
-			s.retrySession(ctx, id)
-			if !errors.Is(err, errStopPending) {
-				stopErr = err
-			}
-		}
-		<-gate.token
-	default:
-		// An active target owner will release the gate and wake dispatch.
+	release, ok := s.tryDelivery(s.sessionGate(id))
+	if !ok {
+		return nil
 	}
-	s.Wake()
-	return stopErr
+	defer release()
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+	defer cancel()
+	if err := s.reconcileStop(callCtx, id); err != nil {
+		s.retrySession(ctx, id)
+		if !errors.Is(err, errStopPending) {
+			return err
+		}
+	}
+	return nil
 }
 
 type withdrawal struct {

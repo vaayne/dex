@@ -33,7 +33,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		edit.Remove = append(edit.Remove, "automations", "outbox")
 		edit.Add = append(edit.Add, "automation-check", "bots", "artifact-tools")
 	}
-	if input.Main {
+	if input.FrontDesk {
 		edit.Remove = append(edit.Remove, "work-loop")
 		edit.Add = append(edit.Add, "front-desk")
 	}

@@ -1,6 +1,10 @@
 package session
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/recally-io/dex/internal/db/sqlc"
+)
 
 const (
 	// ProducerUser identifies direct human messages from Web or a paired channel.
@@ -28,4 +32,50 @@ func inboxIdentity(origin string) (producer, replyChannel, replyPeer string) {
 		}
 		return ProducerUser, "", ""
 	}
+}
+
+// InputSource classifies a durable receipt, independently of its destination.
+// Origin is a route, not proof of who sent an input: wakes can inherit web.
+type InputSource uint8
+
+const (
+	OtherInput InputSource = iota
+	UserInput
+	ChildInput
+	AutomationInputSource
+	TaskInput
+	WakeInput
+)
+
+func SourceOf(r sqlc.Submission) InputSource {
+	switch r.Kind {
+	case "task_wake":
+		return TaskInput
+	case "wake":
+		return WakeInput
+	case "session_result":
+		if r.Producer == ProducerSubSession {
+			return ChildInput
+		}
+	case "message":
+		switch r.Producer {
+		case ProducerSubSession:
+			if r.ParentRequestID.Valid {
+				return ChildInput
+			}
+		case ProducerScheduler:
+			if r.Origin == "automation" {
+				return AutomationInputSource
+			}
+		case ProducerUser:
+			if !r.ParentRequestID.Valid && (r.Origin == "web" || isChannelOrigin(r.Origin)) {
+				return UserInput
+			}
+		}
+	}
+	return OtherInput
+}
+
+func (s *Service) ownerInput(r sqlc.Submission) bool {
+	return SourceOf(r) == UserInput && s.ownerOrigin(r.Origin)
 }

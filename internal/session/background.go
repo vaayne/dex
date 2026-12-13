@@ -20,13 +20,6 @@ import (
 // before the service runs.
 func (s *Service) ConfigureBackground(m *background.Manager) { s.background = m }
 
-// WakeSession admits the inputs that a background command stored for a session.
-func (s *Service) WakeSession(sessionID int64) {
-	s.activityChanged()
-	s.signal(sessionID)
-	s.Wake()
-}
-
 func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a ProcessStartArgs) (MonitorInfo, error) {
 	if s.background == nil {
 		return MonitorInfo{}, errors.New("background commands are unavailable")

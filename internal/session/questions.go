@@ -155,7 +155,7 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	}
 
 	if action != nil {
-		if err := action.allowed(ctx, q, r, source.Kind == "message" && s.ownerOrigin(source.Origin)); err != nil {
+		if err := action.allowed(ctx, q, r, s.ownerInput(source)); err != nil {
 			return QuestionInfo{}, 0, err
 		}
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/scheduler"
 	"github.com/recally-io/dex/internal/session"
 )
 
@@ -486,10 +487,14 @@ func (s *Service) Check(ctx context.Context) {
 		slog.Error("list due automations", "err", err)
 		return
 	}
-	for _, row := range due {
-		if err := s.check(ctx, row, now); err != nil && ctx.Err() == nil {
-			slog.Error("run automation", "automation", row.ID, "err", err)
+	err = scheduler.DispatchDue(ctx, due, func(ctx context.Context, row sqlc.Automation) error {
+		if err := s.check(ctx, row, now); err != nil {
+			return fmt.Errorf("automation %s: %w", row.ID, err)
 		}
+		return nil
+	})
+	if err != nil && ctx.Err() == nil {
+		slog.Error("run automations", "err", err)
 	}
 }
 

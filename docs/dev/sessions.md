@@ -5,6 +5,17 @@ through child sessions.
 
 ## Sessions
 
+Main is the Bot's default communication endpoint. Its front-desk instructions
+and channel controls do not confer user authority. All Sessions admit a durable
+submission through the same queue. The producer, kind and parent reference
+identify the source. A wake can inherit a Web or channel route without becoming
+a user request. A tool must still check the route and the live receipt where required.
+
+Automation and Monitor scans dispatch independent due items in order and stop
+starting work on cancellation. They retain separate deadlines and replay rules.
+After commit, scheduled inputs and Process results signal the same Session queue.
+Stop and recovery share the delivery gate. A busy gate never blocks another Session.
+
 Control stores the parent of a child session in `sessions.parent_id` and the
 turn that created work for it in `submissions.parent_request_id`. A child session is a
 Session that a parent session created. It keeps bash and all coding tools, and the user

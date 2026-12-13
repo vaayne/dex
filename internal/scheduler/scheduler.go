@@ -7,6 +7,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -73,4 +74,20 @@ func (s *Scheduler) Close() {
 		cancel()
 	}
 	s.wg.Wait()
+}
+
+// DispatchDue keeps the snapshot order and lets independent items proceed
+// after a failure. Cancellation leaves unstarted items for the next scan.
+// Each consumer owns its durable claim and replay rules.
+func DispatchDue[T any](ctx context.Context, rows []T, dispatch func(context.Context, T) error) error {
+	var failures []error
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := dispatch(ctx, row); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }

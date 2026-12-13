@@ -37,7 +37,7 @@ func toolCaller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sql
 	if err != nil {
 		return conv, source, err
 	}
-	if source.SessionID != conv.ID || source.Kind != "message" || source.Origin == "automation" || source.Origin == "task" || source.Origin == "dream" {
+	if source.SessionID != conv.ID || session.SourceOf(source) != session.UserInput {
 		return conv, source, fmt.Errorf("%w: automation tools require a user input in this conversation", ErrInvalid)
 	}
 	return conv, source, nil

@@ -72,14 +72,14 @@ func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Se
 }
 
 func (s *Service) taskOrigin(source sqlc.Submission) tasksvc.Origin {
-	switch {
-	case source.Kind == "message" && (source.Origin == "web" || s.channelUserOrigin != nil && s.channelUserOrigin(source.Origin)):
+	switch kind := session.SourceOf(source); {
+	case kind == session.UserInput && (source.Origin == "web" || s.channelUserOrigin != nil && s.channelUserOrigin(source.Origin)):
 		return tasksvc.OriginUser
-	case source.Kind == "task_wake":
+	case kind == session.TaskInput:
 		return tasksvc.OriginTaskWake
-	case source.Producer == session.ProducerSubSession && (source.Kind == "session_result" || source.Kind == "message" && source.ParentRequestID.Valid):
+	case kind == session.ChildInput:
 		return tasksvc.OriginSessionResult
-	case source.Kind == "wake":
+	case kind == session.WakeInput:
 		return tasksvc.OriginWake
 	default:
 		return tasksvc.OriginOther

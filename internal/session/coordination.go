@@ -15,6 +15,13 @@ import (
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
+// WakeSession signals committed inputs from any producer. Never call it before commit.
+func (s *Service) WakeSession(sessionID int64) {
+	s.activityChanged()
+	s.signal(sessionID)
+	s.Wake()
+}
+
 // The gate orders native operations for one Session. SQLite orders receipt insertion.
 type deliveryGate struct {
 	token       chan struct{}
@@ -61,6 +68,17 @@ func (s *Service) enterNative(botID string) (func(), error) {
 		return nil, errRunnerChanging
 	}
 	return fence.RUnlock, nil
+}
+
+// tryDelivery never waits behind native work. The current owner always
+// wakes the dispatcher on release, including after Stop and recovery.
+func (s *Service) tryDelivery(gate *deliveryGate) (release func(), ok bool) {
+	select {
+	case gate.token <- struct{}{}:
+		return func() { <-gate.token; s.Wake() }, true
+	default:
+		return nil, false
+	}
 }
 
 func (s *Service) lockSession(ctx context.Context, id int64) (func(), error) {
@@ -150,16 +168,12 @@ func (s *Service) dispatch(ctx context.Context) error {
 		if retrying {
 			continue
 		}
-		select {
-		case gate.token <- struct{}{}:
-			if !s.startWorker(func() {
-				defer func() { <-gate.token; s.Wake() }()
-				s.deliverSession(s.ctx, id, "")
-			}) {
-				<-gate.token
-			}
-		default:
-			// The current owner wakes dispatch after release.
+		release, ok := s.tryDelivery(gate)
+		if !ok {
+			continue
+		}
+		if !s.startWorker(func() { defer release(); s.deliverSession(s.ctx, id, "") }) {
+			release()
 		}
 	}
 	return nil

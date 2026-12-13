@@ -11,6 +11,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/scheduler"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -28,16 +29,7 @@ func (s *Service) FireDueMonitors(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, row := range due {
-		if ctx.Err() != nil {
-			break
-		}
-		if err := s.fireMonitor(ctx, row); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
+	return scheduler.DispatchDue(ctx, due, s.fireMonitor)
 }
 
 type monitorResult struct {
@@ -283,12 +275,13 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 		return err
 	}
 	s.tasks.Notify(ledger)
-	if content != "" || params.State != "scheduled" {
-		s.activityChanged()
-	}
-	s.signal(row.SessionID)
 	if params.FireSubmissionID.Valid {
-		s.Wake()
+		s.WakeSession(row.SessionID)
+	} else {
+		if params.State != "scheduled" {
+			s.activityChanged()
+		}
+		s.signal(row.SessionID)
 	}
 	return nil
 }

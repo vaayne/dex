@@ -512,7 +512,7 @@ func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source 
 	if hop > maxMonitorChainDepth {
 		return "", 0, errMonitorTarget
 	}
-	if source.Kind == "task_wake" {
+	if SourceOf(source) == TaskInput {
 		var payload tasksvc.WakePayload
 		if err := json.Unmarshal([]byte(source.Content), &payload); err != nil {
 			return "", 0, err
@@ -538,10 +538,10 @@ func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source 
 
 	var depth int64
 	for depth+hop <= maxMonitorChainDepth {
-		if source.Kind == "message" && s.ownerOrigin(source.Origin) {
+		if s.ownerInput(source) {
 			return source.ID, depth, nil
 		}
-		if source.Kind == "wake" && source.SourceKey.String == source.ID {
+		if SourceOf(source) == WakeInput && source.SourceKey.String == source.ID {
 			if event, ok := strings.CutPrefix(source.ID, "background:"); ok {
 				id, _, _ := strings.Cut(event, ":")
 				command, err := q.GetBackgroundCommand(ctx, id)
@@ -601,7 +601,7 @@ func (s *Service) authorizeMonitor(ctx context.Context, caller engine.TaskContex
 		return err
 	}
 	// A user request is not a monitor event just because its ID uses the prefix.
-	if source.Kind != "wake" || source.SourceKey.String != source.ID {
+	if SourceOf(source) != WakeInput || source.SourceKey.String != source.ID {
 		return nil
 	}
 	row, err := monitorForEvent(ctx, s.q, source.ID)

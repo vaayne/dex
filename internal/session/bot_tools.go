@@ -245,7 +245,7 @@ func (d *answerDecision) setOutcome(outcome string) {
 // ToolBotCaller checks the source of a bot tool call. Reading needs Main, a Web Session,
 // or an automation session. Changing a bot also needs an Owner input in that conversation.
 func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, change bool) error {
-	conv, err := s.toolCaller(ctx, r)
+	conv, source, err := toolSource(ctx, s.q, r)
 	if err != nil {
 		return err
 	}
@@ -258,11 +258,7 @@ func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, chang
 	if !Writable(conv.ChannelKey) {
 		return fmt.Errorf("%w: changing a bot needs Main or a Session", errBotCaller)
 	}
-	source, err := s.q.GetSubmission(ctx, r.SourceRequestID)
-	if err != nil {
-		return err
-	}
-	if source.SessionID != conv.ID || source.Kind != "message" || !s.ownerOrigin(source.Origin) {
+	if !s.ownerInput(source) {
 		return fmt.Errorf("%w: changing a bot needs a user input in this conversation", errBotCaller)
 	}
 	return nil

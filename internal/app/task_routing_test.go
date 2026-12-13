@@ -34,11 +34,18 @@ func TestUserSendsTaskContextOnceToDeliverySession(t *testing.T) {
 	input["taskId"] = second.Id
 	d.must(t, http.MethodPost, path, input, nil, http.StatusConflict)
 
-	// Then only the selected Task has a timeline entry.
+	// Ordinary follow-ups stay in the transcript; an explicit Board input is recorded once.
+	d.must(t, http.MethodPost, path, map[string]string{"id": uuid.NewV7().String(), "text": "Just checking in"}, nil, http.StatusAccepted)
+	d.watch(t, *first.ResponsibleSessionId).until(t, "follow-up in Session", func(tr *transcript) bool {
+		return slices.ContainsFunc(tr.items, func(i item) bool { return i.Kind == "user" && i.Text == "Just checking in" })
+	})
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, tasks+"/"+first.Id, nil, &detail)
 	var matching int
 	for _, e := range detail.Entries {
+		if e.Content == "Just checking in" {
+			t.Fatal("implicit chat copied to Task")
+		}
 		if e.Content == input["text"] {
 			matching++
 		}

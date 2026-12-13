@@ -877,34 +877,34 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	input := inputForSession(conv, options)
-	input.RequestID, input.Content, input.Kind, input.Origin = p.ID, p.Content, p.Kind, p.Origin
+	source := SourceOf(current)
+	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, current.Kind, current.Origin
 	input.Attachments, input.WhenBusy = attachments, p.WhenBusy
-	steerAcp := input.ACP && !input.Restricted && input.WhenBusy == "steer" && p.Origin == "web" && p.Kind == "message" &&
+	steerAcp := input.ACP && !input.Restricted && input.WhenBusy == "steer" && p.Origin == "web" && source == UserInput &&
 		len(attachments) == 0 && !strings.HasPrefix(p.Content, "/")
 	if input.ACP && input.WhenBusy == "steer" {
 		input.WhenBusy = "followUp"
 	}
 	input.BeforeAdmission = func(ctx context.Context) error { return s.checkAdmission(ctx, p.ID) }
-	taskWake := p.Kind == "task_wake"
+	taskWake := source == TaskInput
 	if taskWake || input.Restricted {
 		input.WhenBusy = "reject"
 	}
 	if taskWake {
 		// Keep the mutable wake in control storage while its Session is busy.
-		input.Content = current.Content
 		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
 	}
 	switch {
 	case taskWake && !input.ACP:
 		input.ModelSuffix = systemTurnSuffix + taskWakeSuffix
-	case !input.ACP && (input.Kind == "session_result" || input.Kind == "wake"):
+	case !input.ACP && (input.Kind == "session_result" || source == WakeInput):
 		input.ModelSuffix = systemTurnSuffix
-	case input.Origin == "automation" && input.Kind == "message" && !input.Automation:
+	case source == AutomationInputSource && !input.Automation:
 		input.ModelSuffix = BoundRoutineCheckSuffix
-	case isChannelOrigin(input.Origin) && input.Kind == "message":
+	case source == UserInput && isChannelOrigin(input.Origin):
 		input.ModelSuffix = ChannelReplySuffix
 	}
-	if input.Kind == "wake" && isMonitorEvent(input.RequestID) {
+	if source == WakeInput && isMonitorEvent(input.RequestID) {
 		input.RequireRunner = true
 		input.ValidateAdmission = func(ctx context.Context, ref engine.Ref) error {
 			caller := engine.TaskContext{BotID: ref.BotID, ConversationID: ref.ID, SourceRequestID: p.ID}
@@ -1022,7 +1022,7 @@ func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id stri
 	} else if err != nil {
 		return err
 	}
-	if source.Kind == "task_wake" && !hasDeliveryScope(conv) {
+	if SourceOf(source) == TaskInput && !hasDeliveryScope(conv) {
 		return fmt.Errorf("%w: legacy Task decision has no valid scope", engine.ErrInvalidInput)
 	}
 
@@ -1053,10 +1053,10 @@ func (s *Service) admissionError(ctx context.Context, id string, err error) erro
 	return err
 }
 
-// inputForSession supplies the session kind and scope used to select API extensions.
+// inputForSession derives extension capabilities from the destination, not input authority.
 func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
 	input := engine.Input{
-		Options: options, Child: conv.IsChild != 0, Main: conv.ChannelKey == MainKey,
+		Options: options, Child: conv.IsChild != 0, FrontDesk: conv.ChannelKey == MainKey,
 		Automation: strings.HasPrefix(conv.ChannelKey, "automation:"),
 	}
 	// Dream entries cite the sessions they read instead of using the chat source.

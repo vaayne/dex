@@ -116,10 +116,6 @@ func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 }
 
 func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, taskID string, m Message, now int64) error {
-	t, err := q.GetTask(ctx, taskID)
-	if err != nil {
-		return err
-	}
 	switch {
 	case hasDeliveryScope(conv):
 		if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
@@ -135,6 +131,15 @@ func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, 
 		}
 	default:
 		return ErrTaskConflict
+	}
+	// Implicit delivery chat already has a durable Session transcript. Only
+	// explicitly addressed Board messages and decisions belong on the Timeline.
+	if m.TaskID == "" && m.AnswersQuestion == "" {
+		return nil
+	}
+	t, err := q.GetTask(ctx, taskID)
+	if err != nil {
+		return err
 	}
 	return l.RecordOwnerMessage(ctx, t, m.Content, now)
 }
