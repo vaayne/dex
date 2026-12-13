@@ -1017,13 +1017,12 @@ func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id stri
 	if err != nil {
 		return err
 	}
-	if hasDeliveryScope(conv) {
-		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: Task scope is no longer current", engine.ErrInvalidInput)
-		} else if err != nil {
-			return err
-		}
-	} else if source.Kind == "task_wake" {
+	if err := checkRunScope(ctx, q, conv, id); errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: Task scope is no longer current", engine.ErrInvalidInput)
+	} else if err != nil {
+		return err
+	}
+	if source.Kind == "task_wake" && !hasDeliveryScope(conv) {
 		return fmt.Errorf("%w: legacy Task decision has no valid scope", engine.ErrInvalidInput)
 	}
 

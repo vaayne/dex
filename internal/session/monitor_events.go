@@ -93,12 +93,8 @@ func (s *Service) stopEventMonitor(ctx context.Context, botID string, sessionID 
 		return MonitorInfo{}, ErrNotFound
 	}
 	if caller != nil {
-		source, err := liveSource(ctx, q, *caller)
-		if err != nil {
+		if _, err := liveSource(ctx, q, *caller); err != nil {
 			return MonitorInfo{}, err
-		}
-		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: sessionID}); err != nil {
-			return MonitorInfo{}, errors.Join(tasksvc.ErrForbidden, err)
 		}
 	}
 	now := s.now().UnixMilli()

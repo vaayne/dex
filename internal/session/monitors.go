@@ -154,10 +154,8 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if source.SessionID != conv.ID || source.Reason.String == "stopped" || source.Reason.String == "withdrawn" {
 		return MonitorInfo{}, errMonitorTarget
 	}
-	if hasDeliveryScope(conv) {
-		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
-			return MonitorInfo{}, err
-		}
+	if err := checkRunScope(ctx, q, conv, source.ID); err != nil {
+		return MonitorInfo{}, err
 	}
 
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, q, source)

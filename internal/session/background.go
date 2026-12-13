@@ -74,14 +74,9 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		DefaultCwd: defaultCwd, Label: a.Label, RunnerID: a.RunnerID, Env: env,
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
-	if hasDeliveryScope(conv) {
-		// Task Stop only marks the Session for abort, so the source can still look live here.
-		params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-			if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
-				return errors.Join(ErrTaskConflict, err)
-			}
-			return nil
-		}
+	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
+		_, err := liveSource(ctx, q, r)
+		return err
 	}
 	row, err := s.background.Start(ctx, params)
 

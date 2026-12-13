@@ -146,21 +146,12 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return QuestionInfo{}, 0, err
 	}
-	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
+	conv, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}
 	if !Writable(conv.ChannelKey) {
 		return QuestionInfo{}, 0, fmt.Errorf("%w: only writable Web sessions ask the user", ErrQuestionInvalid)
-	}
-	source, err := liveSource(ctx, q, r)
-	if err != nil {
-		return QuestionInfo{}, 0, err
-	}
-	if hasDeliveryScope(conv) {
-		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
-			return QuestionInfo{}, 0, errors.Join(ErrTaskConflict, err)
-		}
 	}
 
 	if action != nil {
