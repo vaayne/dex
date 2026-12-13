@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"time"
@@ -178,39 +179,53 @@ type acpProbe struct {
 }
 
 func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpProbe, error) {
+	var session acpProbe
+	err := c.withAcpProbe(ctx, settings, "model discovery", func(ctx context.Context, launcher acpLauncher, binding AcpBinding, remote bool) (err error) {
+		session, err = probeAcpSession(ctx, launcher, binding, remote)
+		return err
+	})
+	return session, err
+}
+
+// withAcpProbe runs probe with a short-lived CLI binding in a temporary directory
+// on the provider's Runner. task names the work in the timeout message.
+func (c *Catalog) withAcpProbe(ctx context.Context, settings ProviderSettings, task string, probe func(context.Context, acpLauncher, AcpBinding, bool) error) error {
+	timeout := func(host string) error {
+		return fmt.Errorf("ACP %s timed out after 10 seconds; check the CLI and its login on %s", task, host)
+	}
 	if settings.remoteACP() {
 		launcher, err := c.remoteAcpLauncher(ctx, settings.RunnerID)
 		if err != nil {
-			return acpProbe{}, err
+			return err
 		}
-		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the Runner"))
+		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, timeout("the Runner"))
 		defer cancel()
 		cwd, cleanup, err := acpProbeTempDir(ctx, launcher)
 		if err != nil {
-			return acpProbe{}, err
+			return err
 		}
 		defer cleanup()
 		cwd, err = launcher.directory(ctx, cwd)
 		if err != nil {
-			return acpProbe{}, remoteAcpPathError(err, "The ACP probe directory is unavailable on the Runner.")
+			return remoteAcpPathError(err, "The ACP probe directory is unavailable on the Runner.")
 		}
-		return probeAcpSession(ctx, launcher, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, true)
+		return probe(ctx, launcher, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, true)
 	}
 
 	path := c.localAcpPath(ctx)
 	program, env, err := acpproc.ResolveProgram(settings.Command, path, os.LookupEnv)
 	if err != nil {
-		return acpProbe{}, &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
+		return &privateError{message: "ACP executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
 	}
 	cwd, err := os.MkdirTemp("", "dex-acp-probe-*")
 	if err != nil {
-		return acpProbe{}, &privateError{message: "cannot create an ACP probe directory", cause: err}
+		return &privateError{message: "cannot create an ACP probe directory", cause: err}
 	}
 	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, errors.New("ACP model discovery timed out after 10 seconds; check the CLI and its login on the host"))
+	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, timeout("the host"))
 	defer cancel()
-	return probeAcpSession(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, false)
+	return probe(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, false)
 }
 
 func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBinding, remote bool) (acpProbe, error) {

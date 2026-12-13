@@ -1174,6 +1174,29 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/providers/{providerId}/quota:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getProviderQuota
+      description: >
+        Starts the CLI of a saved ACP provider on its Runner and reads the
+        account quota. Each call starts a new CLI process. 404 when the
+        provider is not a saved ACP provider. 400 when the CLI cannot report
+        the quota, for example when it needs a login.
+      responses:
+        "200":
+          description: The quota snapshot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderQuota" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/channels:
     parameters:
       - $ref: "#/components/parameters/BotId"
@@ -5348,6 +5371,57 @@ components:
           properties:
             amount: { type: number, format: double }
             currency: { type: string }
+
+    ProviderQuota:
+      x-go-type: engine.ACPQuota
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/engine
+      description: >
+        The ACP quota/status snapshot of a CLI. supported is false when the CLI
+        does not report quota.
+      type: object
+      required: [supported, pools]
+      properties:
+        supported: { type: boolean }
+        pools:
+          type: array
+          items: { $ref: "#/components/schemas/ProviderQuotaPool" }
+
+    ProviderQuotaPool:
+      type: object
+      required: [poolId, meters]
+      properties:
+        poolId: { type: string }
+        label: { type: string }
+        description: { type: string }
+        state: {
+          type: string,
+          description: "available, exhausted, unavailable, or another CLI value.",
+        }
+        meters:
+          type: array
+          items: { $ref: "#/components/schemas/ProviderQuotaMeter" }
+
+    ProviderQuotaMeter:
+      type: object
+      required: [meterId]
+      properties:
+        meterId: { type: string }
+        label: { type: string }
+        usedPercent: { type: number, format: double }
+        used: { type: number, format: double }
+        limit: { type: number, format: double }
+        remaining: { type: number, format: double }
+        unit: { type: string }
+        window: {
+          type: string,
+          description: "ISO 8601 duration, such as PT5H or P7D.",
+        }
+        resetsAt: { type: string, description: "RFC 3339 time." }
+        status: {
+          type: string,
+          description: "ok, warning, exceeded, or another CLI value.",
+        }
 
     Provider:
       type: object

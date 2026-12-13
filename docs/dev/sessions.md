@@ -201,6 +201,18 @@ reports the Runner as offline. If the Runner is offline when Dex loads the
 catalog, its models are not available. If the Machine connects after that,
 use **Retry listing** to refresh the catalog.
 
+Each CLI provider card in **Settings → Providers** shows the account quota:
+the used percentage of each limit window, balances, and the reset time. Dex
+reads the quota when the page opens and when the Owner selects **Refresh**.
+Each read starts the CLI on its Runner in a temporary directory. A CLI that
+advertises the ACP `quota` capability gets `initialize`, `session/new`, and
+`quota/status`. Claude Code reads its usage through a live session, so Dex
+opens a session without a prompt. `claude-agent-acp` 0.117.0 and later and
+`codex-acp` 2.14 and later support this. Antigravity has no ACP quota method,
+so Dex runs `agy usage --json` (Antigravity 1.5.22 or later) and maps each
+model group to a pool. Other CLIs show that they do not report quota. If the
+CLI requires login, Dex shows the login message.
+
 ACP turns run on the CLI provider's Runner. API tools use the Session's Runner.
 Changing models does not change the Session Runner or project. When the two
 Runners differ, the CLI uses the Bot workspace on its Runner. When they match,

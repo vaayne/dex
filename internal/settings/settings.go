@@ -339,6 +339,15 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	return models, nil
 }
 
+// ProviderQuota reads the account quota of the saved ACP provider id.
+func (s *Service) ProviderQuota(ctx context.Context, id string) (engine.ACPQuota, error) {
+	quota, err := s.catalog.ACPQuota(ctx, id)
+	if err != nil && !errors.Is(err, engine.ErrNoAcpProvider) && ctx.Err() == nil {
+		return quota, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return quota, err
+}
+
 // DeleteProvider removes provider id.
 func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 	s.mu.Lock()

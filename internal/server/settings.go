@@ -143,6 +143,14 @@ func derefSlice(s *[]string) []string {
 	return *s
 }
 
+func (h *handler) GetProviderQuota(ctx context.Context, req api.GetProviderQuotaRequestObject) (api.GetProviderQuotaResponseObject, error) {
+	quota, err := h.Settings.ProviderQuota(ctx, req.ProviderId)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetProviderQuota200JSONResponse(quota), nil
+}
+
 func (h *handler) DeleteProvider(ctx context.Context, req api.DeleteProviderRequestObject) (api.DeleteProviderResponseObject, error) {
 	if err := h.Settings.DeleteProvider(ctx, req.ProviderId); err != nil {
 		return nil, err

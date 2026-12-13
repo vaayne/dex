@@ -1726,6 +1726,48 @@ export type AcpUsage = {
     };
 };
 
+/**
+ * The ACP quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
+ *
+ */
+export type ProviderQuota = {
+    supported: boolean;
+    pools: Array<ProviderQuotaPool>;
+};
+
+export type ProviderQuotaPool = {
+    poolId: string;
+    label?: string;
+    description?: string;
+    /**
+     * available, exhausted, unavailable, or another CLI value.
+     */
+    state?: string;
+    meters: Array<ProviderQuotaMeter>;
+};
+
+export type ProviderQuotaMeter = {
+    meterId: string;
+    label?: string;
+    usedPercent?: number;
+    used?: number;
+    limit?: number;
+    remaining?: number;
+    unit?: string;
+    /**
+     * ISO 8601 duration, such as PT5H or P7D.
+     */
+    window?: string;
+    /**
+     * RFC 3339 time.
+     */
+    resetsAt?: string;
+    /**
+     * ok, warning, exceeded, or another CLI value.
+     */
+    status?: string;
+};
+
 export type Provider = {
     id: string;
     name: string;
@@ -4393,6 +4435,41 @@ export type SetProviderResponses = {
 };
 
 export type SetProviderResponse = SetProviderResponses[keyof SetProviderResponses];
+
+export type GetProviderQuotaData = {
+    body?: never;
+    path: {
+        providerId: string;
+    };
+    query?: never;
+    url: '/api/settings/providers/{providerId}/quota';
+};
+
+export type GetProviderQuotaErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetProviderQuotaError = GetProviderQuotaErrors[keyof GetProviderQuotaErrors];
+
+export type GetProviderQuotaResponses = {
+    /**
+     * The quota snapshot.
+     */
+    200: ProviderQuota;
+};
+
+export type GetProviderQuotaResponse = GetProviderQuotaResponses[keyof GetProviderQuotaResponses];
 
 export type GetChannelsData = {
     body?: never;
