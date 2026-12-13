@@ -389,7 +389,7 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 		       (11, ?, 'github', 'pull', '11', 'merged', 'r1', 1, 'merged', 1),
 		       (12, ?, 'github', 'pull', '12', 'merged', 'r1', 1, NULL, 1)`, task.ID, task.ID, other.ID)
 
-	seedQuestion := func(id, taskID, botID, status, submissionStatus string, sessionID, queued int64) {
+	seedQuestion := func(id, taskID, botID, status, submissionStatus string, sessionID int64) {
 		t.Helper()
 		boardExec(t, conn, `INSERT INTO submissions (id, session_id, kind, content, status, created_at)
 			VALUES (?, ?, 'session_result', '', ?, 1)`, id, sessionID, submissionStatus)
@@ -397,18 +397,17 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 			boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES (?, ?, 1)`, id, taskID)
 		}
 		boardExec(t, conn, `INSERT INTO questions (id, bot_id, session_id, source_submission_id, tool_operation_key,
-			text, options_json, status, queued, created_at) VALUES (?, ?, ?, ?, ?, 'Proceed?', '[]', ?, ?, 1)`,
-			id, botID, sessionID, id, id, status, queued)
+			text, options_json, status, created_at) VALUES (?, ?, ?, ?, ?, 'Proceed?', '[]', ?, 1)`,
+			id, botID, sessionID, id, id, status)
 	}
-	seedQuestion("answered", task.ID, "assignee", "answered", "done", 1, 1)
-	seedQuestion("not-a-task", "", "assignee", "open", "done", 1, 0)
-	seedQuestion("unsettled", task.ID, "assignee", "open", "pending", 1, 1)
-	seedQuestion("another-main", other.ID, "other", "open", "done", 2, 0)
-	seedQuestion("first-in-queue", other.ID, "assignee", "open", "done", 1, 1)
-	seedQuestion("second-in-queue", task.ID, "assignee", "open", "done", 1, 1)
-	seedQuestion("child-question", task.ID, "assignee", "open", "done", 3, 0)
+	seedQuestion("answered", task.ID, "assignee", "answered", "done", 1)
+	seedQuestion("not-a-task", "", "assignee", "open", "done", 6)
+	seedQuestion("unsettled", task.ID, "linked", "open", "pending", 4)
+	seedQuestion("another-task", other.ID, "other", "open", "done", 2)
+	seedQuestion("delivery-question", task.ID, "assignee", "open", "done", task.ResponsibleSessionID.Int64)
+	seedQuestion("child-question", task.ID, "assignee", "open", "done", 3)
 
-	assertBlockers := func(waitID int64, questions map[string]int64) {
+	assertBlockers := func(waitID int64, questions map[string]bool) {
 		t.Helper()
 		blockers, err := tasksvc.ComputeBlockers(ctx, q, task)
 		if err != nil {
@@ -429,7 +428,7 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 				}
 				waitID = 0
 			case "question":
-				if position, ok := questions[blocker.QuestionID]; !ok || position != blocker.QueuePosition {
+				if !questions[blocker.QuestionID] {
 					t.Errorf("unexpected question blocker %+v; remaining questions %v", blocker, questions)
 				}
 				delete(questions, blocker.QuestionID)
@@ -438,7 +437,7 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 			}
 		}
 	}
-	assertBlockers(10, map[string]int64{"second-in-queue": 3, "child-question": 0})
+	assertBlockers(10, map[string]bool{"delivery-question": true, "child-question": true})
 
 	closed, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)})
 	if err != nil || len(closed.Blockers) != 0 {
@@ -450,9 +449,9 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	}
 	task = reopened.Task
 	boardExec(t, conn, `UPDATE task_waits SET resolved_by = 'merged' WHERE id = 10`)
-	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id = 'first-in-queue'`)
+	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id = 'another-task'`)
 	assertBlockers(0, nil)
-	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id IN ('second-in-queue', 'child-question')`)
+	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id IN ('delivery-question', 'child-question')`)
 	assertBlockers(0, nil)
 	assertBoardUnchanged(t, q, task)
 }

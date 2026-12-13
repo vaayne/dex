@@ -28,7 +28,11 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: conv.BotID, Title: "Sign-in"})
+	task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: conv.BotID, Title: "Sign-in", Status: tasksvc.StatusInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery, err := r.q.GetSession(ctx, task.ResponsibleSessionID.Int64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,20 +41,23 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 		linked                       bool
 	}{
 		{"task-web", "message", "web", "ask_user", "", true},
-		{"task-channel", "message", "telegram:17", "ask_user", "telegram:17", true},
+		{"channel", "message", "telegram:17", "ask_user", "telegram:17", false},
 		{"ordinary-question", "message", "web", "ask_user", "", false},
 		{"ordinary-reply", "message", "web", "", "", true},
-		// Both legacy alerts and Task wakes are system inputs. Their questions stay in Web.
-		{"task-alert", "session_result", "web", "ask_user", "", true},
-		{"board-wake", "task_wake", "web", "ask_user", "", true},
+		// System inputs never inherit a paired reply address.
+		{"child-result", "session_result", "web", "ask_user", "", true},
 	}
 	for _, tc := range cases {
+		target := conv
+		if tc.linked {
+			target = delivery
+		}
 		producer, replyChannel, replyPeer := inboxIdentity(tc.origin)
-		if tc.kind == "session_result" || tc.kind == "task_wake" {
-			producer, replyChannel, replyPeer = "plugin", "", ""
+		if tc.kind == "session_result" {
+			producer, replyChannel, replyPeer = ProducerSubSession, "", ""
 		}
 		_, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: tc.id, SessionID: conv.ID, Kind: tc.kind, Origin: tc.origin,
+			ID: tc.id, SessionID: target.ID, Kind: tc.kind, Origin: tc.origin,
 			Producer: producer, ReplyChannel: replyChannel, ReplyPeer: replyPeer,
 			Content: "input", Attachments: "null", CreatedAt: 1,
 		})
@@ -58,7 +65,7 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 			t.Fatal(err)
 		}
 		if tc.linked {
-			if err := r.q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: tc.id, TaskID: task.ID}); err != nil {
+			if err := tasksvc.BindInput(ctx, r.q, tc.id); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -67,9 +74,17 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 			t.Fatal(err)
 		}
 		sub.ExitAction = tc.exit
-		peer, err := writeOutboxOnSettle(ctx, r.q, sub, conv, engine.Outcome{Status: "done", Answer: "Choose one."}, 2)
+		peer, err := writeOutboxOnSettle(ctx, r.q, sub, target, engine.Outcome{Status: "done", Answer: "Choose one."}, 2)
 		if err != nil || peer != tc.want {
 			t.Fatalf("%s: peer=%q, want %q; %v", tc.id, peer, tc.want, err)
 		}
+	}
+	wake, err := r.q.GetUnadmittedTaskWake(ctx, delivery.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake.ExitAction = "ask_user"
+	if peer, err := writeOutboxOnSettle(ctx, r.q, wake, delivery, engine.Outcome{Status: "done", Answer: "Choose one."}, 2); err != nil || peer != "" {
+		t.Fatalf("Task wake: peer=%q, want none; %v", peer, err)
 	}
 }

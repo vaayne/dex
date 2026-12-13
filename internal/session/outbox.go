@@ -319,15 +319,6 @@ func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]Outbo
 }
 
 func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
-	if sub.ExitAction == "ask_user" {
-		question, err := q.GetQuestionBySource(ctx, sub.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		if question.Queued != 0 {
-			return "", nil
-		}
-	}
 	// Priority 1: delegated child inputs only report back to their parent session, never directly to a channel.
 	if sub.ParentRequestID.Valid {
 		return "", nil

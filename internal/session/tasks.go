@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -82,27 +81,10 @@ func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m M
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	if selected != "" && selected != linked {
+	if selected != linked {
 		return "", ErrTaskConflict
 	}
 	return linked, nil
-}
-
-// promoteTaskQuestion opens the oldest settled Task question and queues its delivery in the same transaction.
-func promoteTaskQuestion(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, now int64) error {
-	question, err := q.PromoteQueuedQuestion(ctx, conv.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	source, err := q.GetSubmission(ctx, question.SourceSubmissionID)
-	if err != nil {
-		return err
-	}
-	_, err = writeOutboxOnSettle(ctx, q, source, conv, engine.Outcome{Status: "done", Answer: source.Answer.String}, now)
-	return err
 }
 
 // ConfigureTasks binds Task entry notifications before the session service starts.
@@ -110,22 +92,12 @@ func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 	s.tasks = tasks
 }
 
-func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, conv sqlc.Session, taskID string, m Message, now int64) error {
-	switch {
-	case hasDeliveryScope(conv):
-		if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
-			if errors.Is(err, tasksvc.ErrConflict) {
-				return ErrTaskConflict
-			}
-			return err
+func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, taskID string, m Message, now int64) error {
+	if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
+		if errors.Is(err, tasksvc.ErrConflict) {
+			return ErrTaskConflict
 		}
-	case m.AnswersQuestion != "":
-		// Legacy questions remain answerable in their original context. No Task authority follows.
-		if err := q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: m.ID, TaskID: taskID}); err != nil {
-			return err
-		}
-	default:
-		return ErrTaskConflict
+		return err
 	}
 	// Implicit delivery chat already has a durable Session transcript. Only
 	// explicitly addressed Board messages and decisions belong on the Timeline.

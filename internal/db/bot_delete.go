@@ -98,13 +98,12 @@ type DeleteBotOptions struct {
 }
 
 type DeletedBot struct {
-	BotID                   string
-	Name                    string
-	RunnerID                string
-	RunnerSandboxID         string
-	LegacyVaultFiles        []string
-	DismissedMainSessionIDs []int64
-	UnblockedTaskIDs        []string
+	BotID            string
+	Name             string
+	RunnerID         string
+	RunnerSandboxID  string
+	LegacyVaultFiles []string
+	UnblockedTaskIDs []string
 }
 
 func collectDeleteRows[T any](ctx context.Context, conn *sql.Tx, query string, args ...any) ([]T, error) {
@@ -170,8 +169,7 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err := detachBotSessions(ctx, tx, id); err != nil {
 		return d, err
 	}
-	d.DismissedMainSessionIDs, err = dismissBotQuestions(ctx, tx, opts)
-	if err != nil {
+	if err := dismissBotQuestions(ctx, tx, opts); err != nil {
 		return d, err
 	}
 	d.UnblockedTaskIDs, err = detachBotTasks(ctx, tx, d, now)
@@ -220,16 +218,11 @@ func detachBotSessions(ctx context.Context, tx *sql.Tx, id string) error {
 	)
 }
 
-func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) ([]int64, error) {
-	const scoped = `q.action_bot_id = ?1 AND q.id <> ?2 AND q.status IN ('open', 'answered') AND q.session_id NOT IN ` + botSessions
-	ids, err := collectDeleteRows[int64](ctx, tx, `SELECT DISTINCT q.session_id FROM questions q JOIN sessions c ON c.id = q.session_id
-		WHERE q.queued = 0 AND c.channel_key = 'main' AND `+scoped+` ORDER BY q.session_id`, opts.BotID, opts.ExcludeQuestionID)
-	if err != nil {
-		return nil, err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE questions AS q SET status = 'dismissed', settled_at = ?3 WHERE `+scoped,
+func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) error {
+	_, err := tx.ExecContext(ctx, `UPDATE questions SET status = 'dismissed', settled_at = ?3
+		WHERE action_bot_id = ?1 AND id <> ?2 AND status IN ('open', 'answered') AND session_id NOT IN `+botSessions,
 		opts.BotID, opts.ExcludeQuestionID, opts.Now.UnixMilli())
-	return ids, err
+	return err
 }
 
 func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([]string, error) {

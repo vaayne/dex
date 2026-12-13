@@ -159,7 +159,6 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 			return QuestionInfo{}, 0, err
 		}
 	}
-	var queued int64
 	switch current, err := q.GetCurrentQuestion(ctx, conv.ID); {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -170,20 +169,10 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 			return QuestionInfo{}, 0, err
 		}
 	default:
-		if action != nil || conv.ChannelKey != MainKey {
-			return QuestionInfo{}, 0, errQuestionOpen
-		}
-		taskID, err := taskForInput(ctx, q, source.ID)
-		if err != nil {
-			return QuestionInfo{}, 0, err
-		}
-		if taskID == "" {
-			return QuestionInfo{}, 0, errQuestionOpen
-		}
-		queued = 1
+		return QuestionInfo{}, 0, errQuestionOpen
 	}
 	id := uuid.NewV7().String()
-	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli(), Queued: queued}
+	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
 		return QuestionInfo{}, 0, err
@@ -211,7 +200,7 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 	if err != nil {
 		return answerDecision{}, err
 	}
-	if row.Status != "open" || row.Queued != 0 && origin != "web" {
+	if row.Status != "open" {
 		return answerDecision{}, ErrQuestionClosed
 	}
 	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer}

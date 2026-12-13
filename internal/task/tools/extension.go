@@ -110,9 +110,8 @@ type TaskEntryInfo struct {
 }
 
 type TaskQuestionInfo struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Queued bool   `json:"queued"`
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 // TaskLinkInfo is an external object linked to a Task. The source that owns the namespace gives

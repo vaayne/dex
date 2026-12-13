@@ -75,20 +75,6 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context) (int64, error) {
 	return number, err
 }
 
-const associateTaskInput = `-- name: AssociateTaskInput :exec
-INSERT INTO task_inputs (submission_id, task_id) VALUES (?, ?)
-`
-
-type AssociateTaskInputParams struct {
-	SubmissionID string `json:"submission_id"`
-	TaskID       string `json:"task_id"`
-}
-
-func (q *Queries) AssociateTaskInput(ctx context.Context, arg AssociateTaskInputParams) error {
-	_, err := q.db.ExecContext(ctx, associateTaskInput, arg.SubmissionID, arg.TaskID)
-	return err
-}
-
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
   creator_kind, creator_id, authorized_by_root_id, reviewer_kind, parent_task_id)
@@ -340,48 +326,6 @@ func (q *Queries) InsertTaskEntry(ctx context.Context, arg InsertTaskEntryParams
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const listTaskQuestionBlockers = `-- name: ListTaskQuestionBlockers :many
-SELECT q.id, q.text, CAST(CASE WHEN c.channel_key = 'main' THEN 1 + (
-  SELECT count(*) FROM questions prior JOIN submissions ps ON ps.id = prior.source_submission_id
-  WHERE prior.status = 'open' AND ps.status = 'done' AND prior.session_id = q.session_id
-    AND (prior.queued, prior.rowid) < (q.queued, q.rowid)
-) ELSE 0 END AS INTEGER) AS queue_position
-FROM questions q JOIN task_inputs i ON i.submission_id = q.source_submission_id
-JOIN submissions s ON s.id = q.source_submission_id JOIN sessions c ON c.id = q.session_id
-WHERE i.task_id = ?1 AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
-    AND q.status = 'open' AND s.status = 'done'
-ORDER BY q.queued, q.rowid
-`
-
-type ListTaskQuestionBlockersRow struct {
-	ID            string `json:"id"`
-	Text          string `json:"text"`
-	QueuePosition int64  `json:"queue_position"`
-}
-
-func (q *Queries) ListTaskQuestionBlockers(ctx context.Context, taskID string) ([]ListTaskQuestionBlockersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskQuestionBlockers, taskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTaskQuestionBlockersRow{}
-	for rows.Next() {
-		var i ListTaskQuestionBlockersRow
-		if err := rows.Scan(&i.ID, &i.Text, &i.QueuePosition); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listTaskQuestions = `-- name: ListTaskQuestions :many

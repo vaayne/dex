@@ -78,7 +78,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		out.Blockers[i] = api.TaskBlocker{
 			Kind: api.TaskBlockerKind(b.Kind), Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
 			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType), QuestionId: optional(b.QuestionID),
-			TaskKey: optional(b.TaskKey), Question: optional(b.Question), WaitId: nonzero(b.WaitID), QueuePosition: nonzero(b.QueuePosition),
+			TaskKey: optional(b.TaskKey), Question: optional(b.Question), WaitId: nonzero(b.WaitID),
 		}
 	}
 	for i, q := range detail.Questions {

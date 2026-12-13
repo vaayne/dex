@@ -537,7 +537,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		}
 		if taskID != "" {
 			ledger = tasksvc.NewLedger(q)
-			if err := recordTaskMessage(ctx, q, ledger, conv, taskID, m, submittedAt); err != nil {
+			if err := recordTaskMessage(ctx, q, ledger, taskID, m, submittedAt); err != nil {
 				return 0, err
 			}
 		}

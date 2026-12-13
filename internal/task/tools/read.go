@@ -100,7 +100,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 		return TaskDetail{}, err
 	}
 	for _, question := range questions {
-		detail.Questions = append(detail.Questions, TaskQuestionInfo{ID: question.ID, Text: question.Text, Queued: question.Queued != 0})
+		detail.Questions = append(detail.Questions, TaskQuestionInfo{ID: question.ID, Text: question.Text})
 	}
 	objects, err := q.ListTaskObjects(ctx, task.ID)
 	if err != nil {

@@ -213,15 +213,6 @@ func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 	if err != nil {
 		return err
 	}
-	for _, mainID := range deleted.DismissedMainSessionIDs {
-		main, err := q.GetSession(ctx, mainID)
-		if err != nil {
-			return err
-		}
-		if err := promoteTaskQuestion(ctx, q, main, now.UnixMilli()); err != nil {
-			return err
-		}
-	}
 	ledger := tasksvc.NewLedger(q)
 	for _, taskID := range deleted.UnblockedTaskIDs {
 		task, err := q.GetTask(ctx, taskID)
