@@ -214,7 +214,7 @@ func TestUserAutomationBusinessBoundaryRejectsUntrustedSources(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET kind='message' WHERE id=?", source.SourceRequestID); err != nil {
 		t.Fatal(err)
 	}
-	for _, origin := range []string{"automation", "task", "dream"} {
+	for _, origin := range []string{"automation", "task", "dream", "unknown:channel"} {
 		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET origin=? WHERE id=?", origin, source.SourceRequestID); err != nil {
 			t.Fatal(err)
 		}

@@ -54,26 +54,16 @@ func invalid(format string, args ...any) error {
 
 // caller returns the writable conversation and its authenticated source input.
 func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: c.BotID, ExecutionID: sql.NullInt64{Int64: c.ConversationID, Valid: true}})
-	if err != nil {
-		return conv, sqlc.Submission{}, err
+	conv, source, err := session.ToolSource(ctx, q, c)
+	if err == nil && !session.Writable(conv.ChannelKey) {
+		err = invalid("Tasks need main or a writable Session")
 	}
-	if !session.Writable(conv.ChannelKey) {
-		return conv, sqlc.Submission{}, invalid("Tasks need main or a writable Session")
-	}
-	source, err := q.GetSubmission(ctx, c.SourceRequestID)
-	if err != nil {
-		return conv, source, err
-	}
-	if source.SessionID != conv.ID {
-		return conv, source, invalid("the run does not belong to this conversation")
-	}
-	return conv, source, nil
+	return conv, source, err
 }
 
 func (s *Service) taskOrigin(source sqlc.Submission) tasksvc.Origin {
 	switch kind := session.SourceOf(source); {
-	case kind == session.UserInput && (source.Origin == "web" || s.channelUserOrigin != nil && s.channelUserOrigin(source.Origin)):
+	case session.UserMessage(source, s.channelUserOrigin):
 		return tasksvc.OriginUser
 	case kind == session.TaskInput:
 		return tasksvc.OriginTaskWake
@@ -134,8 +124,8 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if !errors.Is(err, sql.ErrNoRows) {
 		return zero, err
 	}
-	if source.Status != "pending" || source.StopRequested != 0 || source.ChannelRevoked != 0 {
-		return zero, tasksvc.ErrForbidden
+	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
 	ledger := tasksvc.NewLedger(q)
 	result, err := change(q, ledger, tasksvc.BotForInput(conv, source), s.taskOrigin(source), s.now().UnixMilli())

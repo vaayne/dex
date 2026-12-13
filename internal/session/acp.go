@@ -72,7 +72,7 @@ type acpTurn struct {
 	session sqlc.Session
 	pin     engine.AcpBinding
 	prompt  engine.AcpPrompt
-	origin  string
+	source  sqlc.Submission
 	receipt *sqlc.AcpAttempt
 	report  engine.AcpMetadata
 }
@@ -196,7 +196,10 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
-	if (turn.origin == "web" || turn.origin == "task") && request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey) {
+	kind := SourceOf(turn.source)
+	interactive := request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey)
+	web := interactive && kind == UserInput && turn.source.Origin == "web"
+	if web || interactive && kind == ChildInput && turn.source.Origin == "task" {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
 			return s.waitAcpInteraction(ctx, request.Ref.BotID, sessionID, ask)
 		}
@@ -204,7 +207,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input := inputForSession(turn.session, engine.Options{})
-		input.Origin = turn.origin
+		input.Origin = turn.source.Origin
 		input.Cwd = request.Target.Cwd
 		revoke, err := s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
 			func() engine.TaskContext { return *source.Load() }, &turn.pin)
@@ -263,7 +266,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
-	if turn.origin == "web" && request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey) && stream.Next != nil {
+	if web && acceptsIndependentInput(turn.session) && stream.Next != nil {
 		target := *request.Target
 		hooks.OnSteerable = func(send engine.AcpSteer) {
 			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
@@ -316,19 +319,14 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 
 func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (acpTurn, error) {
 	ref, id := request.Ref, request.RequestID
-	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
-	if err != nil {
-		return acpTurn{}, err
+	conv, p, err := ToolSource(ctx, s.q, engine.TaskContext{BotID: ref.BotID, ConversationID: ref.ID, SourceRequestID: id})
+	turn := acpTurn{session: conv, source: p}
+	if errors.Is(err, errSessionInvalid) {
+		return turn, errAcpNotRun
 	}
-	turn := acpTurn{session: conv}
-	p, err := s.q.GetSubmission(ctx, id)
 	if err != nil {
 		return turn, err
 	}
-	if p.SessionID != conv.ID {
-		return turn, errAcpNotRun
-	}
-	turn.origin = p.Origin
 	// Read the receipt before any host or history work, including after a restart.
 	if receipt, err := s.q.GetAcpAttempt(ctx, id); err == nil {
 		turn.receipt = &receipt

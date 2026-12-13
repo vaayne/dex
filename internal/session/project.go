@@ -55,6 +55,10 @@ func (s *Service) resolveProjectPath(ctx context.Context, botID, runnerID, path 
 
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
+	return s.setProject(ctx, botID, id, path, nil)
+}
+
+func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext) (string, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
@@ -86,6 +90,15 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if caller != nil {
+		current, _, err := liveToolSource(ctx, q, *caller)
+		if err != nil {
+			return "", err
+		}
+		if current.ID != id {
+			return "", errSessionInvalid
+		}
+	}
 	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID}); err != nil {
 		return "", err
 	}
@@ -97,11 +110,11 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 }
 
 func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (string, error) {
-	conv, err := s.toolCaller(ctx, source)
+	conv, _, err := liveToolSource(ctx, s.q, source)
 	if err != nil {
 		return "", err
 	}
-	return s.SetProject(ctx, source.BotID, conv.ID, path)
+	return s.setProject(ctx, source.BotID, conv.ID, path, &source)
 }
 
 // RecentProjects reads activity once and filters paths that do not exist in the environment of the

@@ -18,7 +18,7 @@ import (
 
 // ToolReportCheck stores a provisional report. Settlement decides the final outcome.
 func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext, report CheckReport) error {
-	_, source, err := toolSource(ctx, s.q, caller)
+	_, source, err := ToolSource(ctx, s.q, caller)
 	if err != nil {
 		return err
 	}

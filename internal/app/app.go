@@ -383,6 +383,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return h.Close(context.WithoutCancel(ctx))
 	})
 	routineTools = automation.NewToolService(conn, automations, sessions.WakeSession)
+	routineTools.ConfigureChannelOrigins(sessions.UserOrigin)
 	hub = live.New(sessions, native)
 	bots = &channelRegistry{ctx: runCtx, db: conn, sessions: sessions, changes: changes, managers: make(map[string]*botChannels)}
 	sessions.ConfigureChannelReceipts(bots.reactionIntake, bots.reactionAdmission)

@@ -24,3 +24,25 @@ func TestUserRouteDoesNotAuthorizeScheduledInput(t *testing.T) {
 		}
 	}
 }
+
+func TestUserStoppedAndRevokedTurnsCannotChangeSettings(t *testing.T) {
+	t.Parallel()
+	// Given a real Owner receipt, either cancellation or revocation can race a tool call.
+	r := startNative(t, "echo")
+	_, call := taskParent(t, r)
+	for _, update := range []string{
+		`UPDATE submissions SET stop_requested = 1 WHERE id = ?`,
+		`UPDATE submissions SET stop_requested = 0, channel_revoked = 1 WHERE id = ?`,
+	} {
+		if _, err := r.conn.ExecContext(t.Context(), update, call.SourceRequestID); err != nil {
+			t.Fatal(err)
+		}
+		// When a late tool asks for a new change, neither the route nor the existing execution grants it.
+		if err := r.service.ToolBotCaller(t.Context(), call, true); err == nil {
+			t.Fatal("late bot change accepted")
+		}
+		if _, err := r.service.ToolSetProject(t.Context(), call, ""); err == nil {
+			t.Fatal("late project change accepted")
+		}
+	}
+}

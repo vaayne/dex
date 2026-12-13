@@ -10,6 +10,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/session"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -38,7 +39,7 @@ func (s *Service) PluginReceipt(ctx context.Context, c engine.TaskContext, actio
 	}
 	prior, err := s.q.GetTaskToolOperation(ctx, c.Key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return PluginResult{}, false, nil
+		return PluginResult{}, false, session.CheckToolWrite(ctx, s.q, conv, source)
 	}
 	if err != nil {
 		return PluginResult{}, false, err

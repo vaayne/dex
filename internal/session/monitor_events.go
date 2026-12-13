@@ -50,7 +50,7 @@ func (s *Service) ToolMonitorEvent(ctx context.Context, caller engine.TaskContex
 	if hasDeliveryScope(conv) {
 		info, err = registerTaskMonitor(ctx, q, ledger, conv, source, wait, now)
 	} else {
-		if conv.IsChild != 0 || !Writable(conv.ChannelKey) || !activeMonitorTarget(conv) || source.ChannelRevoked != 0 {
+		if conv.IsChild != 0 || !Writable(conv.ChannelKey) || !activeMonitorTarget(conv) {
 			return MonitorInfo{}, errMonitorTarget
 		}
 		if !wait.ValidMonitor(now) {

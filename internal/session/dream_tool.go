@@ -2,11 +2,9 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -17,12 +15,8 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 	if args.Offset < 0 || (args.Field != "user" && args.Field != "answer") {
 		return DreamMessagePage{}, denied
 	}
-	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: caller.BotID, ExecutionID: sql.NullInt64{Int64: caller.ConversationID, Valid: true}})
-	if err != nil || !strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return DreamMessagePage{}, denied
-	}
-	source, err := s.q.GetSubmission(ctx, caller.SourceRequestID)
-	if err != nil || source.SessionID != conv.ID || source.Status != "pending" || !dream.ContainsMessage(source.Content, args.MessageID) {
+	conv, source, err := liveToolSource(ctx, s.q, caller)
+	if err != nil || !strings.HasPrefix(conv.ChannelKey, dream.Channel) || !dream.ContainsMessage(source.Content, args.MessageID) {
 		return DreamMessagePage{}, denied
 	}
 	message, err := s.q.GetSubmission(ctx, args.MessageID)

@@ -39,15 +39,13 @@ func (s *Service) writeTransaction(ctx context.Context) (*sql.Tx, *sqlc.Queries,
 
 // toolCaller validates the execution owner of a tool call and returns its conversation.
 func (s *Service) toolCaller(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
-	return toolCallerIn(ctx, s.q, r)
-}
-
-func toolCallerIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, error) {
-	conv, _, err := toolSource(ctx, q, r)
+	conv, _, err := ToolSource(ctx, s.q, r)
 	return conv, err
 }
 
-func toolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+// ToolSource binds a native or ACP invocation to its initiating receipt. A committed
+// tool operation may replay after settlement. CheckToolWrite gates new work only.
+func ToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
 	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
 	if err != nil {
 		return conv, sqlc.Submission{}, err
@@ -66,17 +64,26 @@ func liveSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sql
 }
 
 func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	if err := db.RequireBotExists(ctx, q, r.BotID); err != nil {
-		return sqlc.Session{}, sqlc.Submission{}, err
-	}
-	conv, source, err := toolSource(ctx, q, r)
-	if err == nil && (source.Status != "pending" || source.StopRequested != 0) {
-		err = fmt.Errorf("%w: the source run is no longer active", errSessionInvalid)
-	}
+	conv, source, err := ToolSource(ctx, q, r)
 	if err == nil {
-		err = checkRunScope(ctx, q, conv, source.ID)
+		err = CheckToolWrite(ctx, q, conv, source)
 	}
 	return conv, source, err
+}
+
+// CheckToolWrite checks the pair read by ToolSource in the caller's transaction.
+// The caller still owns its operation-specific policy (e.g. Owner or Task ACL).
+func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
+	if source.SessionID != conv.ID || source.Status != "pending" || source.StopRequested != 0 {
+		return fmt.Errorf("%w: the source run is no longer active", errSessionInvalid)
+	}
+	if source.ChannelRevoked != 0 {
+		return ErrChannelUnauthorized
+	}
+	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
+		return err
+	}
+	return checkRunScope(ctx, q, conv, source.ID)
 }
 
 // A stopped delivery may still have a pending submission. Use the caller's

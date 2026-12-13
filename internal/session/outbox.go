@@ -31,9 +31,6 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 	if err != nil {
 		return conv, source, err
 	}
-	if source.ChannelRevoked != 0 {
-		return conv, source, ErrChannelUnauthorized
-	}
 	if source.Producer == ProducerUser && isChannelOrigin(source.Origin) {
 		var input ChannelContext
 		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {
@@ -61,7 +58,7 @@ func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv s
 
 // CheckNotifySend returns the reason a caller cannot send, before a tool policy can ask for approval.
 func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (string, error) {
-	conv, source, err := toolSource(ctx, s.q, r)
+	conv, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return "", err
 	}
@@ -191,7 +188,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 }
 
 func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, hasFile bool) (sqlc.Session, sqlc.Submission, error) {
-	lookup := toolSource
+	lookup := liveToolSource
 	if hasFile {
 		lookup = s.artifactSource
 	}
@@ -214,11 +211,7 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	conv, err := toolCallerIn(ctx, q, r)
-	if err != nil {
-		return "", err
-	}
-	source, err := q.GetSubmission(ctx, r.SourceRequestID)
+	conv, source, err := ToolSource(ctx, q, r)
 	if err != nil {
 		return "", err
 	}
@@ -250,14 +243,24 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	if err != nil {
 		return "", err
 	}
-	// A replay uses the original tool task key. The insert ignores that same ID.
 	resultID := "report:" + r.Key
+	if prior, err := q.GetSubmission(ctx, resultID); err == nil {
+		if prior.SessionID != conv.ParentID.Int64 || prior.Kind != "session_result" || prior.Producer != ProducerSubSession {
+			return "", ErrOperationID
+		}
+		return resultID, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if err := CheckToolWrite(ctx, q, conv, source); err != nil {
+		return "", err
+	}
 	now := s.now().UnixMilli()
 	parent, scoped, err := scopedResultTarget(ctx, q, conv.ID, conv.ParentID.Int64, source.ID)
 	if err != nil {
 		return "", err
 	}
-	if parent == 0 || scoped && (source.Status != "pending" || source.StopRequested != 0) {
+	if parent == 0 {
 		return "", ErrTaskConflict
 	}
 	if n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
