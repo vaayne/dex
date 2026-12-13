@@ -119,24 +119,49 @@ esac
 		})
 	}
 
-	t.Run("CLI that npm did not install", func(t *testing.T) {
-		t.Parallel()
-		program := filepath.Join(t.TempDir(), "agy")
-		writeFile(t, program, "#!/bin/sh\nexit 1\n", 0o700)
-		catalog := newCatalog(false, "")
-		t.Cleanup(func() { _ = catalog.Close() })
-		op, err := catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: "agy", API: "acp", Command: program}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := op.Wait(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if status, err := catalog.ACPUpdateStatus(t.Context(), "agy"); err != nil || status.Supported {
-			t.Fatalf("status = %+v, %v; want unsupported", status, err)
-		}
-		if err := catalog.UpdateACP(t.Context(), "agy"); err == nil {
-			t.Fatal("update of a CLI that npm did not install must fail")
-		}
-	})
+	for _, tc := range []struct {
+		name string
+		// command creates the CLI command in dir.
+		command func(t *testing.T, dir string) string
+	}{
+		{"CLI that npm did not install", func(t *testing.T, dir string) string {
+			program := filepath.Join(dir, "agy")
+			writeFile(t, program, "#!/bin/sh\nexit 1\n", 0o700)
+			return program
+		}},
+		// npx picks the package to run from its arguments, so its own package is npm.
+		{"package runner such as npx", func(t *testing.T, dir string) string {
+			pkg := filepath.Join(dir, "lib", "node_modules", "npm")
+			writeFile(t, filepath.Join(pkg, "package.json"), `{"name":"npm","version":"11.0.0"}`, 0o600)
+			writeFile(t, filepath.Join(pkg, "bin", "npx-cli.js"), "#!/bin/sh\nexit 1\n", 0o700)
+			program := filepath.Join(dir, "npx")
+			if err := os.Symlink(filepath.Join(pkg, "bin", "npx-cli.js"), program); err != nil {
+				t.Fatal(err)
+			}
+			return program
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			catalog := newCatalog(false, "")
+			t.Cleanup(func() { _ = catalog.Close() })
+			op, err := catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: "cli", API: "acp", Command: tc.command(t, dir), Args: "@acme/cli"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := op.Wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if status, err := catalog.ACPUpdateStatus(t.Context(), "cli"); err != nil || status.Supported {
+				t.Fatalf("status = %+v, %v; want unsupported", status, err)
+			}
+			if err := catalog.UpdateACP(t.Context(), "cli"); err == nil {
+				t.Fatal("an unsupported CLI must not update")
+			}
+		})
+	}
 }
