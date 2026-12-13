@@ -292,7 +292,7 @@ func (s *Service) ToolSessionSend(ctx context.Context, r engine.TaskContext, a S
 	default:
 		return Ref{}, fmt.Errorf("%w: mode is queue or steer", errSessionInvalid)
 	}
-	if parent.ScopeRole != "" && whenBusy == "steer" {
+	if hasDeliveryScope(parent) && whenBusy == "steer" {
 		return Ref{}, ErrTaskConflict
 	}
 	s.writeMu.Lock()
@@ -357,7 +357,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 		}
 		return s.ref(ctx, s.q, c)
 	}
-	if child.ScopeRole != "" && (parent.ScopeRole == "" || child.ScopeTaskID != parent.ScopeTaskID || child.ScopeGeneration != parent.ScopeGeneration) {
+	if hasDeliveryScope(child) && (!hasDeliveryScope(parent) || child.ScopeTaskID != parent.ScopeTaskID || child.ScopeGeneration != parent.ScopeGeneration) {
 		return Ref{}, ErrTaskConflict
 	}
 	if a.RunnerID != "" {

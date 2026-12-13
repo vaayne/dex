@@ -8,6 +8,6 @@ SELECT link.id, link.task_id, link.bot_id, link.session_id, link.is_primary, lin
 FROM sessions c JOIN submissions s ON s.session_id = c.id
 JOIN task_inputs i ON i.submission_id = s.id AND i.task_id = c.scope_task_id AND i.generation = c.scope_generation
 JOIN task_sessions link ON link.session_id = c.id AND link.task_id = i.task_id
-WHERE c.id = @session_id AND c.scope_role = 'worker' AND s.kind = 'message' AND s.parent_request_id IS NOT NULL
+WHERE c.id = @session_id AND c.is_child = 1 AND c.scope_generation <> 0 AND s.kind = 'message' AND s.parent_request_id IS NOT NULL
 ORDER BY s.rowid DESC LIMIT 1
 ON CONFLICT(id) DO UPDATE SET turn_request_id = excluded.turn_request_id, state = excluded.state, ended_at = excluded.ended_at;

@@ -14,10 +14,8 @@ const activeTaskInput = `-- name: ActiveTaskInput :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE s.id = ?1 AND c.id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND (
-    (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
-    OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-)
+    AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND t.status = 'in_progress'
+    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id))
 `
 
 type ActiveTaskInputParams struct {
@@ -62,10 +60,8 @@ const bindScopedTaskInput = `-- name: BindScopedTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation)
 SELECT s.id, c.scope_task_id, c.scope_generation FROM submissions s JOIN sessions c ON c.id = s.session_id
 JOIN tasks t ON t.id = c.scope_task_id AND t.generation = c.scope_generation
-WHERE s.id = ?1 AND t.stopped = 0 AND (
-    (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
-    OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-)
+WHERE s.id = ?1 AND t.stopped = 0 AND t.status = 'in_progress'
+    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id))
 `
 
 func (q *Queries) BindScopedTaskInput(ctx context.Context, id string) (int64, error) {
@@ -93,8 +89,8 @@ func (q *Queries) CloseScopedTaskWaits(ctx context.Context, arg CloseScopedTaskW
 
 const countTaskWork = `-- name: CountTaskWork :one
 SELECT
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'delivery') AS INTEGER) AS decisions,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'worker') AS INTEGER) AS workers,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 0) AS INTEGER) AS decisions,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 1) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
   CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
     WHERE source.task_id = ?1 AND source.generation = ?2 AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
@@ -339,26 +335,19 @@ func (q *Queries) ScheduleTaskWaitCheck(ctx context.Context, arg ScheduleTaskWai
 }
 
 const scopeTaskSession = `-- name: ScopeTaskSession :execrows
-UPDATE sessions SET scope_task_id = ?1, scope_generation = ?2,
-    scope_role = ?3
-WHERE sessions.id = ?4 AND scope_role = ''
+UPDATE sessions SET scope_task_id = ?1, scope_generation = ?2
+WHERE sessions.id = ?3 AND scope_generation = 0
     AND NOT EXISTS (SELECT 1 FROM automations a WHERE a.target_session_id = sessions.id)
 `
 
 type ScopeTaskSessionParams struct {
 	TaskID     sql.NullString `json:"task_id"`
 	Generation int64          `json:"generation"`
-	Role       string         `json:"role"`
 	SessionID  int64          `json:"session_id"`
 }
 
 func (q *Queries) ScopeTaskSession(ctx context.Context, arg ScopeTaskSessionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, scopeTaskSession,
-		arg.TaskID,
-		arg.Generation,
-		arg.Role,
-		arg.SessionID,
-	)
+	result, err := q.db.ExecContext(ctx, scopeTaskSession, arg.TaskID, arg.Generation, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}

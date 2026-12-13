@@ -11,7 +11,7 @@ import (
 )
 
 const getSessionByExecution = `-- name: GetSessionByExecution :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?
 `
 
 type GetSessionByExecutionParams struct {
@@ -42,13 +42,12 @@ func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExe
 		&i.IsChild,
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
-		&i.ScopeRole,
 	)
 	return i, err
 }
 
 const getSessionToStop = `-- name: GetSessionToStop :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation FROM sessions
 WHERE id = ?1 AND bot_id = ?2 AND channel_key NOT LIKE 'retired-telegram:%'
 `
 
@@ -81,7 +80,6 @@ func (q *Queries) GetSessionToStop(ctx context.Context, arg GetSessionToStopPara
 		&i.IsChild,
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
-		&i.ScopeRole,
 	)
 	return i, err
 }

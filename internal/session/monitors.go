@@ -154,7 +154,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if source.SessionID != conv.ID || source.Reason.String == "stopped" || source.Reason.String == "withdrawn" {
 		return MonitorInfo{}, errMonitorTarget
 	}
-	if conv.ScopeRole != "" {
+	if hasDeliveryScope(conv) {
 		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
 			return MonitorInfo{}, err
 		}
@@ -482,7 +482,7 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || c.Cwd != row.TargetCwd || id != row.TargetRunnerID || rev != row.TargetRunnerRevision) {
 		return c, errMonitorTarget
 	}
-	if c.ScopeRole != "" {
+	if hasDeliveryScope(c) {
 		t, err := q.TaskForScopedReceipt(ctx, row.SourceSubmissionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return c, errMonitorTarget

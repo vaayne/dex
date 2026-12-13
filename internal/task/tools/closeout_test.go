@@ -151,7 +151,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		t.Fatalf("an unscoped native result must not post: %v", err)
 	}
 
-	decision := func(key, role, bot, toolKey string) engine.TaskContext {
+	decision := func(key, bot, toolKey string) engine.TaskContext {
 		t.Helper()
 		var chat, execution int64
 		var request string
@@ -160,7 +160,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = conn.QueryRowContext(ctx, `SELECT c.id, s.id FROM sessions c
-		JOIN submissions s ON s.session_id = c.id WHERE c.scope_task_id = ? AND c.scope_role = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, row.ID, role).Scan(&chat, &request)
+		JOIN submissions s ON s.session_id = c.id WHERE c.scope_task_id = ? AND c.is_child = 0 AND s.kind = 'task_wake' AND s.status = 'pending'`, row.ID).Scan(&chat, &request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +173,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 	}
 	verify := func(key, target string) {
 		t.Helper()
-		c := decision(key, tasksvc.RoleDelivery, "assignee", "post-"+key)
+		c := decision(key, "assignee", "post-"+key)
 		a := TaskUpdateArgs{ID: key, Status: target, Result: "Acceptance criteria verified"}
 		c.Key += "/current"
 		got, err := s.Update(ctx, c, a)

@@ -14,28 +14,23 @@ WHERE id = @id AND responsible_session_id IS NULL AND stopped = 0 AND status = '
 RETURNING *;
 
 -- name: ScopeTaskSession :execrows
-UPDATE sessions SET scope_task_id = @task_id, scope_generation = @generation,
-    scope_role = @role
-WHERE sessions.id = @session_id AND scope_role = ''
+UPDATE sessions SET scope_task_id = @task_id, scope_generation = @generation
+WHERE sessions.id = @session_id AND scope_generation = 0
     AND NOT EXISTS (SELECT 1 FROM automations a WHERE a.target_session_id = sessions.id);
 
 -- name: BindScopedTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation)
 SELECT s.id, c.scope_task_id, c.scope_generation FROM submissions s JOIN sessions c ON c.id = s.session_id
 JOIN tasks t ON t.id = c.scope_task_id AND t.generation = c.scope_generation
-WHERE s.id = @id AND t.stopped = 0 AND (
-    (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
-    OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-);
+WHERE s.id = @id AND t.stopped = 0 AND t.status = 'in_progress'
+    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id));
 
 -- name: ActiveTaskInput :one
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
 JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE s.id = @id AND c.id = @session_id AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND (
-    (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
-    OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-);
+    AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND t.status = 'in_progress'
+    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id));
 
 -- name: TaskForScopedReceipt :one
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
@@ -46,8 +41,8 @@ WHERE i.submission_id = @id AND c.scope_task_id = t.id AND c.scope_generation = 
 -- name: CountTaskWork :one
 -- Independent scalar counts keep one snapshot without multiplying live work rows.
 SELECT
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'delivery') AS INTEGER) AS decisions,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.scope_role = 'worker') AS INTEGER) AS workers,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 0) AS INTEGER) AS decisions,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 1) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
   CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
     WHERE source.task_id = @task_id AND source.generation = @generation AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,

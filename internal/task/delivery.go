@@ -12,17 +12,13 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-const (
-	RoleDelivery = "delivery"
-	RoleWorker   = "worker"
-	checkDelay   = 20 * time.Minute
-)
+const checkDelay = 20 * time.Minute
 
 // ScopeSession reserves a Session, even after the Task ends. Historical links are not scope.
-func ScopeSession(ctx context.Context, q *sqlc.Queries, sessionID int64, t sqlc.Task, role string) error {
+func ScopeSession(ctx context.Context, q *sqlc.Queries, sessionID int64, t sqlc.Task) error {
 	n, err := q.ScopeTaskSession(ctx, sqlc.ScopeTaskSessionParams{
 		SessionID: sessionID, TaskID: sql.NullString{String: t.ID, Valid: true},
-		Generation: t.Generation, Role: role,
+		Generation: t.Generation,
 	})
 	if err == nil && n != 1 {
 		err = ErrConflict
@@ -65,7 +61,7 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 		}
 	}
 
-	if err := ScopeSession(ctx, l.q, conv.ID, t, RoleDelivery); err != nil {
+	if err := ScopeSession(ctx, l.q, conv.ID, t); err != nil {
 		return t, err
 	}
 	t, err = l.q.SetTaskResponsibility(ctx, sqlc.SetTaskResponsibilityParams{
@@ -198,7 +194,7 @@ func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string,
 func (s *Service) StopDeliverySession(ctx context.Context, botID string, id int64) (handled bool, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		c, err := l.q.GetSession(ctx, id)
-		if err != nil || c.BotID != botID || c.ScopeRole != RoleDelivery || !c.ScopeTaskID.Valid {
+		if err != nil || c.BotID != botID || c.IsChild != 0 || c.ScopeGeneration == 0 || !c.ScopeTaskID.Valid {
 			return err
 		}
 		t, err := l.q.GetTask(ctx, c.ScopeTaskID.String)

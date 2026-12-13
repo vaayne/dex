@@ -250,7 +250,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			}
 		}
 	}
-	scoped := conv.ScopeRole != ""
+	scoped := hasDeliveryScope(conv)
 	if content != "" || scoped && recheck && params.State != "scheduled" {
 		params.FireSubmissionID = sql.NullString{String: fmt.Sprintf("monitor:%s:%d", row.ID, params.NewRuns), Valid: true}
 		if !scoped {

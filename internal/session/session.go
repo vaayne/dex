@@ -466,7 +466,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err != nil {
 			return 0, err
 		}
-		if taskID != "" && conv.ScopeRole == "" && m.AnswersQuestion == "" {
+		if taskID != "" && !hasDeliveryScope(conv) && m.AnswersQuestion == "" {
 			t, err := q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{ID: taskID, BotID: botID})
 			if err != nil {
 				return 0, err
@@ -479,7 +479,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 				return 0, err
 			}
 		}
-		if conv.ScopeRole != "" && (m.WhenBusy == "steer" || channelInput) {
+		if hasDeliveryScope(conv) && (m.WhenBusy == "steer" || channelInput) {
 			return 0, ErrTaskConflict
 		}
 
@@ -914,7 +914,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return nil
 		}
 	}
-	if conv.ScopeRole == tasksvc.RoleDelivery {
+	if isDeliverySession(conv) {
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
 			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t)
 			if err != nil {
@@ -1017,7 +1017,7 @@ func (s *Service) checkAdmissionIn(ctx context.Context, q *sqlc.Queries, id stri
 	if err != nil {
 		return err
 	}
-	if conv.ScopeRole != "" {
+	if hasDeliveryScope(conv) {
 		if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: Task scope is no longer current", engine.ErrInvalidInput)
 		} else if err != nil {
@@ -1066,7 +1066,7 @@ func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
 	} else {
 		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	}
-	input.Restricted = conv.ScopeRole != ""
+	input.Restricted = hasDeliveryScope(conv)
 	return input
 }
 

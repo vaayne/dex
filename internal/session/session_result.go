@@ -102,7 +102,7 @@ func scopedResultTarget(ctx context.Context, q *sqlc.Queries, childID, parentID 
 	if err != nil {
 		return 0, false, err
 	}
-	if child.ScopeRole == "" && parent.ScopeRole == "" {
+	if !hasDeliveryScope(child) && !hasDeliveryScope(parent) {
 		return parent.ID, false, nil
 	}
 	t, err := q.TaskForScopedReceipt(ctx, turn)
@@ -113,7 +113,7 @@ func scopedResultTarget(ctx context.Context, q *sqlc.Queries, childID, parentID 
 		return 0, false, err
 	}
 	if parent.ScopeTaskID.String != t.ID || parent.ScopeGeneration != t.Generation ||
-		(parent.ScopeRole != tasksvc.RoleWorker && (parent.ScopeRole != tasksvc.RoleDelivery || parent.ID != t.ResponsibleSessionID.Int64)) {
+		(parent.IsChild == 0 && parent.ID != t.ResponsibleSessionID.Int64) {
 		return 0, false, nil
 	}
 	return parent.ID, true, nil

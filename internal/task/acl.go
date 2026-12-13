@@ -25,7 +25,7 @@ type Actor struct {
 	sessionID   int64
 	executionID string
 	sourceID    string
-	role        string
+	scoped      bool
 }
 
 var (
@@ -55,7 +55,7 @@ func BotInConversation(conv sqlc.Session) Actor {
 // BotForInput preserves the exact source for transaction-local authorization.
 func BotForInput(conv sqlc.Session, src sqlc.Submission) Actor {
 	a := BotInConversation(conv)
-	a.sessionID, a.sourceID, a.role = conv.ID, src.ID, conv.ScopeRole
+	a.sessionID, a.sourceID, a.scoped = conv.ID, src.ID, conv.ScopeGeneration != 0
 	return a
 }
 
@@ -102,7 +102,7 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 
 func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
 	switch {
-	case a.isBot() && a.role == RoleDelivery && a.sourceID != "":
+	case a.isBot() && a.scoped && a.scope != botChild && a.sourceID != "":
 		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: a.sourceID, SessionID: a.sessionID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -116,7 +116,7 @@ func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool,
 }
 
 func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) (bool, error) {
-	if actor.role != "" {
+	if actor.scoped {
 		return actor.bound(ctx, q, task.ID)
 	}
 	if actor.kind == ActorOwner || actor.scope != botChild && actor.isAssignee(task) {
@@ -134,12 +134,12 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 		return user && (action != ActionSplit || task.AuthorizedByRootID.Valid), nil
 	}
 	if action == ActionCreateTopLevel {
-		return user && actor.isBot() && actor.scope != botChild && actor.role == "", nil
+		return user && actor.isBot() && actor.scope != botChild && !actor.scoped, nil
 	}
 	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
 	}
-	if !actor.isBot() || actor.role != RoleDelivery || origin == OriginWake || origin == OriginOther {
+	if !actor.isBot() || !actor.scoped || actor.scope == botChild || origin == OriginWake || origin == OriginOther {
 		return false, nil
 	}
 	bound, err := actor.bound(ctx, q, task.ID)
@@ -163,7 +163,7 @@ func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, orig
 	if allowed, err := CanWrite(ctx, q, actor, origin, task, ActionLinkObject); allowed || err != nil {
 		return allowed, err
 	}
-	if origin != OriginUser || actor.scope == botChild || actor.role != "" || !actor.isAssignee(task) || task.Stopped != 0 ||
+	if origin != OriginUser || actor.scope == botChild || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
 		task.Generation != 1 || task.ResponsibleSessionID.Valid || (task.Status != StatusReady && task.Status != StatusBacklog) {
 		return false, nil
 	}

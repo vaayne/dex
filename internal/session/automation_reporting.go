@@ -144,7 +144,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 	if parent, err = s.sendResult(ctx, q, id, event, withdrawn); err != nil {
 		return 0, 0, "", err
 	}
-	if parent == 0 && conv.ScopeRole == "" && conv.ParentID.Valid && !sub.ParentRequestID.Valid && sub.Origin != "automation" && !s.UserOrigin(sub.Origin) && event.Status == "unanswered" && event.Reason != "stopped" && event.Reason != "withdrawn" && event.Reason != "aborted" {
+	if parent == 0 && !hasDeliveryScope(conv) && conv.ParentID.Valid && !sub.ParentRequestID.Valid && sub.Origin != "automation" && !s.UserOrigin(sub.Origin) && event.Status == "unanswered" && event.Reason != "stopped" && event.Reason != "withdrawn" && event.Reason != "aborted" {
 		if exists, err := q.SessionBotExists(ctx, conv.ParentID.Int64); err != nil {
 			return 0, 0, "", err
 		} else if exists {

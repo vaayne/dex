@@ -43,7 +43,7 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 	if err != nil {
 		return err
 	}
-	if conv.ScopeRole != "" {
+	if hasDeliveryScope(conv) {
 		return ErrTaskConflict
 	}
 	if conv.AbortPending != 0 {

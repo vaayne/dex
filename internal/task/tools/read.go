@@ -37,7 +37,7 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 		return []TaskInfo{}, tx.Commit()
 	}
 	params := sqlc.ListBotTasksParams{BotID: conv.BotID, StatusFilter: status}
-	if conv.ScopeRole != "" {
+	if conv.ScopeGeneration != 0 {
 		bound, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return []TaskInfo{}, tx.Commit()

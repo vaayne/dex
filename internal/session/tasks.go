@@ -21,6 +21,11 @@ func taskForInput(ctx context.Context, q *sqlc.Queries, id string) (string, erro
 	return taskID, err
 }
 
+// A nonzero generation reserves the Session even after its Task is deleted.
+func hasDeliveryScope(c sqlc.Session) bool { return c.ScopeGeneration != 0 }
+
+func isDeliverySession(c sqlc.Session) bool { return hasDeliveryScope(c) && c.IsChild == 0 }
+
 // bindTaskChild uses the dispatch receipt, never a late link, as the source of scope.
 func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, parent, child sqlc.Session, sourceID, turn string, now int64) error {
 	parent, err := q.GetSession(ctx, parent.ID)
@@ -28,24 +33,24 @@ func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, pare
 		return err
 	}
 
-	if parent.ScopeRole == "" {
-		if child.ScopeRole != "" {
+	if !hasDeliveryScope(parent) {
+		if hasDeliveryScope(child) {
 			return ErrTaskConflict
 		}
 		return nil
 	}
-	if parent.ScopeRole != tasksvc.RoleDelivery && parent.ScopeRole != tasksvc.RoleWorker {
+	if child.IsChild == 0 {
 		return ErrTaskConflict
 	}
 	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: sourceID, SessionID: parent.ID})
 	if err != nil {
 		return err
 	}
-	if child.ScopeRole == "" {
-		if err := tasksvc.ScopeSession(ctx, q, child.ID, t, tasksvc.RoleWorker); err != nil {
+	if !hasDeliveryScope(child) {
+		if err := tasksvc.ScopeSession(ctx, q, child.ID, t); err != nil {
 			return err
 		}
-	} else if child.ScopeRole != tasksvc.RoleWorker || child.ScopeTaskID.String != t.ID || child.ScopeGeneration != t.Generation {
+	} else if child.ScopeTaskID.String != t.ID || child.ScopeGeneration != t.Generation {
 		return ErrTaskConflict
 	}
 	if err := tasksvc.BindInput(ctx, q, turn); err != nil {
@@ -63,7 +68,7 @@ func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m M
 		}
 		selected = task.ID
 	}
-	if conv.ScopeRole != "" {
+	if hasDeliveryScope(conv) {
 		if !conv.ScopeTaskID.Valid || selected != "" && selected != conv.ScopeTaskID.String {
 			return "", ErrTaskConflict
 		}
@@ -110,7 +115,7 @@ func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, 
 		return err
 	}
 	switch {
-	case conv.ScopeRole != "":
+	case hasDeliveryScope(conv):
 		if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
 			if errors.Is(err, tasksvc.ErrConflict) {
 				return ErrTaskConflict

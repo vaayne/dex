@@ -39,7 +39,7 @@ func (s *Service) ToolMonitorEvent(ctx context.Context, caller engine.TaskContex
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if conv.ScopeRole != tasksvc.RoleDelivery {
+	if !isDeliverySession(conv) {
 		return MonitorInfo{}, tasksvc.ErrForbidden
 	}
 	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
@@ -89,7 +89,7 @@ func (s *Service) stopEventMonitor(ctx context.Context, botID string, sessionID 
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if conv.BotID != botID || conv.ScopeRole != tasksvc.RoleDelivery {
+	if conv.BotID != botID || !isDeliverySession(conv) {
 		return MonitorInfo{}, ErrNotFound
 	}
 	if caller != nil {

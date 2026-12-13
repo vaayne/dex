@@ -448,7 +448,6 @@ type Session struct {
 	IsChild         int64          `json:"is_child"`
 	ScopeTaskID     sql.NullString `json:"scope_task_id"`
 	ScopeGeneration int64          `json:"scope_generation"`
-	ScopeRole       string         `json:"scope_role"`
 }
 
 type SessionIDWatermark struct {

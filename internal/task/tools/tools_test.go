@@ -290,7 +290,7 @@ func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.T
 	var id int64
 	var bot, receipt string
 	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM sessions c JOIN submissions s ON s.session_id = c.id
-	WHERE c.scope_task_id = ? AND c.scope_role = ? AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, tasksvc.RoleDelivery, task.Generation).Scan(&id, &bot, &receipt)
+	WHERE c.scope_task_id = ? AND c.is_child = 0 AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func bindToolWorker(t *testing.T, conn *sql.DB, task sqlc.Task, sessionID int64,
 	t.Helper()
 	ctx := t.Context()
 	q := sqlc.New(conn)
-	if err := tasksvc.ScopeSession(ctx, q, sessionID, task, tasksvc.RoleWorker); err != nil {
+	if err := tasksvc.ScopeSession(ctx, q, sessionID, task); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'pending' WHERE id = ?`, submissionID); err != nil {
