@@ -445,23 +445,19 @@ func TestUserTaskResultWakeRunsWhileOtherBotLoads(t *testing.T) {
 	}
 }
 
-func TestUserRetryNowClearsBothDeliveryDelays(t *testing.T) {
+func TestUserRetryNowAdmitsWaitingInputWithoutWaitingForBackoff(t *testing.T) {
 	t.Parallel()
-	// Given independent dispatcher and Session retries with long delays.
+	// Given a pending receipt held behind a long resource retry.
 	r := startNative(t, "echo")
+	id, call := taskParent(t, r)
 	s := r.service
-	gate := s.sessionGate(1)
-	for _, retry := range []*retryBackoff{&s.dispatchRetry, &gate.retry} {
-		retry.delay = 30 * time.Second
-		s.scheduleRetry(retry)
-	}
-	// When the Runner comes online, both delays reset before delivery wakes.
+	gate := s.sessionGate(id)
+	gate.retry.delay = 30 * time.Second
+	s.retrySession(t.Context(), id)
+	runReconciler(t, r)
+	// When the Runner returns, the receipt must run before the retry timer.
 	s.RetryNow()
-	s.coordinationMu.Lock()
-	defer s.coordinationMu.Unlock()
-	for _, retry := range []*retryBackoff{&s.dispatchRetry, &gate.retry} {
-		if retry.timer != nil || retry.delay != 0 {
-			t.Errorf("retry still scheduled: %+v", retry)
-		}
+	if got := awaitReceipt(t, r, call.SourceRequestID); got.Answer.String != "echo: delegate" {
+		t.Fatalf("receipt after reconnect: %+v", got)
 	}
 }

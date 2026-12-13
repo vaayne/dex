@@ -69,7 +69,7 @@ func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
 	// When Stop runs before discovery completes, it saves cancellation and returns.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err = service.CancelSession(ctx, "bot", sessionID); err != nil {
+	if err = service.cancelSession(ctx, "bot", sessionID, nil); err != nil {
 		t.Fatalf("durable Stop rejected while discovering models: %v", err)
 	}
 	saved, err := r.q.GetSession(t.Context(), sessionID)

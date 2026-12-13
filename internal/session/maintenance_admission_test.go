@@ -27,7 +27,7 @@ func TestUserStopWithdrawsQueuedInputAndClearRefusesBusy(t *testing.T) {
 	if err = r.service.Clear(t.Context(), "bot", id, "busy-reset", "web", ""); !errors.Is(err, ErrSessionBusy) {
 		t.Fatalf("clear busy: %v", err)
 	}
-	if err = r.service.CancelSession(t.Context(), "bot", id); err != nil {
+	if err = r.service.cancelSession(t.Context(), "bot", id, nil); err != nil {
 		t.Fatal(err)
 	}
 	if sub := receipt(t, r, "queued"); sub.Reason.String != "stopped" {

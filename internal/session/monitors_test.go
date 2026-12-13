@@ -107,7 +107,7 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.service.CancelSession(t.Context(), "bot", conv); err != nil {
+	if err := r.service.cancelSession(t.Context(), "bot", conv, nil); err != nil {
 		t.Fatal(err)
 	}
 	if row, err := r.q.GetMonitor(t.Context(), strings.TrimPrefix(stopMonitor.ID, "schedule-")); err != nil || row.State != "cancelled" {

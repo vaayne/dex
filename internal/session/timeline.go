@@ -123,15 +123,11 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		}
 		// Take the writer before reading. Input and session result inserts use the same SQLite writer.
 		// Native calls run after this transaction so settlement can acquire the writer.
-		tx, err := s.db.BeginTx(ctx, nil)
+		tx, q, err := s.writeTransaction(ctx)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, "UPDATE submissions SET id = id WHERE 0"); err != nil {
-			return err
-		}
-		q := s.q.WithTx(tx)
 		if channel {
 			if err := s.checkChannelCommand(ctx, q, strings.TrimPrefix(requestID, "channel:"), botID, sessionID); err != nil {
 				return err

@@ -124,7 +124,7 @@ func TestUserParentStopDuringMaintenanceKeepsChildInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.service.ReleaseMaintenance(context.Background()) })
-	if err := r.service.CancelSession(t.Context(), "bot", parent); err != nil {
+	if err := r.service.cancelSession(t.Context(), "bot", parent, nil); err != nil {
 		t.Fatalf("stop parent during maintenance: %v", err)
 	}
 	if got := receipt(t, r, source.SourceRequestID); got.Reason.String != "stopped" {
@@ -159,7 +159,7 @@ func TestUserInputAfterStopSnapshotSurvives(t *testing.T) {
 		}
 	}
 	stopDone := make(chan error, 1)
-	go func() { stopDone <- r.service.CancelSession(t.Context(), "bot", parent) }()
+	go func() { stopDone <- r.service.cancelSession(t.Context(), "bot", parent, nil) }()
 	<-snapshot
 	c, err := r.q.GetSession(t.Context(), childID)
 	if err != nil {

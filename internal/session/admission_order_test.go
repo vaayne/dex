@@ -309,7 +309,7 @@ func TestUserCancellationFailureDoesNotBlockOtherSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = r.service.CancelSession(t.Context(), "bot", id); err == nil {
+	if err = r.service.cancelSession(t.Context(), "bot", id, nil); err == nil {
 		t.Fatal("expected cancellation acknowledgement failure")
 	}
 	// When users send to another conversation and another bot, both can run.
@@ -331,6 +331,18 @@ func TestUserCancellationFailureDoesNotBlockOtherSessions(t *testing.T) {
 			t.Fatalf("healthy answer: %+v", sub)
 		}
 	}
+	// The failed Stop itself must retry, even with no more input in its Session.
+	if _, err := r.conn.ExecContext(t.Context(), "DROP TRIGGER fail_abort_ack"); err != nil {
+		t.Fatal(err)
+	}
+	runReconciler(t, r)
+	waitFor(t, func() bool {
+		c, err := r.q.GetSession(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.AbortPending == 0
+	})
 }
 
 func TestUserClearAcceptsDurableResetAfterAdmissionWriteFailure(t *testing.T) {
@@ -379,7 +391,7 @@ func TestUserStoppingMissingExecutionCompletesCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// When the user stops it, absence already satisfies cancellation.
-	if err = r.service.CancelSession(t.Context(), "bot", c.ID); err != nil {
+	if err = r.service.cancelSession(t.Context(), "bot", c.ID, nil); err != nil {
 		t.Fatalf("missing execution cancellation: %v", err)
 	}
 	saved, err := r.q.GetSession(t.Context(), c.ID)

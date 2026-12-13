@@ -77,7 +77,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 			// When the child finishes, fails, or is stopped or withdrawn before admission.
 			switch tc.reason {
 			case "stopped":
-				if err := r.service.CancelSession(ctx, "bot", childID); err != nil {
+				if err := r.service.Stop(ctx, "bot", childID, nil); err != nil {
 					t.Fatal(err)
 				}
 			case "withdrawn":
@@ -105,7 +105,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				if _, err := r.service.ToolSessionSend(ctx, followUp, SendArgs{ID: child.ID, Message: "Revise draft"}); err != nil {
 					t.Fatal(err)
 				}
-				if err := r.service.CancelSession(ctx, "bot", childID); err != nil {
+				if err := r.service.Stop(ctx, "bot", childID, nil); err != nil {
 					t.Fatal(err)
 				}
 				last = receipt(t, r, turnID(followUp.Key))
