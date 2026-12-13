@@ -62,7 +62,7 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 			return SourceReceipt{}, err
 		}
 		if staged.BotID != "" && staged.BotID != botID {
-			return SourceReceipt{}, ErrSessionNotFound
+			return SourceReceipt{}, ErrNotFound
 		}
 		if staged.SubmissionID == "" {
 			return SourceReceipt{Staged: staged.OwnsUploads}, nil
@@ -73,10 +73,7 @@ func (s *Service) LookupSource(ctx context.Context, botID, source string) (Sourc
 	if err != nil {
 		return SourceReceipt{}, err
 	}
-	if _, err := s.Get(ctx, botID, sub.SessionID); err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return SourceReceipt{}, ErrSessionNotFound
-		}
+	if _, err := botSession(ctx, s.q, botID, sub.SessionID); err != nil {
 		return SourceReceipt{}, err
 	}
 	return SourceReceipt{ID: id, SessionID: sub.SessionID, Pending: sub.Status == "pending" && sub.ChannelRevoked == 0}, nil

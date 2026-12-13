@@ -24,19 +24,15 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	if s.background == nil {
 		return MonitorInfo{}, errors.New("background commands are unavailable")
 	}
-	conv, err := s.toolCaller(ctx, r)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
 	// Starting a Process can prepare remote output before the starting row exists.
-	release, err := s.enterNative(conv.BotID)
+	release, err := s.enterNative(r.BotID)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
 	defer release()
 	s.monitorMu.Lock()
 	defer s.monitorMu.Unlock()
-	source, err := liveSource(ctx, s.q, r)
+	conv, source, err := liveToolSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -68,7 +64,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
 	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-		_, err := liveSource(ctx, q, r)
+		_, _, err := liveToolSource(ctx, q, r)
 		return err
 	}
 	row, err := s.background.Start(ctx, params)
@@ -79,7 +75,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
-	_, err = liveSource(ctx, s.q, r)
+	_, _, err = liveToolSource(ctx, s.q, r)
 	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)

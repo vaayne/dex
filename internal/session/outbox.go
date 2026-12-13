@@ -19,13 +19,6 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func boolPtrOrTrue(v *bool) bool {
-	if v == nil {
-		return true
-	}
-	return *v
-}
-
 func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
 	conv, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
@@ -90,7 +83,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		return NotifyResult{}, errors.New("notify_user requires non-empty content to send")
 	}
 	eventID := "notify:" + r.Key
-	final := boolPtrOrTrue(a.Final)
+	final := boolDefaultTrue(a.Final)
 	var attachment *notify.Attachment
 	var ref *ArtifactRef
 	hasFile := a.Path != ""

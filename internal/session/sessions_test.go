@@ -136,7 +136,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := engine.TaskContext{BotID: "other", ConversationID: otherRef.ID, SourceRequestID: "other-source", Key: "other/send"}
-	if _, err := r.service.ToolSessionSend(t.Context(), foreign, SendArgs{ID: child.ID, Message: "hi"}); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := r.service.ToolSessionSend(t.Context(), foreign, SendArgs{ID: child.ID, Message: "hi"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign send: %v", err)
 	}
 	// Reading is open to any bot.
@@ -166,7 +166,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatalf("send to grandchild: %v", err)
 	}
 	asChild.Key = "bot/child-send-self"
-	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("send to self: %v", err)
 	}
 	// A child may read.

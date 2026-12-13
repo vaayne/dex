@@ -103,7 +103,7 @@ func (s *Service) stopEventMonitor(ctx context.Context, botID string, sessionID 
 		return MonitorInfo{}, ErrNotFound
 	}
 	if caller != nil {
-		if _, err := liveSource(ctx, q, *caller); err != nil {
+		if _, _, err := liveToolSource(ctx, q, *caller); err != nil {
 			return MonitorInfo{}, err
 		}
 	}

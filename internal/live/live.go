@@ -133,7 +133,7 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 			if bot == "" {
 				var err error
 				bot, err = h.sessions.ChildBotID(ctx, c.ID, id)
-				if errors.Is(err, session.ErrSessionNotFound) {
+				if errors.Is(err, session.ErrNotFound) {
 					continue
 				}
 				if err != nil {

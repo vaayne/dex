@@ -55,7 +55,7 @@ func TestUserStagedSourceDoesNotExposeAnotherBotsUpload(t *testing.T) {
 		if got, err := sessions.LookupSource(ctx, "owner", source); err != nil || !got.Staged || got.ID != "" {
 			t.Fatalf("%s owner receipt=%+v err=%v", source, got, err)
 		}
-		if got, err := sessions.LookupSource(ctx, "other", source); !errors.Is(err, session.ErrSessionNotFound) || got != (session.SourceReceipt{}) {
+		if got, err := sessions.LookupSource(ctx, "other", source); !errors.Is(err, session.ErrNotFound) || got != (session.SourceReceipt{}) {
 			t.Fatalf("%s foreign receipt=%+v err=%v", source, got, err)
 		}
 	}

@@ -13,10 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/engine"
 )
 
-var (
-	ErrSessionNotFound = errors.New("session not found")
-	errSessionInvalid  = errors.New("invalid session request")
-)
+var errSessionInvalid = errors.New("invalid session request")
 
 // botSession is the control row for an operation, not a UI projection. Use the
 // writer's queries when ownership and the operation must share a snapshot.
@@ -49,12 +46,6 @@ func (s *Service) writeTransaction(ctx context.Context) (*sql.Tx, *sqlc.Queries,
 	return tx, s.q.WithTx(tx), nil
 }
 
-// toolCaller validates the execution owner of a tool call and returns its conversation.
-func (s *Service) toolCaller(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
-	conv, _, err := ToolSource(ctx, s.q, r)
-	return conv, err
-}
-
 // ToolSource binds a native or ACP invocation to its initiating receipt. A committed
 // tool operation may replay after settlement. CheckToolWrite gates new work only.
 func ToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
@@ -67,12 +58,6 @@ func ToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sql
 		err = errSessionInvalid
 	}
 	return conv, source, err
-}
-
-// liveSource returns the input that started the caller's run while it is still active.
-func liveSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Submission, error) {
-	_, source, err := liveToolSource(ctx, q, r)
-	return source, err
 }
 
 func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
@@ -112,7 +97,7 @@ func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id s
 
 // sessionParent returns the caller that owns its direct child sessions. Dreams cannot delegate.
 func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
-	conv, err := s.toolCaller(ctx, r)
+	conv, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return conv, err
 	}

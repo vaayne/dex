@@ -63,7 +63,7 @@ func TestUserSourceReceiptBelongsToItsBotBeforeAdmission(t *testing.T) {
 		t.Fatalf("stored source=%+v err=%v", stored, err)
 	}
 	// Then another bot cannot use that receipt or its preview reference.
-	if foreign, err := r.service.LookupSource(t.Context(), "other", "owned-source"); !errors.Is(err, ErrSessionNotFound) || foreign.ID != "" {
+	if foreign, err := r.service.LookupSource(t.Context(), "other", "owned-source"); !errors.Is(err, ErrNotFound) || foreign.ID != "" {
 		t.Fatalf("foreign source=%+v err=%v", foreign, err)
 	}
 	// Receipt existence is global, but it returns no bot or preview reference.

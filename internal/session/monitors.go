@@ -57,7 +57,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if (a.At == "" && a.DelaySeconds <= 0) || (a.At != "" && a.DelaySeconds > 0) {
 		return MonitorInfo{}, errors.New("monitor_create requires exactly one of at or delaySeconds")
 	}
-	conv, err := s.toolCaller(ctx, r)
+	conv, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -227,7 +227,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 }
 
 func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]MonitorInfo, error) {
-	conv, err := s.toolCaller(ctx, r)
+	conv, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]
 }
 
 func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
-	conv, err := s.toolCaller(ctx, r)
+	conv, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -244,7 +244,7 @@ func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id 
 
 // ListMonitors returns active and recent Monitors of a session.
 func (s *Service) ListMonitors(ctx context.Context, botID string, sessionID int64) ([]MonitorInfo, error) {
-	if _, err := s.Get(ctx, botID, sessionID); err != nil {
+	if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
 		return nil, err
 	}
 	return s.listMonitors(ctx, sessionID)

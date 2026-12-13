@@ -46,12 +46,6 @@ func ProjectPath(path string) (string, error) {
 	return path, nil
 }
 
-// resolveProjectPath validates and normalizes a project path inside an execution environment of
-// the bot. An empty runnerID selects the environment of the bot.
-func (s *Service) resolveProjectPath(ctx context.Context, botID, runnerID, path string) (string, error) {
-	return s.engine.ResolveProjectPath(ctx, botID, runnerID, path)
-}
-
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
 	return s.setProject(ctx, botID, id, path, nil)
@@ -63,7 +57,13 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	conv, err := botSession(ctx, s.q, botID, id)
+	var conv sqlc.Session
+	if caller == nil {
+		conv, err = botSession(ctx, s.q, botID, id)
+	} else {
+		conv, _, err = liveToolSource(ctx, s.q, *caller)
+		id = conv.ID
+	}
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +75,7 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 			return "", err
 		}
 	}
-	path, err = s.resolveProjectPath(ctx, botID, conv.RunnerID, path)
+	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {
 		return "", err
 	}
@@ -106,11 +106,7 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 }
 
 func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (string, error) {
-	conv, _, err := liveToolSource(ctx, s.q, source)
-	if err != nil {
-		return "", err
-	}
-	return s.setProject(ctx, source.BotID, conv.ID, path, &source)
+	return s.setProject(ctx, source.BotID, 0, path, &source)
 }
 
 // RecentProjects reads activity once and filters paths that do not exist in the environment of the

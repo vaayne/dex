@@ -65,7 +65,7 @@ func (s *Service) ref(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (Ref
 func (s *Service) childOf(ctx context.Context, q *sqlc.Queries, parent sqlc.Session, id string) (sqlc.Session, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
-		return sqlc.Session{}, ErrSessionNotFound
+		return sqlc.Session{}, ErrNotFound
 	}
 	return childByID(ctx, q, parent.ID, n)
 }
@@ -73,7 +73,7 @@ func (s *Service) childOf(ctx context.Context, q *sqlc.Queries, parent sqlc.Sess
 func childByID(ctx context.Context, q *sqlc.Queries, parentID, id int64) (sqlc.Session, error) {
 	c, err := q.GetSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!c.ParentID.Valid || c.ParentID.Int64 != parentID)) {
-		return c, ErrSessionNotFound
+		return c, ErrNotFound
 	}
 	return c, err
 }
@@ -156,7 +156,7 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 		return nil, err
 	}
 	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
-		return nil, ErrSessionNotFound
+		return nil, ErrNotFound
 	}
 	if whenBusy == "steer" && !acceptsIndependentInput(parent) {
 		return nil, ErrTaskConflict
@@ -257,7 +257,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		cwd = ""
 	}
 	if a.Cwd != "" {
-		if cwd, err = s.resolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
+		if cwd, err = s.engine.ResolveProjectPath(ctx, target.ID, environment, a.Cwd); err != nil {
 			return Ref{}, err
 		}
 	}
@@ -367,7 +367,7 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 	if errors.Is(err, errRepeatedTurn) {
 		c, ok, err := repeatedTurn(ctx, s.q, r, parent)
 		if err != nil || !ok {
-			return Ref{}, cmp.Or(err, ErrSessionNotFound)
+			return Ref{}, cmp.Or(err, ErrNotFound)
 		}
 		return s.ref(ctx, s.q, c)
 	}
@@ -382,17 +382,17 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 func (s *Service) readable(ctx context.Context, id string) (sqlc.Session, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
-		return sqlc.Session{}, ErrSessionNotFound
+		return sqlc.Session{}, ErrNotFound
 	}
 	c, err := s.q.GetSession(ctx, n)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && strings.HasPrefix(c.ChannelKey, dream.Channel)) {
-		return c, ErrSessionNotFound
+		return c, ErrNotFound
 	}
 	return c, err
 }
 
 func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a ListArgs) ([]Info, error) {
-	caller, err := s.toolCaller(ctx, r)
+	caller, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +432,7 @@ func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a L
 }
 
 func (s *Service) ToolSessionRead(ctx context.Context, r engine.TaskContext, a ReadArgs) (Page, error) {
-	if _, err := s.toolCaller(ctx, r); err != nil {
+	if _, _, err := ToolSource(ctx, s.q, r); err != nil {
 		return Page{}, err
 	}
 	conv, err := s.readable(ctx, a.ID)
@@ -569,7 +569,7 @@ func asciiLower(text string) string {
 }
 
 func (s *Service) ToolSessionSearch(ctx context.Context, r engine.TaskContext, a SearchArgs) ([]Match, error) {
-	caller, err := s.toolCaller(ctx, r)
+	caller, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return nil, err
 	}

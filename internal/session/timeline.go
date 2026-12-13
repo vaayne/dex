@@ -194,11 +194,6 @@ var ErrSettingsForbidden = errors.New("this session is read-only; its model cann
 
 // SetSession replaces the settings that the session overrides. The next message of the session uses them.
 func (s *Service) SetSession(ctx context.Context, botID string, sessionID int64, c Settings) error {
-	release, err := s.enterNative(botID)
-	if err != nil {
-		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
-	}
-	defer release()
 	return s.setSession(ctx, botID, sessionID, func(Settings) Settings { return c })
 }
 
@@ -238,16 +233,21 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 		return err
 	}
 	defer unlock()
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	// One rule with SetProject: a session that accepts input accepts settings. Automation sessions
 	// take no input but keep their own model for the next run.
-	session, err := s.Get(ctx, botID, sessionID)
+	session, err := botSession(ctx, s.q, botID, sessionID)
 	if err != nil {
 		return err
 	}
-	if !session.Writable && !strings.HasPrefix(session.ChannelKey, "automation:") {
+	if !Writable(session.ChannelKey) && !strings.HasPrefix(session.ChannelKey, "automation:") {
 		return ErrSettingsForbidden
 	}
-	c := update(session.Settings)
+	c := update(Settings{Provider: session.ModelProvider, ModelID: session.ModelID, ThinkingLevel: session.ThinkingLevel, AcpMode: session.AcpMode})
 	if s.checkSettings != nil {
 		if err := s.checkSettings(ctx, c); err != nil {
 			return err
