@@ -13,6 +13,7 @@ import { refreshSettings } from "../lib/queries";
 import { saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { ProviderDialog } from "../components/provider-dialog";
+import { ProviderQuota } from "../components/provider-quota";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Select } from "../components/form";
@@ -334,6 +335,7 @@ function ProviderCard({
           ))}
         </ul>
       ) : null}
+      {isAcp && !p.error ? <ProviderQuota providerId={p.id} name={p.name} /> : null}
     </Panel>
   );
 }

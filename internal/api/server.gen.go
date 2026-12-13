@@ -2391,6 +2391,40 @@ type ProviderModelsInput struct {
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
+// ProviderQuota The ACP quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
+type ProviderQuota = engine.ACPQuota
+
+// ProviderQuotaMeter defines model for ProviderQuotaMeter.
+type ProviderQuotaMeter struct {
+	Label     *string  `json:"label,omitempty"`
+	Limit     *float64 `json:"limit,omitempty"`
+	MeterId   string   `json:"meterId"`
+	Remaining *float64 `json:"remaining,omitempty"`
+
+	// ResetsAt RFC 3339 time.
+	ResetsAt *string `json:"resetsAt,omitempty"`
+
+	// Status ok, warning, exceeded, or another CLI value.
+	Status      *string  `json:"status,omitempty"`
+	Unit        *string  `json:"unit,omitempty"`
+	Used        *float64 `json:"used,omitempty"`
+	UsedPercent *float64 `json:"usedPercent,omitempty"`
+
+	// Window ISO 8601 duration, such as PT5H or P7D.
+	Window *string `json:"window,omitempty"`
+}
+
+// ProviderQuotaPool defines model for ProviderQuotaPool.
+type ProviderQuotaPool struct {
+	Description *string              `json:"description,omitempty"`
+	Label       *string              `json:"label,omitempty"`
+	Meters      []ProviderQuotaMeter `json:"meters"`
+	PoolId      string               `json:"poolId"`
+
+	// State available, exhausted, unavailable, or another CLI value.
+	State *string `json:"state,omitempty"`
+}
+
 // QuietHours A daily window in local time. Set both times to an empty string to turn it off.
 type QuietHours struct {
 	// End Exclusive end time in HH:MM, or an empty string.
@@ -4790,6 +4824,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/providers/{providerId})
 	SetProvider(w http.ResponseWriter, r *http.Request, providerId string)
+
+	// (GET /api/settings/providers/{providerId}/quota)
+	GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(w http.ResponseWriter, r *http.Request)
@@ -8131,6 +8168,32 @@ func (siw *ServerInterfaceWrapper) SetProvider(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetProviderQuota operation middleware
+func (siw *ServerInterfaceWrapper) GetProviderQuota(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "providerId" -------------
+	var providerId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProviderQuota(w, r, providerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetQuietHours operation middleware
 func (siw *ServerInterfaceWrapper) SetQuietHours(w http.ResponseWriter, r *http.Request) {
 
@@ -9324,6 +9387,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/provider-models", wrapper.ListProviderModels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.DeleteProvider)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.SetProvider)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/providers/{providerId}/quota", wrapper.GetProviderQuota)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/channels", wrapper.GetChannels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.GetNotificationTargets)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.SetPrimaryNotificationTarget)
@@ -15562,6 +15626,73 @@ func (response SetProviderdefaultJSONResponse) VisitSetProviderResponse(w http.R
 	return err
 }
 
+type GetProviderQuotaRequestObject struct {
+	ProviderId string `json:"providerId"`
+}
+
+type GetProviderQuotaResponseObject interface {
+	VisitGetProviderQuotaResponse(w http.ResponseWriter) error
+}
+
+type GetProviderQuota200JSONResponse ProviderQuota
+
+func (response GetProviderQuota200JSONResponse) VisitGetProviderQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProviderQuota400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetProviderQuota400JSONResponse) VisitGetProviderQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProviderQuota404JSONResponse Error
+
+func (response GetProviderQuota404JSONResponse) VisitGetProviderQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProviderQuotadefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProviderQuotadefaultJSONResponse) VisitGetProviderQuotaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetQuietHoursRequestObject struct {
 	Body *SetQuietHoursJSONRequestBody
 }
@@ -17881,6 +18012,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/providers/{providerId})
 	SetProvider(ctx context.Context, request SetProviderRequestObject) (SetProviderResponseObject, error)
+
+	// (GET /api/settings/providers/{providerId}/quota)
+	GetProviderQuota(ctx context.Context, request GetProviderQuotaRequestObject) (GetProviderQuotaResponseObject, error)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(ctx context.Context, request SetQuietHoursRequestObject) (SetQuietHoursResponseObject, error)
@@ -21216,6 +21350,32 @@ func (sh *strictHandler) SetProvider(w http.ResponseWriter, r *http.Request, pro
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetProviderResponseObject); ok {
 		if err := validResponse.VisitSetProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProviderQuota operation middleware
+func (sh *strictHandler) GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string) {
+	var request GetProviderQuotaRequestObject
+
+	request.ProviderId = providerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProviderQuota(ctx, request.(GetProviderQuotaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProviderQuota")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProviderQuotaResponseObject); ok {
+		if err := validResponse.VisitGetProviderQuotaResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

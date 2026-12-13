@@ -970,6 +970,8 @@ type acpCapabilities struct {
 	imagePrompt     bool
 	systemPrompt    acpSystemPromptMode
 	mcpStdio        bool
+	// quota means the CLI answers quota/status.
+	quota bool
 }
 
 func (p *acpRPC) initialize() error {
@@ -977,6 +979,7 @@ func (p *acpRPC) initialize() error {
 		Version int `json:"protocolVersion"`
 		Caps    struct {
 			Session jsontext.Value `json:"session"`
+			Quota   jsontext.Value `json:"quota"`
 		} `json:"capabilities"`
 		AgentCaps jsontext.Value `json:"agentCapabilities"`
 	}
@@ -1004,6 +1007,7 @@ func (p *acpRPC) initialize() error {
 			} `json:"sessionCapabilities"`
 			Meta        jsontext.Value `json:"_meta"`
 			LoadSession bool           `json:"loadSession"`
+			Quota       jsontext.Value `json:"quota"`
 			Prompt      struct {
 				Image bool `json:"image"`
 			} `json:"promptCapabilities"`
@@ -1011,7 +1015,7 @@ func (p *acpRPC) initialize() error {
 		if json.Unmarshal(hello.AgentCaps, &caps) == nil {
 			resume := caps.Session.Resume.Kind() == '{'
 			if resume || caps.LoadSession {
-				p.acpCapabilities = acpCapabilities{protocolVersion: 1, v1: true, imagePrompt: caps.Prompt.Image}
+				p.acpCapabilities = acpCapabilities{protocolVersion: 1, v1: true, imagePrompt: caps.Prompt.Image, quota: caps.Quota.Kind() == '{'}
 				if acpAntigravityPrompt(caps.Meta) {
 					p.systemPrompt = acpSystemPromptAntigravity
 				}
@@ -1034,6 +1038,7 @@ func (p *acpRPC) initialize() error {
 				protocolVersion: 2,
 				imagePrompt:     caps.Prompt.Image.Kind() == '{',
 				mcpStdio:        caps.MCP.Stdio.Kind() == '{',
+				quota:           hello.Caps.Quota.Kind() == '{',
 			}
 			if caps.SystemPrompt.Kind() == '{' {
 				p.systemPrompt = acpSystemPromptV2
