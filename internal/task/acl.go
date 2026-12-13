@@ -9,19 +9,11 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-type botScope uint8
-
-const (
-	botMain botScope = iota
-	botSession
-	botChild
-)
-
 // Actor is the authenticated identity, separate from the run origin.
 type Actor struct {
 	kind        string
 	botID       string
-	scope       botScope
+	child       bool
 	sessionID   int64
 	executionID string
 	sourceID    string
@@ -34,29 +26,14 @@ var (
 	System = Actor{kind: ActorSystem}
 )
 
-// Bot represents a Bot acting from Main.
-func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID, scope: botMain} }
-
-func SessionBot(botID string, sessionID int64) Actor {
-	return Actor{kind: ActorBot, botID: botID, scope: botChild, sessionID: sessionID}
-}
-
-// BotInConversation identifies a Bot in an authenticated, writable conversation.
-func BotInConversation(conv sqlc.Session) Actor {
-	if conv.IsChild != 0 {
-		return SessionBot(conv.BotID, conv.ID)
-	}
-	if conv.ChannelKey == "main" {
-		return Bot(conv.BotID)
-	}
-	return Actor{kind: ActorBot, botID: conv.BotID, scope: botSession, sessionID: conv.ID}
-}
+// Bot identifies the assignee independently of its default conversation.
+func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
 // BotForInput preserves the exact source for transaction-local authorization.
+// Main and ordinary conversations have the same Board policy.
 func BotForInput(conv sqlc.Session, src sqlc.Submission) Actor {
-	a := BotInConversation(conv)
-	a.sessionID, a.sourceID, a.scoped = conv.ID, src.ID, conv.ScopeGeneration != 0
-	return a
+	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
+		child: conv.IsChild != 0, scoped: conv.ScopeGeneration != 0}
 }
 
 func ExternalAgent(executionID string) Actor {
@@ -99,7 +76,7 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 
 func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
 	switch {
-	case a.isBot() && a.scoped && a.scope != botChild && a.sourceID != "":
+	case a.isBot() && a.scoped && !a.child && a.sourceID != "":
 		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: a.sourceID, SessionID: a.sessionID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -113,10 +90,7 @@ func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool,
 }
 
 func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) (bool, error) {
-	if actor.scoped {
-		return actor.bound(ctx, q, task.ID)
-	}
-	if actor.kind == ActorOwner || actor.scope != botChild && actor.isAssignee(task) {
+	if actor.kind == ActorOwner || !actor.scoped && !actor.child && actor.isAssignee(task) {
 		return true, nil
 	}
 	return actor.bound(ctx, q, task.ID)
@@ -131,12 +105,12 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 		return user && (action != ActionSplit || task.AuthorizedByRootID.Valid), nil
 	}
 	if action == ActionCreateTopLevel {
-		return user && actor.isBot() && actor.scope != botChild && !actor.scoped, nil
+		return user && actor.isBot() && !actor.child && !actor.scoped, nil
 	}
 	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
 	}
-	if !actor.isBot() || !actor.scoped || actor.scope == botChild {
+	if !actor.isBot() || !actor.scoped || actor.child {
 		return false, nil
 	}
 	if origin != OriginUser && origin != OriginTaskWake && origin != OriginSessionResult {
@@ -163,7 +137,7 @@ func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, orig
 	if allowed, err := CanWrite(ctx, q, actor, origin, task, ActionLinkObject); allowed || err != nil {
 		return allowed, err
 	}
-	if origin != OriginUser || actor.scope == botChild || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
+	if origin != OriginUser || actor.child || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
 		task.Generation != 1 || task.ResponsibleSessionID.Valid || (task.Status != StatusReady && task.Status != StatusBacklog) {
 		return false, nil
 	}

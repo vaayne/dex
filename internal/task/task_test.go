@@ -37,7 +37,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tasksvc.BotInConversation(conv)
+		return tasksvc.BotForInput(conv, sqlc.Submission{})
 	}
 
 	delivery := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
@@ -86,7 +86,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
 		{"historical-link", actorAt(4), false, "", "", "", ""},
 		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
-		{"unrelated-bot-linked-session-id", tasksvc.SessionBot("other", 4), false, "", "", "", ""},
+		{"unrelated-bot-linked-session-id", tasksvc.BotForInput(sqlc.Session{BotID: "other", ID: 4, IsChild: 1}, sqlc.Submission{}), false, "", "", "", ""},
 		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
 		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
 		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
@@ -114,7 +114,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	}
 
 	for name, actor := range map[string]tasksvc.Actor{
-		"linked-session": tasksvc.SessionBot("linked", 4),
+		"linked-session": actorAt(4),
 		"external-run":   tasksvc.ExternalAgent("external-run"),
 	} {
 		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
