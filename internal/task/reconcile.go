@@ -26,7 +26,7 @@ func (w Work) live() bool {
 }
 
 func needsAttention(t sqlc.Task) bool {
-	return t.AttentionReason != ""
+	return t.AttentionReason != "" && t.AttentionReason != "delayed"
 }
 
 func (w Work) State(t sqlc.Task) string {
@@ -134,18 +134,27 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 	if err != nil {
 		return err
 	}
-	// Live work and blockers end in their own settlement, which reconciles again.
-	// The silent periodic check only covers a missed settlement.
-	if len(work.Blockers) > 0 || work.live() {
+	if len(work.Blockers) > 0 {
 		if due {
-			return setCheck(next, "")
+			return setCheck(next, t.AttentionReason)
 		}
 		return nil
+	}
+	if !due && work.live() {
+		return nil // A completion with other active work cannot spend the recovery slot.
 	}
 	id := recoveryID(t)
 	prior, err := q.TaskRecoveryStatus(ctx, sqlc.TaskRecoveryStatusParams{ID: id, SessionID: t.ResponsibleSessionID.Int64})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	soleRecoveryDue := due && prior == "pending" && work.Queued+work.Decisions == 1 && work.Workers+work.Processes+work.Monitors+work.External == 0
+	if work.live() && !soleRecoveryDue {
+		if err := setCheck(next, "delayed"); err != nil || t.AttentionReason == "delayed" {
+			return err
+		}
+		return l.taskFact(ctx, t, "delay", fmt.Sprintf("No verified change in %d minutes. Last milestone: %s. Next check: %s.",
+			max(0, now-t.LastMilestoneAt)/60_000, time.UnixMilli(t.LastMilestoneAt).UTC().Format(time.RFC3339), time.UnixMilli(next.Int64).UTC().Format(time.RFC3339)), now)
 	}
 	if prior != "" {
 		return attention("recovery_exhausted", "The recovery check did not establish a next step. Owner review is needed.")
@@ -194,7 +203,7 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 	if sub.ReplyChannel != "" && sub.ReplyPeer != "" {
 		peer = sub.ReplyChannel + ":" + sub.ReplyPeer
 	}
-	if kind == "attention" {
+	if kind == "delay" || kind == "attention" {
 		topic = "task-progress:" + t.ID
 	}
 
