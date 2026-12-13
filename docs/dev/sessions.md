@@ -458,7 +458,7 @@ get the bridge.
 
 The catalog includes these platform tools when the native selection permits them:
 
-- Tasks: `task_read`, `task_post`, `task_split`, `task_assign`, `task_my_workload`,
+- Tasks: `task_read`, `task_post`, `task_split`, `task_my_workload`,
   `task_list`, `task_new`, `task_update`, `task_review`. A scoped Worker has
   only `task_read` and `task_post`. A child without a Task has no Task tools.
 - Sessions and projects: `session_new`, `session_send`, `session_fork`,
@@ -522,7 +522,6 @@ The following tools are outside the ACP MCP catalog:
 - `channel_*`: their arguments can be sensitive. ACP transcript cards now hide them as native cards do. Check the permission card before adding these tools.
 - `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
-- `task_dispatch_external`: it requires an Outbound Runner.
 - `automation_report`: the ACP prompt does not supply the required reporting instructions.
 - Plugin tools: permission checks require a native tool call to pin the plugin.
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
