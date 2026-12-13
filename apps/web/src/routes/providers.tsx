@@ -14,6 +14,7 @@ import { saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { ProviderDialog } from "../components/provider-dialog";
 import { ProviderQuota } from "../components/provider-quota";
+import { ProviderUpdate } from "../components/provider-update";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Select } from "../components/form";
@@ -255,6 +256,7 @@ function ProviderCard({
             </Badge>
           ) : null}
         </div>
+        {isAcp ? <ProviderUpdate providerId={p.id} name={p.name} /> : null}
         <Button size="xs" variant="ghost" onClick={onEdit} aria-label={`Edit ${p.name}`}>
           Edit
         </Button>

@@ -342,10 +342,39 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 // ProviderQuota reads the account quota of the saved ACP provider id.
 func (s *Service) ProviderQuota(ctx context.Context, id string) (engine.ACPQuota, error) {
 	quota, err := s.catalog.ACPQuota(ctx, id)
-	if err != nil && !errors.Is(err, engine.ErrNoAcpProvider) && ctx.Err() == nil {
-		return quota, fmt.Errorf("%w: %w", ErrInvalid, err)
+	return quota, acpError(ctx, err)
+}
+
+// ProviderUpdate checks npm for a newer version of the CLI of ACP provider id.
+func (s *Service) ProviderUpdate(ctx context.Context, id string) (engine.ACPUpdate, error) {
+	update, err := s.catalog.ACPUpdateStatus(ctx, id)
+	return update, acpError(ctx, err)
+}
+
+// UpdateProvider installs the latest npm version of the CLI of ACP provider id.
+// Then it lists the models again, because a new CLI version can add models.
+func (s *Service) UpdateProvider(ctx context.Context, id string) (engine.ACPUpdate, error) {
+	if err := s.catalog.UpdateACP(ctx, id); err != nil {
+		return engine.ACPUpdate{}, acpError(ctx, err)
 	}
-	return quota, err
+	s.mu.Lock()
+	discovery, err := s.registerProviders(ctx, false)
+	s.mu.Unlock()
+	if err != nil {
+		return engine.ACPUpdate{}, fmt.Errorf("updated, but the runtime did not reload the providers: %w", err)
+	}
+	if _, err := discovery.Wait(ctx); err != nil {
+		return engine.ACPUpdate{}, err
+	}
+	return s.ProviderUpdate(ctx, id)
+}
+
+// acpError reports a CLI failure as a refused request (400). A missing provider stays 404.
+func acpError(ctx context.Context, err error) error {
+	if err != nil && !errors.Is(err, engine.ErrNoAcpProvider) && ctx.Err() == nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return err
 }
 
 // DeleteProvider removes provider id.

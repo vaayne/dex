@@ -2425,6 +2425,9 @@ type ProviderQuotaPool struct {
 	State *string `json:"state,omitempty"`
 }
 
+// ProviderUpdate defines model for ProviderUpdate.
+type ProviderUpdate = engine.ACPUpdate
+
 // QuietHours A daily window in local time. Set both times to an empty string to turn it off.
 type QuietHours struct {
 	// End Exclusive end time in HH:MM, or an empty string.
@@ -4827,6 +4830,12 @@ type ServerInterface interface {
 
 	// (GET /api/settings/providers/{providerId}/quota)
 	GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string)
+
+	// (GET /api/settings/providers/{providerId}/update)
+	GetProviderUpdate(w http.ResponseWriter, r *http.Request, providerId string)
+
+	// (POST /api/settings/providers/{providerId}/update)
+	UpdateProvider(w http.ResponseWriter, r *http.Request, providerId string)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(w http.ResponseWriter, r *http.Request)
@@ -8194,6 +8203,58 @@ func (siw *ServerInterfaceWrapper) GetProviderQuota(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetProviderUpdate operation middleware
+func (siw *ServerInterfaceWrapper) GetProviderUpdate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "providerId" -------------
+	var providerId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProviderUpdate(w, r, providerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProvider operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "providerId" -------------
+	var providerId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProvider(w, r, providerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetQuietHours operation middleware
 func (siw *ServerInterfaceWrapper) SetQuietHours(w http.ResponseWriter, r *http.Request) {
 
@@ -9387,6 +9448,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/provider-models", wrapper.ListProviderModels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.DeleteProvider)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.SetProvider)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/providers/{providerId}/update", wrapper.GetProviderUpdate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/providers/{providerId}/update", wrapper.UpdateProvider)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/providers/{providerId}/quota", wrapper.GetProviderQuota)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/channels", wrapper.GetChannels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.GetNotificationTargets)
@@ -15693,6 +15756,140 @@ func (response GetProviderQuotadefaultJSONResponse) VisitGetProviderQuotaRespons
 	return err
 }
 
+type GetProviderUpdateRequestObject struct {
+	ProviderId string `json:"providerId"`
+}
+
+type GetProviderUpdateResponseObject interface {
+	VisitGetProviderUpdateResponse(w http.ResponseWriter) error
+}
+
+type GetProviderUpdate200JSONResponse ProviderUpdate
+
+func (response GetProviderUpdate200JSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProviderUpdate400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetProviderUpdate400JSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProviderUpdate404JSONResponse Error
+
+func (response GetProviderUpdate404JSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProviderUpdatedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProviderUpdatedefaultJSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProviderRequestObject struct {
+	ProviderId string `json:"providerId"`
+}
+
+type UpdateProviderResponseObject interface {
+	VisitUpdateProviderResponse(w http.ResponseWriter) error
+}
+
+type UpdateProvider200JSONResponse ProviderUpdate
+
+func (response UpdateProvider200JSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProvider400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UpdateProvider400JSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProvider404JSONResponse Error
+
+func (response UpdateProvider404JSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProviderdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateProviderdefaultJSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetQuietHoursRequestObject struct {
 	Body *SetQuietHoursJSONRequestBody
 }
@@ -18015,6 +18212,12 @@ type StrictServerInterface interface {
 
 	// (GET /api/settings/providers/{providerId}/quota)
 	GetProviderQuota(ctx context.Context, request GetProviderQuotaRequestObject) (GetProviderQuotaResponseObject, error)
+
+	// (GET /api/settings/providers/{providerId}/update)
+	GetProviderUpdate(ctx context.Context, request GetProviderUpdateRequestObject) (GetProviderUpdateResponseObject, error)
+
+	// (POST /api/settings/providers/{providerId}/update)
+	UpdateProvider(ctx context.Context, request UpdateProviderRequestObject) (UpdateProviderResponseObject, error)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(ctx context.Context, request SetQuietHoursRequestObject) (SetQuietHoursResponseObject, error)
@@ -21376,6 +21579,58 @@ func (sh *strictHandler) GetProviderQuota(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProviderQuotaResponseObject); ok {
 		if err := validResponse.VisitGetProviderQuotaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProviderUpdate operation middleware
+func (sh *strictHandler) GetProviderUpdate(w http.ResponseWriter, r *http.Request, providerId string) {
+	var request GetProviderUpdateRequestObject
+
+	request.ProviderId = providerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProviderUpdate(ctx, request.(GetProviderUpdateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProviderUpdate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProviderUpdateResponseObject); ok {
+		if err := validResponse.VisitGetProviderUpdateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProvider operation middleware
+func (sh *strictHandler) UpdateProvider(w http.ResponseWriter, r *http.Request, providerId string) {
+	var request UpdateProviderRequestObject
+
+	request.ProviderId = providerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateProvider(ctx, request.(UpdateProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProviderResponseObject); ok {
+		if err := validResponse.VisitUpdateProviderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

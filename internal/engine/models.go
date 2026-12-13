@@ -53,6 +53,8 @@ type Catalog struct {
 	closed          bool
 	work            sync.WaitGroup
 	mu              sync.Mutex
+	// updateMu runs one npm update of an ACP CLI at a time.
+	updateMu sync.Mutex
 }
 
 func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
@@ -72,6 +74,9 @@ type providerRegistration struct {
 	discovery *Discovery
 	cancel    context.CancelFunc
 	acp       atomic.Pointer[acpDiscovery]
+	// stale marks a CLI that changed outside its settings, such as after an
+	// npm update. The next configuration lists its models again.
+	stale bool
 }
 
 // Discovery is the completion of one configuration operation.
@@ -152,7 +157,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			continue
 		}
 		current := c.custom[p.ID]
-		if current != nil && sameProviderSettings(current.settings, p) {
+		if current != nil && !current.stale && sameProviderSettings(current.settings, p) {
 			select {
 			case <-current.discovery.done:
 				if current.discovery.err == nil && len(current.discovery.failures) == 0 {
