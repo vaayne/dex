@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -117,13 +118,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 			return withdrawal{}, err
 		}
 	}
-	if err := q.RequestExecutionAbort(ctx, c.ID); err != nil {
-		return withdrawal{}, err
-	}
-	if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: c.ID, Now: now}); err != nil {
-		return withdrawal{}, err
-	}
-	if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: c.ID, UpdatedAt: now.Int64}); err != nil {
+	if err := db.RequestSessionStop(ctx, q, c.ID, now.Int64); err != nil {
 		return withdrawal{}, err
 	}
 	if command != nil {

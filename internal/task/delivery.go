@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -141,16 +142,8 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, n
 }
 
 func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) error {
-	q := l.q
-	at := sql.NullInt64{Int64: now, Valid: true}
 	for _, id := range ids {
-		if err := q.RequestExecutionAbort(ctx, id); err != nil {
-			return err
-		}
-		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: id, Now: at}); err != nil {
-			return err
-		}
-		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: id, UpdatedAt: now}); err != nil {
+		if err := db.RequestSessionStop(ctx, l.q, id, now); err != nil {
 			return err
 		}
 		l.wakeSessions = append(l.wakeSessions, id)
